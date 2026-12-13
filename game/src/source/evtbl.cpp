@@ -3130,7 +3130,5 @@ ccEvTbl eventTblM[100] = {
     { eventTblML063, "ML-ORCA" },
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/evtbl_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/evtbl_registry.inc"

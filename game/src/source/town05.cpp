@@ -1,6 +1,4 @@
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "libvu0.h"
 #include "math.h"
 #include "stdio.h"
@@ -25,10 +23,8 @@
 #include "source/town05.h"
 #include <iterator>
 #include "imoq/text.h"
-#ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
-#endif
 
 STATIC_MODEL_INFO RT_MODELTABLE05[7] = {
     { 1, "MDL_sr5flo1", 1, "DMY_sr5flo1pos", 100000.0f }, { 2, "MDL_sr5obj1", 1, "DMY_sr5obj1pos", 100000.0f }, { 2, "MDL_sr5obj2", 1, "DMY_sr5obj2pos", 100000.0f },
@@ -68,38 +64,22 @@ static inline void IconX(int& px, float x)
     px = (int)(87.0f + (mapX + x));
 }
 
-inline void SetMapFrame(ccLayer* l)
-{
-    l->view->SetFrame(340.0f, 36.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
-}
-
-// The enlarged map covers the whole screen.
-inline void SetFullMapFrame(ccLayer* l)
-{
-    l->view->SetFrame(0.0f, 0.0f, SCREEN_W, SCREEN_H);
-}
-
 ROOTTOWN05::ROOTTOWN05()
 {
     int i;
     int r;
     int g;
     int b;
-    sceVu0FVECTOR amb;
-    ccDistantLight* dist;
-    ccOmniLight* omni;
     unsigned int fogcolor;
     char name[32];
     townCode = 4;
 
     cloudFlag = 0;
 
-    worldman->mapLayer = new ccLayer(50, 0);
-    SetMapFrame(worldman->mapLayer);
-    mapBaseLayer = new ccLayer(40, 0);
-    SetMapFrame(mapBaseLayer);
-    fullMapLayer = new ccLayer(45, 0);
-    SetFullMapFrame(fullMapLayer);
+    worldman->mapLayer = Create_Map_Layer(50);
+    mapBaseLayer = Create_Map_Layer(40);
+    fullMapLayer = new ccLayer(45, nullptr);
+    fullMapLayer->SetFrame(0.0f, 0.0f, SCREEN_W, SCREEN_H);
 
     mapw = 140;
     maph = 256;
@@ -126,9 +106,6 @@ ROOTTOWN05::ROOTTOWN05()
     }
 
     bg = 0;
-    cbg[0] = 0;
-    cbg[1] = 0;
-    cbg[2] = 0;
 
     bg2[0] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr5bac1"));
     bg2[0]->SetFogSw(0);
@@ -136,19 +113,10 @@ ROOTTOWN05::ROOTTOWN05()
     bg2[2] = 0;
     bg2[3] = 0;
 
-    map[0] = 0;
-    map[1] = 0;
-    map[2] = 0;
-    map[3] = 0;
-
     map[0] = new ccMask(0x80, 0x20);
-#ifdef PC_PORT
     // The map picture on the minimap's own layer, as the Infection towns have it: the port's
     // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
     map[0]->layer = worldman->mapLayer;
-#else
-    map[0]->layer = mapBaseLayer;
-#endif
     map[0]->SetTex("town05", "TEX_sr5map1", 1);
     map[1] = new ccMask(0x80, 0x20);
     map[1]->layer = fontLayer;
@@ -160,37 +128,7 @@ ROOTTOWN05::ROOTTOWN05()
     map[3]->layer = fullMapLayer;
     map[3]->SetTex("town05", "TEX_sr5map1", 1);
 
-    lgtAnm = new ccAnm;
-    lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
-
-    lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr5bac1a", 0), 0);
-    GetSubst(lgtAnm, town05Light[0].lightName);
-    lgtAnm->AnimateForward();
-
-    lightNum = 0;
-
-    lightList.clear();
-
-    lgtAnm->GetAmbient(amb);
-    cc3d->SetAmbient(amb);
-
-    for (i = 0; i < std::ssize(town05Light); i++) {
-        switch (town05Light[i].type) {
-        case 0:
-            dist = (ccDistantLight*)GetSubst(lgtAnm, town05Light[i].lightName);
-            cc3d->lightGrp.AddGrp(dist);
-            worldman->SetLightDirection(dist);
-            lightList.push_back(dist);
-            lightNum++;
-            break;
-        case 1:
-            omni = (ccOmniLight*)GetSubst(lgtAnm, town05Light[i].lightName);
-            cc3d->lightGrp.AddGrp(omni);
-            lightList.push_back(omni);
-            lightNum++;
-            break;
-        }
-    }
+    Init_Lighting("ANM_sr5bac1a", town05Light);
 
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -330,12 +268,10 @@ void ROOTTOWN05::DrawFloor()
     floorTexGrp->MakePacketLoadData(ccLayer::active);
 }
 
-#ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
 void PC_UiMapRoom(float x, float y);
-#endif
 void ROOTTOWN05::DrawMap()
 {
     int px;
@@ -367,9 +303,7 @@ void ROOTTOWN05::DrawMap()
     if (worldman->townMapMode == 1) {
         return;
     }
-#ifdef PC_PORT
     PC_UiMapBegin(1);
-#endif
 
     ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
@@ -424,14 +358,10 @@ void ROOTTOWN05::DrawMap()
     map[2]->SetTexelSize(16, 16);
     map[2]->SetPos(87.0f + x, 92.0f + y - 14.0f);
     map[2]->rot = direc[2];
-#ifdef PC_PORT
     PC_UiMapKite(map[2]->dx, map[2]->dy, stepw / 100.0f, -steph / 100.0f); // (x, y above: pos / 100 * step)
-#endif
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
-#ifdef PC_PORT
     if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
         map[2]->MakePacketS(0, 1);
 
     IconX(px, x);
@@ -488,17 +418,13 @@ void ROOTTOWN05::DrawMap()
                 map[1]->SetPos(mapX + RT05ICONPOS[i].x, mapY + RT05ICONPOS[i].y - cy - addy - 59.0f);
                 RT05ICONPOS[i].tmpx = (int)(mapX + RT05ICONPOS[i].x);
                 RT05ICONPOS[i].tmpy = (int)(mapY + RT05ICONPOS[i].y - cy - addy - 59.0f);
-#ifdef PC_PORT
                 PC_UiMapIcon(5, RT05ICONPOS[i].x, RT05ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
-#endif
             }
             else {
                 map[1]->SetPos(6.0f + (mapX + RT05ICONPOS[i].x) - 54.0f, mapY + RT05ICONPOS[i].y - cy - addy - 59.0f);
                 RT05ICONPOS[i].tmpx = (int)(6.0f + (mapX + RT05ICONPOS[i].x) - 54.0f);
                 RT05ICONPOS[i].tmpy = (int)(mapY + RT05ICONPOS[i].y - cy - addy - 59.0f);
-#ifdef PC_PORT
                 PC_UiMapIcon(5, RT05ICONPOS[i].x, RT05ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
-#endif
                 FlipIcon(map[1]);
             }
 
@@ -646,13 +572,9 @@ void ROOTTOWN05::Draw()
     DrawObj2();
     DrawObj();
     DrawFloor();
-#ifdef PC_PORT
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
-#endif
     DrawMap();
-#ifdef PC_PORT
     PC_HudEnd();
-#endif
 
     for (i = 0; i < std::ssize(RT_MODELTABLE05); i++) {
         if (modelArray[i]->type == 0) {
@@ -683,7 +605,5 @@ void ROOTTOWN05::Draw()
     worldman->SetActiveLayer(0);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/town05_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/town05_registry.inc"

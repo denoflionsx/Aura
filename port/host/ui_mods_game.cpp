@@ -6,16 +6,6 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
 #include "ps2/ps2.h"
-#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
-#include "ps2/actions.h"
-#define IMOQ_UI_ACTIONS 1
-#endif
-
-#if __has_include("net/online.h") // (the online branch: game.players, request 60)
-#include "net/online.h"
-#include "net/presence.h"
-#define IMOQ_UI_PLAYERS 1
-#endif
 
 #include <cmath>
 #include <cstdio>
@@ -438,77 +428,7 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     }
 }
 
-#ifdef IMOQ_UI_ACTIONS
-// game.actions: what Kite can use now without a menu (port/game/actions.cpp publishes it each frame:
-// his skills and his items of the kinds used in a fight), for a mod's own hotbar. Test: a table.
-const imoq_action_entry* g_test_actions = nullptr;
-int g_test_actions_n = 0;
-
-int action_entries(imoq_action_entry* out, int max, int* active)
-{
-    if (g_test_actions) {
-        int n = g_test_actions_n < max ? g_test_actions_n : max;
-        for (int i = 0; i < n; i++) {
-            out[i] = g_test_actions[i];
-        }
-        *active = 1;
-        return n;
-    }
-    return imoq_actions_entries(out, max, active);
-}
-
-void push_actions(lua_State* L)
-{
-    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
-    int active = 0;
-    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
-    lua_createtable(L, 0, 2);
-    set_bool(L, "active", active != 0); // (they work now: a field, no menu)
-    lua_createtable(L, n, 0);
-    for (int i = 0; i < n; i++) {
-        const imoq_action_entry& e = entries[i];
-        lua_createtable(L, 0, 7);
-        set_str(L, "kind", e.kind == IMOQ_ACTION_SKILL ? "skill" : "item");
-        set_int(L, "id", e.kind == IMOQ_ACTION_ITEM ? (e.id & 0xFFFF) : e.id);
-        if (e.kind == IMOQ_ACTION_ITEM) {
-            set_int(L, "category", (e.id >> 16) & 0xFFFF);
-            set_int(L, "count", e.count);
-        }
-        else {
-            set_int(L, "sp_cost", e.cost);
-        }
-        set_str(L, "name", e.name);
-        set_bool(L, "usable", active && e.usable);
-        lua_rawseti(L, -2, i + 1);
-    }
-    lua_setfield(L, -2, "list");
-    lua_setfield(L, -2, "actions");
-}
-#endif
-
 } // namespace
-
-#ifdef IMOQ_UI_ACTIONS
-// input.use_skill / use_item: whether Kite can use (kind, id) now (game.actions lists it usable).
-bool action_usable(int kind, int id)
-{
-    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
-    int active = 0;
-    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
-    for (int i = 0; i < n; i++) {
-        if (entries[i].kind == kind && entries[i].id == id) {
-            return active && entries[i].usable;
-        }
-    }
-    return false;
-}
-
-void set_test_actions(const imoq_action_entry* e, int n)
-{
-    g_test_actions = e;
-    g_test_actions_n = n;
-}
-#endif
 
 namespace {
 imoq_ui_state g_cam; // the snapshot's camera (world_set_state)
@@ -701,52 +621,6 @@ int l_quit(lua_State* L)
     return 1;
 }
 
-#ifdef IMOQ_UI_PLAYERS
-const char* const kLootChoices[4] = { "", "need", "greed", "pass" };
-
-// --loot-native: the game asks in its party menu (menu.current's "loot_roll"), so game.loot is empty.
-bool loot_native()
-{
-    static const char* e = std::getenv("IMOQ_LOOT_NATIVE");
-    return e && *e && *e != '0';
-}
-
-// game.loot_choose(roll, choice): this player's choice in an open loot roll (game.loot's roll), choice
-// "need", "greed" or "pass" (or 1-3); false if the roll isn't open or already chosen, or the mod
-// may not act now (as menu.choose).
-int l_loot_choose(lua_State* L)
-{
-    int id = static_cast<int>(luaL_checkinteger(L, 1));
-    int choice = 0;
-    if (lua_type(L, 2) == LUA_TNUMBER) {
-        choice = static_cast<int>(lua_tointeger(L, 2));
-    }
-    else {
-        const char* c = luaL_checkstring(L, 2);
-        for (int k = 1; k <= 3; k++) {
-            if (std::strcmp(c, kLootChoices[k]) == 0) {
-                choice = k;
-            }
-        }
-    }
-    if (choice < 1 || choice > 3) {
-        return luaL_argerror(L, 2, "\"need\", \"greed\" or \"pass\"");
-    }
-    bool open = false;
-    if (online::started() && !loot_native()) {
-        for (const online::LootOffer& o : online::loot_offers()) {
-            open = open || (o.id == id && !o.chosen && !o.decided);
-        }
-    }
-    bool ok = open && may_act_menu(mod_of(L));
-    if (ok) {
-        online::loot_choose(id, choice);
-    }
-    lua_pushboolean(L, ok);
-    return 1;
-}
-#endif
-
 // The game table's lists, built when a mod first reads them in a frame (lazy_index): rebuilding
 // every list for every mod every frame was a quarter of a HUD mod's frame, read or not. Each
 // builder sets its fields on the table at the top of the stack.
@@ -798,171 +672,15 @@ void build_enemies(lua_State* L, const imoq_ui_state& s)
     lua_setfield(L, -2, "enemies");
 }
 
-#ifdef IMOQ_UI_PLAYERS
-// The other players in the session (request 60), as their games last said: imoq_presence_remotes
-// (port/net/online.cpp), with the party from online::party().
-struct Players {
-    imoq_remote r[IMOQ_MAX_REMOTES];
-    int n = 0;
-    online::Party party;
-    Players()
-    {
-        if (online::status().active) {
-            n = imoq_presence_remotes(r, IMOQ_MAX_REMOTES);
-            party = online::party();
-        }
-    }
-    const imoq_remote* by_name(const char* name) const
-    {
-        for (int i = 0; i < n; i++) {
-            if (r[i].has_info && std::strcmp(r[i].name, name) == 0) {
-                return &r[i];
-            }
-        }
-        return nullptr;
-    }
-    bool in_party(int peer) const
-    {
-        for (int m : party.members) {
-            if (m == peer) {
-                return party.in;
-            }
-        }
-        return false;
-    }
-};
-
-// A player's level, class, HP and SP and party, into the table on top.
-void set_player_fields(lua_State* L, const Players& p, const imoq_remote& r)
-{
-    set_int(L, "peer", r.peer);
-    set_int(L, "level", r.level);
-    set_int(L, "job", r.job);
-    set_str(L, "job_name", r.job >= 0 && r.job < 6 ? kJobs[r.job] : "");
-    set_int(L, "hp_max", r.maxhp);
-    set_int(L, "sp_max", r.maxsp);
-    if (r.has_state) {
-        set_int(L, "hp", r.state.hp);
-        set_int(L, "sp", r.state.sp);
-    }
-    set_bool(L, "in_party", p.in_party(r.peer));
-    set_bool(L, "leader", p.party.in && p.party.leader == r.peer);
-}
-
-void build_players(lua_State* L, const imoq_ui_state&)
-{
-    // game.players: { peer, name, level, job, job_name, hp, hp_max, sp, sp_max, in_party, leader,
-    // area, floor, block }, each other player in the session (those whose game hasn't said who
-    // they are yet left out).
-    Players p;
-    lua_createtable(L, p.n, 0);
-    int k = 0;
-    for (int i = 0; i < p.n; i++) {
-        const imoq_remote& r = p.r[i];
-        if (!r.has_info) {
-            continue;
-        }
-        lua_createtable(L, 0, 14);
-        set_str(L, "name", r.name);
-        set_player_fields(L, p, r);
-        if (r.has_state) {
-            static const char* const kAreas[3] = { "town", "field", "dungeon" };
-            set_str(L, "area", r.state.area >= 0 && r.state.area < 3 ? kAreas[r.state.area] : "away");
-            if (r.state.area == 2) {
-                set_int(L, "floor", r.state.floor);
-                set_int(L, "block", r.state.block);
-            }
-        }
-        lua_rawseti(L, -2, ++k);
-    }
-    lua_setfield(L, -2, "players");
-}
-
-void build_loot(lua_State* L, const imoq_ui_state&)
-{
-    // game.loot (request 62): the open Need/Greed rolls, oldest first, then their results for a few
-    // seconds: { roll, category, id, name, seconds_left, chosen, choice, decided, winner,
-    // winner_name, won, result, players = { { peer, name, you, choice, roll, winner } } }.
-    std::vector<online::LootOffer> offers;
-    if (online::started() && !loot_native()) {
-        offers = online::loot_offers();
-    }
-    lua_createtable(L, static_cast<int>(offers.size()), 0);
-    int k = 0;
-    for (const online::LootOffer& o : offers) {
-        lua_createtable(L, 0, 14);
-        set_int(L, "roll", o.id);
-        set_int(L, "category", o.item >> 16);
-        set_int(L, "id", o.item & 0xFFFF);
-        set_str(L, "name", o.name.c_str());
-        set_bool(L, "chosen", o.chosen);
-        if (o.chosen && o.choice >= 1 && o.choice <= 3) {
-            set_str(L, "choice", kLootChoices[o.choice]);
-        }
-        set_bool(L, "decided", o.decided);
-        if (o.decided) {
-            set_str(L, "result", o.result.c_str());
-            if (o.winner >= 0) {
-                set_int(L, "winner", o.winner);
-            }
-        }
-        else {
-            set_int(L, "seconds_left", o.seconds_left);
-        }
-        bool won = false;
-        lua_createtable(L, static_cast<int>(o.picks.size()), 0);
-        int j = 0;
-        for (const online::LootPick& p : o.picks) {
-            lua_createtable(L, 0, 5);
-            set_int(L, "peer", p.peer);
-            set_str(L, "name", p.name.c_str());
-            set_bool(L, "you", p.you);
-            if (p.choice >= 1 && p.choice <= 3) {
-                set_str(L, "choice", kLootChoices[p.choice]);
-            }
-            if (p.roll > 0) {
-                set_int(L, "roll", p.roll);
-            }
-            if (o.decided && p.peer == o.winner) {
-                set_bool(L, "winner", true);
-                won = p.you;
-            }
-            lua_rawseti(L, -2, ++j);
-        }
-        lua_setfield(L, -2, "players");
-        if (o.decided && o.winner >= 0) {
-            for (const online::LootPick& p : o.picks) {
-                if (p.peer == o.winner) {
-                    set_str(L, "winner_name", p.name.c_str());
-                }
-            }
-        }
-        set_bool(L, "won", won);
-        lua_rawseti(L, -2, ++k);
-    }
-    lua_setfield(L, -2, "loot");
-}
-#endif
-
 void build_npcs(lua_State* L, const imoq_ui_state& s)
 {
     // game.npcs (request 56): the people here, nearest first, with where their heads are on the
     // window (as the game raises speech bubbles: 0.9 of the height).
     static const char* const kNpcKinds[8] = { "cast", "player", "npc", "merchant", "elf_shop", "save_keeper", "breeder", "spring" };
-#ifdef IMOQ_UI_PLAYERS
-    Players players; // (a player's level, class, HP and SP: request 60)
-#endif
     lua_createtable(L, s.npc_count, 0);
     for (int i = 0; i < s.npc_count && i < IMOQ_UI_NPCS; i++) {
         const auto& n = s.npcs[i];
         lua_createtable(L, 0, 12);
-#ifdef IMOQ_UI_PLAYERS
-        if (n.kind == 1) {
-            if (const imoq_remote* r = players.by_name(n.name)) {
-                set_player_fields(L, players, *r);
-            }
-        }
-#endif
         set_int(L, "key", static_cast<lua_Integer>(n.key));
         set_str(L, "name", n.name);
         set_int(L, "type", n.type);
@@ -1031,13 +749,6 @@ void build_shop_gate(lua_State* L, const imoq_ui_state& s)
     push_shop_gate(L, s);
 }
 
-#ifdef IMOQ_UI_ACTIONS
-void build_actions(lua_State* L, const imoq_ui_state&)
-{
-    push_actions(L);
-}
-#endif
-
 struct Section {
     const char* field;
     void (*build)(lua_State*, const imoq_ui_state&);
@@ -1054,13 +765,6 @@ const Section kSections[] = {
     { "members", build_members },
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
-#ifdef IMOQ_UI_ACTIONS
-    { "actions", build_actions },
-#endif
-#ifdef IMOQ_UI_PLAYERS
-    { "players", build_players },
-    { "loot", build_loot },
-#endif
     { "map", build_map },
 };
 
@@ -1119,10 +823,6 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "restart");
     lua_pushcfunction(L, l_quit);
     lua_setfield(L, -2, "quit");
-#ifdef IMOQ_UI_PLAYERS
-    lua_pushcfunction(L, l_loot_choose);
-    lua_setfield(L, -2, "loot_choose");
-#endif
     // game.screen: the picture's rectangle in the window's pixels (where ImGui draws), and the UI scale.
     lua_createtable(L, 0, 5);
     float x = 0, y = 0, w = 0, h = 0;

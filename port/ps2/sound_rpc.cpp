@@ -1,12 +1,5 @@
-// The game's IOP sound modules as RPC services, driving port/ps2/audio.cpp:
-//   0x12346, 0x12347  SNDBASE.IRX: banks, the hardware synthesizer, the SQ sequencer
-//   0x12348           SEWORDS.IRX: streamed voice and BGM from VOICE/*.BIN
-//   0x12349           SEWORDS.IRX: cutscene PCM sent from the EE in blocks
-// plus libsdr's sceSdRemote (master volume) and the MIDI stream (libmsin) the game DMAs
-// to the IOP every frame for its sound effects.
-//
-// Commands arrive as the RPC function number (sndSYS.CPP). Those with bit 0x1000 send a
-// 64-byte structure; the rest send their argument in word 0. The reply's word 0 is the result.
+// IOP sound services for banks, sequences, voices and cutscene PCM.
+#include "include/pc_sound.h"
 #include "ps2/audio.h"
 #include "ps2/cdvd.h"
 #include "ps2/iop.h"
@@ -26,32 +19,6 @@
 #include <vector>
 
 namespace {
-
-// SND_DATALOAD (sndSYS.CPP): load a bank from SNDDATA.BIN into IOP and sound memory.
-struct DataLoad {
-    uint32_t iopAddr;
-    uint32_t ofs;
-    uint32_t hdSize;
-    uint32_t bdSize;
-    uint32_t sqSize;
-    uint32_t spuAddr;
-    char name[0x28];
-};
-
-// CCSND_ADD: the bank a synthesizer port plays.
-struct BankAddr {
-    uint32_t hdAddr;
-    uint32_t spuAddr;
-};
-
-// VOICE_BANK (sndlib.cpp): a stretch of a VOICE file to stream.
-struct VoiceBank {
-    uint32_t ofs;
-    uint32_t siz;
-    uint32_t mode;
-    uint32_t vol; // left << 16 | right, 0..0x7FFF
-    char fName[48];
-};
 
 // Where the game's MIDI stream buffer "is" on the IOP: returned by command 0x8010 and
 // recognised when sceSifSetDma targets it.
@@ -121,11 +88,11 @@ bool read_file(uint32_t lsn, uint32_t file_size, uint32_t offset, uint32_t size,
 
 // Commands 0x9210/0x9310: the header (and sequences) to IOP memory, the body to sound memory.
 // A bank in SNDDATA.BIN is header, sequences, then the body from the next sector.
-void load_bank(const DataLoad& load)
+void load_bank(const SoundBankLoad& load)
 {
     uint32_t lsn, size;
-    if (!find_file(load.name, &lsn, &size)) {
-        ps2_log("[snd] bank file %.40s not on the disc", load.name);
+    if (!find_file(load.fileName, &lsn, &size)) {
+        ps2_log("[snd] bank file %.40s not on the disc", load.fileName);
         return;
     }
     std::vector<uint8_t> data;
@@ -178,15 +145,15 @@ void sndbase(unsigned int fno, const void* send, int ssize, void* receive, int r
     uint32_t arg = word0(send, ssize);
     uint32_t reply = 0;
     if (fno == 0x9210 || fno == 0x9310) { // load the common effects bank / a music bank
-        DataLoad load;
+        SoundBankLoad load;
         if (structure(send, ssize, &load)) {
-            load.name[sizeof(load.name) - 1] = 0;
+            load.fileName[sizeof(load.fileName) - 1] = 0;
             load_bank(load);
             reply = load.bdSize; // the game waits for the body size
         }
     }
     else if (fno >= 0x9050 && fno <= 0x9053) { // a synthesizer port's bank
-        BankAddr bank;
+        SoundBankAddress bank;
         if (structure(send, ssize, &bank)) {
             audio::set_port_bank(static_cast<int>(fno - 0x9050), bank.hdAddr, bank.spuAddr);
         }
@@ -321,10 +288,6 @@ void sound_rpc_init()
     register_rpc(0x12349, sewords_pcm);
 }
 
-// The game's MIDI stream buffer (a sceCslMidiStream: size, valid bytes, data).
-// IOP memory the EE writes by SIF DMA into heap blocks (sceSifAllocIopHeap), which the
-// SPU2 block transfer plays from (the movie player's PCM ring).
-constexpr uint32_t kIopRamSize = 0x00200000;
 uint8_t* iop_ram()
 {
     static uint8_t* ram = [] {

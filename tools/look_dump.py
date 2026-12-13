@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns IMOQ_LOOK_DUMP files (port/game/appearance.cpp) into PNGs.
+"""Convert the textures extracted by tools/ccs_extract.py to PNGs.
 
     tools/look_dump.py DIR OUTDIR [--mark i,j,...]
 

@@ -82,7 +82,6 @@ public:
     void OnThinkEpitaphWave();
     void OnThinkDataDrainAtk();
     void OnThinkMagic();
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 3) {
@@ -106,7 +105,6 @@ public:
             anmw->Draw();
         }
     }
-#endif
 }; /* size 0x293d0 */
 
 static inline void HideCommandTarget(ccBoss* bs)
@@ -123,15 +121,6 @@ static inline void ShowCommandTarget(ccBoss* bs)
     if (ccMenu) {
         ccMenu->cursolOff = 0;
     }
-}
-
-inline void OpenDrainMenu(ccMenuCtrl* m, int n)
-{
-    m->streamNum = 98;
-    m->streamFlag = 1 << n;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
 }
 
 static const char* BOSS06AnmTbl[25] = {
@@ -200,7 +189,7 @@ void ccThBoss06(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss06Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         font->SetType(0);
@@ -390,7 +379,7 @@ int ccBoss06::ExecPatternIndex(int* _patTbl, int _index)
                     break;
                 }
 
-                targetChar = chTbl[abs(ccRand()) % chNum];
+                targetChar = chTbl[abs(ccRand() % chNum)];
             }
             else {
                 targetChar = SelectTarget(target, 999999.0f);
@@ -408,10 +397,8 @@ int ccBoss06::ExecPatternIndex(int* _patTbl, int _index)
         CalcTargetInfo();
 
         if (pattern == 10) {
-            int s[3] = { 0x9D, 0x9E, 0xA0 }; // Random sound; its play call is compiled out
-            s[abs(ccRand() % 3)];
-
-            ChangeAction(22, 3, 1);
+            ccRand(); // Keep the unused sound choice in the RNG sequence.
+        ChangeAction(22, 3, 1);
         }
         else {
             id = patTbl[index++];
@@ -1663,7 +1650,7 @@ void ccBoss06::OnThinkDataDrainAtk()
     case 1:
         if (cnt == 45) {
             pn = ccPartyManager.CheckMemberID(targetChar->base->id);
-            OpenDrainMenu(ccMenu, pn);
+            ccMenu->RequestStreamMenu(98, 1 << pn);
             actCount = 0;
             actProccess++;
         }
@@ -1707,7 +1694,7 @@ void ccBoss06::OnThinkMagic()
         {
             int tbl[4] = { 0xE4, 0xDC, 0xCC, 0x104 };
 
-            m_skillID = tbl[abs(ccSys->count % 4)];
+            m_skillID = tbl[ccSys->count % 4];
         }
         ccBossCinemaSkill(m_skillID);
         sceVu0FVECTOR vp, d, offset;
@@ -1780,7 +1767,5 @@ void ccBoss06::OnThinkMagic()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss06_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss06_registry.inc"

@@ -14,6 +14,7 @@
 #include "ps2/ps2_log.h"
 #include "ps2/targeting.h"
 
+#include <cstddef>
 #include <imgui.h>
 
 #include <algorithm>
@@ -38,6 +39,7 @@ enum Control {
 };
 constexpr int kButtonControls = C_LX_NEG;
 constexpr int kMaxBindings = 4;
+constexpr float kMaxWalk = 0.84f; // Below the threshold for leaving a run.
 
 struct ControlInfo {
     const char* key;   // name in imoq_input.ini
@@ -81,19 +83,16 @@ struct Source {
 
 struct Bindings {
     std::vector<Source> src[C_COUNT];
-    float deadzone = 0.15f;
+    int inner_deadzone = 5;
+    int outer_deadzone = 90;
     bool mouse_camera = false;   // the mouse turns the camera (the right stick)
     float mouse_sens = 1.0f;
     bool mouse_invert_y = false;
     bool mouse_hold = true;      // ...only while the right button is held (else always, the pointer captured)
     bool wheel_zoom = true;      // with the mouse camera, the wheel moves it nearer or farther (unless bound)
-    // Held: the left stick pushed at most this far, so Kite walks. The game ignores the first 48
-    // of the stick's 128 steps (syspad.cpp: SetAnalogStick) and runs above nine tenths of the
-    // rest (player.cpp); 0.8 here is its fastest walk.
     SDL_Scancode walk_key = SDL_SCANCODE_LSHIFT;
     float walk = 0.8f;
 };
-bool g_walking;
 
 Bindings g_bind;
 std::vector<SDL_Gamepad*> g_pads; // open gamepads, in connection order
@@ -105,6 +104,7 @@ float g_level[C_COUNT];           // last read strength of each control, 0..1 (w
 int g_capture = -1;
 int g_capture_slot = -1;
 bool g_capture_armed = false;
+bool sWaitForRelease = false;
 bool g_dirty = false;
 
 // The mouse, between updates: motion (the camera) and wheel steps, the latter held a few updates
@@ -119,45 +119,29 @@ float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put i
 float g_look_gx = 0, g_look_gy = 0;
 uint32_t g_motion_events = 0;
 
-Source key(SDL_Scancode k)
+Source key(SDL_Scancode code)
 {
-    Source s;
-    s.kind = Source::KEY;
-    s.index = k;
-    return s;
+    return { Source::KEY, code };
 }
 
-Source button(SDL_GamepadButton b)
+Source button(SDL_GamepadButton button)
 {
-    Source s;
-    s.kind = Source::PAD_BUTTON;
-    s.index = b;
-    return s;
+    return { Source::PAD_BUTTON, button };
 }
 
-Source axis(SDL_GamepadAxis a, int sign)
+Source axis(SDL_GamepadAxis axis, int sign)
 {
-    Source s;
-    s.kind = Source::PAD_AXIS;
-    s.index = a;
-    s.sign = sign;
-    return s;
+    return { Source::PAD_AXIS, axis, sign };
 }
 
-Source mouse(int b)
+Source mouse(int button)
 {
-    Source s;
-    s.kind = Source::MOUSE;
-    s.index = b;
-    return s;
+    return { Source::MOUSE, button };
 }
 
 Source wheel(int sign)
 {
-    Source s;
-    s.kind = Source::WHEEL;
-    s.sign = sign;
-    return s;
+    return { Source::WHEEL, 0, sign };
 }
 
 Bindings defaults()
@@ -275,6 +259,12 @@ SDL_Gamepad* chosen_pad()
     return g_pads.empty() ? nullptr : g_pads.front();
 }
 
+bool Is_Selected_Gamepad(SDL_JoystickID id)
+{
+    SDL_Gamepad* pad = chosen_pad();
+    return pad && SDL_GetGamepadID(pad) == id;
+}
+
 const char* face_label(SDL_Gamepad* p, SDL_GamepadButton b)
 {
     if (!p) {
@@ -337,11 +327,12 @@ void save()
         return;
     }
     std::fprintf(f,
-        "# IMOQ controls (edit in game: the ` menu, Game, Controller). Each PS2 control takes any\n"
-        "# number of inputs, comma-separated: key:<key>, mouse:left|middle|right|x1|x2, wheel:up|down,\n"
-        "# pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\ndeadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
-        "# Held: the left stick pushed at most this far, so you walk (0.45 slowest to 0.9)\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
-        g_bind.deadzone, g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
+        "# Aura controls (Game > Controller). Separate bindings with commas.\n"
+        "# key:<key>, mouse:<button>, wheel:up|down, pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
+        "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
+        "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
+        g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
+        g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
         g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
@@ -379,6 +370,9 @@ void load()
     // [gamepad] per control: read into bindings the same way.
     bool cleared[C_COUNT] = {};
     bool old_layout = false;
+    int inner = g_bind.inner_deadzone;
+    int outer = g_bind.outer_deadzone;
+    bool has_inner = false;
     std::string section;
     char line[1024];
     while (std::fgets(line, sizeof(line), f)) {
@@ -400,8 +394,23 @@ void load()
         }
         std::string k = l.substr(0, eq), v = l.substr(eq + 1);
         if (section == "[options]") {
-            if (k == "deadzone") {
-                g_bind.deadzone = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 0.9f);
+            if (k == "inner_deadzone" || k == "outer_deadzone" || k == "deadzone") {
+                char* end;
+                const float value = std::strtof(v.c_str(), &end);
+                if (end == v.c_str() || *end || !std::isfinite(value) || value < 0.0f || value > 1.0f) {
+                    continue;
+                }
+                const int percent = static_cast<int>(std::lround(value * 100.0f));
+                if (k == "outer_deadzone") {
+                    outer = percent;
+                }
+                else if (k == "inner_deadzone") {
+                    inner = percent;
+                    has_inner = true;
+                }
+                else if (!has_inner && percent != 15) {
+                    inner = percent; // Only migrate custom settings.
+                }
             }
             else if (k == "wheel_zoom") {
                 g_bind.wheel_zoom = std::atoi(v.c_str()) != 0;
@@ -422,7 +431,10 @@ void load()
                 g_bind.walk_key = v == "none" ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(v.c_str());
             }
             else if (k == "walk") {
-                g_bind.walk = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 1.0f);
+                const float walk = std::strtof(v.c_str(), nullptr);
+                if (std::isfinite(walk)) {
+                    g_bind.walk = std::clamp(walk, 0.4f, kMaxWalk);
+                }
             }
             continue;
         }
@@ -469,6 +481,10 @@ void load()
                 add_source(c, parse_pad(v));
             }
         }
+    }
+    if (inner < outer) {
+        g_bind.inner_deadzone = inner;
+        g_bind.outer_deadzone = outer;
     }
     std::fclose(f);
     if (old_layout) {
@@ -520,8 +536,7 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
         if (!p) {
             return 0.0f;
         }
-        // Raw deflection: stick pairs get a radial deadzone in stick_bytes(), and digital
-        // controls bound to an axis press at half travel.
+        // Apply the deadzone to each stick as a pair.
         float v = SDL_GetGamepadAxis(p, static_cast<SDL_GamepadAxis>(s.index)) / 32767.0f * static_cast<float>(s.sign);
         return std::clamp(v, 0.0f, 1.0f);
     }
@@ -530,33 +545,24 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
     }
 }
 
-uint8_t stick_byte(float v)
+uint8_t Stick_Byte(float value)
 {
-    // Centred on 127, never 128: the game's SetAnalogStick (syspad.cpp) only computes an
-    // angle when the Y byte differs from 128, so a pure left/right push read as "down".
-    v = std::clamp(v, -1.0f, 1.0f);
-    return static_cast<uint8_t>(std::lround(127.0f + v * (v < 0 ? 127.0f : 128.0f)));
+    return static_cast<uint8_t>(std::clamp(std::lround(128.0f + value * 128.0f), 0L, 255L));
 }
 
-// One stick's two bytes from its four direction levels. A radial deadzone, then the round
-// gate of a modern pad stretched onto the DualShock 2's square one: the game ignores each
-// axis within 48 of centre, so on a round gate diagonals lose their smaller axis and the
-// character snaps to the four directions.
-void stick_bytes(float xneg, float xpos, float yneg, float ypos, uint8_t* bx, uint8_t* by, float most = 1.0f)
+void Stick_Bytes(float x, float y, uint8_t& horizontal, uint8_t& vertical, float limit = 1.0f)
 {
-    float x = xpos - xneg;
-    float y = ypos - yneg;
-    float len = std::sqrt(x * x + y * y);
-    float dz = g_bind.deadzone;
-    if (len <= dz) {
-        *bx = stick_byte(0.0f);
-        *by = stick_byte(0.0f);
+    const float length = std::sqrt(x * x + y * y);
+    const float travel = length * 100.0f;
+    if (travel <= g_bind.inner_deadzone) {
+        horizontal = vertical = 128;
         return;
     }
-    float mag = std::min(most, (len - dz) / (1.0f - dz)); // most: the walk key's cap
-    float scale = mag / std::max(std::abs(x), std::abs(y));
-    *bx = stick_byte(x * scale);
-    *by = stick_byte(y * scale);
+
+    const float strength = (travel - g_bind.inner_deadzone) / (g_bind.outer_deadzone - g_bind.inner_deadzone);
+    const float scale = std::min(limit, strength) / length;
+    horizontal = Stick_Byte(x * scale);
+    vertical = Stick_Byte(y * scale);
 }
 
 // Mouse look's scale: the game's angle units (65536 a turn) per pixel of motion.
@@ -679,8 +685,12 @@ void event(const SDL_Event& e)
     case SDL_EVENT_GAMEPAD_REMOVED:
         for (size_t i = 0; i < g_pads.size(); i++) {
             if (SDL_GetGamepadID(g_pads[i]) == e.gdevice.which) {
+                if (g_pads[i] == chosen_pad()) {
+                    sWaitForRelease = false;
+                    g_capture = -1;
+                }
                 SDL_CloseGamepad(g_pads[i]);
-                g_pads.erase(g_pads.begin() + static_cast<long>(i));
+                g_pads.erase(g_pads.begin() + static_cast<std::ptrdiff_t>(i));
                 break;
             }
         }
@@ -790,13 +800,21 @@ void event(const SDL_Event& e)
         }
         return;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        if (g_capture >= 0) {
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        if (g_capture >= 0 && Is_Selected_Gamepad(e.gbutton.which)) {
+            // Bind a stick click on release so clicking both can cancel the rebind.
+            bool stick = e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+            if (stick != (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
+                return;
+            }
             captured(button(static_cast<SDL_GamepadButton>(e.gbutton.button)));
+            sWaitForRelease = true;
         }
         return;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (g_capture >= 0 && std::abs(e.gaxis.value) > 24000) {
+        if (g_capture >= 0 && std::abs(e.gaxis.value) > 24000 && Is_Selected_Gamepad(e.gaxis.which)) {
             captured(axis(static_cast<SDL_GamepadAxis>(e.gaxis.axis), e.gaxis.value < 0 ? -1 : 1));
+            sWaitForRelease = true;
         }
         return;
     default:
@@ -897,11 +915,68 @@ std::string key_use(int scancode)
     return "";
 }
 
+void Wait_For_Release()
+{
+    sWaitForRelease = true;
+}
+
+SDL_Gamepad* Navigation_Pad()
+{
+    return capturing() || sWaitForRelease ? nullptr : chosen_pad();
+}
+
+static bool Pad_Held(SDL_Gamepad* pad)
+{
+    for (int button_index = 0; button_index < SDL_GAMEPAD_BUTTON_COUNT; ++button_index) {
+        if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(button_index))) {
+            return true;
+        }
+    }
+    for (int axis_index = 0; axis_index < SDL_GAMEPAD_AXIS_COUNT; ++axis_index) {
+        if (std::abs(SDL_GetGamepadAxis(pad, static_cast<SDL_GamepadAxis>(axis_index))) > 8000) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void Update_Menu_Chord(SDL_Gamepad* pad)
+{
+    if (!pad) {
+        if (overlay::Controller_Menu()) {
+            overlay::Toggle_Controller_Menu();
+        }
+        sWaitForRelease = false;
+        return;
+    }
+    if (sWaitForRelease) {
+        sWaitForRelease = Pad_Held(pad);
+        return;
+    }
+    if (!SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+        return;
+    }
+    if (!capturing()) {
+        overlay::Toggle_Controller_Menu();
+        return;
+    }
+    g_capture = -1;
+#ifdef IMOQ_UI_MODS
+    if (ui_mods::hotkey_capturing()) {
+        ui_mods::hotkey_key(SDL_SCANCODE_ESCAPE, 0, false, false);
+    }
+#endif
+    sWaitForRelease = true;
+}
+
 void update()
 {
+    SDL_Gamepad* controller = chosen_pad();
+    Update_Menu_Chord(controller);
+
     // The game's name entry asks for typed text while it's open (port/ps2/text_input.h).
     {
-        bool want = ps2::text::wanted();
+        bool want = ps2::text::wanted() && !overlay::Controller_Menu();
 #ifdef IMOQ_UI_MODS
         want = want && !ui_mods::menu_takes_pad(); // (a mod draws the registration screen: the keys are its text boxes')
 #endif
@@ -1034,7 +1109,7 @@ void update()
     }
     // Targeting: Tab, Shift+Tab, Esc (port/game/targeting.cpp).
     {
-        bool on = imoq_target_active() && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+        bool on = imoq_target_active() && !overlay::Controller_Menu() && !capturing() && !g_text_mode && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
         static const SDL_Scancode target_keys[2] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE };
         static bool target_was[2];
         for (int i = 0; i < 2; i++) {
@@ -1046,7 +1121,7 @@ void update()
             target_was[i] = down;
         }
     }
-    SDL_Gamepad* p = chosen_pad();
+    SDL_Gamepad* p = controller;
     // Co-op: port 2 gets a gamepad other than port 1's; with only one, port 1 keeps the
     // keyboard and mouse and the gamepad goes to port 2.
     SDL_Gamepad* p2 = nullptr;
@@ -1061,9 +1136,12 @@ void update()
             p2 = p;
             p = nullptr;
         }
-        static SDL_Gamepad* logged = reinterpret_cast<SDL_Gamepad*>(1);
-        if (p2 != logged) {
-            logged = p2;
+        static bool logged = false;
+        static SDL_JoystickID last_port2 = 0;
+        const SDL_JoystickID port2 = p2 ? SDL_GetGamepadID(p2) : 0;
+        if (!logged || port2 != last_port2) {
+            logged = true;
+            last_port2 = port2;
             const char* n2 = p2 ? SDL_GetGamepadName(p2) : nullptr;
             const char* n1 = p ? SDL_GetGamepadName(p) : nullptr;
             ps2_log("[input] co-op: port 1 = keyboard%s%s, port 2 = %s", p ? " + " : "", p ? (n1 ? n1 : "gamepad") : "",
@@ -1079,24 +1157,24 @@ void update()
             level[c] = v;
         }
     };
-    auto pad_state = [&](const float* level) {
+    auto pad_state = [&](const float* level, SDL_Gamepad* device, float push) {
         ps2::PadState pad;
         pad.connected = true;
-        if (!capturing()) {
+        const bool reserved = device && device == controller && (overlay::Controller_Menu() || sWaitForRelease);
+        if (!reserved && !capturing()) {
             for (int c = 0; c < kButtonControls; c++) {
                 if (level[c] >= 0.5f) {
                     pad.buttons |= kControls[c].bit;
                 }
             }
-            stick_bytes(level[C_LX_NEG], level[C_LX_POS], level[C_LY_NEG], level[C_LY_POS], &pad.lx, &pad.ly, g_walking ? g_bind.walk : 1.0f);
-            stick_bytes(level[C_RX_NEG], level[C_RX_POS], level[C_RY_NEG], level[C_RY_POS], &pad.rx, &pad.ry);
+            Stick_Bytes(level[C_LX_POS] - level[C_LX_NEG], level[C_LY_POS] - level[C_LY_NEG], pad.lx, pad.ly, push);
+            Stick_Bytes(level[C_RX_POS] - level[C_RX_NEG], level[C_RY_POS] - level[C_RY_NEG], pad.rx, pad.ry);
         }
         return pad;
     };
     levels(p, true, g_level);
-    g_walking = g_bind.walk_key && keys[g_bind.walk_key];
-    ps2::PadState pad1 = pad_state(g_level);
-    g_walking = false; // (port 1's only)
+    const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
+    ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
     // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
     // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
@@ -1131,7 +1209,7 @@ void update()
         if (p2) {
             float level[C_COUNT];
             levels(p2, false, level);
-            pad2 = pad_state(level);
+            pad2 = pad_state(level, p2, 1.0f);
         }
         ps2::pad_set_state(1, pad2);
     }
@@ -1163,12 +1241,15 @@ void draw_window(bool* open)
         ImGui::EndCombo();
     }
     bool changed = false;
-    changed |= ImGui::SliderFloat("Stick deadzone", &g_bind.deadzone, 0.0f, 0.6f, "%.2f");
+    changed |= ImGui::SliderInt("Inner deadzone", &g_bind.inner_deadzone, 0, g_bind.outer_deadzone - 1, "%d%%", ImGuiSliderFlags_AlwaysClamp);
     bool done = ImGui::IsItemDeactivatedAfterEdit();
-    changed |= ImGui::SliderFloat("Walk push (with the walk key)", &g_bind.walk, 0.45f, 0.9f, "%.2f");
+    changed |= ImGui::SliderInt("Outer deadzone", &g_bind.outer_deadzone, g_bind.inner_deadzone + 1, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    done |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::TextDisabled("Both sticks reach full input at the outer deadzone.");
+    changed |= ImGui::SliderFloat("Walk speed", &g_bind.walk, 0.45f, kMaxWalk, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     done |= ImGui::IsItemDeactivatedAfterEdit();
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Holding %s pushes the left stick at most this far, so Kite walks.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");
+        ImGui::SetTooltip("Hold %s to walk.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");
     }
     if (ImGui::Checkbox("Mouse turns the camera", &g_bind.mouse_camera)) {
         save();
@@ -1205,7 +1286,11 @@ void draw_window(bool* open)
         save();
     }
     if (g_capture >= 0) {
-        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Press a key, a mouse button, the wheel, or a gamepad input for %s (Esc cancels)", kControls[g_capture].label);
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Input for %s (Esc or L3 + R3 cancels)", kControls[g_capture].label);
+    }
+    else if (overlay::Controller_Menu()) {
+        const char* clear = face_label(cur, SDL_GAMEPAD_BUTTON_NORTH);
+        ImGui::TextDisabled("Select a binding to change it, %s to clear, + to add.", clear ? clear : "top face button");
     }
     else {
         ImGui::TextDisabled("Click an input to change it, right-click it to remove it, + to add one (up to %d).", kMaxBindings);
@@ -1232,7 +1317,7 @@ void draw_window(bool* open)
                     g_capture_slot = i;
                     g_capture_armed = false;
                 }
-                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right) || (overlay::Controller_Menu() && ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp))) {
                     remove = i;
                 }
                 ImGui::SameLine();

@@ -7,7 +7,6 @@
 #include "source/sndlib.h"
 #include "source/vector.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 #include "system/libcc3d.h"
 #include "system/libccs.h"
@@ -30,13 +29,11 @@ public:
     /* 0x35C */ float goldAccel;
     /* 0x360 */ sceVu0FVECTOR goldEscPos;
     /* 0x370 */ int goldEscCnt;
-    /* 0x374 */ ccEnemyWeaponCtrl* wc;
-    /* 0x378 */ ccEnemyDustCtrl* dc;
 
     ccEnemyG(ccEntry* ent);
-    unsigned char freeze();
-    void think();
-    void action();
+    unsigned char freeze() override;
+    void think() override;
+    void action() override;
     void moveEG();
     void moveEGG();
     void checkGold();
@@ -44,8 +41,8 @@ public:
     void thinkGold();
     void moveGold();
     void actEscapeGold(float spd);
-    void exclusive();
-    void note(ccAnmNote* note);
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x380 */
 
 static const float sPi = 3.1415927f;
@@ -185,27 +182,9 @@ static ccEnemyDustInfo egg1DustInfo[5] = {
     { 7, 6, 30, 0, 50, 100, 3.0f, 10.0f, { -70.0f, -180.0f, 0.0f, 1.0f } },
 };
 
-static void ccDestEnemyG(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyG(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyG(ent);
-    return ew;
-}
-
-static void ccDestEnemyG(ccEntryObj* obj)
-{
-    ccEnemyG* gw = (ccEnemyG*)obj;
-    ccEnemyWeaponCtrl* wc;
-    ccEnemyDustCtrl* dc;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    dc = gw->dc;
-    ccDeleteEnemyResource(dc);
+    return new ccEnemyG(ent);
 }
 
 ccEnemyG::ccEnemyG(ccEntry* ent)
@@ -323,51 +302,49 @@ ccEnemyG::ccEnemyG(ccEntry* ent)
         checkGold();
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
 
-        wc = new ccEnemyWeaponCtrl(2, egx1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, egx1WpInfo, this);
         break;
     case 1:
 
-        wc = new ccEnemyWeaponCtrl(1, egn1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, egn1WpInfo, this);
         break;
     case 2:
 
-        wc = new ccEnemyWeaponCtrl(1, egf1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, egf1WpInfo, this);
         break;
     case 3:
 
-        wc = new ccEnemyWeaponCtrl(1, egk1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, egk1WpInfo, this);
         break;
     case 4:
 
-        wc = new ccEnemyWeaponCtrl(1, egm1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, egm1WpInfo, this);
         break;
     case 5:
 
-        wc = new ccEnemyWeaponCtrl(1, ego1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, ego1WpInfo, this);
         break;
     case 6:
 
-        wc = new ccEnemyWeaponCtrl(3, egg1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, egg1WpInfo, this);
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 1:
     case 2:
     case 3:
     case 4:
-        dc = new ccEnemyDustCtrl(1, egn1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(1, egn1DustInfo, this);
         break;
     case 5:
-        dc = new ccEnemyDustCtrl(3, ego1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(3, ego1DustInfo, this);
         break;
     case 6:
-        dc = new ccEnemyDustCtrl(5, egg1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(5, egg1DustInfo, this);
         break;
     }
 
@@ -390,7 +367,6 @@ ccEnemyG::ccEnemyG(ccEntry* ent)
         break;
     }
 
-    destFunc = ccDestEnemyG;
 }
 
 unsigned char ccEnemyG::freeze()
@@ -1485,12 +1461,12 @@ void ccEnemyG::actEscapeGold(float zoom)
 
 void ccEnemyG::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 
     if (PC_IsFixedTick() && goldFlag && anmNum == 7) {
@@ -1545,21 +1521,19 @@ void ccEnemyG::exclusive()
 
 void ccEnemyG::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 
     switch (note->event) {
     case 1:
     case 2:
-        if (dc) {
-            dc->ctrl(this, 1);
+        if (Dust) {
+            Dust->ctrl(this, 1);
         }
         break;
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyG_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyG_registry.inc"

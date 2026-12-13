@@ -4,7 +4,7 @@
 #include <iterator>
 #include "source/constants.h"
 #include "imoq/pool.h"
-#include "imoq/vector.h"
+#include <vector>
 
 #include "libvu0.h"
 #include "source/ccnavi.h"
@@ -330,8 +330,8 @@ public:
     /* 0x08 */ short nextID;
     imoq::BlockPool<ccAISysMsg> msgBuff { 16 }; // grows in blocks; free messages have state 0
     /* 0x18C */ ccAISysMsg msgHistory[16];
-    imoq::Vector<ccAIEntry*> entry; // AI-driven characters; grows as characters are added
-    imoq::Vector<ccAI*> entryAI;
+    std::vector<ccAIEntry*> entry; // AI-driven characters; grows as characters are added
+    std::vector<ccAI*> entryAI;
 
     ccAISystem();
     int AddEntry(ccAI* a, ccAIEntry* p);

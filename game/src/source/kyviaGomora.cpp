@@ -18,6 +18,7 @@
 #include "source/skill.h"
 #include <iterator>
 
+
 static signed short GomoList1_1[5] = { 3, 3, 3, 2, 0 };
 static signed short GomoList1_2[5] = { 0, 1, 1, 1, 2 };
 static signed short GomoList1_3[5] = { 3, 3, 0, 1, 2 };
@@ -83,7 +84,7 @@ void ccThkyviaGomora(ccTscb* tscb)
     bs = new kyviaGomora;
     tscb->func = ccThkyviaGomoraDelete;
     tscb->tmng = bs;
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         bs->Main();
@@ -1678,7 +1679,7 @@ void kyviaGomora::SetAtkPoint()
 
     AtkVec3[0] += ccRand() % 4 * 15;
     AtkVec3[1] += ccRand() % 4 * 15;
-    AtkVec3[2] += (float)fabs(ccRand() % 6 * 8);
+    AtkVec3[2] += abs(ccRand() % 6) * 8;
 
     AtkVec4[2] -= AtkTarBase->height / 2.0f;
 
@@ -1700,7 +1701,5 @@ void kyviaGomora::SetMasterPos(sceVu0FVECTOR* POS)
     sceVu0AddVector(pos, pos, OffSet);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/kyviaGomora_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/kyviaGomora_registry.inc"

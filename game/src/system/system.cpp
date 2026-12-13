@@ -1,6 +1,11 @@
 
+#include "pc_memory.h"
 #include "system/libcc3d.h"
 #include "system/sysdl.h"
+#include "pc_exec_assets.h"
+#include "pc_render.h"
+#include "pc_vk_render.h"
+#include <cstring>
 
 #include "system/sysmem.cpp"
 #include "system/sysdebug.cpp"
@@ -18,7 +23,6 @@
 #include "cchalt.h"
 #include "eekernel.h"
 #include "eeregs.h"
-#include "libdev.h"
 #include "libsdr.h"
 #include "libvu0.h"
 #include "sifrpc.h"
@@ -28,19 +32,8 @@
 #include "system/syshelper.h"
 #include "system/syspcm.h"
 #include "system/system.h"
-#ifdef PC_PORT
-#include "pc_render.h"
-#endif
 #include "system/sysframe.h"
 #include "system/sysview.h"
-
-#define DmaAddr(a) ((upointer)(a) & 0x0FFFFFFF)
-
-struct INTCList {
-    int cause;
-
-    int (*handler)(int);
-};
 
 #include "system/vucode.h"
 
@@ -49,17 +42,16 @@ static void ccRefrashDL();
 sceVu0FVECTOR col255to1Vector = { 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f };
 sceVu0FVECTOR FZeroVector = { 0.0f, 0.0f, 0.0f, 0.0f };
 sceVu0FVECTOR FZeroPosition = { 0.0f, 0.0f, 0.0f, 1.0f };
-ccChunkIndex nullTexIndex = { 0, "NULL", 0x300 };
-ccChunkIndex nullClutIndex = { 0, "NULL", 0x400 };
+ccChunkIndex nullTexIndex = { .name = "NULL", .ccstag = 0x300 };
+ccChunkIndex nullClutIndex = { .name = "NULL", .ccstag = 0x400 };
 const ulong alphaBlendTbl[9] = {
     0x44, 0x48, 0x42, 0x09, 0x09, 0x8000000064, 0x8000000068, 0x8000000062, 0x8000000064,
 };
 
 ccSystem* ccSys;
-unsigned char dma1trans;
+static bool sDmaActive;
 unsigned int tick;
 
-INTCList IntcList[1] = { { 0, 0 } };
 
 inline int ccGetFramePageNum(unsigned char psm, unsigned short w, int h)
 {
@@ -130,146 +122,55 @@ inline void ccResetViewFrameAll()
     }
 }
 
-#ifdef PC_PORT
-#include "pc_vk_render.h"
 extern "C" unsigned long long PC_DisplayAspectGen(void);
 void PC_RefreshLayerScreens(void); // port/game/ws_boards.cpp
 void PC_HeapDmaCallback(void* tag, void* packet); // port/game/heap_debug.cpp
-#endif
-static void DmacVIF1()
+
+static int DmacVIF1(int)
 {
-    unsigned int dStat;
-    unsigned int d1chcr;
-    unsigned int id;
-    unsigned int irq;
-    unsigned int asp;
-    ccDmaFuncTag* ft;
-    dStat = *D_STAT;
-
-    if (dStat & 0x4000) {
-        goto ret;
+    if (*D_STAT & 0xE000) {
+        return 0;
     }
 
-    if (dStat & 0x2000) {
-        goto ret;
+    unsigned int tag_id = *D1_CHCR >> 28;
+    if (tag_id != 0x7 && tag_id != 0) {
+        return 0;
     }
 
-    if (dStat & 0x8000) {
-        goto ret;
-    }
-
-    d1chcr = *D1_CHCR;
-    id = (d1chcr >> 24) & 0x70;
-    irq = (d1chcr >> 31) & 1;
-    asp = (d1chcr >> 4) & 3;
-
-    if (irq == 1) {
-        return;
-    }
-
-    if (id == 0x50 && asp == 2) {
-        return;
-    }
-
-    if (id == 0x60 && asp == 0) {
-        return;
-    }
-
-    if (id != 0x70 && id != 0) {
-        return;
-    }
-    ft = (ccDmaFuncTag*)(*D1_MADR - 0x10);
-
-    if (ft->dmaTag.next == 0) {
+    auto* last = reinterpret_cast<sceDmaTag*>(static_cast<upointer>(*D1_MADR) - sizeof(sceDmaTag));
+    if (!last->next) {
         ccSys->vif1Pcount = *T0_COUNT;
-#ifdef PC_PORT
         if (PC_VkActive()) {
             PC_VkEndFrame();
         }
-#endif
         iDisableDmac(1);
-        dma1trans = 0;
-        ExitHandler();
-        return;
+        sDmaActive = false;
+        return 0;
     }
 
-    if (ft->dmaTag2.p[0]) {
-#ifdef PC_PORT
-        PC_HeapDmaCallback((void*)ft, (void*)ft->dmaTag2.p[1]); // IMOQ_HEAP_CHECK: in a live block?
-#endif
-        ((void (*)(void*))ft->dmaTag2.p[0])((void*)ft->dmaTag2.p[1]);
+    auto* tag = reinterpret_cast<ccDmaFuncTag*>(last);
+    if (tag->Callback) {
+        PC_HeapDmaCallback(tag, tag->Data);
+        tag->Callback(tag->Data);
     }
 
     *D1_QWC = 0;
     *D1_MADR = 0;
-#ifdef PC_PORT
-    *D1_TADR = DmaAddr((sceDmaTag*)ft->dmaTag2.next);
-#else
-    *D1_TADR = DmaAddr(ft->dmaTag2.next);
-#endif
+    *D1_TADR = PC_Guest_Address(tag->dmaTag2.next);
     iFlushCache(0);
     *D1_CHCR = 0x145;
-
-    ExitHandler();
-    return;
-ret:
-    return;
+    return 0;
 }
 
-static void VSyncCallBack()
+static int VSyncCallBack(int)
 {
     ccSys->frameRateCnt++;
     tick++;
-    ExitHandler();
-}
-
-#ifdef __EMSCRIPTEN__
-// The web build: wasm calls through a function pointer only with the function's own type, so the
-// handlers (void(), cast to int(int) below) are called through these.
-static int DmacVIF1Handler(int)
-{
-    DmacVIF1();
     return 0;
-}
-
-static int VSyncCallBackHandler(int)
-{
-    VSyncCallBack();
-    return 0;
-}
-#define DmacVIF1 DmacVIF1Handler
-#define VSyncCallBack VSyncCallBackHandler
-#endif
-
-static void ccAddIntcHandlers()
-{
-    INTCList* e;
-
-    for (e = IntcList; e->cause; e++) {
-        AddIntcHandler(e->cause, e->handler, -1);
-        EnableIntc(e->cause);
-    }
-}
-
-static void ccAddDmacHandlers()
-{
-    AddDmacHandler(1, (int (*)(int))DmacVIF1, 0);
-}
-
-static inline void InitDLSortBuff()
-{
-    ccDLSort::buffTop = (ccDLSortNode*)ccMalloc(0x5000);
-    ccDLSort::buffEnd = (ccDLSortNode*)((char*)ccDLSort::buffTop + 0x5000);
-    ccDLSort::buffNow = ccDLSort::buffTop;
 }
 
 void InitCCSys()
 {
-    unsigned int* data;
-    int i;
-
-    sceDevVif0Reset();
-    sceDevVu0Reset();
     sceGsResetPath();
     sceDmaReset(1);
 
@@ -277,24 +178,19 @@ void InitCCSys()
     sceSifInitIopHeap();
     sceSdRemoteInit();
 
-    data = (unsigned int*)ccMalloc(0x40000);
-    for (i = 0; i < 0x10000; i++) {
-        data[i] = 0;
-    }
-    {
-        int i;
-        sceGsLoadImage gs_limage;
-        for (i = 0; i < 0x100000; i += 0x10000) {
-            sceGsSetDefLoadImage(&gs_limage, i / 64, 4, 0, 0, 0, 256, 256);
-            FlushCache(0);
-            sceGsExecLoadImage(&gs_limage, (u_long128*)data);
-            sceGsSyncPath(0, 0);
-        }
+    constexpr int pixels = 256 * 256;
+    auto* data = static_cast<u_long128*>(ccMalloc(pixels * sizeof(u32)));
+    std::memset(data, 0, pixels * sizeof(u32));
+    for (int offset = 0; offset < 0x100000; offset += pixels) {
+        sceGsLoadImage image;
+        sceGsSetDefLoadImage(&image, offset / 64, 4, 0, 0, 0, 256, 256);
+        FlushCache(0);
+        sceGsExecLoadImage(&image, data);
+        sceGsSyncPath(0, 0);
     }
     ccFree(data);
 
-    ccAddDmacHandlers();
-    ccAddIntcHandlers();
+    AddDmacHandler(1, DmacVIF1, 0);
 
     ccSys = new ccSystem;
     ccSys->Init();
@@ -303,19 +199,12 @@ void InitCCSys()
     *T0_COUNT = 0;
     ccSys->vif1Pcount = 0;
     ccSys->cpuPcount = 0;
-    sceDmaChan* dma0;
-
-    dma0 = sceDmaGetChan(0);
+    auto* dma0 = sceDmaGetChan(0);
     dma0->chcr.TTE = 1;
-    sceDmaSend(dma0, &mcVu0_Top);
+    sceDmaSend(dma0, PC_Executable_Assets().VU0);
 
-#ifdef PC_PORT
-    // Packets are larger with native pointers and the GPU renderer's mesh records: the PS2's
-    // 3 MiB ran out in crowded scenes (Vol. 4's Lia Fail gathering lost the town's draws)
-    ccSys->sysPacket = new ccDrawPacket(0x900000);
-#else
-    ccSys->sysPacket = new ccDrawPacket(0x300000);
-#endif
+    // Native pointers and GPU mesh records need more space in crowded scenes.
+    ccSys->sysPacket = new ccDrawPacket(9 * 1024 * 1024);
 
     sysLayer.Init(0, 0);
     ccLayer::active = &sysLayer;
@@ -324,7 +213,7 @@ void InitCCSys()
     ccSys->stillLayer.Init(0x7FFF, ccSys->debugLayer.view);
     ccRefrashDL();
 
-    InitDLSortBuff();
+    ccDLSort::Reset();
 
     fontInit();
 
@@ -353,9 +242,10 @@ void ccSystem::Ctrl()
         do {
             if (sceGsSyncPath(0, 0)) {
                 sceGsResetPath();
-                *(volatile unsigned char*)&dma1trans = 0;
+                sDmaActive = false;
             }
-        } while (*(volatile unsigned char*)&dma1trans == 1);
+        } while (sDmaActive);
+        Collect_Retired_Textures();
 
         if (!vblankMode) {
             if (PC_DynamicTimestepWanted()) {
@@ -364,14 +254,14 @@ void ccSystem::Ctrl()
             else {
                 do {
                     sceGsSyncV(0);
-                } while (frameRate > *(volatile int*)&frameRateCnt);
+                } while (frameRate > frameRateCnt);
             }
         }
 
         *T0_COUNT = 0;
         PC_TimestepAdvance(frameRate);
         if (PC_IsFixedTick()) {
-            *(volatile int*)&frameRateCnt = 0;
+            frameRateCnt = 0;
 
             count++;
         }
@@ -388,7 +278,6 @@ void ccSystem::Ctrl()
         }
 
         fontSend(&stillLayer);
-#ifdef PC_PORT
         {
             static unsigned long long s_lastAspectGen = 0;
             unsigned long long curGen = PC_DisplayAspectGen();
@@ -397,17 +286,14 @@ void ccSystem::Ctrl()
                 PC_RefreshLayerScreens();
             }
         }
-#endif
         ccLayer::AddAll(rootTagDMA1);
 
         if (changeScreen < 0) {
-#ifdef PC_PORT
             PC_RenderFrame(); // (the records the lists hold are the next frame's: interpolated frames)
             if (PC_VkActive()) {
                 PC_VkSetFrameBuffers((unsigned int)fbuffAdrs[0], (unsigned int)fbuffAdrs[1], page);
                 PC_VkBeginFrame(screenW, screenH, bgColor);
             }
-#endif
             SendDMA();
             iEnableDmac(1);
         }
@@ -416,7 +302,7 @@ void ccSystem::Ctrl()
 
         ccRefrashDL();
 
-        ccDLSort::buffNow = ccDLSort::buffTop;
+        ccDLSort::Reset();
     } while (stillFlag == 1);
 
     font = fontDef;
@@ -431,18 +317,9 @@ static void ccRefrashDL()
     ccDrawPacket::UnifyFreeWorkAll();
 }
 
-#ifdef PC_PORT
-extern "C" void* PC_Scratchpad(void); // the port's scratchpad (retail: the PS2's, at 0x70000000)
-#endif
 static inline void ResetSpad()
 {
-#ifdef PC_PORT
-    ccSys->spadAdrs = (upointer)PC_Scratchpad();
-    ccSys->spadWork = (upointer)PC_Scratchpad();
-#else
-    ccSys->spadAdrs = 0x70000000;
-    ccSys->spadWork = 0x70000000;
-#endif
+    ccSys->spadAdrs = ccSys->spadWork = PC_Scratchpad();
     ccSys->spadSw = 1;
 }
 
@@ -504,8 +381,9 @@ void ccSystem::RefrashDMA()
     sendTagDMA1 = dp;
     *(u_long128*)dp = 0;
     dp->id = 0x30;
-    dp->next = (sceDmaTag*)&ccInitDL_dsmS;
-    dp->qwc = ((upointer)&ccInitDL_dsmE - (upointer)&ccInitDL_dsmS + 15) >> 4;
+    auto& display_list = PC_Executable_Assets().DisplayList;
+    dp->next = reinterpret_cast<sceDmaTag*>(display_list);
+    dp->qwc = sizeof(display_list) / 16;
     dp++;
 
     rootTagDMA1 = dp;
@@ -527,12 +405,12 @@ void ccSystem::SendDMA()
 
     *D1_QWC = 0;
     *D1_MADR = 0;
-    *D1_TADR = DmaAddr(sendTagDMA1);
+    *D1_TADR = PC_Guest_Address(sendTagDMA1);
 
     *D_STAT = 2;
     FlushCache(0);
 
-    dma1trans = 1;
+    sDmaActive = true;
     DIntr();
     *D_ENABLEW = *D_ENABLER | 0x10000;
     *D1_CHCR = 0x145;
@@ -743,14 +621,9 @@ void ccSystem::SetScreenModeMain()
 
     SetDisplayOffset(gsDisplayDxOffs, gsDisplayDyOffs);
 
-    sceGsSyncVCallback((int (*)(int))VSyncCallBack);
+    sceGsSyncVCallback(VSyncCallBack);
 
     ccResetViewFrameAll();
 
     changeScreen_hf = -1;
 }
-
-#ifdef PC_PORT
-#include "pc_text.h"
-#include "source/system_registry.inc" // (the asset tools' text and tables)
-#endif

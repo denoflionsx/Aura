@@ -1,4 +1,5 @@
-// Debug overlay, Graphics & Display settings, DPI-aware ImGui scaling, and Drag-and-Drop HUD Editor.
+#include "include/pc_frames.h"
+#include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
 #include "host/config_file.h"
 
@@ -9,12 +10,12 @@
 #endif
 #include "ps2/dynlib.h"
 #include "ps2/game_hooks.h"
+#include "ps2/text_input.h"
 #include "ps2/gs.h"
 #include "ps2/perf.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/status.h"
-#include "ps2/text_input.h"
 #include "ps2/vu.h"
 #include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
@@ -25,6 +26,7 @@
 #endif
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 #ifdef IMOQ_VULKAN
@@ -49,12 +51,12 @@
 #include <deque>
 #include <map>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 extern "C" float PC_Widescreen2DScale(void);
-extern "C" long g_host_frame;
 
 namespace host::overlay {
 
@@ -72,6 +74,8 @@ vk::Renderer* g_vk = nullptr;
 
 bool g_ready = false, g_drawn = false;
 bool g_menu_visible = false, g_visible = false, g_graphics_visible = false;
+bool sControllerMenu = false;
+bool sFocusToolbar = false;
 bool g_controls_visible = false, g_party_visible = false, g_warp_visible = false, g_mods_visible = false;
 std::string g_busy;
 Clock::time_point g_busy_since;
@@ -163,7 +167,7 @@ Snapshot take(float frame_ms)
 {
     const auto& c = ps2::perf::counters();
     auto r = [](const std::atomic<uint64_t>& a) { return a.load(std::memory_order_relaxed); };
-    return { Clock::now(), r(c.game_frames), static_cast<uint64_t>(g_host_frame),
+    return { Clock::now(), r(c.game_frames), static_cast<uint64_t>(gHostFrame.load()),
         r(c.ee_dma_wait_ns), r(c.ee_vsync_wait_ns), r(c.dma_busy_ns), r(c.raster_busy_ns), frame_ms };
 }
 
@@ -198,31 +202,21 @@ Rates compute(const std::deque<Snapshot>& hist)
     return r;
 }
 
-std::string report_context()
+std::string Report_Context()
 {
-    std::string out;
-    {
-        std::string version;
-        std::FILE* f = std::fopen((std::filesystem::u8path(ps2::exe_dir()) / "version.txt").string().c_str(), "rb");
-        if (f) {
-            char v[96] = {};
-            std::fgets(v, sizeof v, f);
-            std::fclose(f);
-            version = v;
-            while (!version.empty() && (version.back() == '\n' || version.back() == '\r')) {
-                version.pop_back();
-            }
-        }
-        out += "Build: " + (version.empty() ? std::string("a development build (no version.txt)") : version.substr(0, 12)) + "\n";
-    }
-    static char scene[6144];
+    std::ifstream file(std::filesystem::u8path(ps2::exe_dir()) / "version.txt");
+    std::string version;
+    std::getline(file, version);
+    std::string out = "Build: " + (version.empty() ? "development" : version.substr(0, 12)) + "\n";
+
+    char scene[6144]{};
     imoq_scene_report(scene, sizeof scene);
     out += scene;
 #ifdef IMOQ_HAVE_ASSETS
-    std::vector<std::string> mods = assets::mods_loaded();
     out += "Mods:";
-    for (const std::string& m : mods) {
-        out += " " + m + ";";
+    const auto mods = assets::mods_loaded();
+    for (const auto& mod : mods) {
+        out += " " + mod + ";";
     }
     out += mods.empty() ? " none\n" : "\n";
 #endif
@@ -233,8 +227,8 @@ std::string report(const Rates& r)
 {
     char buf[2048];
     int n = std::snprintf(buf, sizeof(buf),
-        "IMOQ performance (last %.1f s, host frame %ld)\nDisplay: %.1f fps, frame time avg %.1f ms, max %.1f ms\nGame: %.1f fps; Process RAM: %.1f MiB\n",
-        r.secs, g_host_frame, r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, process_ram_mib());
+        "Aura performance (last %.1f s, host frame %ld)\nDisplay: %.1f fps, frame time avg %.1f ms, max %.1f ms\nGame: %.1f fps; Process RAM: %.1f MiB\n",
+        r.secs, gHostFrame.load(), r.host_fps, r.frame_ms_avg, r.frame_ms_max, r.game_fps, process_ram_mib());
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid()) {
         auto st = g_vk->stats();
@@ -250,7 +244,7 @@ std::string report(const Rates& r)
             mem.vma_allocated_bytes / (1024.0 * 1024.0));
     }
 #endif
-    return std::string(buf) + report_context();
+    return std::string(buf) + Report_Context();
 }
 
 void plot(const char* label, const std::deque<float>& d, float lo, float hi, const char* overlay)
@@ -258,7 +252,7 @@ void plot(const char* label, const std::deque<float>& d, float lo, float hi, con
     float v[kHistory];
     int n = static_cast<int>(d.size());
     for (int i = 0; i < n; i++) v[i] = d[static_cast<size_t>(i)];
-    ImGui::PlotLines(label, v, n, 0, overlay, lo, hi, ImVec2(0, 50));
+    ImGui::PlotLines(label, v, n, 0, overlay, lo, hi, ImVec2(0, px(50)));
 }
 
 struct CoopLabel { const char* text = nullptr; ImVec4 color {}; };
@@ -312,7 +306,22 @@ void draw_hud_layout_editor()
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vw * 0.5f, vp->Pos.y + 36.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.90f);
     if (ImGui::Begin("##hud_edit_bar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted("HUD Layout Edit Mode — Drag box to move, drag highlighted corner or scroll to resize.");
+        if (sControllerMenu) {
+            auto position = [&](const char* label, float& x, float& y) {
+                float offset[] = { x, y };
+                ImGui::SetNextItemWidth(px(200));
+                if (ImGui::SliderFloat2(label, offset, -1.0f, 1.0f, "%.2f")) {
+                    x = offset[0];
+                    y = offset[1];
+                    changed = true;
+                }
+            };
+            position("Minimap position", s.hud_minimap_dx, s.hud_minimap_dy);
+            position("Party position", s.hud_party_dx, s.hud_party_dy);
+        }
+        else {
+            ImGui::TextUnformatted("Drag to move. Drag a corner or scroll to resize.");
+        }
         ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat("Minimap##hud_ms", &s.hud_minimap_scale, 0.4f, 1.5f, "%.2fx");
         ImGui::SameLine(); ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat("Party##hud_ps", &s.hud_party_scale, 0.4f, 1.5f, "%.2fx");
         ImGui::SameLine(); if (ImGui::Button("Reset")) { settings::reset_hud_layout(s); changed = true; }
@@ -358,7 +367,8 @@ void draw_hud_layout_editor()
         ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(16.0f, 16.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
         ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
-            | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+            | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+            | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing;
 
         char wid[32]; std::snprintf(wid, sizeof(wid), "##hud_proxy_%d", id);
         if (ImGui::Begin(wid, nullptr, flags)) {
@@ -604,7 +614,7 @@ void draw_perf(const Rates& r)
         if (r.cpu_raster) ImGui::BulletText("CPU Rasterizer: %d threads, %.0f%% busy", r.raster_threads, r.raster_busy_pct);
     }
     ImGui::Separator();
-    ImGui::Text("Host frame %ld   CPU threads %u", g_host_frame, std::thread::hardware_concurrency());
+    ImGui::Text("Host frame %ld   CPU threads %u", gHostFrame.load(), std::thread::hardware_concurrency());
     if (ImGui::Button("Copy report")) SDL_SetClipboardText(report(r).c_str());
     ImGui::SameLine(); if (ImGui::Button("Graphics...")) g_graphics_visible = true;
     ImGui::SameLine(); if (ImGui::Button("Controller...")) g_controls_visible = true;
@@ -719,10 +729,12 @@ void draw_confirm()
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(px(100), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button("Cancel", ImVec2(px(100), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             g_confirm = 0;
             ImGui::CloseCurrentPopup();
+            sFocusToolbar = sControllerMenu;
         }
+        ImGui::SetItemDefaultFocus();
         ImGui::EndPopup();
     }
     else {
@@ -732,10 +744,23 @@ void draw_confirm()
 
 void draw_menu()
 {
-    if (!ImGui::BeginMainMenuBar()) return;
+    if (!ImGui::BeginMainMenuBar()) {
+        return;
+    }
+    if (sFocusToolbar) {
+        // The main menu bar has its own navigation layer.
+        ImGui::SetWindowFocus();
+        ImGui::SetFocusID(ImGui::GetID("Game"), ImGui::GetCurrentWindow());
+        ImGui::SetNavCursorVisible(true);
+        sFocusToolbar = false;
+    }
     if (ImGui::BeginMenu("Game")) {
         ImGui::MenuItem("Graphics & Display", "F2", &g_graphics_visible);
         ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+        bool smooth_running = imoq_smooth_running();
+        if (ImGui::MenuItem("Smooth run cycles", nullptr, &smooth_running)) {
+            config::set("smooth-running", smooth_running ? "true" : "");
+        }
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif
@@ -759,9 +784,12 @@ void draw_menu()
 #ifdef IMOQ_UI_MODS
     ui_mods::draw_menu();
 #endif
-    const char* hint = "` menu  |  F2 graphics";
-    ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2);
-    ImGui::TextDisabled("%s", hint);
+    const char* hint = sControllerMenu ? "D-pad  Move  |  L3 + R3  Close" : "` or L3 + R3  Menu  |  F2  Graphics";
+    const float hint_x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2;
+    if (hint_x > ImGui::GetCursorPosX()) {
+        ImGui::SameLine(hint_x);
+        ImGui::TextDisabled("%s", hint);
+    }
     ImGui::EndMainMenuBar();
 }
 
@@ -1090,6 +1118,41 @@ bool wants_pointer()
         || g_party_visible || g_warp_visible || g_mods_visible || g_confirm || settings::get().hud_edit_mode);
 }
 
+bool Controller_Menu()
+{
+    return sControllerMenu;
+}
+
+static void Close_Panels()
+{
+    g_visible = g_graphics_visible = g_controls_visible = false;
+    g_party_visible = g_warp_visible = g_mods_visible = false;
+    RenderSettings current = settings::get();
+    if (current.hud_edit_mode) {
+        current.hud_edit_mode = false;
+        settings::set(current);
+        settings::save();
+    }
+}
+
+void Toggle_Controller_Menu()
+{
+    if (!g_ready || g_modal || !g_busy.empty()) {
+        return;
+    }
+    if (sControllerMenu) {
+        Close_Panels();
+        g_confirm = 0;
+        if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) {
+            ImGui::ClosePopupToLevel(0, true);
+        }
+    }
+    input::Wait_For_Release();
+    sControllerMenu = !sControllerMenu;
+    g_menu_visible = sControllerMenu;
+    sFocusToolbar = sControllerMenu;
+}
+
 void ask_restart()
 {
     g_confirm = 1;
@@ -1126,14 +1189,23 @@ std::string key_use(int sc, int mods)
 void event(const SDL_Event& e)
 {
     if (!g_ready) return;
-    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) g_dpi_dirty = true;
+    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
+        g_dpi_dirty = true;
+    }
     const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
     // Mods' hotkeys (input.bind), and the Mods window's rebinding of one (it takes the key).
     if (e.type == SDL_EVENT_KEY_DOWN && ui_mods::hotkey_key(e.key.scancode, e.key.mod, e.key.repeat, typing)) return;
 #endif
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !typing) {
-        if (e.key.scancode == SDL_SCANCODE_GRAVE) g_menu_visible = !g_menu_visible;
+        if (e.key.scancode == SDL_SCANCODE_GRAVE) {
+            if (sControllerMenu) {
+                Toggle_Controller_Menu();
+            }
+            else {
+                g_menu_visible = !g_menu_visible;
+            }
+        }
         else if (e.key.scancode == SDL_SCANCODE_F2) g_graphics_visible = !g_graphics_visible;
 #ifdef IMOQ_UI_MODS
         if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
@@ -1150,13 +1222,6 @@ void event(const SDL_Event& e)
 void set_modal(void (*draw)())
 {
     g_modal = draw;
-    ImGuiIO& io = ImGui::GetIO(); // (the pad and keys move through it)
-    if (draw) {
-        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
-    }
-    else {
-        io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
-    }
 }
 
 void set_busy(const std::string& title)
@@ -1221,18 +1286,51 @@ void frame()
         }
     }
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
+    bool navigate = g_modal != nullptr;
+#ifdef IMOQ_UI_MODS
+    navigate |= ui_mods::menu_takes_pad();
+#endif
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigNavCursorVisibleAlways = sControllerMenu;
+    io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+    if (navigate) {
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+    }
+    if (sControllerMenu) {
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    }
     if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
-    if (!shown) { auto& io = ImGui::GetIO(); io.ClearEventsQueue(); io.ClearInputKeys(); io.ClearInputMouse(); }
+    if (!shown) {
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+    }
     shown = true;
 
 #ifdef IMOQ_VULKAN
     if (g_vk) ImGui_ImplVulkan_NewFrame(); else
 #endif
     ImGui_ImplSDLRenderer3_NewFrame();
+    SDL_Gamepad* controller = input::Navigation_Pad();
+    ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &controller, controller ? 1 : 0);
     ImGui_ImplSDL3_NewFrame();
+    // ImGui handles Back inside a popup, a child window or an active widget first.
+    ImGuiContext& context = *ImGui::GetCurrentContext();
+    const bool back = sControllerMenu && !context.ActiveId && context.OpenPopupStack.empty()
+        && !(context.NavWindow && (context.NavWindow->Flags & ImGuiWindowFlags_ChildWindow));
     ImGui::NewFrame();
+    if (back && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+        if (context.NavWindow && context.NavWindow->Flags & ImGuiWindowFlags_MenuBar) {
+            Toggle_Controller_Menu();
+        }
+        else {
+            Close_Panels();
+            hud_edit = false;
+            sFocusToolbar = true;
+        }
+    }
 #ifdef IMOQ_UI_MODS
     if (ui_mods_on) {
         ui_mods::frame(); // (first: the mods' parts are under the overlay's windows)
@@ -1252,6 +1350,9 @@ void frame()
     }
     if (!g_busy.empty()) draw_busy();
     if (g_modal) g_modal();
+    if (sControllerMenu && !context.NavWindow) {
+        sFocusToolbar = true;
+    }
     if (g_menu_visible) draw_menu();
     if (g_confirm) draw_confirm();
     if (g_graphics_visible) draw_graphics_window();

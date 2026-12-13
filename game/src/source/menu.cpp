@@ -1,3 +1,4 @@
+#include <vector>
 #include "source/testhook.h"
 #include "source/menu.h"
 #include "source/debugmode.h"
@@ -14,7 +15,6 @@ extern const char anmXdhfram1[];
 
 #include "source/effect.h"
 #include "source/evmng.h"
-#ifdef PC_PORT
 #include "pc_hud.h"
 // waitCount delays count ticks; returns the count before this tick's step.
 static inline int PC_MenuWait(short& wc)
@@ -25,7 +25,6 @@ static inline int PC_MenuWait(short& wc)
     }
     return cur;
 }
-#endif
 #include "source/itemlist.h"
 #include "source/itemtbl.h"
 #include "source/shoplist.h"
@@ -67,13 +66,9 @@ static inline int PC_MenuWait(short& wc)
 #include "source/strmsg.h"
 #include "source/book.h"
 #include "source/desktop_flags.h"
-#ifdef PC_PORT
 #include "pc_input.h"
-#endif
-#ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
-#endif
 
 #include "system/fade.h"
 #include "system/font.h"
@@ -156,17 +151,13 @@ public:
     void Draw();
     int Select();
 }; /* size 0xA0 */
-#ifdef PC_PORT
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
-#endif
-#ifdef PC_PORT
 // The port's local co-op (port/game/coop.cpp): player 2's own copy of the party member menu.
 int PC_CoopMenuActive();
 int PC_CoopMemberIndex();
 void PC_CoopSetMember(ccChar* cp);
 ccChar* PC_CoopItemUser(ccChar* kite);
 void PC_CoopOrder(ccChar* target, int skill);
-#endif
 
 static void ccThEquipMenu(ccTscb* tscb);
 static void ccThPartyAdd(ccTscb* tsm);
@@ -495,10 +486,7 @@ static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 ccMenuCtrl* ccMenu;
 
 static ccMenuList menuList[std::size(menuElementData)];
-#ifdef PC_PORT
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
-#endif
-#ifdef PC_PORT
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
 // merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
 int PC_ShopItems(int* out, int* kind)
@@ -522,8 +510,6 @@ int PC_ShopItems(int* out, int* kind)
     }
     return n;
 }
-#endif
-#ifdef PC_PORT
 // port/game/ui_actions.cpp (UI mods' menu.act "equip"): the equipment menu's change on the
 // character (its model's new part), waited for as AddSpcItem waits for it.
 void PC_UiEquipShow(int ca, int ln, int id)
@@ -565,8 +551,6 @@ int PC_PickupSource(int prev)
     }
     return 0;
 }
-#endif
-#ifdef PC_PORT
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
@@ -599,7 +583,6 @@ int PC_MenuSkillRows(short* ids, signed char* pages, signed char* rows, int max)
     }
     return n;
 }
-#endif
 // One list per menu screen; add a screen by appending to menuElementData.
 static_assert(std::size(menuElementData) == kMenuCount);
 
@@ -765,18 +748,7 @@ static inline ccGusoRaceRank* RaceRecord(ccSaveData* s, int course)
     return s->raceRank[course - 1];
 }
 
-// How often a course's prize for a placing has been given; both count from 1
-static inline int RacePrizeCount(ccSaveData* s, int course, int rank)
-{
-    return s->raceRankFlag[course - 1][rank - 1];
-}
-
-static inline void AddRacePrizeCount(ccSaveData* s, int course, int rank)
-{
-    s->raceRankFlag[course - 1][rank - 1]++;
-}
-
-static inline int RacePrizeCount(int course, int rank)
+static char& RacePrizeCount(int course, int rank)
 {
     return saveData->raceRankFlag[course - 1][rank - 1];
 }
@@ -816,7 +788,6 @@ static inline int CanCall(ccSaveData* s, int id)
     return s->partyMemberCall & (1 << id);
 }
 
-#ifdef PC_PORT
 // UI mods' party actions (issue #2, request 27; port/game/ui_actions.cpp), without the Party menu: what
 // its pages do once the player has confirmed (the mod asks its own questions). Town only, as the
 // menu. Add: the member's call (PartyInMenu's checks, then its ccThPartyAdd), its thread deleted
@@ -1075,7 +1046,6 @@ int PC_UiAreaBattleLevel()
     }
     return ltp;
 }
-#endif
 
 static inline const char* TitleOf(ccMenuList* ml)
 {
@@ -1132,8 +1102,7 @@ static inline void ExtractListNames(ccMenuCtrl* m)
     short n;
     int i;
 
-    str = (char*)ccSys->spadAdrs;
-    ccSys->spadAdrs += 0xC0;
+    str = static_cast<char*>(ccSpadAlloc(0xC0));
     data = CurList(m)->data;
     n = CurList(m)->y;
     str[0] = 0;
@@ -1142,7 +1111,7 @@ static inline void ExtractListNames(ccMenuCtrl* m)
     }
 
     m->menuKanji->Extract(str);
-    ccSys->spadAdrs = (upointer)str;
+    ccSpadFree(str);
 }
 
 static void ccThMenuDelete(void* m);
@@ -1315,11 +1284,7 @@ ccMenuCtrl::ccMenuCtrl()
     itemIcon->CopyTex(menuIcon);
     itemIcon->SetDrawLayer(menuLayer);
     menuBg = new ccSprite;
-#ifdef PC_PORT
     menuBg->SetPrim(28, 0); // dynamic ultrawide columns (up to ~32:9+)
-#else
-    menuBg->SetPrim(8, 0);
-#endif
     menuBg->SetTex("xwin_bg", "TEX_xwin_bg0", 1);
     menuBg->SetDrawLayer(menuLayer);
     menuBg->SetTexPos(0, 0, 1);
@@ -1395,13 +1360,6 @@ void ccMenuCtrl::InitMenuList()
 
 // Added to a hit party panel as its flash fades
 static const unsigned int panelFlashTbl[5] = { 0x2A2A2A, 0x3F3F3F, 0x545454, 0x696969, 0x7F7F7F };
-static inline void SetAlpha4(int a, ccSprite* s)
-{
-    s->color[0][1] = (s->color[0][1] & 0xFF) | ((ulong)a << 32);
-    s->color[1][1] = (s->color[1][1] & 0xFF) | ((ulong)a << 32);
-    s->color[2][1] = (s->color[2][1] & 0xFF) | ((ulong)a << 32);
-    s->color[3][1] = (s->color[3][1] & 0xFF) | ((ulong)a << 32);
-}
 
 // Corner 0's colour as 0xAABBGGRR
 static inline ulong GetColor(ccSprite* s)
@@ -1495,7 +1453,6 @@ static inline int EvStatusOf(ccEvent* e)
 extern "C" const unsigned char menuSlashStr[8] = "/";
 void ccMenuCtrl::Disp()
 {
-    ccMenuList* ml;
     int i;
     int n0 = 0;
     int n1 = 0;
@@ -1507,7 +1464,6 @@ void ccMenuCtrl::Disp()
     int bc;
     int sel;
 
-    ml = &menuList[menu];
     exDefX = 0;
     font = menuFont;
     bc = 0;
@@ -1614,7 +1570,8 @@ void ccMenuCtrl::Disp()
         ExceptionDisp();
     }
 
-    if (alpha) {
+    if (alpha && menu >= 0 && menu < std::ssize(menuList)) {
+        auto* ml = &menuList[menu];
         switch (ml->disp) {
         case 4:
         case 5:
@@ -1758,7 +1715,6 @@ void ccMenuCtrl::Disp()
     if (bgAlpha) {
         SetSpriteColor0(*(ccSprite* volatile*)&menuBg, ccSpriteColorTable[bgCol]);
         menuBg->SetAlpha(bgAlpha);
-#ifdef PC_PORT
         {
             // Dynamic ultrawide coverage: add enough 128px columns on each side for any aspect ratio.
             float wide = PC_Widescreen2DScale();
@@ -1776,12 +1732,6 @@ void ccMenuCtrl::Disp()
                 menuBg->MakePacket(0, 1);
             }
         }
-#else
-        for (i = 0; i < 8; i++) {
-            menuBg->SetDrawPos((i % 4) * 128, (i / 4) * 224);
-            menuBg->MakePacket(0, 1);
-        }
-#endif
     }
 
     if (fixed) {
@@ -2142,13 +2092,9 @@ void ccMenuCtrl::Disp()
                         hv[1] = 440;
                     }
 
-#ifdef PC_PORT
                     // The arrows are drawn at u 98-153 in TEX_xwindo00; 0x63 starts each cell a column late, so the top
                     // right one showed the next arrow's edge (the PS2's sampling hid it).
                     targetCursol->SetTexPos(0x62, 0x80, 4);
-#else
-                    targetCursol->SetTexPos(0x63, 0x80, 4);
-#endif
                     targetCursol->SetTexelSize(14, 16);
                     targetCursol->SetDrawSize(14.0f, 16.0f);
                     targetCursol->SetCenter(0.0f, 0.0f);
@@ -2241,13 +2187,9 @@ void ccMenuCtrl::Disp()
 
         subTarget.clear();
 
-#ifdef PC_PORT
         // (a UI mod's target panel instead: docs/ui-mods.md; a person's name plate, npc_names: request 56;
         // people: 0x8 0x10 0xD00 0x200 0x1000 0x8000000, the spring 0x400000, as gamectrl.cpp's Action)
         if (targetAlpha && !imoq_hud_hidden(PC_HUD_TARGET) && !(imoq_hud_hidden(PC_HUD_NPC_NAMES) && (cmndt->base->type & 0x8401F18) && !(cmndt->base->type & 0xE7))) {
-#else
-        if (targetAlpha) {
-#endif
             SetSpriteColor0(menuWindow, ccSpriteColorTable[7]);
             menuWindow->SetAlpha(targetAlpha);
             menuWindow->SetPos(35.0f, 96.0f);
@@ -2511,9 +2453,7 @@ void ccMenuCtrl::Disp()
                 nameKanjiPr->SetAlpha(panelAlpha);
                 font->SetType(2);
                 alertSE = 0;
-#ifdef PC_PORT
                 PC_HudBegin(2); // the HUD scale option: the party's panels, toward the bottom left
-#endif
                 for (i = 0; i < std::ssize(ccPartyManager.memberChar); i++) {
                     if (ccPartyManager.memberChar[i]) {
                         cmnd = ccPartyManager.memberChar[i];
@@ -2558,9 +2498,7 @@ void ccMenuCtrl::Disp()
                             flash = panelFlashTbl[flash];
                         }
 
-#ifdef PC_PORT
                         if (!imoq_hud_hidden(PC_HUD_PARTY_PANELS)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
                             FacePanelDisp(
                                 i * 170,
                                 bure + 352,
@@ -2574,15 +2512,11 @@ void ccMenuCtrl::Disp()
                                 fcol,
                                 flash
                             );
-#ifdef PC_PORT
                         if (!imoq_hud_hidden(PC_HUD_CONDITIONS))
-#endif
                             ConditionIconDisp(cmnd, i * 170 + 12, facePanelY + bure, panelAlpha);
                     }
                 }
-#ifdef PC_PORT
                 PC_HudEnd();
-#endif
             }
 
             if (!compulsionGameOver) {
@@ -2614,12 +2548,10 @@ void ccMenuCtrl::Disp()
                         sceVu0CopyVector(posE, FZeroVector);
                         posE[2] = 160.0f;
                         tpc = ccCalcTagPosChar(cmnd, hvE, posE, 1);
-#ifdef PC_PORT
                         if (tpc == 1 && imoq_hud_hidden(PC_HUD_ENEMY_BARS)) {
                             // (a UI mod draws its own: docs/ui-mods.md; the off-screen pointers stay)
                         }
                         else
-#endif
                             if (tpc == 1) {
                             float d;
                             int a;
@@ -2801,9 +2733,7 @@ void ccMenuCtrl::Disp()
             ccCtrlFlyFont(i);
             if (!still) {
                 ccDamUprStr::CtrlAll();
-#ifdef PC_PORT
                 if (!imoq_hud_hidden(PC_HUD_DAMAGE))
-#endif
                     if (compulsionGameOver < 2) {
                         ccDamUprStr::DrawAll();
                     }
@@ -4026,7 +3956,6 @@ void ccMenuCtrl::Disp()
 
 // lim: bit 1 clamps row, bit 0 page; af restarts the help fade
 // Returns bit 0 = row moved, bit 1 = page moved
-#ifdef PC_PORT
         int PC_CursorRowAt(float x, float y, int sn, int kmin, int kmax); // menuwin.cpp
 #define PC_WHEEL(dir) PC_WheelStep(dir) // (the mouse wheel steps through a list, pc_input.h)
         // A list with the mouse (Select, SelectScr): the row under the pointer (found from where the
@@ -4060,9 +3989,6 @@ void ccMenuCtrl::Disp()
             }
             PC_BackToCancel(saveData->assignPADcancel);
         }
-#else
-#define PC_WHEEL(dir) 0
-#endif
         int ccMenuCtrl::Select(int pn, int lim, int af)
         {
             ccMenuList* ml;
@@ -4072,11 +3998,9 @@ void ccMenuCtrl::Disp()
 
             ml = &menuList[menu];
             ret = 0;
-#ifdef PC_PORT
             if (ml->y > 0) {
                 PC_MenuPointer(ml, 0, ml->y - 1);
             }
-#endif
 
             msn = ml->select;
             mpn = ml->page;
@@ -4190,7 +4114,6 @@ void ccMenuCtrl::Disp()
 
             ml = &menuList[menu];
             ret = 0;
-#ifdef PC_PORT
             {
                 int last = ml->dy + ml->y - 1;
                 if (last > ml->my - 1) {
@@ -4198,7 +4121,6 @@ void ccMenuCtrl::Disp()
                 }
                 PC_MenuPointer(ml, ml->dy, last);
             }
-#endif
             msn = ml->select;
             mpn = ml->page;
             if ((ccSys->pad[0].repeat & 0x1000) || PC_WHEEL(-1)) {
@@ -4362,7 +4284,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::SetMerchantCamera()
         {
             MenuCameraScratch* s;
-            s = (MenuCameraScratch*)ccSpadAlloc(sizeof(MenuCameraScratch));
+            s = static_cast<MenuCameraScratch*>(ccSpadAlloc(sizeof(MenuCameraScratch)));
 
             changeCamera(3);
             if (cmndTarget->GetType() & 0x08000000) {
@@ -4400,7 +4322,7 @@ void ccMenuCtrl::Disp()
                 cameraSetRot(s->dirc, camID);
             }
 
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
 
         // 240 behind the player, turned 12 degrees aside
@@ -4409,7 +4331,7 @@ void ccMenuCtrl::Disp()
             MenuCameraScratch* s;
             float dirc;
 
-            s = (MenuCameraScratch*)ccSpadAlloc(sizeof(MenuCameraScratch));
+            s = static_cast<MenuCameraScratch*>(ccSpadAlloc(sizeof(MenuCameraScratch)));
             changeCamera(3);
             sceVu0CopyVector(s->view, cmndTargetPrev->pos);
             s->view[2] += 100.0f;
@@ -4437,7 +4359,7 @@ void ccMenuCtrl::Disp()
             cameraSetPos(s->pos, camID);
             cameraGetRot(s->dirc, camID);
             cameraSetRot(s->dirc, camID);
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
 
         // Protect marker pn on c for 60 frames
@@ -4948,12 +4870,6 @@ void ccMenuCtrl::Disp()
             for (;;) {
                 tsmMenu->Breath(1);
                 ccTestMenuFrame();
-                ccTestHook.menuId = ccMenu->menu;
-                if (ccMenu->menu >= 0 && ccMenu->menu < std::ssize(menuList)) {
-                    ccTestHook.menuSelect = menuList[ccMenu->menu].select;
-                    ccTestHook.menuPage = menuList[ccMenu->menu].page;
-                }
-
                 n = ccMenu->openReqNum;
                 if (n >= 0) {
                     if (n & kMenuOpenNoWindow) {
@@ -4963,7 +4879,14 @@ void ccMenuCtrl::Disp()
                         ccMenu->OpenMenu(n);
                     }
                 }
-#ifdef PC_PORT
+
+                // Data Drain can play a whole cutscene before the next menu update.
+                ccTestHook.menuId = ccMenu->menu;
+                if (ccMenu->menu >= 0 && ccMenu->menu < std::ssize(menuList)) {
+                    ccTestHook.menuSelect = menuList[ccMenu->menu].select;
+                    ccTestHook.menuPage = menuList[ccMenu->menu].page;
+                }
+
                 // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp):
                 // Cancel pressed into the open menu, again every few passes until it's closed, so each menu
                 // leaves through its own exit (a keeper's or merchant's camera and map put back, the NPC let
@@ -5000,7 +4923,6 @@ void ccMenuCtrl::Disp()
                 }
                 PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
                 PC_AutosavePoll();
-#endif
 
                 n = ccMenu->CheckMenuType();
                 if (n == kMenuIdle) {
@@ -5418,7 +5340,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -5561,13 +5483,11 @@ void ccMenuCtrl::Disp()
                         exceptionDisp = 2;
                         proccess = 20;
                     }
-#ifdef PC_PORT
                     // Player 2 only picks their party member: the member list page, on their current one.
                     if (PC_CoopMenuActive()) {
                         ml->page = ml->pageNum - 1;
                         ml->select = PC_CoopMemberIndex();
                     }
-#endif
                     if (firstTime) {
                         for (i = 1; i < 3; i++) {
                             chatEquipStatus[i - 1] = -1;
@@ -5582,12 +5502,7 @@ void ccMenuCtrl::Disp()
                 ccEquipment* eq;
                 int y;
                 i = ml->page;
-#ifdef PC_PORT
                 Select(PC_CoopMenuActive() ? 1 : 2, 0, 1);
-#else
-
-                Select(2, 0, 1);
-#endif
 
                 if (i != ml->page) {
                     kanjiAlpha = -24;
@@ -5648,11 +5563,9 @@ void ccMenuCtrl::Disp()
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
                             if (cmnd) {
                                 if (y == ml->select) {
-#ifdef PC_PORT
                                     if (PC_CoopMenuActive()) {
                                         PC_CoopSetMember(cmnd);
                                     }
-#endif
                                     chatMember = ml->select;
                                     menuList[kMenuChat1].select = 0;
                                     ChangeMenu(kMenuChat1);
@@ -5670,11 +5583,7 @@ void ccMenuCtrl::Disp()
                 ccEquipment* eq;
                 int y;
                 i = ml->page;
-#ifdef PC_PORT
                 SelectScr(PC_CoopMenuActive() ? 1 : 3, 0, 0);
-#else
-                SelectScr(3, 0, 0);
-#endif
                 if (i != ml->page) {
                     kanjiAlpha = -24;
                 }
@@ -5760,11 +5669,9 @@ void ccMenuCtrl::Disp()
                             cmnd = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
                             if (cmnd) {
                                 if (y == ml->select) {
-#ifdef PC_PORT
                                     if (PC_CoopMenuActive()) {
                                         PC_CoopSetMember(cmnd);
                                     }
-#endif
                                     chatMember = ml->select;
                                     menuList[kMenuChat1].select = 0;
                                     ChangeMenu(kMenuChat1);
@@ -5780,7 +5687,7 @@ void ccMenuCtrl::Disp()
                 break;
             }
             case 50:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     CloseMenu();
                 }
@@ -5963,11 +5870,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::ChatMenu1()
         {
             ccMenuList* ml;
-#ifdef PC_PORT
             char str[128]; // up to seven 16-column entries
-#else
-            char str[64];
-#endif
             int i;
             ccSpcChar* cmnd;
             ml = &menuList[menu];
@@ -5991,12 +5894,10 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 if (!cmnd) {
-#ifdef PC_PORT
                     if (PC_CoopMenuActive()) {
                         CloseMenu();
                         break;
                     }
-#endif
                     BackMenu();
                     break;
                 }
@@ -6041,7 +5942,6 @@ void ccMenuCtrl::Disp()
                         reverseHead |= 2;
                     }
                 }
-#ifdef PC_PORT
                 // Player 2 also gets Kite's items, used by the party member.
                 if (PC_CoopMenuActive() && game->area != 0) {
                     ccKanjiStrcat(str, (char*)"Use Item", 16);
@@ -6050,7 +5950,6 @@ void ccMenuCtrl::Disp()
                     }
                     ml->y++;
                 }
-#endif
                 menuKanji->Extract(str);
 
                 if (ml->select >= ml->y) {
@@ -6066,7 +5965,6 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 1);
 
                 i = OkCancelPush();
-#ifdef PC_PORT
                 if (PC_CoopMenuActive() && ml->prev < 0 && i == saveData->assignPADcancel) {
                     CloseMenu();
                     return;
@@ -6081,7 +5979,6 @@ void ccMenuCtrl::Disp()
                     ChangeMenu(5);
                     return;
                 }
-#endif
                 if (i == saveData->assignPADcancel) {
                     BackMenu();
                 }
@@ -6352,13 +6249,11 @@ void ccMenuCtrl::Disp()
                 m.str[1] = ccKanjiStrSeparate(strc, 0);
                 m.str[2] = ccKanjiStrSeparate(strc, 1);
                 m.str[3] = ccKanjiStrSeparate(strc, 2);
-#ifdef PC_PORT
                 if (PC_CoopMenuActive() && game->area != 0 && ml->select == ml->y - 1) {
                     m.str[1] = (char*)"Use one of Kite's items.";
                     m.str[2] = 0;
                     m.str[3] = 0;
                 }
-#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 10:
@@ -6373,7 +6268,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -6502,7 +6397,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 11:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -6655,14 +6550,12 @@ void ccMenuCtrl::Disp()
                     BackMenu();
                 }
                 else if (i == saveData->assignPADok) {
-#ifdef PC_PORT
                     if (PC_CoopMenuActive()) {
                         PC_CoopOrder(menuTargets[ml->select], chatAction == 5 ? chatSkill : -1);
                         ccChangeCmndTarget(0);
                         CloseMenu();
                         return;
                     }
-#endif
                     str[0] = 0;
                     if (cmnd) {
                         ((ccSpcChar*)cmnd)->RequestChatCmd(chatAction, cmndt, chatSkill);
@@ -6706,7 +6599,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 10:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -6858,7 +6751,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -7176,7 +7069,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -7760,7 +7653,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 21:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -7853,7 +7746,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -8563,12 +8456,8 @@ void ccMenuCtrl::Disp()
                     il = &itlist[mlPrev->select];
                     saveData->DelItem(0, il->category, il->id, 1);
                     menuStatus = 3;
-#ifdef PC_PORT
                     ccChar* user = PC_CoopItemUser(plw.pw);
                     ccUseItemRequest(user, cmndTarget, (il->category << 16) | (unsigned short)il->id, 0);
-#else
-                    ccUseItemRequest(plw.pw, cmndTarget, (il->category << 16) | (unsigned short)il->id, 0);
-#endif
                     panelStatus = 1;
                     {
                         int i;
@@ -8582,11 +8471,7 @@ void ccMenuCtrl::Disp()
 
                         Disp();
                         ccBreathThread(1);
-#ifdef PC_PORT
                         while (ccSkillCheck(user) >= 2) {
-#else
-                        while (ccSkillCheck(plw.pw) >= 2) {
-#endif
                             Disp();
                             ccBreathThread(1);
                         }
@@ -8604,7 +8489,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 2:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -8715,33 +8600,22 @@ void ccMenuCtrl::Disp()
                 tsmStrm->SetParam(0, sn);
                 ccBreathThread(2);
                 if (ccCheckTarget(cmndTarget)) {
-#ifdef PC_PORT
                     // The stream is only there while it plays: one skipped at once (a test boot's) can
                     // start and end between two of this thread's ticks, and then it never shows up
                     while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
                         ccBreathThread(1);
                     }
 
-                    while (ccs && !(ccs->state & (8 | 0x20))) {
+                    while (ccs && ccGetStreamAdrs() == ccs && !(ccs->state & (8 | 0x20))) {
                         ccBreathThread(1);
                     }
 
-                    if (ccs && (cmndTarget->base->type & 0x60)) {
-#else
-                    while ((ccs = ccGetStreamAdrs()) == 0) {
-                        ccBreathThread(1);
-                    }
-
-                    while (!(ccs->state & 8)) {
-                        ccBreathThread(1);
-                    }
-
-                    if (cmndTarget->base->type & 0x60) {
-#endif
+                    if (ccs && ccGetStreamAdrs() == ccs && (ccs->state & 8) && ccCheckTarget(cmndTarget)
+                        && (cmndTarget->base->type & 0x60)) {
                         tsmEne = ccStartThread(ccThDrainEnemy, 0x41, 0x800);
-                        tsmEne->param[0] = (spointer)cmndTarget;
+                        tsmEne->SetParam(0, cmndTarget);
                         tsmEne->param[1] = 0;
-                        tsmEne->param[2] = (spointer)ccs;
+                        tsmEne->SetParam(2, ccs);
                     }
                 }
 
@@ -8956,7 +8830,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 20;
                 }
@@ -9453,7 +9327,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 12:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     if (ml->index == 30) {
                         compulsionGameOver = 1;
@@ -9552,7 +9426,7 @@ void ccMenuCtrl::Disp()
                         do {
                             Disp();
                             ccBreathThread(1);
-                        } while (!ccMsg->Check(0));
+                        } while (!ccMsg->Check());
                         // The fifth page comes from the next row. The last row reaches the following table.
                         if (i < 4) {
                             str = dataDrainEvolutionStr[dn - 1][i];
@@ -9640,7 +9514,6 @@ void ccMenuCtrl::Disp()
             else {
                 ccBreathThread(2);
             }
-#ifdef PC_PORT
             // The stream is only there while it plays: skipped at once (a test boot's), it can start and
             // end before this thread looks (as ccEventStream)
             while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
@@ -9655,20 +9528,6 @@ void ccMenuCtrl::Disp()
                 }
                 ccBreathThread(1);
             }
-#else
-            while ((ccs = ccGetStreamAdrs()) == 0) {
-                if (streamFlag & 0x200) {
-                    Disp();
-                }
-                ccBreathThread(1);
-            }
-            while (!(ccs->state & 8)) {
-                if (streamFlag & 0x200) {
-                    Disp();
-                }
-                ccBreathThread(1);
-            }
-#endif
             Disp();
             ccBreathThread(1);
             Disp();
@@ -9677,11 +9536,11 @@ void ccMenuCtrl::Disp()
                 menuFade->DeleteFade(fn);
             }
             tsmTarget = 0;
-            if ((streamFlag & 7) && ccs) { // (none if it ended unseen: PC_PORT above)
+            if ((streamFlag & 7) && ccs) {
                 tsmTarget = ccStartThread(ccThStrParty, 0x41, 0x800);
                 tsmTarget->param[0] = 1;
                 tsmTarget->param[1] = streamFlag;
-                tsmTarget->param[2] = (spointer)ccs;
+                tsmTarget->SetParam(2, ccs);
                 tsmTarget->param[3] = streamNum;
             }
             // Subtitles from the stream's demo message track
@@ -10816,7 +10675,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     menuStatus = 1;
                     exceptionDisp = 1;
@@ -11698,7 +11557,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 10:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -11866,7 +11725,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 10:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -11892,7 +11751,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 22:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
@@ -11964,7 +11823,7 @@ void ccMenuCtrl::Disp()
                 waitCount++;
                 break;
             case 33:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
@@ -12159,7 +12018,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 10:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -12179,7 +12038,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 21:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ccPartyManager.DelMember(ml->page);
                     CloseMenu();
                 }
@@ -12238,7 +12097,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 10:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -12273,7 +12132,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 22:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ccPartyManager.DelMember(ml->index);
                     ml->index++;
                     proccess--;
@@ -12340,7 +12199,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 10:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     BackMenu();
                 }
@@ -13761,7 +13620,7 @@ void ccMenuCtrl::Disp()
                     ccMsg->Close();
                 }
 
-                else if (ccMsg->Check(1)) {
+                else if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
@@ -14081,7 +13940,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 3:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     menuStatus = 1;
                     proccess = 0;
                     firstTime = 0;
@@ -14126,7 +13985,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 2:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     waitCount = 0;
                     proccess++;
                 }
@@ -14152,9 +14011,7 @@ void ccMenuCtrl::Disp()
                 }
 
                 saveData->AddItem(0, itemNum >> 16, itemNum & 0xFFFF, 1);
-#ifdef PC_PORT
                 PC_UiPickup(itemNum, PC_PickupSource(ml->prev), 0); // (UI mods' on("pickup"))
-#endif
                 ccMsg->Close();
                 waitCount = 0;
                 proccess++;
@@ -14197,7 +14054,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 12:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     imoq::CopyText(str[0], ccKanjiStrSeparate(getItemMenuStr, 4));
                     imoq::AppendText(str[0], "#G");
                     imoq::AppendText(str[0], ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
@@ -14214,7 +14071,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 14:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14283,7 +14140,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 24:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14513,7 +14370,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 6:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14620,7 +14477,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 14:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14865,7 +14722,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -14931,7 +14788,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     AddSymbolCount(saveData);
                     ccMsg->Close();
                     CloseMenu();
@@ -15302,7 +15159,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 3:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ChangeMenu(kMenuDataDrainSub);
                 }
                 break;
@@ -15400,7 +15257,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 1:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     cmndTargetFix = 0;
                     CloseMenu();
@@ -15585,7 +15442,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 6:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     if (waitCount++ > 1) {
                         proccess++;
                     }
@@ -15650,7 +15507,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 9:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ChangeInfo3(
                         ccKanjiStrSeparate(fountainMenuHelp[talkNum + 7 + waitCount], 0),
                         ccKanjiStrSeparate(fountainMenuHelp[talkNum + 7 + waitCount], 1),
@@ -15664,7 +15521,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 10:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     menuStatus = 3;
                     ccMsg->Close();
                     cmndTargetPrev->EntryAffect(plw.pw, 11, 0, 0, 0);
@@ -15690,7 +15547,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 13:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     menuStatus = 3;
                     cmndTargetPrev->EntryAffect(plw.pw, 11, 0, 0, 0);
                     proccess++;
@@ -15845,7 +15702,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 16:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -15927,11 +15784,9 @@ void ccMenuCtrl::Disp()
             int elv;
             const char* strN;
             char str[32];
-#ifdef PC_PORT
             if (imoq_hud_hidden(PC_HUD_NPC_NAMES)) { // (Monsieur's name plate: a UI mod draws its own, request 56)
                 return;
             }
-#endif
             elv = game->server;
             if (worldman->wordparam->areaLevel > 3) {
                 elv += 5;
@@ -16251,7 +16106,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     ccWakeAllThread();
                     Disp();
@@ -16369,7 +16224,6 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 1:
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 21) { // (a mod's menu.act("grunty_feed"): its food and count, as chosen)
                     imp = saveData->GetImpItemList();
                     my = 0;
@@ -16391,7 +16245,6 @@ void ccMenuCtrl::Disp()
                     proccess = 3;
                     break;
                 }
-#endif
                 SelectScr(0, 0, 0);
                 i = OkCancelPush();
                 if (i == saveData->assignPADcancel) {
@@ -16510,13 +16363,11 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
 
                 i = OkCancelPush();
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 22) { // (its question: Yes, the mod asked its own)
                     ml->select = 0;
                     i = saveData->assignPADok;
                     PcTradeEnd(1, 0);
                 }
-#endif
                 if (i == saveData->assignPADcancel) {
                     ccMsg->Close();
                     menuWindow->InitCursol(1);
@@ -16598,7 +16449,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 12:
 
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ml->index = 1;
                     if (pg->exist) {
                         proccess++;
@@ -16639,7 +16490,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 15:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     ccWakeAllThread();
                     Disp();
@@ -17080,7 +16931,7 @@ void ccMenuCtrl::Disp()
                     break;
                 }
 
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     BackMenu();
                 }
                 break;
@@ -17088,7 +16939,6 @@ void ccMenuCtrl::Disp()
         }
 
 // Saved trade lists; town traders 66..79 have three fixed deals
-#ifdef PC_PORT
         // UI mods' trades and presents (issue #2, request 36.4: game.trade, menu.act "trade"/"present"):
         // the partner's list and values as TradeMenu/TradeSubMenu work them out, and a mod's trade or
         // present carried through their steps (the item and the offer chosen, their question answered Yes;
@@ -17357,7 +17207,6 @@ void ccMenuCtrl::Disp()
                 PC_UiFlowEnd(ok, why);
             }
         }
-#endif
 
         void ccMenuCtrl::TradeMenu()
         {
@@ -17469,7 +17318,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 1:
                 if (ml->index == 0) {
-                    if (ccMsg->Check(0)) {
+                    if (ccMsg->Check()) {
                         ccMsg->Close();
                         waitCount = 0;
                         ml->index = 1;
@@ -17499,7 +17348,6 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 1) { // (a mod's menu.act("trade"): this offer, as OK on it)
                     for (int k = 0; k < tsn; k++) {
                         il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
@@ -17518,7 +17366,6 @@ void ccMenuCtrl::Disp()
                     ChangeMenu(49);
                     break;
                 }
-#endif
                 ml->select = temp[4];
                 ml->dy = temp[5];
                 SelectScr(0, 0, 0);
@@ -17572,7 +17419,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 21:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -17588,7 +17435,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -17604,7 +17451,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 41:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -17716,7 +17563,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 1:
                 if (ml->index == 0) {
-                    if (ccMsg->Check(0)) {
+                    if (ccMsg->Check()) {
                         ccMsg->Close();
                         waitCount = 0;
                         ml->index = 1;
@@ -17746,7 +17593,6 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 2) { // (a mod's menu.act("trade"): its offer, taken as enough)
                     for (int j = 0; j < 3; j++) {
                         drainItem[j + 1] = g_pc_trade.give[j];
@@ -17760,7 +17606,6 @@ void ccMenuCtrl::Disp()
                     proccess++;
                     break;
                 }
-#endif
                 ml->select = temp[6];
                 ml->dy = temp[7];
                 SelectScr(0, 0, 0);
@@ -18039,13 +17884,11 @@ void ccMenuCtrl::Disp()
             case 5:
                 Select(0, 0, 0);
                 i = OkCancelPush();
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 3) { // (its question: Yes, the mod asked its own)
                     ml->select = 0;
                     i = saveData->assignPADok;
                     g_pc_trade.phase = 4;
                 }
-#endif
                 if (i == saveData->assignPADcancel) {
                     menuStatus = 3;
                     ccMsg->Close();
@@ -18079,9 +17922,7 @@ void ccMenuCtrl::Disp()
                     in2 = saveData->GetItemNum(0, drainItem[2] >> 16, drainItem[2] & 0xFFFF);
                     in3 = saveData->GetItemNum(0, drainItem[3] >> 16, drainItem[3] & 0xFFFF);
                     if (in0 + temp[0] > 99) {
-#ifdef PC_PORT
                         PcTradeEnd(0, "too many");
-#endif
                         ml->index = 0;
                         waitCount = 5;
                         proccess = 40;
@@ -18090,9 +17931,7 @@ void ccMenuCtrl::Disp()
 
                     if (saveData->GetItemSlot(0) < 0 && in0 <= 0 && (in1 == 0 || in1 - temp[1] > 0) && (in2 == 0 || in2 - temp[2] > 0)
                         && (in3 == 0 || in3 - temp[3] > 0)) {
-#ifdef PC_PORT
                         PcTradeEnd(0, "Kite's items full");
-#endif
                         ml->index = 0;
                         waitCount = 4;
                         proccess = 40;
@@ -18113,9 +17952,7 @@ void ccMenuCtrl::Disp()
 
                     saveData->AddItem(0, drainItem[0] >> 16, drainItem[0] & 0xFFFF, temp[0]);
                     ccSeOn(74);
-#ifdef PC_PORT
                     PcTradeEnd(1, 0);
-#endif
                     AddTradeCount(CharBaseType(cmndTargetPrev), CharBaseIdNoCSE(cmndTargetPrev));
                     cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     {
@@ -18146,7 +17983,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 7:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     ml->index = 0;
                     if (cmndTargetPrev->base->type & 4) {
@@ -18195,7 +18032,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -18247,7 +18084,7 @@ void ccMenuCtrl::Disp()
                 break;
             }
             case 16:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -18283,7 +18120,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 21:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -18299,7 +18136,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 31:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -18327,7 +18164,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 41:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 100;
                 }
@@ -18958,7 +18795,6 @@ void ccMenuCtrl::Disp()
                 }
                 SetItemList(0, ml->page, itlist, 1);
                 il = &itlist[ml->select];
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 11) { // (a mod's menu.act("present"): its item and count, as chosen)
                     int ca = g_pc_trade.get >> 16;
                     ml->page = ca == 10 || ca == 13 ? 0 : ca == 11 ? 1 : ca == 12 ? 2 : ca == 14 ? 3 : 4; // (SetItemList's pages)
@@ -18977,7 +18813,6 @@ void ccMenuCtrl::Disp()
                     proccess = 3;
                     break;
                 }
-#endif
 
                 if (ccSys->pad[0].push & 0x10) {
                     if (il->category >= 0 && il->category < 10) {
@@ -19113,13 +18948,11 @@ void ccMenuCtrl::Disp()
             case 4:
                 Select(0, 0, 0);
                 i = OkCancelPush();
-#ifdef PC_PORT
                 if (g_pc_trade.phase == 12) { // (its question: Yes, the mod asked its own)
                     ml->select = 0;
                     i = saveData->assignPADok;
                     PcTradeEnd(1, 0);
                 }
-#endif
                 if (i == saveData->assignPADcancel) {
                     menuStatus = 3;
                     ccMsg->Close();
@@ -19354,7 +19187,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 7:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     if (!still) {
                         ccSleepAllThread();
@@ -19394,7 +19227,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 9:
 
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     bgStatus = 3;
                     ccWakeAllThread();
@@ -20060,7 +19893,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -20294,23 +20127,19 @@ void ccMenuCtrl::Disp()
         }
 
 // Saving; card work runs in saveSys and reports through result
-#ifdef PC_PORT
         int PC_UiSaveFile(); // port/game/ui_actions.cpp: the file a mod's menu.act("save") asked for, -1 none
         int PC_UiSaveIssued(); // ... its data request made
         void PC_UiSaveIssue();
         int PC_UiSaveConfirm(); // ... a notice confirmed for it now (after a moment)
         void PC_UiSaveEnd(int ok, const char* why);
-#endif
         void ccMenuCtrl::RecordMenu()
         {
             ccMenuList* ml = &menuList[menu];
             int i;
-#ifdef PC_PORT
             // A UI mod's menu.act("save", file) (port/game/ui_actions.cpp): the steps below confirmed for
             // it, the file chosen, the overwrite question answered Yes (the mod asked its own), the notices
             // confirmed after a moment; its result once the save is done or has failed.
             const int pcSave = PC_UiSaveFile(); // -1 none
-#endif
             switch (proccess) {
             case 0:
 
@@ -20326,11 +20155,9 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 [[fallthrough]];
             case 1:
-#ifdef PC_PORT
                 if (pcSave >= 0 && PC_UiSaveIssued()) {
                     PC_UiSaveEnd(0, "couldn't save"); // (back to the card's choice: the save failed)
                 }
-#endif
 
                 if (menuStatus == 0 && waitCount == 0) {
                     exceptionDisp = 1;
@@ -20351,11 +20178,9 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
                 ml->index = ml->select;
                 i = OkCancelPush();
-#ifdef PC_PORT
                 if (pcSave >= 0) {
                     i = saveData->assignPADok; // (the card chosen: the one already chosen)
                 }
-#endif
                 if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     saveSys->LoadInfoReq(ml->index);
@@ -20399,7 +20224,6 @@ void ccMenuCtrl::Disp()
                     ml->page = ml->select;
 
                     i = OkCancelPush();
-#ifdef PC_PORT
                     if (pcSave >= 0) {
                         if (PC_UiSaveIssued()) {
                             PC_UiSaveEnd(1, 0); // (back at the file list after saving: done)
@@ -20410,14 +20234,11 @@ void ccMenuCtrl::Disp()
                             i = saveData->assignPADok;
                         }
                     }
-#endif
                     if (i == saveData->assignPADok) {
                         menuWindow->InitCursol(1);
-#ifdef PC_PORT
                         if (pcSave >= 0) {
                             PC_UiSaveIssue();
                         }
-#endif
 
                         saveSys->SaveDataReq(ml->page);
                         menuStatus = 3;
@@ -20448,11 +20269,9 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 100:
-#ifdef PC_PORT
                 if (pcSave >= 0) {
                     PC_UiSaveEnd(0, "cancelled");
                 }
-#endif
 
                 saveSys->EndReq();
                 menuStatus = 3;
@@ -20548,11 +20367,7 @@ void ccMenuCtrl::Disp()
                         waitCount = 10;
                     }
                     if (waitCount == 0) {
-#ifdef PC_PORT
                         if (OkPush() || (pcSave >= 0 && PC_UiSaveConfirm())) {
-#else
-                        if (OkPush()) {
-#endif
                             saveSys->NextProccess(0);
                             waitCount = 10;
                             ccMsg->cursol = 0;
@@ -20576,12 +20391,10 @@ void ccMenuCtrl::Disp()
                         Select(0, 0, 0);
 
                         i = OkCancelPush();
-#ifdef PC_PORT
                         if (pcSave >= 0 && PC_UiSaveIssued()) {
                             ml->select = 0; // (overwrite: Yes, the mod asked its own question; one before the save, a card's, is the player's)
                             i = saveData->assignPADok;
                         }
-#endif
                         if (i == saveData->assignPADok) {
                             saveSys->NextProccess(1 - ml->select);
                             menuStatus = 3;
@@ -21043,7 +20856,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -21118,7 +20931,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::ItemDrawMenu()
         {
             ccMenuList* ml;
-            imoq::Vector<ccItemList> itlist(saveData->GetPlItemList().size());
+            std::vector<ccItemList> itlist(saveData->GetPlItemList().size());
             ccMsgData m;
             ccItemList* il;
             int x;
@@ -21372,7 +21185,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 11:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -21434,7 +21247,7 @@ void ccMenuCtrl::Disp()
 
             int n1;
             int df;
-            imoq::Vector<ccItemList> itlist(saveData->GetPlItemList().size());
+            std::vector<ccItemList> itlist(saveData->GetPlItemList().size());
             int kn;
             int ski;
             char str[177];
@@ -21937,14 +21750,13 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 32:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
             }
         }
 
-#ifdef PC_PORT
         // UI mods' menu.act("gate", w1, w2, w3) (port/game/ui_actions.cpp, docs/ui-mods-api.md): a warp to
         // three words, from the gate's first page. It starts New Keyword as the page's OK does, and New
         // Keyword goes straight to its warp (step 9: the area code's check, the hack for a protected area,
@@ -22058,7 +21870,6 @@ void ccMenuCtrl::Disp()
             ccMenu->ChangeMenu(61);
             return 0;
         }
-#endif
         // Address from one learned word per list; protected areas hack first
         void ccMenuCtrl::GtNewMenu()
         {
@@ -22080,7 +21891,6 @@ void ccMenuCtrl::Disp()
                 temp[4] = 0;
                 temp[5] = 0;
                 reverseHead = 0;
-#ifdef PC_PORT
                 if (g_pcGateWarp[0] >= 0) { // (a UI mod's warp, PC_UiGateWarp: its words, then the warp)
                     for (i = 0; i < 3; i++) {
                         temp[i] = g_pcGateWarp[i];
@@ -22090,7 +21900,6 @@ void ccMenuCtrl::Disp()
                     proccess = 9;
                     break;
                 }
-#endif
                 proccess++;
                 [[fallthrough]];
             case 1:
@@ -22418,7 +22227,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 32:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
@@ -23208,7 +23017,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 10:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccWakeAllThread();
                     Disp();
                     ccBreathThread(1);
@@ -23240,7 +23049,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 32:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
@@ -23523,7 +23332,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 10:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccWakeAllThread();
                     Disp();
                     ccBreathThread(1);
@@ -23555,7 +23364,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 32:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     CloseMenu();
                 }
                 break;
@@ -23643,10 +23452,8 @@ void ccMenuCtrl::Disp()
             ml = &menuList[menu];
             switch (proccess) {
             case 0:
-#ifdef PC_PORT
                 i = g_pcGateTown; // (a UI mod's warp, PC_UiGateTown: after the check below, straight to it)
                 g_pcGateTown = -1;
-#endif
                 if (!eventMng->CheckOperate(16, 0)) {
                     if (ccCheckTarget(cmndTargetPrev)) {
                         cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
@@ -23656,7 +23463,6 @@ void ccMenuCtrl::Disp()
                     CloseMenu();
                     break;
                 }
-#ifdef PC_PORT
                 if (i >= 0) {
                     ml->index = i; // (as step 5's OK)
                     ccWakeAllThread();
@@ -23669,7 +23475,6 @@ void ccMenuCtrl::Disp()
                     proccess = 10;
                     break;
                 }
-#endif
 
                 bgStatus = 1;
                 ml->y = 0;
@@ -23695,7 +23500,7 @@ void ccMenuCtrl::Disp()
                 proccess = 2;
                 break;
             case 1:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccWakeAllThread();
                     Disp();
                     ccBreathThread(1);
@@ -24682,7 +24487,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     if (waitCount++ > 1) {
                         em = &em[waitCount + 15];
                         ChangeEvMsg(em, em->name, 2, waitCount + 15);
@@ -24792,7 +24597,7 @@ void ccMenuCtrl::Disp()
                 waitCount++;
                 break;
             case 13:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     bgStatus = 3;
                     if (still == 1) {
                         ccWakeAllThread();
@@ -24855,7 +24660,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ChangeEvMsg(EvMsgAt(em, 31), em[31].name, 2, 31);
                     proccess++;
                 }
@@ -24875,7 +24680,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ChangeEvMsg(EvMsgAt(em, 33), em[33].name, 2, 33);
                     proccess++;
                 }
@@ -24951,7 +24756,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     if (waitCount++ > 3) {
                         proccess++;
                     }
@@ -25150,7 +24955,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 9:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     if (waitCount++ > 11) {
                         proccess++;
                     }
@@ -25665,29 +25470,6 @@ void ccMenuCtrl::Disp()
         };
         static short gusoRaceWallTbl[5] = { 55, 51, 52, 53, 54 };
 
-        // The Flag Race desk. Entry costs 100GP; then a rival Grunty is chosen, the race
-        // runs with a pause menu, and the result pays out a prize, the first first place a wallpaper
-        static inline void AddRacePrizeCount(int course, int rank)
-        {
-            saveData->raceRankFlag[course - 1][rank - 1]++;
-        }
-
-        static inline int RacePrizeCountOrdered(ccGame * g, int rank)
-        {
-            ccSaveData* s;
-            int course;
-            course = *(int volatile*)&g->server;
-            s = *(ccSaveData* volatile*)&saveData;
-            return s->raceRankFlag[course - 1][rank - 1];
-        }
-
-        static inline int RacePrizeCountOrderedRef(ccGame * g, ccSaveData * &s, int rank)
-        {
-            int course = *(int volatile*)&g->server;
-            s = *(ccSaveData* volatile*)&saveData;
-            return s->raceRankFlag[course - 1][rank - 1];
-        }
-
         void ccMenuCtrl::GusoRaceMenu()
         {
             ccMenuList* ml;
@@ -25704,7 +25486,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ccChangeCmndTarget(0);
                     waitCount = 0;
                     proccess++;
@@ -25781,7 +25563,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 6:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     BackMenu();
                 }
                 break;
@@ -26003,7 +25785,7 @@ void ccMenuCtrl::Disp()
                 break;
             }
             case 31:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     if (gusoRace->rank > 0 && gusoRace->rank < 4) {
                         menuStatus = 1;
                         ml->disp = 4;
@@ -26023,7 +25805,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 40:
                 i = gusoRace->rank;
-                if (i == 1 && !RacePrizeCountOrdered(game, i)) {
+                if (i == 1 && !RacePrizeCount(game->server, i)) {
                     i = 8;
                 }
 
@@ -26031,23 +25813,21 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 41:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     waitCount = 0;
                     proccess++;
                 }
                 break;
             case 42:
                 if (PC_MenuWait(waitCount) > 6) {
-                    ccSaveData* s42;
-                    ccSaveData* s43;
                     char rank = gusoRace->rank;
 
-                    if (rank == 1 && !RacePrizeCountOrderedRef(game, s42, rank)) {
+                    if (rank == 1 && !RacePrizeCount(game->server, rank)) {
                         proccess = 50;
                         break;
                     }
 
-                    if (rank <= 0 || rank >= 4 || RacePrizeCountOrderedRef(game, s43, rank) < 3) {
+                    if (rank <= 0 || rank >= 4 || RacePrizeCount(game->server, rank) < 3) {
                         proccess += 2;
                         break;
                     }
@@ -26057,7 +25837,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 43:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     waitCount = 0;
                     proccess++;
                 }
@@ -26076,7 +25856,7 @@ void ccMenuCtrl::Disp()
                         il = &gusoRaceFirstPrize[game->server - 1][rank];
                         itemNum = il->category << 16 | il->id;
                         if (rank > 0 && rank < 4) {
-                            AddRacePrizeCount(game->GetServer(), rank);
+                            ++RacePrizeCount(game->server, rank);
                         }
                     }
                     else {
@@ -26104,7 +25884,7 @@ void ccMenuCtrl::Disp()
                 break;
             }
             case 51:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     bgStatus = 3;
                     ccWakeAllThread();
                     Disp();
@@ -26137,7 +25917,7 @@ void ccMenuCtrl::Disp()
                 proccess = 60;
                 break;
             case 54:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     waitCount = 0;
                     proccess++;
                 }
@@ -26160,7 +25940,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 56:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     bgStatus = 3;
                     ccWakeAllThread();
                     Disp();
@@ -26580,7 +26360,7 @@ void ccMenuCtrl::Disp()
                 proccess += 3;
                 break;
             case 1:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -26604,7 +26384,7 @@ void ccMenuCtrl::Disp()
                 proccess += 3;
                 break;
             case 4:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -26628,7 +26408,7 @@ void ccMenuCtrl::Disp()
                 proccess = 10;
                 break;
             case 7:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -26661,7 +26441,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 12:
-                if (ccMsg->Check(1)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     ccChangeCmndTarget(0);
                     bgStatus = 1;
@@ -26683,7 +26463,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 14:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -26701,7 +26481,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 16:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     temp[2] = 0;
@@ -26720,7 +26500,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 18:
-                if (ccMsg->Check(0)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     if (temp[2] >= 6) {
                         saveData->eventStatus[52] = 0;
@@ -27328,7 +27108,6 @@ void ccMenuCtrl::Disp()
             const int id = ccPartyManager.GetMemberID(num);
             return id == -1 ? 0 : ccMenuFace(id);
         }
-#ifdef PC_PORT
         // port/game/ui_state.cpp (UI mods' portraits): the face row party slot num's panel shows (its
         // texture TEX_xwin_f<row>), or -1.
         int PC_MenuFaceTblRow(const char* const* entry); // menuwin.cpp
@@ -27336,7 +27115,6 @@ void ccMenuCtrl::Disp()
         {
             return PC_MenuFaceTblRow(ccCheckMenuFaceNameParty(num));
         }
-#endif
 
         // Colour of a stat against its base
         int ccGetParamColor(int n0, int n1)
@@ -27438,18 +27216,16 @@ void ccMenuCtrl::Disp()
             tscb->name = "STR PARTY";
             SetDeleteFunc(tscb, ccThStrPartyDelete, wk);
             strFlag = tscb->GetParamValue(1);
-            strmccs = (ccStream*)tscb->GetParamValue(2);
+            strmccs = tscb->GetPointer<ccStream>(2);
             while (!(strmccs->state & 8)) {
                 tscb->Breath(1);
             }
 
             {
-                int dn;
                 int i;
                 ccChar* ch;
                 ccStream* ccs;
 
-                dn = 0;
                 for (i = 0; i < std::ssize(wk->cmp); i++) {
                     if (strFlag & (1 << i)) {
                         ch = ccPartyManager.GetMemberChar(i);
@@ -27461,7 +27237,6 @@ void ccMenuCtrl::Disp()
                             wk->anm[i]->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF(spcAnmTbl[ch->base->id], 0), 0);
                             wk->anm[i]->AnimateForward();
                             wk->anm[i]->SetShadowSw(0);
-                            dn++;
                         }
                     }
                 }
@@ -27564,7 +27339,5 @@ void ccMenuCtrl::Disp()
 
         const char anmXdhfram1[] = "ANM_xdhfram1";
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/menu_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/menu_registry.inc"

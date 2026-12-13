@@ -25,7 +25,6 @@
 #include "libvu0.h"
 #include "math.h"
 #include "stdlib.h"
-#include "source/boss08.h"
 #include <iterator>
 
 class ccBoss08Root : public ccBoss {
@@ -152,7 +151,6 @@ public:
         m_flashBarrierFlag = 1;
         ccSeOn3D(99, pos);
     }
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 3 && actProccess == 1 && anm->frameNow >= 105) {
@@ -204,7 +202,6 @@ public:
             m_anmRootL->Draw();
         }
     }
-#endif
 }; /* size 0xFA5E0 */
 
 static inline void HideCommandTarget(ccBoss* bs)
@@ -266,7 +263,7 @@ void ccThBoss08b_Main(ccTscb* tscb)
     bs_b = new ccBoss08_b;
     SetDeleteFunc(tscb, ccThBoss08bDelete, bs_b);
 
-    tscb->param[1] = (spointer)bs_b;
+    tscb->SetParam(1, bs_b);
     do {
         tscb->Breath(1);
 
@@ -1259,7 +1256,7 @@ void ccBoss08_b::OnThinkBodyPress()
 
             ccTransPosW2P(tposP, targetPos);
             d = ccGetDirc(tposP, centerPosP);
-            GetOffsetPos(actPos, targetPos, d, 500.0f, 0.0f);
+            Get_Offset_Position(actPos, targetPos, d, 500.0f, 0.0f);
 
             actCount = 0;
             actProccess++;
@@ -1342,7 +1339,7 @@ void ccBoss08_b::OnThinkBodyPress()
             d = ccGetDirc(tposP, centerPosP);
 
             bossCam->SetMode(5, 0.0f, 0, 0);
-            GetOffsetPos(cp, targetPos, d, -700.0f, 70.0f);
+            Get_Offset_Position(cp, targetPos, d, -700.0f, 70.0f);
 
             sceVu0CopyVector(vp, targetPos);
             vp[2] = 200.0f;
@@ -1370,7 +1367,7 @@ void ccBoss08_b::OnThinkBodyPress()
             d = ccGetDirc(tposP, centerPosP);
             ZERO_VECTOR(elm.dirc);
             elm.dirc[2] = ccGetDirc(centerPosP, tposP);
-            GetOffsetPos(elm.pos, targetPos, d, 500.0f, 0.0f);
+            Get_Offset_Position(elm.pos, targetPos, d, 500.0f, 0.0f);
             anm->AnimateForward();
             anm->SetMatrix_PosRotZYX(elm.pos, elm.dirc);
             anm->Draw();
@@ -1415,7 +1412,7 @@ void ccBoss08_b::OnThinkBodyPress()
 
                 sceVu0CopyVector(vp, targetPos);
 
-                GetOffsetPos(cp, targetPos, centerDirc, 2500.0f, 2500.0f);
+                Get_Offset_Position(cp, targetPos, centerDirc, 2500.0f, 2500.0f);
 
                 bossCam->SetFreeCamPosView(cp, vp);
             }
@@ -1445,7 +1442,7 @@ void ccBoss08_b::OnThinkBodyPress()
                 sceVu0FVECTOR tposP;
                 ccTransPosW2P(tposP, targetPos);
                 d = ccGetDirc(tposP, centerPosP);
-                GetOffsetPos(cp, targetPos, d, 2000.0f, 1000.0f);
+                Get_Offset_Position(cp, targetPos, d, 2000.0f, 1000.0f);
 
                 if (bossCam->ResetFlg == 5) {
                     sceVu0CopyVector(bossCam->CamPos, cp);
@@ -1467,7 +1464,7 @@ void ccBoss08_b::OnThinkBodyPress()
             ccTransPosW2P(tposP, targetPos);
             anm->AnimateForward();
             for (i = 0; i < 16; i++) {
-                GetOffsetPos(elm->pos, targetPos, elm->rot, 1000.0f, 0.0f);
+                Get_Offset_Position(elm->pos, targetPos, elm->rot, 1000.0f, 0.0f);
                 ccTransPosW2P(elmPosP, elm->pos);
                 elm->dirc[2] = ccGetDirc(elmPosP, tposP);
 
@@ -1611,7 +1608,7 @@ void ccBoss08_b::OnThinkMagic()
 
         sceVu0CopyVector(vp, targetPos);
 
-        GetOffsetPos(cp, targetPos, targetDirc, 1500.0f, 500.0f);
+        Get_Offset_Position(cp, targetPos, targetDirc, 1500.0f, 500.0f);
 
         bossCam->SetMode(5, 0.0f, 0, 0);
         bossCam->SetFreeCamPosView(cp, vp);
@@ -1676,7 +1673,7 @@ void ccBoss08_b::OnThinkSetupBarrier()
             LockPlayer(1);
             HideCommandTarget(this);
 
-            GetOffsetPos(cp, pos, dirc[2], 2000.0f, 70.0f);
+            Get_Offset_Position(cp, pos, dirc[2], 2000.0f, 70.0f);
             sceVu0CopyVector(vp, pos);
             vp[2] += 400.0f;
             bossCam->SetMode(5, 0.0f, 0, 0);
@@ -2114,7 +2111,7 @@ void ccBoss08_b::OnThinkRootDrain()
 
         ccTransPosW2P(tposP, targetPos);
         d = ccGetDirc(tposP, centerPosP);
-        GetOffsetPos(actPos, targetPos, d, 1500.0f, 0.0f);
+        Get_Offset_Position(actPos, targetPos, d, 1500.0f, 0.0f);
 
         actCount = 0;
         actProccess++;
@@ -2156,9 +2153,9 @@ void ccBoss08_b::OnThinkRootDrain()
 
             d = ccGetDirc(posP, tposP);
 
-            GetOffsetPos(cp, pos, d, 1000.0f, 50.0f);
+            Get_Offset_Position(cp, pos, d, 1000.0f, 50.0f);
 
-            GetOffsetPos(vp, cp, d, -100.0f, 0.0f);
+            Get_Offset_Position(vp, cp, d, -100.0f, 0.0f);
 
             bossCam->SetMode(5, 0.0f, 0, 0);
 
@@ -2252,7 +2249,7 @@ void ccBoss08_b::OnThinkRootDrain()
             }
 
             ZERO_VECTOR(v);
-            GetOffsetPos(v, v, targetDirc, 50.0f, 0.0f);
+            Get_Offset_Position(v, v, targetDirc, 50.0f, 0.0f);
 
             sceVu0CopyVector(vp, bossCam->CamView);
             ccTransPosW2P(vp, vp);
@@ -2280,7 +2277,7 @@ void ccBoss08_b::OnThinkRootDrain()
         if (count >= 60) {
             if (count == 60) {
                 sceVu0CopyVector(cp, bossCam->CamPos);
-                GetOffsetPos(actPos, pos, targetDirc, 800.0f, cp[2]);
+                Get_Offset_Position(actPos, pos, targetDirc, 800.0f, cp[2]);
                 actDirc[2] = targetDirc;
 
                 ccTransPosW2P(cpP, cp);
@@ -2297,7 +2294,7 @@ void ccBoss08_b::OnThinkRootDrain()
             actDirc[2] = d;
             ZERO_VECTOR(v);
             actDirc[0] += 23.333334f;
-            GetOffsetPos(cp, actPos, d, actDirc[0], 0.0f);
+            Get_Offset_Position(cp, actPos, d, actDirc[0], 0.0f);
 
             bossCam->SetFreeCamPosView(cp, vp);
         }
@@ -2350,7 +2347,7 @@ void ccBoss08_b::OnThinkRootDrain()
         ccTransPosW2P(oldvpP, m_camView);
         d = ccGetDirc(oldvpP, oldcpP);
         ZERO_VECTOR(v);
-        GetOffsetPos(v, v, d, 3.3333333f, 0.0f);
+        Get_Offset_Position(v, v, d, 3.3333333f, 0.0f);
         sceVu0CopyVector(cp, bossCam->CamPos);
         ccTransPosW2P(cp, cp);
 
@@ -2392,8 +2389,8 @@ void ccBoss08_b::OnThinkRootDrain()
                 actCount = 0;
                 actProccess++;
 
-                GetOffsetPos(cp, pos, targetDirc, 1200.0f, 70.0f);
-                GetOffsetPos(vp, pos, targetDirc, 0.0f, 200.0f);
+                Get_Offset_Position(cp, pos, targetDirc, 1200.0f, 70.0f);
+                Get_Offset_Position(vp, pos, targetDirc, 0.0f, 200.0f);
 
                 bossCam->SetFreeCamPosView(cp, vp);
             }
@@ -2560,7 +2557,5 @@ void ccBoss08Root::Think()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss08_b_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss08_b_registry.inc"

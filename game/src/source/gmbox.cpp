@@ -21,17 +21,16 @@ public:
     /* 0x1E0 */ ccPrimRadiate* boxRadiate;
 
     ccGimBox(ccEntry* ent);
+    ~ccGimBox() override;
     void breakObject();
     void invokeTrap();
     unsigned char boxMain();
     unsigned char objectMain();
     unsigned char virusMain();
-    unsigned char main();
+    unsigned char main() override;
 }; /* size 0x1f0 */
 
 const ccChunkName tboxAnimTbl[4] = { "ANM_xgbbox00", "ANM_xgbbox01", "ANM_xgbbox02", "ANM_xgbbox03" };
-
-static void ccDestGimBox(ccEntryObj* obj);
 
 ccChar* ccEntryGimBox(ccEntry* ent)
 {
@@ -41,15 +40,9 @@ ccChar* ccEntryGimBox(ccEntry* ent)
     return gw;
 }
 
-static void ccDestGimBox(ccEntryObj* obj)
+ccGimBox::~ccGimBox()
 {
-    ccGimBox* gw;
-
-    gw = (ccGimBox*)obj;
-
-    if (gw->boxRadiate) {
-        delete gw->boxRadiate;
-    }
+    delete boxRadiate;
 }
 
 ccGimBox::ccGimBox(ccEntry* ent)
@@ -64,7 +57,7 @@ ccGimBox::ccGimBox(ccEntry* ent)
     ccChunkName anmName;
     ccCondition* mycon;
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -208,7 +201,6 @@ ccGimBox::ccGimBox(ccEntry* ent)
 
     boxRadiate = entryBoxRadiate(this);
 
-    destFunc = ccDestGimBox;
 }
 
 void ccGimBox::breakObject()
@@ -330,7 +322,7 @@ unsigned char ccGimBox::boxMain()
                 break;
 
             case 1:
-                ccEntryParamCopy(&ep, &entParam);
+                ep = entParam;
 
                 sceVu0CopyVector(ep.pos, pos);
                 sceVu0CopyVector(ep.dirc, dirc);
@@ -464,7 +456,7 @@ unsigned char ccGimBox::objectMain()
 
             case 3:
             case 5:
-                ccEntryParamCopy(&ep, &entParam);
+                ep = entParam;
 
                 sceVu0CopyVector(ep.pos, pos);
                 sceVu0CopyVector(ep.dirc, dirc);

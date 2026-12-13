@@ -34,11 +34,6 @@
 
 static const float sPi = 3.1415927f;
 
-inline void SetBlurFunc(ccBossBlur* b, void (*f)(float*, float*, unsigned int*))
-{
-    b->m_func = f;
-}
-
 class PRED_TEXT {
 public:
     /* 0x000 */ ccLayer* layer;
@@ -74,14 +69,12 @@ public:
         worldman->SetActiveLayer(0);
         return aws;
     }
-#ifdef PC_PORT
     void Redraw()
     {
         ccLayer::active = layer;
         anmText.Draw();
         worldman->SetActiveLayer(0);
     }
-#endif
 }; /* size 0x140 */
 
 class PREDICTION_T {
@@ -168,7 +161,6 @@ public:
     void OnThinkSkill();
     void OnThinkMagic();
     void ChangePatternTbl(int* tbl, int mode);
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 3 && actProccess == 3) {
@@ -180,7 +172,6 @@ public:
             m_br->MakePacket();
         }
     }
-#endif
 }; /* size 0x29580 */
 
 static inline void HideCommandTarget(ccBoss* bs)
@@ -197,15 +188,6 @@ static inline void ShowCommandTarget(ccBoss* bs)
     if (ccMenu) {
         ccMenu->cursolOff = 0;
     }
-}
-
-inline void OpenDrainMenu(ccMenuCtrl* m, int n)
-{
-    m->streamNum = 68;
-    m->streamFlag = 1 << n;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
 }
 
 static int boss04NormalActTbl[42] = {
@@ -287,7 +269,7 @@ void ccThBoss04(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss04Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         font->SetType(0);
@@ -372,7 +354,7 @@ ccBoss04::ccBoss04()
     }
 
     bossBlur->Enable();
-    SetBlurFunc(bossBlur, ccBoss03BlurParamCB);
+    bossBlur->SetFunc(ccBoss03BlurParamCB);
 
     ChangePatternTbl(boss04NormalActTbl, 0);
 }
@@ -566,7 +548,7 @@ int ccBoss04::ExecPatternIndex(int* patTbl, int index)
                     break;
                 }
 
-                targetChar = chTbl[abs(ccRand()) % chNum];
+                targetChar = chTbl[abs(ccRand() % chNum)];
             }
             else {
                 targetChar = SelectTarget(target, 999999.0f);
@@ -584,10 +566,8 @@ int ccBoss04::ExecPatternIndex(int* patTbl, int index)
         CalcTargetInfo();
 
         if (pattern == 10) {
-            int s[3] = { 0x9D, 0x9E, 0xA0 }; // Random sound; its play call is compiled out
-            s[abs(ccRand() % 3)];
-
-            ChangeAction(24, 3, 4);
+            ccRand(); // Keep the unused sound choice in the RNG sequence.
+        ChangeAction(24, 3, 4);
         }
         else {
             id = patTbl[index++];
@@ -936,7 +916,7 @@ void ccBoss04::OnThinkDrainAtk()
     case 1:
         if (cnt == 45) {
             pn = ccPartyManager.CheckMemberID(targetChar->base->id);
-            OpenDrainMenu(ccMenu, pn);
+            ccMenu->RequestStreamMenu(68, 1 << pn);
             actProccess++;
         }
         break;
@@ -2147,7 +2127,7 @@ void ccBoss04::OnThinkMagic()
         OnMagicCamera(vp, d, offset, 3);
         {
             int tbl[4] = { 0xE3, 0xDB, 0xCB, 0x103 };
-            m_skillID = tbl[abs(ccSys->count % 4)];
+            m_skillID = tbl[ccSys->count % 4];
         }
         ccBossCinemaSkill(m_skillID);
 
@@ -2201,7 +2181,5 @@ void ccBoss04::OnThinkMagic()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss04_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss04_registry.inc"

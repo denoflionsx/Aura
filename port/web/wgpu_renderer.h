@@ -1,7 +1,4 @@
-// The web build's WebGPU renderer (stage 3, docs/web.md): the native Vulkan renderer's scene pass
-// (port/vk/vk_renderer.cpp) on webgpu.h, drawing the same records with the same Slang shaders
-// compiled to WGSL. It runs on the runtime's main thread (port/web/boot.js's worker, which owns the
-// canvas): boot.js calls frame() each animation frame, apart from the game's thread.
+// WebGPU renderer for the native scene records and Slang shaders.
 #pragma once
 
 #include <cstdint>

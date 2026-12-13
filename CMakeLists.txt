@@ -1,31 +1,27 @@
 cmake_minimum_required(VERSION 3.24)
-project(IMOQ_Recomp LANGUAGES C CXX)
-
-# ---- options ----
+project(Aura LANGUAGES C CXX)
 
 option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
 set(IMOQ_HOST "sdl" CACHE STRING "Platform backend: sdl, headless or web (the browser build, docs/web.md)")
 set_property(CACHE IMOQ_HOST PROPERTY STRINGS sdl headless web)
 option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)
+if(NOT IMOQ_HOST MATCHES "^(sdl|headless|web)$" OR (IMOQ_HOST STREQUAL "web" AND NOT EMSCRIPTEN))
+    message(FATAL_ERROR "Choose sdl, headless or web (Emscripten only) for IMOQ_HOST")
+endif()
 
-# The game's source: the branch's own tree (docs/modernization.md, milestone 5), first generated
-# from IMOQ_Decomp and its PC patches; the decomp (the submodule) stays as the reference.
 set(IMOQ_GAME "${CMAKE_CURRENT_SOURCE_DIR}/game")
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR "IMOQ_Recomp needs clang (Linux), native Windows clang (MSVC ABI), or llvm-mingw clang (Windows): "
+    message(FATAL_ERROR "Aura needs clang (Linux), native Windows clang (MSVC ABI), or llvm-mingw clang (Windows): "
         "the decomp's headers use GNU extensions and unsigned __int128.")
 endif()
-# The web build (docs/web.md): Emscripten, wasm32. Its pointers are 32-bit, as the PS2's were.
 set(IMOQ_WEB OFF)
 if(EMSCRIPTEN)
     set(IMOQ_WEB ON)
 elseif(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "IMOQ_Recomp targets 64-bit hosts only")
+    message(FATAL_ERROR "Aura targets 64-bit hosts only")
 endif()
 
-# Native Windows Clang targeting the MSVC ABI (clang/clang++ from LLVM or Visual Studio), as
-# opposed to llvm-mingw (WIN32 AND MINGW).
 set(IMOQ_MSVC_CLANG OFF)
 if(WIN32 AND NOT MINGW)
     set(IMOQ_MSVC_CLANG ON)
@@ -37,71 +33,42 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# Targets: Windows and Linux on x86-64. Baseline: x86-64-v2 (SSE4.2, POPCNT), every x86-64 CPU
-# since about 2009.
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" processor)
 if(IMOQ_WEB)
-    # wasm SIMD (Emscripten translates the SSE intrinsics), and threads (SharedArrayBuffer)
-    add_compile_options(-msimd128 -msse4.2 -pthread)
+    add_compile_options(-msimd128 -pthread)
     add_link_options(-pthread)
-else()
+elseif(processor MATCHES "^(aarch64|arm64)$")
+    set(IMOQ_ARM64 ON)
+    # Match signed byte arithmetic and x64 rounding.
+    add_compile_options(-fsigned-char -ffp-contract=off)
+elseif(processor MATCHES "^(amd64|x86_64|x64)$")
     add_compile_options(-march=x86-64-v2)
+else()
+    message(FATAL_ERROR "Aura requires x64 or ARM64, got ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-# Pointers handed to the emulated DMA controller must fit in 31 bits (see port/ps2/memory.h).
-# Linux: a non-PIE executable keeps .data/.bss low; guest heaps and stacks come from MAP_32BIT.
-# Windows: no ASLR, so allocations (thread stacks included) are made bottom-up from low
-# addresses; EE threads check that their stacks are below 2 GiB.
-set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
-set(IMOQ_LINK_FLAGS)
-if(WIN32)
-    # Fixed load address (no ASLR) so crash reports resolve directly against the exe and
-    # EE RAM can be reserved below 256 MiB.
-    if(IMOQ_MSVC_CLANG)
-        list(APPEND IMOQ_LINK_FLAGS -Wl,/BASE:0x400000 -Wl,/DYNAMICBASE:NO -Wl,/HIGHENTROPYVA:NO)
-    else()
-        list(APPEND IMOQ_LINK_FLAGS -static -Wl,--image-base,0x400000 -Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
-    endif()
-elseif(NOT IMOQ_WEB)
-    # Not for position-independent targets (the GS backend's shared library).
-    add_compile_options($<$<NOT:$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>>:-fno-pie>)
-    list(APPEND IMOQ_LINK_FLAGS -no-pie)
+if(MINGW)
+    set(IMOQ_LINK_FLAGS -static)
 endif()
 
-# Testing (Linux): build everything with these sanitizers, e.g. address,undefined. Left out of
-# undefined: what the game does on purpose (unaligned access, as MWCC allows) and what needs RTTI
-# the game isn't built with (vptr, function).
 set(IMOQ_SANITIZE "" CACHE STRING "Linux: build with these sanitizers (address,undefined) for testing")
-# A census of the game's undefined behaviour (docs/modernization.md, milestone 1): the undefined
-# sanitizer with its vptr check (the game with RTTI, so a call through a pointer to an object of
-# another class is caught: the PC layout's vtable-first offset), and without -fwrapv, so signed
-# overflows are seen. Reports go on (UBSAN_OPTIONS=halt_on_error=0 by default).
 option(IMOQ_CENSUS "Linux: a census build of the game's undefined behaviour (UBSan with vptr, no -fwrapv)" OFF)
-option(IMOQ_CENSUS_WRAP "Build the game with -fwrapv (wrapping signed arithmetic), as before milestone 1" OFF)
+option(IMOQ_CENSUS_WRAP "Wrap signed arithmetic in game code" OFF)
 option(IMOQ_CENSUS_VPTR "With IMOQ_CENSUS: the vptr check (needs RTTI in the game)" ON)
 if(IMOQ_CENSUS AND NOT WIN32)
-    # The game's code only (imoq_game, below): the census is of the game, and the runtime's threads
-    # instrumented stalled the deterministic pacing.
-    set(IMOQ_CENSUS_FLAGS -fsanitize=undefined -fno-sanitize=alignment,function -fno-omit-frame-pointer $<$<NOT:$<BOOL:${IMOQ_CENSUS_VPTR}>>:-fno-sanitize=vptr>)
+    set(IMOQ_CENSUS_FLAGS -fsanitize=undefined -fno-omit-frame-pointer $<$<NOT:$<BOOL:${IMOQ_CENSUS_VPTR}>>:-fno-sanitize=vptr>)
     add_link_options(-fsanitize=undefined)
 endif()
 if(IMOQ_SANITIZE AND NOT WIN32)
-    add_compile_options(-fsanitize=${IMOQ_SANITIZE} -fno-sanitize=alignment,vptr,function -fno-omit-frame-pointer)
+    add_compile_options(-fsanitize=${IMOQ_SANITIZE} -fno-omit-frame-pointer)
     add_link_options(-fsanitize=${IMOQ_SANITIZE})
 endif()
 
-# Header search order for code that includes the game's headers with quotes:
-# port/include shims first (host libc forwarding), then the game's own headers (game/include).
-# (SHELL: keeps CMake from de-duplicating the repeated -iquote flag.)
-#
-# Sony's SDK headers (in game/include, from the decomp) include each other with angle brackets
-# (<eekernel.h>). That include folder can't go on the angle path itself: its libc headers
-# (stdio.h, string.h, ...) would stand in for the host's everywhere. So each of its other headers
-# gets a forwarding header in the build tree (to port/include's shim of that name if there is
-# one), and only that folder is on the angle path.
+# Forward SDK headers without shadowing the host C library.
 set(IMOQ_SDK_ANGLE "${CMAKE_BINARY_DIR}/sdk_angle")
 file(GLOB IMOQ_GAME_HEADERS RELATIVE "${IMOQ_GAME}/include" CONFIGURE_DEPENDS "${IMOQ_GAME}/include/*.h")
 set(IMOQ_HOST_LIBC_NAMES ctype.h locale.h math.h stdio.h stdlib.h string.h)
@@ -125,9 +92,6 @@ set(IMOQ_QUOTE_INCLUDES
 
 # ---- PS2 replacement layer ----
 
-# miniz (MIT; deflate, inflate; git submodule in third_party/miniz): the asset
-# converter's PNGs and gzip, and the base and mods' zip archives (docs/modernization.md, milestone
-# 7). The game build requires it; the self test builds without it.
 set(IMOQ_MINIZ_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
 if(EXISTS "${IMOQ_MINIZ_DIR}/miniz.c")
     set(IMOQ_MINIZ_SOURCES "${IMOQ_MINIZ_DIR}/miniz.c")
@@ -149,13 +113,19 @@ if(EXISTS "${IMOQ_MINIZ_DIR}/miniz.c")
     target_compile_options(imoq_miniz PRIVATE -O2 -w)
     target_compile_definitions(imoq_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME IMOQ_HAVE_MINIZ=1)
 elseif(IMOQ_BUILD_GAME)
-    # (the game runs from base.zip, which it builds and reads with miniz, and its asset tools need it)
     message(FATAL_ERROR "The game build needs miniz in third_party/miniz: run `git submodule update --init third_party/miniz`")
 else()
     message(STATUS "No third_party/miniz (git submodule update --init): the asset tools are left out")
 endif()
 
 file(GLOB IMOQ_PS2_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/*.cpp")
+if(NOT IMOQ_BUILD_GAME)
+    list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/exec_assets.cpp")
+endif()
+if(IMOQ_ARM64 OR IMOQ_WEB)
+    list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
+endif()
+
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_options.cpp" # (the desktop's own pages: their rows)
@@ -183,6 +153,19 @@ endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
 
+# Lua UI mods.
+set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
+if(EXISTS "${IMOQ_LUA_DIR}/lua.h")
+    file(GLOB IMOQ_LUA_SOURCES "${IMOQ_LUA_DIR}/*.c")
+    list(FILTER IMOQ_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|onelua|ltests)\\.c$")
+    add_library(imoq_lua STATIC ${IMOQ_LUA_SOURCES})
+    target_include_directories(imoq_lua SYSTEM PUBLIC "${IMOQ_LUA_DIR}")
+    target_compile_options(imoq_lua PRIVATE -O2 -w)
+    target_compile_definitions(imoq_lua PUBLIC IMOQ_HAVE_LUA=1)
+else()
+    message(STATUS "No third_party/lua (git submodule update --init third_party/lua): no UI mods")
+endif()
+
 # Texture packs from a dump and an upscaler (tools/make_texture_pack.sh).
 if(TARGET imoq_miniz)
     add_executable(imoq_texpack "${CMAKE_CURRENT_SOURCE_DIR}/tools/texpack/texpack.cpp")
@@ -199,7 +182,11 @@ if(WIN32)
 else()
     set(IMOQ_FFMPEG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg-build/linux")
 endif()
-if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
+if(IMOQ_ARM64)
+    string(APPEND IMOQ_FFMPEG_DIR "-arm64")
+endif()
+option(IMOQ_FFMPEG "Use FFmpeg from tools/build_ffmpeg.sh for movies" ON)
+if(IMOQ_FFMPEG AND NOT IMOQ_WEB AND NOT IMOQ_MSVC_CLANG AND EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
     add_library(imoq_mpeg SHARED "${CMAKE_CURRENT_SOURCE_DIR}/port/mpeg/mpeg_decoder.cpp")
     target_include_directories(imoq_mpeg PRIVATE "${IMOQ_FFMPEG_DIR}/include")
     if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavformat.a")
@@ -215,46 +202,31 @@ if(EXISTS "${IMOQ_FFMPEG_DIR}/lib/libavcodec.a")
     if(WIN32)
         set_target_properties(imoq_mpeg PROPERTIES PREFIX "")
         target_link_libraries(imoq_mpeg PRIVATE bcrypt) # libavutil's random seed
-        if(NOT IMOQ_MSVC_CLANG)
-            target_link_options(imoq_mpeg PRIVATE -static)
-        endif()
+        target_link_options(imoq_mpeg PRIVATE -static)
     else()
         target_link_libraries(imoq_mpeg PRIVATE m Threads::Threads)
         target_link_options(imoq_mpeg PRIVATE -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
     endif()
     target_compile_options(imoq_mpeg PRIVATE -O2)
 else()
-    message(STATUS "No FFmpeg build in ${IMOQ_FFMPEG_DIR} (tools/build_ffmpeg.sh): movies will be skipped")
+    message(STATUS "Movies disabled (see tools/build_ffmpeg.sh)")
 endif()
 
-# GS backend library: paraLLEl-GS (Vulkan compute; LGPLv3+) behind the C API of
-# port/gs_parallel/pgs_api.h, built as parallel_gs.dll / libparallel_gs.so next to the
-# executable and loaded at run time (port/ps2/gs_parallel.cpp), so it stays replaceable.
-# Needs third_party/parallel-gs (docs/building.md); without it the built-in renderer draws.
+# The optional GS renderer is loaded at runtime.
 set(IMOQ_PARALLEL_GS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/parallel-gs")
-if(EXISTS "${IMOQ_PARALLEL_GS_DIR}/gs/gs_interface.hpp")
+if(NOT IMOQ_WEB AND EXISTS "${IMOQ_PARALLEL_GS_DIR}/gs/gs_interface.hpp")
     option(IMOQ_PARALLEL_GS "Build the paraLLEl-GS backend library" ON)
 else()
     set(IMOQ_PARALLEL_GS OFF)
 endif()
 if(IMOQ_PARALLEL_GS)
     set(PARALLEL_GS_STANDALONE ON CACHE BOOL "" FORCE)
-    add_subdirectory("${IMOQ_PARALLEL_GS_DIR}" parallel-gs EXCLUDE_FROM_ALL)
-    # Everything it builds goes into a shared library: position-independent (Linux).
-    function(imoq_pic_targets dir)
-        get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
-        foreach(t IN LISTS targets)
-            get_target_property(type ${t} TYPE)
-            if(type MATCHES "STATIC_LIBRARY|OBJECT_LIBRARY")
-                set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
-            endif()
-        endforeach()
-        get_property(subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
-        foreach(d IN LISTS subdirs)
-            imoq_pic_targets("${d}")
-        endforeach()
+    function(imoq_add_parallel_gs)
+        set(GRANITE_POSITION_INDEPENDENT ON)
+        set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+        add_subdirectory("${IMOQ_PARALLEL_GS_DIR}" parallel-gs EXCLUDE_FROM_ALL)
     endfunction()
-    imoq_pic_targets("${IMOQ_PARALLEL_GS_DIR}")
+    imoq_add_parallel_gs()
     add_library(parallel_gs SHARED "${CMAKE_CURRENT_SOURCE_DIR}/port/gs_parallel/gs_parallel.cpp")
     set_target_properties(parallel_gs PROPERTIES POSITION_INDEPENDENT_CODE ON PREFIX "lib"
         CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
@@ -276,7 +248,10 @@ endif()
 
 # Offline VU1 interpreter benchmark and checker (tools/vu_bench/vu_bench.cpp).
 add_executable(vu_bench EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/tools/vu_bench/vu_bench.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/vu.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/perf.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp")
+if(NOT IMOQ_ARM64 AND NOT IMOQ_WEB)
+    target_sources(vu_bench PRIVATE port/ps2/x86_emit.cpp)
+endif()
 target_include_directories(vu_bench PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(vu_bench PRIVATE -O3)
 target_link_options(vu_bench PRIVATE ${IMOQ_LINK_FLAGS})
@@ -337,7 +312,7 @@ if(IMOQ_HOST STREQUAL "sdl" OR IMOQ_GPU)
             set(SDL_STATIC ON CACHE BOOL "" FORCE)
             set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
             FetchContent_Declare(SDL3
-                URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
+                URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
                 DOWNLOAD_EXTRACT_TIMESTAMP ON)
             FetchContent_MakeAvailable(SDL3)
             set(IMOQ_SDL_BUILT_STATIC ON)
@@ -386,20 +361,6 @@ if(IMOQ_GPU)
     target_link_libraries(ps2rt PUBLIC SDL3::SDL3)
 endif()
 
-# Lua (MIT; the third_party/lua submodule): UI mods (docs/ui-mods.md).
-# Without it mods' ui/ scripts are left out.
-set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
-if(EXISTS "${IMOQ_LUA_DIR}/lua.h")
-    file(GLOB IMOQ_LUA_SOURCES "${IMOQ_LUA_DIR}/*.c")
-    list(FILTER IMOQ_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|onelua|ltests)\\.c$")
-    add_library(imoq_lua STATIC ${IMOQ_LUA_SOURCES})
-    target_include_directories(imoq_lua SYSTEM PUBLIC "${IMOQ_LUA_DIR}")
-    target_compile_options(imoq_lua PRIVATE -O2 -w)
-    target_compile_definitions(imoq_lua PUBLIC IMOQ_HAVE_LUA=1)
-else()
-    message(STATUS "No third_party/lua (git submodule update --init third_party/lua): UI mods are left out")
-endif()
-
 add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
 target_link_libraries(imoq_host PUBLIC ps2rt)
 
@@ -430,9 +391,60 @@ set(IMOQ_SLANG_SPECS
     "post_fx:fs_noise:fragment"
     "post_fx:fs_invert:fragment")
 
-# Locate Vulkan / Volk / VMA headers and build Native Vulkan renderer (for both sdl and headless hosts).
+function(imoq_compile_shaders format output)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(shaders "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders")
+    set(embed "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_${format}.py")
+    if(format STREQUAL "wgsl")
+        set(prefix Wg)
+        set(shader_target imoq_wgsl_shaders)
+        set(extension wgsl)
+        set(options -DIMOQ_WGSL)
+        # Check input locations against the WebGPU vertex layouts.
+        set(inputs_ui_vs_main "pos=0,uvBounds=1,uv=2,color=3")
+        set(inputs_mesh_vs_static "pos=0,normal=1,color=2,uv=3")
+        set(inputs_shadow_vs_volume "pos=0,extrude=1")
+    else()
+        set(prefix Vk)
+        set(shader_target imoq_vk_shaders)
+        set(extension spv)
+        set(options -profile spirv_1_4 -emit-spirv-directly)
+    endif()
+
+    file(MAKE_DIRECTORY "${output}")
+    string(TOLOWER "${prefix}" file_prefix)
+    set(headers)
+    foreach(spec IN LISTS IMOQ_SLANG_SPECS)
+        string(REPLACE ":" ";" parts "${spec}")
+        list(POP_FRONT parts file entry stage)
+        set(name "${file}_${entry}")
+        set(src "${shaders}/${file}.slang")
+        set(binary "${output}/${file_prefix}_${name}.${extension}")
+        set(header "${output}/${file_prefix}_${name}.h")
+        set(check)
+        if(DEFINED inputs_${name})
+            set(check --inputs "${inputs_${name}}")
+        endif()
+        set(includes "${shaders}/bindings.slang")
+        if(file STREQUAL "mesh" OR file STREQUAL "ui")
+            list(APPEND includes "${shaders}/material.slang")
+        endif()
+        add_custom_command(OUTPUT "${header}" BYPRODUCTS "${binary}"
+            COMMAND "${IMOQ_SLANGC}" "${src}" -target "${format}" ${options} -matrix-layout-column-major -entry "${entry}" -stage "${stage}" -o "${binary}"
+            COMMAND "${Python3_EXECUTABLE}" "${embed}" "${binary}" "${header}" "k${prefix}_${name}" ${check}
+            DEPENDS "${src}" ${includes} "${embed}"
+            COMMENT "Compiling ${name} to ${format}" VERBATIM)
+        list(APPEND headers "${header}")
+    endforeach()
+    add_custom_target(${shader_target} DEPENDS ${headers})
+endfunction()
+
 if(IMOQ_VULKAN)
     set(IMOQ_VK_INC_DIRS)
+    if(DEFINED ENV{VULKAN_SDK})
+        find_path(IMOQ_VK_SDK_INCLUDE vulkan/vulkan.h PATHS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE)
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Vulkan-Headers/include/vulkan/vulkan.h"
         AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk/volk.h"
         AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include/vk_mem_alloc.h")
@@ -441,47 +453,20 @@ if(IMOQ_VULKAN)
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/volk"
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkanMemoryAllocator/include")
         message(STATUS "Native Vulkan headers: third_party submodules (slangc: ${IMOQ_SLANGC})")
-    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vulkan/vulkan.h")
-        list(APPEND IMOQ_VK_INC_DIRS
-            "$ENV{VULKAN_SDK}/Include"
-            "$ENV{VULKAN_SDK}/Include/Volk"
-            "$ENV{VULKAN_SDK}/Include/vma")
-        message(STATUS "Native Vulkan headers: $ENV{VULKAN_SDK}/Include (slangc: ${IMOQ_SLANGC})")
-    elseif(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/include/vulkan/vulkan.h")
-        list(APPEND IMOQ_VK_INC_DIRS
-            "$ENV{VULKAN_SDK}/include"
-            "$ENV{VULKAN_SDK}/include/Volk"
-            "$ENV{VULKAN_SDK}/include/vma")
+    elseif(IMOQ_VK_SDK_INCLUDE)
+        list(APPEND IMOQ_VK_INC_DIRS "${IMOQ_VK_SDK_INCLUDE}" "${IMOQ_VK_SDK_INCLUDE}/Volk" "${IMOQ_VK_SDK_INCLUDE}/vma")
+        message(STATUS "Native Vulkan headers: ${IMOQ_VK_SDK_INCLUDE} (slangc: ${IMOQ_SLANGC})")
     else()
         include(FetchContent)
-        FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_Declare(vulkan_headers URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.371.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_Declare(volk URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_Declare(vma URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.5.0.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_MakeAvailable(vulkan_headers volk vma)
         list(APPEND IMOQ_VK_INC_DIRS "${vulkan_headers_SOURCE_DIR}/include" "${volk_SOURCE_DIR}" "${vma_SOURCE_DIR}/include")
     endif()
 
-    # Compile all Slang shaders -> SPIR-V 1.4 -> embedded C++ headers
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(IMOQ_VK_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vk_shaders")
-    file(MAKE_DIRECTORY "${IMOQ_VK_SHADER_OUT}")
-    set(IMOQ_VK_SHADER_HEADERS)
-    foreach(spec IN LISTS IMOQ_SLANG_SPECS)
-        string(REPLACE ":" ";" parts "${spec}")
-        list(GET parts 0 sfile)
-        list(GET parts 1 sentry)
-        list(GET parts 2 sstage)
-        set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
-        set(spv "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.spv")
-        set(hdr "${IMOQ_VK_SHADER_OUT}/vk_${sfile}_${sentry}.h")
-        add_custom_command(OUTPUT "${hdr}"
-            COMMAND "${IMOQ_SLANGC}" "${src}" -target spirv -profile spirv_1_4 -matrix-layout-column-major -emit-spirv-directly -entry "${sentry}" -stage "${sstage}" -o "${spv}"
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py" "${spv}" "${hdr}" "kVk_${sfile}_${sentry}"
-            DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/bindings.slang" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_spirv.py"
-            COMMENT "Compiling Slang shader ${sfile}.slang (${sentry})")
-        list(APPEND IMOQ_VK_SHADER_HEADERS "${hdr}")
-    endforeach()
-    add_custom_target(imoq_vk_shaders DEPENDS ${IMOQ_VK_SHADER_HEADERS})
+    imoq_compile_shaders(spirv "${IMOQ_VK_SHADER_OUT}")
 
     add_library(imoq_vk STATIC
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp"
@@ -514,7 +499,7 @@ if(IMOQ_HOST STREQUAL "sdl")
     else()
         include(FetchContent)
         FetchContent_Declare(imgui
-            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz
+            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
             DOWNLOAD_EXTRACT_TIMESTAMP ON)
         FetchContent_MakeAvailable(imgui)
     endif()
@@ -539,7 +524,7 @@ if(IMOQ_HOST STREQUAL "sdl")
     endif()
     if(TARGET imoq_lua AND TARGET imoq_miniz)
         # UI mods (docs/ui-mods.md): Lua scripts in mods drawing with the overlay's ImGui.
-        target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_menu.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_chat.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
+        target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_menu.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
         target_link_libraries(imoq_host PRIVATE imoq_lua imoq_miniz)
         target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
     endif()
@@ -552,6 +537,9 @@ endif()
 add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
 target_link_libraries(imoq PRIVATE imoq_host ps2rt)
+if(TARGET imoq_lua)
+    target_link_libraries(imoq PRIVATE imoq_lua)
+endif()
 if(WIN32)
     target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
 endif()
@@ -583,34 +571,8 @@ if(IMOQ_WEB)
         # Stage 3: the WebGPU renderer (port/web/wgpu_renderer.cpp) on Emdawnwebgpu, Dawn's webgpu.h
         # for Emscripten (tools/fetch_emdawnwebgpu.sh), with the Slang shaders as WGSL.
         if(IMOQ_SLANGC)
-            find_package(Python3 REQUIRED COMPONENTS Interpreter)
             set(IMOQ_WGSL_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/wgsl")
-            file(MAKE_DIRECTORY "${IMOQ_WGSL_OUT}")
-            set(IMOQ_WGSL_HEADERS)
-            # (the vertex layouts' input locations, checked: tools/embed_wgsl.py)
-            set(IMOQ_WGSL_INPUTS_ui_vs_main "pos=0,uvBounds=1,uv=2,color=3")
-            set(IMOQ_WGSL_INPUTS_mesh_vs_static "pos=0,normal=1,color=2,uv=3")
-            set(IMOQ_WGSL_INPUTS_shadow_vs_volume "pos=0,extrude=1")
-            foreach(spec IN LISTS IMOQ_SLANG_SPECS)
-                string(REPLACE ":" ";" parts "${spec}")
-                list(GET parts 0 sfile)
-                list(GET parts 1 sentry)
-                list(GET parts 2 sstage)
-                set(src "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/${sfile}.slang")
-                set(wgsl "${IMOQ_WGSL_OUT}/wg_${sfile}_${sentry}.wgsl")
-                set(hdr "${IMOQ_WGSL_OUT}/wg_${sfile}_${sentry}.h")
-                set(check)
-                if(DEFINED IMOQ_WGSL_INPUTS_${sfile}_${sentry})
-                    set(check --inputs "${IMOQ_WGSL_INPUTS_${sfile}_${sentry}}")
-                endif()
-                add_custom_command(OUTPUT "${hdr}"
-                    COMMAND "${IMOQ_SLANGC}" "${src}" -DIMOQ_WGSL -target wgsl -matrix-layout-column-major -entry "${sentry}" -stage "${sstage}" -o "${wgsl}"
-                    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_wgsl.py" "${wgsl}" "${hdr}" "kWg_${sfile}_${sentry}" ${check}
-                    DEPENDS "${src}" "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/shaders/bindings.slang" "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_wgsl.py"
-                    COMMENT "Compiling Slang shader ${sfile}.slang (${sentry}) to WGSL")
-                list(APPEND IMOQ_WGSL_HEADERS "${hdr}")
-            endforeach()
-            add_custom_target(imoq_wgsl_shaders DEPENDS ${IMOQ_WGSL_HEADERS})
+            imoq_compile_shaders(wgsl "${IMOQ_WGSL_OUT}")
             target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/wgpu_renderer.cpp")
             add_dependencies(imoq_host imoq_wgsl_shaders)
             target_include_directories(imoq_host PRIVATE "${IMOQ_WGSL_OUT}")
@@ -633,7 +595,7 @@ if(IMOQ_WEB)
                     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_imgui.cpp"
                     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_game.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_settings.cpp"
                     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_menu.cpp"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_chat.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
+                    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/ui_mods_hotkeys.cpp")
                 target_link_libraries(imoq_host PRIVATE imgui imoq_lua imoq_miniz)
                 target_compile_definitions(imoq_host PUBLIC IMOQ_UI_MODS=1)
             endif()
@@ -654,10 +616,7 @@ endif()
 if(TARGET imoq_mpeg)
     add_dependencies(imoq imoq_mpeg) # loaded at run time, built with the game
 endif()
-# Windows: the debug information to imoq.debug beside the executable, linked by name. Windows maps
-# an image's debug sections with it (about 70 MB from 0x400000 up), taking the addresses below
-# 256 MiB that EE RAM needs (port/ps2/memory.h). The image's addresses are unchanged, and the
-# symbolizers find imoq.debug through the link (tools/symbolize_log.py --exe .../imoq.exe).
+# Keep MinGW debug symbols alongside the executable for tools/symbolize_log.py.
 if(WIN32 AND NOT IMOQ_MSVC_CLANG AND CMAKE_OBJCOPY)
     add_custom_command(TARGET imoq POST_BUILD
         COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:imoq>" "$<TARGET_FILE_DIR:imoq>/imoq.debug"
@@ -668,16 +627,16 @@ if(TARGET parallel_gs)
     add_dependencies(imoq parallel_gs) # loaded at run time, built with the game
 endif()
 
-# The executable's icon (Windows): Kite's party portrait, made by tools/make_icon.py from your
-# own disc image (the art is the game's, so it isn't kept in the repository). Without
-# IMOQ_ICON_ISO the executable has no icon.
-set(IMOQ_ICON_ISO "" CACHE FILEPATH "Vol. 4 disc image (Quarantine) to make the executable's icon from (tools/make_icon.py)")
+set(IMOQ_ICON_ISO "" CACHE FILEPATH "Optional Quarantine disc image for the Windows icon")
 if(WIN32 AND IMOQ_ICON_ISO)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(icon "${CMAKE_CURRENT_BINARY_DIR}/imoq.ico")
     add_custom_command(OUTPUT "${icon}"
         COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${IMOQ_ICON_ISO}" "${icon}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${CMAKE_CURRENT_SOURCE_DIR}/tools/ccs_extract.py"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/ccs_extract.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_files.inc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_offsets.inc"
         COMMENT "Making the executable's icon from ${IMOQ_ICON_ISO}")
     # Icon 1 is also the window's (host_sdl.cpp: SDL_HINT_WINDOWS_INTRESOURCE_ICON).
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n")
@@ -687,152 +646,87 @@ endif()
 
 if(IMOQ_BUILD_GAME)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    # The units compiled (others are included by them: sysmem.cpp by system.cpp).
+    # Some units include other source files.
     file(STRINGS "${IMOQ_GAME}/units.txt" IMOQ_UNITS)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_GAME}/units.txt")
     set(IMOQ_GAME_SOURCES)
     foreach(unit IN LISTS IMOQ_UNITS)
         list(APPEND IMOQ_GAME_SOURCES "${IMOQ_GAME}/src/${unit}")
-        # As the decomp's configure.py: game C++ units see the engine headers of
-        # include/prefix.pch (retail's precompiled header), except libcc3d.
         if(unit MATCHES "\\.[cC][pP][pP]$" AND NOT unit STREQUAL "system/libcc3d.cpp") # sndSYS.CPP too
             set_property(SOURCE "${IMOQ_GAME}/src/${unit}" APPEND PROPERTY COMPILE_OPTIONS
                 -include "${IMOQ_GAME}/include/prefix.pch")
         endif()
     endforeach()
-    # Absolute symbols: the VU microprogram entry points (the code uses their addresses as VU
-    # micro memory offsets), which the decomp defines by assembling ccInitDL.dsm, kept in
-    # port/game/vu_entry_points.txt.
-    set(IMOQ_IMPORTS_SRC "${CMAKE_CURRENT_BINARY_DIR}/game_imports.cpp")
-    set(IMOQ_IMPORTS_TEXT "// Generated by CMakeLists.txt from port/game/vu_entry_points.txt.\n__asm__(\n")
-    set(IMOQ_IMPORTS_COUNT 0)
-    foreach(imports "${CMAKE_CURRENT_SOURCE_DIR}/port/game/vu_entry_points.txt")
-        if(EXISTS "${imports}")
-            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${imports}")
-            file(STRINGS "${imports}" import_lines REGEX "^[A-Za-z_][A-Za-z0-9_]* = 0x[0-9A-Fa-f]+;")
-            foreach(line IN LISTS import_lines)
-                string(REGEX REPLACE "^([A-Za-z_][A-Za-z0-9_]*) = (0x[0-9A-Fa-f]+);.*" "\\1;\\2" pair "${line}")
-                list(GET pair 0 sym)
-                list(GET pair 1 value)
-                string(FIND "${IMOQ_IMPORTS_TEXT}" ".globl ${sym}\\n" seen)
-                if(seen EQUAL -1)
-                    string(APPEND IMOQ_IMPORTS_TEXT "    \".globl ${sym}\\n.set ${sym}, ${value}\\n\"\n")
-                    if(IMOQ_MSVC_CLANG)
-                        # Game C++ units declare VU entry points as `extern unsigned int <sym>[];`.
-                        string(APPEND IMOQ_IMPORTS_TEXT "    \".globl \\\"?${sym}@@3PAIA\\\"\\n.set \\\"?${sym}@@3PAIA\\\", ${value}\\n\"\n")
-                    endif()
-                    math(EXPR IMOQ_IMPORTS_COUNT "${IMOQ_IMPORTS_COUNT} + 1")
-                endif()
-            endforeach()
-        endif()
-    endforeach()
-    string(APPEND IMOQ_IMPORTS_TEXT ");\n")
-    if(IMOQ_IMPORTS_COUNT EQUAL 0)
-        set(IMOQ_IMPORTS_TEXT "// No absolute symbols.\n")
-    endif()
-    if(IMOQ_WEB)
-        # wasm objects have no absolute symbols: constants instead (game/include/system/vucode.h)
-        set(IMOQ_IMPORTS_TEXT "// No absolute symbols (the web build: vu_entry_points.h).\n")
-        set(vu_header "// Generated by CMakeLists.txt from port/game/vu_entry_points.txt.\n#pragma once\n")
-        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/port/game/vu_entry_points.txt" import_lines REGEX "^[A-Za-z_][A-Za-z0-9_]* = 0x[0-9A-Fa-f]+;")
-        foreach(line IN LISTS import_lines)
-            string(REGEX REPLACE "^([A-Za-z_][A-Za-z0-9_]*) = (0x[0-9A-Fa-f]+);.*" "#define \\1 ((unsigned int*)\\2)" def "${line}")
-            string(APPEND vu_header "${def}\n")
-        endforeach()
-        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/vu")
-        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/vu/vu_entry_points.h" CONTENT "${vu_header}" @ONLY)
-    endif()
-    file(CONFIGURE OUTPUT "${IMOQ_IMPORTS_SRC}" CONTENT "${IMOQ_IMPORTS_TEXT}" @ONLY)
-    list(APPEND IMOQ_GAME_SOURCES "${IMOQ_IMPORTS_SRC}")
-    if(IMOQ_MSVC_CLANG)
-        # MSVC C++ ABI mangles return types and global variable types (unlike MWCC/Itanium ABI).
-        # Map the handful of cross-TU type-mismatched game declarations to their definitions via
-        # linker /ALTERNATENAME without altering retail layouts or decomp headers.
-        set(_imoq_msvc_aliases
-            "?RAD2DEG@@YAHM@Z=?RAD2DEG@@YAFM@Z"
-            "?checkHitResultAttlibute@@YAHXZ=?checkHitResultAttlibute@@YAIXZ"
-            "?g_leafDeadGen@@3PAVccParticleGeneratorParam@@A=?g_leafDeadGen@@3VccParticleGeneratorParam@@A"
-            "?chatActionStr@@3PEADEA=?chatActionStr@@3PAPEADA"
-            "?hdSynPortVol@@3PAIA=?hdSynPortVol@@3PAGA")
-        foreach(_msg weaponMsg fairyMsg itemMsg magicMsg recordMsg breedMsg)
-            list(APPEND _imoq_msvc_aliases "?${_msg}@@3PAVccEvMsgData@@A=?${_msg}@@3PAPEAVccEvMsgData@@A")
-        endforeach()
-        foreach(_idx RANGE 0 35)
-            list(APPEND _imoq_msvc_aliases "?pcMsg${_idx}@@3PAVccEvMsgData@@A=?pcMsg${_idx}@@3PAPEAVccEvMsgData@@A")
-        endforeach()
-        foreach(_idx RANGE 0 7)
-            list(APPEND _imoq_msvc_aliases "?tpcMsg${_idx}@@3PAVccEvMsgData@@A=?tpcMsg${_idx}@@3PAPEAVccEvMsgData@@A")
-        endforeach()
-        set(IMOQ_MSVC_ALIASES_RSP "${CMAKE_CURRENT_BINARY_DIR}/msvc_abi_aliases.rsp")
-        set(_rsp_content "")
-        foreach(_pair IN LISTS _imoq_msvc_aliases)
-            string(APPEND _rsp_content "/ALTERNATENAME:${_pair}\n")
-        endforeach()
-        # Use file(WRITE) (not file(CONFIGURE ... @ONLY)) because MSVC mangled names contain '@...@'.
-        set(_prev_rsp "")
-        if(EXISTS "${IMOQ_MSVC_ALIASES_RSP}")
-            file(READ "${IMOQ_MSVC_ALIASES_RSP}" _prev_rsp)
-        endif()
-        if(NOT _prev_rsp STREQUAL _rsp_content)
-            file(WRITE "${IMOQ_MSVC_ALIASES_RSP}" "${_rsp_content}")
-        endif()
-        target_link_options(imoq PRIVATE "-Wl,@${IMOQ_MSVC_ALIASES_RSP}")
-    endif()
-    # Port-side game code, compiled like the game's own units (port/game/).
     file(GLOB IMOQ_GAME_GLUE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
     list(APPEND IMOQ_GAME_SOURCES ${IMOQ_GAME_GLUE})
-    # ... against the same prefix, so they see the engine headers as the game units do.
     set_property(SOURCE ${IMOQ_GAME_GLUE} APPEND PROPERTY COMPILE_OPTIONS -include "${IMOQ_GAME}/include/prefix.pch")
 
     add_library(imoq_game OBJECT ${IMOQ_GAME_SOURCES})
-    if(IMOQ_MSVC_CLANG)
-        # MSVC's UCRT and STL headers use C++11/14 constructs (e.g. noexcept) unconditionally.
-        set(IMOQ_GAME_CXX_STD -std=gnu++20 -Wno-c++11-narrowing -Wno-writable-strings -Wno-register)
+    target_compile_features(imoq_game PRIVATE cxx_std_20)
+    target_link_libraries(imoq_game PRIVATE imoq_miniz)
+    if(IMOQ_SANITIZE OR (IMOQ_CENSUS AND IMOQ_CENSUS_VPTR))
+        set(IMOQ_GAME_RTTI -frtti)
     else()
-        set(IMOQ_GAME_CXX_STD -std=gnu++20 -Wno-c++11-narrowing -Wno-register)
-    endif()
-    if(IMOQ_WEB)
-        target_include_directories(imoq_game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/vu")
+        set(IMOQ_GAME_RTTI -fno-rtti)
     endif()
     target_compile_options(imoq_game PRIVATE
         ${IMOQ_QUOTE_INCLUDES}
         "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/port/include/pc_prelude.h\""
-        $<$<COMPILE_LANGUAGE:CXX>:${IMOQ_GAME_CXX_STD} -fno-exceptions $<IF:$<AND:$<BOOL:${IMOQ_CENSUS}>,$<BOOL:${IMOQ_CENSUS_VPTR}>>,-frtti,-fno-rtti>>
-        # Standard C++ semantics: the member calls through null pointers and the shifts the game
-        # made are ported (docs/modernization.md, milestone 1), so neither -fwrapv nor
-        # -fno-delete-null-pointer-checks; IMOQ_CENSUS (above) finds any that remain.
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions ${IMOQ_GAME_RTTI}>
         -fno-strict-aliasing $<$<BOOL:${IMOQ_CENSUS_WRAP}>:-fwrapv>
-        ${IMOQ_CENSUS_FLAGS}
-        -w)
+        ${IMOQ_CENSUS_FLAGS})
     # Headless builds have no pad: the game's "no controller" pause is left out (mother.cpp).
     if(IMOQ_HOST STREQUAL "headless")
         target_compile_definitions(imoq_game PRIVATE IMOQ_HEADLESS)
     endif()
     # The game's main() becomes the EE main thread's entry point.
     set_source_files_properties("${IMOQ_GAME}/src/system/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=ps2_game_main")
-    # The linker defines its own _end (the end of the host image); the heap sizing in
-    # ccHeap::InitFirst (sysmem.cpp, built inside system.cpp) reads the PS2 link's _end, provided as ps2_end.
-    set_source_files_properties("${IMOQ_GAME}/src/system/system.cpp" PROPERTIES COMPILE_DEFINITIONS "_end=ps2_end")
     target_sources(imoq PRIVATE $<TARGET_OBJECTS:imoq_game>)
     target_compile_definitions(imoq PRIVATE IMOQ_BUILD_GAME)
-    target_compile_definitions(ps2rt PRIVATE IMOQ_BUILD_GAME)
 else()
-    target_sources(imoq PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/selftest.cpp")
+    target_sources(imoq PRIVATE port/selftest.cpp)
     target_compile_options(imoq PRIVATE ${IMOQ_QUOTE_INCLUDES})
+endif()
+
+if(IMOQ_BUILD_GAME AND IMOQ_HOST STREQUAL "sdl")
+    set(package_files "")
+    foreach(component imoq imoq_mpeg parallel_gs)
+        if(TARGET ${component})
+            string(APPEND package_files "$<TARGET_FILE_NAME:${component}>\n")
+        endif()
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/package-files.txt" CONTENT "${package_files}")
 endif()
 
 # ---- tests ----
 
 enable_testing()
+if(NOT IMOQ_BUILD_GAME AND NOT IMOQ_WEB)
+    add_executable(config_test tools/config_test.cpp)
+    target_compile_options(config_test PRIVATE -UNDEBUG)
+    target_link_libraries(config_test PRIVATE ps2rt)
+    target_link_options(config_test PRIVATE ${IMOQ_LINK_FLAGS})
+    add_test(NAME config_test COMMAND config_test)
+
+    add_executable(memory_test tools/memory_test.cpp game/src/system/sysmem.cpp game/src/system/ringbuff.cpp)
+    target_compile_options(memory_test PRIVATE ${IMOQ_QUOTE_INCLUDES} -DPC_PORT=1 -UNDEBUG)
+    if(TARGET imoq_miniz)
+        target_sources(memory_test PRIVATE game/src/system/ungzip.cpp)
+        target_link_libraries(memory_test PRIVATE imoq_miniz)
+    endif()
+    target_link_options(memory_test PRIVATE ${IMOQ_LINK_FLAGS})
+    add_test(NAME memory_test COMMAND memory_test)
+endif()
 if(NOT IMOQ_BUILD_GAME)
     add_test(NAME selftest COMMAND imoq --frames 600)
     set_tests_properties(selftest PROPERTIES ENVIRONMENT "IMOQ_SELFTEST_EXIT=30" TIMEOUT 30)
 endif()
+if(NOT IMOQ_WEB)
+    add_test(NAME vif_unpack_test COMMAND imoq --gs-backend builtin)
+    set_tests_properties(vif_unpack_test PROPERTIES ENVIRONMENT "IMOQ_VIF_SELFTEST=1;IMOQ_NO_LOG_FILE=1;SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy" TIMEOUT 30)
+endif()
 
-# Branch features: some files choose their parts with __has_include (a header only some branches
-# have, such as ps2/hotbar.h or net/online.h). A header that isn't there leaves no dependency in the
-# build, so in a build folder shared by branches (build/v-*) a branch switch would keep the other
-# branch's choice (the online calls missing, say). Those files are built again whenever HEAD moves.
+# Refresh optional includes after branch changes.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
     file(GLOB imoq_branch_candidates "${CMAKE_CURRENT_SOURCE_DIR}/port/host/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/game/*.cpp")
     foreach(f ${imoq_branch_candidates})

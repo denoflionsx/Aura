@@ -271,8 +271,7 @@ bool valid_sema(int id)
 
 void fiber_main(void* p)
 {
-    int id = static_cast<int>(reinterpret_cast<intptr_t>(p));
-    Thread& t = g_threads[id];
+    Thread& t = *static_cast<Thread*>(p);
     t.entry(t.arg);
     Lock lk(g_mutex);
     t.state = State::Dormant;
@@ -289,7 +288,7 @@ void start_fiber(int id)
     if (t.fiber) {
         g_dead_fibers.push_back(t.fiber);
     }
-    t.fiber = ps2::fiber_create(0, fiber_main, reinterpret_cast<void*>(static_cast<intptr_t>(id)));
+    t.fiber = ps2::fiber_create(fiber_main, &t);
 }
 
 // ---- interrupts ----
@@ -793,7 +792,7 @@ int CreateThread(struct ThreadParam* param)
         }
         t.state = State::Dormant;
         t.param = *param;
-        t.entry = reinterpret_cast<void (*)(void*)>(param->entry);
+        t.entry = param->entry;
         t.priority = t.init_priority = param->initPriority;
         t.wakeup_count = 0;
         t.suspended = false;

@@ -6,6 +6,7 @@
 
 #include "assets/json.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -112,7 +113,7 @@ Bytes slice(const Bytes& d, size_t from, size_t to) // (Python's slice: clamped)
 {
     from = std::min(from, d.size());
     to = std::min(std::max(to, from), d.size());
-    return Bytes(d.begin() + static_cast<long>(from), d.begin() + static_cast<long>(to));
+    return Bytes(d.begin() + static_cast<std::ptrdiff_t>(from), d.begin() + static_cast<std::ptrdiff_t>(to));
 }
 
 std::string hex(const Bytes& b)
@@ -1637,7 +1638,7 @@ void png_write_indexed(const fs::path& path, int w, int h, const Bytes& indices,
     Bytes rows;
     for (int y = 0; y < h; y++) {
         rows.push_back(0);
-        rows.insert(rows.end(), indices.begin() + static_cast<long>(y) * w, indices.begin() + static_cast<long>(y + 1) * w);
+        rows.insert(rows.end(), indices.begin() + static_cast<std::ptrdiff_t>(y) * w, indices.begin() + static_cast<std::ptrdiff_t>(y + 1) * w);
     }
     Bytes o(SIG, SIG + 8), hdr, plte, trns;
     be32(hdr, static_cast<uint32_t>(w));
@@ -1660,7 +1661,7 @@ void png_write_rgba(const fs::path& path, int w, int h, const Bytes& rgba)
     Bytes rows;
     for (int y = 0; y < h; y++) {
         rows.push_back(0);
-        rows.insert(rows.end(), rgba.begin() + static_cast<long>(y) * w * 4, rgba.begin() + static_cast<long>(y + 1) * w * 4);
+        rows.insert(rows.end(), rgba.begin() + static_cast<std::ptrdiff_t>(y) * w * 4, rgba.begin() + static_cast<std::ptrdiff_t>(y + 1) * w * 4);
     }
     Bytes o(SIG, SIG + 8), hdr;
     be32(hdr, static_cast<uint32_t>(w));
@@ -1753,7 +1754,7 @@ PngImage png_parse(const Bytes& data, const fs::path& path)
     Bytes previous(stride, 0);
     for (int y = 0; y < height; y++) {
         uint8_t kind = raw[y * (stride + 1)];
-        Bytes row(raw.begin() + static_cast<long>(y * (stride + 1) + 1), raw.begin() + static_cast<long>((y + 1) * (stride + 1)));
+        Bytes row(raw.begin() + static_cast<std::ptrdiff_t>(y * (stride + 1) + 1), raw.begin() + static_cast<std::ptrdiff_t>((y + 1) * (stride + 1)));
         for (size_t x = 0; x < stride; x++) {
             int left = x >= step ? row[x - step] : 0, up = previous[x], corner = x >= step ? previous[x - step] : 0;
             int add = 0;

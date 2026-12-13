@@ -22,6 +22,7 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -208,7 +209,7 @@ private:
         if (m_buf.size() - m_pos >= n) {
             return true;
         }
-        m_buf.erase(m_buf.begin(), m_buf.begin() + static_cast<long>(m_pos));
+        m_buf.erase(m_buf.begin(), m_buf.begin() + static_cast<std::ptrdiff_t>(m_pos));
         m_pos = 0;
         while (m_buf.size() < n && m_read < m_size) {
             uint32_t sectors = std::min<uint32_t>(32, (m_size - m_read + 2047) / 2048);
@@ -251,7 +252,7 @@ public:
                 m_channels = 2;
                 m_interleave = 512;
             }
-            m_in.erase(m_in.begin(), m_in.begin() + static_cast<long>(ssbd + 8));
+            m_in.erase(m_in.begin(), m_in.begin() + static_cast<std::ptrdiff_t>(ssbd + 8));
             m_started = true;
         }
         size_t block = m_interleave * static_cast<size_t>(m_channels);
@@ -267,7 +268,7 @@ public:
             }
             used += block;
         }
-        m_in.erase(m_in.begin(), m_in.begin() + static_cast<long>(used));
+        m_in.erase(m_in.begin(), m_in.begin() + static_cast<std::ptrdiff_t>(used));
     }
     int rate() const { return m_rate; }
 
@@ -419,13 +420,23 @@ void push_sound(const int16_t* lr, size_t frames, Clock& clock, std::deque<Pictu
     }
 }
 
-// Plays out what's decoded: the last pictures, and the sound to its end.
 void drain(std::deque<Picture>& queue, Clock& clock)
 {
-    while (!queue.empty() && pace(queue, clock)) {
+    if (clock.audio()) {
+        while (ps2::audio::movie_queued() > 0) {
+            if (!pace(queue, clock)) {
+                return;
+            }
+        }
+
+        // Some openings have pictures after the last audio sample.
+        const double elapsed = clock.now();
+        for (auto& picture : queue) {
+            picture.pts -= elapsed;
+        }
+        clock = Clock(false);
     }
-    while (clock.audio() && ps2::audio::movie_queued() > 0 && !g_stop) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    while (!queue.empty() && pace(queue, clock)) {
     }
 }
 

@@ -1,13 +1,8 @@
-"""The modding wiki (site/wiki/*.md) as HTML pages, for tools/site_build.py.
+"""Render the Aura modding wiki from Markdown and [[Page#heading|text]] links."""
 
-Pages are Markdown, a small subset with no dependencies: # headings (the first # is the
-page's title), paragraphs, - and 1. lists (nested by indentation), tables, fenced code,
-> notes, `code`, **bold**, *italic*, [text](url) and wiki links [[Page]], [[Page|text]],
-[[Page#heading|text]]. A page's name is its file's (Lua_API.md is "Lua API", wiki/Lua_API.html);
-index.md is the main page. sidebar.md is the navigation on every page.
-"""
 import html
-import os
+import shutil
+from pathlib import Path
 import re
 
 TEMPLATE = """<!doctype html>
@@ -40,8 +35,7 @@ TEMPLATE = """<!doctype html>
     {toc}
     {body}
   </article>
-  <footer class="foot">Part of the <a href="index.html">Aura modding wiki</a>. Aura is an unofficial fan project, not
-  affiliated with the games' makers; it distributes no game data.</footer>
+  <footer class="foot"><a href="index.html">Aura modding wiki</a> · Unofficial fan project · No game data included</footer>
 </main>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -270,23 +264,21 @@ class Wiki:
 
 
 def build(src, out):
-    """Renders src/*.md (site/wiki) into out (build/site/wiki), copying the rest (wiki.css)."""
-    os.makedirs(out, exist_ok=True)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
     texts = {}
-    for name in sorted(os.listdir(src)):
-        path = os.path.join(src, name)
-        if name.endswith(".md"):
-            texts[name[:-3]] = open(path, encoding="utf-8").read()
-        else:
-            with open(path, "rb") as a, open(os.path.join(out, name), "wb") as b:
-                b.write(a.read())
+    for path in sorted(Path(src).iterdir()):
+        if path.suffix == ".md":
+            texts[path.stem] = path.read_text(encoding="utf-8")
+        elif path.is_file():
+            shutil.copy2(path, out)
     titles = {}
     for stem, text in texts.items():
         m = re.search(r"^#\s+(.+)$", text, re.M)
         titles[stem] = m.group(1).strip() if m else stem.replace("_", " ")
     wiki = Wiki(titles)
     sidebar, _ = wiki.render_fragment(texts.pop("sidebar", ""))
-    # (the sidebar's headings get no ids or anchors: they'd clash with the article's)
+    # Avoid duplicate article and sidebar anchors.
     sidebar = re.sub(r'<h(\d) id="[^"]*">(.*?)<a class="anchor"[^>]*>#</a></h\1>', r"<h\1>\2</h\1>", sidebar)
     count = 0
     for stem, text in texts.items():
@@ -298,11 +290,10 @@ def build(src, out):
             items = "".join(f'<li class="l{lv}"><a href="#{hid}">{re.sub(r"<a class=.*", "", txt)}</a></li>' for lv, hid, txt in toc)
             toc_html = f'<nav class="toc" aria-label="Contents"><div class="toc-h">Contents</div><ol>{items}</ol></nav>'
         crumbs = "aura://wiki" if stem == "index" else f'<a href="index.html">Wiki</a> › {html.escape(title)}'
-        page = TEMPLATE.format(title=html.escape(title), summary=html.escape(summary, quote=True), slug="" if stem == "index" else stem,
+        page = TEMPLATE.format(title=html.escape(title), summary=html.escape(html.unescape(summary), quote=True), slug="" if stem == "index" else stem,
                                sidebar=sidebar.replace(f'href="{page_file(stem)}"', f'href="{page_file(stem)}" aria-current="page"'),
                                crumbs=crumbs, toc=toc_html, body=body, shutter=SHUTTER)
-        with open(os.path.join(out, page_file(stem)), "w", encoding="utf-8") as f:
-            f.write(page)
+        (out / page_file(stem)).write_text(page, encoding="utf-8")
         count += 1
     missing = sorted(set(wiki.missing))
     return count, missing

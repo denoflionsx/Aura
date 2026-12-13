@@ -21,7 +21,5 @@ ccSpcParamData* ccGetCurrentCharTbl()
     return ccGetCharTbl(volumeNum);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/chartbl_registry.inc" // (the asset overlay's text patching)
-#endif

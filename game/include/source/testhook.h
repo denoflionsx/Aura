@@ -1,9 +1,7 @@
 #ifndef TESTHOOK_H
 #define TESTHOOK_H
 
-// Control block for automated testing in an emulator: an external driver (tools/pcsx2_test.py,
-// over PCSX2's PINE interface) finds `ccTestHook` by symbol, writes `magic` to arm it, and then
-// reads progress and issues commands. Normal play never arms it, so none of this runs.
+// PINE control block for tools/runner/pcsx2_test.py.
 namespace imoq {
 
 inline constexpr unsigned int kTestHookMagic = 0x54534554; // "TEST"
@@ -104,7 +102,7 @@ struct TestHook {
     int trackAllocs; // driver: 1 to record live allocations and their callers
     int allocCycle; // driver: tracking cycle new allocations are tagged with
     int allocOverflow; // game: 1 if the allocation table filled up
-    unsigned int censusCaller[kAllocCensusRows]; // game: AllocCensus callers, most bytes first
+    void* censusCaller[kAllocCensusRows];
     int censusCount[kAllocCensusRows];
     int censusBytes[kAllocCensusRows];
     TestCommand command; // driver writes a command, then arg; the game clears it when done

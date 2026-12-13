@@ -194,7 +194,7 @@ void EVENTAREA03::Draw()
             cnt++;
         }
         if (cnt == 141) {
-            if (ccMsg->Check(0)) {
+            if (ccMsg->Check()) {
                 eventMng->MenuClr();
                 changeCamera(1);
                 game->ChangeArea(0, 1);
@@ -232,7 +232,5 @@ void EVENTAREA03B::Draw()
     SetPanelStatus(3, ccMenu);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/area03_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/area03_registry.inc"

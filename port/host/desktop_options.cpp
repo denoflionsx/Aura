@@ -1,11 +1,4 @@
-// The rows of the port's pages in the desktop's Options menu (port/include/pc_desktop.h,
-// docs/desktop.md): what the overlay's Graphics & Display window sets, as a list of choices the
-// game's own menu windows draw. Each change applies and is saved at once (imoq_settings.ini).
 #include "include/pc_desktop.h"
-
-#if __has_include("net/online.h") // (the online branch: its pages, port/host/desktop_world.cpp, desktop_updates.cpp)
-#define IMOQ_DT_ONLINE 1
-#endif
 
 #include "host/config_file.h"
 #include "host/settings.h"
@@ -21,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace host::settings {
@@ -211,27 +205,26 @@ bool truthy(const std::string& v)
 const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
-        { "Widescreen", "widescreen", { { "On", "" }, { "Off", "false" } }, true, PC_DT_CHOICE, nullptr },
+        { "Widescreen", "widescreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Fullscreen", "fullscreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
         { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
         { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },
         { "Two players", "coop", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
+        { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
+        { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
         { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { "Name", "name", {}, false, PC_DT_TEXT, "Player" },
     };
 #ifdef __EMSCRIPTEN__
-    // In a browser the window, the renderer and how it starts are the page's (docs/web.md): the rows
-    // that are about playing.
+    // The browser page owns window, renderer and startup options.
     static const std::vector<IniRow> web = [] {
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
-            const std::string k = r.key;
-            if (k == "autosave" || k == "autosave-files" || k == "room-changes") {
+            const std::string_view k = r.key;
+            if (k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running") {
                 v.push_back(r);
             }
         }
@@ -263,9 +256,6 @@ int choice_of(const IniRow& r, const std::string& stored)
     }
     if (std::string(r.key) == "gs-backend" && (stored == "gpu" || stored == "vulkan")) {
         return 0;
-    }
-    if (std::string(r.key) == "widescreen") {
-        return stored == "false" || stored == "no" || stored == "off" || stored == "0" ? 1 : 0;
     }
     for (size_t c = 0; c < r.choices.size(); c++) {
         if (!*r.choices[c].value) {
@@ -421,8 +411,7 @@ std::string short_name(const std::string& p, size_t max)
     return n.size() > max ? n.substr(0, max - 2) + ".." : n;
 }
 
-// The Data page's rows as shown: in a browser only the game data and the mods (and Restart now),
-// so a shown row's number is mapped to its row here.
+// Browsers hide the disc and folder actions.
 int data_index(int i)
 {
 #ifdef __EMSCRIPTEN__
@@ -563,8 +552,7 @@ const Row* rows_of(int page, int* n)
 {
     if (page == PC_DT_PAGE_DISPLAY) {
 #ifdef __EMSCRIPTEN__
-        // In a browser (docs/web.md): the page sets the picture's shape, the browser paces the
-        // frames, the WebGPU renderer has no interpolation, and its MSAA is 4x only (WebGPU's).
+        // The browser owns aspect ratio and pacing. WebGPU offers 4x MSAA.
         static const std::vector<Row> web = [] {
             std::vector<Row> v;
             for (const Row& r : kDisplay) {
@@ -599,27 +587,27 @@ using namespace host::settings;
 using host::RenderSettings;
 namespace config = host::config;
 
-extern "C" int imoq_dt_page_available(int page)
+extern "C" int imoq_smooth_running()
 {
-#if defined(__EMSCRIPTEN__)
-    // (a browser: no folders or disc image; Data and Mods when the page was given a mods folder)
-    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS
-        || ((page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) && !assets::mods_folder().empty());
-#elif defined(IMOQ_DT_ONLINE)
-    return page >= 0 && page < PC_DT_PAGES;
-#else
-    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS || page == PC_DT_PAGE_SETTINGS; // (imoq.ini, The World's sign-in and updates: the online branch's)
-#endif
+    return truthy(config::get("smooth-running"));
 }
 
-// PC Settings: the port's pages this build has, each opening its page.
-namespace {
-#ifdef __EMSCRIPTEN__
-#define GAME_PAGE_ABOUT "autosave, room changes"
+extern "C" int imoq_dt_page_available(int page)
+{
+    if (page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) {
+#if defined(__EMSCRIPTEN__) && defined(IMOQ_HAVE_ASSETS)
+        return !assets::mods_folder().empty();
+#elif defined(__EMSCRIPTEN__)
+        return 0;
 #else
-#define GAME_PAGE_ABOUT "the window, renderer, name"
+        return 1;
 #endif
-const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
+    }
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS;
+}
+
+namespace {
+const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA };
 
 int settings_page(int row)
 {
@@ -642,42 +630,10 @@ int settings_rows()
 }
 } // namespace
 
-#ifndef IMOQ_DT_ONLINE
-// Without the online branch's pages: The World goes straight in, and no update waits.
-extern "C" void imoq_dt_world_begin(void) {}
-extern "C" int imoq_dt_world_skip(void) { return 1; }
-extern "C" int imoq_dt_world_result(void) { return 1; }
-extern "C" int imoq_dt_world_rows(void) { return 0; }
-extern "C" int imoq_dt_world_kind(int) { return PC_DT_INFO; }
-extern "C" void imoq_dt_world_row(int, char* label, int label_size, char* value, int value_size)
-{
-    copy(label, label_size, "");
-    copy(value, value_size, "");
-}
-extern "C" void imoq_dt_world_text(int, char* text, int size) { copy(text, size, ""); }
-extern "C" void imoq_dt_world_set_text(int, const char*) {}
-extern "C" int imoq_dt_world_step(int) { return 0; }
-extern "C" int imoq_dt_updates_rows(void) { return 0; }
-extern "C" int imoq_dt_updates_kind(int) { return PC_DT_INFO; }
-extern "C" void imoq_dt_updates_row(int, char* label, int label_size, char* value, int value_size)
-{
-    copy(label, label_size, "");
-    copy(value, value_size, "");
-}
-extern "C" int imoq_dt_updates_step(int, int) { return 0; }
-extern "C" int imoq_dt_update_waiting(void) { return 0; }
-#endif
-
 extern "C" int imoq_dt_rows(int page)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
         return settings_rows();
-    }
-    if (page == PC_DT_PAGE_UPDATES) {
-        return imoq_dt_updates_rows();
-    }
-    if (page == PC_DT_PAGE_WORLD) {
-        return imoq_dt_world_rows();
     }
     if (page == PC_DT_PAGE_GAME) {
         return game_count();
@@ -725,19 +681,9 @@ extern "C" int imoq_dt_kind(int page, int i)
     if (page == PC_DT_PAGE_SETTINGS) {
         return PC_DT_ACTION;
     }
-    if (page == PC_DT_PAGE_UPDATES) {
-        return imoq_dt_updates_kind(i);
-    }
-    if (page == PC_DT_PAGE_WORLD) {
-        return imoq_dt_world_kind(i);
-    }
     if (page == PC_DT_PAGE_DATA) {
         i = data_index(i);
-#ifdef IMOQ_DT_ONLINE
-        return i == kDataInfo ? PC_DT_INFO : i == kDataDisc ? PC_DT_TEXT : PC_DT_ACTION;
-#else
-        return i == kDataInfo || i == kDataDisc ? PC_DT_INFO : PC_DT_ACTION; // (the disc image: --iso, without imoq.ini to keep a typed one)
-#endif
+        return i == kDataInfo || i == kDataDisc ? PC_DT_INFO : PC_DT_ACTION;
     }
     if (page == PC_DT_PAGE_MODS) {
         return i < mods_shown() ? PC_DT_CHOICE : PC_DT_ACTION;
@@ -756,10 +702,6 @@ extern "C" int imoq_dt_text_max(int, int)
 
 extern "C" void imoq_dt_text(int page, int i, char* text, int size)
 {
-    if (page == PC_DT_PAGE_WORLD) {
-        imoq_dt_world_text(i, text, size);
-        return;
-    }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc) {
         std::string v = config::get("iso");
         copy(text, size, v.empty() ? config::path("iso") : v);
@@ -777,10 +719,6 @@ extern "C" void imoq_dt_text(int page, int i, char* text, int size)
 
 static void set_text_impl(int page, int i, const char* text)
 {
-    if (page == PC_DT_PAGE_WORLD) {
-        imoq_dt_world_set_text(i, text);
-        return;
-    }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc && text) {
         std::string t = text;
         while (!t.empty() && t.back() == ' ') {
@@ -804,19 +742,11 @@ static void set_text_impl(int page, int i, const char* text)
 extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
-        static const char* const kNames[PC_DT_PAGES] = { "Display", "Game", "Data", "Mods", "The World", "Updates", "" };
-        int p = settings_page(i);
-        copy(label, label_size, p >= 0 ? kNames[p] : "");
-        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? "a new version" : p == PC_DT_PAGE_DISPLAY ? "graphics"
-                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? "game data, mods, folders" : "");
-        return;
-    }
-    if (page == PC_DT_PAGE_UPDATES) {
-        imoq_dt_updates_row(i, label, label_size, value, value_size);
-        return;
-    }
-    if (page == PC_DT_PAGE_WORLD) {
-        imoq_dt_world_row(i, label, label_size, value, value_size);
+        static const char* const names[] = { "Display", "Game", "Data", "Mods" };
+        const int p = settings_page(i);
+        copy(label, label_size, p >= 0 ? names[p] : "");
+        copy(value, value_size, p == PC_DT_PAGE_DISPLAY ? "graphics" : p == PC_DT_PAGE_DATA ? "game data and mods"
+            : p == PC_DT_PAGE_GAME ? "game options and autosave" : "");
         return;
     }
     if (page == PC_DT_PAGE_DATA) {
@@ -869,12 +799,6 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
 
 static int step_impl(int page, int i, int dir)
 {
-    if (page == PC_DT_PAGE_UPDATES) {
-        return imoq_dt_updates_step(i, dir);
-    }
-    if (page == PC_DT_PAGE_WORLD) {
-        return dir ? imoq_dt_world_step(i) : 0;
-    }
     if (page == PC_DT_PAGE_DATA) {
         return data_step(data_index(i));
     }

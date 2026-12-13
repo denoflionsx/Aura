@@ -1,15 +1,18 @@
 {
-    "version": 6,
+    "version": 5,
     "configurePresets": [
         {
             "name": "base",
             "hidden": true,
             "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/${presetName}"
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
         },
         {
             "name": "linux",
-            "displayName": "Linux x64 (clang, SDL3)",
+            "displayName": "Linux native (clang, SDL3)",
             "inherits": "base",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
@@ -18,7 +21,7 @@
         },
         {
             "name": "linux-headless",
-            "displayName": "Linux x64 (clang, no window)",
+            "displayName": "Linux native (clang, no window)",
             "inherits": "linux",
             "cacheVariables": {
                 "IMOQ_HOST": "headless"
@@ -28,7 +31,7 @@
             "name": "linux-release",
             "displayName": "Linux x64 for release (clang, Debian 13 sysroot: glibc 2.41; tools/fetch_linux_sysroot.sh)",
             "inherits": "base",
-            "toolchainFile": "${sourceDir}/cmake/toolchains/x86_64-linux-debian13.cmake"
+            "toolchainFile": "${sourceDir}/cmake/toolchains/linux-debian13.cmake"
         },
         {
             "name": "linux-release-headless",
@@ -83,8 +86,62 @@
             }
         },
         {
+            "name": "linux-arm64",
+            "displayName": "Linux ARM64 (native or cross with Debian 13)",
+            "inherits": "linux",
+            "toolchainFile": "${sourceDir}/cmake/toolchains/linux-arm64.cmake"
+        },
+        {
+            "name": "linux-arm64-headless",
+            "displayName": "Linux ARM64 (no window)",
+            "inherits": "linux-arm64",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
+            "name": "linux-arm64-release",
+            "displayName": "Linux ARM64 (Debian 13 sysroot)",
+            "inherits": "linux-release",
+            "cacheVariables": {
+                "IMOQ_ARCH": "aarch64"
+            }
+        },
+        {
+            "name": "windows-arm64",
+            "displayName": "Windows ARM64 (WoA64, llvm-mingw)",
+            "inherits": "windows",
+            "cacheVariables": {
+                "IMOQ_ARCH": "aarch64"
+            }
+        },
+        {
+            "name": "windows-arm64-headless",
+            "displayName": "Windows ARM64 (llvm-mingw, no window)",
+            "inherits": "windows-arm64",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
+            "name": "windows-clang-arm64",
+            "displayName": "Windows ARM64 (Clang, MSVC ABI)",
+            "inherits": "windows-clang",
+            "cacheVariables": {
+                "IMOQ_ARCH": "aarch64"
+            }
+        },
+        {
+            "name": "windows-clang-arm64-headless",
+            "displayName": "Windows ARM64 (Clang, MSVC ABI, no window)",
+            "inherits": "windows-clang-arm64",
+            "cacheVariables": {
+                "IMOQ_HOST": "headless"
+            }
+        },
+        {
             "name": "web-node",
-            "displayName": "Web, stage 1: wasm32 under Node (Emscripten, no window; docs/web.md)",
+            "displayName": "WebAssembly under Node (Emscripten, headless)",
             "inherits": "base",
             "toolchainFile": "${sourceDir}/tools/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
             "cacheVariables": {
@@ -96,7 +153,7 @@
         },
         {
             "name": "web",
-            "displayName": "Web, stage 2: wasm32 in a browser (Emscripten, the software GS on a canvas; docs/web.md)",
+            "displayName": "WebAssembly for browsers (Emscripten)",
             "inherits": "web-node",
             "cacheVariables": {
                 "IMOQ_HOST": "web"
@@ -104,7 +161,7 @@
         },
         {
             "name": "web-release",
-            "displayName": "Web for release: as web without debug info (a smaller download), with a symbol map for crash stacks",
+            "displayName": "WebAssembly release with separate symbols",
             "inherits": "web",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
@@ -125,6 +182,13 @@
         { "name": "windows-clang-headless", "configurePreset": "windows-clang-headless" },
         { "name": "windows-clang-vs", "configurePreset": "windows-clang-vs" },
         { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless" },
+        { "name": "linux-arm64", "configurePreset": "linux-arm64" },
+        { "name": "linux-arm64-headless", "configurePreset": "linux-arm64-headless" },
+        { "name": "linux-arm64-release", "configurePreset": "linux-arm64-release" },
+        { "name": "windows-arm64", "configurePreset": "windows-arm64" },
+        { "name": "windows-arm64-headless", "configurePreset": "windows-arm64-headless" },
+        { "name": "windows-clang-arm64", "configurePreset": "windows-clang-arm64" },
+        { "name": "windows-clang-arm64-headless", "configurePreset": "windows-clang-arm64-headless" },
         { "name": "web-node", "configurePreset": "web-node" },
         { "name": "web", "configurePreset": "web" },
         { "name": "web-release", "configurePreset": "web-release" }
@@ -132,6 +196,9 @@
     "testPresets": [
         { "name": "linux-headless", "configurePreset": "linux-headless", "output": { "outputOnFailure": true } },
         { "name": "windows-clang-headless", "configurePreset": "windows-clang-headless", "output": { "outputOnFailure": true } },
-        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless", "output": { "outputOnFailure": true } }
+        { "name": "windows-clang-vs-headless", "configurePreset": "windows-clang-vs-headless", "output": { "outputOnFailure": true } },
+        { "name": "linux-arm64-headless", "configurePreset": "linux-arm64-headless", "output": { "outputOnFailure": true } },
+        { "name": "windows-arm64-headless", "configurePreset": "windows-arm64-headless", "output": { "outputOnFailure": true } },
+        { "name": "windows-clang-arm64-headless", "configurePreset": "windows-clang-arm64-headless", "output": { "outputOnFailure": true } }
     ]
 }

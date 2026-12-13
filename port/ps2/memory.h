@@ -1,12 +1,4 @@
-// Guest memory: everything the game can hand to the (emulated) DMA controller.
-//
-// PS2 code stores pointers in 32-bit fields and masks DMA addresses to 28 bits
-// (DmaAddr), so DMA-visible memory must lie below 256 MiB: the executable's
-// data (linked at 0x400000) and an arena at a fixed low address holding EE RAM
-// and EE thread stacks. Game code also keeps pointers to its locals in 32-bit fields,
-// so the host stacks it runs on lie below 2 GiB (port/ps2/kernel.cpp). The process
-// itself is large-address aware: limiting it to 2 GiB relocates kernel32.dll, which
-// breaks tools that inject DLLs assuming its usual address (Discord's screen capture).
+// Only memory referenced by PS2 DMA tags needs a low address.
 #pragma once
 
 #include <cstddef>
@@ -14,9 +6,6 @@
 
 namespace ps2 {
 
-// The PS2's 32 MiB of main RAM. The port's EE RAM is larger (ee_ram_size): the game heap fills
-// it whatever its size (ccHeap::InitFirst, sysmem.cpp), so a scene the PS2 couldn't fit, mods' larger
-// models and textures, and a server's many players' characters have room.
 constexpr size_t kRetailEeRamSize = 32u * 1024 * 1024;
 
 // Reserves the arena. Called once by the host before booting the EE.
@@ -31,7 +20,7 @@ uint8_t* scratchpad(); // the EE scratchpad (16 KB, 16 KB-aligned)
 // The process's own memory now, in bytes (Windows: private bytes; Linux: resident), for logs.
 uint64_t process_memory();
 
-// Bump allocation from the arena outside EE RAM (thread stacks, scratchpad).
+// Bump allocation from the arena outside EE RAM (scratchpad, textures and fonts).
 void* guest_alloc(size_t size, size_t align = 16);
 
 // The game masks DMA addresses to 28 bits, so DMA-visible memory must lie below this.

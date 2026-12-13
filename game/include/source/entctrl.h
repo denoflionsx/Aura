@@ -11,20 +11,21 @@ class ccStream;
 
 class ccEntryParam {
 public:
-    /* 0x00 */ sceVu0FVECTOR pos;
-    /* 0x10 */ sceVu0FVECTOR dirc;
-    /* 0x20 */ int type;
-    /* 0x24 */ int id;
-    /* 0x28 */ int area;
-    /* 0x2C */ int areaNum;
-    /* 0x30 */ int floor;
-    /* 0x34 */ int block;
-    /* 0x38 */ int x;
-    /* 0x3C */ int y;
-    /* 0x40 */ int entRoot;
-    /* 0x44 */ int land;
-    /* 0x48 */ spointer param[4];
-}; /* size 0x60 */
+    /* 0x00 */ sceVu0FVECTOR pos = { 0, 0, 0, 1 };
+    /* 0x10 */ sceVu0FVECTOR dirc = { 0, 0, 0, 1 };
+    /* 0x20 */ int type = 0;
+    /* 0x24 */ int id = 0;
+    /* 0x28 */ int area = -1;
+    /* 0x2C */ int areaNum = -1;
+    /* 0x30 */ int floor = -1;
+    /* 0x34 */ int block = -1;
+    /* 0x38 */ int x = -1;
+    /* 0x3C */ int y = -1;
+    /* 0x40 */ int entRoot = -1;
+    /* 0x44 */ int land = -1;
+    /* 0x48 */ s32 param[4] = { -1, -1, -1, -1 };
+    ccChar* radiatorTarget = nullptr;
+};
 
 class ccEntryObj : public ccChar {
 public:
@@ -51,8 +52,6 @@ public:
     /* 0x1BC */ ccAnm* anm2;
     /* 0x1C0 */ ccEntryObj* pre;
     /* 0x1C4 */ ccEntryObj* next;
-    /* 0x1C8 */ void (*destFunc)(ccEntryObj*);
-    /* 0x1CC: vtable pointer */
 
     ccEntryObj();
     virtual ~ccEntryObj();
@@ -140,8 +139,6 @@ public:
 
 extern ccEntryCtrl* g_entCtrl;
 
-void ccEntryParamCopy(ccEntryParam* dst, ccEntryParam* src);
-void ccEntryParamClear(ccEntryParam* p);
 int ccRegisterNpc(int lid);
 void ccEntryChangeCLUT(ccEntry* ent, ccClump* clump);
 

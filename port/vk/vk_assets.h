@@ -7,8 +7,10 @@
 #include "vk/vk_context.h"
 #include "vk/vk_staging.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -24,9 +26,30 @@ struct GpuBuffer {
     VkDeviceSize size = 0;
 };
 
+template<typename Vertex>
+std::optional<uint8_t> Uniform_Alpha(const Vertex* vertices, size_t count)
+{
+    if (!count) {
+        return std::nullopt;
+    }
+    const auto alpha = static_cast<uint8_t>(vertices->rgba >> 24);
+    for (size_t index = 1; index < count; ++index) {
+        if ((vertices[index].rgba >> 24) != alpha) {
+            return std::nullopt;
+        }
+    }
+    return alpha;
+}
+
+struct MeshBounds {
+    float Low[3], High[3];
+};
+
 struct CachedStaticMesh {
+    std::vector<MeshBounds> Bounds;
     GpuBuffer vbo;
     uint32_t vertex_count = 0;
+    uint8_t UniformAlpha = 0;
     bool uv_unit_u = false, uv_unit_v = false;
     const int16_t* src_vertex = nullptr;
     const int8_t* src_normal = nullptr;
@@ -37,8 +60,6 @@ struct CachedStaticMesh {
     uint64_t last_used_frame = 0;
 };
 
-
-
 struct CachedSkinnedMesh {
     GpuBuffer inf_ssbo, vert_ssbo, ibo;
     uint32_t index_count = 0, vert_count = 0;
@@ -48,19 +69,19 @@ struct CachedSkinnedMesh {
     uint64_t last_used_frame = 0;
 };
 
-
 struct CachedShadowMesh : render::ShadowTopology {
+    std::vector<std::array<float, 3>> Points;
     const void* src_cs_bone_data = nullptr;
     uint32_t src_cs_bone_size = 0, src_normal_count = 0;
     uint64_t last_used_frame = 0;
 };
-
 
 struct CachedTexture {
     VkImage image = VK_NULL_HANDLE;
     VmaAllocation alloc = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     uint32_t width = 0, height = 0, mip_levels = 1;
+    uint8_t MinAlpha = 0, MaxAlpha = 255;
     uint64_t byte_size = 0, content_hash = 0, last_used_frame = 0;
 };
 
@@ -89,7 +110,7 @@ public:
     void shutdown();
 
     void begin_frame(uint32_t frame_index, uint64_t frame_num);
-    void apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<uint64_t>& dead_meshes);
+    void apply_frame_invalidations(uint64_t scene_frame_id, const std::vector<const void*>& dead_meshes);
     void set_destroy_callbacks(std::function<void(VkImageView)> on_view, std::function<void(VkBuffer)> on_buf)
     {
         on_view_destroyed_ = std::move(on_view);
@@ -111,9 +132,6 @@ public:
     size_t cached_skinned_count() const { return skinned_meshes_.size(); }
     size_t cached_texture_count() const { return textures_.size(); }
     uint64_t texture_vram_bytes() const { return tex_vram_bytes_; }
-
-    static void build_shadow_vertices(const CachedShadowMesh& mesh, const float light_normal[3],
-        bool flip_winding, std::vector<ShadowVolumeVertex>& out_verts);
 
 private:
     struct DeferredDestroy {
@@ -140,9 +158,9 @@ private:
     uint64_t frame_num_ = 0, last_inv_scene_frame_id_ = 0, tex_vram_bytes_ = 0, max_tex_vram_bytes_ = kMaxTexVramBytes;
 
     CachedTexture white_tex_;
-    std::unordered_map<uint64_t, CachedStaticMesh> static_meshes_;
-    std::unordered_map<uint64_t, CachedSkinnedMesh> skinned_meshes_;
-    std::unordered_map<uint64_t, CachedShadowMesh> shadow_meshes_;
+    std::unordered_map<const void*, CachedStaticMesh> static_meshes_;
+    std::unordered_map<const void*, CachedSkinnedMesh> skinned_meshes_;
+    std::unordered_map<const void*, CachedShadowMesh> shadow_meshes_;
     std::unordered_map<TextureKey, CachedTexture, TextureKeyHash> textures_;
     std::vector<DeferredDestroy> deferred_;
     std::vector<uint8_t> mip_scratch_;

@@ -34,7 +34,7 @@ in a file of the port's next to the save on the memory card (`dhmodNN`, beside `
 when the game saves (by hand or the autosave) and read when that save loads. So it goes with the
 save: another save has its own, a renamed character keeps theirs, and what changed since the last
 save is gone if the player quits without saving, as with everything else in the save. Use it for
-what belongs to the character, such as whether to show a HUD panel; use `settings` for the player's options.
+what belongs to the character, such as HUD preferences; use `settings` for the player's options.
 
 - It's `{}` until a save loads (at the title, or a new game until its first save), then that save's.
   `on("save_loaded", fn)` runs when one has (a mod loaded after that has it already).
@@ -44,6 +44,20 @@ what belongs to the character, such as whether to show a HUD panel; use `setting
 - Tables are kept as JSON. A list (keys 1 to n, no gaps) stays a list. Any other table is kept by
   key, and a key that was a whole number (`slots[4]`) comes back a number, so `slots[4]` still
   finds it after a load. A string key made of digits (`slots["4"]`) comes back a number as well.
+
+```lua
+input.bind("minimap", "Toggle the minimap", "Ctrl+U")
+
+on("hotkey", function(id)
+  if id == "minimap" then
+    savedata.hide_minimap = not savedata.hide_minimap
+  end
+end)
+
+on("frame", function()
+  if savedata.hide_minimap then hud.hide("minimap") end
+end)
+```
 
 ## Layouts: where the player puts windows
 

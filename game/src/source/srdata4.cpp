@@ -230,7 +230,5 @@ StfRoll4Text stfRoll4EndMsg[3] = {
     { -1.0f, -1.0f, 0 },
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/srdata4_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/srdata4_registry.inc"

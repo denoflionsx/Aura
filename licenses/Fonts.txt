@@ -1,0 +1,13 @@
+ProggyClean by Tristan Grimmer (MIT).
+ProggyForever by Disco Hello and Tristan Grimmer (MIT).
+Copyright (c) 2026 Disco Hello, Copyright (c) 2019, 2023 Tristan Grimmer.
+See the MIT terms in ImGui.txt.
+
+Cousine Regular by Steve Matteson (SIL Open Font License 1.1).
+Digitized data copyright (c) 2010 Google Corporation.
+
+Roboto Medium by Christian Robertson (Apache License 2.0).
+Copyright 2011 Google Inc. All Rights Reserved.
+
+Droid Sans by Steve Matteson (Apache License 2.0).
+Digitized data copyright © 2007, Google Corporation.

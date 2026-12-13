@@ -216,7 +216,7 @@ const uint8_t* g_settle_stub; // see emit_settle_stub()
 void emit_call(x86::Emitter& e, const void* fn)
 {
     e.store64(x86::R12, PP_OFF(cyc), x86::RBP);
-    e.mov_imm64(x86::RAX, reinterpret_cast<uint64_t>(fn));
+    e.mov_imm64(x86::RAX, reinterpret_cast<uintptr_t>(fn));
     e.call(x86::RAX);
 }
 
@@ -1147,7 +1147,7 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
     else if (!up_nop) {
         e.mov(kArg0, RBX);
         e.mov(kArg1, R12);
-        e.mov_imm64(kArg2, reinterpret_cast<uint64_t>(&jp));
+        e.mov_imm64(kArg2, reinterpret_cast<uintptr_t>(&jp));
         e.mov(kArg3, R14);
         emit_call(e, reinterpret_cast<const void*>(&jit_upper));
     }
@@ -1165,7 +1165,7 @@ void emit_pair(x86::Emitter& e, const JitPair& jp, BlockState& bs)
         if (!lower_inl || !emit_lower(e, jp)) {
             e.mov(kArg0, RBX);
             e.mov(kArg1, R12);
-            e.mov_imm64(kArg2, reinterpret_cast<uint64_t>(&jp));
+            e.mov_imm64(kArg2, reinterpret_cast<uintptr_t>(&jp));
             emit_call(e, reinterpret_cast<const void*>(&jit_lower));
         }
     }
@@ -1474,7 +1474,7 @@ bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bo
     e.mov(RBX, kArg0);
     e.mov(R12, kArg1);
     e.mov(R14, kArg2);
-    e.mov_imm64(R13, reinterpret_cast<uint64_t>(&kJit));
+    e.mov_imm64(R13, reinterpret_cast<uintptr_t>(&kJit));
     e.load64(RBP, R12, PP_OFF(cyc));
     e.store8_imm(R12, PP_OFF(jit_taken), 0);
     BlockState bs;
@@ -1484,7 +1484,7 @@ bool jit_emit(JitCache& c, JitBlock& blk, uint32_t exit_pc, bool branch_exit, bo
     }
     emit_fold_mac_or(e, bs); // the last updates were dropped: their sticky bits before leaving
     e.store64(R12, PP_OFF(cyc), RBP);
-    e.mov_imm64(RAX, reinterpret_cast<uint64_t>(&g_pairs_run));
+    e.mov_imm64(RAX, reinterpret_cast<uintptr_t>(&g_pairs_run));
     e.add64_mem_imm(RAX, 0, static_cast<int32_t>(blk.pairs.size()));
     e.mov_imm32(RAX, exit_pc | (end_exit ? kJitEnd : 0));
     if (branch_exit) {

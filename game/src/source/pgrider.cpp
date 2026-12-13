@@ -101,7 +101,6 @@ public:
     int SearchGimmick();
     int SearchDungeon();
     int SearchCircle();
-    float PadLeverPower(float p);
     void AnimCtrl();
     void CollisionTest();
     void MapLoopAdjustPos();
@@ -686,7 +685,7 @@ int ccPucciguso::ControlMove()
 
     dd = PI;
     deg = RAD2DEG(dd + dirc[2]) - 0x8000;
-    pow = PadLeverPower(ccSys->pad[0].powL);
+    pow = ccSys->pad[0].powL;
     if (pauseSW == 1) {
         pow = 0.0f;
     }
@@ -837,7 +836,6 @@ int ccPucciguso::ControlMove()
 int ccPucciguso::GuideMove()
 {
     sceVu0FVECTOR tp;
-    float pow;
     float sp;
     float deg;
 
@@ -851,18 +849,8 @@ int ccPucciguso::GuideMove()
             return 0;
         }
 
-        // Stick input hands control back to the rider
-        if (activeCamPtr->type != 1) {
-            pow = PadLeverPower(ccSys->pad[0].powL);
-        }
-        else {
-            pow = PadLeverPower(ccSys->pad[0].powL);
-            if ((ccSys->pad[0].push & 0xC) || ccSys->pad[0].powR >= 0x40) {
-                pow += 1.0f;
-            }
-        }
-
-        if (pow) {
+        const auto& pad = ccSys->pad[0];
+        if (pad.powL >= 64 || (activeCamPtr->type == 1 && ((pad.push & 0xC) || pad.powR >= 64))) {
             searchWait = 60;
             guideMode = 0;
             return 0;
@@ -948,7 +936,7 @@ int ccPucciguso::SearchGimmick()
     ccEntryObj* obj;
     ccEntryObj* near;
 
-    s = (PgRiderSearchScratch*)ccSpadAlloc(sizeof(PgRiderSearchScratch));
+    s = static_cast<PgRiderSearchScratch*>(ccSpadAlloc(sizeof(PgRiderSearchScratch)));
     ret = 0;
     near = 0;
     s->minDist = -1.0f;
@@ -983,7 +971,7 @@ int ccPucciguso::SearchGimmick()
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
@@ -1015,7 +1003,7 @@ int ccPucciguso::SearchCircle()
     ccEntryObj* obj;
     ccEntryObj* near;
 
-    s = (PgRiderSearchScratch*)ccSpadAlloc(sizeof(PgRiderSearchScratch));
+    s = static_cast<PgRiderSearchScratch*>(ccSpadAlloc(sizeof(PgRiderSearchScratch)));
     ret = 0;
     near = 0;
     s->minDist = -1.0f;
@@ -1048,29 +1036,8 @@ int ccPucciguso::SearchCircle()
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
-}
-
-float ccPucciguso::PadLeverPower(float p)
-{
-    signed short jd;
-    signed short cd;
-
-    // The dead zone and response curve use the integer stick magnitude.
-    jd = p;
-
-    if (jd < 0x40) {
-        cd = 0;
-    }
-    else if (jd < 0x80) {
-        cd = (jd - 0x40) * 3 / 2 + 0x20;
-    }
-    else if (jd >= 0x80) {
-        cd = (int)jd;
-    }
-
-    return cd;
 }
 
 void ccPucciguso::AnimCtrl()
@@ -1506,7 +1473,5 @@ void ccSetPuccigusoPos(float* p, float* d)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/pgrider_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/pgrider_registry.inc"

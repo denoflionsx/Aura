@@ -6,7 +6,7 @@ PCSX2, arms the hook over PINE so the game boots straight into a new game (no ti
 name entry), waits on the scene the game reports instead of fixed timings, and then runs commands.
 
 usage:
-  tools/pcsx2_test.py [--pcsx2 PATH] [--test desktop|saveext] [--keep]
+  tools/runner/pcsx2_test.py [--pcsx2 PATH] [--test desktop|saveext] [--keep]
 
 PCSX2 must have PINE enabled (Settings > Advanced > PINE, slot 28011) and a formatted memory card in
 port 1 for the saveext test. --pcsx2 defaults to $PCSX2_EXE. The runner refuses to start while another
@@ -32,7 +32,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2] / 'IMOQ_Decomp'
 ELF = ROOT / 'build' / 'IMOQ_full.elf'
 ISO = ROOT / 'build' / 'IMOQ.iso'
 NM = ROOT / 'tools/toolchain/ps2dev/ps2dev/ee/bin/mips64r5900el-ps2-elf-nm'
@@ -62,6 +62,7 @@ CMD_SAVE_FORMAT_CHECK = 12
 CMD_ALLOC_CENSUS = 14
 CMD_DATA_DRAIN = 15
 CMD_GOTO_PORTAL = 16
+CMD_ATTACK = 25
 MENU_IDLE = (0xFFFFFFFF, 92)  # no menu (-1, read unsigned), or kMenuIdle
 MENU_DATA_DRAIN = 66
 SCENES = {2: 'demo', 3: 'desktop', 4: 'top page', 5: 'log in', 6: 'The World'}
@@ -419,6 +420,8 @@ def linux_main(args):
            '--test', args.test, '--timeout', str(args.timeout), '--words', args.words, '--cycles', str(args.cycles)] + (['--load', args.load] if args.load else [])
     cmd += (['--play-streams'] if args.play_streams else []) + (['--voice', args.voice] if args.voice else []) + ['--port', str(args.port)]
     cmd += ['--save-data', hex(syms['saveData']), '--from', str(args.first), '--to', str(args.last)]
+    cmd += ['--test-card'] if args.test_card else []
+    cmd += ['--require-drain'] if args.require_drain else []
     cmd += ['--jump'] if args.jump else []
     cmd += ['--side', args.side] if args.side else []
     cmd += ['--with-side'] if args.with_side else []
@@ -506,18 +509,22 @@ def w32(addr, value):
 
 
 class Hook:
-    def __init__(self, base):
-        self.base = base
-
-    def addr(self, field):
-        return self.base + 4 * HOOK_FIELDS.index(field)
+    def __init__(self, base, pointer_size=4):
+        self.address = {}
+        self.pointer_size = pointer_size
+        for field in HOOK_FIELDS:
+            self.address[field] = base
+            base += pointer_size if field.startswith('censusCaller') else 4
 
     def __getitem__(self, field):
-        v = r32(self.addr(field))
+        address = self.address[field]
+        if self.pointer_size == 8 and field.startswith('censusCaller'):
+            return struct.unpack('<Q', pine(3, struct.pack('<I', address)))[0]
+        v = r32(address)
         return v - (1 << 32) if field == 'result' and v & 0x80000000 else v
 
     def __setitem__(self, field, value):
-        w32(self.addr(field), value)
+        w32(self.address[field], value)
 
 
 def wait(desc, cond, timeout, hook=None):
@@ -557,7 +564,7 @@ def load_target(spec):
 
 
 def pine_main(args):
-    hook = Hook(int(args.hook, 16))
+    hook = Hook(int(args.hook, 16), args.pointer_size)
     entry, word = int(args.entry, 16), int(args.entry_word, 16)
 
     if not wait('PINE connected', lambda: pine(15) is not None, 60):
@@ -572,7 +579,7 @@ def pine_main(args):
         hook['bootVoice'] = {'ja': 1, 'en': 2}.get(args.voice, 0)
         hook['cardPort'] = args.port - 1
         # Story runs save after each group, and resume by loading volume 4 slot 1: the test-only directory
-        hook['testSaveDir'] = int(args.test == 'story')
+        hook['testSaveDir'] = int(args.test == 'story' or args.test_card)
         if args.load:
             vol, slot = load_target(args.load)
             hook['bootVolume'] = vol
@@ -615,7 +622,11 @@ def pine_main(args):
         if args.with_side:
             import story_side
             after_group = story_side.after_main
-        return story_vol4.run(story, args.first, args.last, after_group)
+        result = story_vol4.run(story, args.first, args.last, after_group)
+        if not result and args.require_drain and not story.drains:
+            print('  no Data Drain completed')
+            return 1
+        return result
 
     if args.test == 'bbs':
         pad = int(args.pad, 16)
@@ -655,16 +666,15 @@ def pine_main(args):
             print(f'  save extension check failed: {SAVE_EXT_ERRORS.get(result, result)}')
             return 1
         print('  save extension check passed')
-        for name, command in (('save format', CMD_SAVE_FORMAT_CHECK),):
-            seq = hook['seq']
-            hook['command'] = command
-            if not wait(f'{name} check', lambda: hook['seq'] != seq, 120):
-                return 1
-            result = hook['result']
-            if result != 1:
-                print(f'  {name} check failed: {SAVE_EXT_ERRORS.get(result, result)}')
-                return 1
-            print(f'  {name} check passed')
+        seq = hook['seq']
+        hook['command'] = CMD_SAVE_FORMAT_CHECK
+        if not wait('save format check', lambda: hook['seq'] != seq, 120):
+            return 1
+        result = hook['result']
+        if result != 1:
+            print(f'  save format check failed: {SAVE_EXT_ERRORS.get(result, result)}')
+            return 1
+        print('  save format check passed')
     elif args.test in ('town', 'field', 'dungeon', 'portal', 'drain', 'relogin'):
         def run(command, arg=0):
             """Run a command that does not change the scene and return its result."""
@@ -734,20 +744,23 @@ def pine_main(args):
             return 1
         if args.test == 'portal':
             # Stand beside the nearest magic portal so it opens (enemies or an item)
-            if run(CMD_GOTO_PORTAL) != 1:
-                print('  no magic portal in this area')
+            result = run(CMD_GOTO_PORTAL)
+            if result != 1:
+                print(f'  cannot reach a magic portal (result {result})')
                 return 1
         if args.test == 'drain':
-            # Visit the field's magic portals until an enemy with its protect broken (the debug
-            # build breaks them) is in reach, then Data Drain it and check the game comes back
+            # Drain needs a broken protect and repeated swings at the same enemy.
             started = False
             for portal in range(8):
                 if run(CMD_GOTO_PORTAL) != 1:
                     break
                 deadline = time.time() + 6
                 while time.time() < deadline and not started:
-                    started = hook['playerReady'] == 1 and run(CMD_DATA_DRAIN) == 1
-                    time.sleep(0.25)
+                    if hook['playerReady'] == 1:
+                        started = run(CMD_DATA_DRAIN) == 1
+                        if not started:
+                            run(CMD_ATTACK)
+                    time.sleep(0.1)
                 if started:
                     print(f'  Data Drain started at portal {portal + 1}')
                     break
@@ -787,9 +800,11 @@ def main():
     ap.add_argument('--pcsx2')
     ap.add_argument('--test', choices=('desktop', 'saveext', 'town', 'field', 'dungeon', 'portal', 'drain', 'bbs', 'relogin', 'story'), default='desktop')
     ap.add_argument('--timeout', type=int, default=180)
+    ap.add_argument('--test-card', action='store_true', help='load from the test save directory')
+    ap.add_argument('--require-drain', action='store_true', help='require a completed Data Drain during the story run')
     ap.add_argument('--load', metavar='VOL:SLOT', help='boot from a save instead of a new game; VOL 1-3 retail directories, 4 IMOQ; SLOT 1-12')
     ap.add_argument('--cycles', type=int, default=6, help='logouts for --test relogin')
-    ap.add_argument('--words', default='0,13,26', help='Chaos Gate word IDs for --test field')
+    ap.add_argument('--words', help='three comma-separated Chaos Gate word IDs')
     ap.add_argument('--keep', action='store_true', help='leave the emulator running')
     ap.add_argument('--play-streams', action='store_true', help='let cutscene streams play instead of skipping them')
     ap.add_argument('--voice', choices=('en', 'ja'), help='voice language for the boot (default: the save\'s)')
@@ -816,11 +831,19 @@ def main():
     ap.add_argument('--shot', metavar='PNG', help='save a screenshot of the screen when the test ends')
     ap.add_argument('--pine', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--pine-probe', action='store_true', help=argparse.SUPPRESS)
+    ap.add_argument('--pointer-size', type=int, choices=(4, 8), default=4, help=argparse.SUPPRESS)
     ap.add_argument('--hook', help=argparse.SUPPRESS)
     ap.add_argument('--pad', help=argparse.SUPPRESS)
     ap.add_argument('--entry', help=argparse.SUPPRESS)
     ap.add_argument('--entry-word', help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if args.test == 'relogin' and not 4 <= args.cycles <= 65535:
+        ap.error('--cycles must be between 4 and 65535 for the allocation census')
+    if args.words is None:
+        args.words = '2,17,30' if args.test in ('portal', 'drain') else '0,13,26'
+    words = [word.strip() for word in args.words.split(',')]
+    if len(words) != 3 or any(not word.isdecimal() or int(word) > 1023 for word in words):
+        ap.error('--words needs three word IDs in 0..1023')
     if args.pine_probe:
         # Exit 0 when something answers PINE on this port
         try:

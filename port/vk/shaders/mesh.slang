@@ -1,7 +1,7 @@
 // Native 3D mesh shader (Slang, column-major matrices):
 // Static + GPU-skinned (mc03m/mc03b/mc04), exact PS2 VU1 lighting, fog, TFX/TCC,
 // alpha test + AFAIL=FB_ONLY 2-pass fringes, FIX alpha, and native-res water refraction.
-#include "bindings.slang"
+#include "material.slang"
 
 struct DrawUniforms {
     float4x4 mvp;           // Local -> Vulkan Clip Space (Reverse-Z: near=1, far=0)
@@ -73,7 +73,6 @@ static const uint FLAG_USE_FIX_ALPHA   = 1u << 14;
 static const uint FLAG_SKIP_ZERO_ALPHA = 1u << 19;
 
 static const float PS2_HALF    = 128.0 / 255.0;
-static const float PS2_DOUBLE  = 255.0 / 128.0;
 
 float4 unpack_rgba8(uint c)
 {
@@ -188,49 +187,15 @@ VSOut vs_skinned(uint vid : SV_VertexID)
     return o;
 }
 
-bool alpha_test_pass(float a, float aref, uint atst)
-{
-    int ai = int(floor(a * 255.0 + 0.5));
-    int ri = int(floor(aref * 255.0 + 0.5));
-    switch (atst) {
-    case 0u: return false;    // NEVER
-    case 1u: return true;     // ALWAYS
-    case 2u: return ai <  ri; // LESS
-    case 3u: return ai <= ri; // LEQUAL
-    case 4u: return ai == ri; // EQUAL
-    case 5u: return ai >= ri; // GEQUAL
-    case 6u: return ai >  ri; // GREATER
-    case 7u: return ai != ri; // NOTEQUAL
-    default: return true;
-    }
-}
-
-float2 apply_gs_region_clamp(float2 uv, float2 texSize, uint wms, uint wmt, float4 rc)
-{
-    float2 outUV = uv;
-    if (wms == 2u) { // REGION_CLAMP
-        outUV.x = clamp(uv.x, (rc.x + 0.5) / texSize.x, (rc.y + 0.5) / texSize.x);
-    } else if (wms == 3u) { // REGION_REPEAT
-        float tx = uv.x * texSize.x;
-        int ix = (int(floor(tx)) & int(rc.x)) | int(rc.y);
-        outUV.x = (float(ix) + frac(tx)) / texSize.x;
-    }
-    if (wmt == 2u) { // REGION_CLAMP
-        outUV.y = clamp(uv.y, (rc.z + 0.5) / texSize.y, (rc.w + 0.5) / texSize.y);
-    } else if (wmt == 3u) { // REGION_REPEAT
-        float ty = uv.y * texSize.y;
-        int iy = (int(floor(ty)) & int(rc.z)) | int(rc.w);
-        outUV.y = (float(iy) + frac(ty)) / texSize.y;
-    }
-    return outUV;
-}
-
 [shader("fragment")]
 float4 fs_main(VSOut input) : SV_Target0
 {
     float4 outCol = input.color;
 
-    if ((uDraw.flags & FLAG_TEXTURED) != 0u) {
+    if (kModulate) {
+        outCol = saturate(uTex.Sample(input.uv) * input.color * PS2_DOUBLE);
+    }
+    else if ((uDraw.flags & FLAG_TEXTURED) != 0u) {
         float2 uv = input.uv;
         float4 tex;
         if ((uDraw.flags & FLAG_WATER) != 0u) {
@@ -242,43 +207,17 @@ float4 fs_main(VSOut input) : SV_Target0
             if ((wms >= 2u || wmt >= 2u) && uDraw.texSize.x > 1.0 && uDraw.texSize.y > 1.0) {
                 float2 dx = ddx(uv);
                 float2 dy = ddy(uv);
-                float2 cuv = apply_gs_region_clamp(uv, uDraw.texSize.xy, wms, wmt, uDraw.regionClamp);
+                float2 cuv = Clamp_UV(uv, uDraw.texSize.xy, wms, wmt, uDraw.regionClamp);
                 tex = uTex.SampleGrad(cuv, dx, dy);
             } else {
                 tex = uTex.Sample(uv);
             }
         }
-        uint tfx = (uDraw.flags >> 2) & 3u;
-        bool tcc = (uDraw.flags & FLAG_TCC) != 0u;
-
-        if (tfx == 0u) { // MODULATE
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE);
-            outCol.a   = tcc ? saturate(tex.a * input.color.a * PS2_DOUBLE) : input.color.a;
-        } else if (tfx == 1u) { // DECAL
-            outCol.rgb = tex.rgb;
-            outCol.a   = tcc ? tex.a : input.color.a;
-        } else if (tfx == 2u) { // HIGHLIGHT
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE + input.color.a);
-            outCol.a   = tcc ? saturate(tex.a + input.color.a) : input.color.a;
-        } else { // HIGHLIGHT2
-            outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE + input.color.a);
-            outCol.a   = tcc ? tex.a : input.color.a;
-        }
+        outCol = Apply_Texture(tex, input.color, (uDraw.flags >> 2) & 3u, (uDraw.flags & FLAG_TCC) != 0u);
     }
 
-    // Alpha test + 2-pass AFAIL=FB_ONLY soft-fringe handling
-    if ((uDraw.flags & FLAG_ATEST) != 0u) {
-        uint atst = (uDraw.flags >> 7) & 7u;
-        bool pass = alpha_test_pass(outCol.a, uDraw.matParams.y, atst);
-        if ((uDraw.flags & FLAG_AFAIL_PASS) != 0u) {
-            if (pass || (((uDraw.flags & FLAG_SKIP_ZERO_ALPHA) != 0u) && outCol.a < (1.0 / 255.0))) {
-                discard;
-            }
-        } else {
-            if (!pass) {
-                discard;
-            }
-        }
+    if (kAlphaTest && (uDraw.flags & FLAG_ATEST) != 0u) {
+        Test_Alpha(outCol.a, uDraw.matParams.y, (uDraw.flags >> 7) & 7u, (uDraw.flags & FLAG_AFAIL_PASS) != 0u, (uDraw.flags & FLAG_SKIP_ZERO_ALPHA) != 0u);
     }
 
     // PS2 linear fog blend
@@ -286,7 +225,7 @@ float4 fs_main(VSOut input) : SV_Target0
         outCol.rgb = lerp(uDraw.fogColor.rgb, outCol.rgb, input.fogFactor);
     }
 
-    float blendAlpha = ((uDraw.flags & FLAG_USE_FIX_ALPHA) != 0u)
+    float blendAlpha = !kModulate && ((uDraw.flags & FLAG_USE_FIX_ALPHA) != 0u)
         ? uDraw.blendParams.x
         : saturate(outCol.a * PS2_DOUBLE);
     return float4(outCol.rgb, blendAlpha);

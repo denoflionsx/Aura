@@ -1,4 +1,5 @@
 // Scene change timing (pc_room.h).
+#include "pc_frames.h"
 #include "pc_room.h"
 
 #include <chrono>
@@ -6,7 +7,6 @@
 #include <cstdlib>
 
 extern "C" void ps2_log(const char* fmt, ...);
-extern "C" int g_swap_count; // (port/ps2/libgraph.cpp: the game's frames)
 
 namespace {
 std::chrono::steady_clock::time_point g_start;
@@ -31,7 +31,7 @@ void PC_RoomTime(const char* step, long long a, long long b)
         return;
     }
     auto now = std::chrono::steady_clock::now();
-    unsigned frame = (unsigned)g_swap_count;
+    unsigned frame = (unsigned)gSwapCount.load();
     if (step[0] == 'r' && step[1] == 'e' && step[2] == 'q') {
         bool door = step[7] == ':';
         if (door || now - g_start > std::chrono::seconds(2) || g_door_used) {

@@ -88,9 +88,7 @@ public:
     /* 0x54 */ signed short rotTarget[2];
     /* 0x60 */ sceVu0FVECTOR cp;
     /* 0x70 */ ccEvCamz zcam[2];
-#ifdef PC_PORT
     float pcOrbitFrac; // orbit (cpCtrl 3): sub-unit turn carried between frames
-#endif
 }; /* size 0x310 */
 
 class ccEvPhase {
@@ -187,7 +185,7 @@ public:
     void Init();
     void ClearCurrentOpen();
     int CheckCurrentOpen(int grp);
-    void DispInfo(const char* str0, const char* str1, char* str2);
+    void DispInfo(const char* str0, const char* str1, const char* str2);
     signed short* SetCurrentOpen(signed short* tbl);
     int CheckOpen(signed short*& eot, int grp, int ev, int lv);
     int Execute(signed short*& eot, int grp, int ev, int lv);

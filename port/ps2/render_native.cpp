@@ -158,12 +158,7 @@ void side_xyz(const uint32_t* q, float x, float y, float z)
     g_side_stamp[i] = g_side_now;
 }
 
-// Milestone 4's interpolated frames: a static mesh drawn again at the matrix between two frames,
-// its strips captured here instead of sent (and nothing else sent: no material packet, no kick).
-thread_local std::vector<gs::AltStrip>* t_cap = nullptr;
-thread_local std::vector<gs::DirectVertex>* t_cap_v = nullptr;
-thread_local bool t_cap_failed = false;
-// Observing: strips sent are copied here too (a lit mesh's colours, for interpolated frames).
+// Capture lit mesh colors for interpolation.
 thread_local std::vector<gs::AltStrip>* t_obs = nullptr;
 thread_local std::vector<gs::DirectVertex>* t_obs_v = nullptr;
 
@@ -172,11 +167,6 @@ void emit_strip(int64_t prim, const gs::DirectVertex* v, size_t n)
     if (t_obs) {
         t_obs->push_back({ prim, static_cast<uint32_t>(t_obs_v->size()), static_cast<uint32_t>(n) });
         t_obs_v->insert(t_obs_v->end(), v, v + n);
-    }
-    if (t_cap) {
-        t_cap->push_back({ prim, static_cast<uint32_t>(t_cap_v->size()), static_cast<uint32_t>(n) });
-        t_cap_v->insert(t_cap_v->end(), v, v + n);
-        return;
     }
     gs::draw_strip(prim, v, n);
 }
@@ -312,10 +302,6 @@ void kick(uint32_t addr)
             static_cast<unsigned long long>(g_side_missed));
     }
     if (!ok) {
-        if (t_cap) {
-            t_cap_failed = true; // (a packet the GS has to parse: no strips between for this record)
-            return;
-        }
         gs::gif_kick_path1(vu.data, vu.data_qwc, addr & (vu.data_qwc - 1));
         return;
     }
@@ -334,9 +320,7 @@ void send_material(const MeshInputs& in)
     gif[0][0] = 8 | 0x8000 | (1ull << 60);
     gif[0][1] = 0xE;
     std::memcpy(&gif[1][0], in.m.gsRegs, sizeof in.m.gsRegs);
-    if (!t_cap) {
-        gs::gif_path(2, gif, 9);
-    }
+    gs::gif_path(2, gif, 9);
     std::memcpy(vu_qw(8), in.m.objParam, 16);
     std::memcpy(vu_qw(9), in.m.objParam + 4, 16);
 }
@@ -2671,10 +2655,6 @@ float fx(int r, int c)
 {
     return VF(r)[c];
 }
-V4 vec1(float x, float y, float z, float w)
-{
-    return V4 { { x, y, z, w } };
-}
 constexpr int X = 8, Y = 4, Z = 2, W = 1, XYZ = 14, XYZW = 15, XY = 12, XYW = 13;
 
 // VF(d) = VF01-VF04 times VF(s) (MULAx, MADDAy, MADDAz, MADDw); the flags of each.
@@ -3604,7 +3584,10 @@ extern "C" void PC_RenderStaticMesh(void* p)
         }
     };
     const PcStaticMesh& m = in.m;
-    RecSeen seen { m.vertex, m.vertexNum, {}, false, m.clip };
+    RecSeen seen {};
+    seen.vertex = m.vertex;
+    seen.n = m.vertexNum;
+    seen.clip = m.clip;
     std::memcpy(seen.mat, m.localScreen, sizeof seen.mat);
     seen.ord = g_rec_count[m.vertex]++;
     seen.camera = m.camera != 0;

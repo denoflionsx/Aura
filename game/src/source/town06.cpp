@@ -29,18 +29,10 @@ LIGHT_INFO town06Light[1] = {
 ROOTTOWN06::ROOTTOWN06()
 {
     int i;
-    sceVu0FVECTOR amb;
-    ccDistantLight* dist;
-    ccOmniLight* omni;
     unsigned int fogcolor;
     townCode = 5;
 
-    if (saveData->crisis) {
-        ccs = ccStream::GetCCSAdrs("town06");
-    }
-    else {
-        ccs = ccStream::GetCCSAdrs("town06");
-    }
+    ccs = ccStream::GetCCSAdrs("town06");
 
     fogcolor = 0xF0C080;
     cc3d->SetFog(1500.0f, 10000.0f, 0.0f, 75.0f, fogcolor);
@@ -50,9 +42,6 @@ ROOTTOWN06::ROOTTOWN06()
         modelArray.push_back(new STATICMODEL(ccs, &RT_MODELTABLE06[i]));
     }
 
-    cbg[0] = 0;
-    cbg[1] = 0;
-    cbg[2] = 0;
     worldman->mapLayer = 0;
 
     bg = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr6met1"));
@@ -66,42 +55,7 @@ ROOTTOWN06::ROOTTOWN06()
     bg2[3] = new ccClump((ccClumpChunk*)GetChunk(ccs, "CMP_sr6cro3"));
     bg2[3]->SetFogSw(0);
 
-    map[0] = 0;
-    map[1] = 0;
-    map[2] = 0;
-    map[3] = 0;
-
-    lgtAnm = new ccAnm;
-    lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
-
-    lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr6town1a", 0), 0);
-    GetSubst(lgtAnm, town06Light[0].lightName);
-    lgtAnm->AnimateForward();
-
-    lightNum = 0;
-
-    lightList.clear();
-
-    lgtAnm->GetAmbient(amb);
-    cc3d->SetAmbient(amb);
-
-    for (i = 0; i < std::ssize(town06Light); i++) {
-        switch (town06Light[i].type) {
-        case 0:
-            dist = (ccDistantLight*)GetSubst(lgtAnm, town06Light[i].lightName);
-            cc3d->lightGrp.AddGrp(dist);
-            worldman->SetLightDirection(dist);
-            lightList.push_back(dist);
-            lightNum++;
-            break;
-        case 1:
-            omni = (ccOmniLight*)GetSubst(lgtAnm, town06Light[i].lightName);
-            cc3d->lightGrp.AddGrp(omni);
-            lightList.push_back(omni);
-            lightNum++;
-            break;
-        }
-    }
+    Init_Lighting("ANM_sr6town1a", town06Light);
 
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -231,7 +185,5 @@ void ROOTTOWN06::Draw()
     worldman->SetActiveLayer(0);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/town06_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/town06_registry.inc"

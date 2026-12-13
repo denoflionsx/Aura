@@ -16,7 +16,6 @@
 
 ccMessage* ccMsg;
 
-#ifdef PC_PORT
 #include "pc_input.h"
 #include "pc_hud.h"
 extern "C" int imoq_ui_dialog_take(void); // port/ps2/ui_state.cpp: a UI mod's dialog.next / dialog.choose
@@ -26,7 +25,6 @@ extern "C" int imoq_ui_dialog_take(void); // port/ps2/ui_state.cpp: a UI mod's d
 void PC_UiDialogShown(ccMessage* m, const float* box, int narration);
 void PC_UiBubbleOpened(int slot); // port/game/ui_state.cpp: a speech bubble opened in slot (game.bubbles, on("bubble"))
 void PC_UiBubbleBox(int slot, const float* box); // ... and where it was drawn (fractions of the picture)
-#endif
 
 static inline void CopyMessageString(ccMessage* message, int line, const char* source)
 {
@@ -57,8 +55,7 @@ ccMessage::ccMessage()
     windowAlpha = 0;
 
     cursol = 0;
-    data = 0;
-    layer = 0;
+    layer = nullptr;
     strCnt = 0;
     strLine = 0;
     select = 0;
@@ -68,9 +65,11 @@ ccMessage::ccMessage()
 
 ccMessage::~ccMessage()
 {
-    int i;
-    for (i = 0; i < std::ssize(kanji); i++) {
-        delete kanji[i];
+    if (ccMsg == this) {
+        ccMsg = nullptr;
+    }
+    for (auto* line : kanji) {
+        delete line;
     }
     delete window;
 }
@@ -176,21 +175,14 @@ void ccMessage::Disp()
         break;
     }
 
-#ifdef PC_PORT
     // UI mods' hud.hide("message_window"): drawn clear (its box still found for game.dialog), the
     // text and cursors not at all; it runs on as ever.
     const bool pcHidden = imoq_hud_hidden(PC_HUD_MESSAGE_WINDOW) != 0;
     const int drawWindowAlpha = pcHidden ? 0 : PC_DrawAlpha(windowAlpha);
     const int drawKanjiAlpha = pcHidden ? 0 : PC_DrawAlpha(kanjiAlpha);
-#else
-    const int drawWindowAlpha = PC_DrawAlpha(windowAlpha);
-    const int drawKanjiAlpha = PC_DrawAlpha(kanjiAlpha);
-#endif
 
     if (wf) {
-#ifdef PC_PORT
         PC_HitBoxBegin();
-#endif
         window->SetType(1);
         window->SetAlpha(drawWindowAlpha);
         if (type == 5) {
@@ -207,23 +199,19 @@ void ccMessage::Disp()
             window->SetPos(x, y - 32.0f - ln * 20);
             window->DispSquare(0x1D, ln, 0);
         }
-#ifdef PC_PORT
         {
             float box[4];
             if (PC_HitBoxEnd(box)) {
                 PC_UiDialogShown(this, box, 0);
             }
         }
-#endif
     }
-#ifdef PC_PORT
     // Words with no window (Kite's thoughts over black): game.dialog reports them too, where their
     // text is drawn (request 44).
     const bool pcNarration = kf && !wf;
     if (pcNarration) {
         PC_HitBoxBegin();
     }
-#endif
     if (kf) {
         if (type == 5) {
             if (!(msg.emode & 0x100)) {
@@ -313,7 +301,6 @@ void ccMessage::Disp()
         }
     }
 
-#ifdef PC_PORT
     if (pcNarration) {
         float box[4];
         PC_UiDialogShown(this, PC_HitBoxEnd(box) ? box : 0, 1); // (none drawn: hidden by a mod)
@@ -322,7 +309,6 @@ void ccMessage::Disp()
         // (no cursors)
     }
     else
-#endif
         if (cursol == 1 || cursol == 2) {
         if (type == 5) {
             window->SetPos(256.0f, 92.0f + y);
@@ -371,11 +357,10 @@ void ccMessage::CloseInstant()
     windowStatus = 0;
 }
 
-void ccMessage::SetMsg(ccMsgData* m, const char* n)
+void ccMessage::SetMsg(const ccMsgData* m, const char* n)
 {
     signed short clm;
     int i;
-    const char** sp;
     strCnt = 0;
     if (m->emode & 0x100) {
         clm = -1;
@@ -391,19 +376,18 @@ void ccMessage::SetMsg(ccMsgData* m, const char* n)
         }
     }
 
-    data = m;
+    messageData = m;
+    eventData = nullptr;
     msg.emode = m->emode;
     msg.chain = m->chain;
-    sp = &name;
-    *sp = n;
+    name = n;
     for (i = 0; i < std::ssize(m->str); i++) {
         if (m->str[i]) {
-            sp = &m->str[i];
             sf[i] = ccKanjiStrlen(m->str[i]);
             strClm[i] = clm;
 
             if (sf[i] < 73) {
-                CopyMessageString(this, i, *sp);
+                CopyMessageString(this, i, m->str[i]);
             }
             else {
                 sf[i] = 0;
@@ -432,60 +416,48 @@ void ccMessage::SetMsg(ccMsgData* m, const char* n)
     cursol = 0;
 }
 
-void ccMessage::Open(ccMsgData* m, const char* n, int grp, int msgnum)
+void ccMessage::Prepare_Dialogue(bool opening, int group, int number)
 {
-    if (m) {
-        grpNum = grp;
-        msgNum = msgnum;
-        if (grp != -1) {
-            ccEvVoiceRequest(grp, msgnum);
-        }
+    grpNum = group;
+    msgNum = number;
+    if (group != -1) {
+        ccEvVoiceRequest(group, number);
+    }
+
+    if (opening) {
         mode = 7;
+    }
+    const int start_alpha = opening ? 0 : -24;
+    if (opening || type != 5 || windowStatus != 2) {
         type = 5;
-
         windowStatus = 1;
-        windowAlpha = 0;
-
-        kanjiStatus = 1;
-        kanjiAlpha = 0;
-
-        waitCnt = 10;
-        waitCloseCnt = 0;
-
-        SetMsg(m, n);
-
-        SetDispPos(39.0f, 328.0f);
+        windowAlpha = start_alpha;
     }
+
+    kanjiStatus = 1;
+    kanjiAlpha = start_alpha;
+    waitCnt = 10;
+    waitCloseCnt = 0;
+    SetDispPos(39.0f, 328.0f);
 }
 
-void ccMessage::Change(ccMsgData* m, const char* n, int grp, int msgnum)
+void ccMessage::Open(const ccMsgData* message, const char* speaker, int group, int number)
 {
-    if (m) {
-        grpNum = grp;
-        msgNum = msgnum;
-        if (grp != -1) {
-            ccEvVoiceRequest(grp, msgnum);
-        }
-        if (type != 5 || windowStatus != 2) {
-            type = 5;
-
-            windowStatus = 1;
-            windowAlpha = -24;
-        }
-
-        kanjiStatus = 1;
-        kanjiAlpha = -24;
-
-        waitCnt = 10;
-        waitCloseCnt = 0;
-
-        SetMsg(m, n);
-
-        SetDispPos(39.0f, 328.0f);
+    if (message) {
+        Prepare_Dialogue(true, group, number);
+        SetMsg(message, speaker);
     }
 }
 
-void ccMessage::SetMsg(ccEvMsgData* m, const char* n)
+void ccMessage::Change(const ccMsgData* message, const char* speaker, int group, int number)
+{
+    if (message) {
+        Prepare_Dialogue(false, group, number);
+        SetMsg(message, speaker);
+    }
+}
+
+void ccMessage::SetMsg(const ccEvMsgData* m, const char* n)
 {
     signed short clm;
     const char* str;
@@ -505,7 +477,8 @@ void ccMessage::SetMsg(ccEvMsgData* m, const char* n)
         }
     }
 
-    data = m;
+    messageData = nullptr;
+    eventData = m;
     msg.emode = m->emode;
     msg.chain = 0;
     if ((name = n) != nullptr) {
@@ -556,70 +529,21 @@ static const ccEvMsgData errorData = {
     "#R\x83\x81\x83\x62\x83\x5A\x81\x5B\x83\x57\x83\x66\x81\x5B\x83\x5E\x82\xAA\x82\xA0\x82\xE8\x82\xDC\x82\xB9\x82\xF1#W",
 };
 
-void ccMessage::Open(ccEvMsgData* m, const char* n, int grp, int msgnum)
+void ccMessage::Open(const ccEvMsgData* message, const char* speaker, int group, int number)
 {
-    if (!m || !m->str) {
-        m = (ccEvMsgData*)&errorData;
-    }
-
-    grpNum = grp;
-    msgNum = msgnum;
-    if (grp != -1) {
-        ccEvVoiceRequest(grp, msgnum);
-    }
-
-    mode = 7;
-    type = 5;
-
-    windowStatus = 1;
-    windowAlpha = 0;
-
-    kanjiStatus = 1;
-    kanjiAlpha = 0;
-
-    waitCnt = 10;
-    waitCloseCnt = 0;
-
-    SetMsg(m, n);
-
-    SetDispPos(39.0f, 328.0f);
+    Prepare_Dialogue(true, group, number);
+    SetMsg(message && message->str ? message : &errorData, speaker);
 }
 
-void ccMessage::Change(ccEvMsgData* m, const char* n, int grp, int msgnum)
+void ccMessage::Change(const ccEvMsgData* message, const char* speaker, int group, int number)
 {
-    if (!m || !m->str) {
-        m = (ccEvMsgData*)&errorData;
-    }
-
-    grpNum = grp;
-    msgNum = msgnum;
-    if (grp != -1) {
-        ccEvVoiceRequest(grp, msgnum);
-    }
-
-    if (type != 5 || windowStatus != 2) {
-        type = 5;
-
-        windowStatus = 1;
-        windowAlpha = -24;
-    }
-
-    kanjiStatus = 1;
-    kanjiAlpha = -24;
-
-    waitCnt = 10;
-    waitCloseCnt = 0;
-
-    SetMsg(m, n);
-
-    SetDispPos(39.0f, 328.0f);
+    Prepare_Dialogue(false, group, number);
+    SetMsg(message && message->str ? message : &errorData, speaker);
 }
 
-#ifdef PC_PORT
 int PC_DebugAutoText(); // port/game/debug_tools.cpp: --debug-auto-text confirms message boxes
 int PC_UiActConfirm(); // port/game/ui_actions.cpp: a UI mod's menu.act running: its notices confirmed after a moment
-#endif
-int ccMessage::Check(int chk)
+int ccMessage::Check()
 {
     int ret;
     ret = 0;
@@ -653,11 +577,12 @@ int ccMessage::Check(int chk)
                     if (grpNum != -1) {
                         msgNum++;
                     }
-                    if (chk == 0) {
-                        Change((ccMsgData*)data + 1, name, grpNum, msgNum);
+                    if (eventData) {
+                        const auto* next = eventData + 1;
+                        Change(next, next->name, grpNum, msgNum);
                     }
-                    else {
-                        Change((ccEvMsgData*)data + 1, name, grpNum, msgNum);
+                    else if (messageData) {
+                        Change(messageData + 1, name, grpNum, msgNum);
                     }
                     break;
                 case 2:
@@ -679,7 +604,6 @@ int ccMessage::Check(int chk)
     // Outside the tick loop: non-fixed fibers (menus) check OK on every rendered frame so taps aren't lost.
     if (!waitCnt && !waitCloseCnt) {
         unsigned int okPush = PC_InFixedDtScope() ? PC_PadFixedPush(0) : ccSys->pad[0].push;
-#ifdef PC_PORT
         // A UI mod's dialog.next (OK) or dialog.choose (a question's choice, as the cursor there and
         // OK: shown at once if it was still typing).
         int pcAsk = imoq_ui_dialog_take();
@@ -699,10 +623,6 @@ int ccMessage::Check(int chk)
         }
         // Test boots advance every message as if OK were pressed
         if ((okPush & saveData->assignPADok) || pcAsk || PC_DebugAutoText() || PC_UiActConfirm() || ccTestBootActive()) {
-#else
-        // Test boots advance every message as if OK were pressed
-        if ((ccSys->pad[0].push & saveData->assignPADok) || ccTestBootActive()) {
-#endif
             if (cursol == 0) {
                 ccEvVoiceStop();
                 strClm[0] = -1;
@@ -769,7 +689,7 @@ int ccMessage::Check(int chk)
     return ret;
 }
 
-void ccMessage::DispMsg(ccMsgData* m, const char* n)
+void ccMessage::DispMsg(const ccMsgData* m, const char* n)
 {
     if (mode != 9) {
         Open(m, n, -1, -1);
@@ -781,7 +701,7 @@ void ccMessage::DispMsg(ccMsgData* m, const char* n)
     SetDispPos(39.0f, 328.0f);
 }
 
-void ccMessage::DispMsg(ccEvMsgData* m, const char* n)
+void ccMessage::DispMsg(const ccEvMsgData* m, const char* n)
 {
     if (mode != 9) {
         Open(m, n, -1, -1);
@@ -796,7 +716,8 @@ void ccMessage::DispMsg(ccEvMsgData* m, const char* n)
 void ccMessage::SetInfo(const char** mc)
 {
     int i;
-    data = 0;
+    messageData = nullptr;
+    eventData = nullptr;
     msg.emode = 0;
     strLine = 4;
     ln = 0;
@@ -843,7 +764,7 @@ void ccMessage::OpenInfo(const char* m0, const char* m1, const char* m2, const c
     SetDispPos(39.0f, 240.0f);
 }
 
-void ccMessage::ChangeInfo(const char* m0, const char* m1, const char* m2, char* m3, int grp, int msgnum)
+void ccMessage::ChangeInfo(const char* m0, const char* m1, const char* m2, const char* m3, int grp, int msgnum)
 {
     const char* mc[4];
     mc[0] = m0;
@@ -974,7 +895,6 @@ void ccChatMsg::Disp(int t)
             if (cf[i] < 10) {
                 a = cf[i] * 72 / 10;
             }
-#ifdef PC_PORT
             // UI mods: where it is (game.bubbles); hud.hide("speech_bubbles") draws it clear (its
             // place still found), its text not at all; it still counts down.
             const bool pcHidden = imoq_hud_hidden(PC_HUD_SPEECH_BUBBLES) != 0;
@@ -989,9 +909,6 @@ void ccChatMsg::Disp(int t)
             if (pcHidden) {
                 continue;
             }
-#else
-            DrawWindow(scope[i][0], scope[i][1], cn[i], col, a);
-#endif
 
             chat[i]->SetDrawLayer(layer);
             chat[i]->SetDrawPos(scope[i][0], scope[i][1]);
@@ -1050,16 +967,12 @@ void ccChatMsg::CheckScope()
     }
 }
 
-#ifdef PC_PORT
 void PC_FaceSay(ccChar* c, const char* m); // port/game/face.cpp: its mouth moves while it talks
-#endif
 int ccChatMsg::OpenChat(ccChar* c, const char* m)
 {
     int ret;
 
-#ifdef PC_PORT
     PC_FaceSay(c, m);
-#endif
     ret = -1;
     {
         int i;
@@ -1080,9 +993,7 @@ int ccChatMsg::OpenChat(ccChar* c, const char* m)
                 cn[i] = ccKanjiStrWidth(m, 0);
 
                 chatChar[i] = c;
-#ifdef PC_PORT
                 PC_UiBubbleOpened(i);
-#endif
                 break;
             }
         }
@@ -1133,7 +1044,5 @@ void ccChatMsg::DrawWindow(int h, int v, int n, int col, int a)
     window->MakePacket(7, 1);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/message_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/message_registry.inc"

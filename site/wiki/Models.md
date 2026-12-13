@@ -51,10 +51,11 @@ This copies `DONOR` into `MOD/DATA/DATA.BIN/TARGET`, and renames the prefix its 
 - **Proportions.** By default the body takes the model's own proportions: the model at the body's height, with its own arm, leg and trunk lengths. Untick **Keep the model's proportions** to stretch it onto the body's build instead.
 - **Tilt.** Kite's motions hold the head 11 degrees forward, so a model whose face looks level on its head bone looks at the ground. A head tilt of 11 levels it.
 
+Aura Studio previews the import from the front and side. It saves the original export in `blender/original/` so each import starts from the same model.
 
 ## Motion kits
 
-An imported model stands, walks and runs as the body it was made from does. A **motion kit** plays clips made for another skeleton over those motions instead, so the body moves its own way.
+An imported model uses the original model's motions. A **motion kit** replaces its standing, walking and running clips.
 
 A kit is a folder holding its clips (`.glb` or `.gltf` files, each a rig in a T-pose with its animations: an animation library as it comes, or one file per clip) and `kit.json`:
 

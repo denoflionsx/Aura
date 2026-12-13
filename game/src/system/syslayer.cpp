@@ -8,8 +8,8 @@
 #include "stdlib.h"
 #include "source/menuwin.h"
 #include "source/vector.h"
+#include <bit>
 #include <iterator>
-#ifdef PC_PORT
 #include "pc_vk_render.h"
 extern "C" unsigned int g_pc_vk_water_tbp;
 extern "C" unsigned int g_pc_vk_water_frame;
@@ -19,7 +19,7 @@ unsigned int g_pc_vk_water_frame = 0;
 const void* g_pc_vk_water_tex_chunk = 0;
 struct PcVkPostFxPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcVkPostFx fx;
 };
 static void PC_EmitVkPostFx(ccLayer* layer, const PcVkPostFx& fx)
@@ -28,17 +28,10 @@ static void PC_EmitVkPostFx(ccLayer* layer, const PcVkPostFx& fx)
     if (!pk) {
         return;
     }
-    *(u_long128*)&pk->tag = 0;
-    pk->tag.id = 0x20;
-    pk->tag.qwc = 1;
-    pk->tag.p[0] = 0;
-    pk->tag.p[1] = 0x0F000000;
-    pk->call[0] = (void*)PC_VkExecPostFx;
-    pk->call[1] = &pk->fx;
+    Set_Render_Call(pk, PcRenderOp::PostFx, &pk->fx);
     pk->fx = fx;
     AddPacketFront(&layer->packetCtrl, &pk->tag, &pk->tag);
 }
-#endif
 
 namespace {
 
@@ -130,16 +123,16 @@ inline int ScaleY(ccLayer* layer, float y)
 
 class bsPacket0 {
 public:
-    /* 0x000 */ ccDmaFuncTag df;
-    /* 0x020 */ ccBufferSamplingPacket0 bs0;
-}; /* size 0x170 */
+    ccDmaFuncTag df;
+    ccBufferSamplingPacket0 bs0;
+};
 
 class bsPacket1 {
 public:
-    /* 0x000 */ ccDmaFuncTag df;
-    /* 0x020 */ ccBufferSamplingPacket1 bs1;
-    /* 0x190 */ ccBufferSamplingPacket2 bs2;
-}; /* size 0x2D0 */
+    ccDmaFuncTag df;
+    ccBufferSamplingPacket1 bs1;
+    ccBufferSamplingPacket2 bs2;
+};
 
 class BuffTransGif0 {
 public:
@@ -190,9 +183,9 @@ public:
 
 class BuffTransPacket {
 public:
-    /* 0x000 */ ccDmaFuncTag df;
-    /* 0x020 */ BuffTransDma0 d0;
-}; /* size 0x130 */
+    ccDmaFuncTag df;
+    BuffTransDma0 d0;
+};
 
 inline void* GetLayerWork(ccLayer* layer, unsigned int size0, unsigned int size1)
 {
@@ -240,43 +233,6 @@ inline void* GetLayerWork(ccLayer* layer, unsigned int size0, unsigned int size1
         ccDrawPacket::checkSize = csize - (size0 + size1);
         ccDrawPacket::checkAdrs = adrs + (size0 + size1);
         return adrs;
-    }
-}
-
-inline void LinkTag(sceDmaTag* t, sceDmaTag* next)
-{
-    if ((1 << (t->id >> 4)) & 0x39) {
-        t = (sceDmaTag*)((char*)t + (t->qwc + 1) * 16);
-    }
-
-    t->next = next;
-}
-
-inline void AddPacketFrontTail(ccDrawPacketCtrl* c, _sceDmaTag* head, _sceDmaTag* tail)
-{
-    _sceDmaTag* t = tail;
-    if (c->useGrp->dtag0) {
-        if ((1 << (t->id >> 4)) & 0x39) {
-            t = (_sceDmaTag*)((char*)t + (t->qwc + 1) * 16);
-        }
-        t->next = c->useGrp->dtag0;
-        c->useGrp->dtag0 = head;
-    }
-    else {
-        c->useGrp->dtag0 = head;
-        c->useGrp->dtag1 = t;
-    }
-}
-
-inline void AddLayerPacketFront(ccLayer* layer, sceDmaTag* head, sceDmaTag* tail)
-{
-    if (layer->packetCtrl.useGrp->dtag0) {
-        LinkTag(tail, layer->packetCtrl.useGrp->dtag0);
-        layer->packetCtrl.useGrp->dtag0 = head;
-    }
-    else {
-        layer->packetCtrl.useGrp->dtag0 = head;
-        layer->packetCtrl.useGrp->dtag1 = tail;
     }
 }
 
@@ -338,7 +294,6 @@ static inline void InitDmaTag(sceDmaTag* tag, unsigned char id, unsigned short q
 
 void ccRasterNoize::MakePacket()
 {
-#ifdef PC_PORT
     if (PC_VkActive()) {
         int vy0 = layer->view->scissor.SCAY0;
         int vy1 = layer->view->scissor.SCAY1 + 1;
@@ -374,7 +329,6 @@ void ccRasterNoize::MakePacket()
         PC_EmitVkPostFx(layer, fx);
         return;
     }
-#endif
     unsigned int size0;
     unsigned int size1;
     unsigned int sizel0;
@@ -422,7 +376,7 @@ void ccRasterNoize::MakePacket()
             pk0->v0.g0.line[i].xyz1Adrs = 5;
         }
 
-        AddLayerPacketFront(layer, &pk0->dtag0, &pk0->dtag0);
+        AddPacketFront(&layer->packetCtrl, &pk0->dtag0, &pk0->dtag0);
         // Near the screen bottom, take the 32 lines above the band
         if (y + h + 32 < ccSys->screenH) {
             wpos[1] = y << 4;
@@ -447,7 +401,6 @@ void ccBufferReverce::Init()
 
 void ccBufferReverce::MakePacket()
 {
-#ifdef PC_PORT
     if (PC_VkActive()) {
         PcVkPostFx fx = {};
         fx.kind = PC_VK_POSTFX_INVERT;
@@ -459,7 +412,6 @@ void ccBufferReverce::MakePacket()
         PC_EmitVkPostFx(ccLayer::active, fx);
         return;
     }
-#endif
     ccLayer* layer;
     BufferReversePacket* pk;
     sceVu0IVECTOR pos;
@@ -608,23 +560,26 @@ void ccBufferSampling::SetShade(int _psm, int fx, int fy, int _tw, int _th, floa
     texuse = 1;
 }
 
-inline short FBuffAdrs(ccSystem* sys, int n)
+static u32 FBuffAdrs(const ccSystem* sys, int n)
 {
     n = sys->page + 1 + n;
     return sys->fbuffAdrs[n & 1];
 }
 
-static void iFuncBuffSampling0(bsPacket0* pk0)
+static void iFuncBuffSampling0(void* data)
 {
-    int page = *(slong*)&pk0->bs0.texflush + 1;
-    *(ulong*)&pk0->bs0.tex0 = (slong)FBuffAdrs(ccSys, page) | 0x264020000UL;
+    auto* pk0 = static_cast<bsPacket0*>(data);
+    const int page = static_cast<int>(pk0->bs0.texflush.pad00) + 1;
+    pk0->bs0.tex0 = std::bit_cast<sceGsTex0>(static_cast<u64>(FBuffAdrs(ccSys, page)) | 0x264020000ULL);
 }
 
-static void iFuncBuffSampling1(bsPacket1* pk1)
+static void iFuncBuffSampling1(void* data)
 {
-    ulong tbp = FBuffAdrs(ccSys, *(slong*)&pk1->bs1.texflush + 1);
-    *(ulong*)&pk1->bs1.tex0 = tbp | 0x264020000UL;
-    *(ulong*)&pk1->bs2.frame1 = (tbp >> 5) | 0x80000;
+    auto* pk1 = static_cast<bsPacket1*>(data);
+    const int page = static_cast<int>(pk1->bs1.texflush.pad00) + 1;
+    const u64 texture = FBuffAdrs(ccSys, page);
+    pk1->bs1.tex0 = std::bit_cast<sceGsTex0>(texture | 0x264020000ULL);
+    pk1->bs2.frame1 = std::bit_cast<sceGsFrame>((texture >> 5) | 0x80000);
 }
 
 static inline void SetDmaCallback(ccDmaFuncTag* tag, void (*callback)(void*), void* data)
@@ -632,8 +587,8 @@ static inline void SetDmaCallback(ccDmaFuncTag* tag, void (*callback)(void*), vo
     InitDmaTag(&tag->dmaTag, 0x70, 0);
     InitDmaTag(&tag->dmaTag2, 0x20, 0);
     tag->dmaTag.next = reinterpret_cast<sceDmaTag*>(1);
-    tag->dmaTag2.p[0] = reinterpret_cast<upointer>(callback);
-    tag->dmaTag2.p[1] = reinterpret_cast<upointer>(data);
+    tag->Callback = callback;
+    tag->Data = data;
 }
 
 void ccBufferSampling::MakePacket(ccLayer* layer)
@@ -649,7 +604,6 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
     float h;
     int thw;
     view = layer->view;
-#ifdef PC_PORT
     if (PC_VkActive()) {
         PcVkPostFx fx = {};
         fx.blendType = blend;
@@ -681,22 +635,21 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
         PC_EmitVkPostFx(layer, fx);
         return;
     }
-#endif
     if (texuse) {
         pk1 = (bsPacket1*)layer->packetCtrl.GetWork(sizeof(bsPacket1));
         if (pk1) {
             InitDmaTag(&pk1->bs2.nextTag, 0x20, 0x13);
 
-            AddLayerPacketFront(layer, &pk1->bs2.nextTag, &pk1->bs2.nextTag);
+            AddPacketFront(&layer->packetCtrl, &pk1->bs2.nextTag, &pk1->bs2.nextTag);
 
             InitDmaTag(&pk1->bs1.nextTag, 0x20, 0x16);
 
-            AddLayerPacketFront(layer, &pk1->bs1.nextTag, &pk1->bs1.nextTag);
+            AddPacketFront(&layer->packetCtrl, &pk1->bs1.nextTag, &pk1->bs1.nextTag);
 
             bs1 = &pk1->bs1;
             bs2 = &pk1->bs2;
 
-            s = (BufferSamplingScratch*)ccSpadAlloc(sizeof(BufferSamplingScratch));
+            s = static_cast<BufferSamplingScratch*>(ccSpadAlloc(sizeof(BufferSamplingScratch)));
 
             view->GetWindowPos(s->wpos);
             view->GetScreenClip(s->spos);
@@ -789,7 +742,7 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
             sceVu0FTOI4Vector(s->i0, s->v0);
             bs2->box[0].xyz.Z = bs2->box[1].xyz.Z = bs2->box[2].xyz.Z = bs2->box[3].xyz.Z = s->i0[2];
 
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
 
             bs2->box[0].xyzaddr = bs2->box[1].xyzaddr = 13;
 
@@ -812,7 +765,7 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
             bs1->fba1addr = 0x4B;
             *(ulong*)&bs1->texa = 0x810000807FUL;
             bs1->texaaddr = 0x3B;
-            *(ulong*)&bs1->texflush = page;
+            bs1->texflush.pad00 = page;
             bs1->texflushaddr = 0x3F;
             *(ulong*)&bs1->tex0 = (slong)FBuffAdrs(ccSys, page) | 0x264020000UL;
             bs1->tex0addr = 7;
@@ -860,9 +813,9 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
             *(ulong*)&bs2->frame1 = (slong)(FBuffAdrs(ccSys, page) / 32) | 0x80000;
             bs2->frame1addr = 0x7F;
 
-            SetDmaCallback(&pk1->df, reinterpret_cast<void (*)(void*)>(iFuncBuffSampling1), pk1);
+            SetDmaCallback(&pk1->df, iFuncBuffSampling1, pk1);
 
-            AddPacketFrontTail(&layer->packetCtrl, &pk1->df.dmaTag, &pk1->df.dmaTag2);
+            AddPacketFront(&layer->packetCtrl, &pk1->df.dmaTag, &pk1->df.dmaTag2);
         }
     }
     else {
@@ -875,11 +828,11 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
         if (pk0) {
             InitDmaTag(&pk0->bs0.nextTag, 0x20, 0x14);
 
-            AddLayerPacketFront(layer, &pk0->bs0.nextTag, &pk0->bs0.nextTag);
+            AddPacketFront(&layer->packetCtrl, &pk0->bs0.nextTag, &pk0->bs0.nextTag);
 
             bs0 = &pk0->bs0;
 
-            s = (BufferSamplingScratch*)ccSpadAlloc(sizeof(BufferSamplingScratch));
+            s = static_cast<BufferSamplingScratch*>(ccSpadAlloc(sizeof(BufferSamplingScratch)));
 
             view->GetWindowPos(s->wpos);
             view->GetScreenClip(s->spos);
@@ -943,7 +896,7 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
             sceVu0FTOI4Vector(s->i0, s->v0);
             bs0->box[0].xyz.Z = bs0->box[1].xyz.Z = bs0->box[2].xyz.Z = bs0->box[3].xyz.Z = s->i0[2];
 
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
 
             bs0->nextTag.p[0] = 0x11000000;
             bs0->nextTag.p[1] = 0x50000000 | bs0->nextTag.qwc;
@@ -955,7 +908,7 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
             bs0->tex0addr = 6;
             bs0->tex1addr = 0x14;
             bs0->clamp1addr = 8;
-            *(ulong*)&bs0->texflush = page;
+            bs0->texflush.pad00 = page;
             *(ulong*)&bs0->tex0 = (slong)FBuffAdrs(ccSys, page) | 0x264020000UL;
             *(ulong*)&bs0->tex1 = 0x60;
             *(ulong*)&bs0->clamp1 = *(ulong*)&clamp;
@@ -984,16 +937,21 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
 
             bs0->box[2].xyzaddr = bs0->box[3].xyzaddr = 5;
 
-            SetDmaCallback(&pk0->df, reinterpret_cast<void (*)(void*)>(iFuncBuffSampling0), pk0);
+            SetDmaCallback(&pk0->df, iFuncBuffSampling0, pk0);
 
-            AddPacketFrontTail(&layer->packetCtrl, &pk0->df.dmaTag, &pk0->df.dmaTag2);
+            AddPacketFront(&layer->packetCtrl, &pk0->df.dmaTag, &pk0->df.dmaTag2);
         }
     }
 }
 
-ccDLSortNode* ccDLSort::buffTop;
-ccDLSortNode* ccDLSort::buffNow;
-ccDLSortNode* ccDLSort::buffEnd;
+// The original 0x5000-byte pool held 1024 nodes with 32-bit pointers.
+static ccDLSortNode sSortNodes[1024];
+static usize sSortCount;
+
+void ccDLSort::Reset()
+{
+    sSortCount = 0;
+}
 
 void ccDLSortNode::StoreDLNode(ccDrawPacketCtrl* packetCtrl)
 {
@@ -1010,40 +968,16 @@ void ccDLSortNode::StoreDLNode(ccDrawPacketCtrl* packetCtrl)
 
 void ccDLSort::Add(float z, _sceDmaTag* headTag, _sceDmaTag* tailTag)
 {
-    ccDLSortNode* now;
-    ccDLSortNode* nxt;
-    ccDLSortNode* node;
-
-    if (buffNow < buffEnd) {
-        node = buffNow++;
-        node->z = z;
-        node->front = 0;
-        node->back = 0;
-        node->headTag = headTag;
-        node->tailTag = tailTag;
-
-        for (nxt = root; nxt;) {
-            now = nxt;
-
-            if (z > nxt->z) {
-                nxt = nxt->GetBack();
-                if (nxt == 0) {
-                    now->back = node;
-                    return;
-                }
-            }
-            else {
-                nxt = nxt->GetFront();
-                if (nxt == 0) {
-                    now->front = node;
-                    return;
-                }
-            }
-        }
-
-        root = node;
+    if (sSortCount == std::size(sSortNodes)) {
         return;
     }
+    auto** link = &root;
+    while (*link) {
+        auto& node = **link;
+        link = z > node.z ? &node.back : &node.front;
+    }
+    *link = &sSortNodes[sSortCount++];
+    **link = { z, nullptr, nullptr, headTag, tailTag };
 }
 
 ccLayer* ccLayer::root;
@@ -1092,18 +1026,16 @@ void ccLayer::Refresh()
     }
 }
 
-#ifdef PC_PORT
 int PC_LayerHidden(ccLayer* layer); // port/game/hud_scale.cpp
 int PC_LayerMapTagged(ccLayer* layer); // port/game/hud_scale.cpp: the map layer while a UI mod wants its picture
 int PC_LayerHeadTagged(ccLayer* layer); // port/game/heads.cpp: the party's heads' layers (UI mods' portraits)
 
-// The Vulkan renderer's tags around a layer's packets (UI mods' map picture, portraits): call `fn`
-// (PC_VkMapTag, PC_VkHeadTag) at the chain's front with a non-null argument, at its back with null.
-static void PC_EmitMapTags(ccLayer* layer, void (*fn)(void*) = PC_VkMapTag)
+// A non-null argument starts capture. Null ends it.
+static void PC_EmitMapTags(ccLayer* layer, PcRenderOp operation)
 {
     struct Tag {
         sceDmaTag tag;
-        void* call[2];
+        PcRenderCall call;
     };
     Tag* t[2];
     for (int i = 0; i < 2; i++) {
@@ -1111,18 +1043,11 @@ static void PC_EmitMapTags(ccLayer* layer, void (*fn)(void*) = PC_VkMapTag)
         if (!t[i]) {
             return;
         }
-        *(u_long128*)&t[i]->tag = 0;
-        t[i]->tag.id = 0x20;
-        t[i]->tag.qwc = 1;
-        t[i]->tag.p[0] = 0;
-        t[i]->tag.p[1] = 0x0F000000;
-        t[i]->call[0] = (void*)fn;
-        t[i]->call[1] = i == 0 ? (void*)layer : 0;
+        Set_Render_Call(t[i], operation, i == 0 ? layer : nullptr);
     }
     AddPacketFront(&layer->packetCtrl, &t[0]->tag, &t[0]->tag);
     layer->packetCtrl.AddPacketBack(&t[1]->tag, &t[1]->tag);
 }
-#endif
 
 void ccLayer::AddAll(_sceDmaTag* tag)
 {
@@ -1149,25 +1074,21 @@ void ccLayer::AddAll(_sceDmaTag* tag)
 
                 AddPacketFront(&now->packetCtrl, &pk->d0.nextTag, &pk->d0.nextTag);
             }
-#ifdef PC_PORT
             if (PC_LayerMapTagged(now)) {
-                PC_EmitMapTags(now);
+                PC_EmitMapTags(now, PcRenderOp::Map);
             }
             if (PC_LayerHeadTagged(now)) {
-                PC_EmitMapTags(now, PC_VkHeadTag);
+                PC_EmitMapTags(now, PcRenderOp::Head);
             }
-#endif
 
             FlipPacketGroups(&now->packetCtrl);
         }
 
-#ifdef PC_PORT
         if (PC_LayerHidden(now)) {
             continue; // (a UI mod hides it: port/game/hud_scale.cpp, the map)
         }
-#endif
         if (now->packetCtrl.drawGrp->dtag0) {
-            AddPacketAfter(tag, now->packetCtrl.drawGrp->dtag0, now->packetCtrl.drawGrp->dtag1);
+            Insert_Packets_After(tag, now->packetCtrl.drawGrp->dtag0, now->packetCtrl.drawGrp->dtag1);
         }
     }
 }
@@ -1226,7 +1147,6 @@ void ccLayer::OnFlipExcept()
 
 void ccLayer::Add()
 {
-#ifdef PC_PORT
     // By priority, through the links themselves (retail took the list head for a ccLayer whose next
     // is its first field: ((ccLayer*)&root)->next is root).
     ccLayer** link = &root;
@@ -1242,45 +1162,21 @@ void ccLayer::Add()
 
     next = *link;
     *link = this;
-#else
-    ccLayer* old = reinterpret_cast<ccLayer*>(&root);
-    ccLayer* now = old->next;
-
-    for (; now; old = now, now = now->next) {
-        if (now->priority < priority) {
-            break;
-        }
-    }
-
-    next = old->next;
-    old->next = this;
-#endif
 }
 
 void ccLayer::Del()
 {
-#ifdef PC_PORT
     for (ccLayer** link = &root; *link; link = &(*link)->next) { // (as Add)
         if (*link == this) {
             *link = next;
             return;
         }
     }
-#else
-    ccLayer* old = reinterpret_cast<ccLayer*>(&root);
-    ccLayer* now = old->next;
-
-    for (; now; old = now, now = now->next) {
-        if (now == this) {
-            old->next = now->next;
-            return;
-        }
-    }
-#endif
 }
 
-static void iFuncDrawBuffTrans(BuffTransPacket* pk)
+static void iFuncDrawBuffTrans(void* data)
 {
+    auto* pk = static_cast<BuffTransPacket*>(data);
     *(ulong*)&pk->d0.vif0.gif0.tex0 = (slong)FBuffAdrs(ccSys, 1) | 0x20000 | ((slong)ccSys->fbuffType << 20) | (0x64000000 | ((slong)2 << 32));
 }
 
@@ -1295,8 +1191,8 @@ void* ccMakePacketDrawBuffTrans(unsigned int tbp0, unsigned int tbw, unsigned in
         AddPacketFront(&layer->packetCtrl, &pk->d0.nextTag, &pk->d0.nextTag);
 
         sceDmaTag* tag2 = &pk->df.dmaTag2;
-        SetDmaCallback(&pk->df, reinterpret_cast<void (*)(void*)>(iFuncDrawBuffTrans), pk);
-        AddPacketFrontTail(&layer->packetCtrl, &pk->df.dmaTag, tag2);
+        SetDmaCallback(&pk->df, iFuncDrawBuffTrans, pk);
+        AddPacketFront(&layer->packetCtrl, &pk->df.dmaTag, tag2);
 
         pk->d0.nextTag.p[0] = 0;
         pk->d0.nextTag.p[1] = 0;
@@ -1345,15 +1241,9 @@ void* ccMakePacketDrawBuffTrans(unsigned int tbp0, unsigned int tbw, unsigned in
     return pk;
 }
 
-static inline ccClutChunk* ClutOf(ccChunkIndex* i)
+static inline ccClutChunk* ClutOf(ccChunkIndex* index)
 {
-    if (i->chunk == 0 || i->chunk == (ccChunkBasis*)4) {
-        goto none;
-    }
-
-    return static_cast<ccClutChunk*>(i->chunk);
-none:
-    return 0;
+    return static_cast<ccClutChunk*>(index->chunk);
 }
 
 static inline ulong Tex0Of(ccClutChunk* cc)
@@ -1372,7 +1262,6 @@ static inline ulong Tex0Of(ccTexChunk* tc)
 
 void ccLayer::MakePacketDrawBuffTrans(ccTexChunk* texChunk)
 {
-#ifdef PC_PORT
     if (PC_VkActive()) {
         if (texChunk) {
             g_pc_vk_water_tbp = (unsigned int)(Tex0Of(texChunk) & 0x3FFF);
@@ -1384,7 +1273,6 @@ void ccLayer::MakePacketDrawBuffTrans(ccTexChunk* texChunk)
         PC_EmitVkPostFx(this, fx);
         return;
     }
-#endif
     BuffTransPacket* pk;
     sceGsTex0 tex0;
     int wpos[4];
@@ -1394,9 +1282,9 @@ void ccLayer::MakePacketDrawBuffTrans(ccTexChunk* texChunk)
 
         AddPacketFront(&packetCtrl, &pk->d0.nextTag, &pk->d0.nextTag);
 
-        SetDmaCallback(&pk->df, reinterpret_cast<void (*)(void*)>(iFuncDrawBuffTrans), pk);
+        SetDmaCallback(&pk->df, iFuncDrawBuffTrans, pk);
 
-        AddPacketFrontTail(&packetCtrl, &pk->df.dmaTag, &pk->df.dmaTag2);
+        AddPacketFront(&packetCtrl, &pk->df.dmaTag, &pk->df.dmaTag2);
 
         pk->d0.nextTag.p[0] = 0;
         pk->d0.nextTag.p[1] = 0;

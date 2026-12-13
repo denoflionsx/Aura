@@ -455,10 +455,8 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
     int ln1;
     int ln2;
     int ml;
-    int findIT;
     float dn;
     float dd;
-    findIT = 0;
     dn = 50000.0f;
 
     jctLink[0] = 0;
@@ -498,8 +496,6 @@ unsigned char* ccNavi::SearchRouteMainLineLink(unsigned char* rt, int startJCT, 
                         ccNaviNearestRoute[t] = ccNaviTempRoute[t];
                     }
                 }
-
-                findIT++;
             }
         }
     }

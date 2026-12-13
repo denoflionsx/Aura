@@ -13,6 +13,7 @@
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -96,7 +97,7 @@ std::vector<StreamMember> members(const std::vector<uint8_t>& d, const std::stri
         }
         size_t start = z + 1;
         Json header = Json::object();
-        header.set("name", latin1_to_utf8(std::string(d.begin() + static_cast<long>(position + 10), d.begin() + static_cast<long>(z))));
+        header.set("name", latin1_to_utf8(std::string(d.begin() + static_cast<std::ptrdiff_t>(position + 10), d.begin() + static_cast<std::ptrdiff_t>(z))));
         header.set("mtime", static_cast<long long>(d[position + 4] | d[position + 5] << 8 | d[position + 6] << 16 | static_cast<uint32_t>(d[position + 7]) << 24));
         header.set("xfl", static_cast<long long>(d[position + 8]));
         header.set("os", static_cast<long long>(d[position + 9]));
@@ -128,11 +129,6 @@ void unpack_payload(const std::vector<uint8_t>& payload, const fs::path& out)
         std::ofstream f(fs::path(out) += ".bin", std::ios::binary);
         f.write(reinterpret_cast<const char*>(payload.data()), static_cast<std::streamsize>(payload.size()));
     }
-}
-
-uint32_t le32(const std::vector<uint8_t>& b, size_t at)
-{
-    return static_cast<uint32_t>(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | static_cast<uint32_t>(b[at + 3]) << 24);
 }
 
 // read_tables: {unit: [{name, entries}]}: the game's STREAMDATA tables as it holds them (its
@@ -466,7 +462,7 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
             }
             file = BANKS[bank];
             base = (*head)[0][1].as_int();
-            unsigned long bytes = 0;
+            size_t bytes = 0;
             uint8_t* mem = static_cast<uint8_t*>(registered_table(unit, name, &bytes));
             if (!mem || bytes != element * entries.size()) {
                 bool touches = false;

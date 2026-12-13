@@ -12,6 +12,7 @@
 //   - VU floats have no infinities, NaNs or denormals: operands and results clamp.
 // Semantics follow the VU User's Manual (as reproduced by PCSX2's interpreter tables).
 // VU1 programs normally run recompiled to x86-64 (vu_jit.inc), with the same model.
+#include "include/pc_frames.h"
 #include <atomic>
 #include <set>
 #include <string>
@@ -22,11 +23,11 @@
 #include "ps2/ps2_log.h"
 #if defined(__x86_64__) && !defined(IMOQ_NO_VU_JIT)
 #include "ps2/x86_emit.h"
+#include <xmmintrin.h>
 #define IMOQ_VU_JIT 1
 #endif
 
 #include <algorithm>
-#include <xmmintrin.h>
 #include <array>
 #include <memory>
 #include <vector>
@@ -37,7 +38,6 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
-#include <smmintrin.h>
 
 namespace ps2::vu {
 
@@ -84,39 +84,21 @@ inline float vf(float f)
     return f;
 }
 
-// The same clamp on four lanes.
-inline __m128 vf4(__m128 x)
+// Clang lowers these four lanes to SSE, NEON or wasm SIMD.
+using Float4 = float __attribute__((ext_vector_type(4)));
+using Word4 = uint32_t __attribute__((ext_vector_type(4)));
+
+inline Word4 Clamp_Bits(Word4 bits)
 {
-    const __m128i u = _mm_castps_si128(x);
-    const __m128i exp_mask = _mm_set1_epi32(0x7f800000);
-    const __m128i sign = _mm_and_si128(u, _mm_set1_epi32(static_cast<int>(0x80000000u)));
-    const __m128i e = _mm_and_si128(u, exp_mask);
-    const __m128i den = _mm_cmpeq_epi32(e, _mm_setzero_si128());
-    const __m128i inf = _mm_cmpeq_epi32(e, exp_mask);
-    __m128i r = _mm_blendv_epi8(u, sign, den);
-    r = _mm_blendv_epi8(r, _mm_or_si128(sign, _mm_set1_epi32(0x7f7fffff)), inf);
-    return _mm_castsi128_ps(r);
+    Word4 exponent = bits & 0x7f800000u;
+    Word4 sign = bits & 0x80000000u;
+    return exponent == 0 ? sign : exponent == 0x7f800000u ? sign | 0x7f7fffffu : bits;
 }
 
-inline __m128 load4(const float* f)
+inline Float4 vf4(Float4 value)
 {
-    return _mm_loadu_ps(f);
+    return __builtin_bit_cast(Float4, Clamp_Bits(__builtin_bit_cast(Word4, value)));
 }
-
-// Lane masks for a dest field (x = lane 0 = dest bit 3).
-struct DestMasks {
-    __m128i m[16];
-    DestMasks()
-    {
-        for (int d = 0; d < 16; d++) {
-            m[d] = _mm_setr_epi32(d & 8 ? -1 : 0, d & 4 ? -1 : 0, d & 2 ? -1 : 0, d & 1 ? -1 : 0);
-        }
-    }
-};
-const DestMasks kDest;
-
-// movemask lane bits (lane i = bit i) to MAC field bits (x = bit 3).
-constexpr uint8_t kRev4[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
 
 struct FlagUpdate {
     uint64_t ready;
@@ -188,48 +170,21 @@ inline bool has(int dest, int field) // field 0 = x .. 3 = w
     return dest & (8 >> field);
 }
 
-// Writes FMAC results, computing the MAC flag (Z/S/U/O per field, x in the high bit).
-uint32_t write_fmac_slow(Vec& d, int dest, const float r[4])
+// MAC holds a nibble each for zero, sign, underflow and overflow, with X in bit 3.
+inline uint32_t write_fmac(Vec& output, int destination, Float4 result)
 {
-    const __m128i u = _mm_castps_si128(_mm_load_ps(r));
-    const __m128i exp_mask = _mm_set1_epi32(0x7f800000);
-    const __m128i sign_bit = _mm_set1_epi32(static_cast<int>(0x80000000u));
-    const __m128i sign = _mm_and_si128(u, sign_bit);
-    const __m128i e = _mm_and_si128(u, exp_mask);
-    const __m128i over = _mm_cmpeq_epi32(e, exp_mask);
-    const __m128i den = _mm_cmpeq_epi32(e, _mm_setzero_si128());
-    const __m128i mant_nz = _mm_xor_si128(_mm_cmpeq_epi32(_mm_and_si128(u, _mm_set1_epi32(0x007fffff)), _mm_setzero_si128()), _mm_set1_epi32(-1));
-    const __m128i under = _mm_and_si128(den, mant_nz);
-    __m128i v = _mm_blendv_epi8(u, _mm_or_si128(sign, _mm_set1_epi32(0x7f7fffff)), over);
-    v = _mm_blendv_epi8(v, sign, under);
-    const __m128i zero = _mm_cmpeq_epi32(_mm_andnot_si128(sign_bit, v), _mm_setzero_si128());
-    const __m128i lanes = kDest.m[dest & 15];
-    // Masked store of the written fields.
-    const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d.u));
-    _mm_storeu_si128(reinterpret_cast<__m128i*>(d.u), _mm_blendv_epi8(old, v, lanes));
-    const int lane_bits = _mm_movemask_ps(_mm_castsi128_ps(lanes));
-    const uint32_t z = kRev4[_mm_movemask_ps(_mm_castsi128_ps(zero)) & lane_bits];
-    const uint32_t sg = kRev4[_mm_movemask_ps(_mm_castsi128_ps(sign)) & lane_bits];
-    const uint32_t un = kRev4[_mm_movemask_ps(_mm_castsi128_ps(under)) & lane_bits];
-    const uint32_t ov = kRev4[_mm_movemask_ps(_mm_castsi128_ps(over)) & lane_bits];
-    return z | (sg << 4) | (un << 8) | (ov << 12);
-}
-__attribute__((always_inline)) inline uint32_t write_fmac(Vec& d, int dest, const float r[4])
-{
-    const __m128i u = _mm_castps_si128(_mm_load_ps(r));
-    const __m128i exp_mask = _mm_set1_epi32(0x7f800000);
-    const __m128i e = _mm_and_si128(u, exp_mask);
-    const __m128i lanes = kDest.m[dest & 15];
-    const int lane_bits = _mm_movemask_ps(_mm_castsi128_ps(lanes));
-    // Fast path: no written lane is zero, denormal, Inf or NaN (exponent 0 or 255), so the
-    // value is stored as it is and only sign flags can be set.
-    const __m128i special = _mm_or_si128(_mm_cmpeq_epi32(e, exp_mask), _mm_cmpeq_epi32(e, _mm_setzero_si128()));
-    if (__builtin_expect((_mm_movemask_ps(_mm_castsi128_ps(special)) & lane_bits) == 0, 1)) {
-        const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d.u));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(d.u), _mm_blendv_epi8(old, u, lanes));
-        return static_cast<uint32_t>(kRev4[_mm_movemask_ps(_mm_castsi128_ps(u)) & lane_bits]) << 4;
-    }
-    return write_fmac_slow(d, dest, r);
+    constexpr Word4 shifts = { 3, 2, 1, 0 };
+    Word4 bits = __builtin_bit_cast(Word4, result);
+    Word4 magnitude = bits & 0x7fffffffu;
+    Word4 lanes = 0u - ((static_cast<uint32_t>(destination) >> shifts) & 1u);
+    Word4 stored = (Clamp_Bits(bits) & lanes) | (__builtin_bit_cast(Word4, output) & ~lanes);
+    std::memcpy(&output, &stored, sizeof(output));
+
+    Word4 flags = (bits >> 31) << 4;
+    flags |= (magnitude < 0x00800000u) & 0x0001u;
+    flags |= ((magnitude != 0) & (magnitude < 0x00800000u)) & 0x0100u;
+    flags |= (magnitude >= 0x7f800000u) & 0x1000u;
+    return __builtin_reduce_or((flags & lanes) << shifts);
 }
 
 uint32_t status_from_mac(uint32_t mac)
@@ -421,7 +376,7 @@ struct UpperResult {
     enum Kind { NONE, VF, ACC } kind = NONE;
     int reg = 0;
     int dest = 0;
-    alignas(16) float r[4]; // set by every op that produces a result
+    Float4 r;
     bool raw = false; // integer results (FTOI): no flags, stored as bits
     uint32_t ru[4];
     bool flags = false;
@@ -444,23 +399,19 @@ __attribute__((always_inline)) inline void exec_upper_t(Vu& vu, Pipe& pp, uint32
     // Operands, clamped as the VU reads them; only what the instruction uses.
     bool uses_t = u.op <= UOp::OPMSUB;
     bool uses_acc = u.op == UOp::MADD || u.op == UOp::MSUB || u.op == UOp::MADDA || u.op == UOp::MSUBA || u.op == UOp::OPMSUB;
-    __m128 tv = _mm_setzero_ps(), av = _mm_setzero_ps();
+    Float4 s = vf4(__builtin_bit_cast(Float4, S));
+    Float4 t = {}, a = {};
     if (uses_t) {
         switch (u.src) {
-        case Src::VEC: tv = vf4(load4(T.f)); break;
-        case Src::BC: tv = _mm_set1_ps(vf(T.f[u.bc])); break;
-        case Src::I: tv = _mm_set1_ps(vf(vu.i_reg)); break;
-        case Src::Q: tv = _mm_set1_ps(vf(vu.q)); break;
+        case Src::VEC: t = vf4(__builtin_bit_cast(Float4, T)); break;
+        case Src::BC: t = vf(T.f[u.bc]); break;
+        case Src::I: t = vf(vu.i_reg); break;
+        case Src::Q: t = vf(vu.q); break;
         }
     }
-    const __m128 sv = vf4(load4(S.f));
     if (uses_acc) {
-        av = vf4(load4(vu.acc.f));
+        a = vf4(__builtin_bit_cast(Float4, vu.acc));
     }
-    alignas(16) float s[4], t[4], a[4];
-    _mm_store_ps(s, sv);
-    _mm_store_ps(t, tv);
-    _mm_store_ps(a, av);
     out.dest = dest;
     auto to_fd = [&](bool flags) {
         out.kind = UpperResult::VF;
@@ -474,27 +425,27 @@ __attribute__((always_inline)) inline void exec_upper_t(Vu& vu, Pipe& pp, uint32
     switch (u.op) {
     case UOp::ADD:
     case UOp::ADDA:
-        _mm_store_ps(out.r, _mm_add_ps(sv, tv));
+        out.r = s + t;
         u.op == UOp::ADD ? to_fd(true) : to_acc();
         break;
     case UOp::SUB:
     case UOp::SUBA:
-        _mm_store_ps(out.r, _mm_sub_ps(sv, tv));
+        out.r = s - t;
         u.op == UOp::SUB ? to_fd(true) : to_acc();
         break;
     case UOp::MUL:
     case UOp::MULA:
-        _mm_store_ps(out.r, _mm_mul_ps(sv, tv));
+        out.r = s * t;
         u.op == UOp::MUL ? to_fd(true) : to_acc();
         break;
     case UOp::MADD:
     case UOp::MADDA:
-        _mm_store_ps(out.r, _mm_add_ps(av, vf4(_mm_mul_ps(sv, tv))));
+        out.r = a + vf4(s * t);
         u.op == UOp::MADD ? to_fd(true) : to_acc();
         break;
     case UOp::MSUB:
     case UOp::MSUBA:
-        _mm_store_ps(out.r, _mm_sub_ps(av, vf4(_mm_mul_ps(sv, tv))));
+        out.r = a - vf4(s * t);
         u.op == UOp::MSUB ? to_fd(true) : to_acc();
         break;
     case UOp::MAX:
@@ -1184,9 +1135,7 @@ bool exec_pair(Vu& vu, Pipe& pp, const Decoded& dec, uint32_t pc, bool tracing, 
     uint32_t upper = dec.upper;
     bool ibit = dec.ibit;
     // Interlocks: wait for sources, and for Q/P when the pair needs them.
-    uint64_t reads = dec.reads;
     uint64_t cyc_before_pair = pp.cyc;
-    (void)reads;
     uint64_t t = std::max(std::max(pp.cyc, pp.ready[dec.rd[0]]), std::max(std::max(pp.ready[dec.rd[1]], pp.ready[dec.rd[2]]), pp.ready[dec.rd[3]]));
     if (dec.waits_q && pp.q_pending) {
         t = std::max(t, pp.q_ready);
@@ -1298,7 +1247,7 @@ void step(Vu& vu, Pipe& pp, RunState& st, bool tracing, uint64_t n)
 void finish(Vu& vu, Pipe& pp, const RunState& st)
 {
     if (pp.kick_pending) {
-    gs::gif_kick_step(UINT32_MAX);
+        gs::gif_kick_step(UINT32_MAX);
     }
     pp.cyc += 64; // pending results land so the next program sees them
     retire(vu, pp);
@@ -1313,14 +1262,13 @@ void finish(Vu& vu, Pipe& pp, const RunState& st)
 #include "ps2/vu_jit_none.inc"
 #endif
 
-extern "C" int g_swap_count; // libgraph.cpp
 
 void run(Vu& vu, uint32_t pc)
 {
     // Denormals-are-zero while VU code runs: the generated arithmetic relies on it to read
     // denormal operands as signed zero, as the VU does (emit_clamp_arith). Results are
     // unaffected (no flush-to-zero), so the underflow flags still see them.
-#if defined(__x86_64__)
+#if IMOQ_VU_JIT
     struct DazScope {
         unsigned saved = _mm_getcsr();
         DazScope() { _mm_setcsr(saved | 0x40); }
@@ -1336,17 +1284,17 @@ void run(Vu& vu, uint32_t pc)
         static const long capture_from = std::getenv("IMOQ_VU_CAPTURE_FROM") ? std::atol(std::getenv("IMOQ_VU_CAPTURE_FROM")) : 0;
         // vu::request_capture() (F9, with the GS capture) starts one into vu_capture_<frame>.bin.
         if (g_vu_capture_requested.exchange(false) && !capture) {
-            std::string name = "vu_capture_" + std::to_string(g_swap_count) + ".bin";
+            std::string name = "vu_capture_" + std::to_string(gSwapCount.load()) + ".bin";
             capture = std::fopen(name.c_str(), "wb");
             capture_left = 5000;
-            ps2_log("[vu1] capture to %s started at game frame %d", name.c_str(), g_swap_count);
+            ps2_log("[vu1] capture to %s started at game frame %d", name.c_str(), gSwapCount.load());
         }
         if (capture_left < 0) {
             const char* path = std::getenv("IMOQ_VU_CAPTURE");
             capture_left = path ? (std::getenv("IMOQ_VU_CAPTURE_COUNT") ? std::atol(std::getenv("IMOQ_VU_CAPTURE_COUNT")) : 5000) : 0;
             capture = path ? std::fopen(path, "wb") : nullptr;
         }
-        if (capture && capture_left > 0 && (g_swap_count >= capture_from || !std::getenv("IMOQ_VU_CAPTURE"))) {
+        if (capture && capture_left > 0 && (gSwapCount.load() >= capture_from || !std::getenv("IMOQ_VU_CAPTURE"))) {
             std::fwrite(&pc, 4, 1, capture);
             std::fwrite(&vu, sizeof(Vu), 1, capture);
             if (--capture_left == 0) {

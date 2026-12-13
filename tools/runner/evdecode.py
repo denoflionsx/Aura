@@ -149,10 +149,17 @@ def tag_structs(body, advance_pattern, indent=8):
     if outer is None:  # no case at the decomp's indent: the shallowest case
         return tag_structs_by_indent(body, advance_pattern, indent)
     out = {}
+    labels = []
     for n, (i, code) in enumerate(cases):
         j = cases[n + 1][0] if n + 1 < len(cases) else len(kept)
-        m = re.search(advance_pattern, '\n'.join(kept[i:j]))
-        out[code] = m.group(1) if m else None
+        section = '\n'.join(kept[i:j])
+        labels.append(code)
+        if n + 1 < len(cases) and re.fullmatch(r'\s*case (?:0x[0-9a-fA-F]+|\d+):\s*(?://[^\n]*)?\s*', section):
+            continue
+        m = re.search(advance_pattern, section)
+        for label in labels:
+            out[label] = m.group(1) if m else None
+        labels.clear()
     return out
 
 
@@ -176,9 +183,10 @@ def load_tables():
     cond_body = function_body(lines, 'int ccEvent::CheckOpen(')
     open_body = function_body(lines, 'signed short* ccEvent::SetCurrentOpen(')
     # Execute advances with eot = (signed short*)(eos + 1) where eos is the cast struct
-    ops = tag_structs(exec_body, r'\((ccEv\w+)\*\)eot;')
+    read_params = r'(?:\(|reinterpret_cast<)(?:const\s+)?(ccEv\w+)\s*\*\s*(?:\)\s*eot\b|>\(\s*eot\b)'
+    ops = tag_structs(exec_body, read_params)
     conds = tag_structs(cond_body, r'eot \+= sizeof\((ccEv\w+)\)')
-    opens = tag_structs(open_body, r'\((ccEv\w+)\*\)eot;', indent=4)
+    opens = tag_structs(open_body, read_params, indent=4)
     return fields, ops, conds, opens
 
 

@@ -1,4 +1,4 @@
-// Sampling profiler (port/profile.cpp); a no-op off Linux x86-64.
+// Linux x64 and ARM64 sampling profiler.
 #pragma once
 
 void profile_start();

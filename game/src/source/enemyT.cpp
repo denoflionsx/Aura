@@ -2,18 +2,14 @@
 #include "source/calc.h"
 #include "system/libccs2.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 class ccEnemyT : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-    /* 0x344 */ ccEnemyDustCtrl* dc;
-
     ccEnemyT(ccEntry* ent);
-    void think();
-    void action();
-    void exclusive();
-    void note(ccAnmNote* note);
+    void think() override;
+    void action() override;
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x350 */
 
 ccChunkName etx1AnmTbl[13] = {
@@ -62,27 +58,9 @@ static ccEnemyDustInfo etn1DustInfo[1] = {
     { 10, 3, 20, 1, 20, 20, 3.0f, 0.0f, { 0.0f, 100.0f, 0.0f, 1.0f } },
 };
 
-static void ccDestEnemyT(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyT(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyT(ent);
-    return ew;
-}
-
-static void ccDestEnemyT(ccEntryObj* obj)
-{
-    ccEnemyT* gw;
-    ccEnemyWeaponCtrl* wc;
-    gw = (ccEnemyT*)obj;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    ccEnemyDustCtrl* dc = gw->dc;
-    ccDeleteEnemyResource(dc);
+    return new ccEnemyT(ent);
 }
 
 ccEnemyT::ccEnemyT(ccEntry* ent)
@@ -107,25 +85,22 @@ ccEnemyT::ccEnemyT(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
-        wc = new ccEnemyWeaponCtrl(1, etx1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, etx1WpInfo, this);
         break;
 
     case 1:
-        wc = new ccEnemyWeaponCtrl(2, etn1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, etn1WpInfo, this);
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 1:
-        dc = new ccEnemyDustCtrl(1, etn1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(1, etn1DustInfo, this);
         break;
     }
 
-    destFunc = ccDestEnemyT;
 }
 
 void ccEnemyT::think()
@@ -351,23 +326,21 @@ void ccEnemyT::action()
 
 void ccEnemyT::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 }
 
 void ccEnemyT::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyT_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyT_registry.inc"

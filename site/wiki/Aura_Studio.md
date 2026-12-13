@@ -1,6 +1,6 @@
 # Aura Studio
 
-Aura Studio is the desktop tool for editing the game's data as a mod, in words rather than in files. It writes a [[Mod_folders|mod folder]] holding only what you changed. It comes with the game (`imoq_studio`, `imoq_studio.exe` on Windows) and runs on Windows and Linux.
+Aura Studio edits game data and writes your changes to a [[Mod_folders|mod folder]]. It ships with the x64 and ARM64 builds for Windows (`imoq_studio.exe`) and Linux (`imoq_studio`).
 
 ## First start
 

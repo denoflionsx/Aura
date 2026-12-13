@@ -2,7 +2,7 @@
 #include <iterator>
 #include "libvu0.h"
 #include "math.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "stdlib.h"
 #include "source/calc.h"
 #include "source/camera.h"
@@ -32,7 +32,7 @@ public:
     /* 0x58 */ int killMode;
     /* 0x5C */ int waitCnt;
     /* 0x60 */ ccParticleGenerator* mainGen;
-    /* 0x64 */ imoq::Vector<ccParticleGenerator*> subGens;
+    /* 0x64 */ std::vector<ccParticleGenerator*> subGens;
     /* 0x70 */ sceVu0FVECTOR curPos;
 
     StfRoll4Spline()
@@ -72,8 +72,8 @@ public:
 
 class StfRoll4Ctrl {
 public:
-    imoq::Vector<StfRoll4Text*> creditList;
-    imoq::Vector<StfRoll4Spline*> splineList;
+    std::vector<StfRoll4Text*> creditList;
+    std::vector<StfRoll4Spline*> splineList;
     StfRoll4Spline* bookSpline;
     float scrollSpeed;
     int holdTimer;
@@ -172,7 +172,7 @@ void ccThStaffRoll4(void* data)
     StfRoll4Ctrl* ctrl = new StfRoll4Ctrl;
     tscb->func = ccThStaffRoll4Delete;
     tscb->tmng = ctrl;
-    tscb->param[1] = (spointer)ctrl;
+    tscb->SetParam(1, ctrl);
     ctrl->Init(0);
     do {
         tscb->Breath(1);
@@ -771,13 +771,9 @@ void StfRoll4Ctrl::SceneCheck()
         break;
 
     case 4:
-#ifdef PC_PORT
         // EffectUpdate makes the book's spline on phase 4's first tick; at the render rate a
         // frame without a tick could reach phase 5, which follows bookSpline, before it existed
         if (bookReady != 0 && bookSpline) {
-#else
-        if (bookReady != 0) {
-#endif
             scenePhase = 5;
             sceneTimer = 0;
             ClearVector(anmRot);

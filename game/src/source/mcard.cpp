@@ -291,12 +291,8 @@ int ccMcard::MakeDir(int portNum, int slot)
         ccFree(buf);
     }
 
-#ifdef PC_PORT
     // The slot files as the PS2 makes them: its layout's size (PC_SaveDataPack)
     const int slotBytes = PC_SAVE_SLOT_FILE_SIZE;
-#else
-    const int slotBytes = SAVE_SLOT_BYTES;
-#endif
     dummyData = (ccSaveData*)ccMalloc(slotBytes);
     for (i = 0; i < imoq::kSaveSlotCount; i++) {
         if (SlotWrite(portNum, i, kSlotBase, dummyData, slotBytes) != 0) {
@@ -370,22 +366,18 @@ static bool McWriteFile(int portNum, const char* path, const void* buf, int size
 
 static void SlotFileName(char (&path)[64], int fileNum, int file, int vol)
 {
-#ifdef PC_PORT
     if (file == ccMcard::kSlotPort) {
         imoq::FormatText(path, "%s/dhmod%02d", SaveDir(vol - 1), fileNum + 1);
         return;
     }
-#endif
     imoq::FormatText(path, file == ccMcard::kSlotExt ? "%s/dhext%02d" : "%s/dhdata%02d", SaveDir(vol - 1), fileNum + 1);
 }
 
 static bool ValidSlotFile(int fileNum, int file, int vol)
 {
-#ifdef PC_PORT
     if (file == ccMcard::kSlotPort) {
         return fileNum >= 0 && fileNum < imoq::kSaveSlotCount && vol == imoq::kUnifiedSaveVolume;
     }
-#endif
     return fileNum >= 0 && fileNum < imoq::kSaveSlotCount && (file == ccMcard::kSlotBase || file == ccMcard::kSlotExt) && vol >= 1 && vol <= imoq::kUnifiedSaveVolume
         && (vol == imoq::kUnifiedSaveVolume || file == ccMcard::kSlotBase);
 }
@@ -593,7 +585,5 @@ void ccMcard::errorCheck(int, int)
 {
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/mcard_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/mcard_registry.inc"

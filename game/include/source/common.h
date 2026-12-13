@@ -4,6 +4,7 @@
 #include "libvu0.h"
 
 class ccBossParam;
+class ccConditionEffect;
 class ccBossParamData;
 class ccNpcParam;
 class ccEnemyParam;
@@ -165,7 +166,7 @@ public:
     /* 0x00 */ ccCharBaseParam* base;
     /* 0x04 */ void* personality;
     /* 0x08 */ ccCondition condition;
-    /* 0x2C */ void* conditionEffect;
+    /* 0x2C */ ccConditionEffect* conditionEffect;
     /* 0x30 */ int conditionNum;
     /* 0x40 */ sceVu0FVECTOR pos;
     /* 0x50 */ sceVu0FVECTOR posP;
@@ -204,11 +205,7 @@ public:
     /* 0xD4 */ ccAnm* anm;
 
     ccChar();
-    // Virtual so every character class keeps its ccChar part at offset 0, as the retail compiler
-    // laid them out: characters travel through void* and spointer (AI messages, thread and entry
-    // params) and are cast back to ccChar or a derived class with no pointer adjustment. With a
-    // non-polymorphic base, GCC put the derived classes' vtable pointer first and the ccChar part
-    // 16 bytes in, so those round trips read the wrong fields.
+    // Character pointers also pass through untyped callbacks.
     virtual ~ccChar();
     ccCharBaseParam* GetBaseParam()
     {

@@ -13,7 +13,6 @@
 #include <iterator>
 #include "imoq/text.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The board with the mouse: the thread (or message) under the pointer is the cursor, a click opens
@@ -32,7 +31,6 @@ static void PC_BoardPick(int row, int click, int* index, int first, int count)
         PC_PadPress(saveData->assignPADok);
     }
 }
-#endif
 
 static inline void SetScaleI(ccSprite* s, float w, int h)
 {
@@ -285,11 +283,9 @@ int ccThBBSCtrl::CheckNewMessage()
 
 void ccThBBSCtrl::DrawBBS()
 {
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         PC_BackToCancel(saveData->assignPADcancel);
     }
-#endif
     switch (m_iDrawState) {
     case 0:
         DrawThreadPage();
@@ -589,13 +585,9 @@ void ccThBBSCtrl::DrawThreadPage()
 
         kanjiTmp = m_ThreadPage.m_kanjiTbl[i - startLine];
         kanjiTmp->SetDrawPos(100.0f, y);
-#ifdef PC_PORT
         pc_thread_rows.Begin();
-#endif
         kanjiTmp->Disp(m_ThreadTbl[i]->m_thList->title, -1, 1.0f, 1.0f);
-#ifdef PC_PORT
         pc_thread_rows.End(i - startLine);
-#endif
         kanjiTmp->SetColor(7);
     }
 
@@ -611,13 +603,11 @@ void ccThBBSCtrl::DrawThreadPage()
         BlinkMark(&m_scrollMark, 390.0f);
     }
 
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_thread_rows, &row);
         PC_BoardPick(r ? row : -1, r == 2, &m_ThreadPage.index, m_ThreadPage.startLine, m_thNum);
     }
-#endif
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
         ccSeOn(4);
         InitMessagePage();
@@ -759,13 +749,9 @@ void ccThBBSCtrl::DrawMessagePage()
 
         kanjiTmp = m_MsgPage.m_kTitleTbl[thLine++];
         kanjiTmp->SetDrawPos(112.0f, dateY);
-#ifdef PC_PORT
         pc_msg_rows.Begin();
-#endif
         kanjiTmp->Disp(pmsg->m_msgList->title, -1, 1.0f, 1.0f);
-#ifdef PC_PORT
         pc_msg_rows.End(thLine - 1);
-#endif
         kanjiTmp->SetColor(7);
 
         if (BbsFlagSD(saveData, pth->GetLogicalIndex(), pmsg->GetLogicalIndex()) == 1) {
@@ -821,13 +807,11 @@ void ccThBBSCtrl::SelectMessage()
 {
     ccBBSThreadObj* pth;
     pth = m_ThreadTbl[m_ThreadPage.index];
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_msg_rows, &row);
         PC_BoardPick(r ? row : -1, r == 2, &m_MsgPage.index, m_MsgPage.thStart, pth->m_maxVisibles);
     }
-#endif
     if (ccIsKeyRepeat(0x1000, 6)) {
         m_MsgPage.index--;
         ccSeOn(6);

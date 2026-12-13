@@ -5,9 +5,7 @@
 #include "system/renderstate.h"
 #include "system/ringbuff.h"
 #include "system/syshelper.h"
-#ifdef PC_PORT
 #include "pc_timestep.h"
-#endif
 
 class ccAnm;
 class ccAnmIndexTbl;
@@ -25,22 +23,30 @@ enum ccAnmOption {
     LIGHT_ENV_GLOBAL = 1,
 };
 
+struct RunRotation {
+    sceVu0FMATRIX Start;
+    sceVu0FVECTOR Axis;
+};
+
 class ccAnmChunk : public ccChunkBasis {
 public:
     /* 0x08 */ ccAnmChunk* next;
     /* 0x0C */ ccStream* stream;
     /* 0x10 */ unsigned int frameMax;
-    /* 0x14 */ unsigned int size;
-    /* 0x18 */ unsigned int* data;
+    usize dataSize;
+    unsigned int* data;
     /* 0x1C */ ccAnmIndexTbl* indexTbl;
     /* 0x20 */ unsigned int indexNum;
     /* 0x24 */ unsigned int ambient;
     /* 0x28 */ int* parentTbl;
     /* 0x2C */ unsigned short flag;
 
+    u32 RunJolt; // 8.8 frame time, zero for unaffected clips
+    RunRotation* RunRotations;
+
     ~ccAnmChunk();
     void ConvLCNum2ALCNum(class ccStreamReader* readPtr, unsigned char*& dataPtr, class AnimationSlots& slots, unsigned short version);
-}; /* size 0x30 */
+};
 
 class ccAnmNote {
 public:
@@ -72,7 +78,6 @@ public:
     /* 0x100 */ ccAnmModifyMatAll* modifyMat;
     /* 0x104 */ ccAnmCtrlWork* workRoot;
     /* 0x108 */ unsigned char optFlag;
-#ifdef PC_PORT
     unsigned char primed;
     unsigned char loopPending;
     // PcAnimateForward: the last step's tick and rendered frame, the share of frameSpd that tick has had,
@@ -91,14 +96,13 @@ public:
         pcStepTick = pcStepFrame = pcStepSub = pcFirstTick = 0;
         pcFirstPhase = 0.0f;
     }
-#endif
 
     ccAnm();
     ~ccAnm();
     void DeleteAnmIndex();
     void ResetAnmCtrlWork(ccAnmCtrlWork*);
     void InitAnmCtrlWork(class ccAnmCtrl*, ccAnmIndex*);
-    void SetAnmCtrlWork(ccAnmCtrlWork*, int);
+    void SetAnmCtrlWork(ccAnmCtrlWork*, int, float run_blend);
     void HitEnable(int);
     void HitDisable();
     void ChangeClut(class ccClutChunk*, class ccClutChunk*);
@@ -127,11 +131,9 @@ public:
             return 0;
         }
         else {
-#ifdef PC_PORT
             if (PC_DynamicTimestepActive()) {
                 return PcAnimateForward();
             }
-#endif
             return _AnimateForward(frameSpd);
         }
     }
@@ -187,8 +189,8 @@ public:
 
 class ccCpathIndex {
 public:
-    char name[32];
-}; /* size 0x20 */
+    char name[33];
+};
 
 class CCSTRM_PCM {
 public:

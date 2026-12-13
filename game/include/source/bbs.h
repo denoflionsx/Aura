@@ -1,7 +1,7 @@
 #ifndef BBS_H
 #define BBS_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "system/libccs2.h"
 #include "system/font.h"
 #include "system/sprite.h"
@@ -143,7 +143,7 @@ public:
     ccMsgPage m_MsgPage;
     ccWriteMsgPage m_WriteMsgPage;
     int m_iDrawState;
-    imoq::Vector<ccBBSThreadObj*> m_ThreadTbl;
+    std::vector<ccBBSThreadObj*> m_ThreadTbl;
     ccThToppageCtrl* m_lpToppage;
     ccLayer* m_lpLayer;
     ccMask* m_maskBbs;
@@ -201,7 +201,7 @@ class ccBBSThreadObj {
 public:
     /* 0x00 */ int m_logicalindex;
     /* 0x04 */ ccBBSThreadList* m_thList;
-    imoq::Vector<ccBBSMsgObj*> m_msgTbl; // visible posts, m_maxVisibles of them
+    std::vector<ccBBSMsgObj*> m_msgTbl; // visible posts, m_maxVisibles of them
     /* 0x208 */ int m_maxVisibles;
     /* 0x20C */ int m_read;
 

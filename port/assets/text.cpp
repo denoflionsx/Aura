@@ -6,12 +6,14 @@
 #include "assets/ccs.h"
 #include "assets/elf.h"
 #include "assets/json.h"
+#include "include/pc_exec_assets.h"
 
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
 
+#include <cstddef>
 #include <algorithm>
 #include <regex>
 #include <cstring>
@@ -25,9 +27,6 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-
-extern "C" unsigned char ef12x20[]; // port/ps2/exec_assets.cpp: the English fonts
-extern "C" unsigned char ef8x16[];
 
 namespace assets {
 int unpack_text_native(const std::filesystem::path& out);
@@ -225,11 +224,11 @@ std::vector<Str> read_lines(const ElfMemory& memory, uint32_t address, int count
     std::vector<Str> lines;
     size_t position = 0;
     for (int i = 0; i < count; i++) {
-        auto end = std::find(data.begin() + static_cast<long>(position), data.end(), 0);
+        auto end = std::find(data.begin() + static_cast<std::ptrdiff_t>(position), data.end(), 0);
         if (end == data.end()) {
             throw std::runtime_error("an unterminated string");
         }
-        lines.emplace_back(data.begin() + static_cast<long>(position), end);
+        lines.emplace_back(data.begin() + static_cast<std::ptrdiff_t>(position), end);
         position = static_cast<size_t>(end - data.begin()) + 1;
     }
     return lines;
@@ -829,7 +828,7 @@ Str rstrip_nul(const Bytes& b)
     while (n && b[n - 1] == 0) {
         n--;
     }
-    return Str(b.begin(), b.begin() + static_cast<long>(n));
+    return Str(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
 Json unpack_strings(const Elf& elf, const ElfMemory& memory, const StringUnit& unit)
@@ -1035,7 +1034,7 @@ Json unpack_params(const Elf& elf, const ElfMemory& memory, const ParamUnit& uni
                 Value v;
                 v.kind = kind;
                 if (kind == 'a') {
-                    v.raw.assign(raw.begin() + static_cast<long>(p), raw.begin() + static_cast<long>(p + static_cast<size_t>(size)));
+                    v.raw.assign(raw.begin() + static_cast<std::ptrdiff_t>(p), raw.begin() + static_cast<std::ptrdiff_t>(p + static_cast<size_t>(size)));
                 }
                 else if (kind == 'h') {
                     v.i = s16(raw, p);
@@ -1131,7 +1130,7 @@ Json unpack_params(const Elf& elf, const ElfMemory& memory, const ParamUnit& uni
                         throw std::runtime_error(name + ": bytes after its NUL");
                     }
                 }
-                return Json(decode(Str(v.raw.begin(), v.raw.begin() + static_cast<long>(z))));
+                return Json(decode(Str(v.raw.begin(), v.raw.begin() + static_cast<std::ptrdiff_t>(z))));
             }
             return Json(static_cast<long long>(v.i));
         };
@@ -1698,7 +1697,7 @@ bool registry_has_types()
 void* any_registered_table(const std::string& name)
 {
     for (const auto& [unit, tables] : registry().units) {
-        if (unit == "voice" || unit == "font") {
+        if (unit == "font") {
             continue; // (not text: never a field's target)
         }
         auto t = tables.find(name);
@@ -1977,8 +1976,8 @@ struct Patcher {
             skipped++;
             return nullptr;
         }
-        if (element * count != it->second.bytes) {
-            ps2_log("[assets] TEXT/%s: %s holds %lu bytes, not %zu entries of %zu: left as it is (its size can't change)", unit.c_str(), name.c_str(),
+        if (!element || count != it->second.bytes / element || it->second.bytes % element) {
+            ps2_log("[assets] TEXT/%s: skipping %s (%zu bytes, requested %zu entries of %zu)", unit.c_str(), name.c_str(),
                 it->second.bytes, count, element);
             skipped++;
             return nullptr;
@@ -2447,7 +2446,7 @@ int patch_text_with(const std::map<std::string, fs::path>& units)
 } // namespace assets
 
 namespace assets {
-void* registered_table(const std::string& unit, const std::string& name, unsigned long* bytes)
+void* registered_table(const std::string& unit, const std::string& name, size_t* bytes)
 {
     auto u = registry().units.find(unit);
     if (u == registry().units.end()) {
@@ -2488,7 +2487,7 @@ namespace assets {
 namespace {
 
 struct TypeInfo {
-    unsigned long size = 0;
+    size_t size = 0;
     std::vector<PcTextField> fields;
 };
 
@@ -2601,7 +2600,7 @@ std::map<uintptr_t, Ref> ref_index()
 {
     std::map<uintptr_t, Ref> r;
     for (const auto& [unit, tables] : registry().units) {
-        if (unit == "voice" || unit == "font") {
+        if (unit == "font") {
             continue;
         }
         for (const auto& [name, t] : tables) {
@@ -3254,7 +3253,7 @@ int unpack_text_native(const fs::path& out)
     ItemLabels labels = ItemLabels::build(refs);
     int done = 0;
     for (const auto& [unit, names] : table_order()) {
-        if (unit == "voice" || unit == "font") {
+        if (unit == "font") {
             continue;
         }
         Json o = Json::object();
@@ -3290,7 +3289,8 @@ int unpack_text_native(const fs::path& out)
             const unsigned char* data;
             int w, h;
         };
-        for (const Font& f : { Font { "ef12x20", ef12x20, 12, 20 }, Font { "ef8x16", ef8x16, 8, 16 } }) {
+        const auto& data = PC_Executable_Assets();
+        for (const Font& f : { Font { "ef12x20", data.Font12x20, 12, 20 }, Font { "ef8x16", data.Font8x16, 8, 16 } }) {
             int width = f.w * 16, height = f.h * 112 / 16;
             std::vector<uint8_t> levels;
             for (int i = 0; i < width * height / 2; i++) {
@@ -3301,7 +3301,7 @@ int unpack_text_native(const fs::path& out)
         }
         Json spacing = Json::object();
         for (const auto& [name, table] : { std::pair<const char*, const char*> { "ef8x16", "englishFontOfsS" }, { "ef12x20", "englishFontOfsL" } }) {
-            unsigned long bytes = 0;
+            size_t bytes = 0;
             const int16_t* values = static_cast<const int16_t*>(registered_table("font", table, &bytes));
             if (!values) {
                 continue;
@@ -3384,7 +3384,7 @@ std::vector<RegisteredTable> registered_tables_of_type(const std::string& type)
 
 } // namespace assets
 
-extern "C" void PC_TextRegisterType(const char* type, unsigned long size, const PcTextField* fields, int count)
+extern "C" void PC_TextRegisterType(const char* type, size_t size, const PcTextField* fields, int count)
 {
     auto& t = assets::types()[type];
     if (!t.fields.empty()) {

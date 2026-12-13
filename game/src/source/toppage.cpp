@@ -19,7 +19,6 @@
 #include "system/thread_cleanup.h"
 #include <iterator>
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 extern "C" float PC_WidescreenScale(void); // port/ps2/display_opts.cpp: the 3D's horizontal scale (3/4 in 16:9)
@@ -40,7 +39,6 @@ static int PC_TopCommandAt(float x, float y)
     }
     return -1;
 }
-#endif
 
 static ccFileList toppageFileList[2] = {
     { 4, "XDTTOPEN0.CCS" },
@@ -258,7 +256,6 @@ void ccThToppageCtrl::_Normal()
     anm->Draw();
 
     tsel = _GetCommand();
-#ifdef PC_PORT
     {
         float x, y;
         int n = PC_PointerMoved(&x, &y) ? PC_TopCommandAt(x, y) : -1;
@@ -271,7 +268,6 @@ void ccThToppageCtrl::_Normal()
             ccSeOn(6);
         }
     }
-#endif
     if (ccIsKeyRepeat(0x1000, 6)) {
         ccSeOn(6);
         tsel--;
@@ -364,11 +360,9 @@ static int g_TP_pushCntr;
 
 unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
 {
-#ifdef PC_PORT
     if ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1))) {
         return 1; // (the mouse wheel: a step, pc_input.h)
     }
-#endif
     if (ccSys->pad[0].push & key) {
         g_TP_pushFlag = 1;
         return 1;
@@ -388,7 +382,5 @@ unsigned char ccIsKeyRepeat(unsigned int key, unsigned int interval)
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/toppage_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/toppage_registry.inc"

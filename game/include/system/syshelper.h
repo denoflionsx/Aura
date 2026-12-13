@@ -19,15 +19,23 @@ public:
     /* 0x04 */ unsigned int adrsFlag : 1;
 }; /* size 0x8 */
 
-class ccChunkIndex {
+class alignas(16) ccChunkIndex {
 public:
-    /* 0x00 */ char* path;
-    /* 0x08 */ ccChunkName name CHUNKNAME_ALIGN;
-    /* 0x26 */ unsigned short ccstag;
-    /* 0x28 */ void* subst;
-    /* 0x2C */ ccChunkBasis* chunk;
-    /* 0x30 */ ccAnmIndex* anmIndex;
-} __attribute__((aligned(16))); /* sizeof = 0x40 */
+    char* path;
+    char name[sizeof(ccChunkName) + 1];
+    bool Pending;
+    u16 ccstag;
+    void* subst;
+    ccChunkBasis* chunk;
+    ccAnmIndex* anmIndex;
+
+    // A decoded chunk may be empty. Only pending entries need a lookup.
+    void Set_Chunk(ccChunkBasis* value)
+    {
+        chunk = value;
+        Pending = false;
+    }
+};
 
 class ccClumpChunk : public ccChunkBasis {
 public:
@@ -68,16 +76,15 @@ public:
 
 class ccSearchChunkName {
 public:
-    /* 0x00 */ ccChunkName name CHUNKNAME_ALIGN;
-    /* 0x1E */ unsigned char flag; // Name has a ? or * wildcard
-}; /* sizeof = 0x20 */
+    char name[sizeof(ccChunkName) + 1];
+    bool flag;
+};
 
 int ccCmpChunkName(const char* name1, const char* name2);
-int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index, int flag);
 void ccSetSearchChunkName(ccSearchChunkName& tmp, const char* name);
-ccChunkIndex* ccGetExternalIndex(const ccChunkIndex* index);
-ccChunkIndex* ccGetExternalCCSIndex(const ccChunkIndex* index);
-ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, const ccChunkIndex* index);
+ccChunkIndex* ccGetExternalIndex(ccChunkIndex* index);
+ccChunkIndex* ccGetExternalCCSIndex(ccChunkIndex* index);
+ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, ccChunkIndex* index);
 void ccRotate(float& rot, float rad);
 int ccMatchStr(const char* sp, const char* p0);
 

@@ -1,7 +1,7 @@
 #ifndef BOSSEFF_H
 #define BOSSEFF_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/areabk0.h"
 #include "source/boss.h"
 #include "source/particle.h"
@@ -23,9 +23,7 @@ typedef void (*ccBossEffWaveCB)(ccAnm*, float*);
 class ccIBossEff {
 public:
     /* 0x00 */ unsigned char m_bEnabled;
-#ifdef PC_PORT
     unsigned char pcReapTick; // finished, and a tick frame has passed since
-#endif
     /* 0x04 */ int m_actCount;
     /* 0x08 */ int m_actProccess;
     /* 0x0C: vtable pointer */
@@ -33,9 +31,7 @@ public:
     ccIBossEff()
     {
         m_bEnabled = 0;
-#ifdef PC_PORT
         pcReapTick = 0;
-#endif
         m_actProccess = 0;
         m_actCount = 0;
     }
@@ -204,9 +200,7 @@ public:
     /* 0x10 */ ccAnm* m_anmWave;
     /* 0x20 */ sceVu0FVECTOR m_pos;
     /* 0x30 */ ccBossEffWaveCB m_func;
-#ifdef PC_PORT
     unsigned int pcFuncFrame; // last wave frame the callback was called for
-#endif
 
     ccBossEffWave(float* pos, ccBossEffWaveCB func);
     virtual ~ccBossEffWave();
@@ -528,9 +522,9 @@ public:
     /* 0x88 */ int OUTnum;
     /* 0x8C */ ccBossCam* bossCam;
     /* 0x90 */ ccParticleGenerator* Pgp;
-    imoq::Vector<ccParticleGenerator*> Pgptemp; // one per missile (INnum)
-    imoq::Vector<ccParticleGenerator*> Pgptemp2; // one per missile (INnum)
-    imoq::Vector<ccParticleGenerator*> Pgptemp3; // one per missile (INnum)
+    std::vector<ccParticleGenerator*> Pgptemp; // one per missile (INnum)
+    std::vector<ccParticleGenerator*> Pgptemp2; // one per missile (INnum)
+    std::vector<ccParticleGenerator*> Pgptemp3; // one per missile (INnum)
     /* 0x1FC */ ccParticleGenerator* Pgp2;
     /* 0x200 */ ccParticleForceField FF;
     /* 0x230 */ ccBossEffMeteoriteCB m_cbFunc;
@@ -1156,7 +1150,7 @@ class ccBossEffManager {
 public:
     ccBossEffCinemaFade* m_cinema;
     ccBossBlur m_blur;
-    imoq::Vector<ccIBossEff*> m_effTbl;
+    std::vector<ccIBossEff*> m_effTbl;
     unsigned char m_bInitialized;
 
     ccBossEffManager();

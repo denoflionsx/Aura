@@ -540,7 +540,6 @@ void free_textures(const unsigned long long* ids, int n)
     }
 }
 
-// The map's and the party's heads' pictures need the WebGPU renderer to draw them (not yet).
 // The renderer's pictures (wgpu_renderer.cpp draws them while they're wanted).
 unsigned long long map_texture()
 {

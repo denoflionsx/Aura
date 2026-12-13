@@ -6,8 +6,6 @@ extern "C" {
 #endif
 
 void ps2_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
-// Logs `name` the first time an unimplemented SDK function is reached.
-void ps2_unimplemented(const char* name);
 
 #ifdef __cplusplus
 }
@@ -15,12 +13,5 @@ void ps2_unimplemented(const char* name);
 
 #define PS2_UNIMPLEMENTED(name) \
     do { \
-        static int ps2_reported_; \
-        if (!ps2_reported_) { \
-            ps2_reported_ = 1; \
-            ps2_unimplemented(name); \
-        } \
+        [[maybe_unused]] static const bool reported = (ps2_log("[ps2] unimplemented: %s", name), true); \
     } while (0)
-
-// Marks a hand-written definition of an SDK variable so tools/gen_sdk_stubs.py skips it.
-#define PS2_DEFINES(name)

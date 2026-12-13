@@ -1,6 +1,4 @@
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "source/town03.h"
 
 #include "source/calc.h"
@@ -14,10 +12,8 @@
 #include "source/sobj.h"
 #include "source/pgrace.h"
 #include "source/vector.h"
-#ifdef PC_PORT
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 void PC_HudEnd();
-#endif
 #include "source/water.h"
 #include "source/world_man.h"
 
@@ -351,17 +347,6 @@ LIGHT_INFO town03Light[12] = {
     { 1, "LGT_omni06" },  { 1, "LGT_omni07" }, { 1, "LGT_omni08" }, { 1, "LGT_omni09" }, { 1, "LGT_omni10" }, { 1, "LGT_omni11" },
 };
 
-inline void SetMapFrame(ccLayer* l)
-{
-    l->view->SetFrame(340.0f, 36.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
-}
-
-// The enlarged map covers the whole screen.
-inline void SetFullMapFrame(ccLayer* l)
-{
-    l->view->SetFrame(0.0f, 0.0f, SCREEN_W, SCREEN_H);
-}
-
 // Describes the null texture the water surfaces draw through
 static inline void SetWaterTexDesc(ccTexChunkDesc& d)
 {
@@ -380,29 +365,17 @@ ROOTTOWN03::ROOTTOWN03()
     int g;
     int b;
     ccObj* obj;
-    sceVu0FVECTOR amb;
-    ccDistantLight* dist;
-    ccOmniLight* omni;
     sceVu0FVECTOR pos = { 0.0f, 0.0f, 0.0f, 1.0f };
     sceVu0FVECTOR rot = { 0.0f, 0.0f, 0.0f, 1.0f };
     unsigned int fogcolor;
     ccTexChunk* texc;
     townCode = 2;
 
-    worldman->mapLayer = new ccLayer(50, 0);
-    SetMapFrame(worldman->mapLayer);
-    mapBaseLayer = new ccLayer(40, 0);
-    SetMapFrame(mapBaseLayer);
-    fullMapLayer = new ccLayer(45, 0);
-    SetFullMapFrame(fullMapLayer);
-    map[0] = 0;
-    map[1] = 0;
-    map[2] = 0;
-    map[3] = 0;
+    worldman->mapLayer = Create_Map_Layer(50);
+    mapBaseLayer = Create_Map_Layer(40);
+    fullMapLayer = new ccLayer(45, nullptr);
+    fullMapLayer->SetFrame(0.0f, 0.0f, SCREEN_W, SCREEN_H);
     bg = 0;
-    cbg[0] = 0;
-    cbg[1] = 0;
-    cbg[2] = 0;
 
     mapw = 140;
     maph = 256;
@@ -449,13 +422,9 @@ ROOTTOWN03::ROOTTOWN03()
 
     if (saveData->crisis) {
         map[0] = new ccMask(0x80, 0x20);
-#ifdef PC_PORT
         // The map picture on the minimap's own layer, as the Infection towns have it: the port's
         // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
         map[0]->layer = worldman->mapLayer;
-#else
-        map[0]->layer = mapBaseLayer;
-#endif
         map[0]->SetTex("town03d", "TEX_sr3map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;
@@ -466,13 +435,9 @@ ROOTTOWN03::ROOTTOWN03()
     }
     else {
         map[0] = new ccMask(0x80, 0x20);
-#ifdef PC_PORT
         // The map picture on the minimap's own layer, as the Infection towns have it: the port's
         // widescreen and HUD layout place that view; mapBaseLayer's, laid out apart, cut it in half
         map[0]->layer = worldman->mapLayer;
-#else
-        map[0]->layer = mapBaseLayer;
-#endif
         map[0]->SetTex("town03", "TEX_sr3map1", 1);
         map[1] = new ccMask(0x80, 0x20);
         map[1]->layer = fontLayer;
@@ -485,37 +450,7 @@ ROOTTOWN03::ROOTTOWN03()
     map[2]->layer = worldman->mapLayer;
     map[2]->SetTex("xallow0", "TEX_xallow0", 1);
 
-    lgtAnm = new ccAnm;
-    lgtAnm->SetLightEnv(LIGHT_ENV_GLOBAL);
-
-    lgtAnm->SetAnm((ccAnmChunk*)ccs->GetChunkAdrsF("ANM_sr3bac1a", 0), 0);
-    GetSubst(lgtAnm, town03Light[0].lightName);
-    lgtAnm->AnimateForward();
-
-    lightNum = 0;
-
-    lightList.clear();
-
-    lgtAnm->GetAmbient(amb);
-    cc3d->SetAmbient(amb);
-
-    for (i = 0; i < std::ssize(town03Light); i++) {
-        switch (town03Light[i].type) {
-        case 0:
-            dist = (ccDistantLight*)GetSubst(lgtAnm, town03Light[i].lightName);
-            cc3d->lightGrp.AddGrp(dist);
-            worldman->SetLightDirection(dist);
-            lightList.push_back(dist);
-            lightNum++;
-            break;
-        case 1:
-            omni = (ccOmniLight*)GetSubst(lgtAnm, town03Light[i].lightName);
-            cc3d->lightGrp.AddGrp(omni);
-            lightList.push_back(omni);
-            lightNum++;
-            break;
-        }
-    }
+    Init_Lighting("ANM_sr3bac1a", town03Light);
 
     bgTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_bg", 0);
     objTexGrp = (ccBltGrpChunk*)ccs->GetChunkAdrsF("BLT_obj", 0);
@@ -686,12 +621,10 @@ static inline void AddIconAlpha(ICONPOS* icon, int change)
     icon->alpha += change;
 }
 
-#ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
 void PC_UiMapRoom(float x, float y);
-#endif
 void ROOTTOWN03::DrawMap()
 {
     sceVu0FVECTOR direc;
@@ -717,9 +650,7 @@ void ROOTTOWN03::DrawMap()
         return;
     }
 
-#ifdef PC_PORT
     PC_UiMapBegin(1);
-#endif
     ccRotate(r, 0.31415927f * PC_DtScale());
     alpha = (int)(64.0f * cosf(r)) + 80;
     if (alpha > 128) {
@@ -812,14 +743,10 @@ void ROOTTOWN03::DrawMap()
     map[2]->SetTexelSize(16, 16);
     map[2]->SetPos(70.0f + x, 80.0f + y - 14.0f);
     map[2]->rot = direc[2];
-#ifdef PC_PORT
     PC_UiMapKite(map[2]->dx, map[2]->dy, stepw / 100.0f, -steph / 100.0f); // (x, y above: pos / 100 * step)
-#endif
     map[2]->SetCenter(-8.0f, -10.0f);
     map[2]->SetAlpha(alpha);
-#ifdef PC_PORT
     if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
         map[2]->MakePacketS(0, 1);
 
     // The race hides the facility icons, keeping only their fades.
@@ -846,15 +773,11 @@ void ROOTTOWN03::DrawMap()
             if (RT03ICONPOS[i].x > mapw / 2) {
                 map[1]->SetPos(mapX + RT03ICONPOS[i].x, mapY + RT03ICONPOS[i].y - cy - addy - iconH);
                 RT03ICONPOS[i].tmpx = (int)(mapX + RT03ICONPOS[i].x);
-#ifdef PC_PORT
                 PC_UiMapIcon(5, RT03ICONPOS[i].x, RT03ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
-#endif
                 RT03ICONPOS[i].tmpy = (int)(mapY + RT03ICONPOS[i].y - cy - addy - iconH);
             }
             else {
-#ifdef PC_PORT
                 PC_UiMapIcon(5, RT03ICONPOS[i].x, RT03ICONPOS[i].y - cy - addy, i, 0, 0, 0); // (the bubble's point, on the map: drawn at mapX, mapY on the screen)
-#endif
                 map[1]->SetPos(6.0f + (mapX + RT03ICONPOS[i].x) - iconW, mapY + RT03ICONPOS[i].y - cy - addy - iconH);
                 RT03ICONPOS[i].tmpx = (int)(6.0f + (mapX + RT03ICONPOS[i].x) - iconW);
                 RT03ICONPOS[i].tmpy = (int)(mapY + RT03ICONPOS[i].y - cy - addy - iconH);
@@ -1019,14 +942,10 @@ void ROOTTOWN03::Draw()
         }
     }
 
-#ifdef PC_PORT
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
-#endif
     DrawMap();
 
-#ifdef PC_PORT
     PC_HudEnd();
-#endif
     u += 0.005f * PC_DtScale();
     if (u >= 1.0f) {
         u = PC_WrapUV(u);
@@ -1035,7 +954,5 @@ void ROOTTOWN03::Draw()
     worldman->SetActiveLayer(0);
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/town03_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/town03_registry.inc"

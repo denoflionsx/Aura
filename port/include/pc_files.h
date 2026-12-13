@@ -1,7 +1,8 @@
-// The asset overlay (docs/modernization.md, milestone 6), for game code: DATA.BIN's entries read
-// from a folder in place of the archive's. C and C++98 compatible: game code includes it.
+// Disc entries and cutscene prefetching.
 #ifndef PC_FILES_H
 #define PC_FILES_H
+
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,7 +27,7 @@ int PC_FastStream(void);
 
 // Read and (if gzip_size != 0) inflate an entire stream entry into a host-heap buffer.
 // Caller frees with PC_FreeStreamBuf(). Returns NULL on failure.
-void* PC_ReadStreamAlloc(unsigned int lsn, unsigned int size, unsigned int gzip_size, unsigned int* out_size);
+unsigned char* PC_ReadStreamAlloc(unsigned int lsn, unsigned int size, unsigned int gzip_size, unsigned int* out_size);
 void PC_FreeStreamBuf(void* buf);
 
 // Async background prefetcher for a sequence of cutscene stream entries (lsn/size/gzip arrays).
@@ -37,9 +38,10 @@ typedef struct PcStreamPrefetchReq {
     int skip; // 1 for on-memory entries (type == -2)
 } PcStreamPrefetchReq;
 
-void* PC_StreamPrefetchStart(const PcStreamPrefetchReq* reqs, int count);
-void* PC_StreamPrefetchTake(void* handle, int idx, unsigned int* out_size);
-void PC_StreamPrefetchDestroy(void* handle);
+typedef struct PcStreamPrefetch PcStreamPrefetch;
+PcStreamPrefetch* PC_StreamPrefetchStart(const PcStreamPrefetchReq* requests, size_t count);
+unsigned char* PC_StreamPrefetchTake(PcStreamPrefetch* job, size_t index, unsigned int* out_size);
+void PC_StreamPrefetchDestroy(PcStreamPrefetch* job);
 
 // Debugging (--extract-data DIR): one DATA.BIN entry written to DIR/DATA/<section>/<name> as the
 // disc has it (gzipped where it is), from its sectors and size; 0 on failure.

@@ -1,7 +1,7 @@
 #include <iterator>
 #include "source/acces.h"
 #include "source/namemsg.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "string.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
@@ -18,7 +18,6 @@
 #include "system/sysview.h"
 #include "system/thread.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The wallpaper list with the mouse: the one under the pointer is the cursor, a click takes it.
@@ -29,9 +28,6 @@ static PcHitItems<16> pc_wall_rows;
         stmt;                                                                                                                                                            \
         (items).End(n);                                                                                                                                                  \
     } while (0)
-#else
-#define PC_ROW(items, n, stmt) stmt
-#endif
 #include "imoq/text.h"
 
 inline void SetViewFrame(ccLayer* l, float x, float y, float w, float h, float ay)
@@ -354,7 +350,7 @@ int Acces_control::ChangeWall()
 
             tscb = ccStartThread(ccThWallLoad, 2, 0x800);
             tscb->param[0] = 0;
-            tscb->SetParam(1, (spointer)NewWall->Wall);
+            tscb->SetParam(1, NewWall->Wall);
             wallProccess++;
             break;
         }
@@ -398,7 +394,7 @@ void Acces_control::ccThWallLoad(void* tscbtemp)
 
     tsm->name = "WALL LOAD";
 
-    ccLoadFLAddOne((ccFileList*)tsm->param[1]);
+    ccLoadFLAddOne(tsm->GetPointer<ccFileList>(1));
     tsm->param[0] = 1;
     for (;;) {
         tsm->Breath(1);
@@ -474,7 +470,7 @@ void Acces_control::WriteList()
     char colortitle[34] = "";
     char colorfrom[20] = "";
     int csr;
-    imoq::Vector<WallData*>::iterator theIterator;
+    std::vector<WallData*>::iterator theIterator;
     csr = 0;
 
     imoq::CopyText(colortitle, "#G");
@@ -513,7 +509,6 @@ void Acces_control::ListMove()
 {
     int SW;
     SW = 0;
-#ifdef PC_PORT
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_wall_rows, &row);
@@ -525,7 +520,6 @@ void Acces_control::ListMove()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     if (ccSys->pad[0].push & saveData->assignPADcancel) {
         pushflg = 0;
         pushcnt = 0;

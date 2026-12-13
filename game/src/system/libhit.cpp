@@ -1,3 +1,4 @@
+#include <vector>
 #include "cchalt.h"
 #include "math.h"
 #include "source/common.h"
@@ -70,7 +71,7 @@ int hitResultNum;
 int hitResultPtr;
 
 // Contacts from the current query; grows with the number of hits.
-imoq::Vector<HIT_RESULT> hitResult;
+std::vector<HIT_RESULT> hitResult;
 HIT_RESULT hitResultNearest;
 unsigned int hitResultCharType;
 HIT_LINE hitLine;
@@ -295,14 +296,9 @@ int ccCharHit::CollisionDetection()
 
                         if (dd >= 0.0f) {
                             sceVu0SubVector(tp, pos, pp->pos);
-#ifdef PC_PORT
-                    // Bodies on the very same spot: no direction to push apart along, and
-                    // normalising a zero vector gives NaN (a NaN position, then a crash or a black
-                    // world). Push along x instead.
-                    if (tp[0] == 0.0f && tp[1] == 0.0f && tp[2] == 0.0f) {
-                        tp[0] = 1.0f;
-                    }
-#endif
+                            if (tp[0] == 0.0f && tp[1] == 0.0f && tp[2] == 0.0f) {
+                                tp[0] = 1.0f;
+                            }
                             sceVu0Normalize(tp, tp);
                             sceVu0ScaleVector(tp, tp, dd);
                             tp[3] = 0.0f;
@@ -415,19 +411,9 @@ void ccModelHit::HitDisable()
 
 void ccModelHit::MultiplexEntryCheck()
 {
-    int i;
-    ccModelHit* pp;
-
-    i = 0;
-    pp = ccModelHitTop;
-
-    while (pp) {
-        if (sn == pp->sn) {
+    for (auto* entry = ccModelHitTop; entry; entry = entry->next) {
+        if (sn == entry->sn) {
             ccHalt();
-        }
-        else {
-            pp = pp->next;
-            i++;
         }
     }
 }
@@ -602,7 +588,7 @@ float collisionLM(HIT_LINE* line, ccModelHit* mhit, int maskType)
     hitCnt = 0;
     distMin = 999999.0f;
 
-    sp = (HitLineScratch*)ccSpadAlloc(sizeof(HitLineScratch));
+    sp = static_cast<HitLineScratch*>(ccSpadAlloc(sizeof(HitLineScratch)));
     model = mhit->data;
 
     if (line->xmin <= model->xmax && line->xmax >= model->xmin && line->ymin <= model->ymax && line->ymax >= model->ymin && line->zmin <= model->zmax
@@ -720,12 +706,12 @@ float collisionLM(HIT_LINE* line, ccModelHit* mhit, int maskType)
         }
 
         if (hitCnt) {
-            ccSys->spadAdrs = (upointer)sp;
+            ccSpadFree(sp);
 
             return distMin;
         }
     }
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
 
     return -1.0f;
 }
@@ -742,7 +728,7 @@ float collisionQM(HIT_SPHERE* q, ccModelHit* mhit, int maskType)
     hitCnt = 0;
     distMin = 999999.0f;
 
-    sp = (HitSphereScratch*)ccSpadAlloc(sizeof(HitSphereScratch));
+    sp = static_cast<HitSphereScratch*>(ccSpadAlloc(sizeof(HitSphereScratch)));
     model = mhit->data;
 
     if (q->xmin <= model->xmax && q->xmax >= model->xmin && q->ymin <= model->ymax && q->ymax >= model->ymin && q->zmin <= model->zmax && q->zmax >= model->zmin) {
@@ -981,12 +967,12 @@ float collisionQM(HIT_SPHERE* q, ccModelHit* mhit, int maskType)
         }
 
         if (hitCnt) {
-            ccSys->spadAdrs = (upointer)sp;
+            ccSpadFree(sp);
 
             return distMin;
         }
     }
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
     return -1.0f;
 }
 
@@ -1047,7 +1033,7 @@ int ccHitResultGrouping()
     sceVu0FVECTOR tp;
     result = 0;
 
-    sp = (HitVecScratch*)ccSpadAlloc(sizeof(HitVecScratch));
+    sp = static_cast<HitVecScratch*>(ccSpadAlloc(sizeof(HitVecScratch)));
 
     hitNum = hitResultNum;
     if (hitNum) {
@@ -1102,7 +1088,7 @@ int ccHitResultGrouping()
         }
     }
 
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
 
     return result;
 }
@@ -1115,7 +1101,7 @@ float ccModelHitCheckQ(float* offset, float* pos, float radius, unsigned int mas
     int hitNum;
     float d;
 
-    sp = (HitVecScratch*)ccSpadAlloc(sizeof(HitVecScratch));
+    sp = static_cast<HitVecScratch*>(ccSpadAlloc(sizeof(HitVecScratch)));
 
     sceVu0CopyVector(sp->t, pos);
     sp->t[3] = 1.0f;
@@ -1139,7 +1125,7 @@ float ccModelHitCheckQ(float* offset, float* pos, float radius, unsigned int mas
 
     offset[3] = 1.0f;
 
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
     return d;
 }
 
@@ -1151,7 +1137,7 @@ float ccModelHitCheckQZ(float* offset, float* pos, float radius, unsigned int ma
     int hitNum;
     float d;
 
-    sp = (HitVecScratch*)ccSpadAlloc(sizeof(HitVecScratch));
+    sp = static_cast<HitVecScratch*>(ccSpadAlloc(sizeof(HitVecScratch)));
 
     sceVu0CopyVector(sp->t, pos);
     sp->t[3] = 1.0f;
@@ -1175,6 +1161,6 @@ float ccModelHitCheckQZ(float* offset, float* pos, float radius, unsigned int ma
 
     offset[3] = 1.0f;
 
-    ccSys->spadAdrs = (upointer)sp;
+    ccSpadFree(sp);
     return d;
 }

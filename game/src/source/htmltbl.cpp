@@ -150,7 +150,5 @@ int ccGetHtmlCount()
     return static_cast<int>(std::size(HtmlTbl)) - 1;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/htmltbl_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/htmltbl_registry.inc"

@@ -9,6 +9,7 @@
 #include "system/system.h"
 #include "system/oakdebug.h"
 #include "imoq/text.h"
+#include "pc_exec_assets.h"
 
 namespace {
 
@@ -275,8 +276,8 @@ void ccKanji::Init(int l, int m)
 
 ccKanji::~ccKanji()
 {
-    ccFree(texAdrs[1]);
-    ccFree(texAdrs[0]);
+    ccRetireTexture(texAdrs[1]);
+    ccRetireTexture(texAdrs[0]);
     delete bltGrp;
 }
 
@@ -329,10 +330,6 @@ static short englishFontOfsS[128] = {
     0, 0, 0, 1, 2, 1, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
-extern char ef12x20[];
-extern char ef8x16[];
-
-#ifdef PC_PORT
 #include "pc_text.h"
 // The English fonts' spacing, for a mod's FONT/spacing.json (port/assets/fonts.cpp).
 static const PcTextTable pcFontTables[] = {
@@ -340,24 +337,19 @@ static const PcTextTable pcFontTables[] = {
     { "englishFontOfsL", (void*)englishFontOfsL, sizeof(englishFontOfsL) },
 };
 static PcTextRegistrar pcFontRegistrar("font", pcFontTables, 2);
-#endif
 
-#ifdef PC_PORT
 void PC_KanjiExtracted(ccKanji* k, const char* str); // port/game/ui_state.cpp: the field menu's list text (menu.options)
-#endif
 
 void ccKanji::Extract(const char* str)
 {
-#ifdef PC_PORT
     PC_KanjiExtracted(this, str);
-#endif
     KanjiExtractScratch* s;
     unsigned char* img = nullptr;
     texAdrsIndex++;
     texAdrsIndex &= 1;
     biT->SetDataAdrs(texAdrs[texAdrsIndex]);
 
-    s = (KanjiExtractScratch*)ccSpadAlloc(sizeof(KanjiExtractScratch));
+    s = static_cast<KanjiExtractScratch*>(ccSpadAlloc(sizeof(KanjiExtractScratch)));
 
     s->tw = 1 << tex0.TW;
     s->th = 1 << tex0.TH;
@@ -422,7 +414,7 @@ void ccKanji::Extract(const char* str)
             str++;
         }
         if (kt == 0 || kt == 1) {
-            img = (unsigned char*)ef8x16;
+            img = PC_Executable_Assets().Font8x16;
 
             s->im = img + ((s->code >> 4) << 10) + ((s->code & 0xF) << 2);
 
@@ -470,7 +462,7 @@ void ccKanji::Extract(const char* str)
             }
         }
         else {
-            img = (unsigned char*)ef12x20;
+            img = PC_Executable_Assets().Font12x20;
 
             s->im = img + (s->code >> 4) * 0x780 + (s->code & 0xF) * 6;
 
@@ -583,10 +575,8 @@ void ccKanji::Extract(const char* str)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
-#ifdef PC_PORT
+    ccSpadFree(s);
     PC_VkInvalidateTex(biT);
-#endif
 }
 
 static inline int LimitGlyphColumns(int columns, const short& maximum)

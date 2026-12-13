@@ -1,8 +1,6 @@
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "source/testhook.h"
-#include "imoq/vector.h"
+#include <vector>
 #include <algorithm>
 #include "source/gamectrl.h"
 #include "math.h"
@@ -85,9 +83,7 @@ public:
     /* 0x30 */ int xofs;
     /* 0x34 */ float sx;
     /* 0x38 */ float sy;
-#ifdef PC_PORT
     float cntF;
-#endif
 }; /* size 0x40 */
 
 ccChar* cmndPcRoot;
@@ -104,11 +100,9 @@ int cmndTargetPriNum;
 int compulsionGameOver;
 int menuClrWait;
 
-#ifdef PC_PORT
 // The port's local co-op (port/game/coop.cpp).
 int PC_CoopMenuRequest();
 int PC_CoopMemberIndex();
-#endif
 static int ccCheckTargetRange(ccChar* cmnd);
 static int Int2StrFF(char* str, int r, int k);
 
@@ -144,10 +138,8 @@ static inline int ActDisable(ccCondition* c)
     return c->sleep | c->paralysis | c->confusion | c->charm;
 }
 
-#ifdef PC_PORT
 void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp)
 ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked character, else 0
-#endif
 
 void ccThGameCtrl(ccTscb* tsm)
 {
@@ -195,9 +187,7 @@ void ccThGameCtrl(ccTscb* tsm)
         tsm->Breath(1);
         ccTestHook.playerReady = 0;
 
-#ifdef PC_PORT
         PC_GameCtrlFrame();
-#endif
         if (checkPartyAnnihilation() || compulsionGameOver) {
             compulsionGameOver = 1;
 
@@ -401,13 +391,9 @@ void ccThGameCtrl(ccTscb* tsm)
                         else {
                             f = 1;
                         }
-#ifdef PC_PORT
                         ccChar* lock = PC_TargetLock();
 
                         ccChangeCmndTarget(lock ? lock : ccSelectTarget(f));
-#else
-                        ccChangeCmndTarget(ccSelectTarget(f));
-#endif
                     }
                 }
                 else if (cmndTarget) {
@@ -418,7 +404,6 @@ void ccThGameCtrl(ccTscb* tsm)
                 }
 
                 if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
-#ifdef PC_PORT
                     // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
                     int coopMenu = 0;
 
@@ -433,7 +418,6 @@ void ccThGameCtrl(ccTscb* tsm)
                         OpenMenu(ccMenu, coopMenu, 0);
                     }
                     else
-#endif
                         if (ccMenu->forbid) {
                         if (ccMenu->forbidChatExcept) {
                             if (ccSys->pad[0].push & saveData->assignPADchat) {
@@ -712,7 +696,7 @@ static void ccSortCmnd(ccChar* cmnd)
     ccChar* cmnds;
     ccChar* cmndn;
     if ((pl = (ccPlayer*)ccPartyManager.GetMemberChar(0)) != 0) {
-        s = (CmndSortScratch*)ccSpadAlloc(sizeof(CmndSortScratch));
+        s = static_cast<CmndSortScratch*>(ccSpadAlloc(sizeof(CmndSortScratch)));
 
         sceVu0CopyVector(s->posPl, pl->posP);
         while (cmnd) {
@@ -757,7 +741,7 @@ static void ccSortCmnd(ccChar* cmnd)
             cmnd = cmnd->cmndLink;
         }
 
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
 }
 
@@ -1245,7 +1229,7 @@ ccChar* ccSearchNearPerson(ccChar* ch, int type, int dcon, float lim)
     ccPlayer* pl;
     ccCharBaseParam* b;
     ccCondition* con;
-    s = (NearPersonSearchScratch*)ccSpadAlloc(sizeof(NearPersonSearchScratch));
+    s = static_cast<NearPersonSearchScratch*>(ccSpadAlloc(sizeof(NearPersonSearchScratch)));
 
     ret = 0;
 
@@ -1342,7 +1326,7 @@ ccChar* ccSearchNearPerson(ccChar* ch, int type, int dcon, float lim)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     return ret;
 }
@@ -1353,7 +1337,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
     AreaCmndCheckScratch* s;
     ccChar* cmnd;
     ccCharBaseParam* b;
-    s = (AreaCmndCheckScratch*)ccSpadAlloc(sizeof(AreaCmndCheckScratch));
+    s = static_cast<AreaCmndCheckScratch*>(ccSpadAlloc(sizeof(AreaCmndCheckScratch)));
 
     sceVu0CopyVector(s->pos0, ch->posP);
 
@@ -1369,7 +1353,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
                     s->pos1[3] = 1.0f;
                     s->dist = sqrtf(sceVu0InnerProduct(s->pos1, s->pos1));
                     if (lim < 0.0f || s->dist < lim) {
-                        ccSys->spadAdrs = (upointer)s;
+                        ccSpadFree(s);
                         return 1;
                     }
                 }
@@ -1390,7 +1374,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
                         s->pos1[3] = 1.0f;
                         s->dist = sqrtf(sceVu0InnerProduct(s->pos1, s->pos1));
                         if (lim < 0.0f || s->dist < lim) {
-                            ccSys->spadAdrs = (upointer)s;
+                            ccSpadFree(s);
                             return 1;
                         }
                     }
@@ -1412,7 +1396,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
                     s->pos1[3] = 1.0f;
                     s->dist = sqrtf(sceVu0InnerProduct(s->pos1, s->pos1));
                     if (lim < 0.0f || s->dist < lim) {
-                        ccSys->spadAdrs = (upointer)s;
+                        ccSpadFree(s);
                         return 1;
                     }
                 }
@@ -1433,7 +1417,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
                     s->pos1[3] = 1.0f;
                     s->dist = sqrtf(sceVu0InnerProduct(s->pos1, s->pos1));
                     if (lim < 0.0f || s->dist < lim) {
-                        ccSys->spadAdrs = (upointer)s;
+                        ccSpadFree(s);
                         return 1;
                     }
                 }
@@ -1442,7 +1426,7 @@ static int ccCheckInAreaCmnd(ccChar* ch, int type, int dcon, float lim)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 0;
 }
 
@@ -1452,7 +1436,7 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     TagPosCharScratch* s;
     int ret;
 
-    s = (TagPosCharScratch*)ccSpadAlloc(sizeof(TagPosCharScratch));
+    s = static_cast<TagPosCharScratch*>(ccSpadAlloc(sizeof(TagPosCharScratch)));
     ret = 0;
 
     sceVu0CopyVector(s->pos, cmnd->pos);
@@ -1472,13 +1456,11 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
         }
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return ret;
 }
 
-#ifdef PC_PORT
 extern "C" float PC_Widescreen2DScale(void);
-#endif
 // Tag screen position; returns 0 behind the camera
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
@@ -1492,7 +1474,6 @@ int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
     if ((unsigned int)hv[2] < 0xFFFFFFF && hv[2] > 0) {
         hv[0] -= (2048.0f - SCREEN_W / 2.0f) * 16.0f;
         hv[0] /= 16;
-#ifdef PC_PORT
         {
             // World-to-screen already has widescreen X compression; undo 2D layer compression so
             // 3D-projected reticles, HP bars, and speech bubbles stay aligned across any aspect!
@@ -1501,7 +1482,6 @@ int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
                 hv[0] = (int)(256.0f + ((float)hv[0] - 256.0f) / wide);
             }
         }
-#endif
         hv[1] -= 0x8000;
         hv[1] += 0xE00;
         hv[1] /= 16;
@@ -1511,7 +1491,7 @@ int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 }
 
 // Pending delayed heals; the list grows when every entry is in use.
-static imoq::Vector<ccRecoveryReq> recoveryReq;
+static std::vector<ccRecoveryReq> recoveryReq;
 
 void ccInitRecoveryReq()
 {
@@ -1522,7 +1502,8 @@ void ccEntryRecoveryReq(ccChar* c, int r)
 {
     auto rr = std::find_if(recoveryReq.begin(), recoveryReq.end(), [](const ccRecoveryReq& req) { return !req.cmnd; });
     if (rr == recoveryReq.end()) {
-        rr = &recoveryReq.emplace_back();
+        recoveryReq.emplace_back();
+        rr = recoveryReq.end() - 1;
     }
     rr->cmnd = c;
     rr->recovery = r;
@@ -1540,11 +1521,7 @@ void ccCtrlRecoveryReq()
         if (!ccCheckTarget(rr.cmnd) || rr.cmnd->condition.dead) {
             rr.cmnd = 0;
         }
-#ifdef PC_PORT
         else if ((PC_IsFixedTick() ? --rr.cnt : rr.cnt) <= 0) { // (the count steps on ticks)
-#else
-        else if (--rr.cnt <= 0) {
-#endif
             ccChar* target = rr.cmnd;
             const int recovery = rr.recovery;
             rr.cmnd = 0;
@@ -1554,19 +1531,15 @@ void ccCtrlRecoveryReq()
 }
 
 // Floating damage numbers; the list grows when every entry is showing.
-static imoq::Vector<ccFlyFont> flyFontCtrl;
+static std::vector<ccFlyFont> flyFontCtrl;
 
-// GCMN globals are rebuilt by the overlay's static constructors on every load and never destroyed,
-// so free what they own before the overlay is replaced (ccLoadOverlay).
-static void ReleaseGcmnHeap()
+void ccReleaseGcmnHeap()
 {
-    recoveryReq = {};
-    flyFontCtrl = {};
+    std::vector<ccRecoveryReq>().swap(recoveryReq);
+    std::vector<ccFlyFont>().swap(flyFontCtrl);
     ccEntctrlReleaseTables();
     ccSpcManager.registry.Release();
 }
-
-[[maybe_unused]] static const bool gcmnReleaseRegistered = (ccOverlayRelease = ReleaseGcmnHeap, true);
 
 void ccInitFlyFont()
 {
@@ -1579,7 +1552,8 @@ void ccEntryFlyFontNum(int col, int num, float* pos, float x, float y, int xofs)
 {
     auto ff = std::find_if(flyFontCtrl.begin(), flyFontCtrl.end(), [](const ccFlyFont& f) { return !f.cnt; });
     if (ff == flyFontCtrl.end()) {
-        ff = &flyFontCtrl.emplace_back();
+        flyFontCtrl.emplace_back();
+        ff = flyFontCtrl.end() - 1;
     }
     ff->cnt = 40;
     ff->cntF = 40.0f;
@@ -1611,69 +1585,64 @@ inline void ScaleOf(ccSprite* sp, float x, float y)
 void ccCtrlFlyFont(int t)
 {
     FlyFontScratch* s;
-    ccFlyFont* ff;
-    int i;
     int sn;
-    s = (FlyFontScratch*)ccSpadAlloc(sizeof(FlyFontScratch));
-    ff = flyFontCtrl.begin();
-    for (i = 0; i < std::ssize(flyFontCtrl); i++, ff++) {
-        if (!ff->cnt) {
+    s = static_cast<FlyFontScratch*>(ccSpadAlloc(sizeof(FlyFontScratch)));
+    for (auto& entry : flyFontCtrl) {
+        if (!entry.cnt) {
             continue;
         }
         if (!t) {
             if (PC_DynamicTimestepActive()) {
-                ff->cntF -= PC_DtScale();
-                if (ff->cntF <= 0.0f) {
-                    ff->cntF = 0.0f;
-                    ff->cnt = 0;
+                entry.cntF -= PC_DtScale();
+                if (entry.cntF <= 0.0f) {
+                    entry.cntF = 0.0f;
+                    entry.cnt = 0;
                 }
                 else {
-                    ff->cnt = (int)(ff->cntF + 0.9999f);
+                    entry.cnt = (int)(entry.cntF + 0.9999f);
                 }
             }
             else {
-                ff->cnt--;
-                ff->cntF = (float)ff->cnt;
+                entry.cnt--;
+                entry.cntF = (float)entry.cnt;
             }
         }
 
-        if (!ccCalcTagPos(ff->pos, s->hv, FZeroVector)) {
+        if (!ccCalcTagPos(entry.pos, s->hv, FZeroVector)) {
             continue;
         }
-        s->hv[0] += ff->xofs;
-        s->hv[1] += (int)(-(40.0f - ff->cntF) * 1.5f);
-#ifdef PC_PORT
+        s->hv[0] += entry.xofs;
+        s->hv[1] += (int)(-(40.0f - entry.cntF) * 1.5f);
         if (imoq_hud_hidden(PC_HUD_DAMAGE)) {
             continue; // (a UI mod hides damage numbers: still counted down, not drawn)
         }
-#endif
         if (s->hv[0] > -64 && s->hv[0] < 576) {
             font->SetType(2);
-            ScaleOf(font, ff->sx, ff->sy);
-            font->SetColor(ff->color);
+            ScaleOf(font, entry.sx, entry.sy);
+            font->SetColor(entry.color);
             font->SetPos(s->hv[0], s->hv[1]);
-            font->SetAlpha(ff->cntF < 20.0f ? (int)(ff->cntF * 128.0f / 20.0f) : 0x80);
+            font->SetAlpha(entry.cntF < 20.0f ? (int)(entry.cntF * 128.0f / 20.0f) : 0x80);
 
             font->ctrl |= 0x10;
-            if (!ff->str[0]) {
+            if (!entry.str[0]) {
                 sn = 4;
-                if (ff->num < 10) {
+                if (entry.num < 10) {
                     sn = 1;
                 }
-                else if (ff->num < 100) {
+                else if (entry.num < 100) {
                     sn = 2;
                 }
-                else if (ff->num < 1000) {
+                else if (entry.num < 1000) {
                     sn = 3;
                 }
-                font->MakeSignedNum(sn, ff->num);
+                font->MakeSignedNum(sn, entry.num);
             }
             else {
-                font->MakePacketStr((char*)ff->str, 0);
+                font->MakePacketStr((char*)entry.str, 0);
             }
         }
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // Fly-font digit glyphs, k wide; returns the length
@@ -1703,17 +1672,11 @@ static int Int2StrFF(char* str, int r, int k)
 }
 
 // Fly-font glyph indices; no terminator
-#ifdef PC_PORT
 // They are read as strings (AddStr, strcat): the PS2's layout happened to follow each with a zero,
 // a host's doesn't, and MISS showed garbage glyphs after it. Sized one more: zero-terminated
 static const char ffstrLEVELDOWN[11] = { '1', '.', '2', '.', '1', ' ', '3', '4', '5', '6' };
 static const char ffstrMISS[5] = { '+', ',', '-', '-' };
 static const char ffstrEXP[4] = { '.', '/', '0' };
-#else
-static const char ffstrLEVELDOWN[10] = { '1', '.', '2', '.', '1', ' ', '3', '4', '5', '6' };
-static const char ffstrMISS[4] = { '+', ',', '-', '-' };
-static const char ffstrEXP[3] = { '.', '/', '0' };
-#endif
 
 ccDamUprStr* ccEntryFlyFontNewExp(int col, int exp, float*, ccChar* ch)
 {
@@ -1734,15 +1697,11 @@ ccDamUprStr* ccEntryFlyFontNewMiss(float*, ccChar* ch)
     return ccDamUprStr::AddStr(ffstrMISS, 0, 3, ch, 1.0f, 1.0f);
 }
 
-#ifdef PC_PORT
 void PC_UiDamage(int col, int num, ccChar* ch); // port/game/ui_state.cpp: UI mods' on("damage")
-#endif
 ccDamUprStr* ccEntryFlyFontNew(int col, int num, float*, ccChar* ch, float sx, float sy)
 {
     char str[16];
-#ifdef PC_PORT
     PC_UiDamage(col, num, ch);
-#endif
 
     if (num == -1) {
         return ccDamUprStr::AddStr(ffstrMISS, 0, 3, ch, 1.0f, 1.0f);

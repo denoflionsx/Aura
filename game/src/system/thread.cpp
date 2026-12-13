@@ -36,35 +36,28 @@ ccTscb::ccTscb(int s)
 
 void ccTscb::GoThread(void (*func)(void*), int pri)
 {
-    ThreadParam* t;
-    t = (ThreadParam*)ccSpadAlloc(sizeof(ThreadParam));
-
-    entry = func;
+    ThreadParam thread{};
     priority = pri;
-    t->entry = reinterpret_cast<void*>(func);
-    t->initPriority = pri;
-    t->stackSize = size;
-    t->stack = stack;
-    t->gpReg = &_gp;
-    tid = CreateThread(t);
+    thread.entry = func;
+    thread.initPriority = pri;
+    thread.stackSize = size;
+    thread.stack = stack;
+    thread.gpReg = &_gp;
+    tid = CreateThread(&thread);
 
-    ReferThreadStatus(GetThreadId(), t);
-    if (t->currentPriority <= pri) {
+    ReferThreadStatus(GetThreadId(), &thread);
+    if (thread.currentPriority <= pri) {
         StartThread(tid, this);
     }
     else {
         sr = 1;
     }
-
-    ccSys->spadAdrs = (upointer)t;
 }
 
 void ccTscb::Breath(int cnt)
 {
     if (cnt > 1) {
-        // n frames is n ticks: one per wake for a fixed fiber, the frame's tick count otherwise (1 in classic).
-        // Under the dynamic timestep it also spans two rendered frames (the game sleeps 2 before deleting what the
-        // last display list still draws).
+        // Keep resources alive for two renders while the last display list drains.
         unsigned int frame0 = PC_RenderFrameCount();
         while (cnt > 0 || (PC_DynamicTimestepActive() && PC_RenderFrameCount() - frame0 < 2u)) {
             Sleep();
@@ -86,19 +79,30 @@ void ccTscb::Breath(int cnt)
     }
 }
 
+static ccTscb* New_Thread(int size)
+{
+    auto* thread = new ccTscb(size);
+    tscbEnd->link->link = thread;
+    tscbEnd->link = thread;
+    return thread;
+}
+
 ccTscb* ccStartThread(void (*func)(void*), int pri, int size)
 {
-    ccTscb* tscb;
-    ccTscb* start;
+    auto* thread = New_Thread(size);
+    thread->GoThread(func, pri);
+    return thread;
+}
 
-    tscb = new ccTscb(size);
-
-    start = tscbEnd->link;
-    start->link = tscb;
-    tscbEnd->link = tscb;
-    tscb->GoThread(func, pri);
-
-    return tscb;
+ccTscb* ccStartThread(void (*func)(ccTscb*), int pri, int size)
+{
+    auto* thread = New_Thread(size);
+    thread->entry = func;
+    thread->GoThread([](void* data) {
+        auto* self = static_cast<ccTscb*>(data);
+        self->entry(self);
+    }, pri);
+    return thread;
 }
 
 void ccDeleteThread(ccTscb* tscb)
@@ -385,7 +389,5 @@ void ccThEndProcess(void*)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/thread_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/thread_registry.inc"

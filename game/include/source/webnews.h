@@ -1,13 +1,11 @@
 #ifndef SOURCE_WEBNEWS_H
 #define SOURCE_WEBNEWS_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/rect.h"
 #include "system/system.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
-#endif
 
 class HtmlData;
 class ccLayer;
@@ -19,7 +17,7 @@ class ccStream;
 
 class Web_control {
 public:
-    /* 0x00 */ imoq::Vector<HtmlData*> htmllist;
+    /* 0x00 */ std::vector<HtmlData*> htmllist;
     /* 0x0C */ int Webmode;
     /* 0x10 */ int htmlnumber;
     /* 0x14 */ int Numremit;
@@ -78,11 +76,9 @@ public:
 
     unsigned char KeyRepeat(unsigned int key)
     {
-#ifdef PC_PORT
         if ((key == 0x1000 && PC_WheelStep(-1)) || (key == 0x4000 && PC_WheelStep(1))) {
             return 1; // (the mouse wheel: a step, pc_input.h)
         }
-#endif
         if (ccSys->pad[0].push & key) {
             pushflg = 1;
             return 1;

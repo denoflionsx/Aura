@@ -325,12 +325,9 @@ VOICE_DATA* evVoiceDataVol4SE[50] = {
     evs400TblE, evs401TblE, evs402TblE, evs403TblE, evs404TblE, evs405TblE, evs406TblE, evs407TblE, evs408TblE, evs409TblE, evs410TblE, evs411TblE,
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/evWav4_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/evWav4_registry.inc"
 
-#ifdef PC_PORT
 // port/assets/voice.cpp, through sndlib.cpp's PC_VoiceBanks: this volume's event voice tables and
 // their bank files
 extern "C" const char* PC_VoiceFile(int index, int english);
@@ -357,4 +354,3 @@ extern "C" void PC_VoiceBanksVol4(void (*each)(const void*, const char*, void*),
         }
     }
 }
-#endif

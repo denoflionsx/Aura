@@ -30,11 +30,6 @@
 
 static const float sPi = 3.1415927f;
 
-inline void SetBlurFunc(ccBossBlur* b, void (*f)(float*, float*, unsigned int*))
-{
-    b->m_func = f;
-}
-
 class RANDDRIVEINFO {
 public:
     /* 0x00 */ sceVu0FVECTOR tpos;
@@ -96,7 +91,6 @@ public:
     void OnMagicAtk();
 
     void SetPatMode(int m);
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         // primed: Think has stepped the wave since SetAnm (until then it is in its rest pose).
@@ -115,17 +109,7 @@ public:
             m_br->MakePacket();
         }
     }
-#endif
 }; /* size 0x296b0 */
-
-inline void OpenDrainMenu(ccMenuCtrl* m, int n)
-{
-    m->streamNum = 20;
-    m->streamFlag = 1 << n;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
-}
 
 static int boss01NormalActTbl[23] = {
     2, 30, 4, 14, 4, 14, 2, 60, 3, 2, 30, 4, 1, 2, 60, 6, 1000, 2, 30, 16, 6, 500, -1,
@@ -187,7 +171,7 @@ void ccThBoss01(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss01Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
 
@@ -261,7 +245,7 @@ ccBoss01::ccBoss01()
         t->transSpd = -0.05f;
     }
     bossBlur->Enable();
-    SetBlurFunc(bossBlur, ccBoss03BlurParamCB);
+    bossBlur->SetFunc(ccBoss03BlurParamCB);
 }
 
 ccBoss01::~ccBoss01()
@@ -738,11 +722,6 @@ void ccBoss01::OnThinkEpitaphWave()
     }
 }
 
-inline void FadeOutOf(ccAnimateObject* a, float s)
-{
-    a->SetFade(s, 0.5f, 15.0f);
-}
-
 // Command-target registration with the menu cursor shown while the boss is targetable
 static inline void HideCommandTarget(ccBoss* bs)
 {
@@ -770,7 +749,7 @@ void ccBoss01::OnThinkChase()
 
         HideCommandTarget(this);
 
-        FadeOutOf(&m_animate, transparency);
+        m_animate.SetFade(transparency, 0.5f, 15.0f);
 
         ccSeOn3D(0xE5, pos);
 
@@ -1246,7 +1225,7 @@ void ccBoss01::OnDataDrainAtk()
 
         if (count == 45) {
             int pn = ccPartyManager.CheckMemberID(targetChar->base->id);
-            OpenDrainMenu(ccMenu, pn);
+            ccMenu->RequestStreamMenu(20, 1 << pn);
 
             actCount = 0;
             actProccess++;
@@ -1334,9 +1313,8 @@ void ccBoss01::OnMagicAtk()
             outR = 200.0f;
             num = 8;
             life = 100;
-#ifdef PC_PORT
-            m_effForce = 0; // (none made when no party member is a target: a dedicated server's, docs/server.md)
-#endif
+            m_effForce = nullptr;
+
             for (i = 0; i < 3; i++) {
                 ch = ccPartyManager.GetMemberChar(i);
                 if (ccCheckTarget(ch) && !ch->condition.dead) {
@@ -1359,11 +1337,7 @@ void ccBoss01::OnMagicAtk()
             ccSeOn3D(0xE3, pos);
         }
 
-#ifdef PC_PORT
         if (!m_effForce || !m_effForce->m_bEnabled) {
-#else
-        if (!m_effForce->m_bEnabled) {
-#endif
             sceVu0FVECTOR tdirc;
             sceVu0FVECTOR param;
             sceVu0FVECTOR tpos;
@@ -1387,7 +1361,7 @@ void ccBoss01::OnMagicAtk()
         break;
     case 3:
 
-        if (!m_effForce->m_bEnabled) {
+        if (!m_effForce || !m_effForce->m_bEnabled) {
             int id;
             ccChar* ch;
             int allDead;
@@ -1466,7 +1440,5 @@ void ccBoss01::OnMagicAtk()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss01_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss01_registry.inc"

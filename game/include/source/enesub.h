@@ -186,7 +186,7 @@ public:
 
 class ccEnemyCell {
 public:
-    /* 0x00 bit 0 */ signed short insert : 1;
+    /* 0x00 bit 0 */ unsigned short insert : 1;
     /* 0x02 */ signed short life;
     /* 0x04 */ float alpha;
     /* 0x08 */ ccEnemyCell* pre;
@@ -196,9 +196,9 @@ public:
 
 class ccEnemyWeapon {
 public:
-    /* 0x00 bit 0 */ int extObjFlag : 1;
-    /* 0x00 bit 1 */ int flashFlag : 1;
-    /* 0x00 bit 2 */ int flashType : 1;
+    /* 0x00 bit 0 */ unsigned int extObjFlag : 1;
+    /* 0x00 bit 1 */ unsigned int flashFlag : 1;
+    /* 0x00 bit 2 */ unsigned int flashType : 1;
     /* 0x04 */ int type;
     /* 0x08 */ int attr;
     /* 0x0C */ signed short cellNum;

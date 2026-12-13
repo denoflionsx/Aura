@@ -20,54 +20,20 @@ static const float dircTbl[16] = {
 
 static unsigned char padDeviceFlag;
 
-static int SetAnalogStick(float* dirc, unsigned char* pow, int x, int y)
+static void SetAnalogStick(float* direction, unsigned char* power, int x, int y)
 {
-    int xx;
-    int yy;
-    float f;
-
-    if (x - 128 > 48) {
-        xx = x - 176;
-    }
-    else if (x - 128 < -48) {
-        xx = x - 80;
-    }
-    else {
-        xx = 0;
-    }
-    if (y - 128 > 48) {
-        yy = y - 176;
-    }
-    else if (y - 128 < -48) {
-        yy = y - 80;
-    }
-    else {
-        yy = 0;
+    x -= 128;
+    y -= 128;
+    if (!x && !y) {
+        *direction = 0.0f;
+        *power = 0;
+        return;
     }
 
-    f = sqrtf(xx * xx + yy * yy);
-    xx = 255.0f * f / 80.0f;
-    if (xx > 255) {
-        xx = 255;
-    }
-    if (xx) {
-        if (y - 128) {
-            f = atan2f(-(x - 128), y - 128);
-            if (f < -3.1415927f) {
-                f = 6.2831855f + f;
-            }
-            *dirc = f;
-        }
-        else {
-            *dirc = 0.0f;
-        }
-
-        *pow = xx;
-        return 0;
-    }
-    *dirc = 0.0f;
-    *pow = 0;
-    return 1;
+    *direction = atan2f(-x, y);
+    // The host already applied both deadzones.
+    const float radius = sqrtf(static_cast<float>(x * x + y * y));
+    *power = radius >= 127.0f ? 255 : static_cast<unsigned char>(radius * (255.0f / 128.0f) + 0.5f);
 }
 
 void ccPad::Init(unsigned char _port, unsigned char _slot)
@@ -419,7 +385,8 @@ void ccPad::Read()
                 }
 
                 if (nowid == 5 || nowid == 7) {
-                    if (SetAnalogStick(&dircL, &powL, data[6], data[7])) {
+                    SetAnalogStick(&dircL, &powL, data[6], data[7]);
+                    if (!powL || (powL < 64 && (p0 & 0xF000))) {
                         if (dircTbl[(p0 >> 12) & 0xF] == 4.0f) {
                             dircL = 0.0f;
                             powL = 0;
@@ -430,7 +397,7 @@ void ccPad::Read()
                         }
                     }
 
-                    else if (!(p0 & 0xF000)) {
+                    else if (powL >= 64 && !(p0 & 0xF000)) {
                         if (dircL > 2.7488937f) {
                             p0 |= 0x1000;
                         }

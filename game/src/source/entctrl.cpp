@@ -1,9 +1,13 @@
 #include "source/entctrl.h"
 
 #include "math.h"
-#include "imoq/vector.h"
 #include "string.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
+#include <span>
+#include <vector>
 #include "source/calc.h"
 #include "source/ccSaveData.h"
 #include "source/effect.h"
@@ -17,6 +21,7 @@
 #include "source/player.h"
 #include "source/rtownnpc.h"
 #include "source/sndlib.h"
+#include "source/stream.h"
 #include "source/world_man.h"
 
 #include "system/libcc3d.h"
@@ -40,14 +45,13 @@ ccEntryCtrl* g_entCtrl;
 
 class ccDispDrainEnemy {
 public:
-    /* 0x00 */ int eflag;
-    /* 0x04 */ ccClump* cmp1;
-    /* 0x08 */ ccClump* cmp2;
-    /* 0x0C */ ccClump* cmpd;
-    /* 0x10 */ ccAnm* anm1;
-    /* 0x14 */ ccAnm* anm2;
-    /* 0x18 */ ccAnm* anmd;
-}; /* size 0x1C */
+    ccClump* cmp1 = nullptr;
+    ccClump* cmp2 = nullptr;
+    ccClump* cmpd = nullptr;
+    ccAnm* anm1 = nullptr;
+    ccAnm* anm2 = nullptr;
+    ccAnm* anmd = nullptr;
+};
 
 class ccEntryList {
 public:
@@ -171,22 +175,6 @@ int ccCheckObjectSize(ccChar* tptr)
         break;
     }
     return esize;
-}
-
-void ccEntryParamClear(ccEntryParam* p)
-{
-    memset(p, -1, sizeof(ccEntryParam));
-
-    p->type = 0;
-    p->id = 0;
-
-    sceVu0CopyVector(p->pos, FZeroPosition);
-    sceVu0CopyVector(p->dirc, FZeroPosition);
-}
-
-void ccEntryParamCopy(ccEntryParam* dst, ccEntryParam* src)
-{
-    memcpy(dst, src, sizeof(ccEntryParam));
 }
 
 int ccCheckMiddleBoss(int lid)
@@ -342,11 +330,8 @@ void ccInitRegisterAll()
     ccInitRegisterNpc();
 }
 
-int ccRegisterEnemyRange = -1;
-static imoq::Vector<int> ccRegisterEnemyTbl;
-int ccRegisterEnemyNum = -1;
-static imoq::Vector<int> ccRegisterDrainTbl;
-int ccRegisterDrainNum = -1;
+constexpr int kEnemyGroupSize = 3;
+static std::vector<int> sRegisteredEnemies;
 
 void ccInitRegisterEnemy()
 {
@@ -360,109 +345,63 @@ void ccInitRegisterEnemy()
         ent->exist = 0;
     }
 
-    ccRegisterEnemyTbl.clear();
-    ccRegisterDrainTbl.clear();
-    ccRegisterEnemyRange = 3;
-    ccRegisterEnemyNum = 0;
-    ccRegisterDrainNum = 0;
+    sRegisteredEnemies.clear();
 }
 
-static inline void ccSetEntryExist(int id)
+void ccRegisterEnemyOne(int id)
 {
+    if (id < 0 || id >= ccGetEnemyCount()) {
+        return;
+    }
+
+    // Keep duplicates to preserve spawn weights.
+    sRegisteredEnemies.push_back(id);
     enemyTbl[id].entry.exist = 1;
-}
-
-inline void ccRegisterDrain(int did)
-{
-    ccSetEntryExist(did);
-    for (int existing : ccRegisterDrainTbl) {
-        if (did == existing) {
+    int middle_boss = ccCheckMiddleBoss(id);
+    if (middle_boss >= 0) {
+        if (middle_boss >= ccGetEnemyCount()) {
             return;
         }
+        enemyTbl[middle_boss].entry.exist = 1;
+        id = middle_boss;
     }
-    ccRegisterDrainTbl.push_back(did);
-    ccRegisterDrainNum = static_cast<int>(ccRegisterDrainTbl.size());
-}
-
-void ccRegisterEnemyOne(int lid)
-{
-    ccSetEntryExist(lid);
-    ccRegisterEnemyTbl.push_back(lid);
-    ccRegisterEnemyNum = static_cast<int>(ccRegisterEnemyTbl.size());
-
-    int did;
-    int mid = ccCheckMiddleBoss(lid);
-    if (mid >= 0) {
-        mid = ccGetDrainId(lid);
-        ccRegisterDrain(mid);
-
-        did = ccGetDrainId(mid);
-    }
-    else {
-        did = ccGetDrainId(lid);
-    }
-
-    ccRegisterDrain(did);
-}
-
-void ccRegisterEnemyList(int lsv, int ltp, int lrk)
-{
-    int i;
-    int lid;
-    int* registerTable;
-    ccEnemyList* eneList;
-    int* eneListP;
-
-    eneList = &ccEnemyListInfo[lsv][ltp];
-    eneListP = eneList->list;
-    // The window is clamped to the list instead of repeating its last entry
-    if (lrk + ccRegisterEnemyRange > eneList->num) {
-        lrk = eneList->num - ccRegisterEnemyRange;
-    }
-    registerTable = &eneListP[lrk];
-    for (i = 0; i < ccRegisterEnemyRange; i++) {
-        lid = *registerTable;
-        ccRegisterEnemyOne(lid);
-        registerTable++;
-        lrk++;
+    int drained = ccGetDrainId(id);
+    if (drained >= 0 && drained < ccGetEnemyCount()) {
+        enemyTbl[drained].entry.exist = 1;
     }
 }
 
-int ccAnalyzeEnemyList(int lsv, int ltp, int lrk)
+static std::span<const int> Enemy_Group(int server, int category, int rank)
 {
-    int i;
-    int lid;
-    int* registerTable;
-    ccEnemyList* eneList;
-    int* eneListP;
-    int eneLevel[3];
-    int ret;
-    ccCharBaseParam* bParam;
-
-    eneList = &ccEnemyListInfo[lsv][ltp];
-    eneListP = eneList->list;
-    // Clamped like ccRegisterEnemyList
-    if (lrk + ccRegisterEnemyRange > eneList->num) {
-        lrk = eneList->num - ccRegisterEnemyRange;
+    if (server < 0 || server >= imoq::kServerCount || category < 0 || category >= ENEMY_LIST_CATEGORY_COUNT) {
+        return {};
     }
-    registerTable = &eneListP[lrk];
-    for (i = 0; i < ccRegisterEnemyRange; i++) {
-        lid = *registerTable;
-        bParam = &enemyTbl[lid].param.base;
-        eneLevel[i] = bParam->level;
-        registerTable++;
+    const auto& group = ccEnemyListInfo[server][category];
+    if (!group.list || group.num <= 0) {
+        return {};
     }
+    int count = std::min(group.num, kEnemyGroupSize);
+    int start = std::clamp(rank, 0, group.num - count);
+    return { group.list + start, static_cast<usize>(count) };
+}
 
-    for (i = 0, ret = 0; i < std::ssize(eneLevel); i++) {
-        if (ret < eneLevel[i]) {
-            ret = eneLevel[i];
+void ccRegisterEnemyList(int server, int category, int rank)
+{
+    for (int id : Enemy_Group(server, category, rank)) {
+        ccRegisterEnemyOne(id);
+    }
+}
+
+int ccAnalyzeEnemyList(int server, int category, int rank)
+{
+    int level = 0;
+    for (int id : Enemy_Group(server, category, rank)) {
+        if (id >= 0 && id < ccGetEnemyCount()) {
+            level = std::max<int>(level, enemyTbl[id].param.base.level);
         }
     }
-    return ret;
+    return level;
 }
-
-static imoq::Vector<int> ccRegisterGimmickTbl;
-int ccRegisterGimmickNum = -1;
 
 void ccInitRegisterGimmick()
 {
@@ -470,60 +409,33 @@ void ccInitRegisterGimmick()
     for (int i = 0; i < gimmickCount; ++i) {
         gimmickTbl[i].entry.exist = 0;
     }
-
-    ccRegisterGimmickTbl.clear();
-    ccRegisterGimmickNum = 0;
 }
 
-void ccRegisterGimmick(int lid)
+void ccRegisterGimmick(int id)
 {
-    gimmickTbl[lid].entry.exist = 1;
-
-    for (int existing : ccRegisterGimmickTbl) {
-        if (lid == existing) {
-            return;
-        }
+    if (id >= 0 && id < ccGetGimmickCount()) {
+        gimmickTbl[id].entry.exist = 1;
     }
-
-    ccRegisterGimmickTbl.push_back(lid);
-    ccRegisterGimmickNum = static_cast<int>(ccRegisterGimmickTbl.size());
 }
-
-static imoq::Vector<int> ccRegisterNpcTbl;
 
 void ccEntctrlReleaseTables()
 {
-    ccRegisterEnemyTbl = {};
-    ccRegisterDrainTbl = {};
-    ccRegisterGimmickTbl = {};
-    ccRegisterNpcTbl = {};
+    std::vector<int>().swap(sRegisteredEnemies);
 }
-
-int ccRegisterNpcNum = -1;
 
 void ccInitRegisterNpc()
 {
-    const int npcCount = ccGetNpcCount();
-    for (int i = 0; i < npcCount; ++i) {
-        npcTbl[i].entry.exist = 0;
+    for (int index = 0; index < ccGetNpcCount(); ++index) {
+        npcTbl[index].entry.exist = 0;
     }
-
-    ccRegisterNpcTbl.clear();
-    ccRegisterNpcNum = 0;
 }
 
-int ccRegisterNpc(int lid)
+int ccRegisterNpc(int id)
 {
-    npcTbl[lid].entry.exist = 1;
-
-    for (int existing : ccRegisterNpcTbl) {
-        if (lid == existing) {
-            return 1;
-        }
+    if (id < 0 || id >= ccGetNpcCount() || npcTbl[id].entry.exist) {
+        return 1;
     }
-
-    ccRegisterNpcTbl.push_back(lid);
-    ccRegisterNpcNum = static_cast<int>(ccRegisterNpcTbl.size());
+    npcTbl[id].entry.exist = 1;
     return 0;
 }
 
@@ -634,30 +546,16 @@ ccEntryObj::ccEntryObj()
     clump2 = 0;
     anm2 = 0;
 
-    destFunc = 0;
 }
 
 ccEntryObj::~ccEntryObj()
 {
-    if (destFunc != 0) {
-        destFunc(this);
-    }
-
     if (ccs2Flag) {
-        if (anm2 != 0) {
-            delete anm2;
-        }
-        if (clump2 != 0) {
-            delete clump2;
-        }
+        delete anm2;
+        delete clump2;
     }
-
-    if (anm != 0) {
-        delete anm;
-    }
-    if (clump != 0) {
-        delete clump;
-    }
+    delete anm;
+    delete clump;
 }
 
 void ccEntryObj::routine()
@@ -682,7 +580,7 @@ void ccEntryObj::routine()
         }
     }
 
-    s = (EntryObjRoutineScratch*)ccSpadAlloc(sizeof(EntryObjRoutineScratch));
+    s = static_cast<EntryObjRoutineScratch*>(ccSpadAlloc(sizeof(EntryObjRoutineScratch)));
 
     ccTransPosW2P(s->fv, pos);
 
@@ -703,7 +601,7 @@ void ccEntryObj::routine()
     }
     plDirc = s->dirc;
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 
     if (plDist > 7000.0f) {
         dispSW = 0;
@@ -843,7 +741,7 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
                 break;
             }
 
-            ccEntryParamCopy(&ep, &obj->entParam);
+            ep = obj->entParam;
 
             sceVu0CopyVector(ep.pos, obj->pos);
             sceVu0CopyVector(ep.dirc, obj->dirc);
@@ -864,16 +762,13 @@ void ccEntryCtrl::entryEnemyObject(ccEntryObj* obj)
     }
 }
 
-inline int ccRandomRegisterEnemy()
+static int ccRandomRegisterEnemy()
 {
-    int r;
-
-    r = ccRand() % ccRegisterEnemyNum;
-    if (r < 0) {
-        r = -r;
+    if (sRegisteredEnemies.empty()) {
+        return -1;
     }
-
-    return ccRegisterEnemyTbl[r];
+    auto index = ccRand() % std::ssize(sRegisteredEnemies);
+    return sRegisteredEnemies[index < 0 ? -index : index];
 }
 
 void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
@@ -910,11 +805,14 @@ void ccEntryCtrl::entryCircleObject(ccEntryObj* obj)
 
         case 0:
             lid = ccRandomRegisterEnemy();
+            if (lid < 0) {
+                return;
+            }
             break;
         }
     }
 
-    ccEntryParamCopy(&ep, &obj->entParam);
+    ep = obj->entParam;
     ep.type = ltype;
     ep.id = lid;
     ep.entRoot = 2;
@@ -1008,6 +906,9 @@ unsigned char ccEntryCtrl::entryObjectCheck(ccEntryParam* ep, ccEntryObj*)
     case 0:
         if (ep->id == -1) {
             ep->id = ccRandomRegisterEnemy();
+            if (ep->id < 0) {
+                return 1;
+            }
         }
         break;
     case 2:
@@ -1103,7 +1004,9 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep, int objNum)
 
                 if (ep->entRoot != 0 && ep->entRoot != 3) {
                     lid = ccRandomRegisterEnemy();
-
+                    if (lid < 0) {
+                        break;
+                    }
                     entT = &enemyTbl[lid].entry;
                     switch (entT->esize) {
                     case 4:
@@ -1141,8 +1044,14 @@ ccEntryObj* ccEntryCtrl::entryObject(ccEntryParam* ep)
         if (ep->id == -1) {
             ep->id = ccRandomRegisterEnemy();
         }
+        if (ep->id < 0 || ep->id >= ccGetEnemyCount()) {
+            return nullptr;
+        }
         entT = &enemyTbl[ep->id].entry;
         objNum = entT->esize;
+        if (objNum <= 0) {
+            return nullptr;
+        }
 
         objNum = ccRand() % objNum;
         if (objNum < 0) {
@@ -1828,10 +1737,7 @@ void ccThEntryCtrlDelete(void* t)
     g_entryList.npcFoot = entc->npcFoot;
 
     if (gameSta != 5) {
-        imoq::Vector<int>().swap(ccRegisterEnemyTbl);
-        imoq::Vector<int>().swap(ccRegisterDrainTbl);
-        imoq::Vector<int>().swap(ccRegisterGimmickTbl);
-        imoq::Vector<int>().swap(ccRegisterNpcTbl);
+        ccEntctrlReleaseTables();
     }
 
     if (entc) {
@@ -1844,12 +1750,6 @@ inline int ccLayerDrawable(ccLayer* layer)
     return layer->flipFlag > 0 ? 0 : 1;
 }
 
-static inline spointer ThreadParam(void* data, int i)
-{
-    return ((ccTscb*)data)->param[i];
-}
-
-// Data-drain cutscene display thread
 void ccThDrainEnemy(void* data)
 {
     ccTscb* tsm;
@@ -1868,9 +1768,14 @@ void ccThDrainEnemy(void* data)
     ccChunkName cname;
     ccStream* strmccs;
 
-    tsm = (ccTscb*)data;
+    tsm = static_cast<ccTscb*>(data);
+    strmccs = tsm->GetPointer<ccStream>(2);
+    ene = tsm->GetPointer<ccEnemy>(0);
+    if (!strmccs || ccGetStreamAdrs() != strmccs || !ccCheckTarget(ene)) {
+        return;
+    }
+
     wk = new ccDispDrainEnemy;
-    wk->eflag = 0;
     tsm->mask |= 2;
     tsm->name = "DISP ENEMY";
     SetDeleteFunc(tsm, ccThDrainEnemyDelete, wk);
@@ -1882,22 +1787,11 @@ void ccThDrainEnemy(void* data)
     dirc[1] = 0.0f;
     dirc[2] = 3.1415927f;
     dirc[3] = 1.0f;
-#ifdef PC_PORT
-    // The menu passes cmndTarget, a ccChar*. ccEnemy has a vtable and ccChar none, so on PC the
-    // ccChar part sits after the vtable pointer (MWCC put it at the start): convert through
-    // ccChar* to apply that offset, rather than reinterpreting the address.
-    ene = (ccEnemy*)(ccChar*)ThreadParam(data, 0);
-#else
-    ene = (ccEnemy*)ThreadParam(data, 0);
-#endif
     id = ene->eneId;
     did = ccGetDrainId(id);
     ent1 = &enemyTbl[id].entry;
     ccs1 = ent1->ccsc;
-    if (ene->ccsc2) {
-        ccs2 = ene->ccsc2;
-        wk->eflag = 1;
-    }
+    ccs2 = ene->ccsc2;
 
     entd = &enemyTbl[did].entry;
     ccsd = entd->ccsc;
@@ -1908,7 +1802,7 @@ void ccThDrainEnemy(void* data)
     wk->anm1->SetAnm((ccAnmChunk*)GetChunk(ccs1, ent1->anm[6]), 0);
     wk->anm1->AnimateForward();
     wk->anm1->SetShadowSw(0);
-    if (wk->eflag) {
+    if (ccs2) {
         ccGetNameBossAnm(ene->anmTbl[6], cname);
         wk->cmp2 = new ccClump((ccClumpChunk*)GetChunk(ccs2, "CMP_trall"));
         wk->anm2 = new ccAnm;
@@ -1925,14 +1819,10 @@ void ccThDrainEnemy(void* data)
     wk->anmd->SetAnm((ccAnmChunk*)GetChunk(ccsd, entd->anm[6]), 0);
     wk->anmd->AnimateForward();
     wk->anmd->SetShadowSw(0);
-    strmccs = (ccStream*)ThreadParam(data, 2);
-    while (!(strmccs->state & 8)) {
-        tsm->Breath(1);
-    }
 
-    while (1) {
+    for (;;) {
         tsm->Breath(1);
-        if (!ccStream::GetCCSAdrs(strmccs) || !(strmccs->state & 0x40)) {
+        if (ccGetStreamAdrs() != strmccs || !(strmccs->state & 0x40)) {
             break;
         }
 
@@ -1944,12 +1834,12 @@ void ccThDrainEnemy(void* data)
             ccLayer::active = strmccs->defaultLayer;
         }
 
-        switch (ThreadParam(data, 1)) {
+        switch (tsm->GetParamValue(1)) {
         case 0:
             break;
         case 1:
             ccDrawEnv::active = strmccs->drawEnv;
-            if (wk->eflag) {
+            if (wk->anm2) {
                 wk->anm2->AnimateForward();
                 wk->anm2->SetMatrix_PosRotZYX(pos, dirc);
                 wk->anm2->Draw();
@@ -1984,10 +1874,8 @@ void ccThDrainEnemyDelete(void* t)
     delete wk->anm1;
     delete wk->cmp1;
 
-    if (wk->eflag) {
-        delete wk->anm2;
-        delete wk->cmp2;
-    }
+    delete wk->anm2;
+    delete wk->cmp2;
     delete wk->anmd;
     delete wk->cmpd;
 

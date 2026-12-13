@@ -9,9 +9,7 @@
 #include "system/libcc3d.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
-#endif
 #include "system/ringbuff.h"
 #include "system/shadow.h"
 #include "system/syspcm.h"
@@ -19,28 +17,13 @@ extern "C" void ps2_log(const char* fmt, ...);
 #include "system/thread.h"
 #include "system/syslayer.h"
 #include "system/sysmem.h"
+#include <cstring>
 #include <iterator>
+#include <span>
+#include <string_view>
 
 ccStream* ccscRoot;
 ccStream* pcmTransStream;
-
-ccStreamReader::ccStreamReader()
-{
-}
-
-ccStreamReader::~ccStreamReader()
-{
-}
-
-void ccStreamReader::SetStreamBuffer(void* blockAdrs, int blockSize, short blockNum, short (*check)(), short flag)
-{
-    OpenBuffer(blockAdrs, blockSize, blockNum);
-}
-
-void ccStreamReader::SetDataAdrs(void* dataAdrs)
-{
-    OpenData(dataAdrs);
-}
 
 void (*funcDefaultNoteProcess)(ccAnmNote*);
 
@@ -102,7 +85,6 @@ void ccStream::Init(ccStreamReader* _reader)
     error = 0;
     state = 0;
     section = 0;
-    overCheck = 0;
 
     sceneTscb = 0;
     interp = 0;
@@ -124,12 +106,9 @@ void ccStream::Init(ccStreamReader* _reader)
 ccStream::ccStream(ccStreamReader* reader)
 {
     Init(reader);
-    dataTop = 0;
 }
 
-#ifdef PC_PORT
 void PC_CcsMissing(const char* name); // port/game/heap_debug.cpp: which file, in the log, before the halt
-#endif
 ccStream* ccStream::GetCCSAdrs(const char* name)
 {
     ccStream* ccs;
@@ -140,9 +119,7 @@ ccStream* ccStream::GetCCSAdrs(const char* name)
         }
     }
 
-#ifdef PC_PORT
     PC_CcsMissing(name);
-#endif
     ccHalt();
     return 0;
 }
@@ -170,9 +147,10 @@ ccStream* ccStream::GetCCSAdrs(ccStream* check)
     return 0;
 }
 
-static inline int OwnsIndex(ccStream* ccs, ccChunkIndex* idx)
+static bool OwnsIndex(const ccStream* stream, const ccChunkIndex* index)
 {
-    return idx >= ccs->chunkIndex && idx < &ccs->chunkIndex[ccs->chunkIndexNum] ? 1 : 0;
+    auto offset = reinterpret_cast<upointer>(index) - reinterpret_cast<upointer>(stream->chunkIndex);
+    return offset < stream->chunkIndexNum * sizeof(ccChunkIndex);
 }
 
 // Unbinds other streams' references first; index 0 is the stream
@@ -204,22 +182,16 @@ ccStream::~ccStream()
     }
 
     for (ccs = ccscRoot; ccs; ccs = ccs->next) {
-        if (ccs != this) {
-            chunkFlag = 0;
-            for (i = 0; i < static_cast<int>(ccs->chunkIndexNum); i++) {
-                index = &ccs->chunkIndex[i];
-
-                if (index->path[0] == '#') {
-                    if (index->chunk && index->chunk != (ccChunkBasis*)4) {
-                        if (OwnsIndex(this, index->chunk->index)) {
-                            index->chunk = (ccChunkBasis*)4;
-                            index->ccstag = 0;
-                            chunkFlag = 1;
-                        }
-                    }
-                }
+        if (ccs == this) {
+            continue;
+        }
+        for (auto& entry : std::span(ccs->chunkIndex, ccs->chunkIndexNum)) {
+            if (entry.path[0] == '#' && entry.chunk && OwnsIndex(this, entry.chunk->index)) {
+                entry.chunk = nullptr;
+                entry.ccstag = 0;
+                entry.Pending = true;
+                ccs->chunkFlag = 1;
             }
-            ccs->chunkFlag |= chunkFlag;
         }
     }
 
@@ -427,7 +399,6 @@ void ccStream::DelModelChunk(ccModelChunk* modelChunk)
         ccFree(mmatChunk->vertexData);
         ccFree(mmatChunk->dmaTagData);
         ccFree(mmatChunk->offsetTbl);
-        ccFree(mmatChunk->boneData);
         ccFree(mmatChunk->bone2Id);
     }
 
@@ -481,11 +452,7 @@ void ccStream::DecodeSetup()
 {
     unsigned int vcheck;
     unsigned short category;
-    if (dataTop) {
-        reader->OpenData(dataTop);
-    }
     readBuff = reader;
-    readBuff->overCheck = overCheck;
 
     vcheck = readBuff->ReadU32();
 
@@ -554,9 +521,7 @@ ccChunkBasis* ccStream::GetChunkAdrsF(const char* name, int f)
     }
 
     if (!f) {
-#ifdef PC_PORT
         ps2_log("[ccs] no chunk %s in %.32s: the game halts", name, ccsName);
-#endif
         ccHalt();
     }
     return 0;
@@ -1026,20 +991,89 @@ void ccAnmChunk::ConvLCNum2ALCNum(ccStreamReader* readPtr, unsigned char*& dataP
 
 #include "system/anmctrl.cpp"
 
+static ccAnmCtrlRotLiner* Rotation_Track(ccAnmCtrl* controller)
+{
+    if (!controller || controller->ccstag != 0x102) {
+        return nullptr;
+    }
+    auto* object = static_cast<ccAnmObjCtrl*>(controller);
+    return object->flag.rot == 2 ? static_cast<ccAnmCtrlRotLiner*>(object->rot) : nullptr;
+}
+
+// Some run cycles reverse the spine for one frame near the end of the stride.
+static u32 Find_Run_Jolt(ccAnmChunk& clip)
+{
+    const std::string_view name = clip.index->name;
+    if (!name.starts_with("ANM_c") || !name.ends_with("run0") || clip.frameMax < 3) {
+        return 0;
+    }
+    for (const auto& entry : std::span(clip.indexTbl, clip.indexNum)) {
+        if (!std::string_view(entry.index->name).ends_with("_t0 spine")) {
+            continue;
+        }
+        auto* track = Rotation_Track(entry.ctrl);
+        if (!track) {
+            continue;
+        }
+        const u32 last_quarter = (clip.frameMax - 1) * 256 * 3 / 4;
+        u32 time = 0;
+        for (u32 index = 1; index < track->keyNum; ++index) {
+            auto& before = track->keyTbl[index - 1];
+            auto& after = track->keyTbl[index];
+            time += before.time;
+            if (before.time != 256 || after.time != 256 || time < last_quarter || time >= (clip.frameMax - 1) * 256) {
+                continue;
+            }
+            // Require two steps of at least one degree, more than 120 degrees apart.
+            constexpr float degree = 3.14159265f / 180.0f;
+            if (fabsf(before.axis[3]) < degree || fabsf(after.axis[3]) < degree) {
+                continue;
+            }
+            const float dot = sceVu0InnerProduct(before.axis, after.axis);
+            const bool same_sign = (before.axis[3] < 0.0f) == (after.axis[3] < 0.0f);
+            if ((same_sign ? dot : -dot) < -0.5f) {
+                return time;
+            }
+        }
+    }
+    return 0;
+}
+
+static void Prepare_Run_Blend(ccAnmChunk& clip)
+{
+    clip.RunJolt = Find_Run_Jolt(clip);
+    clip.RunRotations = nullptr;
+    if (!clip.RunJolt) {
+        return;
+    }
+
+    // Sample the whole skeleton on either side of the bad pose, including sparsely keyed limbs.
+    clip.RunRotations = static_cast<RunRotation*>(ccMalloc(clip.indexNum * sizeof(RunRotation)));
+    for (u32 index = 0; index < clip.indexNum; ++index) {
+        auto* track = Rotation_Track(clip.indexTbl[index].ctrl);
+        if (!track) {
+            continue;
+        }
+        auto& rotation = clip.RunRotations[index];
+        ccAnmCtrlRotLinerWork sample;
+        sceVu0FMATRIX end, inverse;
+        ccAnmCtrlRotLiner_Init(&sample, track);
+        ccAnmCtrlRotLiner_Set(rotation.Start, &sample, clip.RunJolt - 256);
+        ccAnmCtrlRotLiner_Set(end, &sample, 512);
+        sceVu0TransposeMatrix(inverse, rotation.Start);
+        sceVu0MulMatrix(end, end, inverse);
+        m2a(rotation.Axis, end);
+    }
+}
+
 // Converts indices, trims the chunk, links coordinates to parents
 void ccStream::MakeAnimeIndex(ccAnmChunk* anmChunk)
 {
     AnimationSlots slots(chunkIndexNum);
-    unsigned char* readPtr;
-    upointer resize;
-    readPtr = (unsigned char*)anmChunk->data;
-
-    anmChunk->ConvLCNum2ALCNum(readBuff, readPtr, slots, version);
-    resize = ((upointer)readPtr + 15) & ~15;
-    resize -= (upointer)anmChunk;
-    if (resize > 0x20) {
-        ccMemReduce(anmChunk, resize);
-    }
+    auto* end = reinterpret_cast<unsigned char*>(anmChunk->data);
+    anmChunk->ConvLCNum2ALCNum(readBuff, end, slots, version);
+    anmChunk->dataSize = end - reinterpret_cast<unsigned char*>(anmChunk->data);
+    ccMemReduce(anmChunk, end - reinterpret_cast<unsigned char*>(anmChunk));
 
     const auto num = slots.entries.size();
     anmChunk->indexNum = num;
@@ -1065,114 +1099,52 @@ void ccStream::MakeAnimeIndex(ccAnmChunk* anmChunk)
         }
         }
     }
+    Prepare_Run_Blend(*anmChunk);
 }
 
-// Resolves external references (chunk == 4) by path, both ways
+static bool Resolve_Chunk(ccChunkIndex& entry, const ccStream& source)
+{
+    for (const auto& candidate : std::span(source.chunkIndex, source.chunkIndexNum)) {
+        if (candidate.Pending || candidate.path[0] == '#' || !ccCmpChunkName(entry.name, candidate.name)) {
+            continue;
+        }
+        if (std::strncmp(entry.path + 1, candidate.path + 1, 31) == 0) {
+            entry.ccstag = candidate.ccstag;
+            entry.Set_Chunk(candidate.chunk);
+            return true;
+        }
+    }
+    return false;
+}
+
 void ccStream::CompleteIndexChunkAdrs()
 {
-    ccStream* ccs;
-    ccChunkIndex* index;
-    int i;
-    int j;
-    unsigned int l_chunkIndexNum;
-
-    for (ccs = ccscRoot; ccs; ccs = ccs->next) {
-        if (ccs != this) {
-            if (ccs->chunkFlag) {
-                chunkFlag = 0;
-                for (i = 0; i < static_cast<int>(ccs->chunkIndexNum); i++) {
-                    index = &ccs->chunkIndex[i];
-
-                    if ((spointer)index->chunk == 4) {
-                        for (j = 0; j < static_cast<int>(chunkIndexNum); j++) {
-                            if (ccCmpChunkPathName(index->path, index->name, &chunkIndex[j], 2)) {
-                                index->ccstag = chunkIndex[j].ccstag;
-                                index->chunk = chunkIndex[j].chunk;
-                                goto found;
-                            }
-                        }
-
-                        chunkFlag = 1;
-                    }
-                found:;
-                }
-                ccs->chunkFlag = chunkFlag;
+    for (auto* stream = ccscRoot; stream; stream = stream->next) {
+        if (stream == this || !stream->chunkFlag) {
+            continue;
+        }
+        stream->chunkFlag = 0;
+        for (auto& entry : std::span(stream->chunkIndex, stream->chunkIndexNum)) {
+            if (entry.Pending && !Resolve_Chunk(entry, *this)) {
+                stream->chunkFlag = 1;
             }
         }
     }
 
     chunkFlag = 0;
-    l_chunkIndexNum = chunkIndexNum;
-    for (i = 0; i < static_cast<int>(l_chunkIndexNum); i++) {
-        index = &chunkIndex[i];
-
-        if ((spointer)index->chunk == 4) {
-            for (ccs = ccscRoot; ccs; ccs = ccs->next) {
-                if (ccs != this) {
-                    for (j = 0; j < static_cast<int>(ccs->chunkIndexNum); j++) {
-                        if (ccCmpChunkPathName(index->path, index->name, &ccs->chunkIndex[j], 2) != 0) {
-                            index->ccstag = ccs->chunkIndex[j].ccstag;
-                            index->chunk = ccs->chunkIndex[j].chunk;
-
-                            goto resolved;
-                        }
-                    }
-                }
-            }
-
-            chunkFlag = 1;
-        }
-    resolved:;
-    }
-}
-
-// Unresolved links are (index << 2) | 1
-static inline void ResolveIndex(ccStream* ccs, unsigned int& index)
-{
-    if (index & 1) {
-        index = reinterpret_cast<upointer>(&ccs->chunkIndex[index >> 2]);
-    }
-}
-
-void ccStream::CompleteChunkAdrs()
-{
-    int i;
-    int j;
-    ccChunkIndex* index;
-    ccChunkBasis* chunk;
-    ccMmatChunk* mmat;
-
-    for (i = 0; i < static_cast<int>(chunkIndexNum); i++) {
-        index = &chunkIndex[i];
-        if ((spointer)(chunk = index->chunk) == 4) {
+    for (auto& entry : std::span(chunkIndex, chunkIndexNum)) {
+        if (!entry.Pending) {
             continue;
         }
-
-        switch (index->ccstag) {
-        case 0x800:
-
-            if (chunk) {
-                for (mmat = ((ccModelChunk*)chunk)->mmat; mmat < &((ccModelChunk*)chunk)->mmat[((ccModelChunk*)chunk)->mmatNum]; mmat++) {
-                    ResolveIndex(this, reinterpret_cast<unsigned int&>(mmat->materialIndex));
-
-                    for (j = 0; j < static_cast<int>(mmat->boneNum); j++) {
-                        ResolveIndex(this, reinterpret_cast<unsigned int&>(mmat->boneData[j]));
-                    }
-                }
+        for (auto* stream = ccscRoot; stream; stream = stream->next) {
+            if (stream != this && Resolve_Chunk(entry, *stream)) {
+                break;
             }
-            break;
+        }
+        if (entry.Pending) {
+            chunkFlag = 1;
         }
     }
-}
-
-// Null while missing or still external (4)
-static inline ccChunkBasis* LoadedChunk(ccChunkIndex* index)
-{
-    if (index->chunk && index->chunk != (ccChunkBasis*)4) {
-        return index->chunk;
-    }
-
-    return 0;
 }
 
 void ccStream::CompleteChunk()
@@ -1191,19 +1163,19 @@ void ccStream::CompleteChunk()
     int n;
     ccModelChunk* model;
     for (hitChunk = hitChunkRoot; hitChunk; hitChunk = hitChunk->next) {
-        if (LoadedChunk(hitChunk->modelIndex)) {
-            ((ccModelChunk*)LoadedChunk(hitChunk->modelIndex))->hitIndex = hitChunk->index;
+        if (hitChunk->modelIndex->chunk) {
+            ((ccModelChunk*)hitChunk->modelIndex->chunk)->hitIndex = hitChunk->index;
         }
     }
 
     for (bboxChunk = bboxChunkRoot; bboxChunk; bboxChunk = next) {
-        if (LoadedChunk(bboxChunk->modelIndex)) {
-            ((ccModelChunk*)LoadedChunk(bboxChunk->modelIndex))->bbox = bboxChunk->bbox;
+        if (bboxChunk->modelIndex->chunk) {
+            ((ccModelChunk*)bboxChunk->modelIndex->chunk)->bbox = bboxChunk->bbox;
         }
 
         next = bboxChunk->next;
 
-        bboxChunk->index->chunk = 0;
+        bboxChunk->index->Set_Chunk(nullptr);
         ccFree(bboxChunk);
     }
     bboxChunkRoot = 0;
@@ -1215,7 +1187,7 @@ void ccStream::CompleteChunk()
             objIndex = clumpChunk->objIndexTbl[i];
 
             if (objIndex->ccstag == 0x100) {
-                ccChunkBasis* chunk = LoadedChunk(((ccObjChunk*)objIndex->chunk)->modelIndex);
+                ccChunkBasis* chunk = static_cast<ccObjChunk*>(objIndex->chunk)->modelIndex->chunk;
                 if (chunk) {
                     if (static_cast<ccModelChunk*>(chunk)->type & 6) {
                         static_cast<ccModelChunk*>(chunk)->objIndexTbl = clumpChunk->objIndexTbl;
@@ -1298,8 +1270,6 @@ inline void ccStream::CompleteSubst()
 void ccStream::CompleteDecodeSetup()
 {
     CompleteIndexChunkAdrs();
-
-    CompleteChunkAdrs();
 
     CompleteChunk();
 
@@ -1625,7 +1595,7 @@ void ccStream::InitScene(ccLayer* layer, ccDrawEnv* drawEnv)
             break;
         }
         case 0x800:
-            if (index->chunk && index->chunk != (ccChunkBasis*)4) {
+            if (index->chunk) {
                 l_anmIndex[i].subst = new ccModel((ccModelChunk*)index->chunk, 0, 0);
                 l_anmIndex[i].flag = 1;
             }
@@ -1766,16 +1736,12 @@ void ccStream::InitScene(ccLayer* layer, ccDrawEnv* drawEnv)
         index->anmIndex = 0;
     }
 
-    if (readBuff->buffType == 2 || readBuff->buffType == 1) {
-#ifdef PC_PORT
-        frameOffsetTbl = (upointer*)ccMalloc(frameMax * sizeof(upointer));
-#else
-        frameOffsetTbl = (unsigned int*)ccMalloc(frameMax * sizeof(unsigned int));
-#endif
-        for (i = 0; i < static_cast<int>(frameMax); i++) {
-            frameOffsetTbl[i] = 0;
+    if (frameMax && readBuff->buffType) {
+        frameOffsetTbl = static_cast<void**>(ccMalloc(frameMax * sizeof(*frameOffsetTbl)));
+        for (unsigned int index = 0; index < frameMax; ++index) {
+            frameOffsetTbl[index] = nullptr;
         }
-        frameOffsetTbl[0] = (upointer)frameDataStart;
+        frameOffsetTbl[0] = frameDataStart;
     }
 
     ctrl &= ~0x10;
@@ -1795,16 +1761,9 @@ void ccStream::NoteProcess()
 
 static void ccStream_PlaySceneThread(ccTscb* tscb)
 {
-    ccStream* ccsc;
-    void* func;
-    unsigned int flag;
-    ccsc = (ccStream*)tscb->param[1];
-    func = (void*)tscb->param[2];
-    flag = tscb->param[3];
-
-    tscb->name = ccsc->ccsName;
-
-    ccsc->PlaySceneMain(tscb, func, flag);
+    auto* stream = tscb->GetPointer<ccStream>(1);
+    tscb->name = stream->ccsName;
+    stream->PlaySceneMain(tscb, static_cast<u32>(tscb->param[2]));
 
     ccDeleteThread(tscb);
     for (;;) {
@@ -1812,13 +1771,11 @@ static void ccStream_PlaySceneThread(ccTscb* tscb)
     }
 }
 
-ccTscb* ccStream::PlayScene(unsigned int pri, void* func, unsigned int flag)
+ccTscb* ccStream::PlayScene(unsigned int pri, unsigned int flag)
 {
     sceneTscb = ccStartThread(ccStream_PlaySceneThread, pri, 0x800);
-    sceneTscb->param[0] = 0;
-    sceneTscb->param[1] = (spointer)this;
-    sceneTscb->param[2] = (spointer)func;
-    sceneTscb->param[3] = flag;
+    sceneTscb->SetParam(1, this);
+    sceneTscb->SetParam(2, flag);
     return sceneTscb;
 }
 
@@ -1872,7 +1829,7 @@ inline void ccStream::DrawScene()
 }
 
 // flag bits: 0 loop, 1 print status, 2 hold last frame
-void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
+void ccStream::PlaySceneMain(ccTscb* tscb, unsigned int flag)
 {
     static const double kStreamHz = 30000.0 / 1001.0;
     int first_decode = 1;
@@ -1884,18 +1841,19 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
     double drain_wait_sec = 0.0;
     double stream_phase = 0.0;
     if (state & 0x80) {
-        ccPcmSound::active->StartPlay();
+        sysPcmSound.StartPlay();
     }
 
     do {
     top:
+        const bool dynamic = PC_DynamicTimestepActive();
         if (!(state & 0x10)) {
             int ticks = 1;
             if (first_decode) {
                 first_decode = 0;
                 skip_first_dt = 1;
             }
-            else if (PC_DynamicTimestepActive()) {
+            else if (dynamic) {
                 if ((ctrl & 1) && !(ctrl & 4)) {
                     ticks = 0;
                 }
@@ -1916,7 +1874,8 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
                     }
                     else {
                         smooth_frame += dt_sec * kStreamHz;
-                        if (queued > 0u) {
+                        // Video can outlast the final audio packet.
+                        if (FrameHasPcm && queued) {
                             double queue_target = (double)decoded_after_first + (7000.0 - (double)queued) * (kStreamHz / 48000.0);
                             double err = queue_target - smooth_frame;
                             if (err > 2.0 || err < -2.0) {
@@ -1983,12 +1942,13 @@ void ccStream::PlaySceneMain(ccTscb* tscb, void* func, unsigned int flag)
             ctrl &= ~0x10;
             goto end;
         }
-
-        if (func) {
-            ((void (*)(ccStream*))func)(this);
+        // The timing mode can change while the scene thread sleeps.
+        if (dynamic && !PC_DynamicTimestepActive()) {
+            InterpReset();
+            stream_phase = 0.0;
+            smooth_frame = decoded_after_first;
         }
-
-        if (!PC_DynamicTimestepActive() || decoded) {
+        if (!dynamic || decoded) {
             NoteProcess();
             decoded = 0;
         }
@@ -2026,7 +1986,7 @@ end:
 void ccStream::EndScene()
 {
     if (state & 0x80) {
-        ccPcmSound::active->EndPlay();
+        sysPcmSound.EndPlay();
     }
 
     if (sceneTscb) {

@@ -1,28 +1,20 @@
 #!/bin/bash
-# Fetches the sysroot the Linux x64 release builds use (CMakePresets.json: linux-release,
-# linux-release-headless; tools/build_ffmpeg.sh linux, tools/build_studio.sh,
-# tools/build_launcher.sh), into third_party/sysroot-linux/:
-#   Debian 13 (trixie) amd64 headers and libraries: glibc 2.41 and libstdc++ 14. A build against
-#   them runs on any x64 distribution at least that new (Debian 13, Ubuntu 25.04, Fedora 42 ...);
-#   one against the build machine's own glibc needs that machine's version or newer. Also the
-#   headers SDL3 builds its window, input and sound backends from (X11, Wayland, ALSA, PulseAudio,
-#   PipeWire, udev, D-Bus, DRM); SDL loads those libraries at run time, so a player needs only what
-#   their desktop already has.
-#
-#   tools/fetch_linux_sysroot.sh
-#
-# Then: cmake --preset linux-release && cmake --build build/linux-release (tools/build_ffmpeg.sh
-# linux first for movies). tools/package.py builds the Linux packages this way.
+# Debian 13 headers and runtime libraries for Clang and SDL.
 set -euo pipefail
+case ${1:-$(uname -m)} in
+    x86_64|amd64|x64) arch=amd64; suffix= ;;
+    aarch64|arm64) arch=arm64; suffix=-arm64 ;;
+    *) echo "usage: bash tools/fetch_linux_sysroot.sh [x64|arm64]" >&2; exit 1 ;;
+esac
 root=$(cd "$(dirname "$0")/.." && pwd)
-out=$root/third_party/sysroot-linux
-work=$root/third_party/sysroot-linux-debs
+out=$root/third_party/sysroot-linux$suffix
+work=$out-debs
 mirror=${DEBIAN_MIRROR:-https://deb.debian.org/debian}
 suite=trixie
 
 packages=(
     libc6 libc6-dev linux-libc-dev libcrypt1 libcrypt-dev
-    libgcc-s1 libgcc-14-dev libstdc++6 libstdc++-14-dev libasan8 libtsan2 libubsan1 liblsan0 libatomic1 libitm1 libquadmath0 libhwasan0
+    libgcc-s1 libgcc-14-dev libstdc++6 libstdc++-14-dev libasan8 libtsan2 libubsan1 liblsan0 libatomic1 libitm1 libhwasan0
     libx11-6 libx11-dev x11proto-dev libxau6 libxau-dev libxdmcp6 libxdmcp-dev libxcb1 libxcb1-dev
     libxext6 libxext-dev libxrandr2 libxrandr-dev libxrender1 libxrender-dev libxcursor1 libxcursor-dev
     libxi6 libxi-dev libxfixes3 libxfixes-dev libxss1 libxss-dev libxinerama1 libxinerama-dev libxtst6 libxtst-dev
@@ -35,34 +27,47 @@ packages=(
     libffi8 libffi-dev
 )
 
+if [ "$arch" = amd64 ]; then
+    packages+=(libquadmath0)
+fi
+
 mkdir -p "$work"
 cd "$work"
-echo "Debian $suite amd64 package index..."
-curl -fsSL "$mirror/dists/$suite/main/binary-amd64/Packages.xz" -o Packages.xz
-xz -dkf Packages.xz
-python3 -I - "$work/Packages" "${packages[@]}" > files.txt <<'EOF'
+echo "Debian $suite $arch package index..."
+index=main/binary-$arch/Packages.xz
+curl -fsSL --retry 3 "$mirror/dists/$suite/Release" -o Release
+curl -fsSL --retry 3 "$mirror/dists/$suite/$index" -o Packages.xz
+awk -v file="$index" 'length($1)==64 && $3==file {print $1, " Packages.xz"}' Release | sha256sum -c -
+python3 -I - "${packages[@]}" > files.txt <<'EOF'
+import lzma
 import sys
-index, wanted = sys.argv[1], set(sys.argv[2:])
-found = {}
-pkg = None
-for line in open(index, encoding="utf-8", errors="replace"):
-    if line.startswith("Package: "):
-        pkg = line[9:].strip()
-    elif line.startswith("Filename: ") and pkg in wanted and pkg not in found:
-        found[pkg] = line[10:].strip()
-missing = sorted(wanted - found.keys())
-if missing:
-    sys.stderr.write("not in the index: " + " ".join(missing) + "\n")
-    sys.exit(1)
-for p in sorted(found):
-    print(found[p])
+
+wanted = set(sys.argv[1:])
+with lzma.open("Packages.xz", "rt", encoding="utf-8") as index:
+    for line in index:
+        if line.startswith("Package: "):
+            package = line.split()[1]
+        elif package in wanted:
+            if line.startswith("Filename: "):
+                path = line.split()[1]
+            elif line.startswith("SHA256: "):
+                print(line.split()[1], path)
+                wanted.remove(package)
+if wanted:
+    sys.exit("missing packages: " + " ".join(sorted(wanted)))
 EOF
+while read -r digest path; do
+    deb=$(basename "$path")
+    if ! echo "$digest  $deb" | sha256sum -c --status - 2>/dev/null; then
+        curl -fsSL --retry 3 "$mirror/$path" -o "$deb"
+        echo "$digest  $deb" | sha256sum -c -
+    fi
+done < files.txt
+
 rm -rf "$out"
 mkdir -p "$out"
-while read -r f; do
-    deb=$(basename "$f")
-    [ -f "$deb" ] || curl -fsSL "$mirror/$f" -o "$deb"
-    dpkg-deb -x "$deb" "$out"
+while read -r digest path; do
+    dpkg-deb -x "$(basename "$path")" "$out"
 done < files.txt
 
 # Merged /usr (as trixie installs it), and absolute symlinks made relative to the sysroot.
@@ -84,4 +89,4 @@ find . -type l | while read -r l; do
         ;;
     esac
 done
-echo "sysroot in $out (libc6 $(dpkg-deb -f "$work"/libc6_*_amd64.deb Version))"
+echo "Debian $suite $arch sysroot in $out"

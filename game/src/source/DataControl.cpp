@@ -16,7 +16,6 @@
 #include <iterator>
 #include "imoq/text.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The save screens with the mouse: the item under it is the cursor (the slot, the data, Yes or
@@ -27,10 +26,6 @@ static PcHitItems<12> pc_datas;
 static PcHitItems<2> pc_answers; // (by m_dialog: 0 No, 1 Yes)
 #define PC_HIT_BEGIN(items) (items).Begin()
 #define PC_HIT_END(items, n) (items).End(n)
-#else
-#define PC_HIT_BEGIN(items)
-#define PC_HIT_END(items, n)
-#endif
 
 static inline void SetPosII(ccSprite* s, int x, int y)
 {
@@ -41,7 +36,6 @@ static inline void SetPosII(ccSprite* s, int x, int y)
 void Data_Control::Main()
 {
     m_SW = 0;
-#ifdef PC_PORT
     {
         float x, y, cx, cy;
         int moved = PC_PointerMoved(&x, &y);
@@ -86,7 +80,6 @@ void Data_Control::Main()
             PC_PadPress(saveData->assignPADcancel);
         }
     }
-#endif
     if (!(m_Mask & 2)) {
         if (!(m_Mask & 0x10)) {
             if (CurRepeat(0x1000)) {

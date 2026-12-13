@@ -1,5 +1,5 @@
 #include "source/namemsg.h"
-#include "imoq/vector.h"
+#include <vector>
 #include "string.h"
 #include "source/desktop_media.h"
 #include "source/MediaTbl.h"
@@ -23,7 +23,6 @@
 #include "imoq/text.h"
 #include <iterator>
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The audio player with the mouse: its two modes, then the list (music or movies) by row: the one
@@ -36,9 +35,6 @@ static PcHitItems<16> pc_audio_rows;
         stmt;                                                                                                                                                            \
         (items).End(n);                                                                                                                                                  \
     } while (0)
-#else
-#define PC_ROW(items, n, stmt) stmt
-#endif
 
 static void BgmRead(void* data);
 
@@ -351,7 +347,6 @@ int Audio_control::SelectMode()
     int Mode;
     Mode = 0;
 
-#ifdef PC_PORT
     {
         int row = -1;
         int r = PC_ListPointer(pc_audio_modes, &row);
@@ -363,7 +358,6 @@ int Audio_control::SelectMode()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     imoq::CopyText(colortitle, "#G");
 
     if (KeyRepeat(0x1000)) {
@@ -505,10 +499,8 @@ void Audio_control::StartStream()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_vk_render.h"
 void PC_RefreshLayerScreens();
-#endif
 
 void Audio_control::SimplePlayStream(int num)
 {
@@ -516,18 +508,15 @@ void Audio_control::SimplePlayStream(int num)
     ccTscb* tsmStrm;
     ccStream* ccs;
 
-#ifdef PC_PORT
     PC_SetStream3DOverride(1);
     PC_RefreshLayerScreens();
-#endif
     bgcol = ccSys->bgColor;
     ccSys->SetClearColor(0);
 
-    tsmStrm = ccStartThread((void (*)(void*))ccThExecuteStream, 0x21, 0x1000);
+    tsmStrm = ccStartThread(ccThExecuteStream, 0x21, 0x1000);
 
     tsmStrm->SetParam(0, num);
 
-#ifdef PC_PORT
     // The stream is only there while it plays: skipped at once (a test boot's), it can start and
     // end before this thread looks (as ccEventStream)
     while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
@@ -536,15 +525,6 @@ void Audio_control::SimplePlayStream(int num)
     while (ccs && !(ccs->state & (8 | 0x20))) {
         ccBreathThread(1);
     }
-#else
-    while ((ccs = ccGetStreamAdrs()) == 0) {
-        ccBreathThread(1);
-    }
-
-    while (!(ccs->state & 8)) {
-        ccBreathThread(1);
-    }
-#endif
 
     for (;;) {
         if (tsmStrm->GetParamValue(0) == -1) {
@@ -557,10 +537,8 @@ void Audio_control::SimplePlayStream(int num)
     ccDeleteThread(tsmStrm);
 
     ccSys->SetClearColor(bgcol & 0xFFFFFF);
-#ifdef PC_PORT
     PC_SetStream3DOverride(0);
     PC_RefreshLayerScreens();
-#endif
 }
 
 void Audio_control::Wavelist()
@@ -596,7 +574,7 @@ void Audio_control::ChangeWeve()
 
         if (NO != NowNum && loadFlag != 1) {
             bgmLoad = ccStartThread(BgmRead, 0x10, 0x800);
-            bgmLoad->SetParam(0, reinterpret_cast<spointer>(&Wave[NO]));
+            bgmLoad->SetParam(0, &Wave[NO]);
             bgmLoad->SetParam(1, 0);
             bgmLoad->SetParam(2, NowNum);
             loadFlag = 1;
@@ -666,7 +644,7 @@ static void BgmRead(void* data)
     tsm = (ccTscb*)data;
     tsm->name = "LOAD_BGM";
 
-    BgmChange((WaveData*)tsm->param[0], tsm->param[2]);
+    BgmChange(tsm->GetPointer<WaveData>(0), tsm->param[2]);
     tsm->param[1] = 1;
     for (;;) {
         tsm->Breath(1);
@@ -717,7 +695,7 @@ void Audio_control::WriteStrList(int listNO, int MinMax)
     char colorfrom[20] = "";
     int csr = 0;
     StrData* strList;
-    imoq::Vector<StrData*>::iterator theIterator;
+    std::vector<StrData*>::iterator theIterator;
     imoq::CopyText(colortitle, "#G");
     imoq::CopyText(colorfrom, "#G");
 
@@ -786,7 +764,7 @@ void Audio_control::WriteList()
     char colortitle[34] = "";
     char colorfrom[20] = "";
     int csr = 0;
-    imoq::Vector<WaveData*>::iterator theIterator;
+    std::vector<WaveData*>::iterator theIterator;
     imoq::CopyText(colortitle, "#G");
     imoq::CopyText(colorfrom, "#G");
 
@@ -832,7 +810,6 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
     }
 
     if (!loadFlag) {
-#ifdef PC_PORT
         if (dtMenu->CheckMenuType() == -1) {
             int row = -1;
             int r = PC_ListPointer(pc_audio_rows, &row);
@@ -844,7 +821,6 @@ void Audio_control::ListMove(int& listNO, int& MinMax, int& Number)
                 PC_PadPress(saveData->assignPADok);
             }
         }
-#endif
         if (KeyRepeat(0x1000)) {
             listNO--;
             SW = 2;

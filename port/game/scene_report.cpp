@@ -1,6 +1,4 @@
-// The overlay's performance report (Copy report, F3): where Kite is and what the scene holds, as
-// text, so a report of a slow or broken spot says which spot. Read from the overlay's thread while
-// the game runs: a snapshot of plain fields (pointers checked), good enough for a report.
+#include "pc_memory.h"
 #include "portability.h"
 #include "source/mother.h"
 #include "source/party.h"
@@ -15,8 +13,6 @@
 #include "stdarg.h"
 
 extern ccStream* ccscRoot; // system/libccs.cpp
-extern "C" unsigned char* imoq_ee_ram(void); // the runtime (game_hooks.h)
-extern "C" unsigned int imoq_ee_ram_size(void);
 
 namespace {
 
@@ -38,14 +34,6 @@ struct Out {
         }
     }
 };
-
-// Whether p (an object of the game's heap) lies in EE RAM.
-bool in_game_memory(const void* p)
-{
-    const unsigned char* ram = imoq_ee_ram();
-    const unsigned char* b = (const unsigned char*)p;
-    return ram && b >= ram && b + sizeof(ccStream) <= ram + imoq_ee_ram_size();
-}
 
 const char* word(int id)
 {
@@ -102,7 +90,7 @@ int game_scene_report(char* buf, int size)
     // in the game's memory, and the walk bounded.)
     int streams = 0, listed = 0;
     char names[80][32];
-    for (ccStream* s = ccscRoot; s && in_game_memory(s) && streams < 4096; s = s->next) {
+    for (ccStream* s = ccscRoot; s && streams < 4096 && PC_In_EE_RAM(s, sizeof(*s)); s = s->next) {
         if (listed < 80) {
             memcpy(names[listed], s->ccsName, 31);
             names[listed][31] = 0;

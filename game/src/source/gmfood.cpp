@@ -32,7 +32,7 @@ public:
 
     ccGimFood(ccEntry* ent);
     void actRolling();
-    unsigned char main();
+    unsigned char main() override;
 
     void StepSpring()
     {
@@ -60,18 +60,12 @@ const ccChunkName foodAnimTbl[16][1] = {
     "ANM_xgfood08a", "ANM_xgfood09a", "ANM_xgfood0aa", "ANM_xgfood0ba", "ANM_xgfood0ca", "ANM_xgfood0da", "ANM_xgfood0ea", "ANM_xgfood0fa",
 };
 
-static void ccDestGimFood(ccEntryObj* obj);
-
 ccChar* ccEntryGimFood(ccEntry* ent)
 {
     ccGimFood* gw;
 
     gw = new ccGimFood(ent);
     return gw;
-}
-
-static void ccDestGimFood(ccEntryObj* obj)
-{
 }
 
 ccGimFood::ccGimFood(ccEntry* ent)
@@ -83,7 +77,7 @@ ccGimFood::ccGimFood(ccEntry* ent)
     ccClump* lclump;
     ccAnm* lanm;
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -129,7 +123,6 @@ ccGimFood::ccGimFood(ccEntry* ent)
     lanm->ApplyClump(lclump, lccsc);
     lanm->SetAnm((ccAnmChunk*)lccsc->GetChunkAdrsF(foodAnimTbl[foodId][0], 0), 0);
 
-    destFunc = ccDestGimFood;
 }
 
 void ccGimFood::actRolling()

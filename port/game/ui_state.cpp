@@ -2,6 +2,7 @@
 // game's thread at a buffer swap, between its frames, from what the game itself shows: the party
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
+#include "pc_frames.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/constants.h"
 #include "source/itemtbl.h"
@@ -810,7 +811,7 @@ void PC_UiNameEntryShown(int stage, int waiting, int field, int selected, int ma
     const char* user, int user_len, const char* chr, int chr_len)
 {
     NameEntryShown& n = g_name_entry;
-    n.when = g_swap_count + 1;
+    n.when = gSwapCount.load() + 1;
     n.stage = (short)stage;
     n.waiting = (short)waiting;
     n.field = (short)field;
@@ -838,7 +839,7 @@ void PC_UiBubbleBox(int slot, const float* box)
 {
     if (slot >= 0 && slot < 4) {
         memcpy(g_bubble_box[slot], box, sizeof g_bubble_box[slot]);
-        g_bubble_when[slot] = g_swap_count + 1;
+        g_bubble_when[slot] = gSwapCount.load() + 1;
     }
 }
 
@@ -846,7 +847,7 @@ void PC_UiDialogShown(ccMessage* m, const float* box, int narration)
 {
     int question = m->cursol == 4 || (unsigned char)m->msg.emode == 3;
     g_dialog_kind = m->cursol == 4 ? 3 : narration ? 4 : m->type == 6 ? 2 : 1;
-    g_dialog_when = g_swap_count + 1;
+    g_dialog_when = gSwapCount.load() + 1;
     if (box) {
         memcpy(g_dialog_box, box, sizeof g_dialog_box);
     }
@@ -1338,8 +1339,7 @@ void PC_UiDamage(int col, int num, ccChar* ch)
     imoq_ui_damage_push(&d);
 }
 
-// menu.cpp (GetItemMenu, as the item goes into Kite's; the online branch's quick pickup): UI mods'
-// on("pickup"), and the online branch's toasts.
+// Publish the pickup to UI mods.
 void PC_UiPickup(int code, int source, int quick)
 {
     imoq_ui_pickup p;
@@ -1425,7 +1425,7 @@ void game_ui_state(imoq_ui_state* s)
     // plays from strPtr's start to its end, its own camera and no HUD, whatever the event state says.
     s->cutscene = (menu_scene || strPtr || (eventMng && (eventMng->puppetShow || (eventMng->status && s->hud_hidden))) || dneFlag) && s->menu_type < 0 ? 1 : 0;
     s->dialog_kind = 0;
-    if (g_dialog_when && g_swap_count + 1 - g_dialog_when <= 2) {
+    if (g_dialog_when && gSwapCount.load() + 1 - g_dialog_when <= 2) {
         s->dialog_kind = (short)g_dialog_kind;
         memcpy(s->dialog_box, g_dialog_box, sizeof s->dialog_box);
         const DialogWords& w = g_dialog_words;
@@ -1459,14 +1459,14 @@ void game_ui_state(imoq_ui_state* s)
             b.key = imoq_ui_key(c);
             b.serial = g_bubble_serial[i];
             b.frames_left = ccChat->cf[i];
-            b.on_screen = g_bubble_when[i] && g_swap_count + 1 - g_bubble_when[i] <= 2 ? 1 : 0;
+            b.on_screen = g_bubble_when[i] && gSwapCount.load() + 1 - g_bubble_when[i] <= 2 ? 1 : 0;
             memcpy(b.box, g_bubble_box[i], sizeof b.box);
             copy_name(b.name, c == static_cast<ccChar*>(pcLivePlayer) ? PlName() : (c->base ? c->base->name : ""));
             message_utf8(b.text, sizeof b.text, ccChat->data[i], -1);
         }
     }
     s->name_open = 0;
-    if (g_name_entry.when && g_swap_count + 1 - g_name_entry.when <= 2) { // (the registration screen: request 43)
+    if (g_name_entry.when && gSwapCount.load() + 1 - g_name_entry.when <= 2) { // (the registration screen: request 43)
         const NameEntryShown& n = g_name_entry;
         s->name_open = 1;
         s->name_stage = n.stage, s->name_waiting = n.waiting, s->name_field = n.field, s->name_selected = n.selected;

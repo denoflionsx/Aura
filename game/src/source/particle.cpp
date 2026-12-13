@@ -252,6 +252,23 @@ void ccThParticleStrDelete(void*)
     particleThreadStrFlag = 0;
 }
 
+void ccDetachParticles(const ccChar* character)
+{
+    for (auto* system : {particleSystem, particleSystemStr}) {
+        if (!system) {
+            continue;
+        }
+        for (auto* generator = system->gTop; generator; generator = generator->next) {
+            if (generator->syncPos == character->pos) {
+                generator->syncPos = nullptr;
+            }
+            if (generator->syncPos2 == character->pos) {
+                generator->syncPos2 = nullptr;
+            }
+        }
+    }
+}
+
 void ccParticleHitMark(float* pos)
 {
     ccParticleGenerator* gp;
@@ -391,9 +408,7 @@ void ccParticleNoDamage(ccChar* target)
     }
 }
 
-#ifdef PC_PORT
 void PC_UiElementalHit(ccChar* t, int element); // port/game/ui_state.cpp: UI mods' on("damage") elemental
-#endif
 // Critical-hit sparks, tinted by target attribute
 void ccParticleAttributeCritical(ccChar* target)
 {
@@ -403,9 +418,7 @@ void ccParticleAttributeCritical(ccChar* target)
     int col1;
     int col2;
 
-#ifdef PC_PORT
     PC_UiElementalHit(target, target->CheckCharAttribute(1));
-#endif
     switch (col1 = target->CheckCharAttribute(1)) {
     case 2:
 
@@ -829,8 +842,6 @@ ccParticleGenerator::ccParticleGenerator(
         gRateCnt = 0.0f;
     }
 
-    syncPosType = 0;
-    syncPosType2 = 0;
     strFlag = 0;
     pauseFlag = 0;
 
@@ -1204,30 +1215,18 @@ void ccParticleGenerator::Main()
     if (strEffectStopFlag && strFlag) {
         return;
     }
-    if (gSyncFlag && syncRot) {
-        sceVu0CopyVector(rot, (float*)syncRot);
-    }
-
-    if (syncPosType) {
-        if (gSyncFlag && syncPos) {
-            sceVu0AddVector(pos, offset, ((ccDummyPosRotChunk*)syncPos)->pos);
+    if (gSyncFlag) {
+        if (syncRot) {
+            sceVu0CopyVector(rot, syncRot);
+        }
+        if (syncPos) {
+            sceVu0AddVector(pos, offset, syncPos);
             pos[3] = 1.0f;
         }
-    }
-    else if (gSyncFlag && syncPos) {
-        sceVu0AddVector(pos, offset, (float*)syncPos);
-        pos[3] = 1.0f;
-    }
-
-    if (syncPosType2) {
-        if (gSyncFlag && syncPos2) {
-            sceVu0AddVector(pos2, offset2, ((ccDummyPosRotChunk*)syncPos2)->pos);
+        if (syncPos2) {
+            sceVu0AddVector(pos2, offset2, syncPos2);
             pos2[3] = 1.0f;
         }
-    }
-    else if (gSyncFlag && syncPos2) {
-        sceVu0AddVector(pos2, offset2, (float*)syncPos2);
-        pos2[3] = 1.0f;
     }
 
     sceVu0UnitMatrix(mat);
@@ -1780,7 +1779,7 @@ void ccParticle::Main()
         return;
     }
 
-    s = (ParticleUpdateScratch*)ccSpadAlloc(sizeof(ParticleUpdateScratch));
+    s = static_cast<ParticleUpdateScratch*>(ccSpadAlloc(sizeof(ParticleUpdateScratch)));
 
     switch (style) {
     case 0:
@@ -2005,7 +2004,7 @@ void ccParticle::Main()
     if (PC_IsFixedTick()) {
         cnt++;
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // Main for streamed-demo particles
@@ -2063,7 +2062,7 @@ void ccParticle::MainStr()
         return;
     }
 
-    s = (ParticleUpdateScratch*)ccSpadAlloc(sizeof(ParticleUpdateScratch));
+    s = static_cast<ParticleUpdateScratch*>(ccSpadAlloc(sizeof(ParticleUpdateScratch)));
 
     switch (style) {
     case 0:
@@ -2192,7 +2191,7 @@ void ccParticle::MainStr()
     if (PC_IsFixedTick()) {
         cnt++;
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 ccParticleCtrl::ccParticleCtrl(int n)
@@ -2389,6 +2388,7 @@ static inline void SetTexMod(ccParticleGenerator* gp, int tx)
 }
 
 ccConditionEffect::ccConditionEffect(ccChar* cp, int num)
+    : now(num)
 {
     int i;
     int tx1;
@@ -2400,13 +2400,6 @@ ccConditionEffect::ccConditionEffect(ccChar* cp, int num)
     float head;
     ccParticleEffectParam* ep;
     tx2 = tx1 = -1;
-
-    now = num;
-
-    for (i = 0; i < std::ssize(gene); i++) {
-        gene[i] = 0;
-    }
-    eff = 0;
 
     head = cp->base->height;
 
@@ -2811,7 +2804,7 @@ ccConditionEffect::ccConditionEffect(ccChar* cp, int num)
         eff = effAbilityUp(cp, num);
 
         if (eff) {
-            effSN = ((ccEffect*)eff)->sn;
+            effSN = eff->sn;
         }
 
         break;
@@ -2838,45 +2831,34 @@ ccConditionEffect::ccConditionEffect(ccChar* cp, int num)
         eff = effAbilityDown(cp, num);
 
         if (eff) {
-            effSN = ((ccEffect*)eff)->sn;
+            effSN = eff->sn;
         }
         break;
     }
 }
 
-// Fade out if now is 0, remove at once if -1
 ccConditionEffect::~ccConditionEffect()
 {
-    int i;
-    ccEffect* ep;
-
-    for (i = 0; i < std::ssize(gene); i++) {
-        if (gene[i]) {
-            if (now == 0) {
-                gene[i]->ParticleKill();
-            }
-            else if (now == -1) {
-                gene[i]->ParticleDelete();
-            }
-            gene[i] = 0;
+    for (auto* generator : gene) {
+        if (!generator) {
+            continue;
+        }
+        if (now == 0) {
+            generator->ParticleKill();
+        }
+        else if (now == -1) {
+            generator->ParticleDelete();
         }
     }
 
-    if (eff) {
-        ep = (ccEffect*)eff;
-
-        if (effSN == ep->sn) {
-            ep->endFlag = 1;
-        }
+    if (eff && effSN == eff->sn) {
+        eff->endFlag = 1;
     }
 }
 
 ccConditionEffect* setConditionEffect(ccChar* cp)
 {
-    ccConditionEffect* ep;
-
-    ep = new ccConditionEffect(cp, cp->GetConditionNum());
-    return ep;
+    return new ccConditionEffect(cp, cp->GetConditionNum());
 }
 
 void killConditionEffect(ccConditionEffect* ep)
@@ -2936,12 +2918,6 @@ void startParticleEffect(ccChar* cp, int num)
     }
 }
 
-inline void SetSyncPos2(ccParticleGenerator* gp, float* p)
-{
-    gp->syncPosType2 = 0;
-    gp->syncPos2 = p;
-}
-
 void startParticleEffect2(sceVu0FVECTOR* s, sceVu0FVECTOR* e, int num, int* sw)
 {
     int i;
@@ -2958,7 +2934,7 @@ void startParticleEffect2(sceVu0FVECTOR* s, sceVu0FVECTOR* e, int num, int* sw)
 
             if (gp->gSyncFlag) {
                 gp->SyncPos(*s);
-                SetSyncPos2(gp, *e);
+                gp->syncPos2 = *e;
             }
             else {
                 sceVu0CopyVector(gp->pos, *s);
@@ -3053,7 +3029,5 @@ int ccCheckParticleGenerator(ccParticleGenerator* gp)
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/particle_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/particle_registry.inc"

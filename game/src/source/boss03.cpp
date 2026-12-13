@@ -183,7 +183,6 @@ public:
         m_transparency = t;
         m_transSpd = t / anm->GetAnmFrameMax();
     }
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 22) {
@@ -205,7 +204,6 @@ public:
             sceVu0CopyVector(m_leafMarker.m_pos, pos); // the marker's smoke follows the leaf
         }
     }
-#endif
 }; /* size 0x29810 */
 
 class ccBoss03 : public ccBoss {
@@ -299,7 +297,6 @@ public:
     void HideDroppedLeaves(ccAnm* a);
     void OnThinkDashCenter();
     void OnThinkItemSkill();
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         // OnThinkWave's wave (primed: stepped since SetAnm).
@@ -310,7 +307,6 @@ public:
             worldman->SetActiveLayer(5);
         }
     }
-#endif
     // Revives the first resting leaf; returns its slave ID or -1
     int EntryLeaf(int on)
     {
@@ -419,7 +415,7 @@ void ccThBoss03(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss03Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         font->SetType(0);
@@ -1216,65 +1212,25 @@ void ccBoss03::ChangeAction(short n, short forbid, int af)
 
 void ccBoss03::SetupLeafObjPtr()
 {
-    ccSubstSearchResult res, res2, res3;
-    ccBoss03Leaf* leaf;
-    ccBoss03Leaf* slv;
-    int i;
-    int leafidx;
-    slv = (ccBoss03Leaf*)slaveCtrl[0];
+    auto* leaves = static_cast<ccBoss03Leaf*>(slaveCtrl[0]);
+    if (!leaves) {
+        return;
+    }
 
-    if (slv) {
-        anm->GetSubstAdrs("EXT_ex31leaf*", &res);
-        anm->GetSubstAdrs("OBJ_ex31ligh", &res2);
-        anm->GetSubstAdrs("OBJ_ex31les*", &res3);
+    ccSubstSearchResult objects, lights;
+    anm->GetSubstAdrs("EXT_ex31leaf*", &objects);
+    anm->GetSubstAdrs("OBJ_ex31ligh", &lights);
 
-#ifdef PC_PORT
-        // (the game reads the twelve leaves' and lights' entries whether found or not: Magus's
-        // data has no OBJ_ex31ligh, where a PS2 read past its table and this crashed on its
-        // empty one. Only the entries found are read; a leaf not named stays without.)
-        int nres = (int)res.entries.size(), nres2 = (int)res2.entries.size();
-        for (i = 0; i < 12; i++) {
-            slv[i].m_objLeaf = 0;
-            slv[i].m_objLight = 0;
+    for (int index = 0; index < 12; ++index) {
+        leaves[index].m_objLeaf = nullptr;
+        leaves[index].m_objLight = nullptr;
+    }
+    for (int index = 0; index < 12 && index < std::ssize(objects.entries); ++index) {
+        int slot = _GetLeafIndex(&objects.entries[index]);
+        if (slot >= 0 && slot < 12) {
+            leaves[slot].m_objLeaf = static_cast<ccObj*>(objects.entries[index].adrs);
+            leaves[slot].m_objLight = index < std::ssize(lights.entries) ? static_cast<ccObj*>(lights.entries[index].adrs) : nullptr;
         }
-        for (i = 0; i < 12 && i < nres; i++) {
-            leafidx = _GetLeafIndex(&res.entries[i]);
-            if (leafidx < 0 || leafidx >= 12) {
-                continue;
-            }
-            leaf = &slv[leafidx];
-            leaf->m_objLeaf = (ccObj*)res.entries[i].adrs;
-            leaf->m_objLight = i < nres2 ? (ccObj*)res2.entries[i].adrs : 0;
-        }
-#else
-        if (res.entries.empty()) {
-            for (i = 0; i < 12; i++) {
-                slv[i].m_objLeaf = 0;
-            }
-        }
-        else {
-            for (i = 0; i < 12; i++) {
-                leafidx = _GetLeafIndex(&res.entries[i]);
-
-                slv[leafidx].m_objLeaf = (ccObj*)res.entries[i].adrs;
-                leaf = &slv[leafidx];
-                leaf->m_objLight = (ccObj*)res2.entries[i].adrs;
-            }
-        }
-
-        if (res2.entries.empty()) {
-            for (i = 0; i < 12; i++) {
-                slv[i].m_objLight = 0;
-            }
-        }
-        else {
-            for (i = 0; i < 12; i++) {
-                leafidx = _GetLeafIndex(&res.entries[i]);
-
-                slv[leafidx].m_objLight = (ccObj*)res2.entries[i].adrs;
-            }
-        }
-#endif
     }
 }
 
@@ -1630,11 +1586,6 @@ void ccBoss03::OnThinkDataDrain()
     }
 }
 
-inline void FadeOutOf(ccAnimateObject* a, float s)
-{
-    a->SetFade(s, 0.5f, 15.0f);
-}
-
 void ccBoss03::OnThinkChase()
 {
     int cnt = actCount++;
@@ -1645,7 +1596,7 @@ void ccBoss03::OnThinkChase()
 
         HideCommandTarget(this);
 
-        FadeOutOf(&m_animateChase, transparency);
+        m_animateChase.SetFade(transparency, 0.5f, 15.0f);
 
         ccSeOn3D(0xE5, pos);
 
@@ -2983,7 +2934,7 @@ void ccBoss03Leaf::DeadEffect()
     sceVu0FVECTOR param;
     sceVu0FVECTOR p;
 
-    gen = g_leafDeadGen;
+    gen = &g_leafDeadGen;
     ff = g_leafDeadFF;
     gp = new ccParticleGenerator(gen, ff, 0, 0, 0);
     sceVu0CopyVector(gp->pos, pos);
@@ -3624,7 +3575,5 @@ void ccLeafMark::InitAtOnce()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss03_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss03_registry.inc"

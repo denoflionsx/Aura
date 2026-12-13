@@ -1,6 +1,7 @@
 // Fatal-signal reporting: prints the faulting address and a raw backtrace to stderr.
 // Resolve the addresses with `llvm-symbolizer --obj=imoq <addr>...` (or addr2line -f -C).
 // Installed by a high-priority constructor so it also covers static initialisation.
+#include "include/pc_frames.h"
 #include "ps2/game_hooks.h"
 
 #include <cstdint>
@@ -8,13 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 
-// Integer division by zero doesn't trap on the PS2: the R5900's DIV leaves LO = -1 (or +1 for
-// a negative dividend) and HI = the dividend, and MWCC emits no check, so game code relies on
-// it (e.g. ccScrollBar::SetPos with a one-page list). x86 raises #DE instead. The handlers
-// below recognise a faulting `div`/`idiv` r/m16, r/m32 or r/m64, store the R5900's results in
-// ax/dx, eax/edx or rax/rdx and resume after the instruction. INT_MIN / -1 (also #DE) yields
-// INT_MIN, 0. The 16-bit form comes from short operands (ccSkill::FallSystem: count % fsDelay[]).
-// Returns the instruction length, or 0 if `p` isn't such an instruction.
+
+#if defined(__x86_64__)
+// Resume x86 DIV/IDIV faults with the R5900 quotient and remainder.
 static int emulate_r5900_division(const uint8_t* p, uint64_t* rax, uint64_t* rdx)
 {
     const uint8_t* q = p;
@@ -98,10 +95,6 @@ static int emulate_r5900_division(const uint8_t* p, uint64_t* rax, uint64_t* rdx
     return static_cast<int>(q - p);
 }
 
-// Where in the run a crash happened (port/ps2/libgraph.cpp).
-extern "C" int g_swap_count;
-extern "C" long g_host_frame;
-
 // IMOQ_DIV_LOG=1: every distinct site, once (a census of the divisions still left to port:
 // docs/modernization.md, milestone 1); else the first five.
 static void note_division_fixup(const void* at)
@@ -127,6 +120,8 @@ static void note_division_fixup(const void* at)
         std::fprintf(stderr, "[crash] integer division by zero at %p: R5900 result substituted\n", at);
     }
 }
+
+#endif
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -167,27 +162,37 @@ static LONG WINAPI report(EXCEPTION_POINTERS* info)
         static_cast<unsigned long>(info->ExceptionRecord->ExceptionCode), where,
         info->ExceptionRecord->NumberParameters > 1 ? reinterpret_cast<void*>(info->ExceptionRecord->ExceptionInformation[1]) : nullptr,
         ps2::kernel_current_thread());
-    std::fprintf(stderr, "[crash] host frame %ld, game frame %d\n", g_host_frame, g_swap_count);
-    // imoq.exe offsets: add 0x400000 (the link base) before resolving with llvm-symbolizer.
+    std::fprintf(stderr, "[crash] host frame %ld, game frame %d\n", gHostFrame.load(), gSwapCount.load());
     std::fprintf(stderr, "[crash] imoq.exe loaded at %p\n", static_cast<void*>(GetModuleHandleW(nullptr)));
     CONTEXT ctx = *info->ContextRecord;
+#if defined(__aarch64__)
+    auto& pc = ctx.Pc;
+    std::fprintf(stderr, "[crash] pc=%llx lr=%llx fp=%llx sp=%llx\n", pc, ctx.Lr, ctx.Fp, ctx.Sp);
+#else
+    auto& pc = ctx.Rip;
     std::fprintf(stderr, "[crash] rip=%llx rax=%llx rbx=%llx rcx=%llx rdx=%llx\n[crash] rsi=%llx rdi=%llx rbp=%llx rsp=%llx\n",
         ctx.Rip, ctx.Rax, ctx.Rbx, ctx.Rcx, ctx.Rdx, ctx.Rsi, ctx.Rdi, ctx.Rbp, ctx.Rsp);
-    // Unwind the faulting thread from the exception context.
-    for (int i = 0; i < 48 && ctx.Rip; i++) {
-        describe(reinterpret_cast<void*>(ctx.Rip), where, sizeof(where));
+#endif
+    for (int index = 0; index < 48 && pc; index++) {
+        describe(reinterpret_cast<void*>(pc), where, sizeof(where));
         std::fprintf(stderr, "[crash]   %s\n", where);
         DWORD64 image_base = 0;
-        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &image_base, nullptr);
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(pc, &image_base, nullptr);
         if (!fn) {
-            // Leaf function: the return address is on top of the stack.
-            ctx.Rip = *reinterpret_cast<DWORD64*>(ctx.Rsp);
+#if defined(__aarch64__)
+            if (pc == ctx.Lr) {
+                break;
+            }
+            pc = ctx.Lr;
+#else
+            pc = *reinterpret_cast<DWORD64*>(ctx.Rsp);
             ctx.Rsp += 8;
+#endif
             continue;
         }
         void* handler_data = nullptr;
         DWORD64 frame = 0;
-        RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, ctx.Rip, fn, &ctx, &handler_data, &frame, nullptr);
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, pc, fn, &ctx, &handler_data, &frame, nullptr);
     }
     std::fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
@@ -226,7 +231,7 @@ static void log_to_file_without_parent_console()
             slash = c + 1;
         }
     }
-    // IMOQ_LOG_NAME=file: another name, e.g. for a second copy of the game (online testing).
+    // IMOQ_LOG_NAME overrides the log filename.
     const char* name = std::getenv("IMOQ_LOG_NAME");
     if (name && *name && std::strlen(name) < static_cast<size_t>(path + MAX_PATH - slash) && !std::strpbrk(name, "\\/:")) {
         for (const char* c = name; *c; c++) {
@@ -242,6 +247,7 @@ static void log_to_file_without_parent_console()
     }
 }
 
+#if defined(__x86_64__)
 static LONG WINAPI division_fixup(EXCEPTION_POINTERS* info)
 {
     DWORD code = info->ExceptionRecord->ExceptionCode;
@@ -257,11 +263,14 @@ static LONG WINAPI division_fixup(EXCEPTION_POINTERS* info)
     ctx->Rip += static_cast<DWORD64>(len);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
+#endif
 
 __attribute__((constructor(101))) static void install_crash_handler()
 {
     log_to_file_without_parent_console();
+#if defined(__x86_64__)
     AddVectoredExceptionHandler(1, division_fixup);
+#endif
     SetUnhandledExceptionFilter(report);
     signal(SIGABRT, report_abort);
 }
@@ -318,7 +327,7 @@ static void on_sigfpe(int sig, siginfo_t* info, void* context)
 static void report(int sig, siginfo_t* info, void* context)
 {
     char line[256];
-    int len = std::snprintf(line, sizeof(line), "[crash] signal %d, fault address %p, host frame %ld, game frame %d\n", sig, info->si_addr, g_host_frame, g_swap_count);
+    int len = std::snprintf(line, sizeof(line), "[crash] signal %d, fault address %p, host frame %ld, game frame %d\n", sig, info->si_addr, gHostFrame.load(), gSwapCount.load());
     (void)!write(STDERR_FILENO, line, static_cast<size_t>(len));
 #if defined(__x86_64__)
     if (context) {
@@ -328,6 +337,12 @@ static void report(int sig, siginfo_t* info, void* context)
             (unsigned long long)r[REG_RIP], (unsigned long long)r[REG_RAX], (unsigned long long)r[REG_RBX],
             (unsigned long long)r[REG_RCX], (unsigned long long)r[REG_RDX], (unsigned long long)r[REG_RSI],
             (unsigned long long)r[REG_RDI], (unsigned long long)r[REG_RBP], (unsigned long long)r[REG_RSP]);
+        (void)!write(STDERR_FILENO, line, static_cast<size_t>(len));
+    }
+#elif defined(__aarch64__)
+    if (context) {
+        const auto& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
+        len = std::snprintf(line, sizeof(line), "[crash] pc=%llx lr=%llx fp=%llx sp=%llx\n", registers.pc, registers.regs[30], registers.regs[29], registers.sp);
         (void)!write(STDERR_FILENO, line, static_cast<size_t>(len));
     }
 #endif

@@ -4,7 +4,6 @@
 //   (port/vk/shaders/bindings.slang), read from the frame's stream buffer at a dynamic offset.
 // - One stream buffer a frame holds everything made per frame (draw uniforms, bones, the dynamic
 //   and UI vertices, shadow volumes, push blocks), written once before the frame is submitted.
-// - No MSAA, no map or portrait pictures (UI mods aren't in the web build), no screenshots.
 // - Lifetimes are WebGPU's: a texture or buffer dropped while queued work uses it stays until done.
 #include "web/wgpu_renderer.h"
 #ifdef IMOQ_UI_MODS
@@ -297,7 +296,7 @@ private:
     const Tex& get_texture(const render::MaterialState& mat);
     bool upload_texture(const uint8_t* rgba, uint32_t w, uint32_t h, bool mips, Tex& out);
     wgpu::Buffer upload_buffer(const void* data, size_t bytes, wgpu::BufferUsage usage);
-    void apply_invalidations(uint64_t frame_id, const std::vector<uint64_t>& dead);
+    void apply_invalidations(uint64_t frame_id, const std::vector<const void*>& dead);
     void evict_textures();
     wgpu::Sampler sampler(host::TextureFilterMode mode, uint64_t clamp, uint64_t tex1) const;
     wgpu::Sampler ui_sampler(uint64_t clamp, bool nearest) const;
@@ -335,9 +334,9 @@ private:
     wgpu::Buffer dummy_ssbo_;
     std::unordered_map<TextureKey, Tex, TextureKeyHash> textures_;
     uint64_t tex_bytes_ = 0;
-    std::unordered_map<uint64_t, StaticMesh> static_meshes_;
-    std::unordered_map<uint64_t, SkinnedMesh> skinned_meshes_;
-    std::unordered_map<uint64_t, ShadowMesh> shadow_meshes_;
+    std::unordered_map<const void*, StaticMesh> static_meshes_;
+    std::unordered_map<const void*, SkinnedMesh> skinned_meshes_;
+    std::unordered_map<const void*, ShadowMesh> shadow_meshes_;
     uint64_t last_inv_frame_ = 0;
     std::unordered_map<std::pair<const void*, const void*>, wgpu::BindGroup, PairHash> tex_groups_;
 
@@ -971,11 +970,11 @@ void Renderer::evict_textures()
     }
 }
 
-void Renderer::apply_invalidations(uint64_t frame_id, const std::vector<uint64_t>& dead)
+void Renderer::apply_invalidations(uint64_t frame_id, const std::vector<const void*>& dead)
 {
     if (frame_id == 0 || frame_id == last_inv_frame_) return;
     last_inv_frame_ = frame_id;
-    for (uint64_t k : dead) {
+    for (const void* k : dead) {
         static_meshes_.erase(k);
         skinned_meshes_.erase(k);
         shadow_meshes_.erase(k);
@@ -984,7 +983,9 @@ void Renderer::apply_invalidations(uint64_t frame_id, const std::vector<uint64_t
 
 const StaticMesh* Renderer::get_static_mesh(const render::StaticMeshCmd& m)
 {
-    if (m.mesh_key == 0 || !m.src_vertex || !m.src_normal || m.vertex_num < 3) return nullptr;
+    if (!m.mesh_key || !m.src_vertex || !m.src_normal || m.vertex_num < 3) {
+        return nullptr;
+    }
     if (auto it = static_meshes_.find(m.mesh_key); it != static_meshes_.end()) {
         const auto& c = it->second;
         if (c.src_vertex == m.src_vertex && c.src_normal == m.src_normal && c.src_color == m.src_color
@@ -1010,7 +1011,9 @@ const StaticMesh* Renderer::get_static_mesh(const render::StaticMeshCmd& m)
 
 SkinnedMesh* Renderer::get_skinned_mesh(const render::SkinnedMeshCmd& m)
 {
-    if (m.mesh_key == 0) return nullptr;
+    if (!m.mesh_key) {
+        return nullptr;
+    }
     if (auto it = skinned_meshes_.find(m.mesh_key); it != skinned_meshes_.end()) {
         auto& c = it->second;
         if (c.src_cs_bone_data == m.src_cs_bone_data && c.src_cs_bone_size == m.src_cs_bone_size
@@ -1043,7 +1046,9 @@ SkinnedMesh* Renderer::get_skinned_mesh(const render::SkinnedMeshCmd& m)
 
 const ShadowMesh* Renderer::get_shadow_mesh(const render::ShadowVolumeCmd& s)
 {
-    if (s.mesh_key == 0) return nullptr;
+    if (!s.mesh_key) {
+        return nullptr;
+    }
     if (auto it = shadow_meshes_.find(s.mesh_key); it != shadow_meshes_.end()) {
         const auto& c = it->second;
         if (c.src_cs_bone_data == s.src_cs_bone_data && c.src_cs_bone_size == s.src_cs_bone_size && c.src_normal_count == s.normal_count) return &c;

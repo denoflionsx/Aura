@@ -1,6 +1,3 @@
-// Native Vulkan renderer C/C++98 bridge included by game/ units.
-// Commands travel in ccLayer's double-buffered ccDrawPacketCtrl via VIF 0x0F packets
-// to preserve layer ordering, ccDLSort, and flipFlag frozen layers.
 #ifndef PC_VK_RENDER_H
 #define PC_VK_RENDER_H
 
@@ -10,22 +7,17 @@ extern "C" {
 
 int PC_VkActive(void);
 int PC_VkPadFrustumCull(void);
-/* UI mods' map picture (port/game/hud_scale.cpp): whether a mod draws it (lately), and the minimap
-   layer's SCISSOR_1 value this frame (0: no map) with whether its draws stay off the screen. */
 int PC_VkMapWanted(void);
 void PC_VkSetMapLayer(unsigned long long scissor, int offscreen);
-/* The map layer's tags (syslayer.cpp AddAll, while a mod wants the picture): its draws are those
-   between a call with a non-null argument and one with null. */
 void PC_VkMapTag(void* begin);
-/* UI mods' portraits (port/game/heads.cpp): whether a mod draws one (lately); the heads layers'
-   tags (their draws go into the heads picture, not the screen), and each slot's view (its draws are
-   that slot's: their scissor, the slot's frame on the screen, fills the slot's square). */
 int PC_VkHeadsWanted(void);
 void PC_VkHeadTag(void* begin);
 void PC_VkSetHeadView(int slot, const void* view);
 
 typedef struct PcVkStaticMesh {
-    unsigned long long instanceId, cameraId, meshKey;
+    const void* instanceId;
+    const void* cameraId;
+    const void* meshKey;
     float localWorld[4][4], worldView[4][4], viewScreen[4][4];
     float lightNormal[4][4], lightColor[4][4];
     float fog[4];
@@ -41,7 +33,9 @@ typedef struct PcVkStaticMesh {
 } PcVkStaticMesh;
 
 typedef struct PcVkSkinnedMesh {
-    unsigned long long instanceId, cameraId, meshKey;
+    const void* instanceId;
+    const void* cameraId;
+    const void* meshKey;
     float localWorld[4][4], worldView[4][4], viewScreen[4][4];
     float lightNormal[4][4], lightColor[4][4];
     float fog[4];
@@ -56,7 +50,9 @@ typedef struct PcVkSkinnedMesh {
 } PcVkSkinnedMesh;
 
 typedef struct PcVkShadowVolume {
-    unsigned long long instanceId, cameraId, meshKey;
+    const void* instanceId;
+    const void* cameraId;
+    const void* meshKey;
     float localWorld[4][4], worldView[4][4], viewScreen[4][4];
     float lightNormal[4], shadowVector[4];
     float vertexScale;

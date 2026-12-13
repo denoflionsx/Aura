@@ -6,46 +6,41 @@
 
 namespace imoq {
 
-// Copies a NUL-terminated string into a fixed buffer, truncating text that does not fit.
-// Logs text that did not fit, so undersized buffers show up in the console.
-inline void ReportTruncation(unsigned int size, const char* text)
+inline void ReportTruncation(size_t size, const char* text)
 {
-    printf("imoq: text truncated to %u bytes: %.48s\n", size - 1, text);
+    printf("Aura: text truncated to %zu bytes: %.48s\n", size - 1, text);
 }
 
-template <unsigned int N> inline void CopyText(char (&dst)[N], const char* src)
+template <size_t N> inline void CopyText(char (&dst)[N], const char* src)
 {
-    if (strlen(src) >= N) {
-        ReportTruncation(N, src);
-    }
-    strncpy(dst, src, N - 1);
-    dst[N - 1] = '\0';
-}
-
-// Appends to a NUL-terminated string in a fixed buffer, truncating text that does not fit.
-template <unsigned int N> inline void AppendText(char (&dst)[N], const char* src)
-{
-    const unsigned int len = strlen(dst);
-    if (len + strlen(src) >= N) {
-        ReportTruncation(N, src);
-    }
-    if (len < N - 1) {
-        strncpy(dst + len, src, N - 1 - len);
+    strncpy(dst, src, N);
+    if (dst[N - 1]) {
         dst[N - 1] = '\0';
+        ReportTruncation(N, dst);
     }
 }
 
-// sprintf into a fixed buffer, truncating output that does not fit.
-template <unsigned int N, class... Args> inline int FormatText(char (&dst)[N], const char* fmt, Args... args)
+template <size_t N> inline void AppendText(char (&dst)[N], const char* src)
 {
-    const int len = snprintf(dst, N, fmt, args...);
-    if (len >= static_cast<int>(N)) {
+    const size_t length = strnlen(dst, N);
+    if (length < N) {
+        strncpy(dst + length, src, N - length);
+    }
+    if (dst[N - 1]) {
+        dst[N - 1] = '\0';
+        ReportTruncation(N, dst);
+    }
+}
+
+template <size_t N, class First, class... Args> inline int FormatText(char (&dst)[N], const char* fmt, First first, Args... args)
+{
+    const int len = snprintf(dst, N, fmt, first, args...);
+    if (len > 0 && static_cast<size_t>(len) >= N) {
         ReportTruncation(N, dst);
     }
     return len;
 }
 
-// Number of decimal digits in a non-negative value (at least 1).
 constexpr int DecimalDigits(int value)
 {
     int digits = 1;

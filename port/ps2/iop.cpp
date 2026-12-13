@@ -1,12 +1,11 @@
-// The IOP (I/O processor) side of the SDK. The PC port has no second processor: its
-// work (disc, sound, memory card, pads) is done by the host, so the calls that manage
-// the IOP itself succeed immediately. RPC services are replaced function by function.
+// The host handles IOP services synchronously.
 #include "ps2/memory.h"
 #include "ps2/iop.h"
 #include "ps2/ps2_log.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "sif.h"
+#include "sifdev.h"
 #include "sifrpc.h"
 
 #include <cstring>
@@ -76,9 +75,12 @@ int sceSifLoadModule(const char* filename, int, const char*)
     return 1;
 }
 
-// IOP memory is never dereferenced on the EE side; it only travels back in RPC calls.
-void* sceSifAllocIopHeap(unsigned int size)
+// An offset in IOP memory, never a host pointer.
+int sceSifAllocIopHeap(unsigned int size)
 {
+    if (!size || size > ps2::kIopRamSize) {
+        return -1;
+    }
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
     size = (size + 63) & ~63u;
@@ -90,26 +92,26 @@ void* sceSifAllocIopHeap(unsigned int size)
         g_iop_free.erase(it);
     }
     else {
+        if (size > ps2::kIopRamSize - g_iop_heap) {
+            ps2_log("[iop] out of IOP memory (%u bytes requested)", size);
+            return -1;
+        }
         addr = g_iop_heap;
         g_iop_heap += size;
-        if (g_iop_heap > 0x00200000) {
-            ps2_log("[iop] IOP heap past 2 MiB (0x%x); SIF DMA there is dropped", g_iop_heap);
-        }
     }
     g_iop_used[addr] = size;
-    return reinterpret_cast<void*>(static_cast<__UINTPTR_TYPE__>(addr));
+    return static_cast<int>(addr);
 }
 
-int sceSifFreeIopHeap(void* p)
+int sceSifFreeIopHeap(int address)
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
-    auto addr = static_cast<unsigned int>(reinterpret_cast<__UINTPTR_TYPE__>(p));
-    auto it = g_iop_used.find(addr);
+    auto it = g_iop_used.find(address);
     if (it == g_iop_used.end()) {
         return -1;
     }
-    g_iop_free.emplace(it->second, addr);
+    g_iop_free.emplace(it->second, it->first);
     g_iop_used.erase(it);
     return 0;
 }
@@ -118,8 +120,8 @@ int sceSifFreeIopHeap(void* p)
 unsigned int sceSifSetDma(sceSifDmaData* sdd, int len)
 {
     ps2::HostAllocScope host_alloc;
-    for (int i = 0; sdd && i < len; i++) {
-        ps2::sound_sif_dma(static_cast<uint32_t>(sdd[i].addr), reinterpret_cast<const void*>(sdd[i].data), sdd[i].size);
+    for (int index = 0; sdd && index < len; index++) {
+        ps2::sound_sif_dma(sdd[index].addr, sdd[index].data, sdd[index].size);
     }
     return 1;
 }

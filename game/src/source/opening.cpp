@@ -52,7 +52,6 @@ static inline unsigned char CurRepeat(ccOpening_Control* p, unsigned int key)
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The title menu's items with the mouse: each item's place on screen (its text and icon, measured as
@@ -92,9 +91,6 @@ static int PC_ItemAt(float x, float y, int count)
     return -1;
 }
 #define PC_ITEM_DRAW(a, n) PC_ItemDraw(&(a), n)
-#else
-#define PC_ITEM_DRAW(a, n) (a).Draw()
-#endif
 
 inline ccCoord* GetObjCoord(ccAnm* a, const char* name)
 {
@@ -592,11 +588,9 @@ void ccOpening_Control::AllDraw()
     m_A_BACK[0].Draw();
     m_A_BACK[1].Draw();
     m_A_BACK[2].Draw();
-#ifdef PC_PORT
     for (int n = 0; n < 5; n++) {
         pc_item_shown[n] = 0;
     }
-#endif
     PC_ITEM_DRAW(m_A_APP[0], 0);
     PC_ITEM_DRAW(m_A_APP[1], 1);
     PC_ITEM_DRAW(m_A_APP[2], 2);
@@ -1003,7 +997,6 @@ void ccOpening_Control::PlayOpeningStream()
         break;
     }
 
-#ifdef PC_PORT
     // The stream is only there while it plays: skipped at once (a test boot's), it can start and
     // end before this thread looks (as ccEventStream)
     while ((ccs = ccGetStreamAdrs()) == 0 && tsmStrm->param[0] != -1) {
@@ -1012,15 +1005,6 @@ void ccOpening_Control::PlayOpeningStream()
     while (ccs && !(ccs->state & (8 | 0x20))) {
         ccBreathThread(1);
     }
-#else
-    while ((ccs = ccGetStreamAdrs()) == 0) {
-        ccBreathThread(1);
-    }
-
-    while (!(ccs->state & 8)) {
-        ccBreathThread(1);
-    }
-#endif
 
     FlashFlg = 1;
 
@@ -1107,7 +1091,6 @@ void ccOpening_Control::PlayNeutral()
     switch (m_NutAct) {
     case 0:
         MoveCurNut();
-#ifdef PC_PORT
         {
             float x, y;
             int n = PC_PointerMoved(&x, &y) ? PC_ItemAt(x, y, m_Max_CurNO) : -1;
@@ -1130,7 +1113,6 @@ void ccOpening_Control::PlayNeutral()
                 break;
             }
         }
-#endif
         if (ccSys->pad[0].push & saveData->assignPADok) {
             m_NutAct++;
 

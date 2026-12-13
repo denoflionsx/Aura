@@ -1,6 +1,8 @@
 #ifndef SYSTEM_H
 #define SYSTEM_H
 
+#include "cchalt.h"
+#include "pc_memory.h"
 #include "eetypes.h"
 #include "libdma.h"
 #include "libgraph.h"
@@ -210,9 +212,8 @@ public:
     /* 0x251 */ unsigned char pMeterSW;
     /* 0x252 */ unsigned char memStatusSW;
     /* 0x253 */ unsigned char pad0[2];
-    /* 0x258 */ unsigned int spadCallAdrs;
-    /* 0x25C */ upointer spadAdrs;
-    /* 0x260 */ upointer spadWork;
+    /* 0x25C */ u8* spadAdrs;
+    /* 0x260 */ u8* spadWork;
     /* 0x264 */ unsigned char spadSw;
     /* 0x268 */ ccPad pad[2];
     /* 0x350 */ int padfd;
@@ -277,15 +278,20 @@ int ccGetTexBuffSizeSub(unsigned char psm, unsigned short w, unsigned short h);
 signed short ccGetBuffAdrs(unsigned char type, short fx, short fy);
 signed short ccGetPageAdrs(unsigned char type, short fx, short fy);
 
-// Free by restoring spadAdrs
-inline void* ccSpadAlloc(int size)
+inline void* ccSpadAlloc(usize size)
 {
-    void* p;
+    u8* start = ccSys->spadAdrs;
+    usize used = start - ccSys->spadWork;
+    if (used > kScratchpadSize || size > kScratchpadSize - used) {
+        ccHalt();
+    }
+    ccSys->spadAdrs += (size + 15) & ~usize{15};
+    return start;
+}
 
-    size = (size + 15) & ~15;
-    p = (void*)ccSys->spadAdrs;
-    ccSys->spadAdrs += size;
-    return p;
+inline void ccSpadFree(void* start)
+{
+    ccSys->spadAdrs = static_cast<u8*>(start);
 }
 
 static inline const char* ccSysMenuDash()

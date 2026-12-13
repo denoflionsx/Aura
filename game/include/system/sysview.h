@@ -18,8 +18,6 @@ public:
     /* 0x0C */ float viewRange;
     /* 0x10 */ sceVu0FMATRIX matrix;
 
-#ifndef LIBCC3D_IMPL
-    // Not in libcc3d's view: it never constructs defaultCamera
     ccCam()
     {
         Init(0);
@@ -30,7 +28,6 @@ public:
         Init(chunk);
     }
 
-#endif
     ~ccCam()
     {
     }
@@ -120,9 +117,7 @@ inline ccView::~ccView()
     }
 }
 
-#ifdef PC_PORT
 void PC_LayerFullWidth(ccView* v, int* x16, int* w16);
-#endif
 void ccSetViewScreenClipMatrix(
     float (*m)[4],
     float (*mc)[4],

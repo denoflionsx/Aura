@@ -163,10 +163,8 @@ void ccGameOverNoise::NOISE()
     case 3:
         ccSys->SetClearColor(0);
 
-        if (game->GetArea() == 2) {
-            if (worldman->dungeon[game->GetDungeon()]) {
-                worldman->dungeon[game->GetDungeon()]->fog = 0;
-            }
+        if (auto* dungeon = worldman->Current_Dungeon()) {
+            dungeon->fog = 0;
         }
 
         Noise();
@@ -387,7 +385,5 @@ ccGameOverNoise::~ccGameOverNoise()
     delete noiz;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/gameover_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/gameover_registry.inc"

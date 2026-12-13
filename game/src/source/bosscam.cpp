@@ -436,7 +436,7 @@ void ccBossCam::SetTransfer()
                 sceVu0SubVector(temp, CamPos, CamView);
 
                 TempRan = fabs(temp[1]);
-                tr = fabs(TempRan - Range);
+                tr = abs(TempRan - Range);
 
                 if (fabs(CamPos[1]) < Range) {
                     Range = MoveTransfer[1] + tr;

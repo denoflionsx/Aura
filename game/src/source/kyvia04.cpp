@@ -271,7 +271,7 @@ void ccThKyvia04(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThKyvia04Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
 
@@ -1310,8 +1310,8 @@ void ccBossKyvia04::SwitchDeadCheck()
     else if (SlaveCore->kAtkFlg == 3) {
         SlaveCore->SetAtkFlag(2);
     }
-    else if (SlaveCore->kDmgFlg == 4) { // Always true
-        if (actNum != 2 || actNum != 1) {
+    else if (SlaveCore->kDmgFlg == 4) {
+        if (actNum != 2 && actNum != 1) {
             ChangeAction(2, 0, 4);
         }
         SlaveCore->kDmgFlg = 0;
@@ -3585,7 +3585,5 @@ int ccBossKyvia04::EntrySlave(int sn, int on)
     return ret;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/kyvia04_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/kyvia04_registry.inc"

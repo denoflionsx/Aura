@@ -1,33 +1,16 @@
 #!/usr/bin/env python3
-"""Run the decomp's test scenarios (tools/runner/pcsx2_test.py, story_vol1-4.py, side_vol1-4.py) on
-the PC port instead of PCSX2.
+"""Run PINE scenarios against Aura. Story saves go to IMOQ_STORY_SAVES or build/story-saves.
 
-The port serves the same test hook over PINE (--test-hook; port/ps2/pine_server.cpp) at fixed
-addresses (port/game/test_hook.cpp), so pcsx2_test.py's driver (its --pine half) runs unchanged;
-this script is the half that launched PCSX2: it starts the game, hands the driver those addresses,
-keeps a copy of the save after each story group and closes the game at the end.
-
-The game runs in a window, so a failing run can be watched (--headless for none). Its card is
-<work>/memcard; story saves are kept in build/story-saves (IMOQ_STORY_SAVES), as folders.
-
-Under WSL, --windows runs the Windows build (imoq.exe in D:\\Claude\\imoq_superrom by default, with
-its base.zip, work folder runner\\) on the Windows desktop: WSL's NAT networking keeps Windows'
-127.0.0.1 from Linux, so the driver then runs with Windows' python.exe, as pcsx2_test.py does.
-
-usage (from the repository):
-  tools/runner/port_test.py --test desktop
-  tools/runner/port_test.py --test field --words 0,13,26
-  tools/runner/port_test.py --test story --from 1 --to 3
-  tools/runner/port_test.py --test story --resume --from 4 --to 10
-  tools/runner/port_test.py --test story --side 50,51
-
-Everything after the port's own options goes to pcsx2_test.py as it is (see its --help).
+    python3 tools/runner/port_test.py --test desktop
+    python3 tools/runner/port_test.py --test story --from 1 --to 4
+    python3 tools/runner/port_test.py --test story --resume --from 5 --to 10
 """
+
 import argparse
 import json
 import os
+import shlex
 import shutil
-import signal
 import socket
 import subprocess
 import threading
@@ -49,16 +32,15 @@ SAVE_CELL_VA = 0x00100C00  # the saveData pointer: holds SAVE_VA
 SAVE_VA = 0x01000000
 
 
-def default_exe():
-    name = 'imoq.exe' if os.name == 'nt' else 'imoq'
-    return ROOT / 'build' / ('sr-windows' if os.name == 'nt' else 'sr-linux') / name
-
-
-WINDOWS_DIR = Path('/mnt/d/Claude/imoq_superrom')
+def default_exe(windows):
+    if windows or os.name == 'nt':
+        folder = 'windows' if windows else 'windows-clang'
+        return ROOT / 'build' / folder / 'imoq.exe'
+    return ROOT / 'build/linux/imoq'
 
 
 def winpath(p):
-    return subprocess.run(['wslpath', '-w', str(p)], capture_output=True, text=True).stdout.strip()
+    return subprocess.check_output(['wslpath', '-w', str(p)], text=True).strip()
 
 
 def pine_up(timeout, windows=False):
@@ -145,22 +127,21 @@ def side_resume_point(groups, start):
     return -1
 
 
-# ---------------------------------------------------------------- main
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--windows', action='store_true', help='under WSL: run the Windows build on the Windows desktop')
-    ap.add_argument('--exe', type=Path, help='the port (default: build/sr-linux/imoq; with --windows D:\\Claude\\imoq_superrom\\imoq.exe)')
-    ap.add_argument('--base', type=Path, help='its base.zip ($IMOQ_BASE; default build/sr-base/base.zip, or the exe\'s folder\'s)')
-    ap.add_argument('--work', type=Path, help='working folder: memcard/, imoq.ini (default build/runner, or runner\\ beside the exe)')
+    ap.add_argument('--exe', type=Path, help='path to the game binary')
+    ap.add_argument('--base', type=Path, help='game data (IMOQ_BASE or base.zip beside the game)')
+    ap.add_argument('--work', type=Path, help='working folder for the card, settings and logs')
     ap.add_argument('--card', type=Path, help='copy this memory card folder in first (for --load)')
     ap.add_argument('--headless', action='store_true', help='no window, no sound')
     ap.add_argument('--debug-mode', choices=('on', 'off', 'auto'), default='auto',
-                    help="the decomp's debug mode (no party damage ...): auto is on for story and drain runs")
+                    help="auto protects the party during story and drain runs")
     ap.add_argument('--keep', action='store_true', help='leave the game running at the end')
-    ap.add_argument('--game-args', default='', help='more arguments for the game')
-    ap.add_argument('--test', default='desktop')
-    ap.add_argument('--load')
+    ap.add_argument('--game-args', default='', help='additional game arguments')
+    ap.add_argument('--test', default='desktop', help='drain runs the first Data Bug fight unless --load or --words selects a field test')
+    ap.add_argument('--words', help='three comma-separated Chaos Gate word IDs')
+    ap.add_argument('--load', metavar='VOL:SLOT')
     ap.add_argument('--from', dest='first', type=int, default=1)
     ap.add_argument('--to', dest='last', type=int, default=317)
     ap.add_argument('--resume', action='store_true')
@@ -168,14 +149,9 @@ def main():
     ap.add_argument('--side')
     ap.add_argument('--stop-after-gate', action='store_true')
     args, rest = ap.parse_known_args()
-    if args.windows:
-        args.exe = args.exe or WINDOWS_DIR / 'imoq.exe'
-        args.base = args.base or args.exe.parent / 'base.zip'
-        args.work = args.work or args.exe.parent / 'runner'
-    else:
-        args.exe = args.exe or default_exe()
-        args.base = args.base or Path(os.environ.get('IMOQ_BASE', ROOT / 'build' / 'sr-base' / 'base.zip'))
-        args.work = args.work or ROOT / 'build' / 'runner'
+    args.exe = (args.exe or default_exe(args.windows)).resolve()
+    args.base = args.base or Path(os.environ.get('IMOQ_BASE', args.exe.parent / 'base.zip'))
+    args.work = args.work or (args.exe.parent / 'runner' if args.windows else ROOT / 'build/runner')
 
     if not args.exe.exists():
         raise SystemExit(f'{args.exe} not found (build it, or --exe)')
@@ -190,13 +166,29 @@ def main():
     if args.card:
         shutil.copytree(args.card, card, dirs_exist_ok=True)
 
-    # Story starting points (pcsx2_test.py's linux_main, with saves as folders)
     contents = {'main': 0, 'side': []}
-    driver = ['--test', args.test]
+    driver = []
+    if args.test == 'drain' and not args.load and args.words is None:
+        # Ordinary enemies die in one debug hit. G14 requires an actual Data Drain.
+        args.test = 'story'
+        args.last = 14
+        args.from_save = args.from_save or latest_main_save_before(args.last)
+        driver.append('--require-drain')
+    driver += ['--test', args.test]
+    if args.words is not None:
+        driver += ['--words', args.words]
+
     first, load = args.first, args.load
+    if args.from_save is not None and not args.side:
+        if not save_path(args.from_save).is_dir():
+            raise SystemExit(f'no kept G{args.from_save} save in {STORY_SAVES}')
+        restore_save(args.from_save, card)
+        contents = save_contents(args.from_save) or {'main': args.from_save, 'side': []}
+        first, load = contents['main'], '4:1'
+        driver.append('--test-card')
     if args.test == 'story':
-        sys.path.insert(0, str(HERE))
         if args.side:
+            sys.path.insert(0, str(HERE))
             import story_side
             groups = story_side.with_prerequisites([int(g) for g in args.side.split(',') if g.strip()])
             start = story_side.start_group(groups)
@@ -216,13 +208,7 @@ def main():
             print(f"  sidequests {groups} from a save holding G{contents['main']} and {contents['side']}")
             driver += ['--side', ','.join(map(str, groups))]
             load = '4:1'
-        elif args.from_save:
-            if not save_path(args.from_save).is_dir():
-                raise SystemExit(f'no kept G{args.from_save} save in {STORY_SAVES}')
-            restore_save(args.from_save, card)
-            contents = save_contents(args.from_save) or {'main': args.from_save, 'side': []}
-            first, load = contents['main'], '4:1'
-        elif args.resume:
+        elif args.resume and args.from_save is None:
             group = latest_main_save_before(args.first)
             if group is None:
                 raise SystemExit(f'no kept save from before G{args.first} in {STORY_SAVES}')
@@ -239,22 +225,29 @@ def main():
     base = winpath(args.base.resolve()) if args.windows else str(args.base.resolve())
     game = [str(args.exe), '--base', base, '--no-mods', '--test-hook', str(PINE_PORT)]
     game += ['--debug-mode'] if debug else []
-    game += args.game_args.split()
-    env = dict(os.environ) if args.windows else dict(os.environ, IMOQ_MEMCARD=str(card))  # (Windows: memcard\\ in its folder)
+    game += shlex.split(args.game_args, posix=os.name != 'nt')
+    env = dict(os.environ, IMOQ_MEMCARD=str(card), IMOQ_NO_LOG_FILE='1')
+    if args.windows:
+        env['WSLENV'] = env.get('WSLENV', '') + ':IMOQ_MEMCARD/pw:IMOQ_NO_LOG_FILE/w'
     if args.headless:
-        env.update(SDL_VIDEO_DRIVER='offscreen', SDL_AUDIO_DRIVER='dummy')
+        env.update(SDL_VIDEO_DRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
+        if '--gs-backend' not in game:
+            game += ['--gs-backend', 'builtin']
+        if args.windows:
+            env['WSLENV'] = env.get('WSLENV', '') + ':SDL_VIDEO_DRIVER/w:SDL_AUDIO_DRIVER/w'
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
-    out = open(work / 'game.txt', 'w')
-    proc = subprocess.Popen(game, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT)
+    with (work / 'game.txt').open('w') as out:
+        proc = subprocess.Popen(game, cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT)
     print(f'  the game started (pid {proc.pid}){" with debug mode" if debug else ""}', flush=True)
     if not pine_up(60, args.windows):
         print('  the game did not open the test hook')
         proc.kill()
+        proc.wait()
         return 1
 
     python = ['python.exe', '-u', winpath(DRIVER)] if args.windows else [sys.executable, '-u', str(DRIVER)]
-    cmd = python + ['--pine', '--hook', hex(HOOK_VA), '--pad', hex(PAD_VA),
+    cmd = python + ['--pine', '--pointer-size', '8', '--hook', hex(HOOK_VA), '--pad', hex(PAD_VA),
            '--entry', hex(SAVE_CELL_VA), '--entry-word', hex(SAVE_VA), '--save-data', hex(SAVE_CELL_VA)] + driver
     drv = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
 
@@ -279,7 +272,7 @@ def main():
     rc = drv.wait() or rc_save
     if proc.poll() is not None:
         print(f'  the game exited ({proc.returncode}) during the run; see {work / "game.txt"}')
-        log = args.exe.parent / 'imoq.log'
+        log = work / 'game.txt'
         try:
             crash = [l for l in log.read_text(errors='replace').splitlines() if l.startswith('[crash]')]
         except OSError:
@@ -288,11 +281,12 @@ def main():
             print(f'  {line}')
         rc = rc or 1
     elif not args.keep:
-        proc.send_signal(signal.SIGTERM if os.name != 'nt' else signal.CTRL_BREAK_EVENT)
+        proc.terminate()
         try:
             proc.wait(15)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait()
     print('PASS' if rc == 0 else 'FAIL')
     return rc
 

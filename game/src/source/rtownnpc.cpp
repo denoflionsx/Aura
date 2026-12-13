@@ -448,7 +448,7 @@ ccChar* ccSetRtownPC(int npcId, int marker)
     int i;
     char markNum;
     ccChar* ret;
-    ccEntryParamClear(&ep);
+    ep = {};
 
     ep.type = 2;
     ep.id = npcId;
@@ -509,7 +509,7 @@ ccChar* ccSetEventRtownPC(int npcId)
     ccChar* ret;
     const char* name;
     ccDummyPosRotChunk* dmy;
-    ccEntryParamClear(&ep);
+    ep = {};
 
     ep.type = 2;
     ep.id = npcId;
@@ -585,7 +585,6 @@ inline void SetNoteFunc(ccAnm* a, void (*f)(ccAnmNote*))
 }
 
 static void changeTEX(ccEntry* ent, ccClump* clump);
-static void ccDestRtpc(ccEntryObj* obj);
 static void rtpcCheckNote(ccAnmNote* note);
 static void rTownNPCInfluence(ccChar* p);
 
@@ -599,7 +598,7 @@ ccRtownPC::ccRtownPC(ccEntry* ent)
     unsigned short deg;
     int j;
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
@@ -852,7 +851,6 @@ ccRtownPC::ccRtownPC(ccEntry* ent)
 
     deleteCmnd(1);
 
-    destFunc = ccDestRtpc;
 
     sceVu0CopyVector(entParam.pos, pos);
 }
@@ -883,20 +881,14 @@ static void changeTEX(ccEntry* ent, ccClump* clump)
     }
 }
 
-static void ccDestRtpc(ccEntryObj* obj)
+ccRtownPC::~ccRtownPC()
 {
-    ccRtownPC* rtpc = (ccRtownPC*)obj;
-    delete rtpc->anm;
-    delete rtpc->clump;
-    rtpc->anm = 0;
-    rtpc->clump = 0;
-
-    if (rtpc->weaponR) {
-        delete rtpc->weaponR;
-    }
-    if (rtpc->weaponL) {
-        delete rtpc->weaponL;
-    }
+    delete anm;
+    delete clump;
+    anm = nullptr;
+    clump = nullptr;
+    delete weaponR;
+    delete weaponL;
 }
 
 void ccRtownPC::move()
@@ -1897,7 +1889,5 @@ void ccAddRtpcWeapon(int id)
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/rtownnpc_registry.inc" // (the asset overlay's text patching)
-#endif

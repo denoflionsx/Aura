@@ -1,18 +1,13 @@
-/* The Aura site: one page, no build step, no external requests.
-   The look is an OS desktop in the spirit of the games' fictional ALTIMIT OS: a rail of
-   applications, sections as windows with title bars, a taskbar, an orange and brown palette over a
-   scanlined wallpaper, and polygons (rectangles with cut corners, hexagons, paired triangles). */
 :root {
-  --ink: #1a0c03;          /* the desktop under everything */
+  --ink: #1a0c03;
   --primary: #663300;
-  --secondary: #cc6633;    /* native border */
-  --tertiary: #cc9966;     /* dividers, borders, selected text */
-  --comp: #e0c9a8;         /* shape elements, unselected text */
-  --passive: #993300;      /* passive bar */
-  --active: #ff9900;       /* active bar */
+  --secondary: #cc6633;
+  --tertiary: #cc9966;
+  --comp: #e0c9a8;
+  --passive: #993300;
+  --active: #ff9900;
   --hover: #ffffff;
   --win: rgba(28, 13, 3, 0.9);
-  --win-solid: #1f0f04;
   --panel: rgba(102, 51, 0, 0.28);
   --text: #f1e4d0;
   --muted: #c9b08e;
@@ -36,11 +31,11 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
+.credits { padding: 0; overflow-wrap: anywhere; }
 a { color: var(--active); text-underline-offset: 3px; }
 a:hover { color: var(--hover); }
 :focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 em { font-style: italic; color: var(--comp); }
-.nowrap { white-space: nowrap; }
 
 .skip {
   position: absolute; left: -999px; top: 8px; z-index: 50;
@@ -48,14 +43,13 @@ em { font-style: italic; color: var(--comp); }
 }
 .skip:focus { left: 8px; }
 
-/* ---- The wallpaper: the theme's gradient, shards of light, scanlines. ---- */
 .wallpaper {
   position: fixed; inset: 0; z-index: -1; overflow: hidden;
   background:
     radial-gradient(120% 80% at 85% 110%, rgba(224, 201, 168, 0.55), transparent 60%),
     linear-gradient(172deg, #170a02 0%, #3d1d06 30%, #7a3a10 62%, #c0602a 88%, #d98d55 100%);
 }
-.wallpaper::after { /* scanlines */
+.wallpaper::after {
   content: ""; position: absolute; inset: 0;
   background: repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
 }
@@ -70,7 +64,6 @@ em { font-style: italic; color: var(--comp); }
 .wallpaper i:nth-child(4) { left: 55%; bottom: -30%; width: 60vw; height: 40vh; transform: rotate(-8deg);
   clip-path: polygon(0 40%, 100% 0, 100% 30%, 8% 100%); opacity: 0.5; }
 
-/* ---- The rail. ---- */
 .rail {
   position: fixed; left: 0; top: 0; bottom: var(--bar-h); width: var(--rail-w); z-index: 10;
   background: linear-gradient(90deg, #0f0602, #1c0d04);
@@ -99,11 +92,10 @@ em { font-style: italic; color: var(--comp); }
 .rail li a:hover { color: var(--hover); }
 .rail li a.on { color: var(--comp); }
 .rail li a.on span { background: var(--passive); color: var(--comp); }
-.rail li a.on::before { /* the active bar */
+.rail li a.on::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; background: var(--active);
 }
 
-/* ---- The desk and its windows. ---- */
 .desk {
   max-width: 1120px; margin: 0 auto; padding: 28px 28px 8px;
   display: flex; flex-direction: column; gap: 28px;
@@ -115,7 +107,7 @@ em { font-style: italic; color: var(--comp); }
   position: relative;
   backdrop-filter: blur(3px);
 }
-.window::after { /* paired slashes, the guide's accent */
+.window::after {
   content: ""; position: absolute; right: 18px; bottom: 14px; width: 54px; height: 34px; pointer-events: none;
   background: linear-gradient(115deg, transparent 0 30%, rgba(204, 153, 102, 0.22) 30% 42%, transparent 42% 58%, rgba(204, 153, 102, 0.22) 58% 70%, transparent 70%);
 }
@@ -129,7 +121,7 @@ em { font-style: italic; color: var(--comp); }
   color: var(--comp);
 }
 .tb-check { color: var(--active); font-weight: 700; }
-.tb-name { font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 15px; white-space: nowrap; }
+.tb-name { margin: 0; color: var(--comp); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 15px; white-space: nowrap; }
 .tb-addr {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: rgba(10, 4, 0, 0.55); border: 1px solid rgba(204, 153, 102, 0.4);
@@ -139,18 +131,15 @@ em { font-style: italic; color: var(--comp); }
 .body.two { display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; align-items: start; }
 
 h1, h2, h3 { line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.01em; }
-h1 { font-size: clamp(32px, 4.6vw, 54px); font-weight: 600; color: #fff6ea; text-wrap: balance; }
-h2 { font-size: clamp(24px, 2.6vw, 32px); font-weight: 600; color: #fff6ea; }
+h1 { font-size: clamp(48px, 6vw, 76px); font-weight: 600; color: #fff6ea; text-wrap: balance; }
 h3 { font-size: 17px; font-weight: 700; color: var(--comp); letter-spacing: 0.02em; }
 p { margin: 0 0 14px; }
 .sub { font-size: 19px; font-weight: 300; color: var(--comp); margin-bottom: 18px; }
 .eyebrow { font-size: 13px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--tertiary); font-weight: 700; margin-bottom: 14px; }
 .eyebrow span { color: var(--active); }
 .lede { font-size: 19px; font-weight: 300; color: var(--comp); max-width: 38em; }
-.message { font-style: italic; font-weight: 300; color: var(--muted); margin-top: 18px; }
 .note { border-left: 3px solid var(--active); padding: 4px 0 4px 12px; color: var(--muted); font-size: 15px; }
 
-/* ---- Buttons: rectangles with cut corners. ---- */
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
 .btn {
   display: inline-flex; align-items: center; gap: 10px;
@@ -160,14 +149,20 @@ p { margin: 0 0 14px; }
   clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
   box-shadow: inset 0 0 0 2px var(--tertiary);
 }
-.btn svg { width: 18px; height: 18px; }
-.btn small { font-size: 0.8em; font-weight: normal; opacity: 0.75; }
-.btn svg .f { fill: currentColor; }
+.btn svg { width: 18px; height: 18px; fill: currentColor; }
 .btn:hover { color: var(--hover); background: var(--passive); }
 .btn.primary { color: #2a1204; background: linear-gradient(180deg, #ffb340, var(--active) 45%, var(--secondary)); box-shadow: none; }
 .btn.primary:hover { color: #000; background: linear-gradient(180deg, #ffd08a, #ffad33 45%, #e07a40); }
 
-/* ---- The splash: start text, the start menu, the mark. ---- */
+.build { color: var(--muted); font-size: 14px; }
+.downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; margin: 16px 0; }
+.downloads .btn { flex-direction: column; gap: 0; justify-content: center; padding: 10px 6px; letter-spacing: 0; }
+.downloads .btn::after { content: attr(data-size); font-weight: 400; font-size: 14px; }
+.downloads .btn:not([href]) { background: var(--panel); color: var(--muted); }
+.downloads .btn:not([href])::after { content: "Unavailable"; }
+.btn:focus-visible, .start-menu a:focus-visible { outline: 2px solid var(--hover); outline-offset: -5px; }
+.panel p:last-child { margin-bottom: 0; }
+
 .splash { border-color: var(--active); }
 .splash-body {
   display: grid; grid-template-columns: 1.5fr 1fr; gap: 36px; align-items: center;
@@ -196,17 +191,12 @@ p { margin: 0 0 14px; }
 .tri.down { clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .start-menu a:hover .tri { background: var(--active); }
 
-/* ---- Lists, steps, panels, tiles. ---- */
 .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 30px; }
-.list.compact { grid-template-columns: 1fr; gap: 10px; }
-.list li, .ticks li { position: relative; padding-left: 24px; }
-.list li::before, .ticks li::before {
+.list li { position: relative; padding-left: 24px; }
+.list li::before {
   content: ""; position: absolute; left: 2px; top: 0.5em; width: 11px; height: 10px;
   background: var(--active); clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
-.list b { color: #fff6ea; }
-.ticks { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 8px; }
-.ticks li::before { background: var(--tertiary); }
 
 .steps { list-style: none; counter-reset: step; margin: 0 0 24px; padding: 0; display: grid; gap: 14px; }
 .steps li { counter-increment: step; position: relative; padding-left: 52px; min-height: 36px; }
@@ -215,7 +205,6 @@ p { margin: 0 0 14px; }
   display: grid; place-items: center; font-weight: 700; color: #2a1204; background: var(--tertiary);
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
-.steps b { color: #fff6ea; }
 
 .panel {
   background: var(--panel); border: 1px solid rgba(204, 153, 102, 0.45); padding: 20px 22px;
@@ -237,7 +226,6 @@ p { margin: 0 0 14px; }
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
-/* ---- Questions. ---- */
 .faq { display: grid; gap: 8px; }
 .faq details { background: var(--panel); border: 1px solid rgba(204, 153, 102, 0.35); }
 .faq summary {
@@ -255,7 +243,6 @@ p { margin: 0 0 14px; }
 .foot { margin-top: 28px; padding-top: 18px; border-top: 1px solid rgba(204, 153, 102, 0.35); }
 .foot p { font-size: 13.5px; color: var(--muted); margin: 0; max-width: 60em; }
 
-/* ---- The taskbar. ---- */
 .taskbar {
   position: fixed; left: 0; right: 0; bottom: 0; height: var(--bar-h); z-index: 20;
   display: flex; align-items: center; gap: 10px; padding: 0 10px;
@@ -289,12 +276,11 @@ p { margin: 0 0 14px; }
   padding: 3px 10px; border: 1px solid rgba(204, 153, 102, 0.5); background: rgba(0, 0, 0, 0.35);
 }
 
-/* ---- Narrower screens: the rail becomes a top bar; windows stack. ---- */
 @media (max-width: 1000px) {
-  .tiles { grid-template-columns: 1fr 1fr; }
   .list { grid-template-columns: 1fr; }
 }
 @media (max-width: 860px) {
+  html { scroll-padding-top: 76px; }
   body { padding-left: 0; }
   .rail {
     position: sticky; top: 0; bottom: auto; width: auto; height: auto;
@@ -304,7 +290,7 @@ p { margin: 0 0 14px; }
   .rail-mark { flex-direction: row; padding: 0 8px 0 0; margin: 0; border-bottom: 0; border-right: 1px solid rgba(204, 153, 102, 0.35); }
   .rail-mark svg { width: 28px; height: 28px; }
   .rail-mark span { display: none; }
-  .rail ul { flex-direction: row; gap: 0; }
+  .rail ul { flex-direction: row; gap: 0; white-space: nowrap; }
   .rail li a { padding: 4px 6px; font-size: 10px; }
   .rail li a svg { width: 20px; height: 20px; }
   .rail li a.on::before { left: 6px; right: 6px; top: auto; bottom: -6px; width: auto; height: 3px; }
@@ -312,10 +298,17 @@ p { margin: 0 0 14px; }
   .body { padding: 20px 16px 22px; }
   .body.two, .splash-body { grid-template-columns: 1fr; gap: 24px; }
   .tiles { grid-template-columns: 1fr; }
+  .start-menu { display: none; }
   .tb-addr { display: none; }
   .titlebar { justify-content: flex-start; }
   .tasks { display: none; }
-  .start-menu a { font-size: 18px; }
   .window::after { display: none; }
+}
+@media (max-width: 450px) {
+  .downloads { grid-template-columns: 1fr 1fr; }
+  .downloads .btn { font-size: 14px; text-align: center; }
+  .cta .btn { justify-content: center; width: 100%; }
+  .panel { padding: 16px; }
+  .req { grid-template-columns: 1fr; gap: 4px; }
 }
 code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; color: #fff6ea; }

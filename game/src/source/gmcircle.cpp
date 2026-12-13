@@ -81,6 +81,7 @@ public:
     /* 0x1F0 */ ccMcPart mcpart[128];
 
     ccMagicCircle(ccEntry* ent);
+    ~ccMagicCircle() override;
 
     void DeletePart()
     {
@@ -108,10 +109,8 @@ public:
     void DrawCircle();
     void setPart(int ptype, float (*lmat)[4], int num);
     void createPart();
-    virtual unsigned char main();
+    unsigned char main() override;
 }; /* size 0x39f0 */
-
-static void ccDestMagicCircle(ccEntryObj* obj);
 
 void ccMcPart::fade()
 {
@@ -414,7 +413,7 @@ void ccMcPart::Create(ccStream*& s)
     eff = new ccEff((ccEffChunk*)s->GetChunkAdrsF("EFF_xmagpat1", 0), 0);
 }
 
-void ccMagicCircle::setPart(int ptype, sceVu0FVECTOR* lmat, int num)
+void ccMagicCircle::setPart(int ptype, float (*lmat)[4], int num)
 {
     ccMcPart* pa;
     int i;
@@ -490,13 +489,9 @@ ccChar* ccEntryGimCircle(ccEntry* ent)
     return gw;
 }
 
-static void ccDestMagicCircle(ccEntryObj* obj)
+ccMagicCircle::~ccMagicCircle()
 {
-    ccMagicCircle* gw;
-
-    gw = (ccMagicCircle*)obj;
-
-    gw->DeletePart();
+    DeletePart();
 }
 
 // Must stay before the constructor (string order)
@@ -518,7 +513,7 @@ ccMagicCircle::ccMagicCircle(ccEntry* ent)
     sceVu0FVECTOR lposp;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     ccTransPosW2P(lposp, lep->pos);
@@ -546,7 +541,6 @@ ccMagicCircle::ccMagicCircle(ccEntry* ent)
 
     partFlag = 0;
 
-    destFunc = ccDestMagicCircle;
 
     deleteCmnd(1);
 }

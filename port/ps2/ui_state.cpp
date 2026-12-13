@@ -1,4 +1,5 @@
 // See ui_state_host.h.
+#include "include/pc_frames.h"
 #include "ps2/ui_state_host.h"
 
 #include "ps2/game_hooks.h"
@@ -10,7 +11,6 @@
 #include <deque>
 #include <mutex>
 
-extern "C" int g_swap_count; // libgraph.cpp: the game's frames
 
 namespace ps2 {
 
@@ -50,7 +50,7 @@ void ui_state_poll()
         return;
     }
     filling->seq = ++g_seq;
-    filling->frames = static_cast<unsigned>(g_swap_count);
+    filling->frames = static_cast<unsigned>(gSwapCount.load());
     std::shared_ptr<const imoq_ui_state> old;
     {
         std::lock_guard<std::mutex> lock(g_mutex);

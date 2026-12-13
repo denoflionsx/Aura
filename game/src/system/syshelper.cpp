@@ -1,133 +1,58 @@
 #include "system/syshelper.h"
 #include "libvu0.h"
+#include <cstring>
 #include <iterator>
 
 float clipx = 320.0f;
 float clipy = 240.0f;
 
-#ifdef PC_PORT
 // The port's widescreen option: horizontal screen scale (3/4 for 16:9, else 1).
 extern "C" float PC_WidescreenScale(void);
-#endif
 
-// Compares 30 of 32 bytes; ignores the last two
-int ccCmpChunkName(const char* name1, const char* name2)
+int ccCmpChunkName(const char* first, const char* second)
 {
-    if (*(const u64*)(name1 + 0) == *(const u64*)(name2 + 0) && *(const u64*)(name1 + 8) == *(const u64*)(name2 + 8)
-        && *(const u64*)(name1 + 16) == *(const u64*)(name2 + 16)) {
-        // The final six name bytes share a word with the following metadata.
-        if (((*(const u64*)(name1 + 24) ^ *(const u64*)(name2 + 24)) & 0x0000FFFFFFFFFFFFull) == 0) {
-            return 1;
-        }
-    }
-    return 0;
+    return std::strncmp(first, second, sizeof(ccChunkName)) == 0;
 }
 
-// flag: 0 full word, 1 bytes 1-3, 2 exclude '#', 3 require '#'
-int ccCmpChunkPathName(const char* cpath, const char* cname, ccChunkIndex* index, int flag)
+void ccSetSearchChunkName(ccSearchChunkName& match, const char* name)
 {
-    char* s1;
-
-    if (ccCmpChunkName(cname, index->name)) {
-        s1 = index->path;
-
-        switch (flag) {
-        case 0:
-            if (*(u32*)cpath != *(u32*)s1) {
-                return 0;
-            }
-            break;
-
-        case 1:
-            if (((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
-                return 0;
-            }
-            break;
-        case 2:
-            if (s1[0] == '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
-                return 0;
-            }
-            break;
-        case 3:
-            if (s1[0] != '#' || ((u8*)cpath)[1] != ((u8*)s1)[1] || ((u16*)cpath)[1] != ((u16*)s1)[1]) {
-                return 0;
-            }
-            break;
-        }
-
-        if (((u32*)cpath)[1] == ((u32*)s1)[1] && ((u64*)cpath)[1] == ((u64*)s1)[1] && ((u64*)cpath)[2] == ((u64*)s1)[2] && ((u64*)cpath)[3] == ((u64*)s1)[3]) {
-            return 1;
-        }
-    }
-
-    return 0;
+    std::strncpy(match.name, name, sizeof(ccChunkName));
+    match.name[sizeof(ccChunkName)] = 0;
+    match.flag = std::strpbrk(match.name, "?*") != nullptr;
 }
 
-void ccSetSearchChunkName(ccSearchChunkName& tmp, const char* name)
+ccChunkIndex* ccGetExternalIndex(ccChunkIndex* index)
 {
-    int i;
-    int f;
-
-    f = 0;
-    for (i = 0; i < static_cast<int>(sizeof(tmp.name)); i++) {
-        if (name[i] == '?' || name[i] == '*') {
-            f = 1;
+    while (index && index->ccstag == 0xA00) {
+        auto* external = static_cast<ccExtObjChunk*>(index->chunk);
+        if (!external || !external->objIndex || !external->objIndex->chunk) {
+            return nullptr;
         }
-        if (name[i] == 0) {
-            break;
-        }
-        tmp.name[i] = name[i];
+        index = external->objIndex->chunk->index;
     }
-    for (; i < std::ssize(tmp.name); i++) {
-        tmp.name[i] = 0;
-    }
-    tmp.flag = f != 0;
+    return index;
 }
 
-// ccstag 0xA00 marks an external-object index
-ccChunkIndex* ccGetExternalIndex(const ccChunkIndex* index)
+ccChunkIndex* ccGetExternalCCSIndex(ccChunkIndex* index)
 {
-    ccCoordChunk* coordChunk;
-
-    while (index->ccstag == 0xA00) {
-        coordChunk = (ccCoordChunk*)((ccExtObjChunk*)index->chunk)->objIndex->chunk;
-        if (coordChunk == 0 || coordChunk == (ccCoordChunk*)4) {
-            return 0;
-        }
-        index = coordChunk->index;
-    }
-    return (ccChunkIndex*)index;
+    return index->path[0] == '#' && index->chunk ? index->chunk->index : index;
 }
 
-// A '#' path refers to another CCS file's index
-ccChunkIndex* ccGetExternalCCSIndex(const ccChunkIndex* index)
+ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, ccChunkIndex* index)
 {
-    return index->path[0] == '#' ? index->chunk->index : (ccChunkIndex*)index;
-}
-
-// EXT names match external indices; others resolve first
-ccChunkIndex* ccMatchIndex(const ccSearchChunkName& match, const ccChunkIndex* index)
-{
-    int f;
-
-    if (match.name[0] == 'E' && match.name[1] == 'X' && match.name[2] == 'T') {
+    if (std::strncmp(match.name, "EXT", 3) == 0) {
         if (index->ccstag != 0xA00) {
-            return 0;
+            return nullptr;
         }
     }
     else {
-        if ((index = ccGetExternalIndex(index)) == 0) {
-            return 0;
+        index = ccGetExternalIndex(index);
+        if (!index) {
+            return nullptr;
         }
     }
-
-    if (match.flag) {
-        f = ccMatchStr(index->name, match.name);
-    }
-    else {
-        f = ccCmpChunkName(index->name, match.name);
-    }
-    return f ? (ccChunkIndex*)index : 0;
+    bool matches = match.flag ? ccMatchStr(index->name, match.name) : ccCmpChunkName(index->name, match.name);
+    return matches ? index : nullptr;
 }
 
 void ccSetViewScreenClipMatrix(
@@ -149,7 +74,6 @@ void ccSetViewScreenClipMatrix(
     float gsy;
     sceVu0FMATRIX mt;
 
-#ifdef PC_PORT
     // Widescreen: a narrower x scale shows more of the scene across the same pixels, and the
     // clip volume widens by as much, so culling and clipping follow the wider view.
     float wide = PC_WidescreenScale();
@@ -160,9 +84,6 @@ void ccSetViewScreenClipMatrix(
     else {
         gsx = nearz * clipx / scrz;
     }
-#else
-    gsx = nearz * clipx / scrz;
-#endif
     gsy = nearz * clipy / scrz;
 
     sceVu0UnitMatrix(m);

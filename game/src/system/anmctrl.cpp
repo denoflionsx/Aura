@@ -573,11 +573,7 @@ static inline float AngleRad(float deg)
 {
     volatile signed short t;
 
-#ifdef PC_PORT
     t = (signed short)(int)(182.04445f * deg); // 180 degrees is 32768: as the EE's store gives it (a float to short past its range is undefined)
-#else
-    t = 182.04445f * deg;
-#endif
     return 9.58738e-05f * t;
 }
 

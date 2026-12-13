@@ -13,7 +13,6 @@
 #include "source/constants.h"
 #include "source/mcard.h"
 #include "source/mother.h"
-#include "pc_desktop.h"
 #include "system/sysmem.h"
 #include "stdlib.h"
 
@@ -59,33 +58,9 @@ int PC_QuickStart()
     return 1;
 }
 
-// Into The World, as the quick start goes (mother.cpp, or the desktop after The World's sign-in):
-// the save's last town.
+// Enter the save's last town.
 void PC_QuickEnterWorld()
 {
     game->ChangeRequest(5, 8);
     game->ChangeArea(0, saveData->lastTown);
-}
-
-// Whether the quick start goes by the desktop first: The World's sign-in (alone, hosting, joining:
-// pc_desktop.h) is to be made, and only the desktop has it. Then the desktop opens The World by
-// itself (PC_QuickWorldTake, desktopMode.cpp), and its sign-in goes on into the town. Not for a
-// session already running (--host, --join), a dedicated server, or a build without the sign-in.
-static int g_quick_world;
-
-int PC_QuickSignInFirst()
-{
-    if (getenv("IMOQ_SERVER") || imoq_dt_world_skip()) {
-        return 0;
-    }
-    g_quick_world = 1;
-    ps2_log("[quick] by the desktop: The World's sign-in first");
-    return 1;
-}
-
-int PC_QuickWorldTake()
-{
-    int w = g_quick_world;
-    g_quick_world = 0;
-    return w;
 }

@@ -121,7 +121,7 @@ static ccEntryObj* setMerchant(int npcId)
     ccDummyPosRotChunk* dmy;
     int i;
 
-    ccEntryParamClear(&ep);
+    ep = {};
 
     ep.type = 2;
     ep.id = npcId;
@@ -273,7 +273,7 @@ ccMerchan::ccMerchan(ccEntry* ent)
     int npcNum;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
@@ -715,7 +715,5 @@ int ccMerchan::eventAct()
     return 0;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/merchan_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/merchan_registry.inc"

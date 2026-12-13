@@ -83,7 +83,7 @@ void ccThBoss02(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss02Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
 
@@ -285,15 +285,6 @@ void ccBoss02::Move()
             pos[2] = Hipos;
         }
     }
-}
-
-inline void OpenDrainMenu(ccMenuCtrl* m, int n)
-{
-    m->streamNum = 42;
-    m->streamFlag = 1 << n;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
 }
 
 inline void SetSlaveTarget(ccBoss02Slave* s, float* p)
@@ -542,7 +533,7 @@ void ccBoss02::Action()
         case 0:
             if (ccCheckTarget(targetChar)) {
                 int pn = ccPartyManager.CheckMemberID(targetChar->base->id);
-                OpenDrainMenu(ccMenu, pn);
+                ccMenu->RequestStreamMenu(42, 1 << pn);
                 actProccess = 1;
                 return;
             }
@@ -2295,11 +2286,9 @@ void ccBoss02::MagicSquare()
         cou++;
 
         if (cou == 10) {
-#ifdef PC_PORT
             if (!targetChar) {
-                Enyint = -1; // (a copy told no target: no missile)
+                Enyint = -1;
             }
-#endif
             switch (Enyint) {
             case 0:
                 IceAttack();
@@ -2828,29 +2817,10 @@ void ccBoss02Slave::SetMonster(int ID)
     samonID = ID;
 }
 
-inline void OpenBossMenuStream(ccMenuCtrl* menu, int stream)
+void ccBoss02Slave::EnemyAttackStream(int index)
 {
-    menu->streamNum = stream;
-    menu->streamFlag = 0;
-    menu->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    menu->mode = 0;
-    menu->firstTime = 1;
-}
-
-void ccBoss02Slave::EnemyAttackStream(int ID)
-{
-    switch (ID) {
-    case 0:
-        OpenBossMenuStream(ccMenu, 39);
-        return;
-
-    case 1:
-        OpenBossMenuStream(ccMenu, 40);
-        return;
-
-    case 2:
-        OpenBossMenuStream(ccMenu, 41);
-        break;
+    if (index >= 0 && index < 3) {
+        ccMenu->RequestStreamMenu(39 + index, 0);
     }
 }
 
@@ -3067,14 +3037,12 @@ void ccBoss02Slave::Think()
         break;
     }
 }
-#ifdef PC_PORT
 void ccBoss02Slave::RedrawThinkEff()
 {
     if (actNum == 7 && flg && Mirror) {
         Mirror->PcRedraw();
     }
 }
-#endif
 
 void ccBoss02Slave::EnemyBurst()
 {
@@ -3239,7 +3207,5 @@ void ccBoss02Slave::SetLotate()
     Pos[2] += 150.0f;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss02_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss02_registry.inc"

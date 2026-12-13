@@ -1,9 +1,4 @@
-// Web backend (the browser build: docs/web.md). The page (port/web/index.html) and the game share the
-// wasm memory: the page writes the keys it holds as pad state, which pump_events() passes on. The
-// canvas belongs to port/web/boot.js's worker (the runtime's main thread), which draws each animation
-// frame: with WebGPU (stage 3), the game's scene records (port/web/wgpu_renderer.cpp, through
-// imoq_web_render_tick); without it, the software frames present() publishes here, copied to a 2D
-// canvas. No messages, no waiting on either side.
+// Browser host. The worker draws WebGPU scenes or frames from shared memory.
 #include "host/config_file.h"
 #include "host/host.h"
 
@@ -29,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -278,11 +274,11 @@ float picture_aspect(int height)
 // The page finds the struct through this (port/web/boot.js asks once the runtime is up).
 extern "C" EMSCRIPTEN_KEEPALIVE void* imoq_web_shared()
 {
-    g_shared.pixels_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_shared.pixels[0]) - reinterpret_cast<uintptr_t>(&g_shared));
+    g_shared.pixels_offset = offsetof(WebShared, pixels);
     g_shared.pixels_stride = static_cast<uint32_t>(sizeof(g_shared.pixels[0]));
-    g_shared.audio_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_shared.audio) - reinterpret_cast<uintptr_t>(&g_shared));
-    g_shared.events_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_shared.events) - reinterpret_cast<uintptr_t>(&g_shared));
-    g_shared.busy_offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&g_shared.busy) - reinterpret_cast<uintptr_t>(&g_shared));
+    g_shared.audio_offset = offsetof(WebShared, audio);
+    g_shared.events_offset = offsetof(WebShared, events);
+    g_shared.busy_offset = offsetof(WebShared, busy);
     g_shared.audio.capacity = kAudioFrames;
     g_shared.events.capacity = kEvents;
     return &g_shared;
@@ -346,8 +342,8 @@ namespace host {
 bool init(const Options&)
 {
     settings::load();
-    g_shared.sticks.store(0x7F7F7F7Fu); // (centred as input.cpp's stick_byte: 127)
-    g_shared.sticks2.store(0x7F7F7F7Fu);
+    g_shared.sticks.store(0x80808080u);
+    g_shared.sticks2.store(0x80808080u);
     g_shared.coop = ps2::coop() ? 1u : 0u;
     g_shared.pixels_aspect.store(4.0f / 3.0f);
     if (g_gpu.load()) {

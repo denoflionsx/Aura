@@ -1,38 +1,33 @@
 #include "ps2/dynlib.h"
 
-#include <string>
+#include <filesystem>
 
 #ifdef _WIN32
-// windows.h would clash with the EE kernel names elsewhere in the port; declare only these.
-extern "C" __declspec(dllimport) void* __stdcall LoadLibraryA(const char* name);
-extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void* module, const char* name);
-extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void* module, char* name, unsigned long size);
+#include <windows.h>
 #else
 #include <dlfcn.h>
-#include <unistd.h>
 #endif
 
 namespace ps2 {
 
 std::string exe_dir()
 {
-    char exe[4096];
 #ifdef _WIN32
-    unsigned long n = GetModuleFileNameA(nullptr, exe, sizeof(exe));
-    if (n == 0 || n >= sizeof(exe)) {
-        return "";
+    std::wstring buffer(32768, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (!length || length >= buffer.size()) {
+        return {};
     }
-    std::string path(exe, n);
-    size_t slash = path.find_last_of("\\/");
+    buffer.resize(length);
+    std::filesystem::path executable(buffer);
 #else
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    if (n <= 0) {
-        return "";
+    std::error_code error;
+    auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error) {
+        return {};
     }
-    std::string path(exe, static_cast<size_t>(n));
-    size_t slash = path.rfind('/');
 #endif
-    return slash == std::string::npos ? "" : path.substr(0, slash + 1);
+    return executable.remove_filename().u8string();
 }
 
 const char* dynlib_file(const char* base)
@@ -52,17 +47,7 @@ void* dynlib_open(const char* base)
 #ifdef _WIN32
     return LoadLibraryA(file.c_str()); // the executable's directory is searched first
 #else
-    char exe[4096];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    std::string path = file;
-    if (n > 0) {
-        exe[n] = 0;
-        std::string dir(exe);
-        size_t slash = dir.rfind('/');
-        if (slash != std::string::npos) {
-            path = dir.substr(0, slash + 1) + file;
-        }
-    }
+    std::string path = exe_dir() + file;
     return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
 }
@@ -70,7 +55,7 @@ void* dynlib_open(const char* base)
 void* dynlib_symbol(void* lib, const char* name)
 {
 #ifdef _WIN32
-    return GetProcAddress(lib, name);
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
 #else
     return dlsym(lib, name);
 #endif

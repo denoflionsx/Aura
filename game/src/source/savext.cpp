@@ -1,16 +1,18 @@
+#include <vector>
 #include "source/savext.h"
 #include "source/ccSaveData.h"
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include "string.h"
 
 ccSaveExtension saveExt;
 
 // Runtime shared storage: retail plItemList slots first, then extension slots.
-static imoq::Vector<ccItemList> sharedStorage;
+static std::vector<ccItemList> sharedStorage;
 // Runtime key item quantities: retail impItemList entries first, then extension entries.
-static imoq::Vector<char> keyItemCounts;
+static std::vector<char> keyItemCounts;
 
 // Key item catalog size, known once the GCMN overlay (which holds the item tables) is loaded
 static int keyItemCatalog = 0;
@@ -40,58 +42,80 @@ namespace {
 
 class Writer {
 public:
-    Writer(unsigned char* out, int capacity)
-        : out_(out)
-        , capacity_(capacity)
+    Writer(u8* output, usize capacity)
+        : output(output)
+        , capacity(capacity)
     {
     }
 
-    void U32(unsigned int v)
+    void U32(u32 value)
     {
-        if (pos_ + 4 <= capacity_) {
-            memcpy(out_ + pos_, &v, 4);
+        if (capacity - position < sizeof(value)) {
+            failed = true;
+            return;
         }
-        pos_ += 4;
+        memcpy(output + position, &value, sizeof(value));
+        position += sizeof(value);
     }
 
-    bool Ok() const
+    void Count(usize count)
     {
-        return pos_ <= capacity_;
+        if (count > capacity / sizeof(u32)) {
+            failed = true;
+            return;
+        }
+        U32(static_cast<u32>(count));
     }
 
     int Size() const
     {
-        return pos_;
+        return failed ? -1 : static_cast<int>(position);
     }
 
 private:
-    unsigned char* out_;
-    int capacity_;
-    int pos_ = 0;
+    u8* output;
+    usize capacity;
+    usize position = 0;
+    bool failed = false;
 };
 
 class Reader {
 public:
-    Reader(const unsigned char* in, int size)
-        : in_(in)
-        , size_(size)
+    explicit Reader(std::span<const u8> input)
+        : input(input)
     {
     }
 
-    bool U32(unsigned int& v)
+    u32 U32()
     {
-        if (pos_ + 4 > size_) {
-            return false;
+        u32 value;
+        if (input.size() < sizeof(value)) {
+            valid = false;
+            return 0;
         }
-        memcpy(&v, in_ + pos_, 4);
-        pos_ += 4;
-        return true;
+        memcpy(&value, input.data(), sizeof(value));
+        input = input.subspan(sizeof(value));
+        return value;
+    }
+
+    u32 Count(usize words = 1)
+    {
+        u32 count = U32();
+        if (!valid || count > input.size() / sizeof(u32) / words) {
+            valid = false;
+            return 0;
+        }
+        return count;
+    }
+
+    bool Ok() const
+    {
+        return valid;
     }
 
 private:
-    const unsigned char* in_;
-    int size_;
-    int pos_ = 0;
+    std::span<const u8> input;
+    bool valid = true;
 };
 
 } // namespace
@@ -109,129 +133,108 @@ void ccSaveExtension::Clear()
 }
 
 // Layout: magic, version, then counted sections in version order.
-int ccSaveExtension::Write(unsigned char* out, int capacity) const
+int ccSaveExtension::Write(u8* out, usize capacity) const
 {
-    Writer w(out, capacity);
+    if (!out) {
+        return -1;
+    }
+    Writer w(out, std::min<usize>(capacity, kSaveExtensionMaxBytes));
     w.U32(kMagic);
     w.U32(kVersion);
-    w.U32(keywordBits.size());
+    w.Count(keywordBits.size());
     for (unsigned int bits : keywordBits) {
         w.U32(bits);
     }
-    w.U32(eventSteps.size());
+    w.Count(eventSteps.size());
     for (const EventSteps& e : eventSteps) {
         w.U32(e.grp);
-        w.U32(e.bits.size());
+        w.Count(e.bits.size());
         for (unsigned int bits : e.bits) {
             w.U32(bits);
         }
     }
-    w.U32(storage.size());
+    w.Count(storage.size());
     for (const ccItemList& item : storage) {
-        unsigned int packed;
-        memcpy(&packed, &item, sizeof(packed));
-        w.U32(packed);
+        w.U32(std::bit_cast<u32>(item));
     }
-    w.U32(enemies.size());
+    w.Count(enemies.size());
     for (const EnemyRecord& e : enemies) {
         w.U32(e.kills);
         w.U32(static_cast<unsigned short>(e.area[0]) | static_cast<unsigned int>(static_cast<unsigned short>(e.area[1])) << 16);
         w.U32(static_cast<unsigned short>(e.area[2]) | static_cast<unsigned int>(static_cast<unsigned short>(e.area[3])) << 16);
     }
-    w.U32(eventWords.size());
+    w.Count(eventWords.size());
     for (const EventWord& e : eventWords) {
         w.U32(e.grp);
         w.U32(static_cast<unsigned int>(e.word));
         w.U32(static_cast<unsigned int>(static_cast<unsigned long long>(e.word) >> 32));
     }
-    w.U32(eventStatus.size());
+    w.Count(eventStatus.size());
     for (signed char v : eventStatus) {
         w.U32(static_cast<unsigned char>(v));
     }
-    w.U32(tableValues.size());
+    w.Count(tableValues.size());
     for (const TableValue& t : tableValues) {
         w.U32(t.table);
         w.U32(t.id);
         w.U32(t.sub);
         w.U32(t.value);
     }
-    w.U32(keyItems.size());
+    w.Count(keyItems.size());
     for (signed char n : keyItems) {
         w.U32(static_cast<unsigned char>(n));
     }
-    return w.Ok() ? w.Size() : -1;
+    return w.Size();
 }
 
-ccSaveExtension::ReadResult ccSaveExtension::Read(const unsigned char* in, int size)
+ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
 {
     Clear();
-    Reader r(in, size);
-    unsigned int magic, version, count;
-    if (!r.U32(magic) || magic != kMagic || !r.U32(version)) {
+    if (!in || size < 2 * sizeof(u32) || size > kSaveExtensionMaxBytes) {
         return ReadResult::Malformed;
     }
-    if (version != kVersion) {
+    Reader reader({ in, size });
+    if (reader.U32() != kMagic) {
+        return ReadResult::Malformed;
+    }
+    if (reader.U32() != kVersion) {
         return ReadResult::Unsupported;
     }
-    bool ok = r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int bits;
-        ok = r.U32(bits);
-        keywordBits.push_back(bits);
+    for (u32 count = reader.Count(); count; --count) {
+        keywordBits.push_back(reader.U32());
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int grp, words;
-        ok = r.U32(grp) && r.U32(words);
-        EventSteps e { static_cast<int>(grp), {} };
-        for (unsigned int k = 0; ok && k < words; k++) {
-            unsigned int bits;
-            ok = r.U32(bits);
-            e.bits.push_back(bits);
+    for (u32 count = reader.Count(2); count && reader.Ok(); --count) {
+        auto& event = eventSteps.emplace_back();
+        event.grp = static_cast<int>(reader.U32());
+        for (u32 words = reader.Count(); words; --words) {
+            event.bits.push_back(reader.U32());
         }
-        eventSteps.push_back(e);
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int packed;
-        ok = r.U32(packed);
-        ccItemList item;
-        memcpy(&item, &packed, sizeof(item));
-        storage.push_back(item);
+    for (u32 count = reader.Count(); count; --count) {
+        storage.push_back(std::bit_cast<ccItemList>(reader.U32()));
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int kills, a01, a23;
-        ok = r.U32(kills) && r.U32(a01) && r.U32(a23);
-        enemies.push_back(
-            { static_cast<int>(kills), { static_cast<short>(a01), static_cast<short>(a01 >> 16), static_cast<short>(a23), static_cast<short>(a23 >> 16) } }
-        );
+    for (u32 count = reader.Count(3); count; --count) {
+        int kills = static_cast<int>(reader.U32());
+        u32 first = reader.U32();
+        u32 second = reader.U32();
+        enemies.push_back({ kills, { static_cast<s16>(first), static_cast<s16>(first >> 16), static_cast<s16>(second), static_cast<s16>(second >> 16) } });
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int grp, lo, hi;
-        ok = r.U32(grp) && r.U32(lo) && r.U32(hi);
-        eventWords.push_back({ static_cast<int>(grp), static_cast<slong>(static_cast<unsigned long long>(hi) << 32 | lo) });
+    for (u32 count = reader.Count(3); count; --count) {
+        int group = static_cast<int>(reader.U32());
+        u64 low = reader.U32();
+        u64 high = reader.U32();
+        eventWords.push_back({ group, static_cast<slong>((high << 32) | low) });
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int v;
-        ok = r.U32(v);
-        eventStatus.push_back(static_cast<signed char>(v));
+    for (u32 count = reader.Count(); count; --count) {
+        eventStatus.push_back(static_cast<s8>(reader.U32()));
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int table, id, sub, value;
-        ok = r.U32(table) && r.U32(id) && r.U32(sub) && r.U32(value);
-        tableValues.push_back({ static_cast<int>(table), static_cast<int>(id), static_cast<int>(sub), static_cast<int>(value) });
+    for (u32 count = reader.Count(4); count; --count) {
+        tableValues.push_back({ static_cast<int>(reader.U32()), static_cast<int>(reader.U32()), static_cast<int>(reader.U32()), static_cast<int>(reader.U32()) });
     }
-    ok = ok && r.U32(count);
-    for (unsigned int i = 0; ok && i < count; i++) {
-        unsigned int n;
-        ok = r.U32(n);
-        keyItems.push_back(static_cast<signed char>(n));
+    for (u32 count = reader.Count(); count; --count) {
+        keyItems.push_back(static_cast<s8>(reader.U32()));
     }
-    if (!ok) {
+    if (!reader.Ok()) {
         Clear();
         return ReadResult::Malformed;
     }

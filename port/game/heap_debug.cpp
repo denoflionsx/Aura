@@ -1,5 +1,3 @@
-// Game heap report for crash diagnostics: walks ccHeap's block list (sysmem.cpp) and
-// prints totals and the largest blocks. Called from the crash handler, so it only reads.
 #include "portability.h"
 #include "system/sysmem.h"
 
@@ -10,7 +8,8 @@
 #include <execinfo.h>
 #endif
 
-void game_heap_dump() // the game's hook (game_hooks.cpp registers it; the crash handler calls imoq_game_heap_dump)
+// Read-only crash report.
+void game_heap_dump()
 {
     ccHeap* top = ccHeap::heapTop;
     ccHeap* end = ccHeap::heapEnd;
@@ -19,17 +18,17 @@ void game_heap_dump() // the game's hook (game_hooks.cpp registers it; the crash
     }
     struct Big {
         ccHeap* at;
-        unsigned int span;
-        unsigned int size;
+        usize span;
+        usize size;
     } big[16] = {};
     unsigned int count = 0;
-    unsigned long long used = 0;
+    usize used = 0;
     for (ccHeap* h = top; h && h != end && count < 1000000; h = h->next) {
         ccHeap* next = h->next;
-        if (!next) {
+        if (!next || next <= h || next > end) {
             break;
         }
-        unsigned int span = (unsigned int)((char*)(ccHeap*)next - (char*)h);
+        usize span = reinterpret_cast<char*>(next) - reinterpret_cast<char*>(h);
         used += span;
         count++;
         for (int i = 0; i < 16; i++) {
@@ -44,16 +43,16 @@ void game_heap_dump() // the game's hook (game_hooks.cpp registers it; the crash
             }
         }
     }
-    fprintf(stderr, "[heap] %p..%p (%u KB): %u blocks spanning %llu KB, useSize %u, useMax %u\n", (void*)top, (void*)end,
-        (unsigned int)(((char*)end - (char*)top) >> 10), count, used >> 10, ccHeap::useSize, ccHeap::useMax);
+    fprintf(
+        stderr, "[heap] %p..%p (%zu KB): %u blocks spanning %zu KB, useSize %zu, useMax %zu\n",
+        static_cast<void*>(top), static_cast<void*>(end), (reinterpret_cast<upointer>(end) - reinterpret_cast<upointer>(top)) >> 10,
+        count, used >> 10, ccHeap::useSize, ccHeap::useMax
+    );
     for (int i = 0; i < 16 && big[i].at; i++) {
-        fprintf(stderr, "[heap]   %p span %8u size %8u\n", (void*)big[i].at, big[i].span, big[i].size);
+        fprintf(stderr, "[heap]   %p span %8zu size %8zu\n", (void*)big[i].at, big[i].span, big[i].size);
     }
 }
 
-// libccs.cpp (ccStream::GetCCSAdrs): a file asked for by name isn't loaded; the game halts next.
-// Logged with the scene's file list (filelib.cpp: what was asked for), the enemies there (entctrl.cpp:
-// initEntryCCS asks for each one's) and the files loaded.
 #include "system/libccs.h"
 #include "source/entctrl.h"
 #include "source/enetable.h"
@@ -66,7 +65,7 @@ void PC_CcsMissing(const char* name)
 {
     ps2_log("[ccs] %s is asked for but not loaded (the game halts)", name ? name : "?");
     PC_SceneFileListLog();
-    for (int i = 0; i < ccGetEnemyCount(); i++) { // the enemies there, for initEntryCCS (entctrl.cpp), which asks for each one's
+    for (int i = 0; i < ccGetEnemyCount(); i++) {
         ccEntry* e = &enemyTbl[i].entry;
         if (e->exist) {
             ps2_log("[ccs] enemy %d (%s, type 0x%x, gold %d): file %s", i, enemyTbl[i].param.base.ccsname ? enemyTbl[i].param.base.ccsname : "?",
@@ -89,16 +88,15 @@ void PC_CcsMissing(const char* name)
 }
 
 
-// IMOQ_HEAP_CHECK=N (debugging): every N buffer swaps, the game heap is checked whole: each block
-// links to its neighbours both ways and fits before the next, and each free gap (below useEnd, 32
-// bytes or more) has its free entry pointing back at the block before it, linked both ways. The
-// first fault is logged with the bytes around it (what overwrote it may show), then checking stops.
+// Validate links and gaps every IMOQ_HEAP_CHECK swaps.
 namespace {
 
 bool fault(const char* what, const void* at, ccHeap* h, unsigned int swap)
 {
-    ps2_log("[heap] check at swap %u: %s at %p (block %p: before %p next %p size %u)", swap, what, at, (void*)h, h ? (void*)(ccHeap*)h->before : 0,
-        h ? (void*)(ccHeap*)h->next : 0, h ? h->size : 0);
+    ps2_log(
+        "[heap] check at swap %u: %s at %p (block %p: before %p next %p size %zu)",
+        swap, what, at, static_cast<void*>(h), static_cast<void*>(h->before), static_cast<void*>(h->next), h->size
+    );
     const unsigned char* p = (const unsigned char*)at - 32;
     for (int row = 0; row < 6; row++) {
         char line[160];
@@ -124,21 +122,20 @@ bool heap_ok(unsigned int swap)
         if (!next || next <= h || next > end || count > 2000000) {
             return fault("a block's next link is wrong", h, h, swap);
         }
-        if ((ccHeap*)next->before != h) {
+        if (next->before != h) {
             return fault("the next block doesn't link back", next, h, swap);
         }
-        unsigned int span = (unsigned int)((char*)next - (char*)h);
+        usize span = reinterpret_cast<char*>(next) - reinterpret_cast<char*>(h);
         if (h->size > span) {
             return fault("a block is bigger than its room", h, h, swap);
         }
-        if ((upointer)h < ccHeap::useEnd && span - h->size >= 0x20 && h != top) {
-            ccHeapFree* f = (ccHeapFree*)((char*)h + h->size);
-            if ((ccHeap*)f->heap != h) {
-                return fault("a free gap doesn't point back at its block", f, h, swap);
+        if (h < ccHeap::firstTop && h->Gap() >= sizeof(ccHeapFree)) {
+            auto* gap = reinterpret_cast<ccHeapFree*>(h->End());
+            if (gap->heap != h || gap->size != h->Gap()) {
+                return fault("free gap has the wrong owner or size", gap, h, swap);
             }
-            ccHeapFreeList2* l = &f->list;
-            if (!l->next || !l->before || (ccHeapFreeList2*)l->next->before != l || (ccHeapFreeList2*)l->before->next != l) {
-                return fault("a free gap's list links are wrong", f, h, swap);
+            if (!gap->next || !gap->before || gap->next->before != gap || gap->before->next != gap) {
+                return fault("free gap links are broken", gap, h, swap);
             }
         }
         h = next;
@@ -167,9 +164,6 @@ void game_heap_check()
     }
 }
 
-// sysmem.cpp (_ccFree, with IMOQ_HEAP_CHECK): whether frees are checked, and one refused (what was
-// freed isn't a block: freed already, or never from this heap). The first few are logged with the
-// caller's stack.
 int PC_HeapChecking()
 {
     static int on = -1;
@@ -180,11 +174,8 @@ int PC_HeapChecking()
     return on;
 }
 
-// sysmem.cpp (_ccMalloc): each new block is cleared, so code reading memory it never wrote (the
-// game's heap didn't clear: a town NPC's first heading, from a nextPos not set yet) sees zeros
-// whatever the heap's layout, as it did on a fresh PS2. IMOQ_HEAP_FILL=B fills with byte B
-// instead, for finding such reads (a run that differs from the cleared one has one).
-void PC_HeapFill(void* adrs, unsigned int size)
+// Set IMOQ_HEAP_FILL to expose reads of uninitialized memory.
+void PC_HeapFill(void* adrs, usize size)
 {
     static int fill = -1;
     if (fill < 0) {
@@ -203,8 +194,7 @@ void PC_HeapBadFree(void* adrs)
     if (logged++ >= 8) {
         return;
     }
-    ccHeap* h = (ccHeap*)adrs - 1;
-    ps2_log("[heap] a free of %p refused: not a block (before %p next %p size %u)", adrs, (void*)(ccHeap*)h->before, (void*)(ccHeap*)h->next, h->size);
+    ps2_log("[heap] refused invalid free of %p", adrs);
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     void* frames[24];
     int n = backtrace(frames, 24);
@@ -212,9 +202,6 @@ void PC_HeapBadFree(void* adrs)
 #endif
 }
 
-// system.cpp (DmacVIF1, with IMOQ_HEAP_CHECK): a display list's function tag about to run (on the
-// thread that finished the DMA chain): its tag and packet should be in live heap blocks, or outside
-// the heap. One in freed heap memory is logged (a few times): the list outlived what held it.
 namespace {
 int live(const void* p)
 {
@@ -250,8 +237,6 @@ void PC_HeapDmaCallback(void* tag, void* packet)
     }
 }
 
-// allocator.cpp (with IMOQ_HEAP_CHECK): a host thread freed a game-heap block (deferred to an EE
-// thread); the first few are logged with the stack, to find what hands game memory over.
 void imoq_heap_note_host_free(void* p)
 {
     static int logged;

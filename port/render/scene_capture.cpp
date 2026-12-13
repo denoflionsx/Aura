@@ -72,7 +72,7 @@ std::atomic<long long> g_map_wanted_ms { -1000000 };
 // UI mods' portraits: between the heads layers' tags (port/game/heads.cpp), each slot's view (its
 // camera: set on the game's thread), and when a mod last drew one.
 bool g_head_drawing = false;
-std::atomic<unsigned long long> g_head_views[4];
+std::atomic<const void*> g_head_views[4] {};
 std::atomic<long long> g_heads_wanted_ms { -1000000 };
 
 long long steady_ms()
@@ -90,7 +90,43 @@ uint8_t detect_fb_sample(uint64_t tex0)
 }
 
 std::mutex g_inv_mutex;
-std::vector<uint64_t> g_inv_meshes;
+std::vector<const void*> g_inv_meshes;
+
+// Display lists can keep drawing a released mesh. Evict it again after its last draw.
+void Retire_Meshes(RenderFrame& frame)
+{
+    enum State { Released, Drawn, Pending };
+    static std::unordered_map<const void*, State> sRetiring;
+    auto& keys = frame.invalidated_meshes;
+    if (keys.empty() && sRetiring.empty()) {
+        return;
+    }
+    for (const void* key : keys) {
+        sRetiring[key] = Released;
+    }
+    auto mark_drawn = [](const auto& draws) {
+        for (const auto& draw : draws) {
+            if (auto found = sRetiring.find(draw.mesh_key); found != sRetiring.end()) {
+                found->second = Drawn;
+            }
+        }
+    };
+    mark_drawn(frame.static_meshes);
+    mark_drawn(frame.skinned_meshes);
+    mark_drawn(frame.shadow_volumes);
+    for (auto entry = sRetiring.begin(); entry != sRetiring.end();) {
+        if (entry->second == Drawn) {
+            entry->second = Pending;
+            ++entry;
+        }
+        else {
+            if (entry->second == Pending) {
+                keys.push_back(entry->first);
+            }
+            entry = sRetiring.erase(entry);
+        }
+    }
+}
 
 std::atomic<uint32_t> g_tex_inv_epoch { 1 };
 std::mutex g_tex_inv_mutex;
@@ -833,7 +869,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
     return remember_last(dec);
 }
 
-void record_camera(RenderFrame& f, uint64_t cam_id, const float wv[4][4], const float vs[4][4])
+void record_camera(RenderFrame& f, const void* cam_id, const float wv[4][4], const float vs[4][4])
 {
     CameraState* cs = nullptr;
     for (auto& c : f.cameras) if (c.camera_id == cam_id) { cs = &c; break; }
@@ -1033,7 +1069,7 @@ void want_map() { g_map_wanted_ms.store(steady_ms(), std::memory_order_relaxed);
 bool map_wanted() { return steady_ms() - g_map_wanted_ms.load(std::memory_order_relaxed) < 1000; }
 void want_heads() { g_heads_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
 bool heads_wanted() { return steady_ms() - g_heads_wanted_ms.load(std::memory_order_relaxed) < 1000; }
-int8_t head_slot_of(uint64_t camera_id)
+int8_t head_slot_of(const void* camera_id)
 {
     if (!g_head_drawing) {
         return -1;
@@ -1347,7 +1383,7 @@ void PC_VkHeadTag(void* begin) { render::g_head_drawing = begin != nullptr; }
 void PC_VkSetHeadView(int slot, const void* view)
 {
     if (slot >= 0 && slot < 4) {
-        render::g_head_views[slot].store(reinterpret_cast<uintptr_t>(view), std::memory_order_relaxed);
+        render::g_head_views[slot].store(view, std::memory_order_relaxed);
     }
 }
 void PC_VkSetMapLayer(unsigned long long scissor, int offscreen)
@@ -1428,6 +1464,7 @@ void PC_VkEndFrame(void)
         std::lock_guard<std::mutex> lock(render::g_inv_mutex);
         finished->invalidated_meshes.swap(render::g_inv_meshes);
     }
+    render::Retire_Meshes(*finished);
     {
         std::lock_guard<std::mutex> lock(render::g_pub_mutex);
         finished->frame_id = ++render::g_pub_seq;
@@ -1552,7 +1589,7 @@ void PC_VkInvalidateMesh(const void* key)
     if (!key || !render::vk_active()) return;
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(render::g_inv_mutex);
-    render::g_inv_meshes.push_back(reinterpret_cast<uintptr_t>(key));
+    render::g_inv_meshes.push_back(key);
 }
 
 void PC_VkInvalidateTex(const void* key)

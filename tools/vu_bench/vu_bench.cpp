@@ -1,8 +1,4 @@
-// Replays captured VU1 program runs (IMOQ_VU_CAPTURE, see port/ps2/vu.cpp) through the VU
-// interpreter on its own: times it, and checks results against a reference so changes to
-// the interpreter can be verified. Each run's result is a hash of the final VU state and
-// of the quadwords XGKICK sent, in the order and at the times the GIF read them.
-//
+// Compare the final VU state and XGKICK output against a capture.
 //   vu_bench capture.bin [--iters N] [--write ref.txt | --check ref.txt]
 #include <cmath>
 #include <algorithm>
@@ -18,8 +14,6 @@
 #include <string>
 #include <vector>
 
-extern "C" int g_swap_count;
-int g_swap_count;
 
 extern "C" void ps2_log(const char* fmt, ...)
 {
@@ -28,11 +22,6 @@ extern "C" void ps2_log(const char* fmt, ...)
     std::vfprintf(stderr, fmt, ap);
     va_end(ap);
     std::fputc('\n', stderr);
-}
-
-extern "C" void ps2_unimplemented(const char* name)
-{
-    std::fprintf(stderr, "unimplemented: %s\n", name);
 }
 
 namespace {

@@ -61,18 +61,18 @@ inline void CopyVec(float* d, float* s)
 
 ccFellow::~ccFellow()
 {
-    int n;
     delete anm;
     delete clump;
-
-    n = ccSpcManager.CheckSpc(base->id);
-    if (n != -1) {
-        ccSpcManager.registry[n].charPtr = 0;
+    for (usize index = 0; index < ccSpcManager.registry.size(); ++index) {
+        auto& member = ccSpcManager.registry[index];
+        if (member.charPtr == this) {
+            member.charPtr = nullptr;
+        }
     }
-
-    n = ccPartyManager.CheckMemberID(base->id);
-    if (n != -1) {
-        ccPartyManager.memberChar[n] = 0;
+    for (auto& member : ccPartyManager.memberChar) {
+        if (member == this) {
+            member = nullptr;
+        }
     }
 }
 
@@ -969,7 +969,7 @@ void ccFellow::Action()
                     cnt++;
                 }
             }
-            else if (cnt >= FO_TIME) {
+            else {
                 anmFlag = 0;
                 SetActNum(2);
                 SetActNumOld(-1);
@@ -1004,7 +1004,7 @@ void ccFellow::Action()
                         cnt++;
                     }
                 }
-                else if (cnt >= FI_TIME) {
+                else {
                     t = 0.5f;
 
                     restraintSW = 0;
@@ -1040,7 +1040,7 @@ void ccFellow::Action()
                 cnt++;
             }
         }
-        else if (cnt >= FI_WAIT + FI_TIME) {
+        else {
             t = 1.0f;
             restraintSW = 0;
             cnt = 0;
@@ -1542,8 +1542,3 @@ ccSpcChar* ccFellowStart(int id, int listNum, int cmd)
 
     return fellow;
 }
-
-#ifdef PC_PORT
-#include "pc_text.h"
-#include "source/fellow_registry.inc" // (the asset tools' text and tables)
-#endif

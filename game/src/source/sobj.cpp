@@ -232,7 +232,7 @@ void STATICMODEL::Draw()
     cameraGetPos(camPos, camID);
     sceVu0SubVector(lp, camPos, pos);
 
-    s = (StaticModelDrawScratch*)ccSpadAlloc(sizeof(StaticModelDrawScratch));
+    s = static_cast<StaticModelDrawScratch*>(ccSpadAlloc(sizeof(StaticModelDrawScratch)));
 
     sceVu0UnitMatrix(s->local_world);
     sceVu0TransMatrix(s->local_world, s->local_world, pos);
@@ -241,7 +241,7 @@ void STATICMODEL::Draw()
 
     model->Draw(&s->param);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void STATICMODEL::DrawWithOutFog()
@@ -254,7 +254,7 @@ void STATICMODEL::DrawWithOutFog()
     l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
 
     if (l < clip || clip == 0.0f) {
-        s = (StaticModelDrawScratch*)ccSpadAlloc(sizeof(StaticModelDrawScratch));
+        s = static_cast<StaticModelDrawScratch*>(ccSpadAlloc(sizeof(StaticModelDrawScratch)));
 
         sceVu0UnitMatrix(s->local_world);
         sceVu0TransMatrix(s->local_world, s->local_world, pos);
@@ -263,7 +263,7 @@ void STATICMODEL::DrawWithOutFog()
 
         model->Draw(&s->param);
 
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
 }
 

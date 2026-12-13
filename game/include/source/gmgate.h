@@ -16,7 +16,8 @@ public:
     /* 0x210 */ sceVu0FVECTOR gateDirc;
 
     ccChgate(ccEntry* ent);
-    unsigned char main();
+    ~ccChgate() override;
+    unsigned char main() override;
     void gateAnm();
 }; /* size 0x220 */
 

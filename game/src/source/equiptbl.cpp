@@ -21,7 +21,5 @@ int ccGetEquipCount(int category)
     return static_cast<int>(ccGetEquipTable(category).size());
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/equiptbl_registry.inc" // (the asset overlay's text patching)
-#endif

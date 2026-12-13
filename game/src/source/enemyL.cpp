@@ -2,7 +2,6 @@
 #include "source/calc.h"
 #include "source/common.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 #include "source/enemy_entry.h"
 #include "source/enetable.h"
 #include "source/player.h"
@@ -16,20 +15,17 @@
 
 #include "math.h"
 #include "string.h"
-#ifdef PC_PORT
 #include "pc_vk_render.h"
-#endif
 #include <iterator>
+#include <vector>
 
 class ccEnemyL : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-    /* 0x344 */ ccEnemyDustCtrl* dc;
     /* 0x348 */ ccEnemyBreath* br;
     /* 0x34C */ int elgType;
     /* 0x350 */ ccObj* bobj0;
     /* 0x354 */ ccObj* bobj1;
-    /* 0x358 */ ccModelDmaST* stBuf0;
+    std::vector<ccModelDmaST> textureCoordinates;
     /* 0x35C */ unsigned short surfaceDeg;
     /* 0x35E */ unsigned short attackType;
     /* 0x360 */ unsigned short damageDeg;
@@ -47,11 +43,12 @@ public:
     /* 0x3A0 */ ccOmniLight* lgt[2];
 
     ccEnemyL(ccEntry* ent);
-    void think();
-    void action();
+    ~ccEnemyL() override;
+    void think() override;
+    void action() override;
     void moveEL();
     void moveEL2();
-    void exclusive();
+    void exclusive() override;
     void exclELW();
     void exclELD();
     void animScale();
@@ -64,13 +61,11 @@ public:
     void moveELG();
     void dispELG();
     void exclELG();
-    void note(ccAnmNote* note);
-#ifdef PC_PORT
-    unsigned char pcDrawsInExclusive()
+    void note(ccAnmNote* note) override;
+    unsigned char pcDrawsInExclusive() override
     {
         return eneType == 3; // dispELG, from exclusive()
     }
-#endif
 }; /* size 0x3b0 */
 
 ccChunkName elx1AnmTbl[11] = {
@@ -301,39 +296,17 @@ static ccEnemyBrInfo elBrInfo[17] = {
     { 0, 204, 0, 0, "OBJ_t0 head", "EFF_plane01", "" },
 };
 
-static void ccDestEnemyL(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyL(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyL(ent);
-    return ew;
+    return new ccEnemyL(ent);
 }
 
-static void ccDestEnemyL(ccEntryObj* obj)
+ccEnemyL::~ccEnemyL()
 {
-    ccEnemyL* gw;
-    ccEnemyWeaponCtrl* wc;
-    gw = (ccEnemyL*)obj;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    ccEnemyDustCtrl* dc = gw->dc;
-    ccDeleteEnemyResource(dc);
-
-    ccEnemyBreath* br = gw->br;
-    ccDeleteEnemyResource(br);
-
-    if (gw->stBuf0) {
-        delete gw->stBuf0;
-    }
-
-    gw->delLight();
-    int i;
-    for (i = 0; i < std::ssize(gw->lgt); i++) {
-        ccDeleteEnemyResource(gw->lgt[i]);
+    delete br;
+    delLight();
+    for (auto* light : lgt) {
+        delete light;
     }
 }
 
@@ -404,32 +377,31 @@ ccEnemyL::ccEnemyL(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
 
-        wc = new ccEnemyWeaponCtrl(1, elx1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, elx1WpInfo, this);
         break;
     case 1:
 
-        wc = new ccEnemyWeaponCtrl(4, ell1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(4, ell1WpInfo, this);
         break;
     case 2:
 
-        wc = new ccEnemyWeaponCtrl(5, elw1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(5, elw1WpInfo, this);
         break;
     case 3:
 
         switch (elgType) {
         case 0:
-            wc = new ccEnemyWeaponCtrl(1, elgxWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, elgxWpInfo, this);
             break;
         case 1:
         case 2:
-            wc = new ccEnemyWeaponCtrl(2, elg1WpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(2, elg1WpInfo, this);
             break;
         case 3:
-            wc = new ccEnemyWeaponCtrl(4, elgaWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(4, elgaWpInfo, this);
             break;
         }
         break;
@@ -442,43 +414,42 @@ ccEnemyL::ccEnemyL(ccEntry* ent)
         case 216:
         case 217:
 
-            wc = new ccEnemyWeaponCtrl(3, eldfWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldfWpInfo, this);
             break;
         case 208:
 
-            wc = new ccEnemyWeaponCtrl(3, eldaWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldaWpInfo, this);
             break;
         case 209:
 
-            wc = new ccEnemyWeaponCtrl(3, eldwWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldwWpInfo, this);
             break;
         case 210:
 
-            wc = new ccEnemyWeaponCtrl(3, eldeWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldeWpInfo, this);
             break;
         case 211:
 
-            wc = new ccEnemyWeaponCtrl(3, eldlWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldlWpInfo, this);
             break;
         case 212:
 
-            wc = new ccEnemyWeaponCtrl(3, elddWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, elddWpInfo, this);
             break;
         case 214:
 
-            wc = new ccEnemyWeaponCtrl(3, eldzWpInfo, this);
+            Weapons = std::make_unique<ccEnemyWeaponCtrl>(3, eldzWpInfo, this);
             break;
         }
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 2:
-        dc = new ccEnemyDustCtrl(3, elw1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(3, elw1DustInfo, this);
         break;
     case 4:
-        dc = new ccEnemyDustCtrl(7, eld1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(7, eld1DustInfo, this);
         break;
     }
 
@@ -511,7 +482,6 @@ ccEnemyL::ccEnemyL(ccEntry* ent)
     }
 
     bobj0 = bobj1 = 0;
-    stBuf0 = 0;
 
     surfaceDeg = 0;
     attackType = 0;
@@ -538,7 +508,6 @@ ccEnemyL::ccEnemyL(ccEntry* ent)
         initELG();
     }
 
-    destFunc = ccDestEnemyL;
 }
 
 void ccEnemyL::think()
@@ -768,12 +737,12 @@ void ccEnemyL::exclusive()
         dispELG();
     }
 
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 
     switch (eneType) {
@@ -1119,8 +1088,8 @@ void ccEnemyL::animTexture()
     stData = lmat->stData;
 
     for (i = 0; i < lvnum; i++) {
-        ls = stBuf0[i].s;
-        lt = stBuf0[i].t;
+        ls = textureCoordinates[i].s;
+        lt = textureCoordinates[i].t;
 
         lfs = 6.2831855f * ((256.0f - ls) / 128.0f);
         lfs = sinf(lfs);
@@ -1139,16 +1108,10 @@ void ccEnemyL::animTexture()
             lf += 255.0f;
         }
 
-#ifdef PC_PORT
         // Still negative for large swings: the PS2's conversion makes it 0 (pc_fptoui).
         stData[i].s = pc_fptoui(lf);
-#else
-        stData[i].s = lf;
-#endif
     }
-#ifdef PC_PORT
     PC_VkMarkDynamicMmat(lmat);
-#endif
 
     switch (actNum) {
     case 6:
@@ -1166,9 +1129,7 @@ void ccEnemyL::animTexture()
             }
             stData[i].s = lf;
         }
-#ifdef PC_PORT
         PC_VkMarkDynamicMmat(lmat);
-#endif
         break;
     }
 }
@@ -1327,19 +1288,6 @@ void ccEnemyL::setExtendSkill()
     SP = 999;
 }
 
-inline void* DupMem(void* src, int n, int es)
-{
-    void* p;
-    int size = n * es;
-    p = ccMalloc(size);
-
-    if (p) {
-        memcpy(p, src, size);
-    }
-
-    return p;
-}
-
 inline void SetFarDown(ccOmniLight* l, float end = 1500.0f)
 {
     l->farDownEnd = end;
@@ -1386,7 +1334,7 @@ void ccEnemyL::initELG()
 
         clump->Duplicate(0x2008);
 
-        stBuf0 = (ccModelDmaST*)DupMem(bobj0->model->mmat->stData, bobj0->model->mmat->vertexNum, sizeof(ccModelDmaST));
+        textureCoordinates.assign(bobj0->model->mmat->stData, bobj0->model->mmat->stData + bobj0->model->mmat->vertexNum);
 
         if (elgType == 2) {
             mater = (ccMaterialChunk*)GetChunk(ccsc, "MAT_clut2");
@@ -1534,21 +1482,19 @@ void ccEnemyL::exclELG()
 
 void ccEnemyL::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 
     switch (note->event) {
     case 1:
     case 2:
-        if (dc) {
-            dc->ctrl(this, 1);
+        if (Dust) {
+            Dust->ctrl(this, 1);
         }
         break;
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyL_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyL_registry.inc"

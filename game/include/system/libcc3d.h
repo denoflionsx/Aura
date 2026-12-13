@@ -8,7 +8,7 @@
 #include "system/renderstate.h"
 #include "system/syshelper.h"
 
-class _sceDmaTag;
+struct _sceDmaTag;
 class ccBbox;
 class ccBltData;
 class ccBltGrpChunk;
@@ -53,13 +53,7 @@ public:
     {
     }
 
-#ifdef LIBCC3D_IMPL
     virtual void Modify(ccDrawModelParam* param);
-#else
-    virtual void Modify(ccDrawModelParam* param)
-    {
-    }
-#endif
 }; /* size 0x10 */
 
 class ccCoord {
@@ -936,8 +930,6 @@ public:
     /* 0x1C */ ccModelDmaNormal* normalData;
     /* 0x20 */ ccModelDmaColor* colorData;
     /* 0x24 */ ccModelDmaST* stData;
-    /* 0x28 */ ccChunkIndex** boneData;
-    /* 0x2C */ unsigned int boneNum;
     /* 0x30 */ ccBoneData* offsetTbl;
     /* 0x34 */ unsigned int offsetNum;
     /* 0x38 */ ccBoneData** bone2Id;

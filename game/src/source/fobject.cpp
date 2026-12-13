@@ -257,7 +257,7 @@ void FOBJECT2::Draw()
         }
     }
     else if (model) {
-        s = (FieldObjectDrawScratch*)ccSpadAlloc(sizeof(FieldObjectDrawScratch));
+        s = static_cast<FieldObjectDrawScratch*>(ccSpadAlloc(sizeof(FieldObjectDrawScratch)));
 
         sceVu0UnitMatrix(s->local_world);
         sceVu0TransMatrix(s->local_world, s->local_world, pos);
@@ -266,7 +266,7 @@ void FOBJECT2::Draw()
 
         model->Draw(&s->param);
 
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
 }
 
@@ -338,7 +338,7 @@ void FCOVER::Draw(float* p)
         ccTransPosW2P(lp, p);
         l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
         if (l <= 7200.0f) {
-            s = (FieldCoverDrawScratch*)ccSpadAlloc(sizeof(FieldCoverDrawScratch));
+            s = static_cast<FieldCoverDrawScratch*>(ccSpadAlloc(sizeof(FieldCoverDrawScratch)));
 
             sceVu0UnitMatrix(s->local_world);
             sceVu0TransMatrix(s->local_world, s->local_world, p);
@@ -355,7 +355,7 @@ void FCOVER::Draw(float* p)
 
             model->Draw(&s->param);
 
-            ccSys->spadAdrs = (upointer)s;
+            ccSpadFree(s);
         }
     }
 }

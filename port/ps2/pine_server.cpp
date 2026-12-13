@@ -19,7 +19,10 @@
 #include <ws2tcpip.h>
 using socket_t = SOCKET;
 static constexpr socket_t kNoSocket = INVALID_SOCKET;
-static void close_socket(socket_t s) { closesocket(s); }
+static void close_socket(socket_t s)
+{
+    closesocket(s);
+}
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -28,7 +31,10 @@ static void close_socket(socket_t s) { closesocket(s); }
 #include <unistd.h>
 using socket_t = int;
 static constexpr socket_t kNoSocket = -1;
-static void close_socket(socket_t s) { close(s); }
+static void close_socket(socket_t s)
+{
+    close(s);
+}
 #endif
 
 namespace pine {
@@ -58,7 +64,7 @@ uint8_t* host(uint32_t va, uint32_t n)
 {
     std::lock_guard<std::mutex> lock(g_regions_lock);
     for (const Region& r : regions()) {
-        if (va >= r.va && va - r.va + n <= r.size) {
+        if (va >= r.va && n <= r.size && va - r.va <= r.size - n) {
             return static_cast<uint8_t*>(r.base(va - r.va, n));
         }
     }
@@ -68,7 +74,7 @@ uint8_t* host(uint32_t va, uint32_t n)
 bool recv_all(socket_t s, uint8_t* p, size_t n)
 {
     while (n) {
-        int got = recv(s, reinterpret_cast<char*>(p), static_cast<int>(n), 0);
+        auto got = recv(s, reinterpret_cast<char*>(p), static_cast<int>(n), 0);
         if (got <= 0) {
             return false;
         }
@@ -81,7 +87,7 @@ bool recv_all(socket_t s, uint8_t* p, size_t n)
 bool send_all(socket_t s, const uint8_t* p, size_t n)
 {
     while (n) {
-        int sent = send(s, reinterpret_cast<const char*>(p), static_cast<int>(n), 0);
+        auto sent = send(s, reinterpret_cast<const char*>(p), static_cast<int>(n), 0);
         if (sent <= 0) {
             return false;
         }

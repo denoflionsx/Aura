@@ -312,7 +312,9 @@ int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation
     Bytes table; // STRJP.TBL: per row, u16 stream ID, u16 row, u32 ofs, u32 size, u32 gzip
     int written = 0;
     try {
-        for (const auto& [bank, src] : sources) {
+        for (const auto& source : sources) {
+            const auto bank = source.first;
+            const auto& src = source.second;
             uint32_t en_lsn, en_size, jp_lsn, jp_size;
             if (!src.en_iso->find(src.en_path, &en_lsn, &en_size) || !src.jp_iso->find(src.jp_path, &jp_lsn, &jp_size)) {
                 throw std::runtime_error(std::string("missing ") + src.en_path + " or " + src.jp_path);

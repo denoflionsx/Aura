@@ -14,7 +14,6 @@
 
 #include "source/namemsg.h"
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // The desktop's DATA with the mouse. Its slots and data numbers are part of the panel's picture, so
@@ -90,18 +89,13 @@ static void PC_MessageClick()
         stmt;                                                                                                                                                            \
         (items).End(n);                                                                                                                                                  \
     } while (0)
-#else
-#define PC_ROW(items, n, stmt) stmt
-#endif
 #include "imoq/text.h"
 #include <iterator>
 
 int SaveData_control::MainSaveData_control()
 {
-#ifdef PC_PORT
     pc_moved = PC_PointerMoved(&pc_mx, &pc_my);
     pc_clicked = PC_PointerClicked(&pc_cx, &pc_cy);
-#endif
     switch (SaveMode) {
     case 0:
         SaveMode = 1;
@@ -427,7 +421,6 @@ void SaveData_control::DiaWindow()
 
     diakanji[0].SetAlpha(alpha);
     diakanji[1].SetAlpha(alpha);
-#ifdef PC_PORT
     {
         int n = pc_moved ? pc_answers.At(pc_mx, pc_my) : -1;
         if (pc_clicked && pc_answers.At(pc_cx, pc_cy) >= 0) {
@@ -440,7 +433,6 @@ void SaveData_control::DiaWindow()
             ccSeOn(6);
         }
     }
-#endif
     if (KeyRepeat(0x1000)) {
         ccSeOn(6);
         dialog++;
@@ -605,7 +597,6 @@ void SaveData_control::SlotSelect()
         TimeAlphaCurDraw(laysize.x - 2.0f, laysize.y + Slot * 36 + 14.0f, 0);
     }
 
-#ifdef PC_PORT
     if (SaveMode == 1) {
         int click;
         int n = PC_RowUnder(this, PC_SlotAt, &click);
@@ -617,7 +608,6 @@ void SaveData_control::SlotSelect()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     if (KeyRepeat(0x1000)) {
         Slot--;
         ccSeOn(6);
@@ -693,9 +683,7 @@ void SaveData_control::SlotStateData()
             tempPN = 0;
         }
 
-#ifdef PC_PORT
         PC_MessageClick();
-#endif
         if (ccSys->pad[0].push & saveData->assignPADok) {
             ccSeOn(4);
             saveSys->NextProccess(0);
@@ -757,9 +745,7 @@ void SaveData_control::Slot_control()
     }
 
     if (pn & 0x3000) {
-#ifdef PC_PORT
         PC_MessageClick();
-#endif
         if (ccSys->pad[0].push & saveData->assignPADok) {
             alpha = 0;
             ccSeOn(4);
@@ -939,9 +925,7 @@ void SaveData_control::SaveData()
             tempPN = 0;
         }
 
-#ifdef PC_PORT
         PC_MessageClick();
-#endif
         if (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel)) {
             alpha = 0;
             tempPN = 1;
@@ -998,7 +982,6 @@ void SaveData_control::ListMove()
     if (KeyRepeat(saveData->assignPADcancel)) {
         pushcnt = pushflg = 0;
     }
-#ifdef PC_PORT
     {
         int click;
         int n = PC_RowUnder(this, PC_DataAt, &click);
@@ -1011,7 +994,6 @@ void SaveData_control::ListMove()
             PC_PadPress(saveData->assignPADok);
         }
     }
-#endif
     if (KeyRepeat(0x1000)) {
         listNO--;
         if (listNO <= 0) {

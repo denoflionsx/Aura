@@ -24,7 +24,6 @@
 #include "source/vector.h"
 #include <iterator>
 
-static void ccDestPGuso(ccEntryObj* obj);
 static void dogAction(ccChar* p);
 static void dogAction2(ccChar* p);
 static void inuCheckNote(ccAnmNote* note);
@@ -404,7 +403,7 @@ ccPGuso::ccPGuso(ccEntry* ent)
     ccDummyPosRotChunk* start;
 
     lep = ent->ep;
-    ccEntryParamCopy(&entParam, lep);
+    entParam = *lep;
 
     sceVu0CopyVector(pos, lep->pos);
     sceVu0CopyVector(dirc, lep->dirc);
@@ -542,20 +541,15 @@ ccPGuso::ccPGuso(ccEntry* ent)
     gpSub[2] = adultGusoParam[0].cruel - grow.cruel;
     gpSub[3] = adultGusoParam[0].iq - grow.iq;
     gpSub[4] = adultGusoParam[0].pure - grow.pure;
-    destFunc = ccDestPGuso;
 }
 
-static void ccDestPGuso(ccEntryObj* obj)
+ccPGuso::~ccPGuso()
 {
-    ccPGuso* pg;
-
-    pg = (ccPGuso*)obj;
-
-    delete pg->anmB;
-    delete pg->clumpB;
-    if (pg->delFlag) {
-        delete pg->anmC;
-        delete pg->clumpC;
+    delete anmB;
+    delete clumpB;
+    if (delFlag) {
+        delete anmC;
+        delete clumpC;
     }
 }
 
@@ -1976,7 +1970,7 @@ static void setDog(int id)
 
     sceVu0FVECTOR deg = { 0.0f, 0.0f, 0.0f, 1.0f };
     int inuID;
-    ccEntryParamClear(&ep);
+    ep = {};
 
     ep.type = 2;
     ep.id = id;
@@ -2660,7 +2654,5 @@ void ccPGuso::testDisp()
 {
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/pgbreed_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/pgbreed_registry.inc"

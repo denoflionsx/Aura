@@ -98,14 +98,12 @@ public:
     void OnThinkCountDown();
     void OnThinkFire();
     void OnThinkDead();
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (PcThinkDrawn()) {
             DrawCountDown();
         }
     }
-#endif
     // The seconds left, over the seed.
     void DrawCountDown()
     {
@@ -236,24 +234,6 @@ public:
     ccBoss08Seed* GetSeedTbl();
 }; /* size 0x1732c0 */
 
-inline void MagicCamPos(float* cp, float* tpos, float d)
-{
-    float op[4];
-    float mat[4][4];
-    float tp[4];
-
-    ZERO_VECTOR(op);
-    op[0] = 2500.0f;
-    op[2] = 500.0f;
-    sceVu0UnitMatrix(mat);
-    sceVu0RotMatrixZ(mat, mat, -1.5707964f);
-    sceVu0RotMatrixZ(mat, mat, d);
-    sceVu0ApplyMatrix(op, mat, op);
-    ccTransPosW2P(tp, tpos);
-    sceVu0AddVector(cp, tp, op);
-    ccTransPosP2W(cp, cp);
-}
-
 // Along rotation r at speed v, with random spin
 inline void LaunchSeed(ccBoss08Seed* s, float* r, float v)
 {
@@ -289,15 +269,6 @@ inline void BeginJump(ccJumpData* j, float* pos, float d)
     ccTransPosP2W(j->cp, p);
     j->cp[2] += 1000.0f;
     j->time = 0.0f;
-}
-
-inline void OpenStreamMenu(ccMenuCtrl* m, int n)
-{
-    m->streamNum = 106;
-    m->streamFlag = 1 << n;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
 }
 
 inline void SwingCamera(float* cp, float r)
@@ -364,7 +335,7 @@ void ccThBoss08(ccTscb* tscb)
 
         SetDeleteFunc(tscb, ccThBoss08Delete, bs);
 
-        tscb->param[1] = (spointer)bs;
+        tscb->SetParam(1, bs);
         do {
             tscb->Breath(1);
 
@@ -1340,7 +1311,7 @@ void ccBoss08::OnThinkDie()
         }
 
         if (count >= 250) {
-            OpenStreamMenu(ccMenu, 9);
+            ccMenu->RequestStreamMenu(106, 1 << 9);
 
             OffDraw();
 
@@ -1396,7 +1367,7 @@ void ccBoss08::OnThinkMagic()
 
         d = ccGetDirc(tposP, centerPosP);
 
-        MagicCamPos(cp, targetPos, d);
+        Get_Offset_Position(cp, targetPos, d, 2500.0f, 500.0f);
 
         changeCamera(2);
         cameraSetPos(cp, camID);
@@ -1833,10 +1804,10 @@ void ccBoss08Seed::OnThinkFly()
 
             m_rotSpeed[0] = 0.8f * m_rotSpeed[0];
             m_rotSpeed[2] = 0.8f * m_rotSpeed[2];
-            if (abs(m_rotSpeed[0]) < 16) {
+            if (m_rotSpeed[0] < 16) {
                 m_rotSpeed[0] = 0;
             }
-            if (abs(m_rotSpeed[2]) < 16) {
+            if (m_rotSpeed[2] < 16) {
                 m_rotSpeed[2] = 0;
             }
 
@@ -1987,7 +1958,5 @@ void ccBoss08Seed::OnThinkDead()
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss08_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss08_registry.inc"

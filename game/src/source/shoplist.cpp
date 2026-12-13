@@ -88,7 +88,5 @@ int* magicShopItemList[imoq::kServerCount] = {
     magicShopItemList_01, magicShopItemList_02, magicShopItemList_03, magicShopItemList_04, magicShopItemList_05,
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/shoplist_registry.inc" // (the asset overlay's text patching)
-#endif

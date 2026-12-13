@@ -109,9 +109,7 @@ public:
     /* 0x06C */ int step;
     /* 0x070 */ int blurMax;
     /* 0x074 */ unsigned char hack;
-#ifdef PC_PORT
     unsigned char pcBlurPat[16]; // hacked-field trail patterns, kept between ticks
-#endif
     /* 0x080 */ sceVu0FVECTOR pos;
     /* 0x090 */ sceVu0FVECTOR base;
     /* 0x0A0 */ sceVu0FVECTOR oldPos;

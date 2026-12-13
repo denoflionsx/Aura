@@ -3,15 +3,13 @@
 
 #include "eekernel.h"
 #include "system/sysmem.h"
-#ifdef PC_PORT
 #include "pc_timestep.h"
 // Fiber mask bit: woken on game ticks only. Retail uses 0x01..0x40.
 #define CC_TH_FIXED 0x1000
-#endif
 
 class ccTscb {
 public:
-    /* 0x00 */ void (*entry)(void*);
+    /* 0x00 */ void (*entry)(ccTscb*) = nullptr;
     /* 0x04 */ signed short tid;
     /* 0x06 */ signed short priority;
     /* 0x08 */ volatile signed short sleep; // Shared between threads
@@ -19,7 +17,7 @@ public:
     /* 0x0B */ char del;
     /* 0x0C */ int size;
     /* 0x10 */ int mask;
-    /* 0x14 */ spointer param[8]; // Owner-defined
+    /* 0x14 */ spointer param[8]{};
     /* 0x34 */ ccTscb* link;
     /* 0x38 */ const char* name;
     /* 0x3C */ void* tmng;
@@ -56,6 +54,18 @@ public:
         param[index] = value;
     }
 
+    template<typename T>
+    void SetParam(int index, T* value)
+    {
+        param[index] = reinterpret_cast<spointer>(value);
+    }
+
+    template<typename T>
+    T* GetPointer(int index) const
+    {
+        return reinterpret_cast<T*>(param[index]);
+    }
+
     void Breath(int cnt);
 
     void Sleep()
@@ -63,15 +73,13 @@ public:
         mask |= 0x20;
         SleepThread();
         mask &= ~0x20;
-#ifdef PC_PORT
         // Kernel fiber switches preserve per-fiber fixed-dt state; sync flag in case CC_TH_FIXED changed.
         PC_SetFiberFixedDt((mask & CC_TH_FIXED) != 0);
-#endif
     }
 
-    int GetParamValue(int index)
+    int GetParamValue(int index) const
     {
-        return param[index];
+        return static_cast<int>(param[index]);
     }
 }; /* size 0x54 */
 
@@ -81,11 +89,7 @@ extern int mainTid;
 
 ccTscb* ccStartThread(void (*func)(void*), int pri, int size);
 
-inline ccTscb* ccStartThread(void (*func)(ccTscb*), int pri, int size)
-{
-    return ccStartThread((void (*)(void*))func, pri, size);
-}
-
+ccTscb* ccStartThread(void (*func)(ccTscb*), int pri, int size);
 void ccDeleteThread(ccTscb* tscb);
 void ccDeleteAllThread();
 void ccSleepThread(ccTscb* tscb);
@@ -100,8 +104,6 @@ void ccInitThread();
 
 void ccThControl(void*);
 void ccThEndProcess(void*);
-#ifdef PC_PORT
 void ccThSetFixedPass(int fixedOnly, int runFixed);
-#endif
 
 #endif

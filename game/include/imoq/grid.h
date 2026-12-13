@@ -1,14 +1,12 @@
 #ifndef IMOQ_GRID_H
 #define IMOQ_GRID_H
 
-#include "imoq/vector.h"
+#include <cstdlib>
+#include <vector>
 
 namespace imoq {
 
-// Two-dimensional array sized at runtime, stored column-major so `grid[x][y]` indexes like the
-// fixed `T[w][h]` arrays it replaces. Cells are value-initialized when the grid is resized.
-// T may be an array type such as sceVu0FVECTOR; pass its alignment as Align, since attributes on
-// a typedef (aligned(16) on VU0 vectors) are dropped when it is used as a template argument.
+// Wrap array cells to keep the alignment of VU vectors.
 template <class T, unsigned int Align = alignof(T)> class Grid {
     struct alignas(Align) Cell {
         T value;
@@ -25,10 +23,13 @@ public:
 
     void Resize(int width, int height)
     {
+        if (width < 0 || height < 0 || (height && static_cast<size_t>(width) > cells_.max_size() / height)) {
+            std::abort();
+        }
         width_ = width;
         height_ = height;
         cells_.clear();
-        cells_.resize(width * height);
+        cells_.resize(static_cast<size_t>(width) * height);
     }
 
     int Width() const
@@ -44,12 +45,12 @@ public:
     // Column x; index it with y
     T* operator[](int x)
     {
-        return &cells_[x * height_].value;
+        return &cells_[static_cast<size_t>(x) * height_].value;
     }
 
     const T* operator[](int x) const
     {
-        return &cells_[x * height_].value;
+        return &cells_[static_cast<size_t>(x) * height_].value;
     }
 
     bool Contains(int x, int y) const
@@ -65,7 +66,7 @@ public:
     }
 
 private:
-    Vector<Cell> cells_;
+    std::vector<Cell> cells_;
     int width_ = 0;
     int height_ = 0;
 };

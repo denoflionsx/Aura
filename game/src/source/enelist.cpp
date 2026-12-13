@@ -299,7 +299,5 @@ ccEnemyList ccEnemyListInfo[imoq::kServerCount][ENEMY_LIST_CATEGORY_COUNT] = {
     },
 };
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/enelist_registry.inc" // (the asset overlay's text patching)
-#endif

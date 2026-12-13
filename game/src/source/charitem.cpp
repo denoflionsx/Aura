@@ -154,7 +154,5 @@ ccItemList* ccGetSpcDefaultItemList(int vol, int charId)
     return spcDefaultItemListVol[ClampVolumeIndex(vol)][charId];
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/charitem_registry.inc" // (the asset overlay's text patching)
-#endif

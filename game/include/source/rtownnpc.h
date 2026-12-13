@@ -52,8 +52,9 @@ public:
     /* 0x2E8 */ ccStream* ccsWeapon;
 
     ccRtownPC(ccEntry* ent);
+    ~ccRtownPC() override;
     void move();
-    unsigned char main();
+    unsigned char main() override;
     int normalMode();
     int storyMode();
     int eventMode();

@@ -20,6 +20,7 @@
 #include "system/vucode.h"
 #include <iterator>
 #include "pc_render.h"
+#include "pc_exec_assets.h"
 
 namespace {
 
@@ -69,10 +70,6 @@ struct alignas(16) EffDrawScratch {
     /* 0x40 */ float z;
 };
 
-struct alignas(16) DmaColorQuad {
-    /* 0x00 */ unsigned int col[4];
-}; /* size 0x10 */
-
 struct alignas(16) MatrixPacketScratch {
     /* 0x00 */ sceVu0FVECTOR vec;
     /* 0x10 */ sceVu0FVECTOR clip;
@@ -86,18 +83,6 @@ struct alignas(16) BoneDrawScratch {
 }; /* size 0x80 */
 
 } // namespace
-
-// Null while unresolved
-static inline ccChunkBasis* GetChunk(ccChunkIndex* index)
-{
-    if (index->chunk == 0 || index->chunk == (ccChunkBasis*)4) {
-        goto none;
-    }
-
-    return index->chunk;
-none:
-    return 0;
-}
 
 sceVu0FVECTOR frontVector;
 sceVu0FVECTOR lightVector = { 0.0f, 0.0f, -1.0f, 0.0f };
@@ -468,6 +453,7 @@ ccAnmChunk::~ccAnmChunk()
             }
         }
     }
+    ccFree(RunRotations);
     ccFree(indexTbl);
     ccFree(parentTbl);
 }
@@ -507,7 +493,7 @@ ccBltGrpChunk::~ccBltGrpChunk()
 ccBltGrpChunk* ccBltGrpChunk::SearchChunk(ccChunkIndex* index)
 {
     ccBltGrpChunk* chunk;
-    if ((spointer)index->chunk != 4) {
+    if (!index->Pending) {
         return (ccBltGrpChunk*)index->chunk;
     }
 
@@ -519,7 +505,7 @@ ccBltGrpChunk* ccBltGrpChunk::SearchChunk(ccChunkIndex* index)
 
     chunk = new ccBltGrpChunk(index);
 
-    index->chunk = chunk;
+    index->Set_Chunk(chunk);
     index->ccstag = 0x1000;
     return chunk;
 }
@@ -659,7 +645,7 @@ ccCoord::ccCoord()
 void ccCoord::SetMatrix_PosRotXYZScale(float* pos, float* rot, float* scale)
 {
     MatrixScratch* s;
-    s = (MatrixScratch*)ccSpadAlloc(sizeof(MatrixScratch));
+    s = static_cast<MatrixScratch*>(ccSpadAlloc(sizeof(MatrixScratch)));
 
     sceVu0UnitMatrix(s->m1);
     s->m1[0][0] = scale[0];
@@ -672,12 +658,12 @@ void ccCoord::SetMatrix_PosRotXYZScale(float* pos, float* rot, float* scale)
 
     sceVu0TransMatrix(matrix, s->m1, pos);
     matCalcSW = 1;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCoord::SetMatrix_PosRotZYXScale(float* pos, float* rot, float* scale)
 {
-    MatrixScratch* s = (MatrixScratch*)ccSpadAlloc(sizeof(MatrixScratch));
+    MatrixScratch* s = static_cast<MatrixScratch*>(ccSpadAlloc(sizeof(MatrixScratch)));
     sceVu0UnitMatrix(s->m1);
     s->m1[0][0] = scale[0];
     s->m1[1][1] = scale[1];
@@ -687,21 +673,21 @@ void ccCoord::SetMatrix_PosRotZYXScale(float* pos, float* rot, float* scale)
 
     sceVu0TransMatrix(matrix, s->m1, pos);
     matCalcSW = 1;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCoord::SetMatrix_RotZYX(float* rot)
 {
-    MatrixScratch* s = (MatrixScratch*)ccSpadAlloc(sizeof(MatrixScratch));
+    MatrixScratch* s = static_cast<MatrixScratch*>(ccSpadAlloc(sizeof(MatrixScratch)));
     sceVu0UnitMatrix(s->m1);
     sceVu0RotMatrix(matrix, s->m1, rot);
     matCalcSW = 1;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCoord::SetMatrix_PosRotXYZ(float* pos, float* rot)
 {
-    MatrixScratch* s = (MatrixScratch*)ccSpadAlloc(sizeof(MatrixScratch));
+    MatrixScratch* s = static_cast<MatrixScratch*>(ccSpadAlloc(sizeof(MatrixScratch)));
     sceVu0UnitMatrix(s->m1);
 
     sceVu0RotMatrixX(s->m1, s->m1, rot[0]);
@@ -710,19 +696,19 @@ void ccCoord::SetMatrix_PosRotXYZ(float* pos, float* rot)
 
     sceVu0TransMatrix(matrix, s->m1, pos);
     matCalcSW = 1;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCoord::SetMatrix_PosRotZYX(float* pos, float* rot)
 {
-    MatrixScratch* s = (MatrixScratch*)ccSpadAlloc(sizeof(MatrixScratch));
+    MatrixScratch* s = static_cast<MatrixScratch*>(ccSpadAlloc(sizeof(MatrixScratch)));
     sceVu0UnitMatrix(s->m1);
 
     sceVu0RotMatrix(s->m1, s->m1, rot);
 
     sceVu0TransMatrix(matrix, s->m1, pos);
     matCalcSW = 1;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // Rebuilds stale matrices root-down along the parent chain
@@ -768,7 +754,7 @@ float ccCoord::_GetTransparency()
     int flag;
     float tp;
 
-    s = (CoordTransparencyScratch*)ccSpadAlloc(sizeof(CoordTransparencyScratch));
+    s = static_cast<CoordTransparencyScratch*>(ccSpadAlloc(sizeof(CoordTransparencyScratch)));
 
     cpp = s->cdTbl;
     cpp2 = s->cdTbl;
@@ -804,7 +790,7 @@ float ccCoord::_GetTransparency()
         cp->worldtp = tp *= cp->localtp;
         cp->flag = flag & ~4;
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return tp;
 }
 
@@ -820,7 +806,7 @@ void ccCam::Init(ccCamChunk* chunk)
 void ccCam::SetMatrix_PosRotXYZDebug(float* pos, float* rot, sceVu0FVECTOR* debugMat)
 {
     CamMatrixScratch* s;
-    s = (CamMatrixScratch*)ccSpadAlloc(sizeof(CamMatrixScratch));
+    s = static_cast<CamMatrixScratch*>(ccSpadAlloc(sizeof(CamMatrixScratch)));
 
     sceVu0UnitMatrix(s->m0);
     sceVu0RotMatrixX(s->m0, s->m0, 3.1415927f);
@@ -839,12 +825,12 @@ void ccCam::SetMatrix_PosRotXYZDebug(float* pos, float* rot, sceVu0FVECTOR* debu
     sceVu0InversMatrix(s->m0, s->m0);
     sceVu0CopyMatrix(matrix, s->m0);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCam::SetMatrix_PosRotXYZ(float* pos, float* rot)
 {
-    CamMatrixScratch* s = (CamMatrixScratch*)ccSpadAlloc(sizeof(CamMatrixScratch));
+    CamMatrixScratch* s = static_cast<CamMatrixScratch*>(ccSpadAlloc(sizeof(CamMatrixScratch)));
 
     sceVu0UnitMatrix(s->m0);
     sceVu0RotMatrixX(s->m0, s->m0, 3.1415927f);
@@ -860,13 +846,13 @@ void ccCam::SetMatrix_PosRotXYZ(float* pos, float* rot)
     sceVu0InversMatrix(s->m0, s->m0);
     sceVu0CopyMatrix(matrix, s->m0);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccCam::SetMatrix_PosTarget(float* pos, float* view)
 {
     Vec2Scratch* s;
-    s = (Vec2Scratch*)ccSpadAlloc(sizeof(Vec2Scratch));
+    s = static_cast<Vec2Scratch*>(ccSpadAlloc(sizeof(Vec2Scratch)));
 
     sceVu0SubVector(s->v0, view, pos); // Straight down needs a different up vector
     if (s->v0[0] == 0.0f && s->v0[1] == 0.0f) {
@@ -883,7 +869,7 @@ void ccCam::SetMatrix_PosTarget(float* pos, float* view)
     }
     sceVu0CameraMatrix(matrix, pos, s->v0, s->v1);
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // vmm is 12-bit fixed point
@@ -925,7 +911,7 @@ void ccSetColor(float* vec, unsigned int col, float rate)
     if (!(col >> 24)) {
         ColorConvertScratch* s;
 
-        s = (ColorConvertScratch*)ccSpadAlloc(sizeof(ColorConvertScratch));
+        s = static_cast<ColorConvertScratch*>(ccSpadAlloc(sizeof(ColorConvertScratch)));
         s->ivec[0] = col & 0xFF;
         s->ivec[1] = (col >> 8) & 0xFF;
         s->ivec[2] = (col >> 16) & 0xFF;
@@ -938,7 +924,7 @@ void ccSetColor(float* vec, unsigned int col, float rate)
             sceVu0ScaleVector(vec, s->fvec, rate / 255.0f);
         }
 
-        ccSys->spadAdrs = (upointer)s;
+        ccSpadFree(s);
     }
     else {
         float h;
@@ -997,13 +983,13 @@ void ccSetColor(float* vec, unsigned int col, float rate)
 void ccSetBlendColor(float* color, unsigned int col1, unsigned int col2, float rate)
 {
     Vec2Scratch* s;
-    s = (Vec2Scratch*)ccSpadAlloc(sizeof(Vec2Scratch));
+    s = static_cast<Vec2Scratch*>(ccSpadAlloc(sizeof(Vec2Scratch)));
     ccSetColor(s->v0, col1, 1.0f - rate);
     ccSetColor(s->v1, col2, rate);
     color[0] = s->v0[0] + s->v1[0];
     color[1] = s->v0[1] + s->v1[1];
     color[2] = s->v0[2] + s->v1[2];
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 ccLight::ccLight(short typ, signed char pri)
@@ -1149,7 +1135,7 @@ int ccDirectLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
         return 0;
     }
 
-    s = (LightPosScratch*)ccSpadAlloc(sizeof(LightPosScratch));
+    s = static_cast<LightPosScratch*>(ccSpadAlloc(sizeof(LightPosScratch)));
 
     if (matCalcSW) {
         if (matCalcSW) {
@@ -1195,11 +1181,11 @@ int ccDirectLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
     }
     sceVu0ApplyMatrix(setInfo->normal, lwMatrix, lightVector);
     sceVu0ScaleVector(setInfo->color, color, v);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 1;
 out:
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 0;
 }
 
@@ -1224,7 +1210,7 @@ int ccSpotLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
         return 0;
     }
 
-    s = (LightPosScratch*)ccSpadAlloc(sizeof(LightPosScratch));
+    s = static_cast<LightPosScratch*>(ccSpadAlloc(sizeof(LightPosScratch)));
 
     if (matCalcSW) {
         if (matCalcSW) {
@@ -1273,11 +1259,11 @@ int ccSpotLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
     }
     sceVu0ApplyMatrix(setInfo->normal, lwMatrix, lightVector);
     sceVu0ScaleVector(setInfo->color, color, v);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 1;
 out:
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 0;
 }
 
@@ -1300,7 +1286,7 @@ int ccOmniLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
         return 0;
     }
 
-    s = (Vec2Scratch*)ccSpadAlloc(sizeof(Vec2Scratch));
+    s = static_cast<Vec2Scratch*>(ccSpadAlloc(sizeof(Vec2Scratch)));
 
     if (matCalcSW) {
         if (matCalcSW) {
@@ -1338,11 +1324,11 @@ int ccOmniLight::CheckRange(ccLightSetInfo* setInfo, float* checkPos)
 
     sceVu0Normalize(setInfo->normal, s->v0);
     sceVu0ScaleVector(setInfo->color, color, v);
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 1;
 out:
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
     return 0;
 }
 
@@ -1350,7 +1336,7 @@ inline void ccTex::Set(ccTexChunk* t)
 {
     texChunk = t;
     if (t && t->clutIndex) {
-        clutChunk = (ccClutChunk*)GetChunk(t->clutIndex);
+        clutChunk = (ccClutChunk*)t->clutIndex->chunk;
     }
     else {
         clutChunk = 0;
@@ -1362,8 +1348,8 @@ inline void ccTex::Set(ccTexChunk* t)
 inline void ccTex::Change(ccTexChunk* t)
 {
     texChunk = t;
-    if (texChunk->clutIndex && (spointer)texChunk->clutIndex->chunk != 4) {
-        clutChunk = (ccClutChunk*)GetChunk(texChunk->clutIndex);
+    if (texChunk->clutIndex && !texChunk->clutIndex->Pending) {
+        clutChunk = (ccClutChunk*)texChunk->clutIndex->chunk;
     }
 }
 
@@ -1385,7 +1371,7 @@ void ccMaterial::Init(ccMaterialChunk* chunk)
         transparency = chunk->transparency;
         u = 0;
         v = 0;
-        if (chunk->texIndex && (spointer)chunk->texIndex->chunk != 4) {
+        if (chunk->texIndex && !chunk->texIndex->Pending) {
             tex.Set((ccTexChunk*)chunk->texIndex->chunk);
         }
         else {
@@ -1423,11 +1409,7 @@ void ccMmat::Init(ccMmatChunk* chunk)
     stData = chunk->stData;
 
     boneNum = 0;
-#ifdef PC_PORT
     offsetNum = chunk->offsetNum;
-#else
-    offsetNum = 0;
-#endif
     offsetTbl = 0;
     bone2Id = 0;
 
@@ -1449,11 +1431,7 @@ void ccMmat::Copy(const ccMmat& orig)
     stData = orig.stData;
 
     boneNum = 0;
-#ifdef PC_PORT
     offsetNum = orig.offsetNum;
-#else
-    offsetNum = 0;
-#endif
     offsetTbl = 0;
     bone2Id = 0;
 
@@ -1519,9 +1497,7 @@ inline ccModelDmaST* ccModelDmaST_Duplicate(ccModelDmaST* src, unsigned int num)
     return dst;
 }
 
-#ifdef PC_PORT
 #include "pc_vk_render.h"
-#endif
 
 void ccMmat::Duplicate(unsigned int dup, unsigned short type)
 {
@@ -1629,19 +1605,16 @@ void ccMmat::Duplicate(unsigned int dup, unsigned short type)
                 dupFlag |= 0x100;
             }
         }
-#ifdef PC_PORT
         if (f) {
             PC_VkInvalidateMesh(this);
         }
-#endif
     }
 }
 
-#ifdef PC_PORT
 extern "C" unsigned int g_pc_vk_water_tbp;
 extern "C" unsigned int g_pc_vk_water_frame;
 extern "C" const void* g_pc_vk_water_tex_chunk;
-void* g_pc_vk_cur_obj = 0;
+const void* g_pc_vk_cur_obj = nullptr;
 
 static const void* s_pc_vk_dyn_mmats[64];
 static int s_pc_vk_dyn_mmat_count = 0;
@@ -1683,11 +1656,9 @@ static int PC_VkIsDynamicMmat(const void* mmat)
     }
     return 0;
 }
-#endif
 // dupFlag marks the buffers this copy owns
 inline ccMmat::~ccMmat()
 {
-#ifdef PC_PORT
     PC_VkUnmarkDynamicMmat(this);
     PC_VkInvalidateMesh(this);
     if (csBoneData) {
@@ -1696,7 +1667,6 @@ inline ccMmat::~ccMmat()
     if (vertexData) {
         PC_VkInvalidateMesh(vertexData);
     }
-#endif
     if ((dupFlag & 0xF) && csBoneData) {
         ccFree(csBoneData);
     }
@@ -2038,7 +2008,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
         return;
     }
 
-    s = (MorphScratch*)ccSpadAlloc(sizeof(MorphScratch));
+    s = static_cast<MorphScratch*>(ccSpadAlloc(sizeof(MorphScratch)));
     tbl = targetTbl;
     num = targetNum;
     vnum = param->vertexNum;
@@ -2088,7 +2058,6 @@ void ccMorpher::Modify(ccDrawModelParam* param)
                 frate = tbl[i].rate;
 
                 // 4.12 fixed-point rate in three halfwords
-#ifdef PC_PORT
                 {
                     // Same bits as the VU sequence: the converted rate in the low word and the float's
                     // sign extension (as mfc1 leaves it) in the high word, then replicated by halfword.
@@ -2102,18 +2071,11 @@ void ccMorpher::Modify(ccDrawModelParam* param)
                     r = (unsigned int)pc_vu_ftoi(frate, 4096.0f) | ((u_long)(unsigned int)(bits.i >> 31) << 32);
                     lrate = (((r << 16) | r) << 16) | r;
                 }
-#else
-                __asm__ volatile("qmtc2.ni %1, $vf1; vftoi12.x $vf1, $vf1; qmfc2.ni $9, $vf1; dsll $8, $9, 16; or $8, $8, $9; dsll $8, $8, 16; or %0, $8, $9"
-                                 : "=r"(lrate)
-                                 : "r"(frate)
-                                 : "$8", "$9");
-#endif
                                  s->tbl[i].rate = lrate;
             }
         }
     }
 
-#ifdef PC_PORT
     {
         // The MMI loop in C++. Per vertex, over all targets: accumulate the halfword difference
         // (target - base) times the rate in 32-bit lanes, then shift down 12 bits and add the base
@@ -2149,52 +2111,7 @@ void ccMorpher::Modify(ccDrawModelParam* param)
             v1->z = out[2];
         }
     }
-#else
-    // Operands bind v0/v1; bare names would be registers
-    __asm__ volatile(".set push; .set noreorder; \
-        addu $9, $zero, %2; \
-        dsll $9, $9, 1; \
-        addu $9, $9, %2; \
-        dsll $9, $9, 1; \
-        addu $9, $9, %1; \
-        addu $14, $zero, %3; \
-        dsll $14, $14, 4; \
-        addu $14, $14, %4; \
-        1: ldl $8, 0x7(%0); \
-        ldr $8, 0x0(%0); \
-        addiu %0, %0, 0x6; \
-        addu $12, $zero, %4; \
-        pmthi $zero; \
-        pmtlo $zero; \
-        pextlh $8, $zero, $8; \
-        2: lw $10, 0x8($12); \
-        ld $11, 0x0($12); \
-        addiu $10, $10, 0x6; \
-        ldl $13, 0x1($10); \
-        ldr $13, -0x6($10); \
-        sw $10, 0x8($12); \
-        addiu $12, $12, 0x10; \
-        pextlh $11, $zero, $11; \
-        pextlh $13, $zero, $13; \
-        psubh $13, $13, $8; \
-        bne $12, $14, 2b; \
-        pmaddh $13, $13, $11; \
-        addiu %1, %1, 0x6; \
-        psraw $13, $13, 12; \
-        paddsh $13, $13, $8; \
-        ppach $13, $zero, $13; \
-        sh $13, -0x6(%1); \
-        dsrl $13, $13, 16; \
-        sh $13, -0x4(%1); \
-        dsrl $13, $13, 16; \
-        bne %1, $9, 1b; \
-        sh $13, -0x2(%1); \
-        .set pop"
-                     : "+&r"(v0), "+&r"(v1)
-                     : "r"(vnum), "r"(num), "r"(s)
-                     : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "memory");
-#endif
-                     ccSys->spadAdrs = (upointer)s;
+                     ccSpadFree(s);
 }
 
 void ccObj::Duplicate(unsigned int dup)
@@ -2242,9 +2159,9 @@ void ccObj::Init(ccObjChunk* chunk, ccCoord** boneObjTbl, unsigned int boneObjNu
 
     parent = 0;
 
-    if (GetChunk(chunk->modelIndex)) {
+    if (chunk->modelIndex->chunk) {
         dupModel = 1;
-        model = new ccModel((ccModelChunk*)GetChunk(chunk->modelIndex), boneObjTbl, boneObjNum);
+        model = new ccModel((ccModelChunk*)chunk->modelIndex->chunk, boneObjTbl, boneObjNum);
         dispSW = 3;
     }
     else {
@@ -2253,9 +2170,9 @@ void ccObj::Init(ccObjChunk* chunk, ccCoord** boneObjTbl, unsigned int boneObjNu
         dispSW = 0;
     }
 
-    if (chunk->shadowIndex && GetChunk(chunk->shadowIndex)) {
+    if (chunk->shadowIndex && chunk->shadowIndex->chunk) {
         dupShadow = 1;
-        shadow = new ccShadowModel((ccModelChunk*)GetChunk(chunk->shadowIndex), 0, 0);
+        shadow = new ccShadowModel((ccModelChunk*)chunk->shadowIndex->chunk, 0, 0);
         shadowSW = 1;
     }
     else {
@@ -2397,17 +2314,12 @@ int ccModel::CheckBoundingBox(sceVu0FMATRIX lw)
 
     if (bbox) {
         sceVu0MulMatrix(m, ccLayer::active->view->world_screen, lw);
-        if (!_ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, ccLayer::active->view, m, (spointer)mc0_CheckBoundingBox >> 3)) {
+        if (!_ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, ccLayer::active->view, m, mc0_CheckBoundingBox >> 3)) {
             return 0;
         }
     }
 
     return 1;
-}
-
-inline void* zzGetWork(ccDrawPacketCtrl* c, int size)
-{
-    return c->GetWork(size);
 }
 
 static inline float ClipMinDepth(ccView* view)
@@ -2439,7 +2351,7 @@ void ccEff::Draw(unsigned short patNum)
 
     uv = *(unsigned int*)&pat[patNum].u;
 
-    s = (EffDrawScratch*)ccSpadAlloc(sizeof(EffDrawScratch));
+    s = static_cast<EffDrawScratch*>(ccSpadAlloc(sizeof(EffDrawScratch)));
 
     layer = ccLayer::active;
     view = layer->view;
@@ -2455,7 +2367,7 @@ void ccEff::Draw(unsigned short patNum)
     sceVu0MulMatrix(s->m0, view->world_screen, s->m0);
 
     if (!(s->m0[3][3] < ClipMinDepth(view)) && s->m0[3][3] <= ClipMaxDepth(view)) {
-        dl = (ccEffPac0*)zzGetWork(&layer->packetCtrl, sizeof(ccEffPac0));
+        dl = static_cast<ccEffPac0*>(layer->packetCtrl.GetWork(sizeof(ccEffPac0)));
         if (dl) {
             *(u_long128*)&dl->nextTag1 = 0;
             dl->nextTag1.id = 0x20;
@@ -2579,10 +2491,10 @@ void ccEff::Draw(unsigned short patNum)
             dl->y2 = dl->y3 = y1;
 
             dl->vif3[0] = 0;
-            dl->vif3[1] = ((spointer)mc_DrawEff >> 3) | 0x14000000;
+            dl->vif3[1] = (mc_DrawEff >> 3) | 0x14000000;
         }
     }
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 void ccEffObj::Init(ccEffChunk* chunk)
@@ -3195,10 +3107,10 @@ void ccModelDmaTag_SetTag(_sceDmaTag* dp, unsigned int vertexNum, unsigned short
         dp->qwc = 0;
         dp->p[0] = triOffsTbl[cnt & 1] | 0x04000000;
         if (type & 1) {
-            dp->p[1] = ((spointer)(cnt == 0 ? mc02_Start00 : mc02_Start01) >> 3) | 0x14000000;
+            dp->p[1] = ((cnt == 0 ? mc02_Start00 : mc02_Start01) >> 3) | 0x14000000;
         }
         else {
-            dp->p[1] = ((spointer)(cnt == 0 ? mc01_Start00 : mc01_Start01) >> 3) | 0x14000000;
+            dp->p[1] = ((cnt == 0 ? mc01_Start00 : mc01_Start01) >> 3) | 0x14000000;
         }
         dp += 1;
     }
@@ -3286,12 +3198,6 @@ void ccModelDmaTag_SetNormal(_sceDmaTag* dp, unsigned int vertexNum, unsigned sh
 
 void ccModelDmaTag_SetColor(_sceDmaTag* dp, unsigned int vertexNum, unsigned short type, ccModelDmaColor* colorData)
 {
-    static const DmaColorQuad defaultDmaColorData[4] = {
-        { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
-        { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
-        { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
-        { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } },
-    };
     int i;
     int num;
     int sk1;
@@ -3309,13 +3215,14 @@ void ccModelDmaTag_SetColor(_sceDmaTag* dp, unsigned int vertexNum, unsigned sho
     dp++;
     num = vertexNum;
     if (type & 0x200) {
+        auto* colors = reinterpret_cast<sceDmaTag*>(PC_Executable_Assets().DefaultColors);
         for (; num > 0; num -= 48) {
             dp += sk1;
 
             *(u_long128*)dp = 0;
             dp->id = 0x30;
             dp->qwc = 3;
-            dp->next = (_sceDmaTag*)defaultDmaColorData;
+            dp->next = colors;
             dp->p[0] = 0x05000000;
             dp->p[1] = 0x6230C00A;
             dp += 1;
@@ -3425,23 +3332,6 @@ static void ccSetFogBlendColor(float& fog, unsigned int& fogCol, float zz, int f
     fog = 2.55f * (100.0f - ((br > fr) ? br : fr));
 }
 
-// Steps past payloads, selected by tag ID
-static inline void AddPacketAfter(_sceDmaTag* head, _sceDmaTag* tail, _sceDmaTag* tag)
-{
-    _sceDmaTag* t = tag;
-    _sceDmaTag* tl = tail;
-    if ((1 << (t->id >> 4)) & 0x39) {
-        t += t->qwc + 1;
-    }
-
-    if ((1 << (tl->id >> 4)) & 0x39) {
-        tl += tl->qwc + 1;
-    }
-
-    tl->next = t->next;
-    t->next = head;
-}
-
 // Packed as u | v << 16
 static inline unsigned int GetMaterialUV(ccMaterial* material)
 {
@@ -3457,7 +3347,7 @@ static inline void InitModelPacket(ccModel_ModelD0* d0, ccModel_ModelD1* d1, _sc
     *(u_long128*)&d1->nextTag = 0;
     d1->nextTag.id = 0x20;
     d1->nextTag.qwc = 0;
-    AddPacketAfter(&d1->nextTag, &d1->nextTag, &d0->callTag);
+    Insert_Packets_After(&d0->callTag, &d1->nextTag, &d1->nextTag);
     d0->vif0[0] = 0x11000000;
     d0->vif0[1] = 0x05000000;
     d0->vif0[2] = 0x01000104;
@@ -3530,7 +3420,7 @@ static void ccFillMatrixPacketVu1(ccDrawModelParam* param, ccModel_MatrixPacket*
         sceVu0FMATRIX m0;
         sceVu0FMATRIX m1;
     };
-    S* s = (S*)ccSpadAlloc(sizeof(S));
+    S* s = static_cast<S*>(ccSpadAlloc(sizeof(S)));
     ccView* view = param->layer->view;
     pk->d0.nextTag.qwc = 0x15;
     pk->d0.nextTag.p[0] = 0x11000000;
@@ -3549,11 +3439,11 @@ static void ccFillMatrixPacketVu1(ccDrawModelParam* param, ccModel_MatrixPacket*
     *(u_long128*)pk->d0.clipMin = *(u_long128*)view->clipMin;
     *(u_long128*)pk->d0.clipMax = *(u_long128*)view->clipMax;
     SetScissor(&pk->d0, view, s->vec, view->bboxClipMax[3], view->bboxClipMin[3]);
-    pk->d0.vtag1[0] = ((spointer)mc_SetMatrix >> 3) | 0x14000000;
+    pk->d0.vtag1[0] = (mc_SetMatrix >> 3) | 0x14000000;
     pk->d0.vtag1[1] = 0x03000000;
     pk->d0.vtag1[2] = 0x02000200;
     pk->d0.vtag1[3] = 0;
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 // VU1 transform block: matrices, clip and scissor ranges, fog
@@ -3595,12 +3485,10 @@ static ccModel_MatrixPacket* ccSetMatrixPacket(ccDrawModelParam* param)
             param->prim |= 0x20;
         }
 
-        AddPacketAfter(&pk->d1.nextTag, &pk->d1.nextTag, &pk->d0.nextTag);
-#ifdef PC_PORT
+        Insert_Packets_After(&pk->d0.nextTag, &pk->d1.nextTag, &pk->d1.nextTag);
         if (PC_VkActive() && !(param->type & 6)) {
             return pk; // qwc stays 0: the VU1 part is filled only on fallback
         }
-#endif
         ccFillMatrixPacketVu1(param, pk);
     }
 
@@ -3695,15 +3583,13 @@ _sceDmaTag* ccSetMaterialPacket(ccDrawModelParam* param)
         pk->vtag0[8] = PrimTag(prim);
         pk->vtag0[9] = 0;
         pk->vtag0[10] = 0;
-        pk->vtag0[11] = ((spointer)mc_SetObjParam >> 3) | 0x14000000;
+        pk->vtag0[11] = (mc_SetObjParam >> 3) | 0x14000000;
     }
 
     return &pk->nextTag;
 }
-#ifdef PC_PORT
 // Provided by the PC port: runs the VU0 microprogram at func (micro address / 8) on these inputs.
 extern "C" int PC_VU0CheckBoundingBox(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4], float localScreen[][4], int func);
-#endif
 // func is the VU0 microprogram address; VI1 returns visibility
 int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localScreen, int func)
 {
@@ -3717,7 +3603,6 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
     scissorMin = &view->bboxClipMin;
     clipMax = &view->clipMax;
     clipMin = &view->clipMin;
-#ifdef PC_PORT
     if (PC_VkPadFrustumCull() && view) {
         float pMin[4] = { (*scissorMin)[0], (*scissorMin)[1], (*scissorMin)[2], (*scissorMin)[3] };
         float pMax[4] = { (*scissorMax)[0], (*scissorMax)[1], (*scissorMax)[2], (*scissorMax)[3] };
@@ -3732,70 +3617,7 @@ int _ccCheckBoundingBoxEx(sceVu0FVECTOR* vec, ccView* view, sceVu0FMATRIX localS
     else {
         res = PC_VU0CheckBoundingBox(vec, *clipMin, *clipMax, *scissorMin, *scissorMax, localScreen, func);
     }
-#else
-    __asm__ volatile(".set push; .set noreorder; \
-        1: nop; \
-        nop; \
-        nop; \
-        nop; \
-        nop; \
-        bc2t 1b; \
-        nop; \
-        nop; \
-        ctc2.ni %1, $vi27; \
-        lqc2 $vf13, 0(%2); \
-        lqc2 $vf14, 0(%3); \
-        lqc2 $vf15, 0(%4); \
-        lqc2 $vf16, 0(%5); \
-        lqc2 $vf1, 0x0(%6); \
-        lqc2 $vf2, 0x10(%6); \
-        lqc2 $vf3, 0x20(%6); \
-        lqc2 $vf4, 0x30(%6); \
-        lqc2 $vf18, 0x0(%7); \
-        lqc2 $vf19, 0x10(%7); \
-        lqc2 $vf20, 0x20(%7); \
-        nop; \
-        vcallmsr $vi27; \
-        nop; \
-        nop; \
-        2: nop; \
-        nop; \
-        nop; \
-        nop; \
-        nop; \
-        bc2t 2b; \
-        nop; \
-        nop; \
-        vnop; \
-        cfc2.ni %0, $vi1; \
-        .set pop"
-                     : "=r"(res)
-                     : "r"(func), "r"(clipMin), "r"(clipMax), "r"(scissorMin), "r"(scissorMax), "r"(localScreen), "r"(vec)
-                     : "memory");
-#endif
                      return res;
-}
-
-// Steps past the tag's payload, if it has one
-inline void LinkTag(_sceDmaTag* t, _sceDmaTag* next)
-{
-    if ((1 << (t->id >> 4)) & 0x39) {
-        t = (_sceDmaTag*)((char*)t + (t->qwc + 1) * 16);
-    }
-
-    t->next = next;
-}
-
-inline void AddPacketFront(ccLayer* layer, _sceDmaTag* head, _sceDmaTag* tail)
-{
-    if (layer->packetCtrl.useGrp->dtag0) {
-        LinkTag(tail, layer->packetCtrl.useGrp->dtag0);
-        layer->packetCtrl.useGrp->dtag0 = head;
-    }
-    else {
-        layer->packetCtrl.useGrp->dtag0 = head;
-        layer->packetCtrl.useGrp->dtag1 = tail;
-    }
 }
 
 static inline void LoadMaterial(ccMaterial* mat, ccLayer* layer, _sceDmaTag* tag)
@@ -3817,13 +3639,13 @@ static inline void LoadUseMaterials(ccModel* model, ccLayer* layer, _sceDmaTag* 
 // one, or the packet memory ran out (*full).
 struct PcMeshPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcStaticMesh mesh;
 };
 
 struct PcVkStaticMeshPacket {
     sceDmaTag tag;
-    void* call[2];
+    PcRenderCall call;
     PcVkStaticMesh mesh;
 };
 
@@ -3843,17 +3665,11 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
         *full = 1;
         return 0;
     }
-    *(u_long128*)&pk->tag = 0;
-    pk->tag.id = 0x20;
-    pk->tag.qwc = 1;
-    pk->tag.p[0] = 0;
-    pk->tag.p[1] = 0x0F000000;
-    pk->call[0] = (void*)PC_VkExecStaticMesh;
-    pk->call[1] = &pk->mesh;
+    Set_Render_Call(pk, PcRenderOp::VkStaticMesh, &pk->mesh);
 
-    pk->mesh.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)param->model);
-    pk->mesh.cameraId = (unsigned long long)(upointer)param->view;
-    pk->mesh.meshKey = (unsigned long long)(upointer)mm;
+    pk->mesh.instanceId = g_pc_vk_cur_obj ? g_pc_vk_cur_obj : param->model;
+    pk->mesh.cameraId = param->view;
+    pk->mesh.meshKey = mm;
     texChunk = (param->type & 0x400) ? 0 : param->material->tex.GetTexChunk();
     sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
     sceVu0CopyMatrix(pk->mesh.worldView, param->view->world_view);
@@ -3950,13 +3766,7 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
         *full = 1;
         return 0;
     }
-    *(u_long128*)&pk->tag = 0;
-    pk->tag.id = 0x20;
-    pk->tag.qwc = 1;
-    pk->tag.p[0] = 0;
-    pk->tag.p[1] = 0x0F000000; // native call: the next quadword
-    pk->call[0] = (void*)PC_RenderStaticMesh;
-    pk->call[1] = &pk->mesh;
+    Set_Render_Call(pk, PcRenderOp::StaticMesh, &pk->mesh);
     sceVu0CopyMatrix(pk->mesh.localScreen, mx->d0.localScreen);
     { // (what localScreen is made of, ccSetMatrixPacket: for interpolated frames, pc_render.h)
         sceVu0FMATRIX scale;
@@ -3991,10 +3801,9 @@ static _sceDmaTag* PcNativeMeshPacket(ccDrawModelParam* param, ccModel_MatrixPac
 
 static inline int CheckBBox(ccBbox* bbox, ccDrawModelParam* param)
 {
-    return _ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, param->view, param->local_screen, (spointer)mc0_CheckBoundingBox >> 3);
+    return _ccCheckBoundingBoxEx((sceVu0FVECTOR*)bbox, param->view, param->local_screen, mc0_CheckBoundingBox >> 3);
 }
 
-#ifdef PC_PORT
 #include "pc_input.h"
 
 // Where on screen something is drawn, for the mouse (PC_HitBoxBegin/End, pc_input.h): while a box
@@ -4057,11 +3866,8 @@ static void PC_HitNote(ccBbox* bbox, ccDrawModelParam* param)
         pc_hit_box[3] = y > pc_hit_box[3] ? y : pc_hit_box[3];
     }
 }
-#endif
 
-#ifdef PC_PORT
 void PC_FaceUV(ccModel* m); // port/game/face.cpp: a mod's face materials (blinking, talking)
-#endif
 
 void ccModel::Draw(ccDrawModelParam* param)
 {
@@ -4078,9 +3884,7 @@ void ccModel::Draw(ccDrawModelParam* param)
 
     if (mmatNum) {
         if (!(param->transparency < 0.0078125f)) {
-#ifdef PC_PORT
             PC_FaceUV(this);
-#endif
             param->vertexScale = vertexScale;
             param->type = type;
             param->flag = flag;
@@ -4092,11 +3896,9 @@ void ccModel::Draw(ccDrawModelParam* param)
                 if (!bf) {
                     return;
                 }
-#ifdef PC_PORT
                 if (pc_hit_open) {
                     PC_HitNote(bbox, param);
                 }
-#endif
 
                 sceVu0ApplyMatrix(param->center, param->local_screen, bbox->center);
                 param->center[0] /= param->center[3];
@@ -4113,10 +3915,10 @@ void ccModel::Draw(ccDrawModelParam* param)
 
             if (type & 7) {
                 param->env->SetLightMatrix(param->lightNormal, param->lightColor, (*param->local_world)[3]);
-                param->microCode = (bf == 1) ? (spointer)mc_DrawTriL >> 3 : (spointer)mc_DrawTriLC >> 3;
+                param->microCode = (bf == 1) ? mc_DrawTriL >> 3 : mc_DrawTriLC >> 3;
             }
             else {
-                param->microCode = (bf == 1) ? (spointer)mc_DrawTriFast >> 3 : (spointer)mc_DrawTriSFast >> 3;
+                param->microCode = (bf == 1) ? mc_DrawTriFast >> 3 : mc_DrawTriSFast >> 3;
             }
 
             param->alpha = *(ulong*)&alpha;
@@ -4162,15 +3964,13 @@ void ccModel::Draw(ccDrawModelParam* param)
                     }
 
                     if ((mdlpk = PcNativeMeshPacket(param, smdl, bf, &full)) != 0) {
-                        AddPacketAfter(mdlpk, mdlpk, &smdl->d0.nextTag);
+                        Insert_Packets_After(&smdl->d0.nextTag, mdlpk, mdlpk);
                         continue;
                     }
                     if (full) {
                         return;
                     }
-#ifdef PC_PORT
                     ccFillMatrixPacketVu1(param, smdl);
-#endif
                     mdlpk = ccSetModelPacket(param);
                     if (!mdlpk) {
                         return;
@@ -4181,8 +3981,8 @@ void ccModel::Draw(ccDrawModelParam* param)
                         return;
                     }
 
-                    AddPacketAfter(mdlpk, mdlpk, &smdl->d0.nextTag);
-                    AddPacketAfter(matpk, matpk, &smdl->d0.nextTag);
+                    Insert_Packets_After(&smdl->d0.nextTag, mdlpk, mdlpk);
+                    Insert_Packets_After(&smdl->d0.nextTag, matpk, matpk);
                 }
                 else {
                     param->t = 1.0f;
@@ -4194,15 +3994,13 @@ void ccModel::Draw(ccDrawModelParam* param)
                     }
 
                     if ((mdlpk = PcNativeMeshPacket(param, nmdl, bf, &full)) != 0) {
-                        AddPacketAfter(mdlpk, mdlpk, &nmdl->d0.nextTag);
+                        Insert_Packets_After(&nmdl->d0.nextTag, mdlpk, mdlpk);
                         continue;
                     }
                     if (full) {
                         return;
                     }
-#ifdef PC_PORT
                     ccFillMatrixPacketVu1(param, nmdl);
-#endif
                     mdlpk = ccSetModelPacket(param);
                     if (!mdlpk) {
                         return;
@@ -4213,8 +4011,8 @@ void ccModel::Draw(ccDrawModelParam* param)
                         return;
                     }
 
-                    AddPacketAfter(mdlpk, mdlpk, &nmdl->d0.nextTag);
-                    AddPacketAfter(matpk, matpk, &nmdl->d0.nextTag);
+                    Insert_Packets_After(&nmdl->d0.nextTag, mdlpk, mdlpk);
+                    Insert_Packets_After(&nmdl->d0.nextTag, matpk, matpk);
                 }
             }
 
@@ -4225,7 +4023,7 @@ void ccModel::Draw(ccDrawModelParam* param)
 
             if (nmdl) {
                 LoadUseMaterials(this, param->layer, &nmdl->d0.nextTag);
-                AddPacketFront(param->layer, &nmdl->d0.nextTag, &nmdl->d1.nextTag);
+                AddPacketFront(&param->layer->packetCtrl, &nmdl->d0.nextTag, &nmdl->d1.nextTag);
             }
         }
     }
@@ -4234,9 +4032,7 @@ void ccModifier::Modify(ccDrawModelParam* param)
 {
 }
 
-#ifdef PC_PORT
 void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param); // port/game/ws_boards.cpp
-#endif
 void ccObj::Draw(float tp)
 {
     unsigned int f;
@@ -4254,7 +4050,7 @@ void ccObj::Draw(float tp)
     }
 
     if (f) {
-        param = (ccDrawModelParam*)ccSpadAlloc(sizeof(ccDrawModelParam));
+        param = static_cast<ccDrawModelParam*>(ccSpadAlloc(sizeof(ccDrawModelParam)));
         param->modifier = modifier;
         param->local_world = (float (*)[4][4])lwMatrix;
         param->layer = ccLayer::active;
@@ -4263,21 +4059,17 @@ void ccObj::Draw(float tp)
         param->transparency = tp;
         param->tex1 = *(ulong*)&param->env->tex1;
         param->prim = ((ulong)fogSW << 5) | 0xC | ((ulong)aa1SW << 7);
-#ifdef PC_PORT
         g_pc_vk_cur_obj = this;
         PC_WidescreenBoard(this, param); // full-screen boards keep covering the screen
-#endif
         if (f & 1) {
             model->Draw(param);
         }
         if (f & 2) {
             shadow->Draw(param);
         }
-#ifdef PC_PORT
-        g_pc_vk_cur_obj = 0;
-#endif
+        g_pc_vk_cur_obj = nullptr;
 
-        ccSys->spadAdrs = (upointer)param;
+        ccSpadFree(param);
     }
 }
 
@@ -4368,12 +4160,11 @@ void sceVu0InversMatrix2(sceVu0FMATRIX m0, sceVu0FMATRIX m2)
 // One VU1 packet: bone matrices, GS state, REFs to csBoneData
 void ccModel::DrawBoneType(ccDrawModelParam* param)
 {
-#ifdef PC_PORT
     if (PC_VkActive()) {
         struct PcVkSkinnedPacket {
             sceDmaTag head;
             sceDmaTag tag;
-            void* call[2];
+            PcRenderCall call;
             PcVkSkinnedMesh mesh;
         };
         sceVu0FMATRIX invLW;
@@ -4416,17 +4207,11 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
             pk->head.id = 0x20;
             pk->head.qwc = 0;
             pk->head.next = &pk->tag;
-            *(u_long128*)&pk->tag = 0;
-            pk->tag.id = 0x20;
-            pk->tag.qwc = 1;
-            pk->tag.p[0] = 0;
-            pk->tag.p[1] = 0x0F000000;
-            pk->call[0] = (void*)PC_VkExecSkinnedMesh;
-            pk->call[1] = &pk->mesh;
+            Set_Render_Call(pk, PcRenderOp::VkSkinnedMesh, &pk->mesh);
 
-            pk->mesh.instanceId = (unsigned long long)(upointer)(g_pc_vk_cur_obj ? g_pc_vk_cur_obj : (void*)this);
-            pk->mesh.cameraId = (unsigned long long)(upointer)param->view;
-            pk->mesh.meshKey = (unsigned long long)(upointer)mmat[i].csBoneData;
+            pk->mesh.instanceId = g_pc_vk_cur_obj ? g_pc_vk_cur_obj : this;
+            pk->mesh.cameraId = param->view;
+            pk->mesh.meshKey = mmat[i].csBoneData;
             ccTexChunk* tc = matNow->tex.GetTexChunk();
             ccClutChunk* cc = tc ? matNow->tex.clutChunk : 0;
             sceVu0CopyMatrix(pk->mesh.localWorld, *param->local_world);
@@ -4490,12 +4275,11 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
                 param->layer->sort.Add(param->center[2], &pk->head, &pk->tag);
             }
             else {
-                AddPacketFront(param->layer, &pk->head, &pk->tag);
+                AddPacketFront(&param->layer->packetCtrl, &pk->head, &pk->tag);
             }
         }
         return;
     }
-#endif
     unsigned int qwc0;
     ccDma* dp;
     BoneDrawScratch* s;
@@ -4515,7 +4299,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
     }
 
     dp0 = dp;
-    s = (BoneDrawScratch*)ccSpadAlloc(sizeof(BoneDrawScratch));
+    s = static_cast<BoneDrawScratch*>(ccSpadAlloc(sizeof(BoneDrawScratch)));
     mat = mmat->material;
     param->t = mmat->material->transparency * param->transparency;
     sceVu0MulMatrix(s->localLight, param->lightNormal, *param->local_world);
@@ -4556,7 +4340,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
         dp += 4;
     }
 
-    dp->ul32[0] = ((spointer)mc03_SetParam >> 3) | 0x14000000;
+    dp->ul32[0] = (mc03_SetParam >> 3) | 0x14000000;
     dp->ul32[1] = 0;
     dp->ul32[2] = 0;
     dp->ul32[3] = 0x50000006;
@@ -4678,10 +4462,10 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
         param->layer->sort.Add(param->center[2], &dp0->dmaTag, &dp->dmaTag);
     }
     else {
-        AddPacketFront(param->layer, &dp0->dmaTag, &dp->dmaTag);
+        AddPacketFront(&param->layer->packetCtrl, &dp0->dmaTag, &dp->dmaTag);
     }
 
-    ccSys->spadAdrs = (upointer)s;
+    ccSpadFree(s);
 }
 
 #include "system/shadow.cpp"

@@ -354,12 +354,9 @@ SQ_LOAD* ccGetStreamSequence(int code)
     return code >= 0 && code < std::ssize(sqDataStream) ? &sqDataStream[code] : nullptr;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/snddtbl_registry.inc" // (the asset overlay's text patching)
-#endif
 
-#ifdef PC_PORT
 // port/assets/sound.cpp (sound.unpack, for a stripped executable such as Quarantine's): every table
 // above by name, as the decomp's tools read them from Infection's symbols. pointers: a table of
 // pointers to others (the PS2's 32-bit addresses; here native, named by PC_SndTableName).
@@ -407,4 +404,3 @@ extern "C" int PC_SndTables(const PcSndTable** out)
     *out = tables;
     return (int)(sizeof(tables) / sizeof(tables[0]));
 }
-#endif

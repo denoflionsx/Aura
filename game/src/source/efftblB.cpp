@@ -1,6 +1,6 @@
 // Effect set B particle generators and force fields
 
-#include "source/particle.h"
+#include "source/efftblB.h"
 
 #include "libvu0.h"
 

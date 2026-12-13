@@ -4,8 +4,11 @@
 #include "source/enesub.h"
 #include "source/entctrl.h"
 #include "source/skillparam.h"
+#include <memory>
 
 class ccAnmNote;
+class ccEnemyDustCtrl;
+class ccEnemyWeaponCtrl;
 
 class ccEnemyThinkParam {
 public:
@@ -109,8 +112,11 @@ public:
     /* 0x2D8 */ ccEnemySkill skillList[6];
 
     // Virtuals in vtable order
+    std::unique_ptr<ccEnemyDustCtrl> Dust;
+    std::unique_ptr<ccEnemyWeaponCtrl> Weapons;
+
     ccEnemy();
-    unsigned char main();
+    unsigned char main() override;
 
     virtual unsigned char freeze()
     {
@@ -129,19 +135,17 @@ public:
     {
     }
 
-#ifdef PC_PORT
     // Drawn by its own exclusive(), not by main()'s dispEnemy.
     virtual unsigned char pcDrawsInExclusive()
     {
         return 0;
     }
-#endif
 
     void initEnemy(ccEntry* ent);
     void defaultThink();
     unsigned char selectAttack();
     void setInterval();
-    unsigned char selectTarget(int lttype);
+    unsigned char selectTarget(int priority);
     unsigned char selectTarget();
     void initSkillList();
     void setSkillRate();

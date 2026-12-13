@@ -1,7 +1,4 @@
-// Binary data the game links from its own executable: the VU0 init display list and
-// microcode, and the two English font sheets (IMOQ_Decomp's `vu/` databin segments).
-// They are game data, never committed, so the PC build reserves the symbols here and
-// fills them at startup from SLUS_202.67 on the user's disc.
+#include "include/pc_exec_assets.h"
 #include "ps2/cdvd.h"
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
@@ -10,98 +7,10 @@
 #include <cstring>
 #include <vector>
 
-// Same order and sizes as the retail image: system.cpp sizes the display list as
-// ccInitDL_dsmE - ccInitDL_dsmS, so those two stay adjacent. In .bss, which is
-// DMA-addressable (see memory.h).
-#ifdef __EMSCRIPTEN__
-// The web build: wasm's assembler wants a named section and each data symbol's size.
-__asm__(".section .bss.imoq_exec,\"\",@\n"
-        ".p2align 4\n"
-        ".globl ccInitDL_dsmS\n"
-        "ccInitDL_dsmS:\n"
-        ".skip 0x3B10\n"
-        ".size ccInitDL_dsmS, 0x3B10\n"
-        ".globl ccInitDL_dsmE\n"
-        ".globl mcVu0_Top\n"
-        "ccInitDL_dsmE:\n"
-        "mcVu0_Top:\n"
-        ".skip 0x2F0\n"
-        ".size ccInitDL_dsmE, 0x2F0\n"
-        ".size mcVu0_Top, 0x2F0\n"
-        ".p2align 4\n"
-        ".globl ef12x20\n"
-        "ef12x20:\n"
-        ".skip 0x3480\n"
-        ".size ef12x20, 0x3480\n"
-        ".globl ef8x16\n"
-        "ef8x16:\n"
-        ".skip 0x1C00\n"
-        ".size ef8x16, 0x1C00\n");
-#else
-__asm__(".bss\n"
-        ".balign 16\n"
-        ".globl ccInitDL_dsmS\n"
-        "ccInitDL_dsmS:\n"
-#ifdef _MSC_VER
-        ".globl \"?ccInitDL_dsmS@@3IA\"\n"
-        "\"?ccInitDL_dsmS@@3IA\":\n"
-#endif
-        ".space 0x3B10\n"
-        ".globl ccInitDL_dsmE\n"
-        ".globl mcVu0_Top\n"
-        "ccInitDL_dsmE:\n"
-        "mcVu0_Top:\n" // the VIF0 packet starts where the display list ends
-#ifdef _MSC_VER
-        ".globl \"?ccInitDL_dsmE@@3IA\"\n"
-        ".globl \"?mcVu0_Top@@3IA\"\n"
-        "\"?ccInitDL_dsmE@@3IA\":\n"
-        "\"?mcVu0_Top@@3IA\":\n"
-#endif
-        ".space 0x2F0\n"
-        ".balign 16\n"
-        ".globl ef12x20\n"
-        "ef12x20:\n"
-#ifdef _MSC_VER
-        ".globl \"?ef12x20@@3PADA\"\n"
-        "\"?ef12x20@@3PADA\":\n"
-#endif
-        ".space 0x3480\n"
-        ".globl ef8x16\n"
-        "ef8x16:\n"
-#ifdef _MSC_VER
-        ".globl \"?ef8x16@@3PADA\"\n"
-        "\"?ef8x16@@3PADA\":\n"
-#endif
-        ".space 0x1C00\n"
-        ".text\n");
-#endif
-
-#ifdef IMOQ_BUILD_GAME
-extern "C" {
-extern unsigned char ccInitDL_dsmS[];
-extern unsigned char ccInitDL_dsmE[];
-extern unsigned char ef12x20[];
-extern unsigned char ef8x16[];
-}
-
 namespace {
 
 constexpr uint32_t kSectorSize = 2048;
 constexpr uint32_t kMainAddress = 0x100000; // the main load image's base address
-
-struct Asset {
-    const char* name;
-    unsigned char* dst;
-    uint32_t image_offset; // within the main load image (Splat's ROM offset)
-    uint32_t size;
-};
-
-const Asset kAssets[] = {
-    { "ccInitDL_dsmS", ccInitDL_dsmS, 0xDAC80, 0x3B10 },
-    { "ccInitDL_dsmE", ccInitDL_dsmE, 0xDE790, 0x2F0 },
-    { "ef12x20", ef12x20, 0x1F2180, 0x3480 },
-    { "ef8x16", ef8x16, 0x1F5600, 0x1C00 },
-};
 
 uint16_t le16(const uint8_t* p)
 {
@@ -113,15 +22,14 @@ uint32_t le32(const uint8_t* p)
     return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24);
 }
 
-// Reads `size` bytes at byte `offset` of a disc file starting at `lsn`.
 bool read_file(uint32_t lsn, uint32_t file_size, uint32_t offset, uint32_t size, void* dst)
 {
-    if (offset + size > file_size) {
+    if (offset > file_size || size > file_size - offset || !size) {
         return false;
     }
     uint32_t first = offset / kSectorSize;
-    uint32_t last = (offset + size + kSectorSize - 1) / kSectorSize;
-    std::vector<uint8_t> buf((last - first) * kSectorSize);
+    uint32_t last = (offset + size - 1) / kSectorSize + 1;
+    std::vector<uint8_t> buf(static_cast<size_t>(last - first) * kSectorSize);
     if (!ps2::cdvd_read_sectors(lsn + first, last - first, buf.data())) {
         return false;
     }
@@ -132,15 +40,6 @@ bool read_file(uint32_t lsn, uint32_t file_size, uint32_t offset, uint32_t size,
 } // namespace
 
 namespace ps2 {
-
-// The same bytes in Quarantine's SLUS_205.64 (the four-volume game's executable), at these file
-// offsets: it has no section headers to find them by.
-const Asset kQuarantineAssets[] = {
-    { "ccInitDL_dsmS", ccInitDL_dsmS, 0xEF400, 0x3B10 },
-    { "ccInitDL_dsmE", ccInitDL_dsmE, 0xF2F10, 0x2F0 },
-    { "ef12x20", ef12x20, 0xF3200, 0x3480 },
-    { "ef8x16", ef8x16, 0xF6680, 0x1C00 },
-};
 
 // The Japanese Vol. 1/2 cutscene tables as the first launch built their banks (STREAM/STRJP.TBL:
 // port/assets/jp_banks.cpp): u16 stream, u16 row, u32 offset, size and unpacked size per row.
@@ -165,11 +64,25 @@ void load_jp_stream_tables()
 bool load_executable_assets()
 {
     load_jp_stream_tables();
+    auto& data = PC_Executable_Assets();
+    struct Asset {
+        const char* name;
+        unsigned char* destination;
+        uint32_t size;
+        uint32_t infection_offset;
+        uint32_t quarantine_offset;
+    };
+    const Asset assets[] = {
+        { "display list", data.DisplayList, sizeof(data.DisplayList), 0xDAC80, 0xEF400 },
+        { "VU0", data.VU0, sizeof(data.VU0), 0xDE790, 0xF2F10 },
+        { "ef12x20", data.Font12x20, sizeof(data.Font12x20), 0x1F2180, 0xF3200 },
+        { "ef8x16", data.Font8x16, sizeof(data.Font8x16), 0x1F5600, 0xF6680 },
+    };
     uint32_t lsn;
     uint32_t file_size;
     if (cdvd_find("\\SLUS_205.64;1", &lsn, &file_size)) {
-        for (const Asset& a : kQuarantineAssets) {
-            if (!read_file(lsn, file_size, a.image_offset, a.size, a.dst)) {
+        for (const Asset& a : assets) {
+            if (!read_file(lsn, file_size, a.quarantine_offset, a.size, a.destination)) {
                 ps2_log("[assets] could not read %s from SLUS_205.64", a.name);
                 return false;
             }
@@ -192,7 +105,7 @@ bool load_executable_assets()
     uint16_t shentsize = le16(eh + 0x2E);
     uint16_t shnum = le16(eh + 0x30);
     uint16_t shstrndx = le16(eh + 0x32);
-    if (shentsize < 0x28 || shstrndx >= shnum) {
+    if (shentsize < 0x28 || shstrndx >= shnum || shoff > file_size || shnum > (file_size - shoff) / shentsize) {
         ps2_log("[assets] SLUS_202.67 has an unexpected section table");
         return false;
     }
@@ -201,8 +114,13 @@ bool load_executable_assets()
         return false;
     }
     const uint8_t* strsec = &sh[static_cast<size_t>(shstrndx) * shentsize];
-    std::vector<char> names(le32(strsec + 0x14) + 1, '\0');
-    if (!read_file(lsn, file_size, le32(strsec + 0x10), le32(strsec + 0x14), names.data())) {
+    uint32_t names_offset = le32(strsec + 0x10);
+    uint32_t names_size = le32(strsec + 0x14);
+    if (names_offset > file_size || names_size > file_size - names_offset) {
+        return false;
+    }
+    std::vector<char> names(static_cast<size_t>(names_size) + 1, '\0');
+    if (!read_file(lsn, file_size, names_offset, names_size, names.data())) {
         return false;
     }
     uint32_t main_offset = 0;
@@ -218,13 +136,13 @@ bool load_executable_assets()
             break;
         }
     }
-    if (!found) {
+    if (!found || main_offset > file_size || main_size > file_size - main_offset) {
         ps2_log("[assets] SLUS_202.67 has no main section at 0x%X", kMainAddress);
         return false;
     }
 
-    for (const Asset& a : kAssets) {
-        if (a.image_offset + a.size > main_size || !read_file(lsn, file_size, main_offset + a.image_offset, a.size, a.dst)) {
+    for (const Asset& a : assets) {
+        if (a.infection_offset + a.size > main_size || !read_file(lsn, file_size, main_offset + a.infection_offset, a.size, a.destination)) {
             ps2_log("[assets] could not read %s from SLUS_202.67", a.name);
             return false;
         }
@@ -234,4 +152,3 @@ bool load_executable_assets()
 }
 
 } // namespace ps2
-#endif

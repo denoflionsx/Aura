@@ -42,7 +42,5 @@ int ccGetKeyItemPage(int id)
     return page;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/itemtbl_registry.inc" // (the asset overlay's text patching)
-#endif

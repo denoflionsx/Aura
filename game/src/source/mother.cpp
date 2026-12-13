@@ -1,9 +1,6 @@
-#ifdef PC_PORT
 #include "pc_room.h"
-#endif
 #include "source/itemtbl.h"
 #include "source/savext.h"
-#include <cstring>
 #include <iterator>
 #include "source/constants.h"
 #include "source/namemsg.h"
@@ -13,7 +10,6 @@
 #include "source/particle.h"
 #include "source/demo.h"
 
-#include "mwUtils_PS2.h"
 
 // Current active volume (1 = Infection, 2 = Mutation, 3 = Outbreak, 4 = Quarantine)
 int volumeNum = 1;
@@ -51,17 +47,15 @@ int volumeNum = 1;
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
 
-// The LCF's table: main's address, then the overlays'
-extern void* _overlay_group_addresses[];
-
 unsigned char ResetOpFlg;
-void* overlay_loadaddr_1 = _overlay_group_addresses[1];
-void* overlay_loadaddr_2 = _overlay_group_addresses[2];
-void* overlay_tbl[2] = { _overlay_group_addresses[1], _overlay_group_addresses[2] };
 ccGame* game;
+static bool sWorldLoaded;
+
+extern "C" void PC_OverlayLoaded(bool world);
+const imoq::TestWorldHooks* PC_TestWorldHooks();
+void PC_RefreshLayerScreens();
 
 static void ccThMotherDelete(void* data);
-static void ccThLoadOverlay(ccTscb* tsm);
 static void ccSetupDemo();
 static void ccSetupDesktop();
 static void ccSetupToppage();
@@ -249,9 +243,7 @@ void ccGame::ChangeScene(int a, int t, int fd, int d, int f, int b)
     inBattleCnt = 0;
     inBattleDist = 2200.0f;
 
-#ifdef PC_PORT
     PC_RoomTime("request", area, block);
-#endif
     ChangeRequest(6, 7);
 }
 
@@ -429,11 +421,8 @@ static inline int PadConnected(ccPad* p)
     return p->status == 0 ? 0 : 1;
 }
 
-#ifdef PC_PORT
 int PC_QuickStart(); // port/game/quickstart.cpp
-int PC_QuickSignInFirst();
 void PC_QuickEnterWorld();
-#endif
 void ccThMother(void* data)
 {
     ccTscb* tsm;
@@ -493,18 +482,12 @@ restart:
     eventMng->Init();
 
     ccStartEvent(volumeNum, 0);
-#ifdef PC_PORT
-    if (PC_QuickStart()) { // --quick-start: a save straight into The World
-        if (PC_QuickSignInFirst()) {
-            game->ChangeRequest(3, 7); // (by the desktop: The World's sign-in first, port/game/quickstart.cpp)
-        }
-        else {
-            PC_QuickEnterWorld();
-        }
+    if (PC_QuickStart()) {
+        PC_QuickEnterWorld();
     }
-    else
-#endif
+    else {
         game->ChangeRequest(2, 7);
+    }
     while (1) {
         const int req = PopRequest(game);
         if (req) {
@@ -547,12 +530,7 @@ restart:
 
             if (eventMng->enablePhase >= 4) {
                 if (!game->pauseFlag) {
-#if defined(PC_PORT) && defined(IMOQ_HEADLESS)
-                    // Headless (a server, a scripted run): no pad is ever plugged in, so no pause for it.
-                    if (0) {
-#else
                     if (PadConnected(&ccSys->pad[0]) == 0) {
-#endif
                         FlipOff(game);
                         evTscb->mask &= ~2;
                         ccSleepThread(evTscb);
@@ -593,64 +571,25 @@ restart:
     }
 }
 
-#ifdef PC_PORT
-extern "C" void PC_OverlayLoaded(int num, const char* fn); // display mode follows the module
-const imoq::TestWorldHooks* PC_TestWorldHooks(); // (testworld.cpp)
-void PC_RefreshLayerScreens(); // port/game/ws_boards.cpp: layers made before take the new mode
-#endif
-
-void (*ccOverlayRelease)() = nullptr;
-
-int ccLoadOverlay(int num, const char* fn)
+void ccLoadOverlay(GameOverlay overlay)
 {
-    ccTscb* tsm;
-    int ret;
-#ifdef PC_PORT
-    PC_OverlayLoaded(num, fn);
+    bool world = overlay == GameOverlay::World;
+    PC_OverlayLoaded(world);
     PC_RefreshLayerScreens();
-#endif
 
-    ccTestWorld = nullptr; // the in-world test commands go with the overlay
-    if (ccOverlayRelease) {
-        const unsigned int before = ccHeap::useSize;
-        ccOverlayRelease();
-        ccOverlayRelease = nullptr;
+    ccTestWorld = nullptr;
+    if (sWorldLoaded) {
+        usize before = ccHeap::useSize;
+        ccReleaseGcmnHeap();
         ccTestHook.overlayReleases = ccTestHook.overlayReleases + 1;
-        ccTestHook.overlayFreed = before - ccHeap::useSize;
+        ccTestHook.overlayFreed = static_cast<int>(before - ccHeap::useSize);
     }
-    tsm = ccStartThread(ccThLoadOverlay, 0x11, 0xC00);
-    tsm->param[0] = num;
-    tsm->param[1] = (spointer)fn;
-    tsm->param[2] = 1;
-    while (tsm->param[2]) {
-        ccBreathThread(1);
-    }
-    ret = tsm->GetParamValue(3);
-    ccDeleteThread(tsm);
-#ifdef PC_PORT
-    if (std::strstr(fn, "GCMN")) {
+
+    // Keep the original one-frame handoff between overlays.
+    ccBreathThread(1);
+    sWorldLoaded = world;
+    if (world) {
         ccTestWorld = PC_TestWorldHooks();
-    }
-#endif
-    return ret;
-}
-
-static void ccThLoadOverlay(ccTscb* tsm)
-{
-    int num;
-    char* fn;
-    int ret;
-    num = tsm->param[0] - 1;
-    fn = (char*)tsm->GetParamValue(1);
-
-    tsm->name = "Overlay";
-    tsm->mask |= 4;
-    while (!(ret = mwLoadOverlay(fn, overlay_tbl[num]))) {
-    }
-    tsm->param[3] = ret;
-    tsm->param[2] = 0;
-    while (1) {
-        tsm->Breath(1);
     }
 }
 
@@ -666,8 +605,6 @@ static void ccSetupDemo()
     ccSys->SetClearColor(0);
     cc3d->Reset();
     ccBreathThread(2);
-    rpc3called = 0;
-    rpc4called = 0;
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -677,7 +614,7 @@ static void ccSetupDemo()
     ccSys->SetFrameRate(1);
 
     ccSndSQLoad(7);
-    ccLoadOverlay(1, "cdrom0:\\DATA\\DEMO.PRG");
+    ccLoadOverlay(GameOverlay::Demo);
 
     saveData->NewGame(1);
 
@@ -700,8 +637,6 @@ static void ccSetupDesktop()
     ccSys->SetClearColor(0);
     cc3d->Reset();
     ccBreathThread(2);
-    rpc3called = 0;
-    rpc4called = 0;
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -715,7 +650,7 @@ static void ccSetupDesktop()
         return;
     }
 
-    ccLoadOverlay(1, "cdrom0:\\DATA\\DESKTOP.PRG");
+    ccLoadOverlay(GameOverlay::Desktop);
 
     ccSetFileListDesktop();
 
@@ -760,8 +695,6 @@ static void ccSetupToppage()
     ccSys->SetClearColor(0);
     cc3d->Reset();
     ccBreathThread(2);
-    rpc3called = 0;
-    rpc4called = 0;
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -775,14 +708,12 @@ static void ccSetupToppage()
         return;
     }
 
-    ccLoadOverlay(1, "cdrom0:\\DATA\\TOPPAGE.PRG");
+    ccLoadOverlay(GameOverlay::Title);
 
     ccSetFileListToppage();
 
     ccFileExistCheck(0);
-#ifdef PC_PORT
     PC_RoomTime("file list");
-#endif
 
     ccEnableThEvent(2);
     if (game->request[0]) {
@@ -824,15 +755,13 @@ static void ccSetupNewGame()
     cc3d->Reset();
 
     ccBreathThread(2);
-    rpc3called = 0;
-    rpc4called = 0;
 
     font = fontDef;
     font->SetAlpha(0x80);
 
     scFadeDef->Init();
 
-    ccLoadOverlay(1, "cdrom0:\\DATA\\GCMN.PRG");
+    ccLoadOverlay(GameOverlay::World);
     ccSetKeyItemCatalogSize(ccGetItemCount(15));
 
     ccSys->SetFrameRate(2);
@@ -852,9 +781,7 @@ static void ccSetupNewGame()
     cameraInit(0);
 }
 
-#ifdef PC_PORT
 extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
-#endif
 
 // The scene change's fades, out and in, in ticks: the game's 10, or with PC Settings' Room changes
 // (issue #14) shorter for a walk from room to room in a dungeon, through a door or down or up the
@@ -862,7 +789,6 @@ extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' R
 // the room being set up). Entering and leaving the dungeon, and every other change, keep the game's.
 static int RoomFadeTicks()
 {
-#ifdef PC_PORT
     if (game->area == 2 && game->areaPrev == 2 && game->dungeonPrev == game->dungeon && (game->floorPrev != game->floor || game->blockPrev != game->block)) {
         switch (imoq_room_changes()) {
         case 1:
@@ -871,7 +797,6 @@ static int RoomFadeTicks()
             return 1;
         }
     }
-#endif
     return 10;
 }
 
@@ -888,18 +813,14 @@ static void ccSetupGameCtrl()
 
     ccStoreSpcCondition();
 
-#ifdef PC_PORT
     PC_RoomTime("setup");
-#endif
     const int fadeTicks = RoomFadeTicks();
     FadeScreen(fn, fadeTicks, 0, 0x80000000);
     while (game->fade->CheckFade(fn)) {
         game->fade->SendPacket();
         ccBreathThread(1);
     }
-#ifdef PC_PORT
     PC_RoomTime("faded out", fadeTicks);
-#endif
 
     if (game->CheckSceneReplace()) {
         ccAllSoundOff();
@@ -918,8 +839,6 @@ static void ccSetupGameCtrl()
     game->fade->SendPacket();
     ccBreathThread(1);
     ClearBattle(game);
-    rpc3called = 0;
-    rpc4called = 0;
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -1010,12 +929,8 @@ static void ccSetupGameCtrl()
         tscb = ccStartThread(ccThExecuteStream, 0x41, 0x1000);
         tscb->param[0] = 0x71;
         ccBreathThread(1);
-#ifdef PC_PORT
         // (skipped at once, a test boot's, the stream can be over before this looks: as ccEventStream)
         while (!strPtr && tscb->param[0] != -1) {
-#else
-        while (!strPtr) {
-#endif
             ccBreathThread(1);
         }
         while (1) {
@@ -1029,13 +944,9 @@ static void ccSetupGameCtrl()
         }
     }
 
-#ifdef PC_PORT
     PC_RoomTime("sound");
-#endif
     ccLoadResourceFL();
-#ifdef PC_PORT
     PC_RoomTime("files loaded");
-#endif
 
     if (game->setupMode) {
         if (strPtr) {
@@ -1045,11 +956,9 @@ static void ccSetupGameCtrl()
             }
             ccDeleteThread(tscb);
         }
-#ifdef PC_PORT
         else {
             ccDeleteThread(tscb); // (the stream was over already)
         }
-#endif
     }
 
     SetEnableReset(1, game);
@@ -1074,13 +983,9 @@ static void ccSetupGameCtrl()
 
     ccStartThread(ccThParticle, 0x62, 0x800)->param[0] = 0;
 
-#ifdef PC_PORT
     PC_RoomTime("threads");
-#endif
     worldman->GO(area);
-#ifdef PC_PORT
     PC_RoomTime("world built");
-#endif
     ccGetStartPositions(1, 2, 3);
 
     rebootSpcManager();
@@ -1089,9 +994,7 @@ static void ccSetupGameCtrl()
     if (game->request[0]) {
         return;
     }
-#ifdef PC_PORT
     PC_RoomTime("events");
-#endif
 
     SetGameStart(1, ccSnd);
 
@@ -1101,9 +1004,7 @@ static void ccSetupGameCtrl()
         ccBreathThread(1);
     }
     game->fade->DeleteFade(fn);
-#ifdef PC_PORT
     PC_RoomTime("faded in");
-#endif
 
     game->setupMode = 0;
     scFadeDef->Init();
@@ -1244,7 +1145,5 @@ static void ccSetFileListToppage()
     ccAddRequestFileListToppage();
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/mother_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/mother_registry.inc"

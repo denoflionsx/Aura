@@ -127,8 +127,8 @@ private:
         uint8_t blend_mode, VkSampleCountFlagBits samples, VkPipeline& out,
         const VkPipelineDepthStencilStateCreateInfo* ds = nullptr);
 
-    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned);
-    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write);
+    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, uint32_t features);
+    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write, uint32_t features);
 
     void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
         VkImageLayout old_l, VkImageLayout new_l,
@@ -153,7 +153,7 @@ private:
     void compute_render_resolution(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect,
         const host::RenderSettings& s, uint32_t& out_w, uint32_t& out_h) const;
     void run_ambient_pass(VkCommandBuffer cmd, uint32_t fi, VkImageView src_view, const host::RenderSettings& s);
-    void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s);
+    void run_dof_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, const host::RenderSettings& s, VkImageView source, VkFramebuffer target);
     void run_post_fx_pass(VkCommandBuffer cmd, uint32_t fi, const render::PostFxCmd& fx, int ps2_w, int ps2_h);
     void run_noise_batch(VkCommandBuffer cmd, uint32_t fi, const render::RenderFrame& curr, size_t first_idx, size_t count);
     void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
@@ -214,6 +214,7 @@ private:
     std::vector<const CachedTexture*> static_tex_, skinned_tex_, dyn_tex_;
     std::vector<render::Mat4> interp_bones_;
     std::vector<ShadowVolumeVertex> shadow_verts_;
+    std::vector<MeshBounds> shadow_receivers_;
 
     VkPipelineLayout pl_mesh_ = VK_NULL_HANDLE, pl_ui_ = VK_NULL_HANDLE;
     VkPipelineLayout pl_shadow_vol_ = VK_NULL_HANDLE, pl_shadow_comp_ = VK_NULL_HANDLE;
@@ -221,7 +222,7 @@ private:
     VkPipelineLayout pl_ambient_ = VK_NULL_HANDLE, pl_present_ = VK_NULL_HANDLE;
 
     VkShaderModule shaders_[SH_COUNT] {};
-    VkRenderPass rp_scene_clear_ = VK_NULL_HANDLE, rp_scene_load_ = VK_NULL_HANDLE;
+    VkRenderPass rp_scene_clear_ = VK_NULL_HANDLE, rp_scene_load_ = VK_NULL_HANDLE, rp_scene_single_ = VK_NULL_HANDLE;
     VkRenderPass rp_post_1x_ = VK_NULL_HANDLE, rp_post_1x_blend_ = VK_NULL_HANDLE;
 
     uint32_t scene_w_ = 0, scene_h_ = 0;
@@ -245,7 +246,7 @@ private:
     VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
     unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
     bool heads_kept_ = false; // the heads picture's targets hold the last pass's slots (loaded, not cleared)
-    VkFramebuffer fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
+    VkFramebuffer fb_dof_copy_ = VK_NULL_HANDLE, fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;
 
     static constexpr uint32_t kAmbW = 64, kAmbH = 36;
     RenderTarget amb_down_rt_, amb_ping_rt_, amb_prev_rt_, amb_curr_rt_;

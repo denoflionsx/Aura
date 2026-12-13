@@ -1,36 +1,18 @@
 #!/usr/bin/env python3
-"""Writes the text-table registries the asset tools read and patch (port/assets/text_native.cpp).
-
-The game's text and data tables are in its source (game/src, game/include/source/*.inc). For every
-source file defining tables, this writes game/include/source/<file>_registry.inc: each table's
-name, address, size and type, the byte length of every string literal in it (multi-line strings
-hold their lines NUL-separated, so a pointer alone doesn't tell where one ends), and the fields of
-the struct types its tables use (offsetof, so the layout is the PC build's own). The source file
-includes it at its end (under PC_PORT), so tables declared static are reached too.
-
-Tables registered: arrays and objects of string pointers, of structs holding strings (directly or
-in a nested struct), of pointers to such structs, and the data tables the port's tools need (sound
-loads, cutscene streams; tools/text_tables_extra.txt names more). Run again after the game
-sources change:
-
-    python3 tools/gen_text_registry.py
-"""
+"""Generate native text and data tables for port/assets/text.cpp."""
 import re
-import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 game = root / 'game'
-sources = sorted(list((game / 'src').rglob('*.cpp')) + list((game / 'src').rglob('*.CPP')))
+sources = sorted(p for p in (game / 'src').rglob('*') if p.suffix.lower() == '.cpp')
 headers = sorted((game / 'include').rglob('*.h'))
 extra_names = set()
 extra_file = root / 'tools' / 'text_tables_extra.txt'
 if extra_file.exists():
-    extra_names = {l.strip() for l in extra_file.read_text().splitlines() if l.strip() and not l.startswith('#')}
-DATA_TYPES = {'SQ_LOAD', 'STREAMDATA', 'VOICE_DATA', 'FILEDATA', 'ccItemList', 'ccTradeList'}  # (tables the port's tools read and patch)
+    extra_names = {l.strip() for l in extra_file.read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')}
+DATA_TYPES = {'SQ_LOAD', 'STREAMDATA', 'VOICE_DATA', 'FILEDATA', 'ccItemList', 'ccTradeList'}
 
-
-# ---- preprocessing: comments out, PC_PORT branches as the PC build sees them ----
 
 def strip_comments(s):
     out = []
@@ -43,7 +25,7 @@ def strip_comments(s):
             i = n if j < 0 else j
         elif c == '/' and i + 1 < n and s[i + 1] == '*':
             j = s.find('*/', i + 2)
-            out.append(' ' * 0)
+            out.append(' ')
             i = n if j < 0 else j + 2
         elif c in '"\'':
             j = i + 1
@@ -58,8 +40,7 @@ def strip_comments(s):
 
 
 def preprocess(text):
-    """Drops preprocessor lines, keeping what a PC build compiles (PC_PORT defined; other
-    conditionals taken as false: debug options, #if 0)."""
+    """Keep release branches under the port's default defines."""
     lines = strip_comments(text).split('\n')
     out = []
     stack = []  # (active now, taken some branch)
@@ -83,7 +64,8 @@ def preprocess(text):
                 stack.append([v, v])
             elif d == 'elif':
                 if stack:
-                    stack[-1][0] = False if stack[-1][1] else False
+                    stack[-1][0] = not stack[-1][1] and arg.strip() == '1'
+                    stack[-1][1] |= stack[-1][0]
             elif d == 'else':
                 if stack:
                     stack[-1][0] = not stack[-1][1]
@@ -101,7 +83,7 @@ def preprocess(text):
 
 consts = {}
 for h in headers:
-    for m in re.finditer(r'(?:inline\s+)?constexpr\s+(?:unsigned\s+)?int\s+(\w+)\s*=\s*([^;]+);', strip_comments(h.read_text(errors='replace'))):
+    for m in re.finditer(r'(?:inline\s+)?constexpr\s+(?:unsigned\s+)?int\s+(\w+)\s*=\s*([^;]+);', strip_comments(h.read_text(encoding='utf-8'))):
         consts[m.group(1)] = m.group(2)
 
 
@@ -158,7 +140,7 @@ structs = {}  # name -> list of Field (None if unparseable)
 bases = {}
 all_code = {}
 for p in headers + sources:
-    all_code[p] = preprocess(p.read_text(errors='replace'))
+    all_code[p] = preprocess(p.read_text(encoding='utf-8'))
 for p, code in all_code.items():
     for m in re.finditer(r'\b(class|struct)\s+(\w+)\s*(?::\s*(?:public\s+)?(\w+)\s*)?\{', code):
         name = m.group(2)
@@ -463,14 +445,14 @@ tables_by_file = {}
 problems = []
 for src in sources:
     code = all_code[src]
-    # The .inc files it includes (the decomp's generated text and tables)
+    # Scan tables declared in the source and its includes.
     texts = [(src, code)]
-    for inc in re.findall(r'#include "source/([A-Za-z0-9_]+)\.inc"', src.read_text(errors='replace')):
+    for inc in re.findall(r'#include "source/([A-Za-z0-9_]+)\.inc"', src.read_text(encoding='utf-8')):
         if inc.endswith('_registry'):
             continue
         ip = game / 'include' / 'source' / f'{inc}.inc'
         if ip.exists():
-            texts.append((ip, preprocess(ip.read_text(errors='replace'))))
+            texts.append((ip, preprocess(ip.read_text(encoding='utf-8'))))
     found = []
     for path, text in texts:
         # file scope only: blank out function bodies (a brace block after a ')')
@@ -518,6 +500,8 @@ for src in sources:
             dims_text = re.findall(r'\[([^\]]*)\]', m.group(6))
             end = find_init_end(scoped, m.end())
             init = scoped[m.end():end]
+            if kind == 'P' and not dims_text and init.strip() in ('0', 'NULL', 'nullptr'):
+                continue
             lengths = None
             if kind in ('s', 'T'):
                 dims = []
@@ -573,8 +557,8 @@ def descriptor_lines(tname, done, out):
         if k == 't':
             descriptor_lines(x.base, done, out)
         sub = f'"{x.base}"' if k in ('t', 'p') else '0'
-        cnt = x.count() if k != 'c' else x.count()
-        rows.append(f'    {{ "{x.name}", (unsigned long)offsetof({tname}, {x.name}), \'{k}\', {cnt}, {sub} }},')
+        cnt = x.count()
+        rows.append(f'    {{ "{x.name}", offsetof({tname}, {x.name}), \'{k}\', {cnt}, {sub} }},')
     ident = re.sub(r'\W', '_', tname)
     out.append(f'static const PcTextField pcTextFields_{ident}[] = {{')
     out += rows if rows else ['    { 0, 0, 0, 0, 0 },']
@@ -587,9 +571,7 @@ written = set()
 total = 0
 for src, found in tables_by_file.items():
     tag = src.stem
-    unit = tag
-    lines = ['// Generated by tools/gen_text_registry.py: this file\'s text and data tables, for the asset tools',
-             '// (port/assets/text_native.cpp). Do not edit.', '', '#include <stddef.h>', '']
+    lines = ['// Generated by tools/gen_text_registry.py', '', '#include <stddef.h>', '']
     done = set()
     for name, base, ptr, ndims, kind, lengths in found:
         if kind in ('T', 'P'):
@@ -611,16 +593,21 @@ for src, found in tables_by_file.items():
         lens = (f'pcTextLengths_{name}', str(len(lengths))) if lengths else ('0', '0')
         lines.append(f'    {{ "{name}", (void*)&{name}, sizeof({name}), {t}, {row}, {lens[0]}, {lens[1]} }},')
         total += 1
-    lines += ['};', f'static PcTextRegistrar pcTextRegistrar_{tag}("{unit}", pcTextTables_{tag}, {len(found)});', '']
-    (game / 'include' / 'source' / f'{tag}_registry.inc').write_text('\n'.join(lines))
-    written.add(f'{tag}_registry.inc')
-    code = src.read_text(errors='replace')
+    lines += ['};', f'static PcTextRegistrar pcTextRegistrar_{tag}("{tag}", pcTextTables_{tag}, {len(found)});', '']
+    path = game / 'include' / 'source' / f'{tag}_registry.inc'
+    output = '\n'.join(lines)
+    if not path.exists() or path.read_text(encoding='utf-8') != output:
+        path.write_text(output, encoding='utf-8', newline='\n')
+    written.add(path.name)
+    code = src.read_text(encoding='utf-8')
     include = f'#include "source/{tag}_registry.inc"'
     if include not in code:
-        src.write_text(code.rstrip('\n') + f'\n\n#ifdef PC_PORT\n#include "pc_text.h"\n{include} // (the asset tools\' text and tables)\n#endif\n')
-stale = [p for p in sorted((game / 'include' / 'source').glob('*_registry.inc')) if p.name not in written and 'voice_registry' not in p.name]
-for p in stale:
-    p.write_text('// Generated by tools/gen_text_registry.py: no tables here any more. Do not edit.\n')
-print(f'{total} tables in {len(tables_by_file)} files; {len(stale)} registries emptied')
+        code = code.rstrip('\n') + f'\n\n#include "pc_text.h"\n{include}\n'
+        src.write_text(code, encoding='utf-8', newline='\n')
+
+for path in sorted((game / 'include' / 'source').glob('*_registry.inc')):
+    if path.name not in written and path.read_text(encoding='utf-8').startswith('// Generated by tools/gen_text_registry.py'):
+        print(f'  stale registry: {path.name}')
+print(f'{total} tables in {len(tables_by_file)} files')
 for p in problems[:30]:
     print('  problem:', p)

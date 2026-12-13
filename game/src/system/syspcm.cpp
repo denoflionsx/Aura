@@ -1,91 +1,24 @@
 #include "system/syspcm.h"
+#include "system/libccs2.h"
+#include "system/ringbuff.h"
+#include "system/sysmem.h"
 #include "system/thread.h"
 #include "source/sndSYS.h"
 #include "ccinterrupt.h"
-#include "system/libccs2.h"
+#include "cchalt.h"
+#include <cstring>
 
-class ccStream;
-
-ccPcmSound sysPcmSound;
-ccPcmSound* ccPcmSound::active = &sysPcmSound;
-// Unused
-unsigned char ccPcmSound::pcmFlag;
-int ccPcmSound::sbuff[16] __attribute__((aligned(64)));
-
-static int pcmSetData;
-
-static inline void ResetPcmWriteCount()
-{
-    if (pcmSetData) {
-        pcmSetData = 0;
-    }
-}
-
-// Thread flags in tscb->param[1]
 enum {
     PCM_START = 1,
     PCM_END = 2,
     PCM_CLOSE = 4,
 };
 
-void ccPcmSound::Open(int voice)
+ccPcmSound sysPcmSound;
+
+static void Play_PCM(ccTscb* thread)
 {
-    SemaParam semaParam;
-    pcmSetData = 0;
-
-    pcmTransStream = 0;
-    pcmBuffCnt = 0;
-    pcmBuffWNum = 0;
-    pcmBuffRNum = 0;
-    pcmBuffCntNext = -1;
-    pcmErr0 = 0;
-    pcmBuff = (char*)ccMemalign(0x80, 0x40000);
-    this->voice = voice;
-
-    semaParam.initCount = 0;
-    semaParam.maxCount = 0;
-    pcmSema = CreateSema(&semaParam);
-
-    tscb = ccStartThread(ccPsmSoundPlayTh, thPri, 0x800);
-    tscb->name = "PCM";
-    tscb->param[0] = (spointer)this;
-    tscb->param[1] = 0;
-    tscb->param[2] = 0;
-    tscb->mask |= 0x40;
-}
-
-void ccPcmSound::StartPlay()
-{
-    ResetPcmWriteCount();
-
-    if (tscb) {
-        tscb->param[1] |= PCM_START;
-        SignalSema(pcmSema);
-    }
-}
-
-void ccPcmSound::NextData()
-{
-    int f;
-    ResetPcmWriteCount();
-
-    if (tscb) {
-        f = DIntr();
-        if (pcmBuffCntNext < 0) {
-            pcmBuffCntNext = pcmBuffCnt;
-        }
-        RestoreInterrupts(f);
-    }
-}
-
-void ccPcmSound::EndPlay()
-{
-    ResetPcmWriteCount();
-
-    if (tscb) {
-        tscb->param[1] |= PCM_END;
-        SignalSema(pcmSema);
-    }
+    sysPcmSound.PlayThread(thread);
 }
 
 ccPcmSound::~ccPcmSound()
@@ -93,121 +26,134 @@ ccPcmSound::~ccPcmSound()
     Close();
 }
 
+void ccPcmSound::Open(int voice)
+{
+    pcmTransStream = nullptr;
+    filled = writeIndex = readIndex = 0;
+    nextData = -1;
+    buffer = static_cast<char*>(ccMemalign(0x80, BlockSize * BlockCount));
+    Voice = voice;
+
+    SemaParam options {};
+    options.maxCount = BlockCount + 1;
+    semaphore = CreateSema(&options);
+    playback = ccStartThread(Play_PCM, 5, 0x800);
+    playback->name = "PCM";
+    playback->param[1] = 0;
+    playback->mask |= 0x40;
+}
+
+void ccPcmSound::StartPlay()
+{
+    if (playback) {
+        playback->param[1] |= PCM_START;
+        SignalSema(semaphore);
+    }
+}
+
+void ccPcmSound::NextData()
+{
+    if (playback) {
+        int flags = DIntr();
+        if (nextData < 0) {
+            nextData = filled;
+        }
+        RestoreInterrupts(flags);
+    }
+}
+
+void ccPcmSound::EndPlay()
+{
+    if (playback) {
+        playback->param[1] |= PCM_END;
+        SignalSema(semaphore);
+    }
+}
+
 void ccPcmSound::Close()
 {
-    pcmTransStream = 0;
-    if (tscb) {
-        tscb->param[1] |= PCM_CLOSE;
-        tscb = 0;
-        SignalSema(pcmSema);
+    pcmTransStream = nullptr;
+    if (playback) {
+        playback->param[1] |= PCM_CLOSE;
+        playback = nullptr;
+        SignalSema(semaphore);
     }
 }
 
-// Returns 0 when the ring is full (counted in pcmErr0)
-char* ccPcmSound::GetWriteBlock()
+void ccPcmSound::Read_Blocks(ccStreamReader& stream, u32 count, u32 words, bool play)
 {
-    if (tscb == 0) {
-        return 0;
+    if (!words || !count) {
+        return;
+    }
+    if (words > SIZE_MAX / sizeof(u32) / count) {
+        ccHalt();
+    }
+    usize size = static_cast<usize>(words) * sizeof(u32);
+    if (!play || size > BlockSize || !playback) {
+        stream.ReadStruct(nullptr, size * count);
+        return;
     }
 
-    if (pcmBuff == 0 || pcmBuffCnt == 256) {
-        pcmErr0++;
-        return 0;
+    for (u32 index = 0; index < count; ++index) {
+        if (!playback || filled >= BlockCount) {
+            stream.ReadStruct(nullptr, size);
+            continue;
+        }
+
+        char* block = buffer + writeIndex * BlockSize;
+        stream.ReadStruct(block, size);
+        std::memset(block + size, 0, BlockSize - size);
+
+        int flags = DIntr();
+        writeIndex = (writeIndex + 1) % BlockCount;
+        ++filled;
+        RestoreInterrupts(flags);
+        SignalSema(semaphore);
     }
-    return pcmBuff + pcmBuffWNum * 1024;
 }
 
-// Marks GetWriteBlock's block as filled
-void ccPcmSound::SetWriteBlock()
+void ccPcmSound::PlayThread(ccTscb* thread)
 {
-    int f;
-    if (tscb) {
-        pcmSetData++;
-
-        f = DIntr();
-        pcmBuffWNum = (pcmBuffWNum + 1) % 256;
-        pcmBuffCnt++;
-        RestoreInterrupts(f);
-        SignalSema(pcmSema);
-    }
-}
-
-void ccPcmSound::PlayThread(ccTscb* tsm)
-{
-    int playflag;
-    void* data;
-    int f;
-
-    while (rpc3called == 1) {
-        tsm->Breath(1);
-    }
-
     sewordCmd(0x120, 0);
-    sbuff[0] = 0x100;
-    sbuff[1] = 8;
-    sewordCmd2(0x200, sbuff, 0x40);
-    playflag = 0;
+    u32 format[] = { BlockCount, 8 };
+    Send_PCM(0x200, format, sizeof(format));
+    bool playing = false;
     for (;;) {
-        WaitSema(pcmSema);
-        f = tsm->GetParamValue(1);
-        tsm->param[1] = 0;
-        data = (void*)tsm->param[2];
-        if (data) {
-            tsm->param[2] = 0;
-            sewordCmd2a(0x250, (spointer)data);
+        WaitSema(semaphore);
+        auto flags = thread->param[1];
+        thread->param[1] = 0;
+        if (playing && (flags & (PCM_END | PCM_CLOSE))) {
+            Send_PCM(0x240);
+            playing = false;
+        }
+        else if (!playing && (flags & PCM_START) && !(flags & PCM_CLOSE)) {
+            Send_PCM(0x230);
+            playing = true;
+        }
+        if (flags & PCM_CLOSE) {
+            break;
         }
 
-        if (playflag) {
-            if (f & PCM_END) {
-                playflag = 0;
-                sewordCmd2(0x240, sbuff, 0x40);
+        while (filled) {
+            if (nextData == 0) {
+                Send_PCM(0x260);
             }
-            else if (f & PCM_CLOSE) {
-                pcmBuffWNum = 0;
-                pcmBuffRNum = 0;
-                pcmBuffCnt = 0;
-                sewordCmd2(0x240, sbuff, 0x40);
-                break;
-            }
-        }
-        else {
-            if (f & PCM_CLOSE) {
-                break;
-            }
+            Send_PCM(0x220, buffer + readIndex * BlockSize, BlockSize);
 
-            if (f & PCM_START) {
-                playflag = 1;
-                sewordCmd2(0x230, sbuff, 0x40);
+            int previous = DIntr();
+            readIndex = (readIndex + 1) % BlockCount;
+            --filled;
+            if (nextData >= 0) {
+                --nextData;
             }
-        }
-
-        while (pcmBuffCnt) {
-            if (pcmBuffCntNext == 0) {
-                sewordCmd2a(0x260, 0);
-            }
-
-            sewordCmd2(0x220, pcmBuff + pcmBuffRNum * 1024, 0x400);
-            f = DIntr();
-            pcmBuffRNum = (pcmBuffRNum + 1) % 256;
-            pcmBuffCnt--;
-            if (pcmBuffCntNext >= 0) {
-                pcmBuffCntNext = pcmBuffCntNext - 1;
-            }
-
-            RestoreInterrupts(f);
+            RestoreInterrupts(previous);
         }
     }
 
-    sewordCmd2a(0x210, 0);
-    DeleteSema(pcmSema);
-    pcmSema = -1;
-    ccFree(pcmBuff);
-    pcmBuff = 0;
-    ccDeleteThread(tsm);
-    tsm->Breath(1);
-}
-
-void ccPsmSoundPlayTh(ccTscb* tsm)
-{
-    ((ccPcmSound*)tsm->param[0])->PlayThread(tsm);
+    Send_PCM(0x210);
+    DeleteSema(semaphore);
+    semaphore = -1;
+    ccFree(buffer);
+    buffer = nullptr;
+    ccDeleteThread(thread);
 }

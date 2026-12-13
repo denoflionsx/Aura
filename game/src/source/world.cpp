@@ -1,7 +1,6 @@
+#include <vector>
 #include "portability.h"
-#ifdef PC_PORT
 #include "pc_hud.h"
-#endif
 #include "source/calc.h"
 #include "source/entctrl.h"
 #include "source/field.h"
@@ -33,10 +32,8 @@
 #include <iterator>
 #include "source/constants.h"
 #include "imoq/text.h"
-#ifdef PC_PORT
 #include "pc_vk_render.h"
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
-#endif
 
 class FIELDMAPICON {
 public:
@@ -1599,11 +1596,9 @@ static inline int MiniMapPos(int m, int* pos)
 
     return pos[0] + m * 4;
 }
-#ifdef PC_PORT
 void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
-#endif
 
 void WORLD::DrawKeyObjectOnMiniMap(int subx, int suby, int* xpos, int* ypos, float rate)
 {
@@ -1772,9 +1767,7 @@ void WORLD::DrawCircleOnMiniMap(int subx, int suby, int* xpos, int* ypos)
             circleY = MiniMapQuad(field, temp->entParam.y);
             circleX = MiniMapPos(circleX, xpos);
             circleY = MiniMapPos(circleY, ypos);
-#ifdef PC_PORT
             PC_UiMapIcon(1, circleX - subx, circleY - suby, 0, 0, temp->entParam.pos, temp->destFlag); // (a portal; faded: opened)
-#endif
             minimap->SetDrawPos(circleX - subx - 8, circleY - suby - 8);
             minimap->SetCenter(0.0f, 0.0f);
             if (temp->destFlag) {
@@ -1844,9 +1837,7 @@ void WORLD::DrawDungeonOnMiniMap(int subx, int suby, int* xpos, int* ypos)
         minimap->SetCenter(0.0f, 0.0f);
         minimap->SetAlpha(128);
         minimap->MakePacket(0, 1);
-#ifdef PC_PORT
         PC_UiMapIcon(6, circleX - subx, circleY - suby, 0, 0, 0, 0); // (the dungeon's entrance)
-#endif
 
         minimap->SetTexPos(81, 65, 1);
         minimap->SetSize(12, 15);
@@ -2001,13 +1992,11 @@ void WORLD::DrawMiniMap()
     static float alpharate = 0.7f;
 
     if (worldman->fieldMapMode != 2) {
-#ifdef PC_PORT
         PC_UiMapBegin(2);
         {
             float k = worldman->fieldMapMode == 1 ? 1.0f / 300.0f : 1.0f / 150.0f; // (the whole field: half the scale)
             PC_UiMapKite(80.0f, 80.0f, -k, k); // (Kite's arrow, the map round him)
         }
-#endif
         minimap->transp = worldman->GetMapAlpha();
         minimap2->transp = worldman->GetMapAlpha();
         kanji->transp = worldman->GetMapAlpha();
@@ -2101,9 +2090,7 @@ void WORLD::DrawMiniMap()
         minimap2->SetCenter(-8.0f, -4.0f);
         minimap2->SetAlpha(alpha);
         minimap2->OnCtrl(0x40);
-#ifdef PC_PORT
         if (!imoq_hud_hidden(PC_HUD_MAP_ARROW)) // (a UI mod draws its own: docs/ui-mods.md)
-#endif
             minimap2->MakePacketS(0, 1);
         minimap2->OffCtrl(0x40);
         minimap->SetTexPos(96, 96, 1);
@@ -2196,9 +2183,7 @@ void WORLD::Quit()
     delete bird;
 
     delete worldman->mapLayer;
-#ifdef PC_PORT
     worldman->mapLayer = 0;
-#endif
 
     delete lgtAnm;
 
@@ -2242,7 +2227,6 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
     ccMmat* mmat;
     ccModelDmaColor* colorData;
     ccModelDmaNormal* normalData;
-    ccModelDmaVertex* vertexData;
     model = obj->model;
 
     if (model == 0) {
@@ -2253,7 +2237,6 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
     for (mmat = model->mmat; mmat < model->mmat + model->mmatNum; mmat++) {
         colorData = mmat->colorData;
         normalData = mmat->normalData;
-        vertexData = mmat->vertexData;
 
         if (model->type & 6) {
             continue;
@@ -2263,9 +2246,6 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
             n[1] = normalData->y / 64.0f;
             n[2] = normalData->z / 64.0f;
 
-            if (n[0] == 0.0f && n[1] == 0.0f && n[2] == 1.0f) {
-                color[0] = 0.0f;
-            }
             color[0] = colorData->r;
             color[1] = colorData->g;
             color[2] = colorData->b;
@@ -2278,11 +2258,8 @@ void CalcObjectVertexColor(float* amb, ccStream* ccs, ccObj* obj, ccDistantLight
 
             colorData++;
             normalData++;
-            vertexData++;
         }
-#ifdef PC_PORT
         PC_VkInvalidateMesh(mmat);
-#endif
     }
 }
 
@@ -2333,11 +2310,6 @@ void WORLD::SetRainEffect()
     }
 }
 
-inline void SetMapFrame(ccLayer* l)
-{
-    l->view->SetFrame(340.0f, 28.0f, 160.0f, 160.0f, 80.0f, 80.0f, 1.0f, 1.0f);
-}
-
 // Bakes the field light into vertex colors
 inline void CalcClumpVertexColor(float* amb, ccStream* ccs, const char* name, ccDistantLight* light)
 {
@@ -2375,7 +2347,7 @@ void WORLD::Init()
     ofs_y = 0.0f;
     mapFlag = 0;
     worldman->mapLayer = new ccLayer(50, 0);
-    SetMapFrame(worldman->mapLayer);
+    worldman->mapLayer->SetFrame(340.0f, 28.0f, 160.0f, 160.0f);
     minimap = new ccMask(512, 64);
     minimap->SetDrawLayer(worldman->mapLayer);
     if (isHacked == 2) {
@@ -2976,20 +2948,14 @@ found:
         for (i = 0; i < kMiniMapQuads; i++) {
             h = field->GetHeight(i * field->quads / kMiniMapQuads, j * field->quads / kMiniMapQuads);
             h *= 0.12402344f;
-#ifdef PC_PORT
             // Below height 0 the PS2's conversion gives 0, so low ground stays mid-grey (pc_fptoui).
             texp[k + ((255 - j) << 8)] = (char)(unsigned char)pc_fptoui(h) + 128;
-#else
-            texp[k + ((255 - j) << 8)] = (unsigned char)h + 128;
-#endif
             k--;
         }
     }
-#ifdef PC_PORT
     if (tex && tex->bltData) {
         PC_VkInvalidateTex(tex->bltData);
     }
-#endif
 
     if (fieldType == 10 && worldman->GetTime() != 2 && worldman->GetWeather() != 2 && worldman->GetWeather() != 3) {
             bird = new BIRD;
@@ -3424,7 +3390,6 @@ void WORLD::DrawEffect()
 
             eff2d->transp = smokeAlpha;
             for (i = 0; i < smokeNum; i++) {
-#ifdef PC_PORT
                 {
                     // Widescreen compresses 2D toward the centre; the smoke drifts over the whole
                     // screen, so widen it to match (as fades are, PC_LayerFullWidth).
@@ -3433,11 +3398,6 @@ void WORLD::DrawEffect()
                     eff2d->SetTexelSize(0x80, 0x80);
                     eff2d->SetDrawPos((int)(256.0f + (smoke2d[i].x - 256.0f) / wide), smoke2d[i].y);
                 }
-#else
-                eff2d->SetDrawSize(512.0f, 512.0f);
-                eff2d->SetTexelSize(0x80, 0x80);
-                eff2d->SetDrawPos(smoke2d[i].x, smoke2d[i].y);
-#endif
                 eff2d->SetCenter(0.0f, 0.0f);
                 eff2d->SetAlpha(0x60);
                 eff2d->MakePacket(0, 1);
@@ -3763,9 +3723,7 @@ void WORLD::AddCenter(float x, float y)
     }
 }
 
-#ifdef PC_PORT
 extern "C" void ps2_log(const char* fmt, ...);
-#endif
 
 // Returns -500 over a blocked cell
 float WORLD::GetHeight(float xpos, float ypos)
@@ -3783,7 +3741,6 @@ float WORLD::GetHeight(float xpos, float ypos)
     mx = x / FIELD::kQuadUnits;
     my = y / FIELD::kQuadUnits;
 
-#ifdef PC_PORT
     // WrapChip wraps one field's width: a position further out (or NaN, read as INT_MIN) indexes
     // far outside the grid, which the PS2's fixed array read as garbage and a host can't
     if (!(x == x && y == y) || static_cast<unsigned>(field->WrapChip(mx / 2)) >= static_cast<unsigned>(field->chips)
@@ -3794,7 +3751,6 @@ float WORLD::GetHeight(float xpos, float ypos)
         }
         return -500.0f;
     }
-#endif
     if (field->check3[field->WrapChip(mx / 2)][field->WrapChip(my / 2)] == 1) {
         return -500.0f;
     }
@@ -3889,7 +3845,7 @@ void WORLD::SetFood()
 {
     ccEntryParam param;
     if (water != 0) {
-        ccEntryParamClear(&param);
+        param = {};
 
         sceVu0CopyVector(param.pos, fobj2[water]->wp);
         param.pos[2] = 0.0f;
@@ -3906,7 +3862,7 @@ void WORLD::SetFood()
 
     constexpr std::size_t kFoodPointsMax = 4; // retail: result.num < 4
     ccSubstSearchResult points;
-    imoq::Vector<unsigned char> used;
+    std::vector<unsigned char> used;
     auto placeFood = [&](auto* object) {
         if (!object) {
             return;
@@ -3938,7 +3894,7 @@ void WORLD::SetFood()
             static_cast<ccCoord*>(points.entries[k].adrs)->GetWorldPos(pos);
             sceVu0AddVector(pos, pos, object->wp);
             pos[3] = 1.0f;
-            ccEntryParamClear(&param);
+            param = {};
             sceVu0CopyVector(param.pos, pos);
             param.type = 1;
             param.id = worldman->GetFood();
@@ -3973,7 +3929,7 @@ void WORLD::SetSpecialObj()
     ccEntryParam param;
 
     worldman->GetDungeonMarkerPoint(in0, in1);
-    ccEntryParamClear(&param);
+    param = {};
     sceVu0CopyVector(param.pos, in0);
     param.type = 1;
     param.id = 0x15;
@@ -4024,7 +3980,7 @@ void WORLD::SetSpecialObj()
                 coord->GetWorldPos(pos);
                 sceVu0AddVector(pos, pos, fobj2[i]->wp);
                 pos[3] = 1.0f;
-                ccEntryParamClear(&param);
+                param = {};
                 sceVu0CopyVector(param.pos, pos);
                 param.type = 1;
                 param.id = 0x12;
@@ -4049,7 +4005,7 @@ void WORLD::SetSpecialObj()
                         coord->GetWorldPos(pos);
                         sceVu0AddVector(pos, pos, fobj[i][j]->wp);
                         pos[3] = 1.0f;
-                        ccEntryParamClear(&param);
+                        param = {};
                         sceVu0CopyVector(param.pos, pos);
                         param.type = 1;
                         param.id = 0x12;
@@ -4125,8 +4081,8 @@ void WORLD::SetMagicCircle()
     constexpr int kSectorChips = 10;
     const int sectorsPerSide = field->chips / kSectorChips;
     const int sectors = sectorsPerSide * sectorsPerSide;
-    imoq::Vector<int> circle(sectors, 0);
-    imoq::Vector<PortalCandidate> pos(sectors);
+    std::vector<int> circle(sectors, 0);
+    std::vector<PortalCandidate> pos(sectors);
 
     cNum = 0;
     circleNum = sectors * 3 / 4;
@@ -4167,7 +4123,7 @@ void WORLD::SetMagicCircle()
                 k = fieldrand(kSectorChips);
                 l = fieldrand(kSectorChips);
                 if (field->check[i + k][j + l] == 0) {
-                    ccEntryParamClear(&param);
+                    param = {};
                     field->CalcWorldMeshPosition(param.pos, i + k, j + l);
                     param.pos[2] = GetHeight(param.pos[0], param.pos[1]);
                     dist = ccGetDist(worldman->fieldStartPos, param.pos);
@@ -4762,7 +4718,5 @@ void WORLD::ShowMap()
     mapFlag = 1;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/world_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/world_registry.inc"

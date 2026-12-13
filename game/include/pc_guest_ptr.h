@@ -1,27 +1,35 @@
-#ifndef PC_GUEST_PTR_H
-#define PC_GUEST_PTR_H
+#pragma once
 
-// PC ports only (included under PC_PORT). A pointer stored as a 32-bit guest address, for
-// structures whose PS2 layout must hold on a 64-bit host: DMA tags, which the DMA controller
-// reads. Guest memory lies below 4 GiB.
+#include <stdint.h>
+
+// DMA tags and registers contain guest addresses.
+inline uint32_t PC_Guest_Address(const void* pointer)
+{
+    const auto address = reinterpret_cast<uintptr_t>(pointer);
+    if (address > UINT32_MAX) {
+        __builtin_trap();
+    }
+    return static_cast<uint32_t>(address);
+}
+
 template <class T> class PcGuestPtr {
 public:
-    PcGuestPtr& operator=(T* p)
+    PcGuestPtr& operator=(T* pointer)
     {
-        v = (unsigned int)(__UINTPTR_TYPE__)p;
+        value = PC_Guest_Address(pointer);
         return *this;
     }
+
     operator T*() const
     {
-        return (T*)(__UINTPTR_TYPE__)v;
+        return reinterpret_cast<T*>(static_cast<uintptr_t>(value));
     }
+
     T* operator->() const
     {
-        return (T*)(__UINTPTR_TYPE__)v;
+        return *this;
     }
 
 private:
-    unsigned int v;
+    uint32_t value;
 };
-
-#endif

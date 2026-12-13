@@ -1,7 +1,7 @@
 #ifndef SOURCE_MAILER_H
 #define SOURCE_MAILER_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/rect.h"
 #include "system/syslayer.h"
 
@@ -42,8 +42,8 @@ public:
     /* 0xCA */ unsigned char ResW_DEL_Flg;
     /* 0xCC */ signed short RepeatCount;
     /* 0xD0 */ ccMask* mask;
-    /* 0xD4 */ imoq::Vector<ccMailData*> NEWmaillist;
-    /* 0xE0 */ imoq::Vector<ccMailData*> maillist;
+    /* 0xD4 */ std::vector<ccMailData*> NEWmaillist;
+    /* 0xE0 */ std::vector<ccMailData*> maillist;
     /* 0xEC */ ccLayer* kanjiLayer;
     /* 0xF0 */ ccLayer* resLayer;
     /* 0xF4 */ ccLayer* reskLayer;

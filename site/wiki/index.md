@@ -1,10 +1,8 @@
 # Aura modding wiki
 
-Welcome to the modding wiki for **Aura**, the native PC port of the four games. A mod can change almost anything the game reads from its data: text and tables, textures, models, voices, music, cutscenes. A UI mod can also draw a whole new interface over the game, written in Lua.
+Aura is a source port of the four .hack games. Use mods to edit game data or build a new interface in Lua.
 
-Mods never touch your game data. They sit in a folder of their own beside the game, and the game lays them over its data each time it starts. Take a mod out of the folder, and the game is back the way it was.
-
-> **New here?** Start with [[Getting_started]], then [[Mod_folders]] for how a mod is laid out. To change the game's data without writing files by hand, use [[Aura_Studio]].
+Start with [[Getting_started]] to install a mod. To make one, use [[Aura_Studio]] or create a [[Mod_folders|mod folder]]. Your original files stay intact.
 
 ## What you can mod
 
@@ -19,7 +17,7 @@ Mods never touch your game data. They sit in a folder of their own beside the ga
 
 ## The Lua API
 
-UI mods are Lua 5.5 scripts, sandboxed, that run beside the game and read a copy of its state each frame. They can hide parts of the game's own HUD and draw their own in their place. They act on the game only when the player clicks one of their widgets or presses one of their hotkeys.
+UI mods run in a Lua 5.5 sandbox. Each frame, they read a snapshot of the game. Players can trigger actions with widgets and hotkeys.
 
 - [[Lua_API]]: the globals, the events, and how calls are checked
 - [[Lua_ui]]: windows, text, widgets, tables, layout, style, menus, drag and drop
@@ -32,8 +30,8 @@ UI mods are Lua 5.5 scripts, sandboxed, that run beside the game and read a copy
 
 ## Ground rules
 
-- **Your own discs.** Aura and its mods distribute no game data. A mod holds only what it changes. Don't put the game's original files in a mod you share.
-- **Mods are the player's choice.** Every mod can be turned off in the Mods window, and the game starts without mods with `--no-mods`.
+- Share only your changes. Leave original game files out of the mod.
+- Disable mods in the Mods window or launch with `--no-mods`.
 
 ## Pages
 

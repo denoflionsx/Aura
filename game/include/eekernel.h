@@ -143,7 +143,7 @@ extern "C" {
 
 struct ThreadParam {
     int status;
-    void* entry;
+    void (*entry)(void*);
     void* stack;
     int stackSize;
     void* gpReg;

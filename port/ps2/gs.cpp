@@ -4,6 +4,7 @@
 // texture function, fog, alpha test, destination alpha test, depth test, blending,
 // color clamp, FBA, frame mask, write. Not modelled yet: mipmapping, dithering,
 // antialiasing, CLUT storage mode 2 and local->host transfers.
+#include "include/pc_frames.h"
 #include "ps2/packet_census.h"
 #include "ps2/clock.h"
 #include "ps2/gs.h"
@@ -47,8 +48,6 @@
 namespace ps2::vu {
 extern uint32_t g_vu1_program; // vu.cpp
 }
-extern "C" int g_swap_count; // libgraph.cpp
-extern "C" long g_host_frame; // libgraph.cpp
 long g_replay_frame = -1; // displayed frames so far in a --gs-replay run
 
 namespace gs {
@@ -1043,14 +1042,13 @@ GS_INLINE bool alpha_pass(const Ctx& c, int a)
     }
 }
 
-// `zi_known`: the Z element index when the caller has already computed it (else ~0u).
-template <class F = Dyn> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, uint32_t z, uint32_t rgba, uint32_t zi_known = ~0u)
+template <class F> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, uint32_t z, uint32_t rgba, uint32_t zi)
 {
     if (c.scanmsk >= 2 && (static_cast<uint32_t>(y) & 1) == (c.scanmsk & 1)) {
         return;
     }
     bool write_fb = true;
-    bool write_z = !c.zmsk;
+    bool write_z = c.zte && !c.zmsk;
     bool rgb_only = false;
     int a = static_cast<int>(rgba >> 24);
     if (c.ate && !alpha_pass(c, a)) {
@@ -1079,27 +1077,6 @@ template <class F = Dyn> GS_INLINE void draw_pixel(const Ctx& c, int x, int y, u
         if (((dst >> 31) != 0) != c.datm) {
             return;
         }
-    }
-
-    uint32_t zi = 0;
-    if (c.zte) {
-        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
-        uint32_t zz = std::min(z, zmax);
-        const bool zfast = fast_psm(c.zpsm); // all valid Z formats
-        zi = !zfast ? 0 : zi_known != ~0u ? zi_known : pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-        if (c.ztst != 1) {
-            if (c.ztst == 0) {
-                return;
-            }
-            uint32_t old = zfast ? load_index(c.zpsm, zi) : read_pixel(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-            if (c.ztst == 2 ? zz < old : zz <= old) {
-                return;
-            }
-        }
-        z = zz;
-    }
-    else {
-        write_z = false;
     }
 
     if (write_fb) {
@@ -1173,17 +1150,23 @@ std::atomic<uint64_t> g_cat_prims[32];
 template <class F = Dyn> GS_INLINE void shade(const Ctx& c, int x, int y, const Frag& fr, const Vertex& flat)
 {
     ++*t_pixel_counter;
-    // Early depth test: a fragment failing it writes nothing in any mode, so skip texturing.
-    // draw_pixel repeats the test (on a cached line) and does the writes.
-    uint32_t zi = ~0u;
-    if (c.zte && c.ztst >= 2 && fast_psm(c.zpsm)) {
-        double zd = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
-        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
-        uint32_t zz = std::min(static_cast<uint32_t>(zd), zmax);
-        zi = pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-        uint32_t old = load_index(c.zpsm, zi);
-        if (c.ztst == 2 ? zz < old : zz <= old) {
+    // Test once before texturing and reuse the index for the write.
+    uint32_t z = 0, zi = 0;
+    if (c.zte && (c.ztst != 1 || !c.zmsk)) {
+        if (c.ztst == 0) {
             return;
+        }
+        uint32_t zmax = c.zpsm == PSMZ32 ? 0xffffffffu : c.zpsm == PSMZ24 ? 0xffffffu : 0xffffu;
+        z = static_cast<uint32_t>(std::clamp(fr.z, 0.0, static_cast<double>(zmax)));
+        bool indexed = fast_psm(c.zpsm);
+        if (indexed) {
+            zi = pixel_index(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+        }
+        if (c.ztst >= 2) {
+            uint32_t old = indexed ? load_index(c.zpsm, zi) : read_pixel(c.zpsm, c.zbp, c.fbw, static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+            if (c.ztst == 2 ? z < old : z <= old) {
+                return;
+            }
         }
     }
     int r, g, b, a;
@@ -1227,8 +1210,7 @@ template <class F = Dyn> GS_INLINE void shade(const Ctx& c, int x, int y, const 
         }
         rgba = out;
     }
-    double z = fr.z < 0.0 ? 0.0 : fr.z > 4294967295.0 ? 4294967295.0 : fr.z;
-    draw_pixel<F>(c, x, y, static_cast<uint32_t>(z), rgba, zi);
+    draw_pixel<F>(c, x, y, z, rgba, zi);
 }
 
 Frag frag_of(const Vertex& v)
@@ -2002,7 +1984,7 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
                 std::sscanf(e, "%x,%x,%ld", &at_tbp, &at_psm, &at_swap);
             }
         }
-        if (!done && at_swap >= 0 && g_host_frame >= at_swap && c.tbp == at_tbp && c.tpsm == at_psm) {
+        if (!done && at_swap >= 0 && gHostFrame.load() >= at_swap && c.tbp == at_tbp && c.tpsm == at_psm) {
             done = true;
             flush_batch();
             auto dump = [](const char* name, uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h) {
@@ -2021,7 +2003,7 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
             dump("tex_at.ppm", c.tpsm == PSMCT24 ? PSMCT32 : c.tpsm, c.tbp, c.tbw, 1u << c.tw, 1u << c.th);
             dump("fb_at.ppm", PSMCT32, c.fbp, c.fbw, 512, 448);
             dump_buffers(std::getenv("IMOQ_DUMP_AT_BUF")); // more buffers at the same moment
-            ps2_log("[gs] dumped texture %04x at swap %d (prim %d, fb %05x)", c.tbp, g_swap_count, prim, c.fbp);
+            ps2_log("[gs] dumped texture %04x at swap %d (prim %d, fb %05x)", c.tbp, gSwapCount.load(), prim, c.fbp);
         }
     }
     static const long trace_swap = std::getenv("IMOQ_TRACE_FRAME_PRIMS") ? std::atol(std::getenv("IMOQ_TRACE_FRAME_PRIMS")) : -1;
@@ -2029,9 +2011,9 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
     static uint64_t last_key = ~0ull;
     bool trace_this = false;
     if (trace_swap >= 0) {
-        trace_this = g_swap_count == trace_swap && (prim == SPRITE || c.fbp >= 0x2000 || (c.tme && c.tbp < 0x2000 && !is_clut_format(c.tpsm)));
+        trace_this = gSwapCount.load() == trace_swap && (prim == SPRITE || c.fbp >= 0x2000 || (c.tme && c.tbp < 0x2000 && !is_clut_format(c.tpsm)));
     }
-    else if (g_host_frame == -trace_swap) {
+    else if (gHostFrame.load() == -trace_swap) {
         uint64_t key = static_cast<uint64_t>(c.fbp) | static_cast<uint64_t>(c.fbw) << 14 | static_cast<uint64_t>(c.tme ? c.tbp : 0x3fff) << 20 |
             static_cast<uint64_t>(c.tpsm) << 34 | static_cast<uint64_t>(prim) << 40 | static_cast<uint64_t>(c.abe) << 43 |
             static_cast<uint64_t>(c.zte | c.ztst << 1 | c.zbp << 3) << 44 | static_cast<uint64_t>(c.zmsk) << 60;
@@ -2285,7 +2267,7 @@ void vertex_kick(int x, int y, uint32_t z, uint8_t fog, bool draw)
         // IMOQ_TRACE_GS_AFTER=N starts the trace after the game's Nth buffer swap.
         static const long trace_after = std::getenv("IMOQ_TRACE_GS_AFTER") ? std::atol(std::getenv("IMOQ_TRACE_GS_AFTER")) : 0;
         static const long trace_psm = std::getenv("IMOQ_TRACE_GS_PSM") ? std::strtol(std::getenv("IMOQ_TRACE_GS_PSM"), nullptr, 16) : -1;
-        if (trace_left > 0 && g_swap_count >= trace_after && (trace_psm < 0 || (c.tme && static_cast<long>(c.tpsm) == trace_psm))) {
+        if (trace_left > 0 && gSwapCount.load() >= trace_after && (trace_psm < 0 || (c.tme && static_cast<long>(c.tpsm) == trace_psm))) {
             static std::map<std::tuple<uint64_t, uint64_t, uint64_t, uint64_t>, bool> seen;
             int ctx_i = static_cast<int>(bits(bits(g_regs[R_PRMODECONT], 0, 1) ? g_regs[R_PRIM] : g_regs[R_PRMODE], 9, 1));
             auto key = std::make_tuple(c.tex0, g_regs[R_ALPHA_1 + ctx_i], g_regs[R_TEST_1 + ctx_i], g_regs[R_PRIM]);
@@ -2484,7 +2466,7 @@ void gpu_sync(const PageSet& pages)
         if (now - last >= std::chrono::seconds(5)) {
             last = now;
             for (const auto& [k, n] : g_sync_whys) {
-                ps2_log("[gpu] pages read back in the last 5 s or so for %s: %llu (swap %d)", k.c_str(), static_cast<unsigned long long>(n), g_swap_count);
+                ps2_log("[gpu] pages read back in the last 5 s or so for %s: %llu (swap %d)", k.c_str(), static_cast<unsigned long long>(n), gSwapCount.load());
             }
             g_sync_whys.clear();
         }
@@ -3912,7 +3894,7 @@ void write_reg(int addr, uint64_t value)
     std::lock_guard<std::recursive_timed_mutex> lock(g_mutex);
     addr &= 0xff;
     if (addr == R_SCANMSK && std::getenv("IMOQ_TRACE_SCANMSK") && value != g_regs[R_SCANMSK]) {
-        ps2_log("[gs] SCANMSK %llu at host frame %ld swap %d", static_cast<unsigned long long>(value), g_host_frame, g_swap_count);
+        ps2_log("[gs] SCANMSK %llu at host frame %ld swap %d", static_cast<unsigned long long>(value), gHostFrame.load(), gSwapCount.load());
     }
     switch (addr) {
     case R_PRIM:
@@ -3955,7 +3937,7 @@ void write_reg(int addr, uint64_t value)
         g_regs[R_TRXDIR] = value;
         {
             static const long trace_swap = std::getenv("IMOQ_TRACE_FRAME_PRIMS") ? std::atol(std::getenv("IMOQ_TRACE_FRAME_PRIMS")) : -1;
-            if (g_swap_count == trace_swap) {
+            if (gSwapCount.load() == trace_swap) {
                 ps2_log("[prim] transfer dir %llu bitblt %016llx pos %016llx reg %016llx", static_cast<unsigned long long>(value & 3),
                     static_cast<unsigned long long>(g_regs[R_BITBLTBUF]), static_cast<unsigned long long>(g_regs[R_TRXPOS]),
                     static_cast<unsigned long long>(g_regs[R_TRXREG]));
@@ -4093,7 +4075,7 @@ void write_reg(int addr, uint64_t value)
         static long fog_left = std::getenv("IMOQ_TRACE_FOGCOL") ? std::atol(std::getenv("IMOQ_TRACE_FOGCOL")) : 0;
         if (fog_left > 0 && value != g_regs[R_FOGCOL]) {
             fog_left--;
-            ps2_log("[gs] FOGCOL = %06llx via path %d (swap %d)", static_cast<unsigned long long>(value), g_cur_path, g_swap_count);
+            ps2_log("[gs] FOGCOL = %06llx via path %d (swap %d)", static_cast<unsigned long long>(value), g_cur_path, gSwapCount.load());
         }
         break;
     }
@@ -4235,7 +4217,7 @@ void log_bad_ad(const uint64_t* q)
     }
     ps2_log("[gs] bad A+D to SCANMSK: %016llx %016llx path %d tag_hi %016llx nloop %u nreg %u reg %u flg %u vu1 prog %04x frame %ld",
         static_cast<unsigned long long>(q[0]), static_cast<unsigned long long>(q[1]), g_cur_path, static_cast<unsigned long long>(p.tag_hi), p.nloop,
-        p.nreg, p.reg, p.flg, ps2::vu::g_vu1_program & 0x3fff, g_host_frame);
+        p.nreg, p.reg, p.flg, ps2::vu::g_vu1_program & 0x3fff, gHostFrame.load());
     for (int k = -8; k <= 2; k++) {
         ps2_log("[gs]   q[%d] %016llx %016llx", k, static_cast<unsigned long long>(q[k * 2]), static_cast<unsigned long long>(q[k * 2 + 1]));
     }
@@ -5986,7 +5968,7 @@ void capture_vsync()
     static long left = 0;
     std::string requested;
     if (state != 1 && g_capture_requested.exchange(false)) {
-        requested = "gs_capture_" + std::to_string(g_swap_count) + ".bin";
+        requested = "gs_capture_" + std::to_string(gSwapCount.load()) + ".bin";
         state = 0;
     }
     if (state == 2) {
@@ -5999,7 +5981,7 @@ void capture_vsync()
             state = 2;
             return;
         }
-        if (g_swap_count < from) {
+        if (gSwapCount.load() < from) {
             return;
         }
         flush_batch();
@@ -6011,7 +5993,7 @@ void capture_vsync()
         left = std::getenv("IMOQ_GS_CAPTURE_VSYNCS") ? std::atol(std::getenv("IMOQ_GS_CAPTURE_VSYNCS")) : 60;
         write_state(g_capture);
         state = 1;
-        ps2_log("[gs] capture to %s started at game frame %d", path, g_swap_count);
+        ps2_log("[gs] capture to %s started at game frame %d", path, gSwapCount.load());
         return;
     }
     capture_record(CAP_VSYNC, 0, nullptr, 0);

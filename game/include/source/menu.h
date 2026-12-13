@@ -1,7 +1,7 @@
 #ifndef MENU_H
 #define MENU_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/common.h"
 #include "source/inventory.h"
 #include "source/menuwin.h"
@@ -196,12 +196,12 @@ public:
     /* 0x146 */ signed short protectCnt[12];
     /* 0x160 */ ccChar* protectChar[12];
     /* 0x190 */ int temp[8];
-    imoq::Vector<int> drainItem; // reward slots: the target, then one per extra drained enemy
+    std::vector<int> drainItem; // reward slots: the target, then one per extra drained enemy
     /* 0x1F4 */ int drainItemCnt;
-    imoq::Vector<ccChar*> subTarget;
-    imoq::Vector<ccChar*> hudTargets;
-    imoq::Vector<ccChar*> menuTargets;
-    imoq::Vector<ccItemList> importantItems;
+    std::vector<ccChar*> subTarget;
+    std::vector<ccChar*> hudTargets;
+    std::vector<ccChar*> menuTargets;
+    std::vector<ccItemList> importantItems;
     ccChar* dummyTarget;
     // Set while an idol is used from the menu; party chat commands wait for it
     int idolUse;
@@ -382,7 +382,7 @@ public:
     {
         streamNum = n;
         streamFlag = flag;
-        openReqNum = 0x104A;
+        openReqNum = kMenuOpenNoWindow | kMenuStream;
         mode = 0;
         firstTime = 1;
     }

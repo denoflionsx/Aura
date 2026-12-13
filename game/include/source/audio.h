@@ -1,7 +1,7 @@
 #ifndef SOURCE_AUDIO_H
 #define SOURCE_AUDIO_H
 
-#include "imoq/vector.h"
+#include <vector>
 #include "source/rect.h"
 #include "system/system.h"
 
@@ -13,9 +13,9 @@ class ccMask;
 
 class Audio_control {
 public:
-    /* 0x00 */ imoq::Vector<WaveData*> WaveList;
-    /* 0x0C */ imoq::Vector<StrData*> StrList;
-    /* 0x18 */ imoq::Vector<int> StrNumList; // Game volume each movie needs
+    /* 0x00 */ std::vector<WaveData*> WaveList;
+    /* 0x0C */ std::vector<StrData*> StrList;
+    /* 0x18 */ std::vector<int> StrNumList; // Game volume each movie needs
     /* 0x24 */ int pushflg;
     /* 0x28 */ int pushcnt;
     /* 0x2C */ int ClearFlg;

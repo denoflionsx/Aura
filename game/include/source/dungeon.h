@@ -2,7 +2,7 @@
 #define DUNGEON_H
 
 #include "imoq/grid.h"
-#include "imoq/vector.h"
+#include <vector>
 
 #include "libvu0.h"
 #include "system/libcc3d.h"
@@ -138,7 +138,7 @@ public:
     /* 0x48 */ int stillOpenDoor;
     /* 0x4C */ int roomEnterFlag;
     /* 0x50 */ unsigned int fog;
-    imoq::Vector<SNOW*> fire; // one per OBJ_o_magma marker in the current room model
+    std::vector<SNOW*> fire; // one per OBJ_o_magma marker in the current room model
     /* 0x144 */ float* fogParam;
     /* 0x148 */ int fogIndex;
     /* 0x14C */ ccClutChunk* clut0[64];
@@ -147,12 +147,12 @@ public:
     /* 0x350 */ ccClump* BG[5];
     /* 0x364 */ ccAnm* water[3];
     /* 0x370 */ ccDirectLight* directLight;
-    imoq::Vector<ROOMLIGHT*> roomlight;
-    imoq::Vector<ccAnm*> door; // one per door marker in the current room model
+    std::vector<ROOMLIGHT*> roomlight;
+    std::vector<ccAnm*> door; // one per door marker in the current room model
     /* 0x404 */ ccClutRoll* clutAnm;
     /* 0x408 */ ccTexChunk* texChunk;
     /* 0x40C */ ccTexChunkDesc desc;
-    imoq::Vector<GIMPOS> gimPos; // gimmicks placed in this dungeon, any number per floor
+    std::vector<GIMPOS> gimPos; // gimmicks placed in this dungeon, any number per floor
     /* 0x428 */ int directNum;
     /* 0x42C */ int mapHideFlag;
     static constexpr float kCellUnits = 750.0f; // world units per layout cell
@@ -174,27 +174,27 @@ public:
     }
     /* 0x430 */ int maxFloor;
     // Per floor: room layout cells, kCellUnits across, layoutCells per side
-    imoq::Vector<imoq::Grid<MAP_INFO>> realmap;
+    std::vector<imoq::Grid<MAP_INFO>> realmap;
     // Per floor and room ([floor][room]), sized maxFloor x roomsPerFloor
     imoq::Grid<ccAnm*> room;
     imoq::Grid<ANIM_INFO> animIdx;
     imoq::Grid<MINIMAP_INFO> minimap;
-    imoq::Vector<ROOMDATA> roomdata; // maxFloor * roomsPerFloor entries
+    std::vector<ROOMDATA> roomdata; // maxFloor * roomsPerFloor entries
     // Per floor: minimap pixels, kMapPixelUnits across, mapPixels per side
-    imoq::Vector<imoq::Grid<unsigned char>> smallmap;
+    std::vector<imoq::Grid<unsigned char>> smallmap;
     imoq::Grid<float> rotate;
     imoq::Grid<float[4], 16> pos;
     imoq::Grid<char> flag;
-    imoq::Vector<int> UpRoom; // per floor; NoRoom() when none
-    imoq::Vector<int> DownRoom; // per floor; NoRoom() when none
+    std::vector<int> UpRoom; // per floor; NoRoom() when none
+    std::vector<int> DownRoom; // per floor; NoRoom() when none
     imoq::Grid<float[4], 16> startpos; // per floor: up and down stair positions
     /* 0x934 */ EDITDUNGEON* edit;
     /* 0x940 */ sceVu0FVECTOR center;
     /* 0x950 */ ccDistantLight* envLight[2];
     // Objects placed at the current room model's markers; one slot per marker
-    imoq::Vector<ccClump*> object;
-    imoq::Vector<ccAnm*> anmobj;
-    imoq::Vector<ccAnm*> anmobj2;
+    std::vector<ccClump*> object;
+    std::vector<ccAnm*> anmobj;
+    std::vector<ccAnm*> anmobj2;
     /* 0xC50 */ ccClump* blockObject;
     /* 0xC54 */ ccStream* ccs;
     /* 0xC58 */ ccStream* spccs;

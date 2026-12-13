@@ -73,6 +73,7 @@ class Story:
 
     def __init__(self, ctx):
         self.hook = ctx['hook']
+        self.drains = 0
         self.r32 = ctx['r32']
         self.w32 = ctx.get('w32')
         self.wait = ctx['wait']
@@ -519,7 +520,8 @@ class Story:
         steps = 0
         refused_until = None
         while True:  # room by room through the doors; 1 once in the room
-            self.player_ready()
+            if not steps:
+                self.player_ready()
             serial = self.hook['sceneSerial']
             result = self.cmd('goto_room', room)
             if result == 1:
@@ -599,8 +601,10 @@ class Story:
         if self.cmd('data_drain') != 1:
             return False
         # The drain menu opens on the menu thread's next frame; act again only once it closed
-        self.wait('', lambda: self.hook['menuId'] == MENU_DATA_DRAIN, 10, self.hook)
-        self.until('', lambda: self.hook['menuId'] != MENU_DATA_DRAIN and self.hook['playerReady'] == 1 or until(), 120)
+        if not self.wait('drain menu open', lambda: self.hook['menuId'] == MENU_DATA_DRAIN, 10, self.hook):
+            raise StoryError('Data Drain menu did not open')
+        self.until('drain finished', lambda: self.hook['menuId'] != MENU_DATA_DRAIN and (self.hook['playerReady'] == 1 or until()), 120)
+        self.drains += 1
         self.settle(30)
         return True
 
@@ -778,6 +782,7 @@ def g16(s):
     """Desktop: mails 10 and 11. Mac Anu: using a shop (the item shop here) gives the Book of Law."""
     s.to_desktop()
     s.read_mail(10, 11)
+    s.until('mail 11 read', lambda: s.step_done(16, 4))
     s.log_in()
     s.talk(0, TARGET_ITEM_SHOP)
     s.tutorial_menus(lambda: s.done(16), 'the Book of Law', confirm_when_locked=True)
@@ -919,7 +924,7 @@ def g23(s):
     s.cmd('change_server', DUN_LOIREAG)  # refused when already on Dun Loireag's server
     s.tutorial_menus(lambda: s.step_done(23, 5) and s.hook['playerReady'] == 1, 'BlackRose', confirm_when_locked=True)
     s.invite(BLACKROSE)
-    s.player_ready()
+    s.settle()  # let the event update the gate restrictions
     s.cmd('chaos_gate', words[0] | words[1] << 10 | words[2] << 20, need=GATE_HACK_MENU)
     end = time.time() + 300 + s.slack
     while not s.done(23):  # cancel the hack menu; OK only for the message boxes around it

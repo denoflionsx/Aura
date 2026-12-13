@@ -2,18 +2,14 @@
 #include "source/calc.h"
 #include "system/libccs2.h"
 #include "source/enemy.h"
-#include "source/enemy_cleanup.h"
 
 class ccEnemyI : public ccEnemy {
 public:
-    /* 0x340 */ ccEnemyWeaponCtrl* wc;
-    /* 0x344 */ ccEnemyDustCtrl* dc;
-
     ccEnemyI(ccEntry* ent);
-    void think();
-    void action();
-    void exclusive();
-    void note(ccAnmNote* note);
+    void think() override;
+    void action() override;
+    void exclusive() override;
+    void note(ccAnmNote* note) override;
 }; /* size 0x350 */
 
 ccChunkName eix1AnmTbl[11] = {
@@ -38,27 +34,9 @@ static ccEnemyDustInfo eii1DustInfo[3] = {
     { 7, 6, 10, 0, 0, 60, 3.0f, 20.0f, { 0.0f, 0.0f, 0.0f, 1.0f } },
 };
 
-static void ccDestEnemyI(ccEntryObj* obj);
-
 ccChar* ccEntryEnemyI(ccEntry* ent)
 {
-    ccEnemy* ew;
-
-    ew = new ccEnemyI(ent);
-    return ew;
-}
-
-static void ccDestEnemyI(ccEntryObj* obj)
-{
-    ccEnemyI* gw;
-    ccEnemyWeaponCtrl* wc;
-    gw = (ccEnemyI*)obj;
-
-    wc = gw->wc;
-    ccDeleteEnemyResource(wc);
-
-    ccEnemyDustCtrl* dc = gw->dc;
-    ccDeleteEnemyResource(dc);
+    return new ccEnemyI(ent);
 }
 
 ccEnemyI::ccEnemyI(ccEntry* ent)
@@ -86,25 +64,22 @@ ccEnemyI::ccEnemyI(ccEntry* ent)
         break;
     }
 
-    wc = 0;
     switch (eneType) {
     case 0:
-        wc = new ccEnemyWeaponCtrl(1, eix1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, eix1WpInfo, this);
         break;
 
     case 1:
-        wc = new ccEnemyWeaponCtrl(1, eii1WpInfo, this);
+        Weapons = std::make_unique<ccEnemyWeaponCtrl>(1, eii1WpInfo, this);
         break;
     }
 
-    dc = 0;
     switch (eneType) {
     case 1:
-        dc = new ccEnemyDustCtrl(3, eii1DustInfo, this);
+        Dust = std::make_unique<ccEnemyDustCtrl>(3, eii1DustInfo, this);
         break;
     }
 
-    destFunc = ccDestEnemyI;
 }
 
 void ccEnemyI::think()
@@ -240,32 +215,30 @@ void ccEnemyI::action()
 
 void ccEnemyI::exclusive()
 {
-    if (wc) {
-        wc->ctrl(this);
+    if (Weapons) {
+        Weapons->ctrl(this);
     }
 
-    if (dc) {
-        dc->ctrl(this, 0);
+    if (Dust) {
+        Dust->ctrl(this, 0);
     }
 }
 
 void ccEnemyI::note(ccAnmNote* note)
 {
-    if (wc) {
-        wc->note(this, note);
+    if (Weapons) {
+        Weapons->note(this, note);
     }
 
     switch (note->event) {
     case 1:
     case 2:
-        if (dc) {
-            dc->ctrl(this, 1);
+        if (Dust) {
+            Dust->ctrl(this, 1);
         }
         break;
     }
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/enemyI_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/enemyI_registry.inc"

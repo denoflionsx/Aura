@@ -1,5 +1,6 @@
 // Host entry point: sets up the platform, boots the EE main thread, then runs
 // the display loop (one vblank, one present per NTSC field).
+#include "include/pc_frames.h"
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
@@ -18,17 +19,12 @@ extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
 #include <sys/resource.h>
 #endif
 #include "ps2/kernel.h"
-#include "ps2/tex_dump.h"
 #include "ps2/clock.h"
 #include "ps2/vif.h"
 
-extern "C" int g_swap_count;  // port/ps2/libgraph.cpp
 #ifdef __linux__
 extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #endif
-extern "C" int g_syncv_calls; // port/ps2/libgraph.cpp
-extern "C" long g_host_frame;  // port/ps2/libgraph.cpp
-extern "C" double g_syncv_ms;
 #include "ps2/iop.h"
 #include "ps2/pointer.h"
 #ifdef IMOQ_UI_MODS
@@ -44,20 +40,20 @@ extern "C" double g_syncv_ms;
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/iso.h"
+#include "ps2/tex_dump.h"
 #endif
 #include "host/config_file.h"
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <atomic>
 #include <chrono>
 #include <utility>
-#include <atomic>
-#include <filesystem>
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
-#include <atomic>
 #include <thread>
 #ifndef _WIN32
 #include <dirent.h>
@@ -92,12 +88,12 @@ struct Args {
     bool from_iso = false; // run from the disc image as before, no archive (--from-iso)
     std::string mods;      // the mods folder (--mods; default mods/ beside the executable)
     bool no_mods = false;  // (--no-mods)
+    std::string dump_all_textures; // every texture in the game data written there, then exit (--dump-all-textures)
     std::vector<std::string> swap; // DONOR TARGET MOD: a character swap made as a mod folder (--swap)
     std::vector<std::string> unpack_ccs; // FILE DIR: one CCS file (raw or gzipped) unpacked (--unpack-ccs)
     long frames = -1; // stop after N frames (automated runs)
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
-    std::string dump_all_textures; // every texture in the game data written there, then exit (--dump-all-textures)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
@@ -155,11 +151,6 @@ void usage(const char* exe)
         "  --no-dynamic-timestep  disable native dynamic timestep and run classic fixed-rate PS2 stepping ($IMOQ_DYNAMIC_TIMESTEP=0)\n"
         "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing (5..4000; $IMOQ_SIM_FPS)\n"
         "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
-        "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
-        "                 --dump-textures writes them, and exit\n"
-        "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
-        "                 indexed PNG named by its key, to DIR (default texture-dump beside the game;\n"
-        "                 the builtin and GPU renderers; $IMOQ_TEX_DUMP)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
         "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
@@ -173,6 +164,11 @@ void usage(const char* exe)
         "                 on 127.0.0.1:PORT (28011; $IMOQ_TEST_HOOK)\n"
         "  --debug-mode   testing: the decomp's debug mode (the party takes no damage, hits break\n"
         "                 protects ...), for the story runs ($IMOQ_DEBUG_MODE)\n"
+        "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
+        "                 --dump-textures writes them, and exit\n"
+        "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
+        "                 indexed PNG named by its key, to DIR (default texture-dump beside the game;\n"
+        "                 the builtin and GPU renderers; $IMOQ_TEX_DUMP)\n"
         "  --quick-start [N] debugging: skip the title and desktop, load memory card file N (1)\n"
         "                    and log straight into The World ($IMOQ_QUICK_START)\n"
         "  --deterministic  a run that goes the same every time: a virtual clock, fields when the\n"
@@ -185,10 +181,6 @@ void usage(const char* exe)
         exe);
 }
 
-// The options file (imoq.ini by default): each line "key = value", the key an option's name
-// without its dashes (scale = 2, widescreen = true); # or ; starts a comment. Its lines become
-// options read before the command line's, so those win, and every option means what its flag
-// does (a settings menu can write this file).
 struct ConfigKey {
     const char* key;
     bool takes_value; // else a switch: true/yes/on/1 sets it
@@ -201,53 +193,31 @@ const ConfigKey kConfigKeys[] = {
     { "assets", true },
 };
 
-std::string trim(const std::string& s)
-{
-    size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
-
 bool truthy(const std::string& v)
 {
     std::string l;
     for (char c : v) {
-        l += (char)std::tolower((unsigned char)c);
+        l += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return l == "true" || l == "yes" || l == "on" || l == "1";
 }
 
-// The file's options, as command-line words; a missing file is no options.
 std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
-    std::FILE* f = std::fopen(path.c_str(), "r");
-    if (!f) {
-        return words;
-    }
-    char buf[512];
-    int line = 0;
-    while (std::fgets(buf, sizeof buf, f)) {
-        line++;
-        std::string s = buf;
-        size_t hash = s.find_first_of("#;");
-        if (hash != std::string::npos) {
-            s.resize(hash);
-        }
-        s = trim(s);
-        if (s.empty()) {
+    for (const auto& [key, val, line] : host::config::Startup_Options()) {
+        if (key == "room-changes" || key == "smooth-running") {
             continue;
         }
-        size_t eq = s.find('=');
-        std::string key = trim(s.substr(0, eq)), val = eq == std::string::npos ? std::string("true") : trim(s.substr(eq + 1));
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
-            continue; // (autosave's, not options: the game reads them as it runs, port/game/autosave.cpp)
+            continue;
         }
         const ConfigKey* k = nullptr;
         for (const ConfigKey& c : kConfigKeys) {
             k = key == c.key ? &c : k;
         }
         if (!k) {
-            std::fprintf(stderr, "%s:%d: unknown option \"%s\" (ignored)\n", path.c_str(), line, key.c_str());
+            std::fprintf(stderr, "%s:%zu: unknown option \"%s\" (ignored)\n", path.c_str(), line, key.c_str());
             continue;
         }
         if (!k->takes_value || key == "quick-start") { // a switch (quick-start: a switch or a file number)
@@ -268,12 +238,9 @@ std::vector<std::string> load_config(const std::string& path)
             words.push_back(val);
         }
     }
-    std::fclose(f);
     return words;
 }
 
-// Starts the game again with the same command line, in the same folder, and returns (the caller
-// exits): the desktop's Restart now, for options read only at startup.
 void restart_self(int argc, char** argv)
 {
 #ifdef _WIN32
@@ -475,6 +442,33 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_INTERP", "1", 1);
 #endif
         }
+        else if (a == "--no-widescreen") {
+#ifdef _WIN32
+            _putenv_s("IMOQ_WIDESCREEN", "0");
+#else
+            setenv("IMOQ_WIDESCREEN", "0", 1);
+#endif
+        }
+        else if (a == "--widescreen") {
+            // Read by the game's projection (PC_WidescreenScale) and the host.
+#ifdef _WIN32
+            _putenv_s("IMOQ_WIDESCREEN", "1");
+#else
+            setenv("IMOQ_WIDESCREEN", "1", 1);
+#endif
+        }
+        else if (a == "--quick-start") {
+            // Read by port/game/quickstart.cpp: an optional file number may follow.
+            std::string file = "1";
+            if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '9') {
+                file = argv[++i];
+            }
+#ifdef _WIN32
+            _putenv_s("IMOQ_QUICK_START", file.c_str());
+#else
+            setenv("IMOQ_QUICK_START", file.c_str(), 1);
+#endif
+        }
         else if (a == "--no-dynamic-timestep") {
 #ifdef _WIN32
             _putenv_s("IMOQ_DYNAMIC_TIMESTEP", "0");
@@ -498,21 +492,6 @@ bool parse(int argc, char** argv, Args& args)
             _putenv_s("IMOQ_TEX_DUMP", dir.c_str());
 #else
             setenv("IMOQ_TEX_DUMP", dir.c_str(), 1);
-#endif
-        }
-        else if (a == "--no-widescreen") {
-#ifdef _WIN32
-            _putenv_s("IMOQ_WIDESCREEN", "0");
-#else
-            setenv("IMOQ_WIDESCREEN", "0", 1);
-#endif
-        }
-        else if (a == "--widescreen") {
-            // Read by the game's projection (PC_WidescreenScale) and the host.
-#ifdef _WIN32
-            _putenv_s("IMOQ_WIDESCREEN", "1");
-#else
-            setenv("IMOQ_WIDESCREEN", "1", 1);
 #endif
         }
         else if (a == "--warp-to") {
@@ -745,17 +724,7 @@ int main(int argc, char** argv)
         }
     }
 #endif
-#ifdef _WIN32
-    {
-        // Interrupt handlers and startup code of the game run on this thread too; their
-        // locals must be 32-bit addressable (see port/ps2/memory.h).
-        volatile char probe = 0;
-        if (reinterpret_cast<uintptr_t>(&probe) >= 0x80000000u) {
-            std::fprintf(stderr, "[host] main thread stack at %p is above 2 GiB\n", const_cast<const char*>(&probe));
-            return 1;
-        }
-    }
-#else
+#ifndef _WIN32
     {
         // Open files up to the system's hard limit rather than its soft one (often 1024): the
         // Vulkan driver and the audio need file handles of their own beside the game's (#13).
@@ -768,7 +737,6 @@ int main(int argc, char** argv)
 #endif
     Args args;
     {
-        // The options file's options first, then the command line's (--config PATH: another file).
         std::string config = "imoq.ini";
         std::vector<std::string> words;
         std::vector<std::string> given;
@@ -780,18 +748,18 @@ int main(int argc, char** argv)
                 given.push_back(argv[i]);
             }
         }
-        words = load_config(config);
 #ifdef _WIN32
         _putenv_s("IMOQ_CONFIG_PATH", config.c_str()); // the overlay saves options it changes there
 #else
         setenv("IMOQ_CONFIG_PATH", config.c_str(), 1);
 #endif
+        words = load_config(config);
         words.insert(words.end(), given.begin(), given.end());
         std::vector<char*> all = { argv[0] };
         for (std::string& w : words) {
             all.push_back(&w[0]);
         }
-        if (!parse((int)all.size(), all.data(), args)) {
+        if (!parse(static_cast<int>(all.size()), all.data(), args)) {
             usage(argv[0]);
             return 2;
         }
@@ -1004,8 +972,7 @@ int main(int argc, char** argv)
             if (format != assets::kBaseFormat) {
                 std::error_code ec;
                 ps2_log("[host] %s is in layout %d, this build's is %d: built again from the disc images", base.u8string().c_str(), format, assets::kBaseFormat);
-                // Started by an update (port/host/updater.cpp), the old game may still have it open
-                // for a moment (Windows won't remove an open file): waited for, up to 15 seconds.
+                // Windows may still have the previous archive open.
                 for (int tries = 0; !std::filesystem::remove(base, ec) && std::filesystem::exists(base) && tries < 150; tries++) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 }
@@ -1121,7 +1088,7 @@ int main(int argc, char** argv)
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
         }
     }
-    ps2::cdvd_mark_base(); // (what's mounted so far is the base: texture packs are the layers above it)
+    ps2::cdvd_mark_base();
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
@@ -1146,8 +1113,6 @@ int main(int argc, char** argv)
             return 0;
         });
     }
-#endif
-#ifdef IMOQ_HAVE_ASSETS
     if (!args.dump_all_textures.empty()) {
         int n = disc ? busy("Dumping every texture", [&] { return dump_all_textures(std::filesystem::u8path(args.dump_all_textures)); }) : 0;
         host::shutdown();
@@ -1195,7 +1160,7 @@ int main(int argc, char** argv)
             setup_error = "The disc image wasn't found at " + args.iso + ". Pass --iso PATH or set IMOQ_ISO.";
         }
         ps2_log("[host] %s", setup_error.c_str());
-        host::show_error("IMOQ", setup_error);
+        host::show_error("Aura", setup_error);
         host::shutdown();
         return 1;
 #endif
@@ -1218,7 +1183,9 @@ int main(int argc, char** argv)
     imoq_game_register(&game);
     imoq_set_game(&game);
     ps2_log("[host] game: %s", game.name ? game.name : "?");
-    ps2::kernel_boot(game.game_main);
+    if (!ps2::deterministic()) {
+        ps2::kernel_boot(game.game_main);
+    }
 
 #ifdef _WIN32
     // Windows sleeps in ~15.6 ms ticks by default, which would stretch 16.7 ms fields and
@@ -1241,7 +1208,7 @@ int main(int argc, char** argv)
             long last = -1, last_swaps = -1;
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(secs));
-                long now = watched_frame.load(), swaps = *(volatile int*)&g_swap_count;
+                long now = watched_frame.load(), swaps = gSwapCount.load();
                 if (now != last && swaps != last_swaps) {
                     last = now;
                     last_swaps = swaps;
@@ -1383,7 +1350,7 @@ int main(int argc, char** argv)
             // step however fast the port runs. IMOQ_INPUT_LOG=1 prints each press's swap.
             static const bool by_swaps = std::getenv("IMOQ_INPUT_SWAPS") != nullptr;
             static const bool log_presses = std::getenv("IMOQ_INPUT_LOG") != nullptr;
-            long clock = by_swaps ? g_swap_count : frame;
+            long clock = by_swaps ? gSwapCount.load() : frame;
             long hold = by_swaps ? 3 : 6;
             for (const ScriptPress& sp : script) {
                 if (clock >= sp.frame && clock < sp.frame + hold) {
@@ -1440,7 +1407,7 @@ int main(int argc, char** argv)
                     }
                 }
                 if (log_presses && !by_swaps && frame == sp.frame) {
-                    std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, g_swap_count);
+                    std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, gSwapCount.load());
                 }
             }
             ps2::pad_set_state(0, pad);
@@ -1451,7 +1418,7 @@ int main(int argc, char** argv)
             static bool armed = false;
             static const long from_swap = profile_from;
             if (by_swaps && !armed) {
-                if (g_swap_count >= from_swap) {
+                if (gSwapCount.load() >= from_swap) {
                     armed = true;
                     profile_from = frame;
                 }
@@ -1507,11 +1474,11 @@ int main(int argc, char** argv)
             static long b_frame0 = -1;
             if (bench_swaps && bench_from >= 0) {
                 auto t = std::chrono::steady_clock::now();
-                if (b_frame0 < 0 && g_swap_count >= bench_from) {
+                if (b_frame0 < 0 && gSwapCount.load() >= bench_from) {
                     b_frame0 = frame;
                     b_dma0 = ps2::dma_wait_ms();
                     b_t0 = b_last = t;
-                    b_swaps0 = g_swap_count;
+                    b_swaps0 = gSwapCount.load();
                     b_wait0 = gs::raster_wait_ms();
                     b_worst = 0;
                     b_late = 0;
@@ -1521,12 +1488,12 @@ int main(int argc, char** argv)
                     b_last = t;
                     b_worst = ms > b_worst ? ms : b_worst;
                     b_late += ms > 20.0;
-                    if (g_swap_count >= bench_from + bench_frames) {
+                    if (gSwapCount.load() >= bench_from + bench_frames) {
                         double secs = std::chrono::duration<double>(t - b_t0).count();
                         std::fprintf(stderr,
                             "[bench] swaps %d-%d: %.2f s, %ld host frames (%.1f fps), %.1f game fps, %ld frames over 20 ms, worst %.1f ms, %.0f ms waiting for the rasterizer, game waited %.1f ms per frame for the DMA thread\n",
-                            b_swaps0, g_swap_count, secs, frame - b_frame0, (frame - b_frame0) / secs, (g_swap_count - b_swaps0) / secs, b_late, b_worst,
-                            gs::raster_wait_ms() - b_wait0, (ps2::dma_wait_ms() - b_dma0) / (g_swap_count - b_swaps0));
+                            b_swaps0, gSwapCount.load(), secs, frame - b_frame0, (frame - b_frame0) / secs, (gSwapCount.load() - b_swaps0) / secs, b_late, b_worst,
+                            gs::raster_wait_ms() - b_wait0, (ps2::dma_wait_ms() - b_dma0) / (gSwapCount.load() - b_swaps0));
                         b_swaps0 = -1; // done
                         ps2::dma_dump_waits();
                         if (std::getenv("IMOQ_BENCH_EXIT")) {
@@ -1539,7 +1506,7 @@ int main(int argc, char** argv)
                 auto t = std::chrono::steady_clock::now();
                 if (frame == bench_from) {
                     b_t0 = b_last = t;
-                    b_swaps0 = g_swap_count;
+                    b_swaps0 = gSwapCount.load();
                     b_wait0 = gs::raster_wait_ms();
                     b_worst = 0;
                     b_late = 0;
@@ -1554,11 +1521,11 @@ int main(int argc, char** argv)
                     double secs = std::chrono::duration<double>(t - b_t0).count();
                     std::fprintf(stderr,
                         "[bench] frames %ld-%ld: %.2f s, %.1f host fps, %.1f game fps, %ld frames over 20 ms, worst %.1f ms, %.0f ms waiting for the rasterizer\n",
-                        bench_from, frame, secs, bench_frames / secs, (g_swap_count - b_swaps0) / secs, b_late, b_worst, gs::raster_wait_ms() - b_wait0);
+                        bench_from, frame, secs, bench_frames / secs, (gSwapCount.load() - b_swaps0) / secs, b_late, b_worst, gs::raster_wait_ms() - b_wait0);
                 }
             }
         }
-        g_host_frame = frame;
+        gHostFrame = frame;
         int syncv_before = ps2::syncv_count();
         if (ps2::deterministic()) { // at the safe point (below): the display, the clock, then timers and the vblank
             if (!host::present_deterministic()) {
@@ -1569,7 +1536,11 @@ int main(int argc, char** argv)
             }
             ps2::clock_advance_field();
         }
-        ps2::vblank(ps2::deterministic()); // (deterministic: timers due on the advanced clock readied ahead of the handlers)
+        ps2::vblank(ps2::deterministic());
+        // Post the first field before the game can draw into it.
+        if (ps2::deterministic() && frame == 0) {
+            ps2::kernel_boot(game.game_main);
+        }
         int w = 0;
         int h = 0;
         // The displayed frame waits for the rasterizer only until the next vblank is due: a
@@ -1635,7 +1606,7 @@ int main(int argc, char** argv)
                 std::fprintf(stderr, "[perf] %ld late displays; ", late_presents - late_last);
                 late_last = late_presents;
                 std::fprintf(stderr, "[perf] frame %ld swap %d: %.1f game fps; game waits DMA %.0f ms, vsync %.0f ms; DMA busy %.0f ms (raster wait %.0f, VU1 %.0f, GS packets %.0f); raster busy %.0f ms/thread; %.0f prims\n",
-                    frame, g_swap_count, per(0), per(1) / 1e6, per(2) / 1e6, per(3) / 1e6, per(4) / 1e6, per(5) / 1e6, per(8) * ps2::perf::tsc_ns() / 1e6,
+                    frame, gSwapCount.load(), per(0), per(1) / 1e6, per(2) / 1e6, per(3) / 1e6, per(4) / 1e6, per(5) / 1e6, per(8) * ps2::perf::tsc_ns() / 1e6,
                     per(6) / 1e6 / std::max(1, pc.raster_threads.load()), per(7));
                 std::fprintf(stderr, "[perf]   GS parse thread busy %.0f ms (paraLLEl-GS %.0f); DMA thread waited for its queue %.0f ms\n", per(9) / 1e6, per(11) / 1e6, per(10) / 1e6);
                 std::memcpy(last, now, sizeof(now));
@@ -1657,7 +1628,7 @@ int main(int argc, char** argv)
                 }
                 std::fclose(st);
             }
-            std::fprintf(stderr, "[mem] frame %ld swap %d: rss %ld MB, heap in use %zu MB (arena %zu MB, mmapped %zu MB)\n", frame, g_swap_count, rss_kb / 1024,
+            std::fprintf(stderr, "[mem] frame %ld swap %d: rss %ld MB, heap in use %zu MB (arena %zu MB, mmapped %zu MB)\n", frame, gSwapCount.load(), rss_kb / 1024,
                 (mi.uordblks + mi.hblkhd) >> 20, mi.arena >> 20, mi.hblkhd >> 20);
             imoq_heap_track_dump();
         }
@@ -1667,29 +1638,17 @@ int main(int argc, char** argv)
             static const long dump_after = std::getenv("IMOQ_INTERP_DUMP_AFTER") ? std::atol(std::getenv("IMOQ_INTERP_DUMP_AFTER")) : -1;
             static bool dumping = false;
             static const long exit_at = std::getenv("IMOQ_EXIT_AT_SWAP") ? std::atol(std::getenv("IMOQ_EXIT_AT_SWAP")) : -1; // (tools: end at a game frame)
-            if (exit_at >= 0 && g_swap_count >= exit_at && (args.frames < 0 || args.frames > frame + 1)) {
+            if (exit_at >= 0 && gSwapCount.load() >= exit_at && (args.frames < 0 || args.frames > frame + 1)) {
                 args.frames = frame + 1;
             }
-            if (!dumping && dump_after >= 0 && g_swap_count >= dump_after) { // (a game frame: buffer swaps)
+            if (!dumping && dump_after >= 0 && gSwapCount.load() >= dump_after) { // (a game frame: buffer swaps)
                 dumping = true;
                 gs::gpu::set_interp_dump(true); // (tools/interp_studio.py: the settled stretch only)
             }
         }
         watched_frame = frame;
-        if (args.frames >= 0 && frame >= args.frames) {
-            double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
-            std::fprintf(stderr, "[host] game swapped buffers %d times, waited for vblank %d times (%.0f ms)\n", g_swap_count, g_syncv_calls, g_syncv_ms);
-            std::fprintf(stderr, "[host] %ld frames in %.2f s (%.2f fps), %ld frames over 20 ms, worst %.1f ms\n", frame, secs, frame / secs, late, worst_ms);
-            ps2::kernel_dump();
-            gs::dump_stats();
-            ps2::vif::dump_stats();
-            ps2::dma_dump_waits();
-            break;
-        }
         if (ps2::deterministic()) {
-            // IMOQ_DETERMINISTIC=1 (docs/modernization.md, milestone 0): the next field once the game
-            // has done this one's work (it waits for a vblank again, or every EE thread waits), on
-            // a virtual clock, so a run goes the same however fast the machine is.
+            // Finish the last field before reporting or exiting.
             if (!ps2::wait_for_frame_end(syncv_before, std::chrono::steady_clock::now() + std::chrono::seconds(2))) {
                 static int forced;
                 if (forced++ < 10) {
@@ -1711,6 +1670,18 @@ int main(int argc, char** argv)
 #endif
                 }
             }
+        }
+        if (args.frames >= 0 && frame >= args.frames) {
+            double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count();
+            std::fprintf(stderr, "[host] game swapped buffers %d times, waited for vblank %d times (%.0f ms)\n", gSwapCount.load(), ps2::syncv_count(), ps2::syncv_wait_ms());
+            std::fprintf(stderr, "[host] %ld frames in %.2f s (%.2f fps), %ld frames over 20 ms, worst %.1f ms\n", frame, secs, frame / secs, late, worst_ms);
+            ps2::kernel_dump();
+            gs::dump_stats();
+            ps2::vif::dump_stats();
+            ps2::dma_dump_waits();
+            break;
+        }
+        if (ps2::deterministic()) {
             next = std::chrono::steady_clock::now();
             continue;
         }
@@ -1774,10 +1745,9 @@ int main(int argc, char** argv)
             return e && *e && *e != '0';
         }();
         if (fast) { // the next field as soon as the game waits for it (its clock is the field count)
-            volatile int* syncv = &g_syncv_calls; // (the game thread counts them)
-            int calls = *syncv;
+            int calls = ps2::syncv_count();
             auto until = now + std::chrono::milliseconds(20);
-            while (*syncv == calls && std::chrono::steady_clock::now() < until) {
+            while (ps2::syncv_count() == calls && std::chrono::steady_clock::now() < until) {
                 std::this_thread::sleep_for(std::chrono::microseconds(100));
             }
             next = std::chrono::steady_clock::now();

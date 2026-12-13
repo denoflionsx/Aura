@@ -1,23 +1,27 @@
 #!/bin/bash
-# Builds the FFmpeg the movie library needs (port/mpeg/), as static LGPL libraries: libavcodec
-# with the decoders the disc's movies and their replacements use (MPEG-2 and PCM from the disc;
-# H.264, HEVC, VP9, Opus, Vorbis, AAC, FLAC for movies in the asset overlay), libavformat to read
-# those containers (Matroska/WebM, MP4/MOV, MPEG-PS) and write Matroska (--extract-movies: the
-# disc's movies remuxed losslessly), libswresample for audio at the mixer's rate, libavutil.
-#
-#   tools/build_ffmpeg.sh linux|windows
-#
-# Source: third_party/ffmpeg (git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg third_party/ffmpeg)
-# Output: third_party/ffmpeg-build/<target>/{include,lib}, which CMake picks up.
+# Static LGPL libraries for the movie decoder. See docs/building.md.
 set -euo pipefail
-target=${1:?linux or windows}
+target=${1:?linux, windows, linux-arm64 or windows-arm64}
+case "$target" in
+    linux|windows)
+        if [[ $(uname -m) == aarch64 ]]; then
+            target+=-arm64
+        fi
+        ;;
+    windows-x64|linux-x64) target=${target%-x64} ;;
+    windows-arm64|linux-arm64) ;;
+    *) echo "Unknown target: $target" >&2; exit 1 ;;
+esac
+arch=x86_64
+cpu_flags=-march=x86-64-v2
+if [[ $target == *-arm64 ]]; then
+    arch=aarch64
+    cpu_flags=-march=armv8-a
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/ffmpeg
 out=$root/third_party/ffmpeg-build/$target
-work=$root/third_party/ffmpeg-build/work-$target
 [ -f "$src/configure" ] || { echo "no FFmpeg source in $src" >&2; exit 1; }
-# FFmpeg's configure can't build from or into a path with whitespace (nor take a sysroot or
-# toolchain path with it in its flags): stop with that, not partway through.
 case $root in
 *[[:space:]]*) echo "FFmpeg can't be built under a path with spaces ($root): move or link the tree elsewhere" >&2; exit 1 ;;
 esac
@@ -36,33 +40,30 @@ common=(
     --disable-debug
 )
 case $target in
-linux)
-    # Against the Debian 13 sysroot when it's here (tools/linux_sysroot.sh), as the release builds.
-    ROOT=$root
-    . "$root/tools/linux_sysroot.sh"
-    if [ -n "$IMOQ_LINUX_SYSROOT" ]; then
-        extra=(--cc=clang --cxx=clang++
-            --extra-cflags="--target=x86_64-linux-gnu --sysroot=$IMOQ_LINUX_SYSROOT -march=x86-64-v2"
-            --extra-ldflags="--target=x86_64-linux-gnu --sysroot=$IMOQ_LINUX_SYSROOT -fuse-ld=lld")
-    else
-        extra=(--cc=clang --cxx=clang++ --extra-cflags=-march=x86-64-v2)
-    fi
-    ;;
-windows)
-    tc=$root/tools/toolchain/llvm-mingw/bin
-    extra=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$tc/x86_64-w64-mingw32-"
-        --cc="$tc/x86_64-w64-mingw32-clang" --enable-w32threads --extra-cflags=-march=x86-64-v2)
-    ;;
-*)
-    echo "unknown target $target" >&2
-    exit 1
-    ;;
+    linux*)
+        ROOT=$root
+        . "$root/tools/linux_sysroot.sh"
+        extra=(--arch="$arch" --target-os=linux --cc=clang --cxx=clang++ --ar=llvm-ar --ranlib=llvm-ranlib --nm=llvm-nm --strip=llvm-strip)
+        if [[ $arch != "$(uname -m)" ]]; then
+            extra+=(--enable-cross-compile)
+        fi
+        if [[ -n $IMOQ_LINUX_SYSROOT ]]; then
+            extra+=(--sysroot="$IMOQ_LINUX_SYSROOT")
+        fi
+        extra+=(--extra-cflags="--target=$arch-linux-gnu $cpu_flags" --extra-ldflags="--target=$arch-linux-gnu -fuse-ld=lld")
+        ;;
+    windows*)
+        prefix=$root/tools/toolchain/llvm-mingw/bin/$arch-w64-mingw32-
+        extra=(--enable-cross-compile --target-os=mingw32 --arch="$arch" --cross-prefix="$prefix"
+            --cc="${prefix}clang" --enable-w32threads --extra-cflags="$cpu_flags")
+        ;;
 esac
 
-rm -rf "$work"
-mkdir -p "$work"
+mkdir -p "$out"
+work=$(mktemp -d "$root/third_party/ffmpeg-build/work-$target.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
 cd "$work"
 "$src/configure" "${common[@]}" "${extra[@]}"
-make -j"$(nproc)"
+make -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 make install
 echo "FFmpeg for $target in $out"

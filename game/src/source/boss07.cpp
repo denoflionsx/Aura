@@ -50,11 +50,6 @@ static inline void ShowCommandTarget(ccBoss* bs)
     }
 }
 
-inline void SetBlurFunc(ccBossBlur* b, void (*f)(float*, float*, unsigned int*))
-{
-    b->m_func = f;
-}
-
 class ccBoss07 : public ccBoss {
 public:
     /* 0x29350 */ ccAnm* anmw;
@@ -109,7 +104,6 @@ public:
     void OnThinkEpitaph();
     void OnThinkEpitaphWave();
     void OnThinkPoison();
-#ifdef PC_PORT
     void RedrawThinkEff()
     {
         if (actNum == 4 && actProccess == 1 && anm->frameNow >= 40) {
@@ -119,7 +113,6 @@ public:
             worldman->SetActiveLayer(0);
         }
     }
-#endif
 
     static ccBoss07* cmn_thisPtr;
 }; /* size 0x293b0 */
@@ -156,7 +149,7 @@ void ccThBoss07(ccTscb* tscb)
 
     SetDeleteFunc(tscb, ccThBoss07Delete, bs);
 
-    tscb->param[1] = (spointer)bs;
+    tscb->SetParam(1, bs);
     do {
         tscb->Breath(1);
         font->SetType(0);
@@ -228,7 +221,7 @@ ccBoss07::ccBoss07()
     InitBossCamera(200.0f, 1000.0f);
 
     bossBlur->Enable();
-    SetBlurFunc(bossBlur, ccBoss03BlurParamCB);
+    bossBlur->SetFunc(ccBoss03BlurParamCB);
 
     SetPatternMode(0);
 
@@ -334,7 +327,7 @@ int ccBoss07::ExecPatternIndex(int* _patTbl, int _index)
                     break;
                 }
 
-                targetChar = chTbl[abs(ccRand()) % chNum];
+                targetChar = chTbl[abs(ccRand() % chNum)];
             }
             else {
                 targetChar = SelectTarget(target, 999999.0f);
@@ -859,24 +852,6 @@ void ccBoss07::OnThinkWave()
     }
 }
 
-inline void MagicCamPos(float* cp, float* tpos, float d)
-{
-    float op[4];
-    float mat[4][4];
-    float tp[4];
-
-    ZERO_VECTOR(op);
-    op[0] = 1500.0f;
-    op[2] = 70.0f;
-    sceVu0UnitMatrix(mat);
-    sceVu0RotMatrixZ(mat, mat, -1.5707964f);
-    sceVu0RotMatrixZ(mat, mat, d);
-    sceVu0ApplyMatrix(op, mat, op);
-    ccTransPosW2P(tp, tpos);
-    sceVu0AddVector(cp, tp, op);
-    ccTransPosP2W(cp, cp);
-}
-
 void ccBoss07::OnThinkSkill()
 {
     int cnt;
@@ -901,7 +876,7 @@ void ccBoss07::OnThinkSkill()
 
         sceVu0CopyVector(vp, targetPos);
         vp[2] = 200.0f;
-        MagicCamPos(cp, targetPos, targetDirc);
+        Get_Offset_Position(cp, targetPos, targetDirc, 1500.0f, 70.0f);
         bossCam->SetMode(5, 0.0f, 0, 0);
         bossCam->SetFreeCamPosView(cp, vp);
 
@@ -1047,7 +1022,7 @@ void ccBoss07::OnThinkMagic()
 
         sceVu0CopyVector(vp, targetPos);
         vp[2] = 200.0f;
-        MagicCamPos(cp, targetPos, targetDirc);
+        Get_Offset_Position(cp, targetPos, targetDirc, 1500.0f, 70.0f);
         bossCam->SetMode(5, 0.0f, 0, 0);
         bossCam->SetFreeCamPosView(cp, vp);
 
@@ -1303,15 +1278,6 @@ void ccBoss07::OnThinkWander()
     ccSetDirc(&dirc[2], moveDirc, 0x100);
 }
 
-inline void OpenTransferMenu(ccMenuCtrl* m)
-{
-    m->streamNum = 0x66;
-    m->streamFlag = 0;
-    m->openReqNum = kMenuOpenNoWindow | kMenuStream;
-    m->mode = 0;
-    m->firstTime = 1;
-}
-
 void ccBoss07::OnThinkTransfer()
 {
     switch (actProccess) {
@@ -1341,7 +1307,7 @@ void ccBoss07::OnThinkTransfer()
             break;
         }
         if (anm->frameNow >= 90) {
-            OpenTransferMenu(ccMenu);
+            ccMenu->RequestStreamMenu(102, 0);
             actProccess++;
         }
         break;
@@ -1698,7 +1664,5 @@ void ccBoss07::OnThinkPoison()
 {
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
-#include "source/boss07_registry.inc" // (the asset tools' text and tables)
-#endif
+#include "source/boss07_registry.inc"

@@ -1,6 +1,7 @@
 // libgifpk, ported from IMOQ_Decomp/src/sdk/sceGifPk*.c with 64-bit-safe types.
 // The packet struct keeps the SDK's field order (pointers are host-sized).
 #include "ps2/memory.h"
+#include "pc_guest_ptr.h"
 
 #include <cstdint>
 
@@ -76,7 +77,7 @@ void sceGifPkRef(GifPacket* pk, u128* ref, unsigned int size, unsigned int opt1,
 {
     sceGifPkTerminate(pk);
     // Keep the scratchpad bit, strip the CPU segment bits (as retail does).
-    uint32_t addr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(ref)) & 0x9fffffffu;
+    uint32_t addr = PC_Guest_Address(ref) & 0x9fffffffu;
     put_dma_tag(pk, flag | size | 0x30000000, addr, opt1, opt2);
 }
 

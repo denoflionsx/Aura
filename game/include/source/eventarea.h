@@ -1,7 +1,7 @@
 #ifndef EVENTAREA_H
 #define EVENTAREA_H
 
-#include "imoq/vector.h"
+#include <vector>
 
 #include "source/sobj.h"
 
@@ -20,7 +20,7 @@ public:
     float cy;
 
     int lightNum;
-    imoq::Vector<ccLight*> lightList;
+    std::vector<ccLight*> lightList;
 
     ccBltGrpChunk* bgTexGrp;
     ccBltGrpChunk* objTexGrp;
@@ -28,8 +28,8 @@ public:
     ccBltGrpChunk* floorTexGrp;
     ccAnm* lgtAnm;
 
-    imoq::Vector<STATICMODEL*> modelArray;
-    imoq::Vector<STATICOBJECT*> anmArray;
+    std::vector<STATICMODEL*> modelArray;
+    std::vector<STATICOBJECT*> anmArray;
     ccStream* ccs;
     ccClump* bg[6];
 

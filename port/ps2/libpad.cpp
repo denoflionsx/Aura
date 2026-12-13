@@ -1,4 +1,5 @@
 // libpad: a DualShock 2 in analog mode on each connected port, fed by the host.
+#include "include/pc_frames.h"
 #include "ps2/clock.h"
 #include "ps2/ps2.h"
 #include "include/pc_timestep.h"
@@ -15,7 +16,6 @@
 #include <mutex>
 #include <vector>
 
-extern "C" int g_swap_count; // libgraph.cpp: game frames (buffer swaps)
 
 namespace {
 
@@ -86,10 +86,10 @@ const std::vector<Recorded>& replay()
 ps2::PadState pad1(const ps2::PadState& host)
 {
     const std::vector<Recorded>& r = replay();
-    if (!r.empty() && g_swap_count <= r.back().swap + 1) {
+    if (!r.empty() && gSwapCount.load() <= r.back().swap + 1) {
         const Recorded* cur = nullptr;
         for (const Recorded& e : r) {
-            if (e.swap > g_swap_count) {
+            if (e.swap > gSwapCount.load()) {
                 break;
             }
             cur = &e;
@@ -107,7 +107,7 @@ ps2::PadState pad1(const ps2::PadState& host)
         if (!any || host.buttons != last.buttons || host.rx != last.rx || host.ry != last.ry || host.lx != last.lx || host.ly != last.ly) {
             any = true;
             last = host;
-            std::fprintf(f, "%d %x %x %x %x %x\n", g_swap_count, host.buttons, host.rx, host.ry, host.lx, host.ly);
+            std::fprintf(f, "%d %x %x %x %x %x\n", gSwapCount.load(), host.buttons, host.rx, host.ry, host.lx, host.ly);
             std::fflush(f);
         }
     }
@@ -169,7 +169,6 @@ int scePadPortClose(int, int)
     return 1;
 }
 
-extern "C" int g_swap_count; // port/ps2/libgraph.cpp: the game's frames
 
 namespace {
 uint16_t g_press;          // buttons the game's screens press for the mouse (PC_PadPress), wire order
@@ -184,7 +183,7 @@ extern "C" void PC_PadPress(unsigned int bits)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_press = static_cast<uint16_t>(((bits & 0xff) << 8) | ((bits >> 8) & 0xff));
-    g_press_at = g_swap_count;
+    g_press_at = gSwapCount.load();
     g_press_fixed_at = PC_FixedTickCount();
 }
 
@@ -204,8 +203,8 @@ int scePadRead(int port, int slot, unsigned char* rdata)
     g_held[port] &= pad.buttons;
     uint16_t pressed = static_cast<uint16_t>(pad.buttons & ~g_held[port]);
     // Held through the first frame that carries a tick after the press.
-    if (port == 0 && g_swap_count > g_press_at
-        && (g_swap_count <= g_press_at + 2
+    if (port == 0 && gSwapCount.load() > g_press_at
+        && (gSwapCount.load() <= g_press_at + 2
             || PC_FixedTickCount() - static_cast<unsigned int>(PC_FixedTicks()) <= g_press_fixed_at)) {
         pressed |= g_press;
     }

@@ -96,9 +96,9 @@ void switches_off(ccAnm* anm, ccCoord* head_bone, Switches* sw)
     if (!anm->anmChunk || !anm->anmIndex) {
         return;
     }
-    for (int i = 0; i < anm->anmChunk->indexNum && sw->n < 64; i++) {
-        if (anm->anmIndex[i].ccstag == 0x100) {
-            ccObj* o = (ccObj*)anm->anmIndex[i].subst;
+    for (usize index = 0; index < anm->anmChunk->indexNum && sw->n < 64; ++index) {
+        if (anm->anmIndex[index].ccstag == 0x100) {
+            ccObj* o = (ccObj*)anm->anmIndex[index].subst;
             sw->fog[sw->n] = o->fogSW;
             sw->shadow[sw->n] = o->shadowSW;
             sw->disp[sw->n] = o->dispSW;
@@ -118,9 +118,9 @@ void switches_back(ccAnm* anm, const Switches* sw)
     if (!anm->anmChunk || !anm->anmIndex) {
         return;
     }
-    for (int i = 0; i < anm->anmChunk->indexNum && k < sw->n; i++) {
-        if (anm->anmIndex[i].ccstag == 0x100) {
-            ccObj* o = (ccObj*)anm->anmIndex[i].subst;
+    for (usize index = 0; index < anm->anmChunk->indexNum && k < sw->n; ++index) {
+        if (anm->anmIndex[index].ccstag == 0x100) {
+            ccObj* o = (ccObj*)anm->anmIndex[index].subst;
             o->fogSW = sw->fog[k];
             o->shadowSW = sw->shadow[k];
             o->dispSW = sw->disp[k];

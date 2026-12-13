@@ -296,7 +296,5 @@ ccEvMsgData* ccGetStreamMessages(int code, bool parody)
     return code >= 0 && code < std::ssize(tracks) ? tracks[code] : nullptr;
 }
 
-#ifdef PC_PORT
 #include "pc_text.h"
 #include "source/strmsg_registry.inc" // (the asset overlay's text patching)
-#endif
