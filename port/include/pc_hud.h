@@ -41,4 +41,8 @@ extern "C" int imoq_hud_hidden(int part);
 // count too).
 extern "C" int imoq_effect_hidden(int kind, int party);
 
+// Items a UI mod locked (menu.protect): the game's menus won't sell, discard, throw away, throw in,
+// trade or give them (menu.cpp: PC_ItemRefused). By the item's category and id.
+extern "C" int imoq_item_protected(int category, int id);
+
 #endif

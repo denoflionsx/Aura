@@ -7,6 +7,11 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-12
+- Mods: a mod can lock items so they aren't lost by accident. A locked item can't be sold, discarded, thrown away, thrown into a Spring of Myst, traded or given, in any menu. In Obsidian, right click an item in the bags to lock or unlock it.
+- MMO servers: Protect Break shows only when the server breaks the protection, so Data Drain works whenever it shows. Before, your game could show a break the server never made.
+- MMO servers: Grunty food picked up in a field is kept. Before, the server often took it back.
+- MMO servers: the item a Spring of Myst gives is kept. Before, the server took it back, and the item thrown in was lost.
+- MMO servers: party members like BlackRose can use their skills again. The server refused them as not paid for.
 - Mods: a mod can invite a player to your party, leave it or remove someone, as the Online window does. Obsidian has it on its Party page.
 - Mods: a mod can hide the names over other players and draw its own.
 - Mods: portraits made from the 3D models show the whole head of imported characters. Mia and Nuke Usagimaru show their faces too.

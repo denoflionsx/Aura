@@ -3,6 +3,8 @@
 // host takes the newest.
 #pragma once
 
+#include <vector>
+
 #include "ps2/ui_state.h"
 
 #include <memory>
@@ -57,6 +59,7 @@ int autosave_take(imoq_autosave* out, int max);
 
 // The HUD parts UI mods hide (port/include/pc_hud.h: a bit each); the game asks imoq_hud_hidden.
 void hud_set_hidden(unsigned mask);
+void items_set_protected(const std::vector<int>& codes); // (category << 16 | id), what every mod locks
 
 // The kinds of effects on characters UI mods hide (hud.hide_effect): on everyone, on the party only
 // (a bit per ccChar::conditionNum); the game asks imoq_effect_hidden.

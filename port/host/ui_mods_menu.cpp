@@ -9,6 +9,7 @@
 #include "host/ui_mods_internal.h"
 
 #include "ps2/ui_state_host.h"
+#include "include/pc_hud.h" // (imoq_item_protected)
 #if __has_include("net/online.h") // (the online branch: the party of players, request 64)
 #include "net/online.h"
 #endif
@@ -814,7 +815,12 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         bool none_open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0;
         return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
     }
-    return precheck(a);
+    bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;
+    bool locked = parts && imoq_item_protected(a.category, a.id);
+    for (int j = 0; a.kind == IMOQ_ACT_TRADE && j < 3; j++) {
+        locked = locked || (a.words[j] >= 0 && imoq_item_protected(a.words[j] >> 16, a.words[j] & 0xFFFF));
+    }
+    return locked ? "locked" : precheck(a);
 }
 
 // Queues a, for the mod that asked; the reason when it can't be.
@@ -1070,6 +1076,67 @@ int l_can(lua_State* L)
     return act_result(L, why == nullptr, why);
 }
 
+// menu.protect(item [, on]): locks one of Kite's kinds of item (an entry of game.items, or any
+// { category, id }), or unlocks it (on false); menu.unprotect(item) the same. The game's menus then
+// won't sell it, discard it, throw it away for a find, throw it in a Spring of Myst, trade it or
+// give it, whoever asks (the player or a mod). Kept while the mod is loaded: save the list in
+// `savedata` and lock again at load. menu.protected(item): locked by any mod. menu.protected_items():
+// this mod's, { { category, id }, ... }.
+int item_code(lua_State* L, int arg)
+{
+    imoq_ui_action a;
+    check_item(L, arg, a);
+    if (a.category < 0 || a.category > 15 || a.id < 0 || a.id > 0xFFFF) {
+        luaL_argerror(L, arg, "no such item");
+    }
+    return a.category << 16 | a.id;
+}
+
+int l_protect(lua_State* L)
+{
+    int code = item_code(L, 1);
+    bool on = lua_isnoneornil(L, 2) || lua_toboolean(L, 2);
+    std::vector<int>& v = mod_of(L).protected_items;
+    v.erase(std::remove(v.begin(), v.end(), code), v.end());
+    if (on) {
+        if (v.size() >= 512) {
+            return luaL_error(L, "menu.protect: 512 items at most");
+        }
+        v.push_back(code);
+    }
+    publish_protected();
+    return 0;
+}
+
+int l_unprotect(lua_State* L)
+{
+    lua_settop(L, 1);
+    lua_pushboolean(L, 0);
+    return l_protect(L);
+}
+
+int l_protected(lua_State* L)
+{
+    int code = item_code(L, 1);
+    lua_pushboolean(L, imoq_item_protected(code >> 16, code & 0xFFFF) != 0);
+    return 1;
+}
+
+int l_protected_items(lua_State* L)
+{
+    const std::vector<int>& v = mod_of(L).protected_items;
+    lua_createtable(L, static_cast<int>(v.size()), 0);
+    for (size_t i = 0; i < v.size(); i++) {
+        lua_createtable(L, 0, 2);
+        lua_pushinteger(L, v[i] >> 16);
+        lua_setfield(L, -2, "category");
+        lua_pushinteger(L, v[i] & 0xFFFF);
+        lua_setfield(L, -2, "id");
+        lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    return 1;
+}
+
 // menu.options() --> { title, items = { { label, enabled }, ... }, selected } or nil: the choices
 // the game's open menu shows now (its pages, a character's or a shop's menu, a question), in its
 // order and words; nil when it isn't a list of choices (an item list, a status page).
@@ -1193,6 +1260,17 @@ namespace {
 std::map<long long, imoq_gate_preview> g_gate_areas;
 long long g_gate_asked = -1;
 } // namespace
+
+// What every loaded mod locks (menu.protect), for the game: a mod stopped by an error keeps its
+// locks (they fail safe); a reload or an unload lets them go, and the mods lock again as they load.
+void publish_protected()
+{
+    std::vector<int> codes;
+    for (const auto& m : mods_loaded()) {
+        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
+    }
+    ps2::items_set_protected(codes);
+}
 
 std::vector<InviteAnswer> invite_answers()
 {
@@ -1452,7 +1530,8 @@ void open_menu(lua_State* L)
     lua_setglobal(L, "dialog");
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release }, { "claim", l_claim }, { "unclaim", l_unclaim },
         { "close", l_close }, { "open", l_open }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
-        { "back", l_back }, { "page", l_page }, { nullptr, nullptr } };
+        { "back", l_back }, { "page", l_page }, { "protect", l_protect }, { "unprotect", l_unprotect }, { "protected", l_protected },
+        { "protected_items", l_protected_items }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }

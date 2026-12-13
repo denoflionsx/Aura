@@ -583,6 +583,38 @@ buffed the hit) yet: the game doesn't record who applied a buff.
 | `menu.choose(i)` → `ok [, reason]` | Picks choice `i` of `menu.options()` as moving the cursor there and pressing OK would: the menu goes on through its own steps (a page opens, a question comes), and `menu.current()` and `menu.options()` show where it went. Only on the player's click, one a click; the game's result comes as `on("menu_act")` with action `"choose"`. Reasons: `"menu not open"`, `"can't choose that"` (no such row, or greyed), `"no click"`. On a skill list, a skill of another page is turned to first, as L1/R1 would. |
 | `menu.back()` → `ok [, reason]` | As Cancel: back one level, or closes the menu at the top. As `menu.choose` for the click and the result (`"back"`). |
 | `menu.page(n)` → `ok [, reason]` | A tabbed list's tab `n` (as `menu.options` lists them), as L1/R1 turn it; its rows follow. The player's click only, one a click (`"no pages"`, `"no such page"`). |
+| `menu.protect(item [, on])` | Locks one of Kite's kinds of item (an entry of `game.items`, or any `{ category, id }`), or unlocks it with `on` false ([locked items](#locked-items-menuprotect)). |
+| `menu.unprotect(item)` | Unlocks it (as `menu.protect(item, false)`). |
+| `menu.protected(item)` → `bool` | Whether any loaded mod locks it. |
+| `menu.protected_items()` → `{ item, ... }` | This mod's locks, each `{ category, id }`. |
+
+### Locked items (`menu.protect`)
+
+A mod can lock items so they aren't lost by accident. While an item is locked, the game's own
+menus refuse to part with it, whichever menu the player uses: the shop's Sell, Discard, a full
+bag's "throw away" for a find, a Spring of Myst, a trade and a present. The game plays its
+"not allowed" sound, stays on the list, and the item's help line says it's locked. `menu.act`
+refuses the same actions (`sell`, `discard`, `box_take`, `present`, and `trade` when it gives a
+locked item) with the reason `"locked"`, whichever mod asks, and `menu.can` says so too. Using,
+equipping and storing an item are not affected.
+
+- Locks are by kind of item (category and id), not by a single piece.
+- They last while the mod is loaded (an error that stops the mod keeps them). A reload or an
+  unload lets them go, so keep the list in `savedata` (the character's) and lock again at load
+  and on `on("save_loaded")`. At most 512 a mod.
+- Several mods may lock: an item stays locked while any of them locks it.
+
+```lua
+local function relock()
+  for _, it in ipairs(menu.protected_items()) do menu.unprotect(it) end
+  for k in pairs(savedata.locks or {}) do
+    local cat, id = k:match("^(%d+):(%d+)$")
+    menu.protect({ category = tonumber(cat), id = tonumber(id) })
+  end
+end
+on("save_loaded", relock)
+relock()
+```
 
 ### `menu.act`
 

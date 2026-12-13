@@ -5,6 +5,7 @@
 #include "ps2/game_hooks.h"
 #include "ps2/memory.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -133,6 +134,18 @@ void dialog_request(int choice)
     g_dialog_req.store(choice < 0 ? 1 : 2 + choice, std::memory_order_release);
 }
 
+std::mutex g_protected_mutex;
+std::vector<int> g_protected; // sorted
+
+void items_set_protected(const std::vector<int>& codes)
+{
+    std::vector<int> v = codes;
+    std::sort(v.begin(), v.end());
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    std::lock_guard<std::mutex> lock(g_protected_mutex);
+    g_protected.swap(v);
+}
+
 void hud_set_hidden(unsigned mask)
 {
     g_hud_hidden.store(mask, std::memory_order_relaxed);
@@ -161,6 +174,16 @@ std::shared_ptr<const imoq_ui_state> ui_state_latest()
 }
 
 } // namespace ps2
+
+extern "C" int imoq_item_protected(int category, int id)
+{
+    if (category < 0 || id < 0) {
+        return 0;
+    }
+    int code = category << 16 | (id & 0xFFFF);
+    std::lock_guard<std::mutex> lock(ps2::g_protected_mutex);
+    return std::binary_search(ps2::g_protected.begin(), ps2::g_protected.end(), code) ? 1 : 0;
+}
 
 extern "C" int imoq_hud_hidden(int part)
 {

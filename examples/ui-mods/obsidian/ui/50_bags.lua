@@ -4,9 +4,13 @@
 -- drop on the bin throws one away ("discard"); in a shop a click sells one ("sell"). Items drag
 -- onto the action bar (online) and onto party frames (use on them). The key items (View > Key
 -- items) are listed with what the game says of them and used on the game's Key Items page
--- (menu.act "use_key_item").
+-- (menu.act "use_key_item"). A right click locks an item, or unlocks it: a locked item shows a
+-- padlock, and the game refuses to sell it, discard it, throw it away or in a Spring of Myst, trade
+-- it or give it, whichever menu the player uses (menu.protect). The locks are the character's
+-- (savedata.locks), locked again whenever a save loads.
 -- API: game.items, game.key_items, game.item_info, input_text (hint), a window menu bar
--- (begin_menu_bar, begin_menu, menu_item), tables, drag and drop, menu.current, menu.act.
+-- (begin_menu_bar, begin_menu, menu_item), tables, drag and drop, menu.current, menu.act,
+-- menu.protect, menu.protected_items, savedata.
 
 local search = ""
 local infos = {}
@@ -41,6 +45,39 @@ local function sorted_items()
   return list
 end
 
+-- Locks: savedata.locks["category:id"] = true, handed to the game with menu.protect.
+local function locks()
+  if type(savedata.locks) ~= "table" then savedata.locks = {} end
+  return savedata.locks
+end
+
+local function relock()
+  for _, it in ipairs(menu.protected_items()) do menu.unprotect(it) end
+  for k, on in pairs(locks()) do
+    local cat, id = tostring(k):match("^(%d+):(%d+)$")
+    if on and cat then menu.protect({ category = tonumber(cat), id = tonumber(id) }) end
+  end
+end
+
+local function locked(it)
+  return locks()[it.category .. ":" .. it.id] == true
+end
+
+local function toggle_lock(it)
+  local k = it.category .. ":" .. it.id
+  local on = not locked(it)
+  locks()[k] = on or nil
+  menu.protect(it, on)
+  O.toast(it.name .. (on and ": locked (won't be sold, thrown away, traded or given)" or ": unlocked"), on and O.C.gold or O.C.dim)
+end
+
+-- A small padlock in a slot's corner.
+local function padlock(dl, x, y, s)
+  local w, h = 9 * s, 7 * s
+  dl:rect(x + 2 * s, y, x + w - 2 * s, y + 5 * s, O.C.gold, 2 * s, 1.5 * s)
+  dl:rect_filled(x, y + 4 * s, x + w, y + 4 * s + h, O.C.gold, 1 * s)
+end
+
 -- What a click on an item does where Kite is now; nil when nothing.
 local function click_action()
   local m = menu.current()
@@ -56,6 +93,10 @@ local function act_on(it)
   if what == "use" then
     ok, why = menu.act("use_item", it)
   elseif what == "sell" then
+    if locked(it) then
+      O.toast(it.name .. " is locked (right click to unlock)", O.C.bad)
+      return
+    end
     ok, why = menu.act("sell", it, 1)
     if ok then O.toast("Sold " .. it.name, O.C.gold, "data_gold") end
   else
@@ -84,11 +125,14 @@ local function grid(list)
     local x, y = ui.cursor_screen_pos()
     local clicked = ui.invisible_button("##item", size, size)
     local hovered = ui.is_item_hovered()
+    local rclick = ui.is_item_clicked(1)
     local dl = ui.draw_list()
     dl:image("icons/ui_slot.png", x, y, x + size, y + size)
     O.icon(dl, O.item_icon(it), x + 3 * s, y + 3 * s, x + size - 3 * s, y + size - 3 * s, it.usable == false and click_action() == "use" and 0xff808080 or nil)
     dl:image("icons/ui_gloss.png", x, y, x + size, y + size)
     if it.count and it.count > 1 then O.text(dl, x + size - 3 * s, y + size - 14 * s, O.C.text, tostring(it.count), 11, "right") end
+    if locked(it) then padlock(dl, x + 3 * s, y + 3 * s, s) end
+    if rclick then toggle_lock(it) end
     if hovered then
       dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, settings.accent, 0, 2)
       O.item_tooltip(it.category, it.id, it.count)
@@ -124,7 +168,8 @@ local function list_view(list)
       ui.table_next_column()
       O.icon_item(O.item_icon(it), 18 * s)
       ui.table_next_column()
-      if ui.selectable(it.name) then act_on(it) end
+      if ui.selectable(it.name .. (locked(it) and "  (locked)" or "")) then act_on(it) end
+      if ui.is_item_clicked(1) then toggle_lock(it) end
       if ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
       drag(it, 32 * s)
       ui.table_next_column()
@@ -216,7 +261,7 @@ local function bags_window()
     ui.dummy(1, 18 * s)
     ui.same_line(8 * 41 * s - 70 * s)
     O.button("##bin", "Discard", 70 * s, 20 * s)
-    if ui.is_item_hovered() then ui.tooltip("Drop an item here to throw one away") end
+    if ui.is_item_hovered() then ui.tooltip("Drop an item here to throw one away (a locked one stays)") end
     if ui.begin_drop_target() then
       local item = ui.accept_drop("item")
       if item then
@@ -238,3 +283,5 @@ on("frame", function()
 end)
 
 on("area", function() infos = {} end)
+on("save_loaded", relock)
+relock() -- (loaded after the save, or reloaded)

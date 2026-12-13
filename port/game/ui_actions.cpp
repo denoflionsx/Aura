@@ -21,6 +21,7 @@
 #include "source/party.h"
 #include "source/sdmng.h"
 #include "source/calc.h"
+#include "pc_hud.h"
 #include "source/menu.h"
 #include "source/player.h"
 #include "source/dtmenu.h"
@@ -771,6 +772,17 @@ void PC_UiActions()
         a.reason[0] = 0;
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
+        // A locked item (menu.protect) doesn't go, whichever mod asks (the game's menus refuse it too).
+        bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;
+        bool locked = parts && imoq_item_protected(a.category, a.id);
+        for (int j = 0; a.kind == IMOQ_ACT_TRADE && j < 3; j++) {
+            locked = locked || (a.words[j] >= 0 && imoq_item_protected(a.words[j] >> 16, a.words[j] & 0xFFFF));
+        }
+        if (locked) {
+            fail(&a, "locked");
+            imoq_ui_action_done(&a);
+            continue;
+        }
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
         if (a.kind == IMOQ_ACT_GATE_OUT || a.kind == IMOQ_ACT_LOG_OUT) {
             // Gate Out and Log Out (request 34), from the Personal menu or with none open when it

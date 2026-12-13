@@ -199,6 +199,10 @@ void imoq_statue_used(const float* pos, const int* items, int n);
    leaving town, gave n (<= 5) prizes (kLoot 9): for a server owner to count. */
 void imoq_broke(const float* pos, int item);
 void imoq_time_idol(const float* pos, int frames, const int* items, int n);
+/* Grunty food picked up at pos gave item (kLoot 10), and a Spring of Myst at pos took item thrown
+   and gave item gift (kLoot 11): for a server owner to count. */
+void imoq_food_picked(const float* pos, int item);
+void imoq_spring_gift(const float* pos, int thrown, int gift);
 typedef struct imoq_loot_event {
     int kind, from, id, item, winner, n;
     float pos[3]; /* the box (requests, offers) */

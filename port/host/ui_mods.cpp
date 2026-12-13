@@ -607,6 +607,7 @@ void publish_menu()
 
 void publish_hud()
 {
+    publish_protected();
     unsigned mask = 0;
     unsigned long long effects = 0, effects_party = 0;
     for (const auto& m : g_mods) {
@@ -766,6 +767,7 @@ void unload()
         lua_close(m->L);
     }
     g_mods.clear();
+    ps2::items_set_protected({});
 }
 
 // Every handler of `event`, each with the arguments push pushes (its count returned).
@@ -1058,6 +1060,7 @@ bool active()
     if (!g_loaded) {
         return true; // (the first frame: read them)
     }
+    publish_protected(); // (whether they draw or not)
     for (const auto& m : g_mods) {
         if (draws(*m)) {
             return true;
@@ -2225,6 +2228,8 @@ end)
                                              "on('bubble', function(b) log('bubble', b.name, b.text, b.key) end)\n"
                                              "on('frame', function()\n"
                                              "  if clicks == 0 then log('unclicked', menu.act('use_item', drink)) end\n"
+                                             "  if clicks == 0 and not locked_once then locked_once = true menu.protect(drink) log('locked', menu.protected(drink), #menu.protected_items(),"
+                                             " menu.can('discard', drink, 1)) menu.unprotect(drink) log('unlocked', menu.protected(drink), #menu.protected_items()) end\n"
                                              "  ui.set_next_window_pos(100, 100, 'always')\n"
                                              "  if ui.begin_window('A', { no_title = true, no_saved = true, auto_resize = true }) then\n"
                                              "    if ui.invisible_button('act', 80, 40) then\n"
@@ -2279,6 +2284,8 @@ end)
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
                   && logged("acts: remove\tfalse\toffline"),
             "menu.can and menu.act: the party of players, offline and unclicked");
+        check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
+            "menu.protect: a locked item can't be discarded; unprotect gives it back");
         click();
         check(logged("acts: too many\tfalse\tnot that many") && queued.empty(), "menu.act: the snapshot's checks first");
         click();

@@ -784,6 +784,8 @@ void PC_NetIdolTarget(ccChar* statue);         // ... the statue being used (mmo
 void PC_NetIdolItems(const int* items, int n); // ... and what it gave, for a server owner
 void PC_NetBreakTarget(ccChar* obj);           // ... a breakable being broken (mmo-server 6f)
 void PC_NetBrokeItem(int item);                // ... and what it gave
+void PC_NetFoodPicked(ccChar* food, int item);  // ... Grunty food on the field and what it gave
+void PC_NetSpringGift(ccChar* spring, int thrown, int gift); // ... a Spring of Myst's gift
 void PC_NetTimeIdolItems(int frames, const int* items, int n); // ... a Zeit Statue's prizes
 ccItemList* PC_NetTradeList(ccChar* c); // port/game/net_trade.cpp: another player's tradable items (0: not one)
 void PC_NetTradePropose(int* items, int* nums); // ... the offer, for them to accept
@@ -834,6 +836,35 @@ static inline void SetItemHelp(ccMsgData* m, int ca, int id)
         m->str[3] = 0;
     }
 }
+
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+
+// Items a UI mod locked (menu.protect): the menus that would part Kite from one for good (sell,
+// discard, a full bag's throw-away, the Springs of Myst, a trade, a present) refuse it, with the
+// game's own "not allowed" sound, and its help line says why.
+static int PC_ItemRefused(int ca, int id)
+{
+    if (!imoq_item_protected(ca, id)) {
+        return 0;
+    }
+    ccSeOn(20);
+    static int logged;
+    if (logged++ < 20) {
+        ps2_log("[menu] item %d:%d is locked by a UI mod: refused (menu %d)", ca, id, ccMenu ? ccMenu->CheckMenuType() : -1);
+    }
+    return 1;
+}
+
+static void PC_ItemLockedHelp(ccMsgData* m, int ca, int id)
+{
+    if (imoq_item_protected(ca, id)) {
+        m->str[1] = "#RLocked#W by a UI mod: it stays with Kite.";
+        m->str[2] = "(Unlock it in the mod to part with it.)";
+        m->str[3] = 0;
+    }
+}
+#endif
 
 static inline int CheckTradeCount(int charType, int id)
 {
@@ -8093,7 +8124,11 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -8102,6 +8137,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:
@@ -14831,7 +14869,11 @@ void ccMenuCtrl::Disp()
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
 
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         menuStatus = 3;
                         proccess++;
                         break;
@@ -14840,6 +14882,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:
@@ -15888,6 +15933,11 @@ void ccMenuCtrl::Disp()
                     cmndTargetFix = 0;
                     CloseMenu();
                 }
+#ifdef PC_PORT
+                else if (i == saveData->assignPADok && PC_ItemRefused(il->category, il->id)) {
+                    // (locked by a UI mod: not thrown in)
+                }
+#endif
                 else if (i == saveData->assignPADok) {
                     itemNum = (il->category << 16) | il->id;
                     menuWindow->InitCursol(1);
@@ -15897,6 +15947,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             }
@@ -16273,6 +16326,9 @@ void ccMenuCtrl::Disp()
                             in = fet[inx];
                             drainItemCnt = 1;
                             drainItem[0] = (ca << 16) | in;
+#ifdef PC_PORT
+                            PC_NetSpringGift(cmndTargetPrev, itemNum, drainItem[0]); // (an mmo server counts it)
+#endif
                             if (inp >= 2) {
                                 inp = 26;
                                 ccSeOn(92);
@@ -16428,6 +16484,9 @@ void ccMenuCtrl::Disp()
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     gid = cmndTarget->base->id;
                     itemNum = ((gid + 4) & 0xFFFF) | 0xF0000;
+#ifdef PC_PORT
+                    PC_NetFoodPicked(cmndTarget, itemNum); // (an mmo server counts it)
+#endif
                 }
                 ccChangeCmndTarget(0);
                 waitCount = 0;
@@ -18464,6 +18523,11 @@ void ccMenuCtrl::Disp()
                         }
                     }
 
+#ifdef PC_PORT
+                    if (cf >= 0 && PC_ItemRefused(isil[is[temp[6]]].category, isil[is[temp[6]]].id)) {
+                        cf = -2; // (locked by a UI mod: not offered)
+                    }
+#endif
                     if (cf >= 0) {
                         int in;
 
@@ -18517,6 +18581,9 @@ void ccMenuCtrl::Disp()
                     il = &isil[is[temp[6]]];
                     m.emode = 0x100;
                     SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                    PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                     ccMsg->DispMsg(&m, 0);
                 }
                 break;
@@ -19545,7 +19612,11 @@ void ccMenuCtrl::Disp()
                 else if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -19554,6 +19625,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2: {
@@ -20087,7 +20161,11 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -20096,6 +20174,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:

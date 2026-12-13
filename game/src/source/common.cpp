@@ -165,6 +165,7 @@ void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int ef
 
 int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2); // port/game/net_enemies.cpp: hits in a party
 int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
+int PC_NetServerProtect(ccChar* t);
 void PC_OracleAffect(ccChar* to, ccChar* by, int t, int p0, int p1); // port/game/oracle.cpp: "aff" records
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
@@ -1619,7 +1620,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                             ep->PP += pdmg;
                             if (ep->PP >= epd->maxPP) {
                                 ep->PP = epd->maxPP;
-                                if (t->HP - dmg > 0) {
+                                if (t->HP - dmg > 0 && !PC_NetServerProtect(t)) { // (an mmo server's enemy: its snapshot says, and shows it)
                                     ep->PPcount = 300;
                                     ep->PP = 0;
                                     effProtect(t, 0, -1);
@@ -1666,7 +1667,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                             }
 
                             ep->PP += pdmg;
-                            if (ep->PP >= epd->maxPP) {
+                            if (ep->PP >= epd->maxPP && !PC_NetServerProtect(t)) { // (an mmo server's boss: its gauge says)
                                 ep->PPcount = 300;
                                 ep->PP = 0;
                                 int siz = 2;
@@ -2001,7 +2002,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                             ep->PP += pdmg;
                             if (ep->PP >= epd->maxPP) {
                                 ep->PP = epd->maxPP;
-                                if (t->HP - dmg > 0) {
+                                if (t->HP - dmg > 0 && !PC_NetServerProtect(t)) { // (an mmo server's enemy: its snapshot says, and shows it)
                                     ep->PPcount = 300;
                                     ep->PP = 0;
                                     effProtect(t, 0, -1);
@@ -2046,7 +2047,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                         }
 
                         ep->PP += pdmg;
-                        if (ep->PP >= epd->maxPP) {
+                        if (ep->PP >= epd->maxPP && !PC_NetServerProtect(t)) { // (an mmo server's boss: its gauge says)
                             ep->PPcount = 300;
                             ep->PP = 0;
                             int siz = 2;
