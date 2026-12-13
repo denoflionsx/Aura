@@ -31,6 +31,7 @@ struct VSOut {
     float4 uvBounds : TEXCOORD1;
 };
 
+static const bool kSharpEffect = (kFeatures & 4u) != 0;
 static const float PS2_DOUBLE = 255.0 / 128.0;
 
 [shader("vertex")]
@@ -105,14 +106,17 @@ float4 fs_main(VSOut input) : SV_Target0
 {
     float4 outCol = input.color;
 
-    if ((pc.flags & 1u) != 0u) {
+    if (kModulate || (pc.flags & 1u) != 0u) {
         float2 tsz = max(pc.texSize, float2(1.0, 1.0));
-        uint wms = (pc.flags >> 9) & 3u;
-        uint wmt = (pc.flags >> 11) & 3u;
+        uint wms = kModulate ? 0u : (pc.flags >> 9) & 3u;
+        uint wmt = kModulate ? 0u : (pc.flags >> 11) & 3u;
         float2 baseUV = clamp_ui_uv(input.uv, tsz, input.uvBounds, wms, wmt, pc.regionClamp);
 
         float4 tex;
-        if (pc.filterMode == 2) {
+        if (kSharpEffect) {
+            tex = uTex.SampleLevel(sharp_uv(input.uv, pc.texSize), 0.0);
+        }
+        else if (pc.filterMode == 2) {
             float2 nuv = (floor(baseUV * tsz) + 0.5) / tsz;
             nuv = clamp_ui_uv(nuv, tsz, input.uvBounds, wms, wmt, pc.regionClamp);
             tex = uTex.SampleLevel(nuv, 0.0);
@@ -124,8 +128,8 @@ float4 fs_main(VSOut input) : SV_Target0
             tex = uTex.SampleLevel(baseUV, 0.0);
         }
 
-        uint tfx = (pc.flags >> 1) & 3u;
-        bool tcc = ((pc.flags >> 3) & 1u) != 0u;
+        uint tfx = kModulate ? 0u : (pc.flags >> 1) & 3u;
+        bool tcc = kModulate || ((pc.flags >> 3) & 1u) != 0u;
 
         if (tfx == 0u) { // MODULATE
             outCol.rgb = saturate(tex.rgb * input.color.rgb * PS2_DOUBLE);
@@ -142,8 +146,8 @@ float4 fs_main(VSOut input) : SV_Target0
         }
     }
 
-    if ((pc.flags & (1u << 4)) != 0u) {
-        uint atst = (pc.flags >> 5) & 7u;
+    if (kAlphaTest && (pc.flags & (1u << 4)) != 0u) {
+        uint atst = kModulate ? 5u : (pc.flags >> 5) & 7u;
         bool pass = alpha_test_pass(outCol.a, pc.aref, atst);
         if ((pc.flags & (1u << 13)) != 0u) {
             if (pass || (((pc.flags & (1u << 14)) != 0u) && outCol.a < (1.0 / 255.0))) {
@@ -154,7 +158,11 @@ float4 fs_main(VSOut input) : SV_Target0
         }
     }
 
-    float blendAlpha = ((pc.flags & (1u << 8)) != 0u)
+    if (!kAlphaTest && (pc.flags & (1u << 14)) != 0u && outCol.a < (1.0 / 255.0)) {
+        outCol.a = 0.0;
+    }
+
+    float blendAlpha = !kModulate && ((pc.flags & (1u << 8)) != 0u)
         ? pc.fixAlpha
         : saturate(outCol.a * PS2_DOUBLE);
     return float4(outCol.rgb, blendAlpha);

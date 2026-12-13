@@ -127,8 +127,8 @@ private:
         uint8_t blend_mode, VkSampleCountFlagBits samples, VkPipeline& out,
         const VkPipelineDepthStencilStateCreateInfo* ds = nullptr);
 
-    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, bool alpha_test);
-    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write);
+    VkPipeline get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, uint32_t features);
+    VkPipeline get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write, uint32_t features);
 
     void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
         VkImageLayout old_l, VkImageLayout new_l,
@@ -214,6 +214,7 @@ private:
     std::vector<const CachedTexture*> static_tex_, skinned_tex_, dyn_tex_;
     std::vector<render::Mat4> interp_bones_;
     std::vector<ShadowVolumeVertex> shadow_verts_;
+    std::vector<MeshBounds> shadow_receivers_;
 
     VkPipelineLayout pl_mesh_ = VK_NULL_HANDLE, pl_ui_ = VK_NULL_HANDLE;
     VkPipelineLayout pl_shadow_vol_ = VK_NULL_HANDLE, pl_shadow_comp_ = VK_NULL_HANDLE;

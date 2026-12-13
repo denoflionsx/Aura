@@ -225,18 +225,15 @@ float2 apply_gs_region_clamp(float2 uv, float2 texSize, uint wms, uint wmt, floa
     return outUV;
 }
 
-#ifdef IMOQ_WGSL
-static const bool kAlphaTest = true;
-#else
-[[vk::constant_id(0)]] const bool kAlphaTest = true;
-#endif
-
 [shader("fragment")]
 float4 fs_main(VSOut input) : SV_Target0
 {
     float4 outCol = input.color;
 
-    if ((uDraw.flags & FLAG_TEXTURED) != 0u) {
+    if (kModulate) {
+        outCol = saturate(uTex.Sample(input.uv) * input.color * PS2_DOUBLE);
+    }
+    else if ((uDraw.flags & FLAG_TEXTURED) != 0u) {
         float2 uv = input.uv;
         float4 tex;
         if ((uDraw.flags & FLAG_WATER) != 0u) {
@@ -274,7 +271,7 @@ float4 fs_main(VSOut input) : SV_Target0
 
     // Alpha test + 2-pass AFAIL=FB_ONLY soft-fringe handling
     if (kAlphaTest && (uDraw.flags & FLAG_ATEST) != 0u) {
-        uint atst = (uDraw.flags >> 7) & 7u;
+        uint atst = kModulate ? 5u : (uDraw.flags >> 7) & 7u;
         bool pass = alpha_test_pass(outCol.a, uDraw.matParams.y, atst);
         if ((uDraw.flags & FLAG_AFAIL_PASS) != 0u) {
             if (pass || (((uDraw.flags & FLAG_SKIP_ZERO_ALPHA) != 0u) && outCol.a < (1.0 / 255.0))) {
@@ -292,7 +289,7 @@ float4 fs_main(VSOut input) : SV_Target0
         outCol.rgb = lerp(uDraw.fogColor.rgb, outCol.rgb, input.fogFactor);
     }
 
-    float blendAlpha = ((uDraw.flags & FLAG_USE_FIX_ALPHA) != 0u)
+    float blendAlpha = !kModulate && ((uDraw.flags & FLAG_USE_FIX_ALPHA) != 0u)
         ? uDraw.blendParams.x
         : saturate(outCol.a * PS2_DOUBLE);
     return float4(outCol.rgb, blendAlpha);

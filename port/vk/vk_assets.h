@@ -7,6 +7,7 @@
 #include "vk/vk_context.h"
 #include "vk/vk_staging.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
@@ -24,7 +25,12 @@ struct GpuBuffer {
     VkDeviceSize size = 0;
 };
 
+struct MeshBounds {
+    float Low[3], High[3];
+};
+
 struct CachedStaticMesh {
+    std::vector<MeshBounds> Bounds;
     GpuBuffer vbo;
     uint32_t vertex_count = 0;
     uint8_t UniformAlpha = 0;
@@ -51,6 +57,7 @@ struct CachedSkinnedMesh {
 
 
 struct CachedShadowMesh : render::ShadowTopology {
+    std::vector<std::array<float, 3>> Points;
     const void* src_cs_bone_data = nullptr;
     uint32_t src_cs_bone_size = 0, src_normal_count = 0;
     uint64_t last_used_frame = 0;

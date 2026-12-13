@@ -108,10 +108,27 @@ AlphaTestPlan plan_gs_alpha_test(uint64_t test_reg, bool orig_zw, uint8_t blend,
     return { true, orig_zw, false, false };
 }
 
+bool Modulates_Texture(const render::MaterialState& material)
+{
+    return (material.prim & 0x10u) && !material.fb_sample && ((material.tex0 >> 34) & 7u) == 1u;
+}
+
+uint32_t Fragment_Features(const render::MaterialState& material, bool alpha_test, bool use_fix, bool sharp_effect = false)
+{
+    const bool region = (material.clamp & 0xAu) != 0;
+    const bool modulate = Modulates_Texture(material) && !region && !use_fix && (!alpha_test || ((material.test >> 1) & 7u) == 5);
+    return (alpha_test ? 0u : 1u) | (modulate ? 2u : 0u) | (modulate && sharp_effect ? 4u : 0u);
+}
+
 bool Tests_Modulated_Alpha(const render::MaterialState& material)
 {
     const uint32_t comparison = (material.test >> 1) & 7u;
-    return (comparison == 5 || comparison == 6) && (material.prim & 0x10u) && !material.fb_sample && ((material.tex0 >> 34) & 7u) == 1u;
+    return (comparison == 5 || comparison == 6) && Modulates_Texture(material);
+}
+
+uint32_t Alpha_Threshold(const render::MaterialState& material)
+{
+    return ((material.test >> 4) & 0xFFu) + (((material.test >> 1) & 7u) == 6);
 }
 
 bool Always_Passes_Alpha_Test(const render::MaterialState& material, const CachedTexture& texture, uint8_t vertex_alpha)
@@ -121,12 +138,19 @@ bool Always_Passes_Alpha_Test(const render::MaterialState& material, const Cache
     }
 
     // Leave one alpha step on each input for filtering and interpolation.
-    const uint32_t reference = ((material.test >> 4) & 0xFFu) + (((material.test >> 1) & 7u) == 6);
+    const uint32_t reference = Alpha_Threshold(material);
     const float alpha = (texture.MinAlpha - 1) * (vertex_alpha - 1) * material.transparency;
     return reference <= 255 && std::isfinite(alpha) && alpha >= reference * 128u;
 }
 
-// Soft particles still draw color when no fragment can pass the depth-writing alpha test.
+// GS MODULATE divides by 128. Allow one step per input before rounding the result to a byte.
+bool May_Pass_Alpha_Test(const render::MaterialState& material, const CachedTexture& texture, uint32_t vertex_alpha, float transparency)
+{
+    const uint32_t reference = Alpha_Threshold(material);
+    const float alpha = (texture.MaxAlpha + 1u) * (vertex_alpha + 1u) * transparency;
+    return !std::isfinite(alpha) || alpha + 64.0f >= reference * 128u;
+}
+
 bool May_Pass_Alpha_Test(const render::DynamicPrimCmd& draw, const render::UiVertex* vertices, const CachedTexture& texture)
 {
     const auto& material = draw.mat;
@@ -140,9 +164,7 @@ bool May_Pass_Alpha_Test(const render::DynamicPrimCmd& draw, const render::UiVer
             return true;
         }
     }
-    // GS MODULATE divides by 128. Round up both inputs before the shader's nearest-byte rounding.
-    uint32_t reference = (material.test >> 4) & 0xffu;
-    return (texture.MaxAlpha + 1u) * (alpha + 1u) + 64u >= reference * 128u;
+    return May_Pass_Alpha_Test(material, texture, alpha, 1.0f);
 }
 
 VkPipelineColorBlendAttachmentState make_blend_state(uint8_t mode)
@@ -157,6 +179,23 @@ VkPipelineColorBlendAttachmentState make_blend_state(uint8_t mode)
     case 6: return { VK_TRUE, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_OP_SUBTRACT, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, kAll };
     default: return { VK_TRUE, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD, kAll };
     }
+}
+
+MeshBounds Receiver_Bounds(const MeshBounds& local, const render::Mat4& world)
+{
+    constexpr float padding = 4.0f;
+    MeshBounds box {};
+    for (int axis = 0; axis < 3; ++axis) {
+        box.Low[axis] = world[12 + axis] - padding;
+        box.High[axis] = world[12 + axis] + padding;
+        for (int column = 0; column < 3; ++column) {
+            const float a = world[column * 4 + axis] * local.Low[column];
+            const float b = world[column * 4 + axis] * local.High[column];
+            box.Low[axis] += std::min(a, b);
+            box.High[axis] += std::max(a, b);
+        }
+    }
+    return box;
 }
 
 VkRect2D map_scissor(const render::ScissorRect& sc, int ps2_w, int ps2_h, uint32_t rt_w, uint32_t rt_h)
@@ -661,7 +700,7 @@ void Renderer::load_pipeline_keys()
     char kind;
     uint32_t key;
     while (f >> kind >> key) {
-        if (key < (kind == 'm' ? 256u : 128u)) {
+        if ((kind == 'm' && key < 512u) || (kind == 'u' && key < 1024u)) {
             (kind == 'm' ? known_mesh_keys_ : known_ui_keys_).insert(key);
         }
     }
@@ -694,9 +733,11 @@ void Renderer::prewarm_pipelines()
     auto t0 = std::chrono::steady_clock::now();
     std::set<uint32_t> mesh = known_mesh_keys_, ui = known_ui_keys_;
     for (uint32_t key : mesh) {
-        get_mesh_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, (key & 128) == 0);
+        get_mesh_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, key >> 7);
     }
-    for (uint32_t k : ui) get_ui_pipeline(static_cast<uint8_t>(k & 15), (k & 16) != 0, (k & 32) != 0, (k & 64) != 0);
+    for (uint32_t key : ui) {
+        get_ui_pipeline(static_cast<uint8_t>(key & 15), (key & 16) != 0, (key & 32) != 0, (key & 64) != 0, key >> 7);
+    }
     if (!mesh.empty() || !ui.empty()) {
         ps2_log("[vk] %zu pipelines made ahead (%.1f ms)", mesh.size() + ui.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -791,14 +832,13 @@ bool Renderer::create_pipelines()
         && create_fs_pipeline(SH_POST_VS, SH_POST_INVERT, pl_post_, rp_post_1x_blend_, 1, VK_SAMPLE_COUNT_1_BIT, pipe_post_invert_);
 }
 
-VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, bool alpha_test)
+VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool depth_write, bool is_skinned, uint32_t features)
 {
-    uint32_t key = blend_mode | (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (is_skinned ? 64u : 0u) | (alpha_test ? 0u : 128u);
+    uint32_t key = blend_mode | (depth_test ? 16u : 0u) | (depth_write ? 32u : 0u) | (is_skinned ? 64u : 0u) | (features << 7);
     if (auto it = mesh_pipelines_.find(key); it != mesh_pipelines_.end()) return it->second;
 
-    const VkBool32 test = alpha_test;
-    const VkSpecializationMapEntry entry { 0, 0, sizeof(test) };
-    const VkSpecializationInfo specialization { 1, &entry, sizeof(test), &test };
+    const VkSpecializationMapEntry entry { 0, 0, sizeof(features) };
+    const VkSpecializationInfo specialization { 1, &entry, sizeof(features), &features };
 
     VkPipelineShaderStageCreateInfo st[2] = {
         { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[is_skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS], "main", nullptr },
@@ -830,14 +870,17 @@ VkPipeline Renderer::get_mesh_pipeline(uint8_t blend_mode, bool depth_test, bool
     return mesh_pipelines_[key] = pipe;
 }
 
-VkPipeline Renderer::get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write)
+VkPipeline Renderer::get_ui_pipeline(uint8_t blend_mode, bool is_lines, bool depth_test, bool depth_write, uint32_t features)
 {
-    uint32_t key = blend_mode | (is_lines ? 16u : 0u) | (depth_test ? 32u : 0u) | (depth_write ? 64u : 0u);
+    uint32_t key = blend_mode | (is_lines ? 16u : 0u) | (depth_test ? 32u : 0u) | (depth_write ? 64u : 0u) | (features << 7);
     if (auto it = ui_pipelines_.find(key); it != ui_pipelines_.end()) return it->second;
+
+    const VkSpecializationMapEntry entry { 0, 0, sizeof(features) };
+    const VkSpecializationInfo specialization { 1, &entry, sizeof(features), &features };
 
     VkPipelineShaderStageCreateInfo st[2] = {
         { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[SH_UI_VS], "main", nullptr },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_UI_FS], "main", nullptr },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_UI_FS], "main", &specialization },
     };
     VkVertexInputBindingDescription bind { 0, sizeof(render::UiVertex), VK_VERTEX_INPUT_RATE_VERTEX };
     VkVertexInputAttributeDescription attrs[4] = {
@@ -1290,26 +1333,35 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     skinned_tex_.assign(curr.skinned_meshes.size(), &assets_.white_texture());
     dyn_tex_.assign(curr.dynamic_prims.size(), &assets_.white_texture());
 
-    auto breaks_scene = [&](const render::PostFxCmd& fx) {
-        return fx.kind != PC_VK_POSTFX_SHADOW_END && (fx.kind != PC_VK_POSTFX_DOF || s.dof_mode != host::DofMode::Off);
-    };
-    bool split_scene = std::any_of(curr.post_fx.begin(), curr.post_fx.end(), breaks_scene);
+    bool samples_scene = false;
+    bool split_scene = false;
     for (size_t i = 0; i < curr.static_meshes.size(); i++) {
         const auto& m = curr.static_meshes[i];
+        samples_scene |= m.mat.fb_sample != 0;
         split_scene |= m.mat.fb_sample == 2u;
         if (!m.dynamic_verts) resolved_static_[i] = assets_.get_static_mesh(cmd, fi, m);
         if ((m.mat.prim & 0x10u) && m.mat.fb_sample == 0) static_tex_[i] = &assets_.get_texture(cmd, fi, m.mat);
     }
     for (size_t i = 0; i < curr.skinned_meshes.size(); i++) {
+        samples_scene |= curr.skinned_meshes[i].mat.fb_sample != 0;
         resolved_skinned_[i] = assets_.get_skinned_mesh(cmd, fi, curr.skinned_meshes[i]);
         if ((curr.skinned_meshes[i].mat.prim & 0x10u) && curr.skinned_meshes[i].mat.fb_sample == 0)
             skinned_tex_[i] = &assets_.get_texture(cmd, fi, curr.skinned_meshes[i].mat);
     }
     for (size_t i = 0; i < curr.dynamic_prims.size(); i++) {
+        samples_scene |= curr.dynamic_prims[i].mat.fb_sample != 0;
         split_scene |= curr.dynamic_prims[i].mat.fb_sample == 2u;
         if ((curr.dynamic_prims[i].mat.prim & 0x10u) && curr.dynamic_prims[i].mat.fb_sample == 0)
             dyn_tex_[i] = &assets_.get_texture(cmd, fi, curr.dynamic_prims[i].mat);
     }
+
+    auto breaks_scene = [&](const render::PostFxCmd& fx) {
+        if (fx.kind == PC_VK_POSTFX_SCENE_COPY) {
+            return samples_scene;
+        }
+        return fx.kind != PC_VK_POSTFX_SHADOW_END && (fx.kind != PC_VK_POSTFX_DOF || s.dof_mode != host::DofMode::Off);
+    };
+    split_scene |= std::any_of(curr.post_fx.begin(), curr.post_fx.end(), breaks_scene);
 
     auto upload_slice = [&](const void* ptr, VkDeviceSize bytes) -> StagingSlice {
         if (!bytes) return {};
@@ -1472,6 +1524,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         VkRect2D sc = heads_pass ? head_pic_scissor(scissor) : map_scissor(scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_);
         set_scissor(sc);
 
+        const uint32_t features = Fragment_Features(mat, atp.pass1_ate, use_fix);
         auto pass = [&](uint32_t pflags, bool pzw) {
             u.flags = pflags;
             StagingSlice ubo = staging_.alloc(fi, sizeof(DrawUniforms), ubo_align_);
@@ -1501,13 +1554,15 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
                 bound.ui_tex = VK_NULL_HANDLE;
             }
 
-            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned, atp.pass1_ate));
+            bind_pipe(get_mesh_pipeline(blend, z_test, pzw, is_skinned, features));
             emit_geom();
             draws++;
             (is_skinned ? sk_draws : st_draws)++;
         };
 
-        pass(flags, atp.pass1_zw);
+        if (!atp.need_pass2 || !vertex_alpha || !Tests_Modulated_Alpha(mat) || May_Pass_Alpha_Test(mat, *tex, vertex_alpha, mat.transparency)) {
+            pass(flags, atp.pass1_zw);
+        }
         if (atp.need_pass2) pass(flags | (1u << 10) | (atp.skip_zero_alpha_p2 ? (1u << 19) : 0u), false);
     };
 
@@ -1558,13 +1613,17 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             VkDeviceSize off = ui_vbo.offset + static_cast<VkDeviceSize>(dp.first_vert) * sizeof(render::UiVertex);
             bind_vbo(ui_vbo.buffer, off);
 
+            const bool draw_first = !atp.need_pass2 || May_Pass_Alpha_Test(dp, curr.ui_verts.data(), *tex);
+            // Only fixed UVs (FST) have sprite bounds.
+            const bool sharp_effect = !(dp.mat.prim & 0x100u) && s.upscale_filter == host::UpscaleFilter::SharpBilinear && tex->width > 1 && tex->height > 1;
+            const uint32_t features = Fragment_Features(dp.mat, draw_first && atp.pass1_ate, use_fix, sharp_effect);
             auto draw_ui = [&](const UiPush& p, bool pzw) {
-                bind_pipe(get_ui_pipeline(blend, dp.is_lines, z_test, pzw));
+                bind_pipe(get_ui_pipeline(blend, dp.is_lines, z_test, pzw, features));
                 vkCmdPushConstants(cmd, pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
                 vkCmdDraw(cmd, dp.vert_count, 1, 0, 0);
                 if (!to_map) { draws++; ui_draws++; }
             };
-            if (!atp.need_pass2 || May_Pass_Alpha_Test(dp, curr.ui_verts.data(), *tex)) {
+            if (draw_first) {
                 draw_ui(up, atp.pass1_zw);
             }
             if (atp.need_pass2) {
@@ -1580,12 +1639,118 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         return render::resolve_object_matrix(ictx_, c.instance_id, c.local_world, pit != prev_cmds.end() ? &pit->second->local_world : nullptr, c.camera_id);
     };
 
+    // Only static geometry drawn before the shadows can receive a shortened volume.
+    shadow_receivers_.clear();
+    size_t scanned = 0;
+    bool static_receivers = true;
+    MeshBounds search {};
+    const void* search_camera = nullptr;
+    uint32_t search_draws = 0;
+    float bottom = 0.0f, top = 0.0f;
+    auto trim_shadow = [&](size_t position, const render::ShadowVolumeCmd& shadow, const render::Mat4& world, const render::Mat4& mvp, const CachedShadowMesh& caster) {
+        if (!static_receivers || !st_draws || sk_draws || ui_draws || (scanned && search_camera != shadow.camera_id)) {
+            return;
+        }
+        auto transform = [&](const render::Mat4& matrix, int axis, float x, float y, float z) {
+            return shadow.vertex_scale * (matrix[axis] * x + matrix[axis + 4] * y + matrix[axis + 8] * z);
+        };
+        auto offset = [&](const render::Mat4& matrix, int axis) {
+            return transform(matrix, axis, shadow.shadow_vector[0], shadow.shadow_vector[1], shadow.shadow_vector[2]);
+        };
+        // Distant volumes cover too few pixels to repay the search.
+        const float drop = -offset(world, 2);
+        if (!(drop > 0.0f) || mvp[15] > 3.0f * drop) {
+            return;
+        }
+
+        MeshBounds volume {};
+        const float far_clip = mvp[14] + std::min(0.0f, offset(mvp, 2));
+        for (const auto& [x, y, z] : caster.Points) {
+            if (far_clip + transform(mvp, 2, x, y, z) <= 0.0f) {
+                return;
+            }
+            for (int axis = 0; axis < 3; ++axis) {
+                const float point = transform(world, axis, x, y, z);
+                volume.Low[axis] = std::min(volume.Low[axis], point);
+                volume.High[axis] = std::max(volume.High[axis], point);
+            }
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+            const float length = offset(world, axis);
+            volume.Low[axis] += world[12 + axis] + std::min(length, 0.0f);
+            volume.High[axis] += world[12 + axis] + std::max(length, 0.0f);
+        }
+
+        // Nearby body parts can reuse the same receiver heights.
+        bool reuse = search_draws == st_draws;
+        for (int axis = 0; axis < 3; ++axis) {
+            reuse &= search.Low[axis] <= volume.Low[axis] && volume.High[axis] <= search.High[axis];
+        }
+        if (!reuse) {
+            const float margin = drop < 1024.0f ? 192.0f : 0.0f;
+            for (int axis = 0; axis < 3; ++axis) {
+                search.Low[axis] = volume.Low[axis] - margin;
+                search.High[axis] = volume.High[axis] + margin;
+            }
+            bottom = search.High[2];
+            top = search.Low[2];
+            for (; scanned < position; ++scanned) {
+                const auto& command = curr.commands[scanned];
+                if (command.kind != render::CommandKind::StaticMesh) {
+                    continue;
+                }
+                const auto& mesh = curr.static_meshes[command.index];
+                if (mesh.camera_id != shadow.camera_id) {
+                    static_receivers = false;
+                    return;
+                }
+                const auto* cached = resolved_static_[command.index];
+                if (!cached) {
+                    continue;
+                }
+                const auto matrix = object_matrix(ictx_.prev_static, mesh);
+                for (const auto& box : cached->Bounds) {
+                    shadow_receivers_.push_back(Receiver_Bounds(box, matrix));
+                }
+            }
+            for (const auto& box : shadow_receivers_) {
+                if (box.High[0] < search.Low[0] || box.Low[0] > search.High[0]
+                    || box.High[1] < search.Low[1] || box.Low[1] > search.High[1]
+                    || box.High[2] < search.Low[2] || box.Low[2] > search.High[2]) {
+                    continue;
+                }
+                bottom = std::min(bottom, box.Low[2]);
+                top = std::max(top, box.High[2]);
+            }
+            search_draws = st_draws;
+            search_camera = shadow.camera_id;
+        }
+
+        // Move a cap along the light rays only if the entire cap clears the receivers.
+        const float near_min = volume.Low[2] + drop, far_max = volume.High[2] - drop;
+        const bool trim_near = near_min > top && far_max < top;
+        const bool trim_far = far_max < bottom && near_min > bottom;
+        if (bottom > top || (!trim_near && !trim_far)) {
+            return;
+        }
+        for (auto& vertex : shadow_verts_) {
+            if (vertex.extrude ? trim_far : trim_near) {
+                const float height = world[14] + transform(world, 2, vertex.px, vertex.py, vertex.pz);
+                vertex.extrude = (height - (vertex.extrude ? bottom : top)) / drop;
+            }
+        }
+    };
+
     auto draw_static = [&](const render::DrawCommand& dc) {
             const auto& m = curr.static_meshes[dc.index];
             VkBuffer vbo = VK_NULL_HANDLE; VkDeviceSize voff = 0; uint32_t vcnt = 0; bool uu = false, uv = false;
             uint8_t vertex_alpha = 0;
             if (m.dynamic_verts) {
+                static_receivers = false;
                 if (!dyn_vbo.buffer || !m.dynamic_vert_count) return;
+                if (m.model_type & 0x201u) {
+                    vertex_alpha = 128;
+                }
                 vbo = dyn_vbo.buffer; voff = dyn_vbo.offset + static_cast<VkDeviceSize>(m.dynamic_first_vert) * sizeof(render::StaticVertex);
                 vcnt = m.dynamic_vert_count; uu = m.dyn_uv_unit_u; uv = m.dyn_uv_unit_v;
             } else {
@@ -1659,6 +1824,8 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             AssetCache::build_shadow_vertices(*sm, sh.light_normal, det < 0.0f, shadow_verts_);
             if (shadow_verts_.empty()) continue;
 
+            const auto mvp = render::mul_mat4(*cam_vp, lw);
+            trim_shadow(cmd_i, sh, lw, mvp, *sm);
             StagingSlice sl = upload_slice(shadow_verts_.data(), shadow_verts_.size() * sizeof(ShadowVolumeVertex));
             if (!sl.mapped) continue;
 
@@ -1667,7 +1834,6 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             set_scissor(sc);
             bind_pipe(pipe_shadow_vol_);
             ShadowVolumePush sp {};
-            render::Mat4 mvp = render::mul_mat4(*cam_vp, lw);
             std::memcpy(sp.mvp, mvp.data(), 64);
             sp.extrudeVec[0] = sh.shadow_vector[0] * sh.vertex_scale; sp.extrudeVec[1] = sh.shadow_vector[1] * sh.vertex_scale;
             sp.extrudeVec[2] = sh.shadow_vector[2] * sh.vertex_scale; sp.extrudeVec[3] = sh.vertex_scale;

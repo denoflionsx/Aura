@@ -334,6 +334,35 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
             break;
         }
     }
+
+    // Group nearby triangles without letting the sky dome span the field.
+    constexpr float max_extent = 1536.0f;
+    for (size_t index = 0; index < tris.size(); index += 3) {
+        const auto& first = tris[index];
+        MeshBounds box { { first.px, first.py, first.pz }, { first.px, first.py, first.pz } };
+        for (size_t jndex = index + 1; jndex < index + 3; ++jndex) {
+            const auto& vertex = tris[jndex];
+            const float point[] { vertex.px, vertex.py, vertex.pz };
+            for (int axis = 0; axis < 3; ++axis) {
+                box.Low[axis] = std::min(box.Low[axis], point[axis]);
+                box.High[axis] = std::max(box.High[axis], point[axis]);
+            }
+        }
+        if (!cached.Bounds.empty()) {
+            auto merged = cached.Bounds.back();
+            bool nearby = true;
+            for (int axis = 0; axis < 3; ++axis) {
+                merged.Low[axis] = std::min(merged.Low[axis], box.Low[axis]);
+                merged.High[axis] = std::max(merged.High[axis], box.High[axis]);
+                nearby &= merged.High[axis] - merged.Low[axis] <= max_extent;
+            }
+            if (nearby) {
+                cached.Bounds.back() = merged;
+                continue;
+            }
+        }
+        cached.Bounds.push_back(box);
+    }
     cached.vertex_count = static_cast<uint32_t>(tris.size());
     cached.src_vertex = m.src_vertex; cached.src_normal = m.src_normal; cached.src_color = m.src_color; cached.src_st = m.src_st;
     cached.src_vertex_num = m.vertex_num; cached.src_model_type = m.model_type; cached.src_vertex_scale = m.vertex_scale;
@@ -401,6 +430,18 @@ const CachedShadowMesh* AssetCache::get_shadow_mesh(const render::ShadowVolumeCm
     }
     CachedShadowMesh parsed;
     if (!render::parse_shadow_cs_bone_data(s, parsed)) return nullptr;
+    auto collect = [&](const auto& elements) {
+        for (const auto& element : elements) {
+            for (const auto& point : element.v) {
+                parsed.Points.push_back({ point[0], point[1], point[2] });
+            }
+        }
+    };
+    collect(parsed.faces);
+    collect(parsed.edges);
+    std::sort(parsed.Points.begin(), parsed.Points.end());
+    parsed.Points.erase(std::unique(parsed.Points.begin(), parsed.Points.end()), parsed.Points.end());
+    parsed.Points.shrink_to_fit();
     parsed.src_cs_bone_data = s.src_cs_bone_data; parsed.src_cs_bone_size = s.src_cs_bone_size;
     parsed.src_normal_count = s.normal_count; parsed.last_used_frame = frame_num_;
     return &shadow_meshes_.emplace(s.mesh_key, std::move(parsed)).first->second;
