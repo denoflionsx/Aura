@@ -89,6 +89,12 @@ fn in_reach(gim: [f32; 3], room: usize, me: [f32; 3], here: Option<i8>) -> bool 
 pub const MOST_DROPS: usize = 64;
 /// How long a skill's payment covers its hits (a spell's cast and its hits after).
 pub const PAID_FRAMES: u64 = 600;
+/// kAffect p2 flag: a hit by the player's AI party member (a cast member in their own party),
+/// not their own character.
+pub const AI_MEMBER: i32 = 0x100;
+/// AI members' hits with a costly skill taken in `PAID_FRAMES` (a skill hits a few times; three
+/// members): more are refused as a skill nobody paid for.
+pub const AI_SKILL_HITS: usize = 60;
 /// How long a source of items (a roll won, a Data Drain) covers the gain their game reports.
 pub const CREDIT_FRAMES: u64 = 60 * FRAMES_PER_SECOND as u64;
 /// A story step's gift is credited when the step is sent (its scene gives it while it plays, before
@@ -134,6 +140,11 @@ pub struct HpWatch {
     pub sp_items: i32,
     /// Skills they paid for (or an item cast) and when: a hit with a skill needs one.
     pub paid: Vec<(i32, u64)>,
+    /// Hits with a skill that cost SP by their AI party members (BlackRose: kAffect p2 `AI_MEMBER`),
+    /// and when: their SP is their game's own, so none is paid here; `AI_SKILL_HITS` a window.
+    pub ai_hits: Vec<u64>,
+    /// Hits the zone refused (out of reach, ...), logged so far.
+    pub hits_refused: u32,
     /// SP reports not taken, logged so far.
     pub sp_refused: u32,
 }
@@ -289,6 +300,10 @@ pub struct Field {
     told_used: Vec<Peer>,
     /// Each player's breakables broken since they last entered their room (`breaks` indices).
     broken: std::collections::BTreeMap<Peer, std::collections::BTreeSet<usize>>,
+    /// Where each player picked Grunty food up here (each player's own, as their game laid it out).
+    foods: std::collections::BTreeMap<Peer, Vec<[f32; 3]>>,
+    /// Players the Spring of Myst here gave a gift (once a field: `SetFountain`).
+    springs: std::collections::BTreeSet<Peer>,
 }
 
 /// A player's items as the server keeps them while they're here (mmo-server 5e): taken from their
@@ -423,6 +438,8 @@ impl Field {
             used: FloorState::default(),
             told_used: Vec::new(),
             broken: std::collections::BTreeMap::new(),
+            foods: std::collections::BTreeMap::new(),
+            springs: std::collections::BTreeSet::new(),
         }
     }
 
@@ -1056,6 +1073,22 @@ impl Field {
         self.hp.get(&peer).is_some_and(|w| w.paid.iter().any(|&(s, f)| s == skill && frame < f + PAID_FRAMES))
     }
 
+    /// An AI party member's hit (`AI_MEMBER`): its skill's SP is the member's, which their game
+    /// keeps (no kSpDelta comes for it), so it's taken up to `AI_SKILL_HITS` in `PAID_FRAMES`.
+    fn ai_paid(&mut self, peer: Peer, a: &Affect) -> bool {
+        if a.p[2] & AI_MEMBER == 0 {
+            return false;
+        }
+        let frame = self.zone.frame;
+        let Some(w) = self.hp.get_mut(&peer) else { return false };
+        w.ai_hits.retain(|&f| frame < f + PAID_FRAMES);
+        if w.ai_hits.len() >= AI_SKILL_HITS {
+            return false;
+        }
+        w.ai_hits.push(frame);
+        true
+    }
+
     fn send_sp(&mut self, out: &mut Vec<Out>) {
         let frame = self.zone.frame;
         for p in &self.zone.players {
@@ -1154,7 +1187,7 @@ impl Field {
         }
         let Some(enemy) = self.zone.enemies.iter().find(|e| wire_id(e.id) == a.id).map(|e| e.id) else { return Vec::new() };
         match a.t {
-            proto::T_HIT | 0x11 | 0x12 if !self.paid(peer, a.p[1]) => {
+            proto::T_HIT | 0x11 | 0x12 if !self.paid(peer, a.p[1]) && !self.ai_paid(peer, a) => {
                 // a skill with a cost they never paid for (kSpDelta)
                 let miss = Affect { id: a.id, t: proto::T_SHOW_ONLY + proto::T_HIT, p: [-1, 0, 0] }.encode();
                 let mut out = vec![Out::To { peer, data: miss, reliable: true }];
@@ -1171,10 +1204,29 @@ impl Field {
                 // the client says it used, checked by the zone. The hitter's game shows only what
                 // the server sends (step: the hit; here: a refusal, shown as a miss).
                 self.zone.player_hit(peer as PlayerId, enemy, a.p[1]);
-                let refused = self.zone.events.iter().any(|e| matches!(e, Event::Refused { player, .. } if *player == peer as PlayerId));
-                if refused {
+                let refused = self.zone.events.iter().find_map(|e| match e {
+                    Event::Refused { player, why } if *player == peer as PlayerId => Some(*why),
+                    _ => None,
+                });
+                if let Some(why) = refused {
                     let miss = Affect { id: a.id, t: proto::T_SHOW_ONLY + proto::T_HIT, p: [-1, 0, 0] }.encode();
-                    return vec![Out::To { peer, data: miss, reliable: true }];
+                    let mut out = vec![Out::To { peer, data: miss, reliable: true }];
+                    // (where the server has both, for reports of hits shown as misses)
+                    let me = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos);
+                    let it = self.zone.enemies.iter().find(|e| e.id == enemy).map(|e| (e.pos, e.table.param.base.width));
+                    if let (Some(w), Some(me), Some((pos, width))) = (self.hp.get_mut(&peer), me, it) {
+                        w.hits_refused += 1;
+                        if w.hits_refused <= 40 {
+                            out.push(Out::Log(format!(
+                                "{}: player {peer}'s hit (skill {}) on enemy {} refused: {why} ({:.0} apart, its width {width:.0})",
+                                self.name(),
+                                a.p[1],
+                                a.id,
+                                self.zone.dist(me, pos)
+                            )));
+                        }
+                    }
+                    return out;
                 }
                 Vec::new()
             }
@@ -1775,6 +1827,8 @@ impl Field {
             }
             proto::Loot::Statue { pos, items } => self.use_statue(peer, pos, &items, &mut out),
             proto::Loot::Broke { item, pos } => self.break_object(peer, item, pos, &mut out),
+            proto::Loot::Food { item, pos } => self.pick_food(peer, item, pos, &mut out),
+            proto::Loot::Spring { item, thrown, pos } => self.spring_gift(peer, thrown, item, pos, &mut out),
             proto::Loot::Time { .. } => {} // (main.rs: use_time_statue, with their best times)
             proto::Loot::Choice { id, choice } => {
                 let Some(i) = self.rolls.iter().position(|r| r.id == id && r.players.contains(&peer)) else { return out };
@@ -1932,6 +1986,56 @@ impl Field {
                 out.push(Out::Log(format!("{}: player {peer} broke breakable {i}: {item:#x} counted", self.name())));
             }
             None => out.push(Out::Log(format!("{}: player {peer}'s breakable gave {item:#x}, not one it gives here ({may:x?}): not counted", self.name()))),
+        }
+    }
+
+    /// Grunty food picked up (kLoot 10): each player's own, where their game laid it out (the
+    /// server draws the field's food but keeps no places), so it's taken near them, one of the
+    /// foods' key items (0x1A-0x29, `FoodMenu`), not twice at one place, `MAX_FOODS` a field.
+    fn pick_food(&mut self, peer: Peer, item: i32, at: [f32; 3], out: &mut Vec<Out>) {
+        const MAX_FOODS: usize = 24;
+        let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
+        let at = self.near_copy(at, me);
+        let food = item >> 16 == 15 && (0x1A..=0x29).contains(&(item & 0xFFFF));
+        let near = self.wrapped_dist(at, me) < BOX_REACH;
+        let taken = self.foods.get(&peer).map_or(0, Vec::len);
+        let again = self.foods.get(&peer).is_some_and(|v| v.iter().any(|&p| dist2d(p, at) < 200.0));
+        match item_key(item).filter(|_| food && near && !again && taken < MAX_FOODS) {
+            Some(key) => {
+                self.foods.entry(peer).or_default().push(at);
+                self.credit(peer, vec![key], "Grunty food");
+                out.push(Out::Log(format!("{}: player {peer} picked up food at {:.0},{:.0}: {item:#x} counted", self.name(), at[0], at[1])));
+            }
+            None => out.push(Out::Log(format!(
+                "{}: player {peer}'s food at {:.0},{:.0} gave {item:#x}: not counted ({})",
+                self.name(),
+                at[0],
+                at[1],
+                if !food { "not a food" } else if !near { "not near them" } else if again { "taken there already" } else { "too many here" }
+            ))),
+        }
+    }
+
+    /// A Spring of Myst's gift (kLoot 11): the item thrown in for another of its kind (the
+    /// same category of equipment, `FountainMenu`'s rank table), once a field for each player, as
+    /// their game allows (`SetFountain`), near them.
+    fn spring_gift(&mut self, peer: Peer, thrown: i32, item: i32, at: [f32; 3], out: &mut Vec<Out>) {
+        let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
+        let at = self.near_copy(at, me);
+        let same = item >> 16 == thrown >> 16 && (0..10).contains(&(item >> 16)) && thrown & 0xFFFF != item & 0xFFFF;
+        let near = self.wrapped_dist(at, me) < BOX_REACH;
+        let again = self.springs.contains(&peer);
+        match item_key(item).filter(|_| same && near && !again) {
+            Some(key) => {
+                self.springs.insert(peer);
+                self.credit(peer, vec![key], "the Spring of Myst");
+                out.push(Out::Log(format!("{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: counted", self.name())));
+            }
+            None => out.push(Out::Log(format!(
+                "{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: not counted ({})",
+                self.name(),
+                if !same { "not the same kind" } else if !near { "not near them" } else { "the spring gave already" }
+            ))),
         }
     }
 
