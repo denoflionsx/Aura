@@ -165,8 +165,8 @@ struct Args {
     log: Option<PathBuf>,
     log_mb: u64,
     logs: usize,
-    /// WebSocket clients' TCP port (the browser build): the game's port number unless set; none
-    /// with `--no-websocket`.
+    /// WebSocket defaults to the game's address and port.
+    ws_bind: Option<std::net::Ipv4Addr>,
     ws_port: Option<u16>,
     websocket: bool,
     /// A lobby server to list the session on (`ADDR` or `ADDR:PORT`).
@@ -197,7 +197,7 @@ fn usage() -> ! {
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--frames N] [--content <dir>]\n\
          \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
-         \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-port N] [--no-websocket]\n\
+         \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
@@ -211,7 +211,11 @@ fn usage() -> ! {
 const CONFIG_FILE: &str = "imoq_mmo.ini";
 
 /// The options that take a value, and those that are switches, as an options file names them.
-const CONFIG_VALUES: &[&str] = &["bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca", "moderator-commands", "gm-commands", "admin-commands"];
+const CONFIG_VALUES: &[&str] = &[
+    "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
+    "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
+    "moderator-commands", "gm-commands", "admin-commands",
+];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
@@ -265,6 +269,7 @@ impl Default for Args {
             log: None,
             log_mb: 10,
             logs: 5,
+            ws_bind: None,
             ws_port: None,
             websocket: true,
             lobby: None,
@@ -320,6 +325,7 @@ fn args() -> Args {
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
             "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
+            "--ws-bind" => a.ws_bind = Some(v().parse().unwrap_or_else(|_| usage())),
             "--ws-port" => a.ws_port = Some(v().parse().unwrap_or_else(|_| usage())),
             "--no-websocket" => a.websocket = false,
             "--lobby" => a.lobby = Some(v()),
@@ -2489,8 +2495,9 @@ impl Server {
         let cfg = HostConfig { name: args.name.clone(), build: ONLINE_BUILD, max_guests: args.max_players, ..Default::default() };
         let mut host = Host::bind((args.bind, args.port), cfg)?;
         if args.websocket {
+            let bind = args.ws_bind.unwrap_or(args.bind);
             let port = args.ws_port.unwrap_or(host.local_addr()?.port());
-            match host.listen_websocket(&format!("{}:{port}", args.bind)) {
+            match host.listen_websocket(&format!("{bind}:{port}")) {
                 Ok(at) => log(&format!("WebSocket clients: ws://<this host>:{}/imoq", at.port())),
                 Err(e) => log(&format!("WebSocket clients: can't listen on TCP port {port}: {e} (none taken)")),
             }

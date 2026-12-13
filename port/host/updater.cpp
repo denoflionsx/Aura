@@ -607,7 +607,7 @@ bool install()
         }
         moved.emplace_back(target, old);
     }
-    std::ofstream backups(workspace / "old.txt", std::ios::binary);
+    std::ofstream backups(workspace / "old.txt", std::ios::binary | std::ios::app);
     for (const auto& [target, backup] : moved) {
         if (!backup.empty()) {
             backups << backup.u8string() << '\n';
