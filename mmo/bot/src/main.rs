@@ -9,7 +9,7 @@ use imoq_net::{Event, Guest, BROADCAST, HOST};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-const ONLINE_BUILD: u32 = 7;
+const ONLINE_BUILD: u32 = 8;
 const APP_CHANNEL: u8 = 1;
 const K_INFO: u8 = 1;
 const K_STATE: u8 = 2;
