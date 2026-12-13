@@ -33,20 +33,17 @@ namespace {
 #ifndef IMOQ_UPDATE_URL
 #define IMOQ_UPDATE_URL "https://dothack.online/update.json"
 #endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+constexpr bool kArm64 = true;
+#else
+constexpr bool kArm64 = false;
+#endif
 #ifdef _WIN32
 constexpr const char* kExe = "imoq.exe";
-#if defined(__aarch64__) || defined(_M_ARM64)
-constexpr const char* kPlatform = "windows-arm64";
-#else
-constexpr const char* kPlatform = "windows-x64";
-#endif
+constexpr const char* kPlatform = kArm64 ? "windows-arm64" : "windows-x64";
 #else
 constexpr const char* kExe = "imoq";
-#if defined(__aarch64__) || defined(_M_ARM64)
-constexpr const char* kPlatform = "linux-arm64";
-#else
-constexpr const char* kPlatform = "linux-x64";
-#endif
+constexpr const char* kPlatform = kArm64 ? "linux-arm64" : "linux-x64";
 #endif
 constexpr const char* kWork = ".update";
 
@@ -72,16 +69,11 @@ std::string read_file(const fs::path& p)
     return ss.str();
 }
 
-std::string trim(std::string s)
+std::string trim(const std::string& text)
 {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) {
-        s.pop_back();
-    }
-    size_t a = 0;
-    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) {
-        a++;
-    }
-    return s.substr(a);
+    constexpr auto whitespace = " \t\r\n\f\v";
+    const auto first = text.find_first_not_of(whitespace);
+    return first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(whitespace) - first + 1);
 }
 
 std::string lower(std::string s)
@@ -102,12 +94,13 @@ uint64_t built_of(const fs::path& folder)
     return std::strtoull(trim(read_file(folder / "built.txt")).c_str(), nullptr, 10);
 }
 
-void fail(const std::string& why)
+bool fail(const std::string& why)
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard lock(g_mutex);
     g_state.phase = Phase::Failed;
     g_state.error = why;
     ps2_log("[update] %s", why.c_str());
+    return false;
 }
 
 #ifdef _WIN32
@@ -124,24 +117,20 @@ std::wstring wide(const std::string& s)
     w.pop_back();
     return w;
 }
+#endif
 
 std::string system_tool(const std::string& name)
 {
-    // Windows tar accepts ZIP archives.
+#ifdef _WIN32
     if (const char* root = std::getenv("SystemRoot")) {
         fs::path p = fs::u8path(root) / "System32" / (name + ".exe");
         if (fs::exists(p)) {
             return p.u8string();
         }
     }
-    return name;
-}
-#else
-std::string system_tool(const std::string& name)
-{
-    return name;
-}
 #endif
+    return name;
+}
 
 int run(const std::vector<std::string>& args, const fs::path& out, const fs::path& err)
 {
@@ -151,19 +140,19 @@ int run(const std::vector<std::string>& args, const fs::path& out, const fs::pat
         if (a.find_first_of("\"\r\n") != std::string::npos || a.find('\0') != std::string::npos) {
             return -1;
         }
-        std::wstring w = wide(a);
-        cmd += (cmd.empty() ? L"" : L" ") + std::wstring(L"\"") + w + L"\"";
+        if (!cmd.empty()) {
+            cmd += L' ';
+        }
+        cmd += L'"' + wide(a) + L'"';
     }
     SECURITY_ATTRIBUTES sa { sizeof sa, nullptr, TRUE };
-    HANDLE ho = CreateFileW(out.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, nullptr);
-    HANDLE he = CreateFileW(err.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, nullptr);
-    if (ho == INVALID_HANDLE_VALUE || he == INVALID_HANDLE_VALUE) {
-        if (ho != INVALID_HANDLE_VALUE) {
-            CloseHandle(ho);
-        }
-        if (he != INVALID_HANDLE_VALUE) {
-            CloseHandle(he);
-        }
+    HANDLE ho = CreateFileW(out.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, nullptr);
+    if (ho == INVALID_HANDLE_VALUE) {
+        return -1;
+    }
+    HANDLE he = CreateFileW(err.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, 0, nullptr);
+    if (he == INVALID_HANDLE_VALUE) {
+        CloseHandle(ho);
         return -1;
     }
     STARTUPINFOW si = { sizeof si };
@@ -186,6 +175,7 @@ int run(const std::vector<std::string>& args, const fs::path& out, const fs::pat
     return static_cast<int>(code);
 #else
     std::vector<char*> arguments;
+    arguments.reserve(args.size() + 1);
     for (const auto& arg : args) {
         arguments.push_back(const_cast<char*>(arg.c_str()));
     }
@@ -237,8 +227,7 @@ std::string curl(const std::string& url, const fs::path& output, bool checking)
         return {};
     }
     std::string e = trim(read_file(err));
-    size_t nl = e.find('\n');
-    e = nl == std::string::npos ? e : e.substr(0, nl);
+    e = e.substr(0, e.find('\n'));
     if (e.rfind("curl: ", 0) == 0) {
         e = e.substr(6);
     }
@@ -279,50 +268,30 @@ std::string sha256_file(const fs::path& p)
     if (!in) {
         return {};
     }
-    std::vector<unsigned char> buf(1 << 16);
+    constexpr size_t chunk_size = 64 * 1024;
+    std::vector<unsigned char> buffer(chunk_size + 64);
     uint64_t total = 0;
-    unsigned char tail[128];
-    size_t tail_n = 0;
     while (in) {
-        in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
-        size_t n = static_cast<size_t>(in.gcount());
-        total += n;
-        size_t i = 0;
-        if (tail_n) {
-            while (tail_n < 64 && i < n) {
-                tail[tail_n++] = buf[i++];
+        in.read(reinterpret_cast<char*>(buffer.data()), chunk_size);
+        size_t count = static_cast<size_t>(in.gcount());
+        total += count;
+        if (count < chunk_size) {
+            if (!in.eof() || in.bad()) {
+                return {};
             }
-            if (tail_n == 64) {
-                block(tail);
-                tail_n = 0;
+            // Pad the last block and append the big-endian bit count.
+            buffer[count++] = 0x80;
+            while (count % 64 != 56) {
+                buffer[count++] = 0;
+            }
+            for (int shift = 56; shift >= 0; shift -= 8) {
+                buffer[count++] = static_cast<unsigned char>((total * 8) >> shift);
             }
         }
-        for (; i + 64 <= n; i += 64) {
-            block(&buf[i]);
-        }
-        while (i < n) {
-            tail[tail_n++] = buf[i++];
+        for (size_t offset = 0; offset < count; offset += 64) {
+            block(buffer.data() + offset);
         }
     }
-    if (!in.eof()) {
-        return {};
-    }
-    tail[tail_n++] = 0x80;
-    if (tail_n > 56) {
-        while (tail_n < 64) {
-            tail[tail_n++] = 0;
-        }
-        block(tail);
-        tail_n = 0;
-    }
-    while (tail_n < 56) {
-        tail[tail_n++] = 0;
-    }
-    uint64_t bits = total * 8;
-    for (int k = 7; k >= 0; k--) {
-        tail[tail_n++] = static_cast<unsigned char>(bits >> (k * 8));
-    }
-    block(tail);
     char hex[65];
     for (int k = 0; k < 8; k++) {
         std::snprintf(hex + k * 8, 9, "%08x", h[k]);
@@ -345,7 +314,7 @@ bool same_commit(const std::string& a, const std::string& b)
 
 bool older(uint64_t installed, uint64_t release)
 {
-    return installed && (!release || release < installed);
+    return release < installed;
 }
 
 bool kept(const fs::path& relative)
@@ -384,7 +353,8 @@ void check_now()
     const auto* commit = manifest.find("commit");
     const auto* pkg = manifest.find(kPlatform);
     const auto* purl = pkg ? pkg->find("url") : nullptr;
-    if (!commit || trim(commit->str()).empty() || !purl || purl->str().empty()) {
+    const auto version = commit ? trim(commit->str()) : std::string();
+    if (version.empty() || !purl || purl->str().empty()) {
         fail(std::string("The update file has no ") + kPlatform + " package");
         return;
     }
@@ -402,14 +372,14 @@ void check_now()
         fail("Invalid build date or package size");
         return;
     }
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_state.latest = trim(commit->str());
+    std::lock_guard lock(g_mutex);
+    g_state.latest = version;
     g_state.notes = notes ? trim(notes->str()) : std::string();
     g_state.size = size ? static_cast<uint64_t>(size->as_int()) : 0;
     g_state.got = 0;
     g_url = package;
     g_sha256 = sha ? lower(sha->str()) : std::string();
-    bool newer = !same_commit(g_state.installed, g_state.latest) && !older(built_of(dir()), built ? built->as_int() : 0);
+    const bool newer = !same_commit(g_state.installed, version) && !older(built_of(dir()), built ? static_cast<uint64_t>(built->as_int()) : 0);
     g_state.phase = newer ? Phase::Available : Phase::UpToDate;
     ps2_log("[update] installed %s, latest %s: %s", g_state.installed.c_str(), g_state.latest.c_str(), newer ? "an update" : "up to date");
 }
@@ -419,7 +389,7 @@ void download_now()
     std::string url, sha;
     uint64_t size;
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
+        std::lock_guard lock(g_mutex);
         url = g_url;
         sha = g_sha256;
         size = g_state.size;
@@ -442,7 +412,7 @@ void download_now()
         fail("The download doesn't match its checksum");
         return;
     }
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard lock(g_mutex);
     g_state.got = len;
     g_state.phase = Phase::Ready;
 }
@@ -496,7 +466,7 @@ std::string short_version(const std::string& v)
 
 State state()
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard lock(g_mutex);
     if (g_state.phase == Phase::Downloading) {
         std::error_code error;
         auto bytes = fs::file_size(work() / "package", error);
@@ -505,16 +475,25 @@ State state()
     return g_state;
 }
 
-void check()
+bool Check_At_Start()
+{
+    const auto value = lower(config::get("update-check"));
+    return value != "false" && value != "off" && value != "no" && value != "0";
+}
+
+void check(bool automatic)
 {
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
+        std::lock_guard lock(g_mutex);
         if (g_state.phase == Phase::Checking || g_state.phase == Phase::Downloading || g_state.phase == Phase::Installing) {
             return;
         }
         g_url.clear();
         g_state = {};
         g_state.installed = installed_version();
+        if (automatic && (g_state.installed.empty() || !Check_At_Start())) {
+            return;
+        }
         if (g_state.installed.empty()) {
             g_state.phase = Phase::Failed;
             g_state.error = "A development build: not updated";
@@ -528,11 +507,8 @@ void check()
 void download()
 {
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        if (g_state.phase != Phase::Available && g_state.phase != Phase::Failed) {
-            return;
-        }
-        if (g_url.empty()) {
+        std::lock_guard lock(g_mutex);
+        if (g_url.empty() || (g_state.phase != Phase::Available && g_state.phase != Phase::Failed)) {
             return;
         }
         g_state.phase = Phase::Downloading;
@@ -544,10 +520,9 @@ void download()
 
 bool install()
 {
-    const auto archive = work() / "package";
     std::string version;
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
+        std::lock_guard lock(g_mutex);
         if (g_state.phase != Phase::Ready) {
             return false;
         }
@@ -555,43 +530,45 @@ bool install()
         version = g_state.latest;
     }
     std::error_code ec;
-    fs::path staging = work() / "new";
+    const auto folder = dir();
+    const auto workspace = folder / kWork;
+    const auto staging = workspace / "new";
     fs::remove_all(staging, ec);
     if (ec || !fs::create_directories(staging, ec)) {
-        fail("Couldn't prepare the update folder");
-        return false;
+        return fail("Couldn't prepare the update folder");
     }
-    // Windows tar loses non-ASCII characters in absolute paths.
-    if (run({ system_tool("tar"), "-xf", "package", "-C", "new" }, work() / "tar.out", work() / "tar.err") != 0) {
-        fail("Couldn't unpack the package: " + trim(read_file(work() / "tar.err")));
-        return false;
+    // Keep tar arguments relative for non-ASCII install paths on Windows.
+    const auto errors = workspace / "tar.err";
+    if (run({ system_tool("tar"), "-xf", "package", "-C", "new" }, workspace / "tar.out", errors) != 0) {
+        return fail("Couldn't unpack the package: " + trim(read_file(errors)));
     }
     fs::path root = staging;
-    std::vector<fs::path> top;
-    for (const auto& e : fs::directory_iterator(staging, ec)) {
-        top.push_back(e.path());
+    auto entry = fs::directory_iterator(staging, ec);
+    if (!ec && entry != fs::directory_iterator() && fs::is_directory(entry->symlink_status(ec))) {
+        const auto first = entry->path();
+        if (entry.increment(ec) == fs::directory_iterator()) {
+            root = first;
+        }
     }
-    if (top.size() == 1 && fs::is_directory(fs::symlink_status(top[0], ec))) {
-        root = top[0];
+    if (ec) {
+        return fail("Couldn't read the update folder");
     }
     if (!fs::is_regular_file(root / kExe, ec) || trim(read_file(root / "version.txt")) != version) {
-        fail("The download doesn't match the Aura release");
-        return false;
+        return fail("The download doesn't match the Aura release");
     }
-    if (older(built_of(dir()), built_of(root))) {
+    if (older(built_of(folder), built_of(root))) {
         fs::remove_all(staging, ec);
-        fail("The package is older than the game installed here: not installed");
-        return false;
+        return fail("The package is older than the game installed here: not installed");
     }
     std::vector<fs::path> files;
     if (!list_files(root, files)) {
-        fail("Couldn't read the full update package");
-        return false;
+        return fail("Couldn't read the full update package");
     }
     files.emplace_back("version.txt");
     // Keep backups until all files are in place.
     std::vector<std::pair<fs::path, fs::path>> moved;
-    auto undo = [&] {
+    moved.reserve(files.size());
+    auto rollback = [&](const std::string& reason) {
         for (auto it = moved.rbegin(); it != moved.rend(); ++it) {
             std::error_code e;
             fs::remove(it->first, e);
@@ -599,21 +576,18 @@ bool install()
                 fs::rename(it->second, it->first, e);
             }
         }
+        return fail(reason);
     };
-    for (const fs::path& r : files) {
-        fs::path target = dir() / r;
+    for (const auto& relative : files) {
+        const auto target = folder / relative;
         fs::create_directories(target.parent_path(), ec);
         if (ec) {
-            undo();
-            fail("Couldn't create the folder for " + r.u8string() + ": " + ec.message());
-            return false;
+            return rollback("Couldn't create the folder for " + relative.u8string() + ": " + ec.message());
         }
         fs::path old;
         if (fs::exists(target, ec)) {
             if (!fs::is_regular_file(target, ec)) {
-                undo();
-                fail("Expected a file at " + r.u8string());
-                return false;
+                return rollback("Expected a file at " + relative.u8string());
             }
             old = old_name(target, ec);
             if (!ec) {
@@ -621,33 +595,29 @@ bool install()
             }
         }
         if (ec) {
-            undo();
-            fail("Couldn't move " + r.u8string() + " aside: " + ec.message());
-            return false;
+            return rollback("Couldn't move " + relative.u8string() + " aside: " + ec.message());
         }
-        fs::rename(root / r, target, ec);
+        fs::rename(root / relative, target, ec);
         if (ec) {
             if (!old.empty()) {
                 std::error_code e;
                 fs::rename(old, target, e);
             }
-            undo();
-            fail("Couldn't put " + r.u8string() + " in place: " + ec.message());
-            return false;
+            return rollback("Couldn't put " + relative.u8string() + " in place: " + ec.message());
         }
         moved.emplace_back(target, old);
     }
-    std::string olds;
-    for (const auto& [t, o] : moved) {
-        if (!o.empty()) {
-            olds += o.u8string() + "\n";
+    std::ofstream backups(workspace / "old.txt", std::ios::binary);
+    for (const auto& [target, backup] : moved) {
+        if (!backup.empty()) {
+            backups << backup.u8string() << '\n';
         }
     }
-    std::ofstream(work() / "old.txt", std::ios::binary) << olds;
+    backups.close();
     fs::remove_all(staging, ec);
-    fs::remove(archive, ec);
+    fs::remove(workspace / "package", ec);
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
+        std::lock_guard lock(g_mutex);
         g_state.phase = Phase::Installed;
     }
     ps2_log("[update] %s installed: restarting", version.c_str());
@@ -659,34 +629,28 @@ void at_start()
 {
     // Windows holds the old executable until restart.
     std::error_code ec;
-    fs::path list = work() / "old.txt";
-    if (fs::exists(list, ec)) {
-        std::stringstream ss(read_file(list));
+    const auto folder = dir();
+    const auto list = folder / kWork / "old.txt";
+    if (std::ifstream backups(list, std::ios::binary); backups) {
         std::string line, left;
-        while (std::getline(ss, line)) {
+        while (std::getline(backups, line)) {
             fs::path p = fs::u8path(line);
-            auto relative = p.lexically_normal().lexically_relative(dir());
+            auto relative = p.lexically_normal().lexically_relative(folder);
             auto extension = p.extension().u8string();
             bool backup = extension.rfind(".old", 0) == 0 && extension.find_first_not_of("0123456789", 4) == std::string::npos;
             if (backup && !relative.empty() && *relative.begin() != ".." && fs::is_regular_file(p, ec) && !fs::remove(p, ec)) {
                 left += line + "\n";
             }
         }
+        backups.close();
         if (left.empty()) {
-            fs::remove_all(work(), ec);
+            fs::remove_all(folder / kWork, ec);
         }
         else {
             std::ofstream(list, std::ios::binary) << left;
         }
     }
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_state.installed = installed_version();
-    }
-    std::string on = lower(config::get("update-check"));
-    if (!g_state.installed.empty() && on != "false" && on != "off" && on != "no" && on != "0") {
-        check();
-    }
+    check(true);
 }
 
 } // namespace host::updater
