@@ -816,6 +816,8 @@ void PC_NetIdolTarget(ccChar* statue);         // ... the statue being used (mmo
 void PC_NetIdolItems(const int* items, int n); // ... and what it gave, for a server owner
 void PC_NetBreakTarget(ccChar* obj);           // ... a breakable being broken (mmo-server 6f)
 void PC_NetBrokeItem(int item);                // ... and what it gave
+void PC_NetFoodPicked(ccChar* food, int item);  // ... Grunty food on the field and what it gave
+void PC_NetSpringGift(ccChar* spring, int thrown, int gift); // ... a Spring of Myst's gift
 void PC_NetTimeIdolItems(int frames, const int* items, int n); // ... a Zeit Statue's prizes
 ccItemList* PC_NetTradeList(ccChar* c); // port/game/net_trade.cpp: another player's tradable items (0: not one)
 void PC_NetTradePropose(int* items, int* nums); // ... the offer, for them to accept
@@ -16387,6 +16389,9 @@ void ccMenuCtrl::Disp()
                             in = fet[inx];
                             drainItemCnt = 1;
                             drainItem[0] = (ca << 16) | in;
+#ifdef PC_PORT
+                            PC_NetSpringGift(cmndTargetPrev, itemNum, drainItem[0]); // (an mmo server counts it)
+#endif
                             if (inp >= 2) {
                                 inp = 26;
                                 ccSeOn(92);
@@ -16542,6 +16547,9 @@ void ccMenuCtrl::Disp()
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     gid = cmndTarget->base->id;
                     itemNum = ((gid + 4) & 0xFFFF) | 0xF0000;
+#ifdef PC_PORT
+                    PC_NetFoodPicked(cmndTarget, itemNum); // (an mmo server counts it)
+#endif
                 }
                 ccChangeCmndTarget(0);
                 waitCount = 0;

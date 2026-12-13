@@ -170,6 +170,12 @@ pub const LOOT_BROKE: u8 = 8;
 /// kLoot 9, player → server: they used a dungeon's Zeit Statue at `pos`, `item` frames after
 /// leaving town (`gameCnt[2]`), and the prizes their game gave (`TimeIdolMenu`).
 pub const LOOT_TIME: u8 = 9;
+/// kLoot 10, player → server: Grunty food on the field at `pos` gave them `item` (`FoodMenu`: key
+/// item 0x1A-0x29 by the food's kind).
+pub const LOOT_FOOD: u8 = 10;
+/// kLoot 11, player → server: the Spring of Myst at `pos` took `thrown` and gave `item`
+/// (`FountainMenu`: the same kind of equipment, another rank).
+pub const LOOT_SPRING: u8 = 11;
 /// A roll's choices: 1 need, 2 greed, 3 pass.
 pub const LOOT_PASS: u8 = 3;
 
@@ -730,6 +736,10 @@ pub enum Loot {
     Opened { item: i32, pos: [f32; 3], name: String },
     /// Breaking a breakable at `pos` gave them `item`.
     Broke { item: i32, pos: [f32; 3] },
+    /// Grunty food at `pos` gave them `item`.
+    Food { item: i32, pos: [f32; 3] },
+    /// The Spring of Myst at `pos` took `thrown` and gave `item`.
+    Spring { item: i32, thrown: i32, pos: [f32; 3] },
     /// They used the Zeit Statue at `pos`, `frames` after leaving town; the prizes it gave.
     Time { frames: i32, pos: [f32; 3], items: Vec<i32> },
     /// Their choice in roll `id`.
@@ -763,6 +773,14 @@ pub fn parse_loot(d: &[u8]) -> Option<Loot> {
         LOOT_BROKE if d.len() >= 20 => {
             let f = |o: usize| f32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
             Some(Loot::Broke { item: i32_at(d, 4), pos: [f(8), f(12), f(16)] })
+        }
+        LOOT_FOOD if d.len() >= 20 => {
+            let f = |o: usize| f32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+            Some(Loot::Food { item: i32_at(d, 4), pos: [f(8), f(12), f(16)] })
+        }
+        LOOT_SPRING if d.len() >= 24 => {
+            let f = |o: usize| f32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+            Some(Loot::Spring { item: i32_at(d, 4), pos: [f(8), f(12), f(16)], thrown: i32_at(d, 20) })
         }
         LOOT_TIME if d.len() >= 21 => {
             let f = |o: usize| f32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
@@ -1009,6 +1027,16 @@ mod tests {
             d.extend_from_slice(&v.to_le_bytes());
         }
         assert_eq!(parse_loot(&d), Some(Loot::Broke { item: 0x0002_0005, pos: [1.0, 2.0, 3.0] }));
+        let mut d = vec![K_LOOT, LOOT_SPRING, 0, 0];
+        d.extend_from_slice(&0x0000_0002i32.to_le_bytes());
+        for v in [1.0f32, 2.0, 3.0] {
+            d.extend_from_slice(&v.to_le_bytes());
+        }
+        d.extend_from_slice(&0x0000_0001i32.to_le_bytes());
+        assert_eq!(parse_loot(&d), Some(Loot::Spring { item: 2, thrown: 1, pos: [1.0, 2.0, 3.0] }));
+        d[1] = LOOT_FOOD;
+        d.truncate(20);
+        assert_eq!(parse_loot(&d), Some(Loot::Food { item: 2, pos: [1.0, 2.0, 3.0] }));
         let mut d = vec![K_LOOT, LOOT_TIME, 0, 0];
         d.extend_from_slice(&7200i32.to_le_bytes());
         for v in [1.0f32, 2.0, 3.0] {

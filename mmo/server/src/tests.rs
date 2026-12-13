@@ -629,6 +629,15 @@ fn the_server_keeps_sp_and_wants_skills_paid_for() {
     // a skill not paid for: refused (shown a miss)
     let out = hit(&mut f, 2);
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not paid for"))), "{out:?}");
+    // an AI party member's (BlackRose's) skill: its SP is its own, so taken, up to AI_SKILL_HITS a window
+    let ai = |f: &mut Field| f.take_affect(1, &Affect { id: field::wire_id(id), t: proto::T_HIT, p: [10, 2, field::AI_MEMBER] });
+    for _ in 0..field::AI_SKILL_HITS {
+        let out = ai(&mut f);
+        assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not paid for"))), "{out:?}");
+    }
+    let out = ai(&mut f);
+    assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not paid for"))), "{out:?}");
+    f.hp.get_mut(&1).unwrap().ai_hits.clear();
     // the attack costs nothing: taken
     let out = hit(&mut f, 1);
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not paid for"))));
@@ -2346,4 +2355,24 @@ fn a_restart_is_tried_first_and_warned_of() {
     assert!(until(&mut s, &|s| s.ops.stopping) && s.updates.restart);
     s.shut_down();
     let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+#[test]
+fn grunty_food_and_the_spring_are_sources() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.step();
+    let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
+    let food = |item: i32, x: f32| proto::Loot::Food { item, pos: [x, 0.0, 0.0] };
+    assert!(counted(&f.take_loot(1, food(0xF_001A, 100.0))), "a food near them");
+    assert!(!counted(&f.take_loot(1, food(0xF_001B, 120.0))), "the same place again");
+    assert!(counted(&f.take_loot(1, food(0xF_0029, 400.0))), "another food");
+    assert!(!counted(&f.take_loot(1, food(0xF_0050, 600.0))), "not a food's item");
+    assert!(!counted(&f.take_loot(1, food(0xF_001C, 5000.0))), "far from them");
+    let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
+    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0x1_0002))), "another kind of equipment");
+    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0xF_0002))), "not equipment");
+    assert!(counted(&f.take_loot(1, spring(0x0_0001, 0x0_0002))), "the next rank");
+    assert!(!counted(&f.take_loot(1, spring(0x0_0002, 0x0_0003))), "once a field");
 }

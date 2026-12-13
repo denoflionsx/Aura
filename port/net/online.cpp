@@ -3755,6 +3755,26 @@ void broke(const float* pos, int item)
     send_to(owner_locked(), m);
 }
 
+// Grunty food picked up here (kLoot 10), and a Spring of Myst's gift for an item thrown in
+// (kLoot 11): items an mmo server's bag check needs a source for.
+static void loot_item_note(uint8_t kind, const float* pos, int item, const int* extra)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (owner_locked() < 0 || owning_locked()) {
+        return;
+    }
+    std::vector<uint8_t> m = { kLoot, kind, 0, 0 };
+    int32_t v = item;
+    m.insert(m.end(), (uint8_t*)&v, (uint8_t*)&v + 4);
+    m.insert(m.end(), (const uint8_t*)pos, (const uint8_t*)pos + 12);
+    if (extra) {
+        int32_t x = *extra;
+        m.insert(m.end(), (uint8_t*)&x, (uint8_t*)&x + 4);
+    }
+    send_to(owner_locked(), m);
+}
+
 // A Zeit Statue used here, frames after leaving town, and the prizes its menu gave (mmo-server 6f).
 void time_idol(const float* pos, int frames, const int* items, int n)
 {
@@ -4688,6 +4708,16 @@ extern "C" void imoq_statue_used(const float* pos, const int* items, int n)
 extern "C" void imoq_broke(const float* pos, int item)
 {
     online::broke(pos, item);
+}
+
+extern "C" void imoq_food_picked(const float* pos, int item)
+{
+    online::loot_item_note(10, pos, item, nullptr);
+}
+
+extern "C" void imoq_spring_gift(const float* pos, int thrown, int gift)
+{
+    online::loot_item_note(11, pos, gift, &thrown);
 }
 
 extern "C" void imoq_time_idol(const float* pos, int frames, const int* items, int n)
