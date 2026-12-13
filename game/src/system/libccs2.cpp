@@ -2459,11 +2459,12 @@ void ccStream::InterpEndFrame()
             interp->camPrev.quat[0] * interp->camCurr.quat[0] + interp->camPrev.quat[1] * interp->camCurr.quat[1] + interp->camPrev.quat[2] * interp->camCurr.quat[2]
             + interp->camPrev.quat[3] * interp->camCurr.quat[3]
         );
-        // Camera cut: camera swap, FOV jump > 5 deg, rotation jump > 15 deg,
-        // or discontinuous position teleport (> 400 units and > 3x prior frame step + 150).
-        int cut = (interp->camCurr.cam != interp->camPrev.cam) || (dfov > 5.0f) || (qdot < 0.9914f) || (dist > 400.0f && dist > interp->prevCamStepDist * 3.0f + 150.0f);
-        interp->camCut = (unsigned char)cut;
-        interp->prevCamStepDist = cut ? 0.0f : dist;
+        // A continuous zoom can change FOV by 10 degrees per frame. Smaller changes signal a cut only with a position jump.
+        constexpr float turn10 = 0.996195f, turn15 = 0.991445f; // cos(half angle)
+        const float jump = dist - 3.0f * interp->prevCamStepDist;
+        interp->camCut = interp->camCurr.cam != interp->camPrev.cam || qdot < turn15 || dfov > 10.01f
+            || (jump > 50.0f && dfov > 5.0f) || (jump > 100.0f && qdot < turn10) || (jump > 150.0f && dist > 400.0f);
+        interp->prevCamStepDist = dist;
     }
     else {
         interp->camCut = 0;
@@ -2614,8 +2615,8 @@ int ccStream::InterpApply(float t)
     else if (t > 1.0f) {
         t = 1.0f;
     }
-    // Across a camera cut everything snaps to the new shot.
-    float st = interp->camCut ? 1.0f : t;
+    // Hold the old shot until the next source frame, including its character poses.
+    const float st = interp->camCut && t < 1.0f ? 0.0f : t;
     for (int i = 0; i < interp->objs.num; i++) {
         ccStreamObjSlot& s = interp->objs.data[i];
         if (!s.hasCurr || !s.coord) {
