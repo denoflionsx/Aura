@@ -17,6 +17,8 @@
 #include "system/thread.h"
 int PC_NetCircleOpen(ccEntryObj* c, int near); // port/game/net_enemies.cpp: whether a circle opens in a party
 int PC_NetCircleSpawns();                      // ... and whether its enemies come from this game
+int PC_NetCircleUsed(ccEntryObj* c);           // ... and whether an mmo server has it cleared
+void PC_NetCircleGone(ccEntryObj* c);          // ... a circle cleared here (kept for when it is back)
 
 #include "libvu0.h"
 #include "math.h"
@@ -632,6 +634,9 @@ unsigned char ccMagicCircle::main()
         PcFixedDtScope fixed;
         switch (actNum) {
         case 0:
+            if (PC_NetCircleUsed(this)) {
+                return 1; // (gone, as a cleared one goes after case 4)
+            }
             if (PC_NetCircleOpen(this, ccCheckTarget(plw.pw) && plDist <= 3000.0f)) {
                 ccSeOn3D(0xD8, pos);
                 ccSeOn3D(0xD9, pos);
@@ -700,6 +705,7 @@ unsigned char ccMagicCircle::main()
                     }
                 }
 
+                PC_NetCircleGone(this);
                 return 1;
             }
             break;

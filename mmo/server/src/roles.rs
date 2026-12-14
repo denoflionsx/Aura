@@ -81,7 +81,7 @@ impl Role {
 /// otherwise, and its use. What opens accounts, loses characters or runs code (code, forget, delete,
 /// rollback, lua ...) is the console's alone, whatever the options say. (`update` only ever installs
 /// the release at the address the server's owner set.)
-const COMMANDS: [(&str, Role, &str); 25] = [
+const COMMANDS: [(&str, Role, &str); 26] = [
     ("players", Role::Moderator, "who is on, and where"),
     ("warn", Role::Moderator, "WHO TEXT"),
     ("kick", Role::Moderator, "WHO [WHY]"),
@@ -94,6 +94,7 @@ const COMMANDS: [(&str, Role, &str); 25] = [
     ("bans", Role::GameMaster, "who is banned"),
     ("item", Role::GameMaster, "TEXT (finds items)"),
     ("give", Role::GameMaster, "WHO ITEM [COUNT]"),
+    ("chest", Role::GameMaster, "WHO [explosion|1|2|any|treasure] (a Risky Treasure with that trap in front of them; treasure: a plain one)"),
     ("teleport", Role::GameMaster, "WHO (you go to them)"),
     ("summon", Role::GameMaster, "WHO (they come to you)"),
     ("role", Role::Admin, "WHO player|moderator|gm|admin"),
@@ -614,6 +615,7 @@ impl Server {
                 Ok(())
             }
             "give" => self.do_give(rest, by),
+            "chest" => self.do_chest(rest),
             "teleport" | "summon" => self.do_move(cmd == "summon", rest, by),
             _ => return false,
         };
@@ -652,6 +654,25 @@ impl Server {
             self.move_to(me, peer, None, by.account.clone())?;
             log(&format!("going to {}", t.name));
         }
+        Ok(())
+    }
+
+    fn do_chest(&mut self, rest: &str) -> Result<(), String> {
+        let (t, more) = self.whom(rest)?;
+        let peer = t.peer.ok_or(format!("{} isn't on", t.name))?;
+        let (risky, trap) = match more.trim().to_ascii_lowercase().as_str() {
+            "" | "explosion" | "0" => (true, Some(0)),
+            "1" => (true, Some(1)),
+            "2" => (true, Some(2)),
+            "any" => (true, None),
+            "treasure" => (false, None),
+            other => return Err(format!("{other}: explosion, 1, 2, any or treasure")),
+        };
+        let key = self.conns.get(&peer).and_then(|c| c.field).ok_or(format!("{} isn't in a field the server runs", t.name))?;
+        let f = self.fields.get_mut(&key).ok_or(format!("{} isn't in a field the server runs", t.name))?;
+        let outs = f.staff_box(peer, risky, trap)?;
+        self.deliver(outs);
+        log(&format!("a box for {}", t.name));
         Ok(())
     }
 

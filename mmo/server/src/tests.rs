@@ -2405,5 +2405,44 @@ fn grunty_food_and_the_spring_are_sources() {
     assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the gold axe");
     assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "the silver axe");
     assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "not an axe twice");
+    // used from the edge of its reach (gamectrl.cpp: its width 500 + 300 + the player's 45), and
+    // from far off
+    let at = |thrown: i32, item: i32, x: f32| proto::Loot::Spring { item, thrown, pos: [x, 0.0, 0.0] };
+    f.enter(Player::new(&t, 3, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.enter(Player::new(&t, 4, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.step();
+    assert!(counted(&f.take_loot(3, at(0x2_0002, 0x2_0004, 845.0))), "at the edge of its reach");
+    assert!(!counted(&f.take_loot(4, at(0x2_0002, 0x2_0004, 5000.0))), "far from them");
     assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x9_002A))), "three at most");
+}
+
+
+
+
+// A field's portal cleared, everyone gone to town, and back before the server closed the field:
+// the portal stays cleared, and the arriving player's game hears so (kLoot 6, 2), as its fresh
+// copy of the field would show it.
+#[test]
+fn cleared_portals_told_to_arriving_players() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 300, 1);
+    let portal = |pos: [f32; 3], due: u64, again: bool| field::Spawner { pos, kind: field::SpotKind::Portal, members: Vec::new(), due, opens_at: None, filled: true, again, room: None, fixed: None };
+    f.spawners.push(portal([1000.0, 0.0, 0.0], u64::MAX / 2, false)); // cleared
+    f.spawners.push(portal([9000.0, 0.0, 0.0], 0, true)); // ready
+    f.kinds = vec![(0, 0x7FF)]; // (spawners are only looked at with the field's kinds)
+    f.enter(Player::new(&t, 1, [50_000.0, 50_000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
+    let told = |out: &[Out]| -> Vec<Vec<u8>> { out.iter().filter_map(|o| match o { Out::To { peer: 1, data, .. } if data[..2] == [proto::K_LOOT, proto::LOOT_GONE] => Some(data.clone()), _ => None }).collect() };
+    let mut got = Vec::new();
+    for _ in 0..(4 * field::ENTRY_FRAMES) {
+        got.extend(told(&f.step()));
+    }
+    assert_eq!(got, vec![proto::loot_gone(2, [1000.0, 0.0, 0.0])], "the cleared one, once");
+    // its time up (and nobody near): it's back, and everyone there hears so, once
+    let frame = f.zone.frame;
+    f.spawners[0].due = frame + 2;
+    let mut back = Vec::new();
+    for _ in 0..10 {
+        back.extend(told(&f.step()));
+    }
+    assert_eq!(back, vec![proto::loot_gone(3, [1000.0, 0.0, 0.0])], "back, once");
 }
