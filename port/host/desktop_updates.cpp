@@ -26,7 +26,7 @@ void copy(char* dst, int size, const std::string& s)
 std::string mb(uint64_t n)
 {
     char b[32];
-    std::snprintf(b, sizeof b, TRG("%.1f MB"), static_cast<double>(n) / 1e6);
+    std::snprintf(b, sizeof b, TRG("updates.mb", "%.1f MB"), static_cast<double>(n) / 1e6);
     return b;
 }
 
@@ -47,47 +47,47 @@ extern "C" void imoq_dt_updates_row(int i, char* label, int label_size, char* va
     host::updater::State s = host::updater::state();
     switch (i) {
     case kInstalled:
-        copy(label, label_size, TRG("Installed"));
-        copy(value, value_size, s.installed.empty() ? TRG("a development build") : host::updater::short_version(s.installed));
+        copy(label, label_size, TRG("updates.installed", "Installed"));
+        copy(value, value_size, s.installed.empty() ? TRG("updates.a_development_build", "a development build") : host::updater::short_version(s.installed));
         return;
     case kLatest: {
-        copy(label, label_size, TRG("Latest"));
+        copy(label, label_size, TRG("updates.latest", "Latest"));
         std::string v;
         switch (s.phase) {
-        case Phase::Idle: v = TRG("not checked"); break;
-        case Phase::Checking: v = TRG("Checking..."); break;
-        case Phase::UpToDate: v = TRG("Up to date"); break;
+        case Phase::Idle: v = TRG("updates.not_checked", "not checked"); break;
+        case Phase::Checking: v = TRG("updates.checking", "Checking..."); break;
+        case Phase::UpToDate: v = TRG("updates.up_to_date", "Up to date"); break;
         case Phase::Failed: v = s.error; break;
-        default: v = PC_LocFormat(s.phase == Phase::Installed ? TRG("{0} (installed)") : TRG("{0} (new)"), { host::updater::short_version(s.latest) }); break;
+        default: v = PC_LocFormat(s.phase == Phase::Installed ? TRG("updates.version_installed", "{0} (installed)") : TRG("updates.new", "{0} (new)"), { host::updater::short_version(s.latest) }); break;
         }
         copy(value, value_size, v.size() > 30 ? v.substr(0, 28) + ".." : v);
         return;
     }
     case kNotes: {
-        copy(label, label_size, TRG("What's new"));
+        copy(label, label_size, TRG("updates.whats_new", "What's new"));
         std::string n = s.notes.substr(0, s.notes.find('\n'));
         bool newer = s.phase == Phase::Available || s.phase == Phase::Downloading || s.phase == Phase::Ready;
         copy(value, value_size, !newer || n.empty() ? "" : n.size() > 30 ? n.substr(0, 28) + ".." : n);
         return;
     }
     case kCheck:
-        copy(label, label_size, TRG("Check now"));
+        copy(label, label_size, TRG("updates.check_now", "Check now"));
         copy(value, value_size, "");
         return;
     case kDownload:
-        copy(label, label_size, TRG("Download"));
-        copy(value, value_size, s.phase == Phase::Downloading ? (s.size ? PC_LocFormat(TRG("{0} of {1}"), { mb(s.got), mb(s.size) }) : mb(s.got))
-                : s.phase == Phase::Ready ? std::string(TRG("Downloaded"))
+        copy(label, label_size, TRG("updates.download", "Download"));
+        copy(value, value_size, s.phase == Phase::Downloading ? (s.size ? PC_LocFormat(TRG("updates.of", "{0} of {1}"), { mb(s.got), mb(s.size) }) : mb(s.got))
+                : s.phase == Phase::Ready ? std::string(TRG("updates.downloaded", "Downloaded"))
                 : s.phase == Phase::Available ? (s.size ? mb(s.size) : std::string())
                 : "");
         return;
     case kInstall:
-        copy(label, label_size, TRG("Install and restart"));
-        copy(value, value_size, s.phase == Phase::Ready ? TRG("Ready") : "");
+        copy(label, label_size, TRG("updates.install_and_restart", "Install and restart"));
+        copy(value, value_size, s.phase == Phase::Ready ? TRG("updates.ready", "Ready") : "");
         return;
     case kAtStart:
-        copy(label, label_size, TRG("Check at start"));
-        copy(value, value_size, host::updater::Check_At_Start() ? TRG("On") : TRG("Off"));
+        copy(label, label_size, TRG("updates.check_at_start", "Check at start"));
+        copy(value, value_size, host::updater::Check_At_Start() ? TRG("updates.on", "On") : TRG("updates.off", "Off"));
         return;
     }
     copy(label, label_size, "");

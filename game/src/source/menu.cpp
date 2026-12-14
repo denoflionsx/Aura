@@ -11921,7 +11921,7 @@ void ccMenuCtrl::Disp()
                 ml->select = 0;
                 {
                     static char rows[16 * 3 + 1];
-                    const char* words[3] = { TRG("Need"), TRG("Greed"), TRG("Pass") };
+                    const char* words[3] = { TRG("menu.need", "Need"), TRG("menu.greed", "Greed"), TRG("menu.pass", "Pass") };
                     PC_MenuRows(rows, words, 3);
                     SetKanji(menuKanji, rows);
                 }
@@ -11960,7 +11960,7 @@ void ccMenuCtrl::Disp()
                 i = PC_NetTradeChoices(qstr);
                 if (i == 0) {
                     ml->disp = 4;
-                    OpenInfo1((char*)TRG("Only players in your party can trade."));
+                    OpenInfo1((char*)TRG("menu.only_players_in_your_party_can", "Only players in your party can trade."));
                     proccess = 10;
                     break;
                 }
@@ -11979,7 +11979,7 @@ void ccMenuCtrl::Disp()
                 ml->y = 3;
                 ml->select = 0;
                 SetKanji(menuKanji, qstr);
-                OpenInfo1((char*)TRG("Trade with whom?"));
+                OpenInfo1((char*)TRG("menu.trade_with_whom", "Trade with whom?"));
                 menuWindow->InitCursol(1);
                 menuWindowPr->InitCursol(1);
                 proccess++;
@@ -12003,7 +12003,7 @@ void ccMenuCtrl::Disp()
                 panelStatus = 1;
                 ml->disp = 4;
                 PC_NetTradeReady(qstr);
-                OpenInfo2(qstr, (char*)TRG("Cancel turns it down."));
+                OpenInfo2(qstr, (char*)TRG("menu.cancel_turns_it_down", "Cancel turns it down."));
                 proccess++;
                 break;
             case 71:
@@ -12052,7 +12052,7 @@ void ccMenuCtrl::Disp()
             }
 
             if (proccess < 2) {
-                strh = ml->select < 3 ? partyMenuHelp[ml->select] : (char*)TRG("Trade items with another player\0in your party.\0\0");
+                strh = ml->select < 3 ? partyMenuHelp[ml->select] : (char*)TRG("menu.trade_items_with_another_player_in", "Trade items with another player\0in your party.\0\0");
                 m.emode = 0x100;
                 m.str[0] = 0;
                 m.str[1] = ccKanjiStrSeparate(strh, 0);
@@ -24680,13 +24680,13 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 for (i = 0; i < g_pcChanRows; i++) {
                     char row[24];
                     if (i == 0) {
-                        std::snprintf(row, sizeof row, "%s", TRG(" Any channel"));
+                        std::snprintf(row, sizeof row, "%s", TRG("menu.any_channel", " Any channel"));
                     }
                     else if (i == g_pcChanRows - 1) {
-                        std::snprintf(row, sizeof row, "%s", TRG(" New channel"));
+                        std::snprintf(row, sizeof row, "%s", TRG("menu.new_channel", " New channel"));
                     }
                     else {
-                        std::snprintf(row, sizeof row, TRG(" Channel %d %d/%d"), g_pcChanRow[i], g_pcChanPlayers[i], g_pcChanCap);
+                        std::snprintf(row, sizeof row, TRG("menu.channel", " Channel %d %d/%d"), g_pcChanRow[i], g_pcChanPlayers[i], g_pcChanCap);
                     }
                     ccKanjiStrcat(str, row, 16);
                 }
@@ -24732,18 +24732,18 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 {
                     int r = ml->select >= 0 && ml->select < g_pcChanRows ? ml->select : 0;
                     if (r == 0) {
-                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "%s", TRG("The first channel with room."));
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "%s", TRG("menu.the_first_channel_with_room", "The first channel with room."));
                     }
                     else if (r == g_pcChanRows - 1) {
-                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "%s", TRG("A new, empty copy of the town."));
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, "%s", TRG("menu.a_new_empty_copy_of_the", "A new, empty copy of the town."));
                     }
                     else {
-                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, TRG("Channel %d: %d of %d players."), g_pcChanRow[r], g_pcChanPlayers[r], g_pcChanCap);
+                        std::snprintf(g_pcChanHelp, sizeof g_pcChanHelp, TRG("menu.channel_of_players", "Channel %d: %d of %d players."), g_pcChanRow[r], g_pcChanPlayers[r], g_pcChanCap);
                     }
                     m.emode = 0x100;
                     m.str[0] = 0;
                     m.str[1] = g_pcChanHelp;
-                    m.str[2] = (char*)TRG("Your party comes along to it.");
+                    m.str[2] = (char*)TRG("menu.your_party_comes_along_to_it", "Your party comes along to it.");
                     m.str[3] = 0;
                     ccMsg->DispMsg(&m, 0);
                 }

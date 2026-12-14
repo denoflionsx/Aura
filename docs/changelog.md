@@ -7,7 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-13
-- Mods: online play's text can be translated. A mod's LANG/game.json and LANG/ui.json translate the menus, notices and windows online adds (docs/translations.md).
+- Mods: online play's text can be translated. A mod's LANG/game.json and LANG/ui.json translate the menus, notices and windows online adds, string by string id, so translations keep working when the English is reworded (docs/translations.md).
 - Online: games and servers now only play with the same version. An older or newer game is turned away when joining, with both versions named and a note to update (in the browser, reload the page). Everyone needs this update to play online.
 - Mods: on MMO servers, what a mod keeps with your character (Obsidian's hotbar and item locks) is kept now. It's kept on your device (in the browser, with your saves). Before, it was lost each time you logged in.
 - Mods: "always Need, Greed or Pass" answers every roll in a dungeon too. Before, it skipped the dungeon's first rolls after a field's.
