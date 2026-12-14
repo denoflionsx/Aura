@@ -29,7 +29,7 @@ const int kPosts = 256;       // the newest shown
 const int kWidth = 38;        // characters a board line holds
 const int kLines = 24;
 
-const char* kChangelogThread = TRGN("IMOQ Online changelog");
+const PC_LocText kChangelogThread = TRGN("bbs.imoq_online_changelog", "IMOQ Online changelog");
 
 struct Post {
     bool news;                // the changelog's (index: its post), else a player's

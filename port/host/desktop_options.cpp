@@ -806,9 +806,9 @@ extern "C" int imoq_dt_page_available(int page)
 // PC Settings: the port's pages this build has, each opening its page.
 namespace {
 #ifdef __EMSCRIPTEN__
-#define GAME_PAGE_ABOUT TRG("autosave, room changes")
+#define GAME_PAGE_ABOUT TRG("options.autosave_room_changes", "autosave, room changes")
 #else
-#define GAME_PAGE_ABOUT TRG("the window, renderer, name")
+#define GAME_PAGE_ABOUT TRG("options.the_window_renderer_name", "the window, renderer, name")
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 

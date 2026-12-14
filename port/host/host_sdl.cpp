@@ -99,7 +99,7 @@ void update_title()
     if (online::started()) {
         online::Party p = online::party();
         if (p.in) {
-            t += p.leading ? TR(" - party leader") : TR(" - party member");
+            t += p.leading ? TR("host.party_leader", " - party leader") : TR("host.party_member", " - party member");
         }
     }
     if (t != g_title_shown) {

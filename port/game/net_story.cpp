@@ -695,7 +695,7 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         if (!g_party_wait_at || imoq_clock_ms() - g_party_wait_at > 5000) {
             ps2_log("[story] the story waits for %d of the party to reach the boss's stage", n);
             char line[96];
-            snprintf(line, sizeof line, TR("Waiting for %d of your party to arrive..."), n);
+            snprintf(line, sizeof line, TR("story.waiting_for_of_your_party_to", "Waiting for %d of your party to arrive..."), n);
             imoq_party_notice(line);
         }
         g_party_wait_at = imoq_clock_ms() | 1;
@@ -770,16 +770,16 @@ void PC_GateRefused(int w0, int w1, int w2)
             continue;
         }
         char line[80];
-        snprintf(line, sizeof line, TR("Solo area: %s %s %s."), info->wordA, info->wordB, info->wordC);
+        snprintf(line, sizeof line, TR("story.solo_area", "Solo area: %s %s %s."), info->wordA, info->wordB, info->wordC);
         notice(line);
         int m = g_solo[i][1];
         if (m < 0) {
-            notice(TR("Leave the party: each player goes in alone."));
+            notice(TR("story.leave_the_party_each_player_goes", "Leave the party: each player goes in alone."));
         }
         else {
-            snprintf(line, sizeof line, TR("Only Kite and %s may go: leave the party."), m < 18 ? kCastName[m] : TR("one member"));
+            snprintf(line, sizeof line, TR("story.only_kite_and_may_go_leave", "Only Kite and %s may go: leave the party."), m < 18 ? kCastName[m] : TR("story.one_member", "one member"));
             notice(line);
-            snprintf(line, sizeof line, TR("(A player in %s's body may stay with you.)"), m < 18 ? kCastName[m] : TR("that member"));
+            snprintf(line, sizeof line, TR("story.a_player_in_s_body_may", "(A player in %s's body may stay with you.)"), m < 18 ? kCastName[m] : TR("story.that_member", "that member"));
             notice(line);
         }
         return;
@@ -1181,7 +1181,7 @@ void give_back(const char* why, bool in_town = true)
     if (ok) {
         g_borrowing = false;
         g_stash.clear();
-        imoq_party_notice(TR("Your own story is back."));
+        imoq_party_notice(TR("story.your_own_story_is_back", "Your own story is back."));
         if (in_town) {
             settle_town(was_volume);
         }
@@ -1204,7 +1204,7 @@ void PC_StoryBorrow(const char* lender)
     g_lent.clear();
     g_incoming.clear();
     g_pieces.clear();
-    snprintf(g_lender, sizeof g_lender, "%s", lender ? lender : TR("the leader"));
+    snprintf(g_lender, sizeof g_lender, "%s", lender ? lender : TR("story.the_leader", "the leader"));
 }
 
 int PC_StoryBorrowing()
@@ -1306,7 +1306,7 @@ static void borrow_frame()
             }
             else {
                 char name[32];
-                snprintf(name, sizeof name, "%s", TR("the leader"));
+                snprintf(name, sizeof name, "%s", TR("story.the_leader", "the leader"));
                 imoq_player_name(imoq_party_leader(), name, sizeof name);
                 ps2_log("[story] this save's story (%d) isn't the leader's (%d): borrowing it", own, lead);
                 PC_StoryBorrow(name);
@@ -1337,7 +1337,7 @@ static void borrow_frame()
             settle_town(was_volume);
             ps2_log("[story] playing %s's story while in the party (this save's own is put aside: %d bytes)", g_lender, (int)g_stash.size());
             char line[96];
-            snprintf(line, sizeof line, TR("You play %s's story now. Yours comes back when you leave the party."), g_lender);
+            snprintf(line, sizeof line, TR("story.you_play_s_story_now_yours", "You play %s's story now. Yours comes back when you leave the party."), g_lender);
             imoq_party_notice(line);
         }
         else {

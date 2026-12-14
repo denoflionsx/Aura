@@ -82,7 +82,7 @@ void player_name(int peer, char* out, int size)
 {
     imoq_player_name(peer, out, size);
     if (!out[0]) {
-        snprintf(out, size, TRG("Player %d"), peer);
+        snprintf(out, size, TRG("trade.player", "Player %d"), peer);
     }
 }
 
@@ -192,7 +192,7 @@ int PC_NetTradeChoices(char* rows)
         sprintf(rows + strlen(rows), "%-16s", name);
         g_choice[n++] = c;
     }
-    PC_NetMenuRow(rows, TRG("Cancel"));
+    PC_NetMenuRow(rows, TRG("trade.cancel", "Cancel"));
     return n;
 }
 
@@ -334,19 +334,19 @@ int PC_NetTradeResult(char* str)
     }
     switch (g_result) {
     case 0:
-        snprintf(str, 96, TRG("Waiting for %s..."), name);
+        snprintf(str, 96, TRG("trade.waiting_for", "Waiting for %s..."), name);
         return 0;
     case 1:
         make_ours();
         return 1;
     case 3:
-        snprintf(str, 96, TRG("%s couldn't take the trade."), name);
+        snprintf(str, 96, TRG("trade.couldnt_take_the_trade", "%s couldn't take the trade."), name);
         return 2;
     case 4:
-        snprintf(str, 96, TRG("%s turned down the trade."), name);
+        snprintf(str, 96, TRG("trade.turned_down_the_trade", "%s turned down the trade."), name);
         return 2;
     default:
-        snprintf(str, 96, TRG("%s declined the trade."), name);
+        snprintf(str, 96, TRG("trade.declined_the_trade", "%s declined the trade."), name);
         return 2;
     }
 }
@@ -369,7 +369,7 @@ int PC_NetTradeQuestion(char* str)
     }
     // The info window's three lines (menu.cpp: PartyMenu splits at '\n'): who, what they give,
     // and what for.
-    snprintf(str, 96, TRG("%s offers:\n%s%s%s%s%s\nfor your %s?"), name, give[0], g_give_n > 1 ? ", " : "", give[1], g_give_n > 2 ? ", " : "", give[2],
+    snprintf(str, 96, TRG("trade.offers_for_your", "%s offers:\n%s%s%s%s%s\nfor your %s?"), name, give[0], g_give_n > 1 ? ", " : "", give[1], g_give_n > 2 ? ", " : "", give[2],
         want);
     return 1;
 }
@@ -400,7 +400,7 @@ void PC_NetTradeReady(char* str)
 {
     char name[32];
     player_name(g_lock_from, name, sizeof name);
-    snprintf(str, 96, TRG("%s wants to trade with you."), name);
+    snprintf(str, 96, TRG("trade.wants_to_trade_with_you", "%s wants to trade with you."), name);
     g_locked = true;
     g_lock_wait = 0;
     send_list(g_lock_from);
@@ -417,7 +417,7 @@ int PC_NetTradeWait(char* str)
     if (g_cancelled || ++g_lock_wait > kLockWait) {
         char name[32];
         player_name(g_lock_from, name, sizeof name);
-        snprintf(str, 96, TRG("%s cancelled the trade."), name);
+        snprintf(str, 96, TRG("trade.cancelled_the_trade", "%s cancelled the trade."), name);
         g_cancelled = false;
         g_locked = false;
         g_lock_pending = false;
@@ -431,7 +431,7 @@ void PC_NetTradeRefuse(char* str)
 {
     char name[32];
     player_name(g_lock_from, name, sizeof name);
-    snprintf(str, 96, TRG("You turned down %s's trade."), name);
+    snprintf(str, 96, TRG("trade.you_turned_down_s_trade", "You turned down %s's trade."), name);
     imoq_trade_send(g_lock_from, 7, 0, 0, 0);
     ps2_log("[trade] turned down player %d's trade", g_lock_from);
     g_refused_from = g_lock_from;
@@ -450,7 +450,7 @@ int PC_NetTradeRefused(char* str)
     }
     char name[32];
     player_name(g_peer, name, sizeof name);
-    snprintf(str, 96, TRG("%s turned down the trade."), name);
+    snprintf(str, 96, TRG("trade.turned_down_the_trade", "%s turned down the trade."), name);
     g_offered = true; // nothing more to tell them when the menus close
     return 1;
 }
@@ -477,7 +477,7 @@ int PC_NetTradeAnswer(int yes)
         g_withdrawn = false;
         char who[32];
         player_name(g_from, who, sizeof who);
-        snprintf(g_outcome, sizeof g_outcome, TRG("%s's offer no longer stands."), who);
+        snprintf(g_outcome, sizeof g_outcome, TRG("trade.s_offer_no_longer_stands", "%s's offer no longer stands."), who);
         g_have_outcome = true;
         return 1;
     }
@@ -490,13 +490,13 @@ int PC_NetTradeAnswer(int yes)
     player_name(g_from, name, sizeof name);
     item_text(want, sizeof want, g_want);
     if (r == 1) {
-        snprintf(g_outcome, sizeof g_outcome, TRG("You traded your %s with %s."), want, name);
+        snprintf(g_outcome, sizeof g_outcome, TRG("trade.you_traded_your_with", "You traded your %s with %s."), want, name);
     }
     else if (r == 3) {
-        snprintf(g_outcome, sizeof g_outcome, TRG("You couldn't take %s's offer."), name);
+        snprintf(g_outcome, sizeof g_outcome, TRG("trade.you_couldnt_take_s_offer", "You couldn't take %s's offer."), name);
     }
     else {
-        snprintf(g_outcome, sizeof g_outcome, TRG("You declined %s's offer."), name);
+        snprintf(g_outcome, sizeof g_outcome, TRG("trade.you_declined_s_offer", "You declined %s's offer."), name);
     }
     g_have_outcome = true;
     ps2_log("[trade] %s", g_outcome);
@@ -626,7 +626,7 @@ void PC_NetTradeFrame()
                 g_late = false;
                 if (e.result == 1) {
                     make_ours();
-                    imoq_party_notice(TR("The trade went through after all."));
+                    imoq_party_notice(TR("trade.the_trade_went_through_after_all", "The trade went through after all."));
                 }
             }
             break;
