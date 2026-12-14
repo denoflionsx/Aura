@@ -678,10 +678,6 @@ void draw_mods()
     }
     for (const ui_mods::Status& st : ui) {
         ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
-        if (!st.hides.empty()) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(hides the game's %s)", st.hides.c_str());
-        }
         ImGui::PushID(st.mod.c_str());
         if (st.has_settings) {
             ImGui::SameLine();
@@ -694,6 +690,11 @@ void draw_mods()
             ui_mods::reset_layout(st.mod);
         }
         ImGui::PopID();
+        if (!st.hides.empty()) { // (its own line, wrapped: a long list kept the buttons off the window)
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("Hides the game's %s.", st.hides.c_str());
+            ImGui::PopTextWrapPos();
+        }
         ui_mods::draw_hotkeys(st.mod); // (its hotkeys: click one to give it another key)
         if (!st.error.empty()) {
             ImGui::PushTextWrapPos(0.0f);
