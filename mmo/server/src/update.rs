@@ -237,7 +237,7 @@ pub fn unpack(dir: &Path, archive: &Path, expected_version: &str) -> Result<Path
         [folder] if folder.file_type().is_ok_and(|kind| kind.is_dir()) => folder.path(),
         _ => staging,
     };
-    let invalid = "the download isn't an imoq_mmo package";
+    let invalid = "the download isn't an Aura server package";
     if !root.join(format!("imoq_mmo{EXE}")).is_file() {
         return Err(invalid.into());
     }

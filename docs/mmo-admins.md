@@ -25,7 +25,7 @@ Contents:
 
 ## Starting it
 
-Download the `imoq_mmo-<version>-<platform>` archive for your server.
+Download the `Aura-server-<version>-<platform>` archive for your server.
 
 | OS | x64 | ARM64 |
 | --- | --- | --- |
