@@ -2035,7 +2035,7 @@ void take_loot()
             }
             if (who) {
                 char line[72];
-                snprintf(line, sizeof line, TRG("%s! (%s %d)"), e.name, choice == 1 ? TRG("need") : TRG("greed"), roll);
+                snprintf(line, sizeof line, TRG("enemies.roll_line", "%s! (%s %d)"), e.name, choice == 1 ? TRG("enemies.need", "need") : TRG("enemies.greed", "greed"), roll);
                 PC_NetBubble(who, line);
             }
             if (e.winner == self && g_won_n < kWon && PC_NetItemValid(e.item >> 16, e.item & 0xFFFF)) { // (an item this game has)
@@ -2619,10 +2619,10 @@ int PC_NetRollPending()
 void PC_NetRollQuestion(char* str)
 {
     if (g_rolls_n > 1) {
-        snprintf(str, 96, TRG("Roll for the item? (%d more)\n%s\nNeed beats greed."), g_rolls_n - 1, g_rolls_waiting[0].name);
+        snprintf(str, 96, TRG("enemies.roll_for_the_item_more_need", "Roll for the item? (%d more)\n%s\nNeed beats greed."), g_rolls_n - 1, g_rolls_waiting[0].name);
     }
     else {
-        snprintf(str, 96, TRG("Roll for the item?\n%s\nNeed beats greed."), g_rolls_n ? g_rolls_waiting[0].name : "");
+        snprintf(str, 96, TRG("enemies.roll_for_the_item_need_beats", "Roll for the item?\n%s\nNeed beats greed."), g_rolls_n ? g_rolls_waiting[0].name : "");
     }
 }
 

@@ -45,15 +45,15 @@ const char* const kCast[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke
 
 // Hue shift, saturation and brightness (percent) per preset: the F7 window's presets.
 struct Preset {
-    const char* name;
+    PC_LocText name;
     int hue, sat, val;
 };
-const Preset kClothes[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Azure"), -160, 100, 100 }, { TRGN("Emerald"), 110, 100, 100 }, { TRGN("Violet"), -100, 100, 100 },
-    { TRGN("Rose"), -30, 100, 100 }, { TRGN("Gold"), 40, 110, 105 }, { TRGN("Shadow"), 0, 35, 60 }, { TRGN("Snow"), 0, 15, 130 } };
-const Preset kHair[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Black"), 0, 25, 30 }, { TRGN("Brown"), -150, 70, 60 }, { TRGN("Blond"), -130, 65, 125 },
-    { TRGN("Red"), 180, 90, 90 }, { TRGN("Silver"), 0, 8, 130 }, { TRGN("Blue"), 45, 100, 100 }, { TRGN("Pink"), 145, 70, 120 } };
-const Preset kSkin[] = { { TRGN("Default"), 0, 100, 100 }, { TRGN("Pale"), 0, 55, 112 }, { TRGN("Fair"), 0, 75, 106 }, { TRGN("Tan"), -4, 125, 85 },
-    { TRGN("Brown"), -6, 120, 62 }, { TRGN("Dark"), -8, 110, 42 } };
+const Preset kClothes[] = { { TRGN("create.default", "Default"), 0, 100, 100 }, { TRGN("create.azure", "Azure"), -160, 100, 100 }, { TRGN("create.emerald", "Emerald"), 110, 100, 100 }, { TRGN("create.violet", "Violet"), -100, 100, 100 },
+    { TRGN("create.rose", "Rose"), -30, 100, 100 }, { TRGN("create.gold", "Gold"), 40, 110, 105 }, { TRGN("create.shadow", "Shadow"), 0, 35, 60 }, { TRGN("create.snow", "Snow"), 0, 15, 130 } };
+const Preset kHair[] = { { TRGN("create.default", "Default"), 0, 100, 100 }, { TRGN("create.black", "Black"), 0, 25, 30 }, { TRGN("create.brown", "Brown"), -150, 70, 60 }, { TRGN("create.blond", "Blond"), -130, 65, 125 },
+    { TRGN("create.red", "Red"), 180, 90, 90 }, { TRGN("create.silver", "Silver"), 0, 8, 130 }, { TRGN("create.blue", "Blue"), 45, 100, 100 }, { TRGN("create.pink", "Pink"), 145, 70, 120 } };
+const Preset kSkin[] = { { TRGN("create.default", "Default"), 0, 100, 100 }, { TRGN("create.pale", "Pale"), 0, 55, 112 }, { TRGN("create.fair", "Fair"), 0, 75, 106 }, { TRGN("create.tan", "Tan"), -4, 125, 85 },
+    { TRGN("create.brown", "Brown"), -6, 120, 62 }, { TRGN("create.dark", "Dark"), -8, 110, 42 } };
 const int kClothesCount = sizeof(kClothes) / sizeof(kClothes[0]);
 const int kHairCount = sizeof(kHair) / sizeof(kHair[0]);
 const int kSkinCount = sizeof(kSkin) / sizeof(kSkin[0]);
@@ -571,7 +571,7 @@ void CharCreate::Draw()
     m_win->SetDrawPos(kTitleX - 14, kTitleY - 14);
     m_win->DispSquare(30, 1, 0);
     m_title->SetDrawPos(kTitleX, kTitleY);
-    m_title->Disp((char*)TRG("Create your character"));
+    m_title->Disp((char*)TRG("create.create_your_character", "Create your character"));
 
     // The preview, in a window of its own; the portrait until the first body is loaded.
     {
@@ -595,7 +595,7 @@ void CharCreate::Draw()
     // Choices: the selected row has the game's cursor; Left/Right changes it.
     m_win->SetDrawPos(kListX - 14, kListY - 14);
     m_win->DispSquare(kListCols, ROWS, 0);
-    const char* labels[ROWS] = { TRG("Body"), TRG("Class"), TRG("Clothes"), TRG("Hair"), TRG("Skin"), TRG("Done") };
+    const char* labels[ROWS] = { TRG("create.body", "Body"), TRG("create.class", "Class"), TRG("create.clothes", "Clothes"), TRG("create.hair", "Hair"), TRG("create.skin", "Skin"), TRG("create.done", "Done") };
     const char* values[ROWS] = { BodyLabel(m_body), ccKanjiStrSeparate(statusClassStr, m_class), PC_LocGameText(kClothes[m_clothes].name),
         PC_LocGameText(kHair[m_hair].name), PC_LocGameText(kSkin[m_skin].name), "" };
     for (int i = 0; i < ROWS; i++) {
@@ -611,9 +611,9 @@ void CharCreate::Draw()
     m_win->SetDrawPos(kHelpX - 14, kHelpY - 14);
     m_win->DispSquare(30, 2, 0);
     m_help[0]->SetDrawPos(kHelpX, kHelpY);
-    m_help[0]->Disp((char*)(m_class == BodyClass(m_body) ? TRG("Left/Right: change  Up/Down: choose") : TRG("No skill voice: not this body's class")));
+    m_help[0]->Disp((char*)(m_class == BodyClass(m_body) ? TRG("create.left_right_change_up_down_choose", "Left/Right: change  Up/Down: choose") : TRG("create.no_skill_voice_not_this_bodys", "No skill voice: not this body's class")));
     m_help[1]->SetDrawPos(kHelpX, kHelpY + 20);
-    m_help[1]->Disp((char*)TRG("Start: done   Mouse: click, wheel, drag"));
+    m_help[1]->Disp((char*)TRG("create.start_done_mouse_click_wheel_drag", "Start: done   Mouse: click, wheel, drag"));
 
     m_win->SendPacket();
     menuWin->Trans();
