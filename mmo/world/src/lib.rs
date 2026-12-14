@@ -146,7 +146,7 @@ impl Player {
             abilities: self.real.battle_ability.into(),
             attributes: self.real.attribute.into(),
             invincible: 0,
-            ent: false,
+            ent: true, // (retail's read lands on the player's loaded weapon: common.cpp, the dying check)
             table: None,
             pp: 0,
             pp_count: 0,
