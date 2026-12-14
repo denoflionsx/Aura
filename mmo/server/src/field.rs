@@ -74,6 +74,10 @@ pub const LOOT_FRAMES: u64 = 30 * FRAMES_PER_SECOND as u64;
 /// opener (an opening reaches a box 120 away, with slack for their report's lag).
 pub const BOX_NEAR: f32 = 80.0;
 pub const BOX_REACH: f32 = 800.0;
+/// How near a Spring of Myst a player's game must say they were: the game lets Action reach it
+/// from its width (500) + 300 + the player's (45) from its middle (gamectrl.cpp), and the server's
+/// copy of where they stand can be a few steps behind.
+pub const SPRING_REACH: f32 = 1200.0;
 /// How near a statue's place its user's game must say it was (a large model).
 pub const STATUE_NEAR: f32 = 300.0;
 /// A place's script enemies, at most (the engine's kMaxSpawned).
@@ -1443,6 +1447,16 @@ impl Field {
                 let boxed = self.drops.iter().any(|d| d.spawner == Some(i));
                 // (used: it comes back only once nobody has been near it since)
                 if empty && frame >= due && !near {
+                    let s = &mut self.spawners[i];
+                    if !s.again && kind == SpotKind::Portal && s.fixed.is_none() && s.room.is_none() && s.opens_at.is_none() {
+                        // a field's portal back: every game here gets its circle again (each lost
+                        // it as it was cleared, or as they arrived: send_used_portals)
+                        let m = proto::loot_gone(3, pos);
+                        for &o in &self.players {
+                            out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        }
+                        out.push(Out::Log(format!("{}: the portal at {:.0},{:.0} is back", self.name(), pos[0], pos[1])));
+                    }
                     self.spawners[i].again = true;
                 }
                 if !empty || frame < due || boxed || !self.spawners[i].again {
@@ -1754,18 +1768,35 @@ impl Field {
 
     /// A box left at `pos`: kept until opened, and sent to the players here (`send_drops`).
     fn add_drop(&mut self, gimmick: i16, root: i16, pos: [f32; 3], dir: f32, spawner: Option<usize>, out: &mut Vec<Out>) {
+        self.add_drop_trapped(gimmick, root, pos, dir, spawner, None, out);
+    }
+
+    /// The staff's `chest`: a box 300 in front of player `peer`, a Risky Treasure with `trap`
+    /// (0 an explosion, 1 and 2 its spells; None as it rolls) or a Treasure, as an enemy leaves one.
+    pub fn staff_box(&mut self, peer: Peer, risky: bool, trap: Option<i32>) -> Result<Vec<Out>, String> {
+        let p = self.zone.players.iter().find(|p| p.id == peer as PlayerId).ok_or("they aren't in a field the server runs")?;
+        let (yaw, at) = (p.yaw, p.pos);
+        let pos = [at[0] + 300.0 * yaw.cos(), at[1] + 300.0 * yaw.sin(), at[2]];
+        let mut out = Vec::new();
+        self.add_drop_trapped(if risky { 1 } else { 0 }, 1, pos, yaw, None, trap.filter(|_| risky), &mut out);
+        Ok(out)
+    }
+
+    fn add_drop_trapped(&mut self, gimmick: i16, root: i16, pos: [f32; 3], dir: f32, spawner: Option<usize>, trap_is: Option<i32>, out: &mut Vec<Out>) {
         let num = self.next_drop;
         self.next_drop = self.next_drop.wrapping_add(1).max(1);
         if self.drops.len() >= MOST_DROPS {
             self.drops.remove(0);
         }
         let (item, trap) = self.roll_box(gimmick);
+        let trap = trap_is.unwrap_or(trap);
         let disarmed = if gimmick == 1 { self.roll_list(1) } else { None };
         self.drops.push(Drop { num, gimmick, root, pos, dir, spawner, told: Vec::new(), item, trap, disarmed });
         let what = if gimmick == 1 { "Risky Treasure" } else { "Treasure" };
         let from = if root == 2 { "a portal" } else { "an enemy" };
         let holds = self.drops.last().and_then(|d| d.item.as_ref()).map_or(String::new(), |(_, n)| format!(": {n}"));
-        out.push(Out::Log(format!("{}: {from} left a box ({what}, drop {num}{holds}) at {:.0},{:.0}", self.name(), pos[0], pos[1])));
+        let trapped = if gimmick == 1 { format!(", trap {trap}") } else { String::new() };
+        out.push(Out::Log(format!("{}: {from} left a box ({what}, drop {num}{holds}{trapped}) at {:.0},{:.0}", self.name(), pos[0], pos[1])));
         self.send_drops(out);
     }
 
@@ -2070,7 +2101,8 @@ impl Field {
             && !given.contains(&item)
             && given.len() < 3
             && !(kind && !AXES.contains(&item) && given.iter().any(|g| !AXES.contains(g)));
-        let near = self.wrapped_dist(at, me) < BOX_REACH;
+        let dist = self.wrapped_dist(at, me);
+        let near = dist < SPRING_REACH;
         match item_key(item).filter(|_| may && near) {
             Some(key) => {
                 self.springs.entry(peer).or_default().push(item);
@@ -2080,7 +2112,7 @@ impl Field {
             None => out.push(Out::Log(format!(
                 "{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: not counted ({})",
                 self.name(),
-                if !near { "not near them" } else if !given.is_empty() { "the spring gave already" } else { "not what a spring gives" }
+                if !near { format!("not near them: the spring at {:.0},{:.0}, they at {:.0},{:.0}, {dist:.0} apart", at[0], at[1], me[0], me[1]) } else if !given.is_empty() { "the spring gave already".into() } else { "not what a spring gives".into() }
             ))),
         }
     }
@@ -2141,9 +2173,11 @@ impl Field {
     }
 
     /// Each player arriving on a dungeon floor hears which of its boxes are open and whether its
-    /// statue is used (kLoot 6), once their game has the floor.
+    /// statue is used (kLoot 6), once their game has the floor; in a field, which of its portals
+    /// are cleared and not back yet (their game loads every one fresh, and shows them).
     fn send_used(&mut self, out: &mut Vec<Out>) {
         if !self.is_floor() {
+            self.send_used_portals(out);
             return;
         }
         let Some(d) = &self.dungeon else { return };
@@ -2165,6 +2199,32 @@ impl Field {
                     self.used.boxes,
                     if self.used.statue { ", the statue used" } else { "" }
                 )));
+            }
+            self.told_used.push(p);
+        }
+    }
+
+    /// A field's portals cleared and not ready again (`respawn_frames`, and nobody near since:
+    /// step), to each player arriving (kLoot 6, `what` 2): their game takes its circle away. When
+    /// one comes back, step tells everyone there (`what` 3), and their games make it again.
+    fn send_used_portals(&mut self, out: &mut Vec<Out>) {
+        let frame = self.zone.frame;
+        let ready: Vec<Peer> = self.players.iter().copied().filter(|&p| !self.arriving(p) && !self.told_used.contains(&p)).collect();
+        if ready.is_empty() {
+            return;
+        }
+        let used: Vec<[f32; 3]> = self
+            .spawners
+            .iter()
+            .filter(|s| s.kind == SpotKind::Portal && s.fixed.is_none() && s.members.is_empty() && s.opens_at.is_none() && (!s.again || frame < s.due))
+            .map(|s| s.pos)
+            .collect();
+        for p in ready {
+            for &pos in &used {
+                out.push(Out::To { peer: p, data: proto::loot_gone(2, pos), reliable: true });
+            }
+            if !used.is_empty() {
+                out.push(Out::Log(format!("{}: told player {p} {} portal(s) cleared", self.name(), used.len())));
             }
             self.told_used.push(p);
         }

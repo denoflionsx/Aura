@@ -1928,11 +1928,19 @@ void take_field_uses()
 // menu, no item) whenever its room is here.
 struct UsedGim {
     float pos[3];
-    int what; // 0 a box, 1 the statue
+    int what; // 0 a box, 1 the statue, 2 a field's portal cleared (PC_NetCircleUsed)
 };
 UsedGim g_used[32];
 int g_used_n;
 int g_used_zone = -0x7FFFFFFF, g_used_floor = -2;
+
+// A field's circles as they went (cleared here, or taken away as the mmo server had them cleared:
+// PC_NetCircleGone), kept for this field so one the server says is back comes as it was.
+struct GoneCircle {
+    ccEntryParam ep;
+};
+GoneCircle g_gone_circles[16];
+int g_gone_circles_n;
 
 bool used_floor_here()
 {
@@ -1942,6 +1950,7 @@ bool used_floor_here()
         return true;
     }
     g_used_n = 0;
+    g_gone_circles_n = 0;
     g_used_zone = zone;
     g_used_floor = floor;
     return false;
@@ -1965,6 +1974,88 @@ void used_here(int what, const float* pos)
     }
 }
 
+void circle_gone(ccEntryObj* c)
+{
+    used_floor_here(); // (a new place: what was kept for the last one goes)
+    for (int i = 0; i < g_gone_circles_n; i++) {
+        float dx = g_gone_circles[i].ep.pos[0] - c->pos[0], dy = g_gone_circles[i].ep.pos[1] - c->pos[1];
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            return;
+        }
+    }
+    if (g_gone_circles_n < (int)(sizeof g_gone_circles / sizeof g_gone_circles[0])) {
+        g_gone_circles[g_gone_circles_n++].ep = c->entParam;
+    }
+}
+
+// kLoot 6, 3: the mmo server has a field's cleared portal back. It isn't cleared here any more
+// (PC_NetCircleUsed), and the circle comes again where it was, as the field made it, unless one
+// is there already.
+void circle_back(const float* pos)
+{
+    if (!g_entCtrl || !game || game->area != 1) {
+        return;
+    }
+    used_floor_here();
+    for (int i = 0; i < g_used_n;) {
+        float dx = g_used[i].pos[0] - pos[0], dy = g_used[i].pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (g_used[i].what == 2 && dx * dx + dy * dy < 200.0f * 200.0f) {
+            g_used[i] = g_used[--g_used_n];
+            continue;
+        }
+        i++;
+    }
+    ccEntryObj* mc = g_entCtrl->mcHead;
+    for (int i = 0; i < g_entCtrl->mcNum && mc; i++, mc = mc->next) {
+        float dx = mc->pos[0] - pos[0], dy = mc->pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            return; // (this game has it: never cleared here)
+        }
+    }
+    ccEntryParam ep;
+    bool kept = false;
+    for (int i = 0; i < g_gone_circles_n && !kept; i++) {
+        float dx = g_gone_circles[i].ep.pos[0] - pos[0], dy = g_gone_circles[i].ep.pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            ep = g_gone_circles[i].ep;
+            g_gone_circles[i] = g_gone_circles[--g_gone_circles_n];
+            kept = true;
+        }
+    }
+    if (!kept) { // (not seen here: a field's own circle, as its layout makes them)
+        ep.type = 1;
+        ep.id = 15;
+        ep.area = g_entCtrl->area;
+        ep.areaNum = g_entCtrl->areaNum;
+        ep.floor = g_entCtrl->floor;
+        ep.block = g_entCtrl->block;
+        ep.entRoot = 1;
+    }
+    for (int k = 0; k < 3; k++) {
+        ep.pos[k] = pos[k];
+    }
+    ep.pos[3] = 1.0f;
+    g_entCtrl->entryMagicCircle(&ep);
+    ps2_log("[combat] the server's portal at %.0f %.0f is back: its circle made again%s", pos[0], pos[1], kept ? "" : " (as a new one)");
+}
+
+// IMOQ_TEST_CIRCLE_USED (PC_NetCircleUsed): the circle it took away comes back.
+const bool g_test_circle = getenv("IMOQ_TEST_CIRCLE_USED") && atoi(getenv("IMOQ_TEST_CIRCLE_USED")) > 0;
+float g_test_circle_pos[3];
+long g_test_circle_frame, g_test_circle_at = -1;
+
+void test_circle_back()
+{
+    g_test_circle_frame++;
+    if (g_test_circle && g_test_circle_frame == g_test_circle_at) {
+        ps2_log("[debug] IMOQ_TEST_CIRCLE_USED: the circle at %.0f %.0f back", g_test_circle_pos[0], g_test_circle_pos[1]);
+        circle_back(g_test_circle_pos);
+    }
+}
+
 void open_used()
 {
     static int tick;
@@ -1974,6 +2065,9 @@ void open_used()
     ccChar* kite = ccPartyManager.GetMemberChar(0);
     for (int i = 0; i < g_used_n; i++) {
         const UsedGim& u = g_used[i];
+        if (u.what == 2) {
+            continue; // (a portal: gmcircle.cpp asks, PC_NetCircleUsed; its box may stand there)
+        }
         const int types = u.what == 1 ? 0x100000 | 0x200000 : kBoxTypes; // (a Zeit Statue's 0x200000)
         const float r = u.what == 1 ? 300.0f : 100.0f;
         ccEntryObj* obj = g_entCtrl->gimHead;
@@ -2005,8 +2099,13 @@ void take_loot()
                 start_roll(e.item, e.pos, e.name, e.from);
             }
             break;
-        case 6: // a served floor's box opened or statue used already
-            used_here(e.item, e.pos);
+        case 6: // a served floor's box opened or statue used already, or a field's portal cleared or back
+            if (e.item == 3) {
+                circle_back(e.pos);
+            }
+            else {
+                used_here(e.item, e.pos);
+            }
             break;
         case 2: // offered: every copy of the box opens, and Kite is asked (the party menu)
             open_copy(e.pos);
@@ -2239,6 +2338,51 @@ int PC_NetCircleOpen(ccEntryObj* c, int near)
     return 0;
 }
 
+// gmcircle.cpp: a circle cleared here (its enemies beaten), kept for when the mmo server has it back.
+void PC_NetCircleGone(ccEntryObj* c)
+{
+    if (c && imoq_online_active() && in_field() && imoq_owner_is_server() && !imoq_field_owning()) {
+        circle_gone(c);
+    }
+}
+
+// gmcircle.cpp: whether this field's circle is one the mmo server has cleared (kLoot 6, 2: the
+// field it keeps has it used, waiting out its time; this game loaded the field fresh): it goes
+// at once, as a cleared one does, without counting as cleared again.
+int PC_NetCircleUsed(ccEntryObj* c)
+{
+    // IMOQ_TEST_CIRCLE_USED=1 (testing): the first circle asked about is taken as cleared, so a
+    // run alone shows one going as the server's would (docs/testing.md)
+    // (and 600 frames on it is back, as kLoot 6, 3 brings it: test_circle_back)
+    static ccEntryObj* test_one;
+    if (g_test_circle && c && (!test_one || test_one == c)) {
+        test_one = c;
+        for (int k = 0; k < 3; k++) {
+            g_test_circle_pos[k] = c->pos[k];
+        }
+        g_test_circle_at = g_test_circle_frame + 600;
+        ps2_log("[debug] IMOQ_TEST_CIRCLE_USED: the circle at %.0f %.0f taken away", c->pos[0], c->pos[1]);
+        circle_gone(c);
+        return 1;
+    }
+    if (!c || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || imoq_field_owning() || !used_floor_here()) {
+        return 0;
+    }
+    for (int i = 0; i < g_used_n; i++) {
+        if (g_used[i].what != 2) {
+            continue;
+        }
+        float dx = g_used[i].pos[0] - c->pos[0], dy = g_used[i].pos[1] - c->pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            ps2_log("[combat] the circle at %.0f %.0f is cleared on the server: taken away", c->pos[0], c->pos[1]);
+            circle_gone(c);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // entctrl.cpp (ccEntryCtrl::entryEnemy): whether this game makes no enemies of its own now (a
 // member following the leader's fight), but for the leader's own as puppets.
 int PC_NetEnemyBlocked()
@@ -2272,6 +2416,9 @@ float PC_NetNearestPlayer(float* pos, float dist)
 // them, and only shows them land (the number and mark): its HP is the player's.
 int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
 {
+    if (by && target == ccPartyManager.GetMemberChar(0) && by->base && (by->base->type & kBoxTypes)) {
+        ps2_log("[combat] a box's trap on Kite: affect %d, %d", t, p0); // (a Risky Treasure's: gmbox.cpp invokeTrap)
+    }
     if (!g_applying) {
         note_claim(target, t, p0); // Kite's own heals and revivals (applied ones note theirs in apply)
     }
@@ -2667,6 +2814,7 @@ void PC_NetEnemiesFrame()
     frame++;
     boss_char(); // (logs a boss starting)
     forget_all_on_move();
+    test_circle_back();
     if (imoq_online_active() && in_field()) {
         PC_HitDump(); // (IMOQ_TEST_HITDUMP)
         test_hits(); // the testing switches (a player's game, an owner's, or one alone)

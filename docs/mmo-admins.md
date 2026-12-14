@@ -240,7 +240,7 @@ role Orca player        (takes it away)
 | Role | Its commands (each also has those above it here) |
 |---|---|
 | `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes` |
-| `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `teleport WHO` (go to them), `summon WHO` (bring them) |
+| `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
 | `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `cancel` |
 
 - `/help` lists a player's own commands; `/help mute` says how one is used. A player without a
@@ -251,6 +251,10 @@ role Orca player        (takes it away)
 - ITEM is an item's name or its code: `/give Elk Wrist Band 2`.
 - Nobody can act on someone of their own rank or above, or give a role as high as their own: only
   the console makes admins.
+- **`chest`** puts a box 300 in front of a player in a field or dungeon the server runs, as an
+  enemy leaves one: a Risky Treasure whose trap is the explosion (the default), trap `1` or `2`
+  (its spells), or `any` (rolled as usual), or `treasure` for a plain one. It holds what a box
+  there would. For testing traps and loot: `/chest Elk explosion`.
 - **`teleport` and `summon`** move one player to another's position, including their town channel,
   field or dungeon room. The move waits for scenes to finish. The server reports arrival or times
   out after 100 seconds. The moved player leaves their party unless joining a party member. In a
@@ -273,7 +277,7 @@ that role's usual one, and a command in no list is the console's:
 
 ```
 moderator-commands = players, warn, kick, mute, unmute, mutes, ban, unban, bans
-gm-commands = say, item, give, teleport, summon
+gm-commands = say, item, give, chest, teleport, summon
 ```
 
 Roles need the server to keep characters (not `no-keep`). The role goes with the account's key:
