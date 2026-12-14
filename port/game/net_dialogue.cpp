@@ -125,7 +125,7 @@ int PC_DialogRows(char* rows)
     int n = 1;
     if (g_page + 1 < pages() || !g_nchoices) {
         rows[0] = 0;
-        PC_NetMenuRow(rows, g_page + 1 < pages() ? TRG("Next") : TRG("OK"));
+        PC_NetMenuRow(rows, g_page + 1 < pages() ? TRG("dialogue.next", "Next") : TRG("dialogue.ok", "OK"));
     }
     else {
         rows[0] = 0;

@@ -793,7 +793,7 @@ void draw_confirm()
     if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(g_confirm == 1 ? "Restart the game from its start? Unsaved progress is lost." : "Quit the game? Unsaved progress is lost.");
         if (online::started()) {
-            ImGui::TextDisabled("%s", TR("You leave the online session."));
+            ImGui::TextDisabled("%s", TR("overlay.you_leave_the_online_session", "You leave the online session."));
         }
         ImGui::Spacing();
         if (ImGui::Button(g_confirm == 1 ? "Restart" : "Quit", ImVec2(px(100), 0))) {
@@ -841,7 +841,7 @@ void draw_menu()
 #ifdef IMOQ_HAVE_ASSETS
         ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
 #endif
-        ImGui::MenuItem(TR("Kite's look"), "F7", &g_look_visible);
+        ImGui::MenuItem(TR("overlay.kites_look", "Kite's look"), "F7", &g_look_visible);
         ImGui::Separator();
         RenderSettings s = settings::get();
         if (ImGui::MenuItem("Edit HUD Layout", nullptr, &s.hud_edit_mode)) settings::set(s);
@@ -850,13 +850,13 @@ void draw_menu()
         if (ImGui::MenuItem("Quit...")) ask_quit();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu(TR("Online###online_menu"))) {
-        ImGui::MenuItem(TR("Session and lobby"), "F4", &g_online_visible);
-        if (ImGui::MenuItem(TR("Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
+    if (ImGui::BeginMenu(TR("overlay.online", "Online###online_menu"))) {
+        ImGui::MenuItem(TR("overlay.session_and_lobby", "Session and lobby"), "F4", &g_online_visible);
+        if (ImGui::MenuItem(TR("overlay.chat", "Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
             open_chat();
             g_menu_visible = sControllerMenu;
         }
-        if (ImGui::MenuItem(TR("Mail"), "F6", g_mail_visible, online_on)) {
+        if (ImGui::MenuItem(TR("overlay.mail", "Mail"), "F6", g_mail_visible, online_on)) {
             if (g_mail_visible) {
                 close_mail();
             }
@@ -864,7 +864,7 @@ void draw_menu()
                 open_mail();
             }
         }
-        if (ImGui::MenuItem(TR("Board"), "F8", g_bbs_visible, online_on)) {
+        if (ImGui::MenuItem(TR("overlay.board", "Board"), "F8", g_bbs_visible, online_on)) {
             if (g_bbs_visible) {
                 close_bbs();
             }

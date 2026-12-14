@@ -188,15 +188,27 @@ const Row kDisplay[] = {
 
 // ---- the Game page: imoq.ini's options (port/main.cpp), most read when the game starts ----
 
+// A label: translated (TRGN) or as it is.
+struct Label : PC_LocText {
+    Label(const char* s)
+        : PC_LocText { nullptr, s }
+    {
+    }
+    Label(PC_LocText t)
+        : PC_LocText(t)
+    {
+    }
+};
+
 // A choice of imoq.ini's: what each choice writes ("" takes the key out: the game's default), and
 // whether the running game only reads it at startup (then a change shows "on restart" until the
 // game starts again).
 struct IniChoice {
-    const char* name;
+    Label name;
     const char* value;
 };
 struct IniRow {
-    const char* label;
+    Label label;
     const char* key;
     std::vector<IniChoice> choices;
     bool restart;
@@ -212,7 +224,7 @@ bool truthy(const std::string& v)
 const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
-        { TRGN("Widescreen"), "widescreen", { { TRGN("On"), "" }, { TRGN("Off"), "false" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.widescreen", "Widescreen"), "widescreen", { { TRGN("options.on", "On"), "" }, { TRGN("options.off", "Off"), "false" } }, true, PC_DT_CHOICE, nullptr },
         { "Fullscreen", "fullscreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
         { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
@@ -220,15 +232,15 @@ const std::vector<IniRow>& game_rows()
         { "Two players", "coop", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
 #ifdef IMOQ_DT_ONLINE
-        { TRGN("Quick pickup"), "quick-pickup", { { TRGN("Off"), "" }, { TRGN("On"), "true" } }, false, PC_DT_CHOICE, nullptr }, // (issue #6: imoq_quick_pickup)
+        { TRGN("options.quick_pickup", "Quick pickup"), "quick-pickup", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr }, // (issue #6: imoq_quick_pickup)
 #endif
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
         { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
-        { TRGN("Party orders"), "party-orders", { { TRGN("Kept"), "" }, { TRGN("Original"), "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
+        { TRGN("options.party_orders", "Party orders"), "party-orders", { { TRGN("options.kept", "Kept"), "" }, { TRGN("options.original", "Original"), "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
         { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { TRGN("Name"), "name", {}, false, PC_DT_TEXT, "Player" },
+        { TRGN("options.name", "Name"), "name", {}, false, PC_DT_TEXT, "Player" },
     };
 #ifdef __EMSCRIPTEN__
     // In a browser the window, the renderer and how it starts are the page's (docs/web.md): the rows
@@ -649,9 +661,9 @@ extern "C" int imoq_dt_page_available(int page)
 // PC Settings: the port's pages this build has, each opening its page.
 namespace {
 #ifdef __EMSCRIPTEN__
-#define GAME_PAGE_ABOUT TRG("autosave, room changes")
+#define GAME_PAGE_ABOUT TRG("options.autosave_room_changes", "autosave, room changes")
 #else
-#define GAME_PAGE_ABOUT TRG("the window, renderer, name")
+#define GAME_PAGE_ABOUT TRG("options.the_window_renderer_name", "the window, renderer, name")
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
@@ -842,11 +854,11 @@ static void set_text_impl(int page, int i, const char* text)
 extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
-        static const char* const kNames[PC_DT_PAGES] = { TRGN("Display"), TRGN("Game"), TRGN("Data"), TRGN("Mods"), TRGN("The World"), TRGN("Updates"), "" };
+        static const PC_LocText kNames[PC_DT_PAGES] = { TRGN("options.display", "Display"), TRGN("options.game", "Game"), TRGN("options.data", "Data"), TRGN("options.mods", "Mods"), TRGN("options.the_world", "The World"), TRGN("options.updates", "Updates"), PC_LOC_AS_IS("") };
         int p = settings_page(i);
         copy(label, label_size, p >= 0 ? PC_LocGameText(kNames[p]) : "");
-        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? TRG("a new version") : p == PC_DT_PAGE_DISPLAY ? TRG("graphics")
-                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? TRG("game data, mods, folders") : "");
+        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? TRG("options.a_new_version", "a new version") : p == PC_DT_PAGE_DISPLAY ? TRG("options.graphics", "graphics")
+                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? TRG("options.game_data_mods_folders", "game data, mods, folders") : "");
         return;
     }
     if (page == PC_DT_PAGE_UPDATES) {

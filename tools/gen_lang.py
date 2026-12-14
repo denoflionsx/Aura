@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""The port's translatable text (port/include/pc_loc.h, docs/translations.md): every TRG("...") and
-TR("...") (and TRGN, TRN) in port/ and game/ as lang/game.json and lang/ui.json, each an object from the English to
-itself, sorted, for translators to copy into a mod's LANG/ and change. In game.json the game's line end (a NUL
-in the source) is "\\u0000" and Shift-JIS bytes are decoded as cp932; in ui.json an
-ImGui "##id" is left off. --check: fail when the files aren't current (ctest lang_strings).
---pseudo MOD: a test translation mod with every string in brackets."""
+"""The port's translatable text (port/include/pc_loc.h, docs/translations.md): every TRG("id", "...")
+and TR("id", "...") (and TRGN, TRN) in port/ and game/ as lang/game.json and lang/ui.json, each an object
+from the id to its English, sorted, for translators to copy into a mod's LANG/ and change. In game.json
+the game's line end (a NUL in the source) is "\\u0000" and Shift-JIS bytes are decoded as cp932; in
+ui.json an ImGui "##id" is left off. An id is lower case, "area.words", and has one English.
+--check: fail when the files aren't current or an id has two Englishes (ctest lang_strings).
+--pseudo MOD: a test translation mod with every string in brackets.
+--compare MOD: the ids MOD's LANG/ lacks and the ones it has that the game no longer uses."""
 import argparse, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = ["port", "game/src", "game/include"]
 EXTENSIONS = (".cpp", ".h", ".inc", ".c")
-CALL = re.compile(r'(?<![A-Za-z0-9_])(TRGN|TRG|TRN|TR)\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)')
+CALL = re.compile(r'(?<![A-Za-z0-9_])(TRGN|TRG|TRN|TR)\(\s*"([^"\n]*)"\s*,\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)')
+ID = re.compile(r'[a-z0-9_]+\.[a-z0-9_.]+')
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 SIMPLE = {"n": 10, "t": 9, "r": 13, "0": 0, "\\": 92, '"': 34, "'": 39, "a": 7, "b": 8, "f": 12, "v": 11, "?": 63}
 
@@ -71,7 +74,7 @@ def strip_comments(text):
 
 
 def collect():
-    game, ui = {}, {}
+    game, ui, errors = {}, {}, []
     for top in SOURCES:
         for folder, _, files in os.walk(os.path.join(ROOT, top)):
             for name in sorted(files):
@@ -82,15 +85,37 @@ def collect():
                     text = strip_comments(f.read())
                 for m in CALL.finditer(text):
                     where = f"{os.path.relpath(path, ROOT)}:{text.count(chr(10), 0, m.start()) + 1}"
-                    raw = b"".join(unescape(body, where) for body in LITERAL.findall(m.group(2)))
+                    sid = m.group(2)
+                    raw = b"".join(unescape(body, where) for body in LITERAL.findall(m.group(3)))
                     if m.group(1) in ("TRG", "TRGN"):
-                        key = raw.decode("cp932")
-                        game.setdefault(key, where)
+                        table, english = game, raw.decode("cp932")
                     else:
-                        key = raw.decode("utf-8").split("##")[0]
-                        if key:
-                            ui.setdefault(key, where)
-    return game, ui
+                        table, english = ui, raw.decode("utf-8").split("##")[0]
+                    if not ID.fullmatch(sid):
+                        errors.append(f"{where}: \"{sid}\" isn't an id (lower case, area.words)")
+                    elif sid in table and table[sid][0] != english:
+                        errors.append(f"{where}: \"{sid}\" has other English at {table[sid][1]}")
+                    else:
+                        table.setdefault(sid, (english, where))
+    if errors:
+        sys.exit("\n".join(errors))
+    return {k: v[0] for k, v in game.items()}, {k: v[0] for k, v in ui.items()}
+
+
+def compare(mod, game, ui):
+    lang = os.path.join(mod, "LANG")
+    if not os.path.isdir(lang):
+        lang = os.path.join(mod, "lang")
+    for name, strings in (("game.json", game), ("ui.json", ui)):
+        path = os.path.join(lang, name)
+        have = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+        missing = sorted(set(strings) - set(have))
+        unused = sorted(set(have) - set(strings))
+        print(f"{path}: {len(have)} of {len(strings)}")
+        for k in missing:
+            print(f"  not translated: {k}: {json.dumps(strings[k], ensure_ascii=False)}")
+        for k in unused:
+            print(f"  no longer used: {k}")
 
 
 def pseudo(text):
@@ -101,21 +126,25 @@ def pseudo(text):
 
 
 def render(strings):
-    return json.dumps({k: k for k in sorted(strings)}, ensure_ascii=False, indent=2) + "\n"
+    return json.dumps({k: strings[k] for k in sorted(strings)}, ensure_ascii=False, indent=2) + "\n"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="fail if lang/ isn't current")
     parser.add_argument("--pseudo", metavar="MOD", help="write a test translation mod to MOD: every string in [brackets], so untranslated text stands out")
+    parser.add_argument("--compare", metavar="MOD", help="list the ids MOD's LANG/ lacks and the ones the game no longer uses")
     args = parser.parse_args()
     game, ui = collect()
+    if args.compare:
+        compare(args.compare, game, ui)
+        return
     if args.pseudo:
         lang = os.path.join(args.pseudo, "LANG")
         os.makedirs(lang, exist_ok=True)
         for name, strings in (("game.json", game), ("ui.json", ui)):
             with open(os.path.join(lang, name), "w", encoding="utf-8", newline="\n") as f:
-                json.dump({k: pseudo(k) for k in sorted(strings)}, f, ensure_ascii=False, indent=2)
+                json.dump({k: pseudo(strings[k]) for k in sorted(strings)}, f, ensure_ascii=False, indent=2)
         print(f"{lang}: {len(game)} game strings, {len(ui)} window strings")
         return
     stale = []

@@ -16,7 +16,7 @@ cargo test --manifest-path studio/Cargo.toml --workspace --locked
 
 Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
 
-ctest's `lang_strings` checks that `lang/` lists every translatable string; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` ([translations](translations.md)).
+ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` ([translations](translations.md)).
 
 ## Running the game unattended
 

@@ -54,7 +54,7 @@ bool free_to_go()
 void give_up(const char* why)
 {
     ps2_log("[move] not going: %s", why);
-    imoq_party_notice(TR("You couldn't be moved now."));
+    imoq_party_notice(TR("move.you_couldnt_be_moved_now", "You couldn't be moved now."));
     g_state = kNone;
 }
 

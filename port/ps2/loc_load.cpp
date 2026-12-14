@@ -29,18 +29,6 @@ bool read_file(const std::filesystem::path& p, std::string* out)
     return true;
 }
 
-// The game's line ends (NULs) and line breaks, which a translation keeps.
-std::string lines(const std::string& s)
-{
-    std::string out;
-    for (char c : s) {
-        if (c == '\0' || c == '\n') {
-            out += c;
-        }
-    }
-    return out;
-}
-
 // UTF-8 as the game's Shift-JIS, NUL by NUL.
 bool encode_lines(const std::string& utf8, std::string* out)
 {
@@ -82,26 +70,16 @@ int read_table(const std::filesystem::path& file, bool game, Table* table)
         return 0;
     }
     int count = 0;
-    for (const auto& [english_in, value] : json.members()) {
-        if (!value.is_string() || value.str().empty() || value.str() == english_in) {
+    for (const auto& [id, value] : json.members()) {
+        if (!value.is_string() || value.str().empty()) {
             continue;
         }
-        std::string english = english_in, translation = value.str();
-        if (game) {
-            if (!encode_lines(english_in, &english) || !encode_lines(value.str(), &translation)) {
-                ps2_log("[lang] %s: \"%s\": a character the game's text can't hold: left out", file.u8string().c_str(), english_in.c_str());
-                continue;
-            }
-        }
-        if (lines(english) != lines(translation)) {
-            ps2_log("[lang] %s: \"%s\": the translation needs the same line ends: left out", file.u8string().c_str(), english_in.c_str());
+        std::string translation = value.str();
+        if (game && !encode_lines(value.str(), &translation)) {
+            ps2_log("[lang] %s: \"%s\": a character the game's text can't hold: left out", file.u8string().c_str(), id.c_str());
             continue;
         }
-        if (PC_LocShape(english) != PC_LocShape(translation)) {
-            ps2_log("[lang] %s: \"%s\": the translation needs the same %%-codes and {n} places: left out", file.u8string().c_str(), english_in.c_str());
-            continue;
-        }
-        (*table)[english] = translation;
+        (*table)[id].text = std::move(translation); // (its shape: checked at its first use, loc.cpp)
         count++;
     }
     return count;
@@ -123,6 +101,7 @@ std::string PC_LocGameToUi(const std::string& game)
 void PC_LocLoad(const std::vector<std::filesystem::path>& mod_folders)
 {
 #ifdef IMOQ_HAVE_ASSETS
+    PC_LocSetLog([](const char* id, const char* why) { ps2_log("[lang] \"%s\": %s: the English is shown", id, why); });
     for (const std::filesystem::path& mod : mod_folders) {
         std::filesystem::path lang = mod / "LANG";
         std::error_code ec;
