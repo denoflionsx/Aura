@@ -8,6 +8,9 @@
 #include "host/input.h"
 #include "host/settings.h"
 #include "ps2/audio.h"
+#ifndef _WIN32
+#include "host/aura_icon.inc" // (tools/make_aura_icon.py: the Aura mark)
+#endif
 #include "ps2/clock.h"
 #include "ps2/movie.h"
 #include "ps2/ps2.h"
@@ -216,6 +219,14 @@ bool init(const Options& options)
     g_title = g_title_shown = options.title;
     g_window = SDL_CreateWindow(options.title.c_str(), win_w, win_h, flags);
     if (!g_window) { SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError()); return false; }
+#ifndef _WIN32
+    // (Windows takes the executable's icon 1, port/host/aura.ico, by the hints above)
+    if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kAuraIconSize, kAuraIconSize, SDL_PIXELFORMAT_RGBA32,
+            const_cast<unsigned char*>(kAuraIcon), kAuraIconSize * 4)) {
+        SDL_SetWindowIcon(g_window, icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
     update_window_aspect();
 
 #ifdef IMOQ_VULKAN

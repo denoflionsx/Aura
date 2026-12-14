@@ -1174,7 +1174,7 @@ int main(int argc, char** argv)
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
     }
 #endif
-    host::set_title(port::game_name(ps2::cdvd_boot_file())); // the game on the disc
+    host::set_title(port::window_title(ps2::cdvd_boot_file())); // "Aura - " and the game on the disc
 
     ps2::sound_rpc_init();
     // The game (or the self test) gives its entry point and hooks in one call (game_hooks.h).

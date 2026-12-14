@@ -619,18 +619,10 @@ if(MINGW AND CMAKE_OBJCOPY)
         VERBATIM)
 endif()
 
-set(IMOQ_ICON_ISO "" CACHE FILEPATH "Optional Quarantine disc image for the Windows icon")
-if(WIN32 AND IMOQ_ICON_ISO)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(icon "${CMAKE_CURRENT_BINARY_DIR}/imoq.ico")
-    add_custom_command(OUTPUT "${icon}"
-        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${IMOQ_ICON_ISO}" "${icon}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/ccs_extract.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_files.inc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_offsets.inc"
-        COMMENT "Making the executable's icon from ${IMOQ_ICON_ISO}")
-    # Icon 1 is also the window's (host_sdl.cpp: SDL_HINT_WINDOWS_INTRESOURCE_ICON).
+if(WIN32)
+    # The Aura mark (tools/make_aura_icon.py). Icon 1 is also the window's (host_sdl.cpp:
+    # SDL_HINT_WINDOWS_INTRESOURCE_ICON); elsewhere the window's is port/host/aura_icon.inc.
+    set(icon "${CMAKE_CURRENT_SOURCE_DIR}/port/host/aura.ico")
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n")
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon}")
     target_sources(imoq PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc")

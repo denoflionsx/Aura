@@ -140,8 +140,6 @@ def package(platform, args, version, commit, built):
     build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
     if not args.no_build:
         command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON"]
-        if windows:
-            command.append("-DIMOQ_ICON_ISO=" + os.environ.get("IMOQ_ICON_ISO", ""))
         subprocess.run(command, cwd=ROOT, check=True)
         subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
         subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)

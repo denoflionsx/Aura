@@ -10,7 +10,7 @@
 namespace host {
 
 struct Options {
-    std::string title = "IMOQ"; // until set_title (main.cpp: the game's name, once the disc is read)
+    std::string title = "Aura"; // until set_title (main.cpp: "Aura - " and the game's name, once the disc is read)
     int scale = 2;
     bool fullscreen = false;
 };
