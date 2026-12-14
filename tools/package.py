@@ -146,7 +146,7 @@ def package(platform, args, version, commit, built):
         programs = ("imoq_mmo", "imoq_mmo_lobby", "imoq_mmo_bot")
         binaries = [ROOT / "mmo/target" / target / "release" / (name + suffix) for name in programs]
         docs = [ROOT / "docs/mmo-admins.md", ROOT / "mmo/imoq_mmo.ini.example"]
-        name = f"imoq_mmo-{version}-{platform}"
+        name = f"Aura-server-{version}-{platform}"
     else:
         preset = platform.removesuffix("-x64") + ("" if windows else "-release")
         build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
