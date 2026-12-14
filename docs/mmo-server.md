@@ -381,8 +381,11 @@ Steps, each checked against the real client before the next:
   stands at the layout's start point. **Listed change, respawn:** a group all killed comes back
   `--respawn` seconds on (300; 30 until 2026-12-12), only once no player is within 3000; a used
   portal can open again after the same wait and once everyone has left it (`Spawner::again`:
-  before, it opened again under the player who had just beaten it) (the game's circle is gone by then, so the client shows no circle for
-  it). Without a layout (a field the tables don't know) the old ring spawners stay. Live
+  before, it opened again under the player who had just beaten it). A player arriving while a portal is cleared (back from town before the field closed, a
+  minute after its last player left) is told so (kLoot 6, `what` 2: `send_used_portals`), and
+  their game, which loaded the field fresh, takes that circle away (`PC_NetCircleUsed`). When a
+  cleared portal is back, everyone there hears so (`what` 3) and their games make its circle again
+  as it was (`circle_back`, from the parameters kept as it went). Without a layout (a field the tables don't know) the old ring spawners stay. Live
   (`IMOQ_TEST_GOTO`): all four portals of 0-13-26 opened, two held boxes, the others' groups and
   the free groups died with experience, and groups came back out of sight.
 - **The seams:** a field wraps every 48000 and each game reports its Kite in the copy nearest
