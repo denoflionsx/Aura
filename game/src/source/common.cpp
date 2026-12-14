@@ -1665,7 +1665,13 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                     PC_UiCritical(t); // (port/game/ui_state.cpp: the hit's number is a critical's)
                 }
 
-                if (con->dying && (charType & 0x60) && static_cast<ccEnemy*>(t)->entParam.entRoot && rand() % 100 <= con->dying) {
+                // Retail read the target as an enemy whatever it was: ((ccEnemy*)t)->entParam.entRoot.
+                // On a party member that offset (0x140) is weaponPos[0], set while the weapon is
+                // loaded, so a "dying" attack (a Risky Treasure's explosion) took 3/4 of Kite's HP.
+                // Read the field the target really has, so the result does not depend on layout.
+                const bool rooted = (charType & 7) ? ((ccSpcChar*)t)->weaponPos[0] != nullptr : ((ccEnemy*)t)->entParam.entRoot != 0;
+
+                if (con->dying && !(charType & 0x80) && rooted && rand() % 100 <= con->dying) {
                     int hp = t->HP * 3 / 4;
 
                     if (dmg < hp) {
