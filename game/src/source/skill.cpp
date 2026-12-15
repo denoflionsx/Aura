@@ -2792,7 +2792,7 @@ void ccSkill::FallSystem()
                 m_effElm->m_skillPtr = this;
             }
         }
-        else if ((count - TC1) % fsDelay[level - 1] == 0) {
+        else if (PS2_MOD(count - TC1, fsDelay[level - 1]) == 0) { // (level 1's delay is 0: the PS2 has no trap)
             if (target && ccCheckTarget(target)) {
                 sceVu0CopyVector(p, tStartPos);
                 zz = p[2];
