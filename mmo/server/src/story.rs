@@ -41,6 +41,9 @@ pub struct Owner {
     /// The story's boss whose event came before they reached its stage (7f: the step runs on the
     /// floor the warp takes them from), until they're there; a change of place keeps it.
     pub held_boss: Option<(i32, usize, Effect)>,
+    /// The steps here that brought an enemy or a boss in: (group, step, type, code). One whose
+    /// enemy still lives when the player drops out plays again next time (`fights_left`).
+    pub fights: Vec<(i32, usize, i32, i32)>,
     /// The frame the story began waiting for their party at a step that brings a boss in (their
     /// members on the way to its stage), until all are in their field or `PARTY_BOSS_WAIT` has gone.
     pub boss_party_since: Option<u64>,
@@ -67,7 +70,7 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(story: Story) -> Owner {
-        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
     }
 
     /// Following `leader` (whose story is `theirs`) from now, or no one: shares when at its progress.
