@@ -12,6 +12,27 @@ case "$platform" in
 esac
 cd "$ROOT/$project"
 
+# The host's settings, the same for every platform built. Cargo applies a target's settings (its
+# CC_*, CFLAGS_* and CARGO_TARGET_*_ variables) to the host's own build tools too when the target
+# is the host (linux-x64 here), so with them set only for that platform each switch between
+# platforms rebuilt the host's tools and nearly everything after them (minutes each, every release).
+if [ "$(uname -s)" = Linux ]; then
+    host_arch=$(uname -m)
+    host=$host_arch-unknown-linux-gnu
+    host_flags="--target=$host_arch-linux-gnu"
+    host_rustflags="-C link-arg=$host_flags -C link-arg=-fuse-ld=lld"
+    host_sysroot=$(arch=$host_arch; . "$ROOT/tools/linux_sysroot.sh"; echo "$IMOQ_LINUX_SYSROOT")
+    if [ -n "$host_sysroot" ]; then
+        host_flags="$host_flags --sysroot=$host_sysroot"
+        host_rustflags="$host_rustflags -C link-arg=--sysroot=$host_sysroot"
+    fi
+    host_key=$(echo "$host" | tr - _)
+    host_cargo_key=CARGO_TARGET_$(echo "$host_key" | tr '[:lower:]' '[:upper:]')
+    export "CC_$host_key=clang" "CXX_$host_key=clang++" "AR_$host_key=llvm-ar"
+    export "CFLAGS_$host_key=$host_flags" "CXXFLAGS_$host_key=$host_flags" "${host_cargo_key}_LINKER=clang"
+    export "${host_cargo_key}_RUSTFLAGS=$host_rustflags"
+fi
+
 for platform do
     (
         case "$platform" in

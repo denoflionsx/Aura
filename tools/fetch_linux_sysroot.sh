@@ -80,6 +80,10 @@ for d in lib lib64 bin sbin; do
     fi
     [ -e "$d" ] || ln -s "usr/$d" "$d"
 done
+# include too: clang reaches the C++ headers as lib/../include (lib is usr/lib), which its
+# dependency files keep as include/...; without the link those paths don't exist, and ninja
+# rebuilds every object each time (a Linux release build took minutes instead of seconds).
+[ -e include ] || ln -s usr/include include
 find . -type l | while read -r l; do
     t=$(readlink "$l")
     case $t in
