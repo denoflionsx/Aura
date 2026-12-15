@@ -42,6 +42,8 @@ struct Conn {
     /// A fragmented message so far (continuation frames).
     partial: Vec<u8>,
     dead: bool,
+    /// Why it closed (for the log): the first reason found.
+    why: String,
     /// The path its upgrade must ask for (the wire's).
     path: &'static str,
 }
@@ -52,7 +54,7 @@ struct State {
     conns: Vec<Conn>,
     next: u64,
     inbox: VecDeque<(Vec<u8>, SocketAddr)>,
-    closed: Vec<SocketAddr>,
+    closed: Vec<(SocketAddr, String)>,
 }
 
 /// The host's packets' way out and in: its UDP socket, and WebSocket clients once listening.
@@ -112,7 +114,8 @@ impl Wire {
     }
 
     /// WebSocket clients gone since last asked (their links end at once, as a DISCONNECT would).
-    pub fn take_closed(&self) -> Vec<SocketAddr> {
+    /// WebSocket connections closed since the last call, each with why (for the log).
+    pub fn take_closed(&self) -> Vec<(SocketAddr, String)> {
         std::mem::take(&mut self.st.borrow_mut().closed)
     }
 
@@ -144,7 +147,7 @@ impl State {
                     let n = self.next;
                     self.next += 1;
                     let addr = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0x100, 0, 0, 0, (n >> 48) as u16, (n >> 32) as u16, (n >> 16) as u16, n as u16), 1, 0, 0));
-                    self.conns.push(Conn { stream, addr, origin: peer.to_string(), open: false, since: Instant::now(), inbuf: Vec::new(), out: Vec::new(), partial: Vec::new(), dead: false, path: self.path });
+                    self.conns.push(Conn { stream, addr, origin: peer.to_string(), open: false, since: Instant::now(), inbuf: Vec::new(), out: Vec::new(), partial: Vec::new(), dead: false, why: String::new(), path: self.path });
                 }
                 Err(_) => break,
             }
@@ -152,14 +155,14 @@ impl State {
         for c in self.conns.iter_mut() {
             c.read(&mut self.inbox);
             if !c.open && c.since.elapsed().as_millis() > HANDSHAKE_MS {
-                c.dead = true;
+                c.die("no handshake in time".into());
             }
             if !c.out.is_empty() {
                 c.write_out();
             }
         }
         for c in self.conns.iter().filter(|c| c.dead && c.open) {
-            self.closed.push(c.addr);
+            self.closed.push((c.addr, c.why.clone()));
         }
         self.conns.retain(|c| !c.dead);
     }
@@ -171,14 +174,14 @@ impl Conn {
         loop {
             match self.stream.read(&mut buf) {
                 Ok(0) => {
-                    self.dead = true;
+                    self.die("the client or its proxy closed the connection".into());
                     break;
                 }
                 Ok(n) => self.inbuf.extend_from_slice(&buf[..n]),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => {
-                    self.dead = true;
+                Err(e) => {
+                    self.die(format!("reading failed: {e}"));
                     break;
                 }
             }
@@ -192,18 +195,18 @@ impl Conn {
         while self.open && !self.dead {
             match parse(&self.inbuf) {
                 Parsed::More => break,
-                Parsed::Bad => self.fail(1002),
+                Parsed::Bad => self.fail(1002, "a bad frame"),
                 Parsed::Frame { fin, op, payload, used } => {
                     self.inbuf.drain(..used);
                     match op {
                         0x0 | 0x1 | 0x2 => {
                             if op != 0 && !self.partial.is_empty() {
-                                self.fail(1002);
+                                self.fail(1002, "a new message inside a fragmented one");
                                 break;
                             }
                             self.partial.extend_from_slice(&payload);
                             if self.partial.len() > MAX_MESSAGE {
-                                self.fail(1009);
+                                self.fail(1009, "a message over 64 KB");
                                 break;
                             }
                             if fin {
@@ -215,32 +218,40 @@ impl Conn {
                         }
                         0x8 => {
                             let code = if payload.len() >= 2 { payload[..2].to_vec() } else { Vec::new() };
+                            let n = if code.len() == 2 { u16::from_be_bytes([code[0], code[1]]) as i32 } else { -1 };
                             frame(&mut self.out, 0x8, &code);
                             self.write_out();
-                            self.dead = true;
+                            self.die(format!("the client closed it (code {n})"));
                         }
                         0x9 => {
                             frame(&mut self.out, 0xA, &payload);
                             self.write_out();
                         }
                         0xA => {}
-                        _ => self.fail(1002),
+                        _ => self.fail(1002, "an unknown opcode"),
                     }
                 }
             }
         }
     }
 
-    fn fail(&mut self, code: u16) {
+    fn fail(&mut self, code: u16, why: &str) {
         frame(&mut self.out, 0x8, &code.to_be_bytes());
         self.write_out();
-        self.dead = true;
+        self.die(format!("{why} (closed with {code})"));
+    }
+
+    fn die(&mut self, why: String) {
+        if !self.dead {
+            self.dead = true;
+            self.why = why;
+        }
     }
 
     fn handshake(&mut self) {
         let Some(end) = self.inbuf.windows(4).position(|w| w == b"\r\n\r\n") else {
             if self.inbuf.len() > 8192 {
-                self.dead = true;
+                self.die("a handshake over 8 KB".into());
             }
             return;
         };
@@ -293,7 +304,7 @@ impl Conn {
         while !self.out.is_empty() {
             match self.stream.write(&self.out) {
                 Ok(0) => {
-                    self.dead = true;
+                    self.die("writing failed: nothing written".into());
                     return;
                 }
                 Ok(n) => {
@@ -301,14 +312,14 @@ impl Conn {
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => {
-                    self.dead = true;
+                Err(e) => {
+                    self.die(format!("writing failed: {e}"));
                     return;
                 }
             }
         }
         if self.out.len() > MAX_BACKLOG {
-            self.dead = true;
+            self.die(format!("over 1 MB waiting to be sent ({} bytes): the client isn't reading", self.out.len()));
         }
     }
 }
