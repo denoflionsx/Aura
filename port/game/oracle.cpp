@@ -38,6 +38,7 @@
 #include "source/ccSaveData.h"
 #include "source/equiptbl.h"
 #include "source/gamectrl.h"
+#include "source/mother.h"
 #include "source/player.h"
 #include "system/libccs2.h"
 #include "source/hit.h"
@@ -538,6 +539,21 @@ void PC_OracleFrame()
     test_gear(); // (Kite in The World: the save in play, a server's kept copy included)
     test_conditions(kite);
     test_fight(kite);
+    // IMOQ_TEST_DOWN_MEMBER=1 (testing revivals): once in a fight, party member 2 takes a hit of all
+    // his HP from Kite's side, so he goes down the game's own way
+    static int down_member = -1;
+    if (down_member < 0) {
+        const char* e = getenv("IMOQ_TEST_DOWN_MEMBER");
+        down_member = e && *e && *e != '0' ? 1 : 0;
+    }
+    if (down_member == 1 && game->inBattle) {
+        ccChar* m = ccPartyManager.GetMemberChar(1);
+        if (m && !m->condition.dead && m->HP > 0) {
+            down_member = 2;
+            ps2_log("[oracle] IMOQ_TEST_DOWN_MEMBER: %s goes down (HP %d)", m->base && m->base->name ? m->base->name : "member 2", (int)m->HP);
+            m->EntryAffect(kite, 1, m->HP, 1, 0);
+        }
+    }
     if (want <= 0) {
         return;
     }
