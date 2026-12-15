@@ -1553,6 +1553,8 @@ impl Field {
                             format!("its enemies live: {}", left.join(", "))
                         } else if boxed {
                             "its box isn't opened".to_string()
+                        } else if due == u64::MAX {
+                            "a dungeon room's portal, done: it doesn't open again".to_string()
                         } else if frame < due {
                             format!("it opens again in {} s", (due - frame) / FRAMES_PER_SECOND as u64)
                         } else {
