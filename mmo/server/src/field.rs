@@ -252,6 +252,11 @@ pub struct Field {
     pub dungeon: Option<Dungeon>,
     /// A dungeon floor's players' rooms, as last told to them (kServe with that block).
     pub rooms: std::collections::BTreeMap<Peer, i8>,
+    /// Where each player's game last said they were, in its own coordinates. The server's copy
+    /// (`unwrap_pos`) runs on across the seams, any number of field sizes away after a long walk
+    /// one way; what is sent to a game goes in the copy nearest this (`for_game`), as its own
+    /// folding takes back only one field size (an untargetable enemy, a field away).
+    pub reported: std::collections::BTreeMap<Peer, [f32; 3]>,
     /// The virtual peer it speaks as.
     pub peer: Peer,
     pub zone: Zone,
@@ -426,6 +431,7 @@ impl Field {
             stage: (place.area == 1 && place.zone < 0 && place.story >= 0 && imoq_world::boss::stage_archive(-place.zone).is_some()).then_some(-place.zone),
             dungeon: None,
             rooms: std::collections::BTreeMap::new(),
+            reported: std::collections::BTreeMap::new(),
             peer,
             code,
             own_kinds,
@@ -479,6 +485,13 @@ impl Field {
         self.near_copy(pos, near)
     }
 
+    /// `pos` in the copy nearest where player `peer`'s game says they are (`reported`; the
+    /// server's copy of them if it hasn't said yet).
+    pub fn for_game(&self, peer: Peer, pos: [f32; 3]) -> [f32; 3] {
+        let at = self.reported.get(&peer).copied().or_else(|| self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos));
+        at.map_or(pos, |at| self.near_copy(pos, at))
+    }
+
     /// `pos` moved by whole field sizes to the copy nearest `to` (the field wraps at its edges).
     pub fn near_copy(&self, pos: [f32; 3], to: [f32; 3]) -> [f32; 3] {
         imoq_world::near_copy(self.zone.wrap, pos, to)
@@ -521,6 +534,7 @@ impl Field {
         self.hp.remove(&peer);
         self.bags.remove(&peer);
         self.rooms.remove(&peer);
+        self.reported.remove(&peer);
         self.broken.remove(&peer);
         self.told_used.retain(|&p| p != peer);
         self.zone.remove_player(peer as PlayerId);
@@ -1838,7 +1852,7 @@ impl Field {
             .players
             .iter()
             .filter(|&&p| !self.arriving(p))
-            .filter_map(|&p| self.zone.players.iter().find(|q| q.id == p as PlayerId).map(|q| (p, q.pos)))
+            .filter_map(|&p| self.zone.players.iter().find(|q| q.id == p as PlayerId).map(|q| (p, self.for_game(p, q.pos))))
             .collect();
         let wrap = self.zone.wrap;
         // (a floor's: only to players in the box's room, whose game makes it there)
@@ -1927,7 +1941,7 @@ impl Field {
         self.next_roll = (self.next_roll + 1) & 0x7FFF;
         self.next_roll = self.next_roll.max(1);
         for &p in &players {
-            let ppos = self.zone.players.iter().find(|q| q.id == p as PlayerId).map_or(pos, |q| self.near_copy(pos, q.pos));
+            let ppos = self.for_game(p, pos);
             out.push(Out::To { peer: p, data: proto::loot_offer(id, item, ppos, &name), reliable: true });
         }
         let r = Roll { id, item, name, players, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
@@ -2382,8 +2396,8 @@ impl Field {
             .iter()
             .filter(|e| room.is_none_or(|r| self.room_at(e.pos).map(|x| x as i32) == Some(r)))
             .map(|e| {
-                // in the copy of the field nearest this player (as their game reports theirs)
-                let pos = self.near_copy(e.pos, me.pos);
+                // in the copy of the field nearest where their game has them
+                let pos = self.for_game(peer, e.pos);
                 let entry = EnemyEntry {
                     id: wire_id(e.id),
                     kind: e.kind as i16,
@@ -2398,7 +2412,7 @@ impl Field {
                     dir: e.dirc,
                     conditions: e.cond_bits(),
                 };
-                (dist2d(pos, me.pos), entry)
+                (self.wrapped_dist(e.pos, me.pos), entry)
             })
             .filter(|(d, _)| *d <= SNAPSHOT_REACH)
             .collect();

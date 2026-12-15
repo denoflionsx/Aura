@@ -2470,3 +2470,25 @@ fn cleared_portals_told_to_arriving_players() {
     }
     assert_eq!(back, vec![proto::loot_gone(3, [1000.0, 0.0, 0.0])], "back, once");
 }
+
+#[test]
+fn enemies_are_sent_where_the_players_game_has_them() {
+    // A player who walked one way across the seams: the server's copy of them is two field sizes
+    // out, their game's own position inside the field. An enemy beside them goes to their game in
+    // the game's copy (it folds back only one field size: the enemy showed a field away,
+    // untargetable, in Delta Sleepy Law's March and 131139150).
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.zone.wrap = [48000.0, 48000.0];
+    f.enter(Player::new(&t, 1, [1000.0, -95000.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
+    f.reported.insert(1, [1000.0, 1000.0, 0.0]);
+    f.zone.spawn(0, [1200.0, 1000.0, 0.0], 0.0).unwrap();
+    let snap = f.snapshot(1, 0).unwrap();
+    assert_eq!(snap[1], 1, "the enemy is within reach");
+    let at = |o: usize| f32::from_le_bytes([snap[o], snap[o + 1], snap[o + 2], snap[o + 3]]);
+    assert_eq!((at(12 + 14), at(12 + 18)), (1200.0, 1000.0), "in the game's copy");
+    assert_eq!(f.for_game(1, [1200.0, 1000.0 - 96000.0, 0.0]), [1200.0, 1000.0, 0.0]);
+    // gone: the server's copy again
+    f.leave(1);
+    assert!(f.reported.is_empty());
+}
