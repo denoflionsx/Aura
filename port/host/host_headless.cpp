@@ -273,3 +273,8 @@ const char* name()
 }
 
 } // namespace host
+
+// Tests (debug_tools.cpp IMOQ_TEST_DOOR_SHOTS): screenshots are the SDL host's.
+extern "C" void PC_TestShots(int)
+{
+}

@@ -594,6 +594,7 @@ void test_rooms_frame()
 
 
 extern "C" void PC_TestHoldStick(int ly); // port/ps2/libpad.cpp
+extern "C" void PC_TestShots(int n);       // port/host/host_sdl.cpp (other hosts: none)
 
 // IMOQ_TEST_DOOR=N (testing, seamless room changes): in a dungeon, N times, Kite stood one cell before
 // one of his room's doors, he and the camera turned to it, and the stick held forward until he is
@@ -644,6 +645,11 @@ void test_door_frame()
                 since = 0;
             }
             door_log(frame, state == 2 ? since : -1);
+            // IMOQ_TEST_DOOR_SHOTS=N: the first walk's N rendered frames from a few before the door
+            static const int shots = getenv("IMOQ_TEST_DOOR_SHOTS") ? atoi(getenv("IMOQ_TEST_DOOR_SHOTS")) : 0;
+            if (shots > 0 && done == 0 && state == 1 && frame == 34) {
+                PC_TestShots(shots);
+            }
             if (state == 2 && ++since == 30) {
                 PC_TestHoldStick(-1);
             }

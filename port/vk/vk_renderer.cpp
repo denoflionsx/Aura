@@ -527,6 +527,7 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     destroy_scene_targets();
 
     scene_w_ = w; scene_h_ = h; scene_samples_ = samples;
+    scene_drawn_ = false;
     bool msaa = (samples != VK_SAMPLE_COUNT_1_BIT);
     VkFormat ds_fmt = ctx_.depth_stencil_format();
     constexpr VkImageUsageFlags kColSamp = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -2066,9 +2067,20 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
     uint32_t rw = 0, rh = 0;
     compute_render_resolution(swap_ext.width, swap_ext.height, fixed_aspect, s, rw, rh);
     VkSampleCountFlagBits samples = (s.msaa_samples >= 4) ? VK_SAMPLE_COUNT_4_BIT : (s.msaa_samples >= 2) ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
+    const uint32_t drawn_w = scene_w_, drawn_h = scene_h_;
     if (!ensure_scene_targets(rw, rh, samples)) { swapchain_.end_frame(fi, img_idx); return false; }
 
-    record_scene_commands(cmd, fi, pair, interp_alpha, s);
+    // Holding the picture (render::hold_picture: a seamless room change): the last picture drawn,
+    // still in the scene target, is shown again; the game's frames meanwhile only retire meshes.
+    // A resize lost it: then the game's frames are drawn as ever.
+    const bool held = render::picture_held() && scene_drawn_ && drawn_w == scene_w_ && drawn_h == scene_h_;
+    if (held) {
+        assets_.apply_frame_invalidations(pair.curr->frame_id, pair.curr->invalidated_meshes);
+    }
+    else {
+        record_scene_commands(cmd, fi, pair, interp_alpha, s);
+        scene_drawn_ = true;
+    }
 
     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     run_present_pass(cmd, fi, img_idx, scene_color_1x_.view, scene_w_, scene_h_, fixed_aspect, fixed_aspect_ratio, s, draw_imgui);

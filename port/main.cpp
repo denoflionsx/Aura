@@ -10,6 +10,7 @@
 extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
 #endif
 #include "ps2/timestep.h"
+#include "render/scene_capture.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -1691,7 +1692,9 @@ int main(int argc, char** argv)
             auto wait_limit = std::chrono::steady_clock::now()
                 + (sim_fps > 0.0 ? std::chrono::seconds(2) : std::chrono::milliseconds(33));
             ps2::wait_for_frame_end(syncv_before, wait_limit);
-            if (sim_fps > 0.0) {
+            // A held picture (a seamless room change, render::hold_picture): nobody sees the game's
+            // frames meanwhile, so the next comes as soon as the game has finished this one.
+            if (sim_fps > 0.0 || render::picture_held()) {
                 next = std::chrono::steady_clock::now();
                 continue;
             }
@@ -1750,6 +1753,11 @@ int main(int argc, char** argv)
             while (ps2::syncv_count() == calls && std::chrono::steady_clock::now() < until) {
                 std::this_thread::sleep_for(std::chrono::microseconds(100));
             }
+            next = std::chrono::steady_clock::now();
+            continue;
+        }
+        if (render::picture_held()) { // (as with a dynamic timestep above: unseen frames come unpaced)
+            ps2::wait_for_frame_end(syncv_before, now + std::chrono::milliseconds(33));
             next = std::chrono::steady_clock::now();
             continue;
         }

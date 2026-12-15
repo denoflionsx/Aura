@@ -167,9 +167,16 @@ SDL_FRect picture_rect(int out_w, int out_h)
     return dst;
 }
 
+std::atomic<int> g_test_shots { 0 }; // PC_TestShots
+
 bool screenshot_due(long& out_id)
 {
     if (g_in_status) return false;
+    if (g_test_shots.load() > 0) { // (a test's run of shots: every rendered frame)
+        g_test_shots--;
+        out_id = g_frame;
+        return true;
+    }
     static const long shot = [] { const char* e = std::getenv("IMOQ_SCREENSHOT"); return e && *e ? std::atol(e) : -1L; }();
     static const long every = [] { const char* e = std::getenv("IMOQ_SCREENSHOT_EVERY"); return e && *e ? std::atol(e) : 0L; }();
     static const bool by_swaps = [] {
@@ -774,3 +781,10 @@ const char* name()
 }
 
 } // namespace host
+
+// Tests (debug_tools.cpp IMOQ_TEST_DOOR_SHOTS): a screenshot of each of the next n rendered frames
+// (screenshotN.bmp in the working folder, N the rendered frame).
+extern "C" void PC_TestShots(int n)
+{
+    host::g_test_shots = n;
+}

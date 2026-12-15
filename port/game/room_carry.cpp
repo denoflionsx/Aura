@@ -2,13 +2,16 @@
 // through a dungeon door carries on in the next room. Kite keeps the way he was facing and his run's
 // step, and the party comes through behind him where they were, instead of the game's fresh start
 // (Kite turned square to the door, standing a frame, the party placed ahead of him, standing).
-// The camera needs nothing: within a floor the game keeps its angle and distance (cameraInit).
+// The camera needs nothing: within a floor the game keeps its angle and distance (cameraInit). The
+// screen holds the old room's last picture through the change instead of fading to black
+// (PC_VkHoldPicture), until the new room has faded in.
 #include "pc_frames.h"
 #include "pc_room.h"
 #include "portability.h"
 #include "source/party.h"
 #include "source/player.h"
 #include "source/spcchar.h"
+#include "pc_vk_render.h"
 
 #include <cmath>
 
@@ -91,6 +94,7 @@ void PC_RoomDoorTaken(float* nxt)
         g_carry.frame = k->anm->frameNow;
     }
     g_carry.at = (unsigned)gSwapCount.load();
+    PC_VkHoldPicture(1); // (the old room's last picture through the change)
     if (PC_RoomTiming()) {
         ps2_log("[room] carried: facing %.3f (the door's way %.3f), act %d frame %u", facing, nxt[3], g_carry.act, g_carry.frame);
     }
@@ -127,4 +131,9 @@ void PC_RoomCarryAnim(int act, unsigned* frameNow)
             ps2_log("[room] Kite's step carried on: act %d frame %u", act, g_carry.frame);
         }
     }
+}
+
+void PC_RoomHoldEnd()
+{
+    PC_VkHoldPictureUntilDrawn(); // (the room comes a frame or two after its fade-in)
 }

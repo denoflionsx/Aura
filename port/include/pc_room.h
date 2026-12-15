@@ -17,5 +17,8 @@ void PC_RoomDoorTaken(float* nxt);
 int PC_RoomCarryMember(int slot, const float* kite, float facing, float* out);
 void PC_RoomCarryPlaced();
 void PC_RoomCarryAnim(int act, unsigned* frameNow);
+// The picture through a door change: the old room's last held on screen from the door (no fade to
+// black) until the new room has faded in (mother.cpp ccSetupGameCtrl: PC_RoomHoldEnd).
+void PC_RoomHoldEnd();
 
 #endif

@@ -223,7 +223,9 @@ card's `BASLUS-20564DOTHACK` folder, renaming its `BASLUS-20564IMOQTEST` header 
 run `--quick-start 1 --warp-to 14:0`. For a party, `IMOQ_TEST_GATE=A,B,C` gates from town to those
 keywords, `IMOQ_TEST_PARTY_ADD=1` first invites up to two members Kite holds addresses for, and
 `IMOQ_TEST_INTO_DUNGEON=1` enters the field's dungeon (`IMOQ_TEST_GATE=0,13,28` with quick-start
-file 1's save).
+file 1's save). `IMOQ_TEST_DOOR_SHOTS=N` (SDL host) saves the first walk's next N rendered frames as
+`screenshotN.bmp` from a few frames before the door, to see the change itself; `IMOQ_ROOM_TIMING=1`
+logs each step of the change, ending with `picture let go` on Quick and Instant.
 
 ### After a game over: the desktop and The World again
 

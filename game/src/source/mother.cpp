@@ -833,11 +833,13 @@ static void ccSetupGameCtrl()
     FlipOn(game);
     ccDeleteAllThread();
     ccSys->SetClearColor(0);
+    PC_RoomTime("threads deleted");
 
     game->fade->SendPacket();
     ccBreathThread(1);
     game->fade->SendPacket();
     ccBreathThread(1);
+    PC_RoomTime("two frames waited");
     ClearBattle(game);
 
     font = fontDef;
@@ -850,8 +852,10 @@ static void ccSetupGameCtrl()
     ccStartThEvent();
 
     worldman->SetEventData();
+    PC_RoomTime("battle cleared, event data");
 
     ccEnableThEvent(0);
+    PC_RoomTime("event thread: phase 0");
     if (game->request[0]) {
         return;
     }
@@ -886,9 +890,12 @@ static void ccSetupGameCtrl()
         break;
     }
 
+    PC_RoomTime("file lists");
     ccFileExistCheck(0);
+    PC_RoomTime("files checked");
 
     ccEnableThEvent(2);
+    PC_RoomTime("event thread: phase 2");
     if (game->request[0]) {
         return;
     }
@@ -1005,6 +1012,7 @@ static void ccSetupGameCtrl()
     }
     game->fade->DeleteFade(fn);
     PC_RoomTime("faded in");
+    PC_RoomHoldEnd(); // (port: the old room's picture held through a seamless door change)
 
     game->setupMode = 0;
     scFadeDef->Init();

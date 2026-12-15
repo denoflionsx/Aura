@@ -5,6 +5,7 @@
 #include "host/settings.h"
 #include "ps2/clock.h"
 #include "ps2/ps2.h"
+#include "render/scene_capture.h"
 
 #include <algorithm>
 #include <atomic>
@@ -138,7 +139,12 @@ void PC_TimestepAdvance(int frameRate)
             ps2::g_ts.has_prev = true;
         } else {
             auto now = std::chrono::steady_clock::now();
-            if (ps2::g_ts.has_prev) {
+            if (render::picture_held()) {
+                // A held picture (a seamless room change): its unseen frames run unpaced (main.cpp),
+                // each a whole game tick, so the change's fades and waits take as few as they can.
+                dt_sec = std::clamp(frameRate, 1, 4) / ps2::kNtscFieldHz;
+            }
+            else if (ps2::g_ts.has_prev) {
                 dt_sec = std::chrono::duration<double>(now - ps2::g_prev_time).count();
             }
             ps2::g_prev_time = now;
