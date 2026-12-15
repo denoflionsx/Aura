@@ -474,6 +474,8 @@ struct Conn {
     left_town: Option<u64>,
     /// Their Zeit Statue best times, once needed (the account's, else the game's starting list).
     time_ranks: Option<store::TimeRanks>,
+    /// Their character's used Springs of Myst (`Account::springs`), read when it's chosen.
+    springs: Vec<[i32; 2]>,
     /// Their character's story as the server keeps it (milestone 7b), once their account is known.
     story: Option<Story>,
     /// Their account's role, as the other games show it (roles.rs).
@@ -938,6 +940,29 @@ impl Server {
                         }
                         outs
                     }
+                    Some(l @ proto::Loot::Spring { .. }) => {
+                        // A spring the character used on an earlier visit gives nothing: the server's
+                        // own record of it, as the game's save keeps one (`SetFountain`, `CheckFountain`).
+                        let c = self.conns.get_mut(&peer).unwrap();
+                        let spring = [key.zone, c.state.map_or(0, |s| s.server as i32)];
+                        if c.springs.contains(&spring) {
+                            f.spring_spent.insert(peer);
+                        }
+                        else {
+                            f.spring_spent.remove(&peer);
+                        }
+                        let outs = f.take_loot(peer, l);
+                        if f.spring_gave(peer) && store::add_spring(&mut c.springs, spring) && self.args.keep {
+                            if let Some(k) = c.key.clone() {
+                                let mut account = self.store.load(&k).unwrap_or(store::Account { key: k.clone(), ..Default::default() });
+                                account.springs = c.springs.clone();
+                                if self.store.save(&account).is_err() {
+                                    log(&format!("characters: {}'s used springs couldn't be written", c.name));
+                                }
+                            }
+                        }
+                        outs
+                    }
                     Some(l) => f.take_loot(peer, l),
                     None => Vec::new(),
                 },
@@ -1347,7 +1372,9 @@ impl Server {
         self.offers.retain(|o| o.from_key != key); // (back since: they play the character as it was kept)
         let mut account = self.store.load(&key);
         let story = account.as_mut().and_then(|a| self.kept_story(a));
+        let springs = account.as_ref().map(|a| a.springs.clone()).unwrap_or_default();
         let Some(c) = self.conns.get_mut(&peer) else { return };
+        c.springs = springs;
         if let (Some(h), None) = (&mut self.scripts, &c.key) {
             h.player_joined(peer, &c.name);
             h.player_account(peer, &key);
