@@ -280,7 +280,7 @@ fn a_guest_over_a_websocket_plays_as_one_over_udp() {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(hev.iter().any(|e| matches!(e, Event::Left { peer, why } if *peer == web && why == "left")), "{hev:?}");
+    assert!(hev.iter().any(|e| matches!(e, Event::Left { peer, why } if *peer == web && why.starts_with("left"))), "{hev:?}");
 }
 
 #[test]

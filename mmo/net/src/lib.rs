@@ -1011,9 +1011,12 @@ impl Host {
                 Err(_) => break,
             }
         }
-        for a in self.sock.take_closed() {
+        for (a, why) in self.sock.take_closed() {
             if let Some(id) = self.links.values().find(|l| l.addr == a).map(|l| l.id) {
                 self.drop_guest(id, "left"); // (its WebSocket closed)
+                if let (Some(Event::Left { why: w, .. }), false) = (self.events.back_mut(), why.is_empty()) {
+                    *w = format!("left: {why}"); // (the server's log: why the WebSocket closed; the others see "left")
+                }
             }
         }
         self.lobby_tick(t);

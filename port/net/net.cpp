@@ -408,9 +408,13 @@ struct Session::Impl {
             std::lock_guard<std::mutex> lock(s->ws_mutex);
             if (s->ws_why.empty()) {
                 s->ws_why = s->ws_open ? "the connection to the server closed" : "can't reach the server";
+                // (the close code says who: 1006, no close frame: the network or a proxy dropped it;
+                // 1000/1001, closed cleanly; 1002/1009, the server refused a message)
+                s->ws_why += " (code " + std::to_string(e->code) + (e->wasClean ? "" : ", not clean");
                 if (e->reason[0]) {
-                    s->ws_why += std::string(" (") + e->reason + ")";
+                    s->ws_why += std::string(": ") + e->reason;
                 }
+                s->ws_why += ")";
             }
         }
         s->ws_closed = true;
