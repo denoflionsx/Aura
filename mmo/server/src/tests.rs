@@ -1133,6 +1133,23 @@ fn a_players_story_runs_on_the_server() {
     g.send(HOST, APP_CHANNEL, &[proto::K_STORY_INPUT, proto::INPUT_BBS, 3, 0, 0, 0, 3], true);
     run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
     assert_eq!(s.stories.values().next().unwrap().runner.story.bbs(3, 0), 0);
+    // dropped out mid-fight (a crash): the step whose enemy still lives is unplayed, so it plays
+    // again next time; one whose enemy died stays played
+    let peer = *s.conns.keys().next().unwrap();
+    let key = crate::Key::new(Place { area: 1, zone: -17, floor: -1, block: -1, story: -1 }, 0, peer);
+    let mut f = Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1);
+    f.zone.spawn(0, [0.0; 3], 0.0).unwrap();
+    let (t, code) = f.story_enemies()[0];
+    assert_ne!(t, 0, "a type bit");
+    let ty = t.trailing_zeros() as i32;
+    s.fields.insert(key, f);
+    s.conns.get_mut(&peer).unwrap().field = Some(key);
+    let o = s.stories.get_mut(&peer).unwrap();
+    o.fights = vec![(50, 2, ty, code), (50, 1, ty, code + 1)];
+    s.on_event(imoq_net::Event::Left { peer, why: "test".into() });
+    let story = imoq_data::story::Story::from_capture(&unhex(&s.store.load(&hex(&[8u8; 16])).unwrap().story).unwrap()).unwrap();
+    assert!(!story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
+    assert!(story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 

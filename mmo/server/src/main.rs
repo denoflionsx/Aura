@@ -824,6 +824,7 @@ impl Server {
                 if let Some(h) = &mut self.scripts {
                     h.player_left(peer);
                 }
+                self.fights_left(peer);
                 self.leave_field(peer);
                 self.offers.retain(|o| o.to != peer);
                 if let Some(o) = self.stories.get_mut(&peer) {
@@ -2184,6 +2185,7 @@ impl Server {
                 log(&format!("story: player {p}'s game is at area {} field {} dungeon {} part {} (phase {})", here[0], here[1], here[2], here[3], facts.phase));
                 o.ev_place = here;
                 o.place_notes.clear();
+                o.fights.clear();
                 o.ev_pos.clear(); // (a new scene's event positions)
                 o.held_entries.clear();
                 // an event dungeon's own (`SetEventData`: its edit gimmicks of type 2), first
@@ -2371,8 +2373,32 @@ impl Server {
     }
 
     /// An event's portal or enemies, made in the field the server runs for the story's owner.
+    /// A player dropped out (a crash, a closed window) mid-fight: each step here whose enemy or
+    /// boss still lives is unplayed, so it plays again next time. Their game would never have
+    /// saved it (a PS2 saves only in town), and the step after it waits for that enemy gone: kept
+    /// played, the fight counted as won when they came back (data bug, 14.9, 2026-12-15).
+    fn fights_left(&mut self, peer: Peer) {
+        let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else { return };
+        let (Some(f), Some(o)) = (self.fields.get(&key), self.stories.get_mut(&peer)) else { return };
+        let alive = f.story_enemies();
+        let boss = f.zone.boss.as_ref().filter(|b| !b.down()).map(|b| b.code);
+        for &(grp, ev, ty, code) in &o.fights {
+            let lives = if ty == 7 { boss == Some(code) } else { alive.iter().any(|&(t, id)| t & (1 << ty) != 0 && id == code) };
+            if lives && o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev)) {
+                o.runner.story.set_event_bit(grp, imoq_world::story::step_bit(ev), false);
+                log(&format!("story: player {peer} left with {grp}.{ev}'s enemy {code} alive: it plays again next time"));
+            }
+        }
+        o.fights.clear();
+    }
+
     fn make_entry(&mut self, peer: Peer, grp: i32, ev: usize, e: &imoq_world::story::Effect) {
         use imoq_world::story::Effect;
+        if let (Effect::Entry { ty, code, .. }, Some(o)) = (e, self.stories.get_mut(&peer)) {
+            if !o.fights.contains(&(grp, ev, *ty, *code)) {
+                o.fights.push((grp, ev, *ty, *code));
+            }
+        }
         match *e {
             Effect::Portal { ty, code, marker, param } => self.event_entry(peer, grp, ev, marker, |f, pos, _| f.event_portal(pos, ty, code, param)),
             Effect::Entry { ty: 7, code, .. } => {
