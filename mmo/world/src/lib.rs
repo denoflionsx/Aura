@@ -40,6 +40,17 @@ use std::sync::Arc;
 pub const FRAMES_PER_SECOND: u32 = 30;
 
 pub type PlayerId = u32;
+
+/// A player's AI party member's id: the player's in its top half, party slot `slot` (1 or 2) in
+/// its low bits, above every player's (a connection's number, below 0xF010).
+pub fn ai_id(owner: PlayerId, slot: u8) -> PlayerId {
+    (owner << 16) | 0xFFF0 | (slot as PlayerId & 3)
+}
+
+/// The player and party slot of an AI party member's id (`ai_id`); None for a player's.
+pub fn ai_parts(id: PlayerId) -> Option<(PlayerId, u8)> {
+    (id & 0xFFFC == 0xFFF0).then(|| (id >> 16, (id & 3) as u8))
+}
 pub type EnemyId = u32;
 
 /// The player character type the damage rule reads (`base->type & 7`: Kite's).
@@ -49,6 +60,10 @@ pub const PLAYER_TYPE: i32 = 1;
 /// stats the way the game does.
 #[derive(Clone, Debug)]
 pub struct Player {
+    /// A player's AI party member (BlackRose and the rest: their game's, which reports it,
+    /// `ai_id`): the player it follows. Enemies choose it as they choose a player (the game's
+    /// party members are all on its target list); its HP is its game's.
+    pub ai_of: Option<PlayerId>,
     /// Off the target list: an event holding the scene took Kite off it (their game says,
     /// milestone 7e2): enemies don't choose them and portals don't open for them.
     pub unlisted: bool,
@@ -98,6 +113,7 @@ impl Player {
             cond_last: cond::Note::default(),
             effects: [0; 5],
             unlisted: false,
+            ai_of: None,
         };
         p.restat(tables);
         p
@@ -113,12 +129,12 @@ impl Player {
     }
 
     /// As an enemy sees them, from `at` (its copy of the field).
-    fn as_pc(&self, wrap: [f32; 2], at: [f32; 3], mags: [i32; 2]) -> enemy::Pc {
+    fn as_pc(&self, wrap: [f32; 2], at: [f32; 3], mags: [i32; 2], unlisted: bool) -> enemy::Pc {
         let t = &self.real.tolerance;
         enemy::Pc {
             id: self.id,
             pos: near_copy(wrap, self.pos, at),
-            dead: !self.alive() || self.unlisted, // (off the target list: no enemy's to choose)
+            dead: !self.alive() || unlisted, // (off the target list: no enemy's to choose)
             hp: self.hp,
             level: self.level,
             width: motion::PLAYER_BODY_RADIUS,
@@ -348,7 +364,9 @@ impl Zone {
         // (a dungeon floor: only those in the same room)
         let room = self.rooms.as_ref().map(|_| self.room_of(at));
         let seen = |pos: [f32; 3]| room.is_none_or(|r| r.is_some() && self.room_of(pos) == r);
-        let pcs = self.players.iter().filter(|p| seen(p.pos)).map(|p| p.as_pc(self.wrap, at, mags)).collect();
+        // (an AI party member is off the list with its player: a scene holds the whole party)
+        let unlisted = |p: &Player| p.unlisted || p.ai_of.is_some_and(|o| self.players.iter().any(|q| q.id == o && q.unlisted));
+        let pcs = self.players.iter().filter(|p| seen(p.pos)).map(|p| p.as_pc(self.wrap, at, mags, unlisted(p))).collect();
         let allies = self
             .enemies
             .iter()
@@ -367,7 +385,16 @@ impl Zone {
         self.players.push(p);
     }
 
+    /// A player leaves, and their AI party members with them.
     pub fn remove_player(&mut self, id: PlayerId) {
+        let gone: Vec<PlayerId> = self.players.iter().filter(|p| p.id == id || p.ai_of == Some(id)).map(|p| p.id).collect();
+        for g in gone {
+            self.remove_one(g);
+        }
+    }
+
+    /// One player or AI party member leaves.
+    pub fn remove_one(&mut self, id: PlayerId) {
         self.players.retain(|p| p.id != id);
         for e in &mut self.enemies {
             e.forget(id);

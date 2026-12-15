@@ -327,6 +327,10 @@ constexpr uint8_t kFieldKinds = 43;
 // game made, [45, amount i16, kind u8 (IMOQ_SP_*), skill i16].
 constexpr uint8_t kSp = 44;
 constexpr uint8_t kSpDelta = 45;
+// kAi (an mmo server's field): a player's AI party members, to the server, which has its enemies
+// choose them too: [60, n, n of 68 bytes] (net_enemies.cpp: send_ai lays them out;
+// mmo/server/src/proto.rs parse_ai reads them).
+constexpr uint8_t kAi = 60;
 // kStoryFacts, kStoryDone, kStoryInput (the mmo-server branch, milestone 7d), a player to the
 // server running its story: [46, section, ...] (evmng.cpp: PC_StoryFactsSend lays the sections
 // out; mmo/server/src/proto.rs reads them), [47, group i16, step i16, played u8], [48, kind u8 (0
@@ -3525,6 +3529,24 @@ void send_sp_delta(int amount, int kind, int skill)
     send_to(owner, m);
 }
 
+// A player in a mmo server's field: their AI party members (kAi: n of them, laid out).
+void send_ai(const void* members, int n, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (!g_session || owner < 0 || !is_server_locked(owner) || n < 0 || size < 0 || size > 512) {
+        return;
+    }
+    std::vector<uint8_t> m(2 + (size_t)size);
+    m[0] = kAi;
+    m[1] = (uint8_t)n;
+    if (size) {
+        std::memcpy(m.data() + 2, members, (size_t)size);
+    }
+    send_to(owner, m);
+}
+
 // ... Kite's SP as the server keeps it, and how long ago that came (-1: it hasn't).
 int server_sp(int* sp, int* maxsp)
 {
@@ -4312,8 +4334,8 @@ extern "C" int imoq_online_active(void)
 extern "C" int imoq_net_pace(int kind)
 {
     constexpr uint32_t kPeriodMs = 50; // 20 a second (others are drawn kDelayMs behind)
-    static uint32_t last[3];
-    if (kind < 0 || kind >= 3) {
+    static uint32_t last[4];
+    if (kind < 0 || kind >= 4) {
         return 1;
     }
     uint32_t t = online::now_ms();
@@ -5078,6 +5100,11 @@ extern "C" void imoq_sp_delta_send(int amount, int kind, int skill)
 extern "C" int imoq_sp_server(int* sp, int* maxsp)
 {
     return online::server_sp(sp, maxsp);
+}
+
+extern "C" void imoq_ai_send(const void* members, int n, int size)
+{
+    online::send_ai(members, n, size);
 }
 
 extern "C" void imoq_cond_up_send(int claims, const void* note, int size)
