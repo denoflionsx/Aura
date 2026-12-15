@@ -1,4 +1,5 @@
 #include "source/player.h"
+#include "pc_room.h"
 #include "source/testhook.h"
 #include "source/debugmode.h"
 
@@ -1131,6 +1132,7 @@ void ccPlayer::AnimCtrl()
 
     if (actNumOld != actNum) {
         anm->SetAnm((ccAnmChunk*)ccsc->GetChunkAdrsF(playerAnimTbl[actNum], 0), 0);
+        PC_RoomCarryAnim(actNum, &anm->frameNow); // (port: his step carried on through a door)
     }
 
     if (actNum == 5) {

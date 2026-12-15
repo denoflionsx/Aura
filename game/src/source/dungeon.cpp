@@ -7895,6 +7895,7 @@ offset:
         nxt[3] = -1.5707964f;
         break;
     }
+    PC_RoomDoorTaken(nxt); // (port: seamless door changes, pc_room.h)
 enter:
 
     SetRoom(level, next);

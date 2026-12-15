@@ -213,6 +213,18 @@ Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it 
 past the shut doors and the next room freed the enemy's model: back in its room, the game halted
 in `ccStream::GetChunkAdrsF`.
 
+`IMOQ_TEST_DOOR=N` walks Kite through a real door N times: he is stood a cell before one of his
+room's doors, lined up with its opening, turned to it with the camera behind him, and the stick is
+held forward until he is through and has run on a second. Every frame from the hold to 150 frames
+after the change is logged as `[door]`: Kite's place, facing, act and animation frame, the camera,
+and each party member's place relative to Kite (`ahead`, `right`). The tutorial field (Aqua Field,
+area 14) after G4 has doors with no fights on either side: copy `build/story-saves/vol1_g04` to the
+card's `BASLUS-20564DOTHACK` folder, renaming its `BASLUS-20564IMOQTEST` header file to match, and
+run `--quick-start 1 --warp-to 14:0`. For a party, `IMOQ_TEST_GATE=A,B,C` gates from town to those
+keywords, `IMOQ_TEST_PARTY_ADD=1` first invites up to two members Kite holds addresses for, and
+`IMOQ_TEST_INTO_DUNGEON=1` enters the field's dungeon (`IMOQ_TEST_GATE=0,13,28` with quick-start
+file 1's save).
+
 ### After a game over: the desktop and The World again
 
 Bugs that only show the second time round (issue #3: objects of the first visit left pointing at

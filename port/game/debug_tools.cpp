@@ -36,6 +36,8 @@
 #include "source/enemy.h"
 #include "source/enetable.h"
 #include "source/testhook.h"
+#include "source/camera.h"
+#include "source/calc.h"
 #include "pc_room.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -190,9 +192,79 @@ int game_warp_info(int* here, int* points, int max, int* busy)
     return n;
 }
 
+// IMOQ_TEST_GATE=A,B,C (testing): once Kite is free in a town, the Chaos Gate to keywords A, B, C
+// (word ids, as WORLD_MAN::SetGenerateCode takes them): an ordinary keyword field.
+void test_gate()
+{
+    static int state = -1, w[3], wait;
+    if (state < 0) {
+        const char* e = getenv("IMOQ_TEST_GATE");
+        state = e && sscanf(e, "%d,%d,%d", &w[0], &w[1], &w[2]) == 3 ? 1 : 0;
+    }
+    if (state != 1 || !saveData || !game || !worldman || game->area != 0 || !free_to_move()) {
+        wait = 0;
+        return;
+    }
+    if (++wait < 120) {
+        return;
+    }
+    // IMOQ_TEST_PARTY_ADD=1: first up to two members whose addresses Kite holds, as Member Address
+    // invites them (one at a time, each loaded before the next)
+    static const bool add = getenv("IMOQ_TEST_PARTY_ADD") && atoi(getenv("IMOQ_TEST_PARTY_ADD")) > 0;
+    if (add && ccTestWorld && ccPartyManager.GetNum() < 3) {
+        static int next_id = 1;
+        if (ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
+            return; // (the last one still loading: id 0 is refused, but asks)
+        }
+        for (; next_id < 32; next_id++) {
+            if ((saveData->partyMemberCall & (1 << next_id)) && ccPartyManager.CheckMemberID(next_id) == -1) {
+                const int r = ccTestWorld->command(imoq::TestCommand::AddMember, next_id);
+                ps2_log("[warp] IMOQ_TEST_PARTY_ADD: member %d: %d", next_id, r);
+                next_id++;
+                return;
+            }
+        }
+    }
+    if (add && ccTestWorld && ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
+        return;
+    }
+    state = 2; // (first: the scene change may not come back here)
+    ps2_log("[warp] IMOQ_TEST_GATE: gating to keywords %d %d %d", w[0], w[1], w[2]);
+    ccSpcManager.DeleteNoPartyMember();
+    saveData->SetGateRecord(game->GetServer(), w[0] * 1000000 + w[1] * 1000 + w[2]);
+    saveData->areaCount = saveData->areaCount < 10000 ? saveData->areaCount + 1 : 10000;
+    worldman->SetGenerateCode(w[0], w[1], w[2]);
+}
+
+// IMOQ_TEST_INTO_DUNGEON=1 (testing): once Kite is free in a keyword field (with IMOQ_TEST_GATE),
+// into its first dungeon, as its entrance would take him.
+void test_into_dungeon()
+{
+    static int on = -1, wait;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_TEST_INTO_DUNGEON");
+        on = e && atoi(e) > 0 ? 1 : 0;
+    }
+    // (a fight doesn't stop him: the field's enemies may be on him from the start)
+    if (on != 1 || !saveData || !game || !worldman || game->area != 1 || worldman->GetEventAreaNumber() != 0 || game->request[0] || !game->enableReset
+        || !eventMng || eventMng->puppetShow || eventMng->GetEnablePhase() < 5) {
+        wait = 0;
+        return;
+    }
+    if (++wait < 300) {
+        return;
+    }
+    on = 2;
+    ps2_log("[warp] IMOQ_TEST_INTO_DUNGEON: into the field's dungeon");
+    worldman->position[0] = worldman->position[1] = worldman->position[2] = worldman->position[3] = 0.0f;
+    game->ChangeArea(2, 0);
+}
+
 // Each frame of the game control thread (PC_GameCtrlFrame, below).
 void PC_DebugWarpFrame()
 {
+    test_gate();
+    test_into_dungeon();
     if (g_step == 0) {
         parse();
     }
@@ -520,10 +592,148 @@ void test_rooms_frame()
     }
 }
 
+
+extern "C" void PC_TestHoldStick(int ly); // port/ps2/libpad.cpp
+
+// IMOQ_TEST_DOOR=N (testing, seamless room changes): in a dungeon, N times, Kite stood one cell before
+// one of his room's doors, he and the camera turned to it, and the stick held forward until he is
+// through and has run on a second; every frame from the hold until 150 after the change is logged
+// ("[door]"): Kite's place, facing and animation, the camera, and the party relative to Kite (ahead,
+// right of him).
+namespace {
+void door_log(int frame, int since)
+{
+    ccPlayer* k = plw.pw;
+    if (!k || !activeCamPtr) {
+        return;
+    }
+    const float r = k->dirc[2];
+    const float fx = sinf(r), fy = -cosf(r); // (his forward: ccPlayer::ControlMove's movePos)
+    char party[96] = "";
+    int n = 0;
+    for (int i = 1; i <= 2; i++) {
+        ccChar* m = ccPartyManager.GetMemberChar(i);
+        if (!m) {
+            continue;
+        }
+        const float dx = m->pos[0] - k->pos[0], dy = m->pos[1] - k->pos[1];
+        n += snprintf(party + n, sizeof party - n, " m%d ahead %.0f right %.0f", i, dx * fx + dy * fy, dx * -fy + dy * fx);
+    }
+    ps2_log("[door] %4d %+4d room %d  kite %.0f %.0f %.0f dir %.3f act %d anim %u move %d run %d  cam yaw %.3f view %.0f %.0f dist %.0f%s", frame, since,
+        game->GetBlock(), k->pos[0], k->pos[1], k->pos[2], r, k->actNum, k->anm ? k->anm->frameNow : 0u, k->moveFlag, k->runFlag, activeCamPtr->rot[2],
+        activeCamPtr->view[0], activeCamPtr->view[1], activeCamPtr->dist, party);
+}
+} // namespace
+
+void test_door_frame()
+{
+    static int times = -2, state, wait, frame, since, from, done;
+    if (times == -2) {
+        const char* e = getenv("IMOQ_TEST_DOOR");
+        times = e && *e ? atoi(e) : 0;
+    }
+    if (times <= 0 || done >= times || !game || !worldman || !plw.pw) {
+        return;
+    }
+    const bool busy = game->request[0] || !game->enableReset || !eventMng || eventMng->puppetShow || eventMng->GetEnablePhase() < 5;
+    if (state == 1 || state == 2) {
+        frame++;
+        if (!busy && game->area == 2) {
+            if (state == 1 && game->GetBlock() != from) {
+                state = 2;
+                since = 0;
+            }
+            door_log(frame, state == 2 ? since : -1);
+            if (state == 2 && ++since == 30) {
+                PC_TestHoldStick(-1);
+            }
+            if (state == 2 && since >= 150) {
+                state = 0;
+                wait = 0;
+                done++;
+                ps2_log("[door] walk %d done", done);
+            }
+        }
+        if (state == 1 && frame > 600) {
+            PC_TestHoldStick(-1);
+            ps2_log("[door] no room change after 600 frames: stopped");
+            state = 0;
+            wait = 0;
+            done++;
+        }
+        return;
+    }
+    if (busy || game->area != 2 || ++wait < 200) {
+        return;
+    }
+    DUNGEON* d = worldman->Current_Dungeon();
+    if (!d) {
+        return;
+    }
+    const auto& map = d->realmap[d->level];
+    const int kx = (int)(plw.pw->pos[0] / DUNGEON::kCellUnits), ky = (int)(plw.pw->pos[1] / DUNGEON::kCellUnits);
+    if (!map.Contains(kx, ky)) {
+        return;
+    }
+    const int here = map[kx][ky].here;
+    // a door of this room into another, with a cell of this room behind it to start from
+    for (int x = 0; x < map.Width(); x++) {
+        for (int y = 0; y < map.Height(); y++) {
+            const MAP_INFO& c = map[x][y];
+            if (c.here != here || !c.d || c.next >= d->NoRoom()) {
+                continue;
+            }
+            int bx = x, by = y;
+            float rot;
+            switch (c.d) { // (as DUNGEON::GotoNextRoom's offsets: 1 toward -y, 2 +y, 8 +x, 4 -x)
+            case 1: by = y + 1; rot = 0.0f; break;
+            case 2: by = y - 1; rot = 3.1415927f; break;
+            case 8: bx = x - 1; rot = 1.5707964f; break;
+            case 4: bx = x + 1; rot = -1.5707964f; break;
+            default: continue;
+            }
+            if (!map.Contains(bx, by) || map[bx][by].here != here || map[bx][by].d) {
+                continue;
+            }
+            // lined up with the doorway itself (the room's door object nearest the door cell: the
+            // opening needn't be in the cell's middle), a cell back from it
+            sceVu0FVECTOR door = { (x + 0.5f) * DUNGEON::kCellUnits, (y + 0.5f) * DUNGEON::kCellUnits, 0.0f, 1.0f };
+            if (d->room[d->level][here]) {
+                sceVu0FVECTOR cell;
+                sceVu0CopyVector(cell, door);
+                d->GetNearDoorPosition(door, cell, d->level, here);
+            }
+            sceVu0FVECTOR to;
+            sceVu0CopyVector(to, plw.pw->pos);
+            to[0] = door[0] - sinf(rot) * DUNGEON::kCellUnits;
+            to[1] = door[1] + cosf(rot) * DUNGEON::kCellUnits;
+            sceVu0FVECTOR offset;
+            ccTransPosW2P(offset, to);
+            worldman->AddCenter(offset[0], offset[1]);
+            plw.pw->pos[0] += offset[0];
+            plw.pw->pos[1] += offset[1];
+            plw.pw->W2MPos(plw.pw->pos, plw.pw->pos);
+            ZERO_VECTOR(plw.pw->posP);
+            plw.pw->dirc[2] = rot;
+            activeCamPtr->deg[0] = RAD2DEG(rot);
+            activeCamPtr->rot[2] = rot;
+            from = here;
+            frame = 0;
+            state = 1;
+            PC_TestHoldStick(0);
+            ps2_log("[door] walk %d: room %d, from %.0f %.0f through the door at %.0f %.0f (cell %d,%d, dir %d) to room %d", done + 1, here, to[0], to[1], door[0], door[1], x, y, c.d, c.next);
+            return;
+        }
+    }
+    ps2_log("[door] room %d has no door to walk through", here);
+    done = times;
+}
+
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
     test_rooms_frame();
+    test_door_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;

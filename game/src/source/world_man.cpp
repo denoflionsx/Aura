@@ -1,4 +1,5 @@
 #include "source/constants.h"
+#include "pc_room.h"
 #include <algorithm>
 #include <span>
 #include "imoq/text.h"
@@ -2496,6 +2497,7 @@ void WORLD_MAN::SetCharPosition(float* p, float* f0, float* f1, float* f2)
             pos[0] += p[1];
             pos[1] += p[2];
             pos[2] += p[3];
+            PC_RoomCarryMember(1, &p[1], p[4], pos); // (port: behind Kite, through a door)
             f0[1] = pos[0];
             f0[2] = pos[1];
             f0[3] = pos[2];
@@ -2512,6 +2514,7 @@ void WORLD_MAN::SetCharPosition(float* p, float* f0, float* f1, float* f2)
             pos[0] += p[1];
             pos[1] += p[2];
             pos[2] += p[3];
+            PC_RoomCarryMember(2, &p[1], p[4], pos); // (port: behind Kite, through a door)
             f1[1] = pos[0];
             f1[2] = pos[1];
             f1[3] = pos[2];
@@ -2528,11 +2531,13 @@ void WORLD_MAN::SetCharPosition(float* p, float* f0, float* f1, float* f2)
             pos[0] += p[1];
             pos[1] += p[2];
             pos[2] += p[3];
+            PC_RoomCarryMember(3, &p[1], p[4], pos); // (port: behind Kite, through a door)
             f2[1] = pos[0];
             f2[2] = pos[1];
             f2[3] = pos[2];
             f2[4] = p[4];
         }
+        PC_RoomCarryPlaced();
         break;
     }
 }
