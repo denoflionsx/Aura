@@ -48,7 +48,7 @@ void imoq_presence_state(const imoq_avatar_state* s); /* sent unreliably; the ca
 /* Pacing for the state sent every so often (presence, the field's enemies, the leader's NPC
    members): 1 when the kind's next send is due (20 a second by the clock, whatever the frame
    rate), 0 otherwise. Game thread only. */
-enum { IMOQ_PACE_PRESENCE = 0, IMOQ_PACE_ENEMIES = 1, IMOQ_PACE_MEMBERS = 2 };
+enum { IMOQ_PACE_PRESENCE = 0, IMOQ_PACE_ENEMIES = 1, IMOQ_PACE_MEMBERS = 2, IMOQ_PACE_AI = 3 };
 int imoq_net_pace(int kind);
 void imoq_presence_away(void); /* out of The World (the desktop, the title): area -1, for the others */
 int imoq_presence_remotes(imoq_remote* out, int max); /* how many were written */
@@ -306,6 +306,9 @@ int imoq_hp_server(int* hp, int* maxhp);
 enum { IMOQ_SP_SPEND = 0, IMOQ_SP_ITEM = 1, IMOQ_SP_OTHER = 2, IMOQ_SP_LOSS = 3, IMOQ_SP_SCROLL = 4, IMOQ_SP_GIVEN = 5 };
 void imoq_sp_delta_send(int amount, int kind, int skill);
 int imoq_sp_server(int* sp, int* maxsp);
+/* A player's AI party members, to the mmo server running their field (kAi): n of 68 bytes each
+   (net_enemies.cpp lays them out), which its enemies choose as they choose players. */
+void imoq_ai_send(const void* members, int n, int size);
 void imoq_party_remove(int peer);
 void imoq_party_leave(void);
 void imoq_player_name(int peer, char* name, int size);
