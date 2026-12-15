@@ -1571,6 +1571,7 @@ impl Server {
                 o.unlisted()
             });
             f.enter(p);
+            f.reported.insert(peer, s.pos);
             c.field = Some(key);
             log(&format!("{} is in {} ({} there)", c.name, f.name(), f.players.len()));
             // what their story's steps made here before the field opened
@@ -1630,6 +1631,7 @@ impl Server {
     fn track(&mut self, peer: Peer, key: Key, s: State) {
         let Some(f) = self.fields.get_mut(&key) else { return };
         let pos = f.unwrap_pos(peer, s.pos);
+        f.reported.insert(peer, s.pos);
         f.zone.move_player(peer as PlayerId, pos, s.yaw);
         let arriving = f.arriving(peer);
         if let Some(p) = f.zone.player_mut(peer as PlayerId) {
