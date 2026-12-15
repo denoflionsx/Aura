@@ -35,6 +35,11 @@ pub const K_LINK_CODE: u8 = 57;
 /// about; from the server itself: the receiver's own), and a place the receiver's game is to go to.
 pub const K_STAFF: u8 = 58;
 pub const K_MOVE: u8 = 59;
+/// kAi (60, a game to its field's server): its AI party members (`AiMember`), 0-2 of them; and
+/// `T_ON_AI` + t back, an enemy's affect t on one of them (p2: its party slot).
+pub const K_AI: u8 = 60;
+/// The bytes of each kAi member.
+pub const AI_MEMBER_SIZE: usize = 68;
 pub const SLOT_PICK: u8 = 0;
 pub const SLOT_DELETE: u8 = 1;
 pub const SLOT_CODE: u8 = 2;
@@ -133,6 +138,8 @@ pub const T_PROTECT: i32 = 3000;
 /// The story's boss (net_enemies.cpp, milestone 6d): its HP, most HP and 1 while it's there;
 /// where it is.
 pub const T_BOSS_STATE: i32 = 6000;
+/// + t: an enemy's affect t on the player's AI party member in party slot p2 (kAi).
+pub const T_ON_AI: i32 = 7000;
 pub const T_BOSS_POS: i32 = 6001;
 /// 7f: its new action (`p0` the action, `p1` 1 with its animation), its Data Drain on the
 /// player told (their game plays the scene), a skill it casts (`p0` the skill, `p1` the player
@@ -420,6 +427,67 @@ impl State {
     pub fn place(&self) -> Place {
         Place { area: self.area, zone: self.zone, floor: self.floor, block: self.block, story: self.story }
     }
+}
+
+/// One of a player's AI party members, as their game reports it (kAi).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiMember {
+    /// Its party slot (1 or 2).
+    pub slot: u8,
+    pub job: i32,
+    pub weapon: i32,
+    pub level: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub sp: i32,
+    /// battleAbility 8, attribute 6, tolerance 2 (as kInfo's).
+    pub elm: [i32; 16],
+    /// head, body, arm, leg.
+    pub equip: [i32; 4],
+    pub pos: [f32; 3],
+    pub yaw: f32,
+}
+
+/// kAi: [60, n, n members of `AI_MEMBER_SIZE`]: slot 1, job 1, weapon 2, level 2, HP 2, most HP 2,
+/// SP 2, elm 16 x 2, equip 4 x 2, position 3 x 4, the way it faces 4 (`dirc[2]`).
+pub fn parse_ai(d: &[u8]) -> Option<Vec<AiMember>> {
+    if d.len() < 2 || d[0] != K_AI || d[1] > 2 || d.len() != 2 + d[1] as usize * AI_MEMBER_SIZE {
+        return None;
+    }
+    let mut out = Vec::new();
+    for k in 0..d[1] as usize {
+        let o = 2 + k * AI_MEMBER_SIZE;
+        let slot = d[o];
+        if !(1..=2).contains(&slot) || out.iter().any(|m: &AiMember| m.slot == slot) {
+            return None;
+        }
+        let mut elm = [0; 16];
+        for (j, v) in elm.iter_mut().enumerate() {
+            *v = i16_at(d, o + 12 + 2 * j);
+        }
+        let mut equip = [0; 4];
+        for (j, v) in equip.iter_mut().enumerate() {
+            *v = i16_at(d, o + 44 + 2 * j);
+        }
+        let pos = [f32_at(d, o + 52), f32_at(d, o + 56), f32_at(d, o + 60)];
+        if pos.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+        out.push(AiMember {
+            slot,
+            job: d[o + 1] as i8 as i32,
+            weapon: i16_at(d, o + 2),
+            level: i16_at(d, o + 4),
+            hp: i16_at(d, o + 6),
+            max_hp: i16_at(d, o + 8),
+            sp: i16_at(d, o + 10),
+            elm,
+            equip,
+            pos,
+            yaw: server_yaw(f32_at(d, o + 64)),
+        });
+    }
+    Some(out)
 }
 
 /// kInfo (95 bytes): a player's look and record.

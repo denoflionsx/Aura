@@ -2509,3 +2509,71 @@ fn enemies_are_sent_where_the_players_game_has_them() {
     f.leave(1);
     assert!(f.reported.is_empty());
 }
+
+/// kAi bytes: each member's slot, HP (of 300) and position.
+fn ai_report(members: &[(u8, i32, [f32; 3])]) -> Vec<u8> {
+    let mut d = vec![proto::K_AI, members.len() as u8];
+    for &(slot, hp, pos) in members {
+        let mut m = vec![0u8; proto::AI_MEMBER_SIZE];
+        m[0] = slot;
+        m[4..6].copy_from_slice(&5i16.to_le_bytes()); // level
+        m[6..8].copy_from_slice(&(hp as i16).to_le_bytes());
+        m[8..10].copy_from_slice(&300i16.to_le_bytes());
+        m[10..12].copy_from_slice(&40i16.to_le_bytes());
+        for (k, v) in pos.iter().enumerate() {
+            m[52 + 4 * k..56 + 4 * k].copy_from_slice(&v.to_le_bytes());
+        }
+        d.extend(m);
+    }
+    d
+}
+
+#[test]
+fn enemies_choose_ai_party_members_too() {
+    // A player down with their AI party member up: the enemies went still, having nobody to
+    // choose (the server didn't know the member), and the party never fell to gate out. The
+    // member is now a target as the game's party members are, and the hits go to its player's
+    // game with its slot.
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default());
+    p.hp = 0;
+    f.enter(p);
+    let members = proto::parse_ai(&ai_report(&[(1, 300, [300.0, 0.0, 0.0])])).unwrap();
+    assert_eq!(members[0].slot, 1);
+    assert_eq!((members[0].hp, members[0].max_hp, members[0].level, members[0].pos), (300, 300, 5, [300.0, 0.0, 0.0]));
+    let out = f.take_ai(1, &members);
+    assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("AI party member"))));
+    let ai = imoq_world::ai_id(1, 1);
+    assert_eq!(imoq_world::ai_parts(ai), Some((1, 1)));
+    assert_eq!(imoq_world::ai_parts(1), None);
+    assert!(f.zone.players.iter().any(|p| p.id == ai && p.ai_of == Some(1)));
+    f.zone.spawn(0, [600.0, 0.0, 0.0], 0.0).unwrap();
+    let (mut on_ai, mut on_player) = (0, 0);
+    for _ in 0..600 {
+        for o in f.step() {
+            if let Out::To { peer: 1, data, .. } = o {
+                match Affect::parse(&data) {
+                    Some(a) if a.t == proto::T_ON_AI + proto::T_HIT && a.p[2] == 1 => on_ai += 1,
+                    Some(a) if a.t == proto::T_HIT => on_player += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(on_ai > 0, "the enemy goes for the AI member, its hits to the player's game");
+    assert_eq!(on_player, 0, "nothing on the player, who is down");
+    // gone from their game's report: gone here; and with the player
+    f.take_ai(1, &[]);
+    assert_eq!(f.zone.players.len(), 1);
+    f.take_ai(1, &members);
+    f.leave(1);
+    assert!(f.zone.players.is_empty());
+    // malformed reports
+    assert!(proto::parse_ai(&ai_report(&[(3, 300, [0.0; 3])])).is_none(), "slot 3");
+    assert!(proto::parse_ai(&ai_report(&[(1, 300, [0.0; 3]), (1, 300, [0.0; 3])])).is_none(), "one slot twice");
+    let mut short = ai_report(&[(1, 300, [0.0; 3])]);
+    short.pop();
+    assert!(proto::parse_ai(&short).is_none());
+    assert!(proto::parse_ai(&ai_report(&[(2, 300, [f32::NAN, 0.0, 0.0])])).is_none(), "not a position");
+}

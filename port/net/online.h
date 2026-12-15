@@ -242,6 +242,7 @@ void story_state(const void* data, int size);
 void send_hp_delta(int amount, int kind);
 int server_hp(int* hp, int* maxhp);
 void send_sp_delta(int amount, int kind, int skill); // mmo-server: kSpDelta, kSp
+void send_ai(const void* members, int n, int size); // mmo-server: kAi
 int server_sp(int* sp, int* maxsp);
 // Players' conditions kept by a server, the same way (notes: net_actions.cpp's ConditionNote).
 void send_cond_up(int claims, const void* note, size_t size);

@@ -126,6 +126,20 @@ bool shared()
     return imoq_field_owner() >= 0;
 }
 
+// Kite's own AI party member in party slot 1 or 2 (BlackRose and the rest: not another player,
+// nor a copy of the party leader's NPC member), else null.
+ccChar* own_ai(int slot)
+{
+    if (slot < 1 || slot > 2) {
+        return nullptr;
+    }
+    ccChar* c = ccPartyManager.GetMemberChar(slot);
+    if (!c || c == ccPartyManager.GetMemberChar(0) || !c->personality || PC_NetMemberPeerOf(c) >= 0 || PC_NetNpcCopy(c)) {
+        return nullptr;
+    }
+    return c;
+}
+
 // Whether a player in state s is where Kite is.
 bool same_place(const imoq_avatar_state& s)
 {
@@ -503,6 +517,36 @@ bool test_can_hit(ccChar* kite, ccChar* t)
 ccChar* boss_char();
 
 // IMOQ_TEST_AUTOHIT accepts 1 or a comma-separated list of skill IDs.
+void apply(ccChar* target, ccChar* by, int t, int p0, int p1, int p2); // (below)
+
+// IMOQ_TEST_DOWN=1 (testing): the first time a server's enemy comes within 800 of Kite, he
+// takes a hit of all his HP from it, once, so his AI party members fight on alone.
+void test_down()
+{
+    static int on = -1;
+    static bool done;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_TEST_DOWN");
+        on = e && *e && *e != '0' ? 1 : 0;
+    }
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (!on || done || !kite || kite->condition.dead || kite->HP <= 0 || !imoq_owner_is_server() || game->request[0]) {
+        return;
+    }
+    for (Puppet& p : g_pup) {
+        if (!p.e || !p.alive || p.target.dead) {
+            continue;
+        }
+        float dx = p.e->pos[0] - kite->pos[0], dy = p.e->pos[1] - kite->pos[1];
+        if (dx * dx + dy * dy < 800.0f * 800.0f) {
+            done = true;
+            ps2_log("[combat] IMOQ_TEST_DOWN: enemy %d is near: Kite goes down (HP %d)", p.id, kite->HP);
+            apply(kite, (ccChar*)p.e, 1, kite->HP, -1, 0);
+            return;
+        }
+    }
+}
+
 void test_hits()
 {
     static int autohit = -1;
@@ -963,6 +1007,7 @@ const int kKilled = 2000; // the leader's enemy id has died: experience and the 
 const int kProtect = 3000; // a member's hit wore enemy id's protection by p0 (p1: broke it)
 const int kOnNpc = 4000;   // + t: a member's hit (a heal, a revival) on the leader's NPC party member id
 const int kShield = 5000;  // the leader's enemy id shrugged a hit off: its shield (p0: 0 physical, 1 magic)
+const int kOnAi = 7000;    // + t: an mmo server's enemy id's affect t on Kite's AI party member in party slot p2
 
 // src: who UI mods' on("damage") says hit (by unless given; 0 none known), by: whom the hit mark faces.
 void show_hit(ccChar* target, ccChar* by, int t, int p0, ccChar* src = (ccChar*)-1)
@@ -1561,6 +1606,20 @@ void take_affects()
             if (npc) {
                 ps2_log("[party] player %d's %d on our %s", peer, t - kOnNpc, npc->base && npc->base->name ? npc->base->name : "NPC");
                 apply(npc, by ? by : npc, t - kOnNpc, p0, p1, p2);
+            }
+        }
+        else if (imoq_owner_is_server() && t >= kOnAi && t < kOnAi + 1000) {
+            // An mmo server's enemy chose Kite's AI party member (it has them as its game reports:
+            // send_ai) and its hit, condition or hold landed: taken here as the game's own would.
+            ccChar* m = own_ai(p2);
+            Puppet* p = id && id != kBossId ? puppet_id(id) : 0;
+            ccChar* by = p && ccCheckTarget((ccChar*)p->e) ? (ccChar*)p->e : nullptr;
+            if (m) {
+                static int logged;
+                if (logged++ < 20) {
+                    ps2_log("[combat] the server's enemy %d: affect %d (%d) on %s", id, t - kOnAi, p0, m->base && m->base->name ? m->base->name : "an AI member");
+                }
+                apply(m, by ? by : m, t - kOnAi, p0, p1, 0);
             }
         }
         else if (imoq_field_owning() && id == 0 && t < kShowOnly) { // a member's on Kite (a heal, a resurrection)
@@ -2843,6 +2902,69 @@ int PC_NetCircleSpawns()
 }
 
 // net_presence.cpp (PC_NetFrame), each frame.
+// An mmo server's field: Kite's AI party members, for its enemies to choose as the game's choose
+// any party member (without, they had nobody once every player was down). 10 a second; none
+// said once (mmo/server/src/proto.rs: parse_ai reads it).
+namespace {
+#pragma pack(push, 1)
+struct AiNote {
+    uint8_t slot;
+    int8_t job;
+    int16_t weapon, level, hp, maxhp, sp;
+    int16_t elm[16]; // ccSpcParam::elm: battle stats, attributes, tolerances
+    int16_t equip[4];
+    float pos[3];
+    float dir; // dirc[2]
+};
+#pragma pack(pop)
+static_assert(sizeof(AiNote) == 68, "kAi's member");
+
+void send_ai()
+{
+    static int tick;
+    static int said = -1;
+    if (!imoq_owner_is_server() || game->request[0] || !imoq_net_pace(IMOQ_PACE_AI) || (++tick & 1)) {
+        return;
+    }
+    AiNote m[2];
+    int n = 0;
+    for (int slot = 1; slot <= 2; slot++) {
+        ccChar* c = own_ai(slot);
+        if (!c) {
+            continue;
+        }
+        ccSpcParam* sp = (ccSpcParam*)c->personality;
+        AiNote& a = m[n++];
+        std::memset(&a, 0, sizeof a);
+        a.slot = (uint8_t)slot;
+        a.job = (int8_t)sp->job;
+        a.weapon = (int16_t)sp->equipment.weapon;
+        a.level = (int16_t)sp->base.level;
+        a.hp = (int16_t)(c->HP < 0 ? 0 : c->HP);
+        a.maxhp = (int16_t)c->maxHP;
+        a.sp = (int16_t)(c->SP < 0 ? 0 : c->SP);
+        static_assert(sizeof sp->elm == sizeof a.elm, "ccSpcParam::elm");
+        std::memcpy(a.elm, &sp->elm, sizeof a.elm);
+        a.equip[0] = (int16_t)sp->equipment.head;
+        a.equip[1] = (int16_t)sp->equipment.body;
+        a.equip[2] = (int16_t)sp->equipment.arm;
+        a.equip[3] = (int16_t)sp->equipment.leg;
+        for (int k = 0; k < 3; k++) {
+            a.pos[k] = c->pos[k];
+        }
+        a.dir = c->dirc[2];
+    }
+    if (n == 0 && said == 0) {
+        return;
+    }
+    if (n != said) {
+        ps2_log("[combat] %d AI party member%s to the server", n, n == 1 ? "" : "s");
+    }
+    said = n;
+    imoq_ai_send(m, n, n * (int)sizeof(AiNote));
+}
+} // namespace
+
 void PC_NetEnemiesFrame()
 {
     static int frame;
@@ -2853,6 +2975,7 @@ void PC_NetEnemiesFrame()
     if (imoq_online_active() && in_field()) {
         PC_HitDump(); // (IMOQ_TEST_HITDUMP)
         test_hits(); // the testing switches (a player's game, an owner's, or one alone)
+        test_down();
     }
     if (!imoq_online_active() || !in_field() || !shared()) {
         g_member_n = 0;
@@ -2886,6 +3009,7 @@ void PC_NetEnemiesFrame()
     }
     take_circles();
     follow();
+    send_ai();
     take_affects();
     follow_boss();
     hp_authority();

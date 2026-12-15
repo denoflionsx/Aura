@@ -968,6 +968,7 @@ impl Server {
                     None => Vec::new(),
                 },
                 proto::K_COND_UP => proto::parse_cond_up(&data).map(|(c, n)| f.take_cond_up(peer, c, &n)).unwrap_or_default(),
+                proto::K_AI => proto::parse_ai(&data).map(|m| f.take_ai(peer, &m)).unwrap_or_default(),
                 proto::K_INVENTORY => proto::parse_inventory(&data).map(|l| f.take_inventory(peer, &l)).unwrap_or_default(),
                 proto::K_FIELD_KINDS => match proto::parse_field_kinds(&data) {
                     Some(k) if f.is_floor() && k.zone == place.zone && k.floor == place.floor => f.take_floor_kinds(peer, &k.kinds, k.volume, k.dungeon),
