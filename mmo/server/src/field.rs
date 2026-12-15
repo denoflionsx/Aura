@@ -314,6 +314,9 @@ pub struct Field {
     foods: std::collections::BTreeMap<Peer, Vec<[f32; 3]>>,
     /// What the Spring of Myst here gave each player (once a field, up to three: `SetFountain`, `FountainMenu2`).
     springs: std::collections::BTreeMap<Peer, Vec<i32>>,
+    /// Players whose record (the server's, `Account::springs`) has this field's spring from an
+    /// earlier visit: it gives them nothing (the game hides a used spring: `CheckFountain`).
+    pub spring_spent: std::collections::BTreeSet<Peer>,
 }
 
 /// A player's items as the server keeps them while they're here (mmo-server 5e): taken from their
@@ -457,6 +460,7 @@ impl Field {
             broken: std::collections::BTreeMap::new(),
             foods: std::collections::BTreeMap::new(),
             springs: std::collections::BTreeMap::new(),
+            spring_spent: std::collections::BTreeSet::new(),
         }
     }
 
@@ -2088,6 +2092,11 @@ impl Field {
     /// A Spring of Myst's gift (kLoot 11): the item thrown in for another of its kind (the
     /// same category of equipment, `FountainMenu`'s rank table), once a field for each player, as
     /// their game allows (`SetFountain`), near them.
+    /// Whether the Spring of Myst here has given the player anything on this visit.
+    pub fn spring_gave(&self, peer: Peer) -> bool {
+        self.springs.get(&peer).is_some_and(|g| !g.is_empty())
+    }
+
     fn spring_gift(&mut self, peer: Peer, thrown: i32, item: i32, at: [f32; 3], out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let at = self.near_copy(at, me);
@@ -2100,6 +2109,7 @@ impl Field {
         let may = (AXES.contains(&item) || item == thrown || kind)
             && !given.contains(&item)
             && given.len() < 3
+            && !(given.is_empty() && self.spring_spent.contains(&peer))
             && !(kind && !AXES.contains(&item) && given.iter().any(|g| !AXES.contains(g)));
         let dist = self.wrapped_dist(at, me);
         let near = dist < SPRING_REACH;
@@ -2112,7 +2122,7 @@ impl Field {
             None => out.push(Out::Log(format!(
                 "{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: not counted ({})",
                 self.name(),
-                if !near { format!("not near them: the spring at {:.0},{:.0}, they at {:.0},{:.0}, {dist:.0} apart", at[0], at[1], me[0], me[1]) } else if !given.is_empty() { "the spring gave already".into() } else { "not what a spring gives".into() }
+                if !near { format!("not near them: the spring at {:.0},{:.0}, they at {:.0},{:.0}, {dist:.0} apart", at[0], at[1], me[0], me[1]) } else if given.is_empty() && self.spring_spent.contains(&peer) { "used on an earlier visit".into() } else if !given.is_empty() { "the spring gave already".into() } else { "not what a spring gives".into() }
             ))),
         }
     }
