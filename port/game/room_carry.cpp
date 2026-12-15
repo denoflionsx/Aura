@@ -133,7 +133,14 @@ void PC_RoomCarryAnim(int act, unsigned* frameNow)
     }
 }
 
+static void hold_let_go(int static_meshes)
+{
+    if (PC_RoomTiming()) {
+        PC_RoomTime("picture let go: the scene drawn (static)", static_meshes);
+    }
+}
+
 void PC_RoomHoldEnd()
 {
-    PC_VkHoldPictureUntilDrawn(); // (the room comes a frame or two after its fade-in)
+    PC_VkHoldPictureUntilDrawn(hold_let_go); // (the room comes a frame or two after its fade-in)
 }
