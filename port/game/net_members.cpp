@@ -156,12 +156,14 @@ inline void wrap_delta(float* dx, float* dy)
     if (!game || !worldman || game->area == 0) {
         return;
     }
+    // (by as many field sizes as it takes: an mmo server's positions may be several away, as a
+    // player who walks one way across the seams counts on there)
     float w = worldman->maxx - worldman->minx, h = worldman->maxy - worldman->miny;
     if (w > 0.0f) {
-        *dx = *dx > w / 2.0f ? *dx - w : *dx < -w / 2.0f ? *dx + w : *dx;
+        *dx -= w * floorf(*dx / w + 0.5f);
     }
     if (h > 0.0f) {
-        *dy = *dy > h / 2.0f ? *dy - h : *dy < -h / 2.0f ? *dy + h : *dy;
+        *dy -= h * floorf(*dy / h + 0.5f);
     }
 }
 

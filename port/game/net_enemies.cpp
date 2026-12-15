@@ -91,12 +91,14 @@ inline void wrap_delta(float* dx, float* dy)
     if (!game || !worldman || game->area == 0) {
         return;
     }
+    // (by as many field sizes as it takes: an mmo server's positions may be several away, as a
+    // player who walks one way across the seams counts on there)
     float w = worldman->maxx - worldman->minx, h = worldman->maxy - worldman->miny;
     if (w > 0.0f) {
-        *dx = *dx > w / 2.0f ? *dx - w : *dx < -w / 2.0f ? *dx + w : *dx;
+        *dx -= w * floorf(*dx / w + 0.5f);
     }
     if (h > 0.0f) {
-        *dy = *dy > h / 2.0f ? *dy - h : *dy < -h / 2.0f ? *dy + h : *dy;
+        *dy -= h * floorf(*dy / h + 0.5f);
     }
 }
 
@@ -375,6 +377,12 @@ bool make(Puppet& p, const imoq_enemy& t)
     ep.land = 0;    // at the leader's height, not snapped to the ground again
     for (int k = 0; k < 3; k++) {
         ep.pos[k] = t.pos[k];
+    }
+    if (ccChar* kite = ccPartyManager.GetMemberChar(0)) { // (the copy nearest Kite)
+        float dx = t.pos[0] - kite->pos[0], dy = t.pos[1] - kite->pos[1];
+        wrap_delta(&dx, &dy);
+        ep.pos[0] = kite->pos[0] + dx;
+        ep.pos[1] = kite->pos[1] + dy;
     }
     ep.pos[3] = 1.0f;
     ep.dirc[2] = t.dir;
@@ -2214,9 +2222,10 @@ int PC_NetEnemyMain(ccEnemy* e)
                 ps2_log("[combat] the leader's enemy %d is %.0f away from where it shows: put there", p->id, sqrtf(dx * dx + dy * dy));
             }
         }
-        for (int k = 0; k < 3; k++) {
-            e->pos[k] = t.pos[k];
-        }
+        // (at the copy nearest where it shows: dx, dy are already folded)
+        e->pos[0] += dx;
+        e->pos[1] += dy;
+        e->pos[2] = t.pos[2];
         p->placed = true;
     }
     else { // toward the leader's, smoothing its updates (about every other frame)
