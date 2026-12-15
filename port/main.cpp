@@ -1548,7 +1548,11 @@ int main(int argc, char** argv)
         // heavy frame is shown a field late instead of slowing the game's vblank clock.
         // (Frame dumps for automated checks always wait.)
         static const bool exact_frames = (std::getenv("IMOQ_DUMP_FRAME") != nullptr && !std::getenv("IMOQ_DUMP_LIVE")) || ps2::deterministic();
-        auto display_deadline = exact_frames ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
+        // A rasterizer that is always behind (a slow CPU, such as a handheld's) would miss every
+        // deadline and never show the game: after 3 fields with nothing shown, wait for a picture.
+        static int unshown_fields = 0;
+        auto display_deadline = (exact_frames || unshown_fields >= 3)
+            ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
         static long late_presents = 0;
         static std::vector<uint32_t> movie_pixels;
         if (ps2::deterministic()) {
@@ -1556,15 +1560,21 @@ int main(int argc, char** argv)
         }
         else if (ps2::movie::frame(&movie_pixels, &w, &h)) {
             host::present(movie_pixels.data(), w, h); // (the port's movie player: its picture in place of the game's)
+            unshown_fields = 0;
         }
         else if (host::present_display()) {
             // (the GPU renderer's frame, from its texture: no pixels read)
+            unshown_fields = 0;
         }
         else if (gs::read_display(pixels, w, h, display_deadline)) {
             host::present(pixels.data(), w, h);
+            unshown_fields = 0;
         }
-        else if (std::chrono::steady_clock::now() >= display_deadline) {
-            late_presents++;
+        else {
+            unshown_fields++;
+            if (std::chrono::steady_clock::now() >= display_deadline) {
+                late_presents++;
+            }
         }
         // IMOQ_SCENE_REPORT_AT=N: the scene, as the overlay's report gives it, logged at host frame N
         // (scripted runs; port/game/scene_report.cpp).
