@@ -2416,6 +2416,30 @@ fn grunty_food_and_the_spring_are_sources() {
     assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x9_002A))), "three at most");
 }
 
+// A spring the character used on an earlier visit (the server's record: Account::springs) gives
+// nothing; on the visit it's used, the honest answer's three still come.
+#[test]
+fn a_spring_used_before_gives_nothing() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.enter(Player::new(&t, 2, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.step();
+    let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
+    let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
+    f.spring_spent.insert(1);
+    let out = f.take_loot(1, spring(0x0_0001, 0x0_0002));
+    assert!(!counted(&out), "used on an earlier visit");
+    assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("used on an earlier visit"))));
+    assert!(!f.spring_gave(1));
+    // player 2 hasn't used it: their first gift counts, and the rest of that use's three too
+    // (the record has it from the first: main.rs marks them spent for the next ones)
+    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x9_0029))));
+    assert!(f.spring_gave(2));
+    f.spring_spent.insert(2);
+    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the same visit's gold axe");
+}
+
 
 
 

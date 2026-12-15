@@ -1298,6 +1298,11 @@ The rest of milestone 6.
     server's.
   - Prizes that match the judgement count; it is used once for the party, as the other statues
     are.
+- A Spring of Myst's gift (kLoot 11) counts when the player was within its reach, the item is one
+  a spring gives for the one thrown in (`FountainMenu2`), and up to three a visit. The server keeps
+  each character's used springs (`Account.springs`: the field's zone and the game's server, the
+  newest 100, as the game's `fountainRecord`); a spring used on an earlier visit gives nothing,
+  whatever the player's game says (its save keeps its own record and hides the spring).
   - The client shuts a used Zeit Statue in members' games too (type 0x200000 in `open_used`).
 - **A field type 4's second dungeon** had shared the first's floor copies (kState doesn't say
   which dungeon). A floor's key now carries which dungeon (`story` -1 - dungeon in the key,
@@ -2601,8 +2606,8 @@ run.
   (the user fetched crates for it, 2026-12-10: no download in the build after one `cargo fetch`;
   the Windows build compiles the same C with llvm-mingw). WAL, `synchronous=NORMAL`: a crash
   loses at most the last moments, never a whole account.
-- **Rows**: `parts (key, part, value, updated)`: an account's characters, save, Zeit Statue times
-  and story are each a row, written in one transaction per save and only when the value changed
+- **Rows**: `parts (key, part, value, updated)`: an account's characters, save, Zeit Statue times,
+  story and used springs are each a row, written in one transaction per save and only when the value changed
   (an upsert with `WHERE value IS NOT excluded.value`): a story change no longer rewrites the save
   (the whole save, hex). `bbs (seq, id, msg)`: the board, a post written when it arrives, the oldest past
   1000 dropped. `meta`: the schema's version (1).
