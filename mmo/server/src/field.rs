@@ -26,6 +26,7 @@
 
 use imoq_net::Peer;
 use crate::proto::{self, Affect, EnemyEntry, Place};
+use imoq_data::stats::Gear;
 use imoq_data::Tables;
 use imoq_world::dungeon::{Dungeon, GimKind};
 use imoq_world::fieldgen::FieldCode;
@@ -384,6 +385,18 @@ pub fn item_key(code: i32) -> Option<(u8, u16)> {
 }
 
 /// The wire id of an enemy (never 0).
+/// An affect on zone player `p` for their game: theirs as it is, or, on an AI party member
+/// (`ai_parts`), its player's as `T_ON_AI` + t with its party slot in p2.
+pub fn affect_for(p: PlayerId, id: u16, t: i32, mut a: [i32; 3]) -> (Peer, Vec<u8>) {
+    match imoq_world::ai_parts(p) {
+        Some((owner, slot)) => {
+            a[2] = slot as i32;
+            (owner as Peer, Affect { id, t: proto::T_ON_AI + t, p: a }.encode())
+        }
+        None => (p as Peer, Affect { id, t, p: a }.encode()),
+    }
+}
+
 pub fn wire_id(id: EnemyId) -> u16 {
     ((id - 1) % 65535 + 1) as u16
 }
@@ -1137,6 +1150,58 @@ impl Field {
         }
     }
 
+    /// kAi: player `peer`'s AI party members as their game has them. Each is in the zone as a
+    /// player (`ai_of`), for enemies to choose as the game's do; one no longer reported leaves.
+    /// Their HP, stats and gear are their game's word (it works their hits out on them).
+    pub fn take_ai(&mut self, peer: Peer, members: &[proto::AiMember]) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(owner) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return out };
+        let tables = self.zone.tables.clone();
+        for m in members {
+            let id = imoq_world::ai_id(peer as PlayerId, m.slot);
+            let gear = Gear { head: m.equip[0], body: m.equip[1], arm: m.equip[2], leg: m.equip[3], weapon: m.weapon, job: m.job };
+            let elm = crate::element(&m.elm);
+            // (their game reports it near Kite: the copy nearest where the server has him)
+            let pos = self.near_copy(m.pos, owner);
+            let max_hp = m.max_hp.max(1);
+            let hp = m.hp.clamp(0, max_hp);
+            if let Some(p) = self.zone.player_mut(id) {
+                p.pos = pos;
+                p.yaw = m.yaw;
+                p.hp = hp;
+                p.max_hp = max_hp;
+                p.sp = m.sp.max(0);
+                p.max_sp = p.max_sp.max(p.sp);
+                p.level = m.level;
+                if p.elm != elm || p.gear != gear {
+                    p.elm = elm;
+                    p.gear = gear;
+                    p.restat(&tables);
+                }
+                continue;
+            }
+            let mut p = Player::new(&tables, id, pos, m.level, max_hp, m.sp.max(0), elm, gear);
+            p.hp = hp;
+            p.yaw = m.yaw;
+            p.ai_of = Some(peer as PlayerId);
+            p.cond_known = true; // (none from the server: their game keeps its conditions)
+            self.zone.add_player(p);
+            out.push(Out::Log(format!("{}: player {peer}'s AI party member (slot {}, level {}, HP {hp} of {max_hp}) is here", self.name(), m.slot, m.level)));
+        }
+        let gone: Vec<PlayerId> = self
+            .zone
+            .players
+            .iter()
+            .filter(|p| p.ai_of == Some(peer as PlayerId) && !members.iter().any(|m| imoq_world::ai_id(peer as PlayerId, m.slot) == p.id))
+            .map(|p| p.id)
+            .collect();
+        for id in gone {
+            self.zone.remove_one(id);
+            out.push(Out::Log(format!("{}: player {peer}'s AI party member (slot {}) left", self.name(), id & 3)));
+        }
+        out
+    }
+
     /// A kCondUp: their game's conditions, judged as the engine server judged them (cond::judge):
     /// the first as they came; then new ailments always, gains with a skill claimed, ailments
     /// gone with a cure claimed or as they ran out. What isn't taken the next kCond puts back.
@@ -1577,12 +1642,14 @@ impl Field {
         let now = self.zone.held.clone();
         for &(p, e) in &now {
             if !self.held.iter().any(|h| h.0 == p) {
-                out.push(Out::To { peer: p as Peer, data: Affect { id: wire_id(e), t: 5, p: [0; 3] }.encode(), reliable: true });
+                let (peer, data) = affect_for(p, wire_id(e), 5, [0; 3]);
+                out.push(Out::To { peer, data, reliable: true });
             }
         }
         for &(p, e) in &self.held {
             if !now.iter().any(|h| h.0 == p) {
-                out.push(Out::To { peer: p as Peer, data: Affect { id: wire_id(e), t: 6, p: [0; 3] }.encode(), reliable: true });
+                let (peer, data) = affect_for(p, wire_id(e), 6, [0; 3]);
+                out.push(Out::To { peer, data, reliable: true });
             }
         }
         self.held = now;
@@ -1619,8 +1686,9 @@ impl Field {
                         }
                     }
                     // the player's game takes it with its own hit reaction (skill -1: an attack)
-                    let hit = Affect { id: wire_id(e), t: proto::T_HIT, p: [dmg, -1, 0] }.encode();
-                    out.push(Out::To { peer: p as Peer, data: hit, reliable: true });
+                    // (an AI party member's: its player's game takes it on the member)
+                    let (peer, hit) = affect_for(p, wire_id(e), proto::T_HIT, [dmg, -1, 0]);
+                    out.push(Out::To { peer, data: hit, reliable: true });
                 }
                 Event::Died { enemy, kind, .. } => {
                     out.push(Out::Log(format!("{}: enemy {} (kind {kind}) died", self.name(), wire_id(enemy))));
@@ -1719,13 +1787,13 @@ impl Field {
                 // a condition skill took on them: their game sets it as the skill does
                 Event::Condition { by: Who::Enemy(e), player, skill, took } => {
                     if let Some((t, _)) = took.affect().filter(|(t, _)| *t != 3) {
-                        let m = Affect { id: wire_id(e), t, p: [0, skill, 0] }.encode();
-                        out.push(Out::To { peer: player as Peer, data: m, reliable: true });
+                        let (peer, m) = affect_for(player, wire_id(e), t, [0, skill, 0]);
+                        out.push(Out::To { peer, data: m, reliable: true });
                     }
                 }
                 Event::Cure { by: Who::Enemy(e), player, skill } => {
-                    let m = Affect { id: wire_id(e), t: 0x10, p: [0, skill, 0] }.encode();
-                    out.push(Out::To { peer: player as Peer, data: m, reliable: true });
+                    let (peer, m) = affect_for(player, wire_id(e), 0x10, [0, skill, 0]);
+                    out.push(Out::To { peer, data: m, reliable: true });
                 }
                 // their game's report of the same gain is allowed for
                 Event::RegenSp { player, amount } => {
