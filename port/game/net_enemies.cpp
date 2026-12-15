@@ -2694,11 +2694,37 @@ void PC_NetFoodPicked(ccChar* food, int item)
 
 void PC_NetSpringGift(ccChar* spring, int thrown, int gift)
 {
-    if (!spring || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || gift < 0) {
+    if (!imoq_online_active() || !in_field() || !imoq_owner_is_server() || gift < 0) {
         return;
     }
-    ps2_log("[loot] the spring at %.0f %.0f took %#x and gave %#x: told the server", spring->pos[0], spring->pos[1], thrown, gift);
-    imoq_spring_gift(spring->pos, thrown, gift);
+    // Where the spring is: the field's spring object (entctrl.cpp ccCheckFountain: entry id 20)
+    // nearest Kite, else Kite himself (its menu opens only beside it). The caller's object isn't
+    // read: by an honest gift's turn the spring's scene has removed it (gmetc.cpp: SetFountain,
+    // deleteCmnd), its memory freed, and 0,0 was sent from it: the server took the upgrade back
+    // as not near the spring (Expansive Haunted Sea of Sand, 2026-12-15).
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    float* pos = 0;
+    float best = 1e30f;
+    ccEntryObj* obj = g_entCtrl ? g_entCtrl->gimHead : 0;
+    for (int i = 0; g_entCtrl && i < g_entCtrl->gimNum && obj; i++, obj = obj->next) {
+        if (obj->entParam.id != 20 || !kite) {
+            continue;
+        }
+        float dx = obj->pos[0] - kite->pos[0], dy = obj->pos[1] - kite->pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < best) {
+            best = dx * dx + dy * dy;
+            pos = obj->pos;
+        }
+    }
+    if (!pos) {
+        pos = kite ? kite->pos : 0;
+    }
+    if (!pos) {
+        return;
+    }
+    ps2_log("[loot] the spring at %.0f %.0f took %#x and gave %#x: told the server", pos[0], pos[1], thrown, gift);
+    imoq_spring_gift(pos, thrown, gift);
 }
 
 // menu.cpp (TimeIdolMenu): the Zeit Statue's prizes, frames after leaving town (kLoot 9; its
