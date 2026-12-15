@@ -216,6 +216,19 @@ bool init(const Options& options)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { SDL_Log("SDL_Init failed: %s", SDL_GetError()); return false; }
 
     bool use_vk = want_vulkan_backend();
+    // KMSDRM (a handheld with no desktop, such as dArkOS on an R36S): such GPUs often have OpenGL ES
+    // only, but SDL's first GL try finds a desktop GL library by name (libOpenGL.so.0) and asks the
+    // driver for a desktop GL config, which it hasn't got: the window fails. OpenGL ES 2 up front.
+    if (!use_vk) {
+        const char* video = SDL_GetCurrentVideoDriver();
+        if (video && std::strcmp(video, "kmsdrm") == 0) {
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+            SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+            ps2_log("[host] KMSDRM: OpenGL ES 2 for the window");
+        }
+    }
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
         | (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0) | (use_vk ? SDL_WINDOW_VULKAN : 0);
 
