@@ -41,6 +41,7 @@
 #include "source/player.h"
 #include "source/world.h"
 #include "source/world_man.h"
+#include <cstring>
 #include "source/gamectrl.h"
 #include "source/ccSaveData.h"
 #include "source/menu.h"
