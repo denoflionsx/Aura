@@ -1687,6 +1687,11 @@ player's game follows it as it follows the engine's instance.
     copy, run as a shared field and announced (kServe) with that story.
   - **The tutorial's field** (area 14) lays its circle spots out but puts nothing on them
     (world.cpp); the server leaves them empty.
+    Nobody is downed there (`Zone::no_death`, 2026-12-17): enemies' hits leave a player at 1
+    HP. Orca's lesson holds its Goblin, which still hits back when struck (as the game's held
+    enemies do), for as long as the player takes, and Orca's party stands by (boot status 4): a
+    weak created character went down mid-lesson, the server refused its hits and the lesson's
+    hold from then on, and nothing gated it out.
   - **Event entries:** the interpreter now reports 0x75 (`EventPos`: event positions, the
     script's times 10), 0xb (`Entry`) and 0xc (`Portal`) at level 2. The owner's event positions
     are kept until the scene changes; an entry stands at the first position with its marker,
