@@ -268,6 +268,10 @@ pub struct Zone {
     /// (common.cpp `DebugAffectAmount`), players take no damage and their landed hits do the
     /// most there is, so a debug build's test runs and the server agree.
     pub mercy: bool,
+    /// Enemies' hits leave players at 1 HP at least: the tutorial's field (event area 14), where
+    /// Orca's lesson holds its Goblin (which still hits back when struck) for as long as the player
+    /// takes, and a weak character downed there had no way on (Orca's party stands by in it).
+    pub no_death: bool,
     /// Testing (the server's IMOQ_MMO_TEST_DRAIN_AFTER): with mercy, the boss's protection
     /// breaks only after this many ticks of its fight, so its moves play before the drain.
     pub drain_after: u32,
@@ -285,7 +289,7 @@ pub const RANGE_SLACK: f32 = 150.0;
 
 impl Zone {
     pub fn new(tables: Arc<Tables>, seed: u64) -> Zone {
-        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
+        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, no_death: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
     }
 
     /// The room a dungeon floor has at `pos` (None off its rooms, or in a field).
@@ -337,7 +341,7 @@ impl Zone {
                 continue;
             }
             let temp = p.ct.temp;
-            let who = cond::Who::Player { quick_sp: true, in_battle: false, no_death: false };
+            let who = cond::Who::Player { quick_sp: true, in_battle: false, no_death: self.no_death };
             for t in p.ct.time_count(who, p.max_hp, p.max_sp, frame) {
                 match t {
                     cond::Tick::Affect { t: 9, p0 } => self.events.push(Event::Regen { player: p.id, amount: p0 }),
@@ -570,6 +574,11 @@ impl Zone {
         if self.mercy && dmg > 0 { 0 } else { dmg }
     }
 
+    /// The least HP an enemy's hit leaves a player with: 1 where nobody dies (`no_death`), else 0.
+    pub(crate) fn player_hp_floor(&self) -> i32 {
+        if self.no_death { 1 } else { 0 }
+    }
+
     /// A player's landed hit, with IMOQ_MMO_TEST_MERCY: the most there is (imoq::kMaxDamage).
     pub(crate) fn mercy_by_player(&self, dmg: i32) -> i32 {
         if self.mercy && dmg >= 0 { 9999 } else { dmg }
@@ -588,9 +597,10 @@ impl Zone {
         let hit = Hit { by: e.attacker(), to: self.players[pi].target(), skill: sk.rules(), mag: 1.0, h: -1, forbid: false, plcol: true };
         let mut out = damage::calc(&hit, &mut self.rng);
         out.dmg = self.mercy_on_player(out.dmg);
+        let floor = self.player_hp_floor();
         let p = &mut self.players[pi];
         if out.dmg > 0 {
-            p.hp = (p.hp - out.dmg).max(0);
+            p.hp = (p.hp - out.dmg).max(floor.min(p.hp));
         }
         p.hp = (p.hp + out.rec).min(p.max_hp);
         let (hp, max_hp, pid) = (p.hp, p.max_hp, p.id);
