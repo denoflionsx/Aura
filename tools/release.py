@@ -68,7 +68,7 @@ def preflight(web):
 
 def build_web(out, log):
     prefix = [] if shutil.which("emcc") else ["bash", "-c", 'source tools/emsdk/emsdk_env.sh && exec "$@"', "emsdk"]
-    run([*prefix, "cmake", "--preset", "web-release", f"-DIMOQ_SLANGC={shutil.which('slangc')}"], log)
+    run([*prefix, "cmake", "--preset", "web-release", f"-DIMOQ_SLANGC={shutil.which('slangc')}", "-DIMOQ_TEST_SWITCHES=OFF"], log)
     run([*prefix, "cmake", "--build", "--preset", "web-release"], log)
     run([sys.executable, "-I", "tools/site_build.py", "--out", out / "web-site", "--manifest", out / "update.json"], log)
 
@@ -94,7 +94,13 @@ def smoke(out, game, server, args):
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="smoke-", dir=args.work.resolve()))
     print(f"Testing {target} in {work}", flush=True)
-    client = unpack(out / game[target]["url"], work / "game")
+    # The story runner drives the game through its testing switches (--test-hook, --quick-start's
+    # IMOQ_TEST_* aids), which the packages that ship leave out: the client tested is the same
+    # commit's package built with them (tools/package.py --test-switches), in its own build folder.
+    tested = work / "test-package"
+    preset = target.removesuffix("-x64") + ("" if windows else "-release")
+    run([sys.executable, "-I", "tools/package.py", target, "--test-switches", "--build-dir", ROOT / "build" / (preset + "-test-game"), "--out", tested], work / "test-package.log")
+    client = unpack(tested / read_manifest(tested / "update.json")[target]["url"], work / "game")
     host = unpack(out / server[target]["url"], work / "server")
     shutil.copy2(args.server_base, host / "base.zip")
     runner_dir = work / "runner"
