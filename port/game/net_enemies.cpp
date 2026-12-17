@@ -2111,14 +2111,18 @@ void circle_back(const float* pos)
 }
 
 // IMOQ_TEST_CIRCLE_USED (PC_NetCircleUsed): the circle it took away comes back.
-const bool g_test_circle = getenv("IMOQ_TEST_CIRCLE_USED") && atoi(getenv("IMOQ_TEST_CIRCLE_USED")) > 0;
+bool test_circle() // (read on first use: main drops testing switches in shipped builds before then)
+{
+    static const bool on = getenv("IMOQ_TEST_CIRCLE_USED") && atoi(getenv("IMOQ_TEST_CIRCLE_USED")) > 0;
+    return on;
+}
 float g_test_circle_pos[3];
 long g_test_circle_frame, g_test_circle_at = -1;
 
 void test_circle_back()
 {
     g_test_circle_frame++;
-    if (g_test_circle && g_test_circle_frame == g_test_circle_at) {
+    if (test_circle() && g_test_circle_frame == g_test_circle_at) {
         ps2_log("[debug] IMOQ_TEST_CIRCLE_USED: the circle at %.0f %.0f back", g_test_circle_pos[0], g_test_circle_pos[1]);
         circle_back(g_test_circle_pos);
     }
@@ -2424,7 +2428,7 @@ int PC_NetCircleUsed(ccEntryObj* c)
     // run alone shows one going as the server's would (docs/testing.md)
     // (and 600 frames on it is back, as kLoot 6, 3 brings it: test_circle_back)
     static ccEntryObj* test_one;
-    if (g_test_circle && c && (!test_one || test_one == c)) {
+    if (test_circle() && c && (!test_one || test_one == c)) {
         test_one = c;
         for (int k = 0; k < 3; k++) {
             g_test_circle_pos[k] = c->pos[k];
