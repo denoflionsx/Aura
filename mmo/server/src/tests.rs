@@ -2577,3 +2577,35 @@ fn enemies_choose_ai_party_members_too() {
     assert!(proto::parse_ai(&short).is_none());
     assert!(proto::parse_ai(&ai_report(&[(2, 300, [f32::NAN, 0.0, 0.0])])).is_none(), "not a position");
 }
+
+#[test]
+fn nobody_is_downed_in_the_tutorial_field() {
+    // The tutorial's Goblin, held by Orca's lesson, still hits back when struck, for as long as
+    // the player takes: a weak character went down there with no way on. In its field (event area
+    // 14: Zone::no_death) enemies' hits leave a player at 1 HP; elsewhere they down them.
+    let t = tables();
+    for no_death in [true, false] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.zone.no_death = no_death;
+        let p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 30, 10, Element::default(), Gear::default());
+        f.enter(p);
+        f.zone.spawn(0, [300.0, 0.0, 0.0], 0.0).unwrap();
+        let mut hits = 0;
+        for _ in 0..3000 {
+            for o in f.step() {
+                if let Out::To { peer: 1, data, .. } = o {
+                    if matches!(Affect::parse(&data), Some(a) if a.t == proto::T_HIT && a.p[0] > 0) {
+                        hits += 1;
+                    }
+                }
+            }
+        }
+        let hp = f.zone.players.iter().find(|p| p.id == 1).map(|p| p.hp).unwrap();
+        assert!(hits > 0, "the enemy hit them");
+        if no_death {
+            assert_eq!(hp, 1, "left at 1 HP");
+        } else {
+            assert_eq!(hp, 0, "downed");
+        }
+    }
+}

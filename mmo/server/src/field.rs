@@ -789,6 +789,7 @@ impl Field {
             // (the tutorial's field, event area 14, lays its spots out but puts nothing on them:
             // world.cpp; its portals are the event's)
             let empty = code.event_area == 14;
+            self.zone.no_death = empty; // (and nobody is downed there: Zone::no_death)
             if !empty {
                 for c in &l.circles {
                     self.spawners.push(Spawner::new(c.pos, if c.portal { SpotKind::Portal } else { SpotKind::Group }, frame));
