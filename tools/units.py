@@ -1,68 +1,42 @@
 #!/usr/bin/env python3
-"""List upstream game translation units from the PS2 Splat layouts.
+"""List upstream game translation units from the Super-ROM layout.
 
 Use this to compare sources with game/units.txt. Each row contains the image
 name and a path relative to the upstream src/ directory.
 """
 
 import argparse
-import re
-import sys
+import tomllib
 from pathlib import Path
 
-IMAGES = {
-    "main": "config/main.yaml",
-    "gcmn": "config/gcmn/gcmn.yaml",
-    "demo": "config/demo/demo.yaml",
-    "desktop": "config/desktop/desktop.yaml",
-    "toppage": "config/toppage/toppage.yaml",
-}
-# Libraries the host runtime or port/ps2 replaces.
-REPLACED_PREFIXES = ("sdk/", "mw/", "msl/")
-SEGMENT = re.compile(r"^\s*-\s*\[\s*(?:0x[0-9a-fA-F]+|auto)\s*,\s*(c|cpp)\s*,\s*([^,\]\s]+)")
-# Mapping form: - {start: 0x3c0, type: cpp, name: source/DataControl, ...}
-SEGMENT_MAP = re.compile(r"^\s*-\s*\{(?=.*\btype:\s*(c|cpp)\s*[,}])(?=.*\bname:\s*([^,}\s]+))")
-# Data sections linked from a C/C++ object, including data-only units with no code segment:
-# - {start: auto, type: o, name: src/source/spcchat.cpp, section: .data, ...}
-SEGMENT_OBJ = re.compile(r"^\s*-\s*\{(?=.*\btype:\s*o\s*[,}])(?=.*\bname:\s*src/([^,}\s]+?)\.(c|cpp|CPP)\s*[,}])")
 
+def units(decomp: Path, walkthrough=False):
+    targets = tomllib.loads((decomp / "config/layout.toml").read_text(encoding="utf-8"))["targets"]
+    if walkthrough:
+        targets["main"].append("source/testhook")
+        targets["gcmn"].append("source/testworld")
 
-def units(decomp: Path):
+    source = decomp / "src"
     seen = set()
-    for image, layout in IMAGES.items():
-        for line in (decomp / layout).read_text().splitlines():
-            m = SEGMENT.match(line) or SEGMENT_MAP.match(line)
-            if m:
-                kind, name = m.groups()
-            else:
-                m = SEGMENT_OBJ.match(line)
-                if not m:
-                    continue
-                name, ext = m.groups()
-                kind = "c" if ext == "c" else "cpp"
-            if name.startswith(REPLACED_PREFIXES):
+    for image, names in targets.items():
+        for name in names:
+            if name in seen or name.startswith(("sdk/", "mw/", "msl/", "vu/")):
                 continue
-            ext = ".c" if kind == "c" else ".cpp"
-            path = name + ext
-            if not (decomp / "src" / path).exists():
-                upper = name + ext.upper()
-                if (decomp / "src" / upper).exists():
-                    path = upper
-                else:
-                    print(f"warning: {image}: missing src/{path}", file=sys.stderr)
-                    continue
-            if path in seen:
-                continue
-            seen.add(path)
-            yield image, path
+            seen.add(name)
+            path = next((p for p in source.glob(name + ".*") if p.suffix.lower() in (".c", ".cpp", ".s", ".dsm")), None)
+            if path is None:
+                raise FileNotFoundError(f"{image}: missing src/{name}")
+            if path.suffix.lower() in (".c", ".cpp"):
+                yield image, path.relative_to(source).as_posix()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("decomp", type=Path, help="path to the IMOQ_Decomp checkout")
     parser.add_argument("--paths-only", action="store_true", help="print only the paths")
+    parser.add_argument("--walkthrough", action="store_true", help="include the optional PCSX2 test hooks")
     args = parser.parse_args()
-    for image, path in units(args.decomp):
+    for image, path in units(args.decomp, args.walkthrough):
         print(path if args.paths_only else f"{image} {path}")
 
 
