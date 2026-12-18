@@ -311,12 +311,14 @@ typedef struct imoq_ui_state {
     /* The people Kite can talk to here (game.npcs, request 56), nearest first: the cast not in the
        party, player characters, NPCs, merchants, the elf shop, the save keeper, the Grunty breeder,
        the Springs of Myst's Monsieur. kind: what Action on them opens (gamectrl.cpp's order, 0-7 as
-       ui_mods_game.cpp names them); height: the character's, as the game raises speech bubbles. */
+       ui_mods_game.cpp names them); height: the character's, as the game raises speech bubbles.
+       Online, other players' avatars too (kind 1), with their peer (-1 for the game's own). */
     short npc_count;
     struct {
         unsigned key;
         char name[40];
         int type;
+        int peer;
         short kind, targeted;
         float pos[3], height, distance;
     } npcs[IMOQ_UI_NPCS];

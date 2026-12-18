@@ -52,6 +52,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 static_assert(IMOQ_UI_STORAGE == imoq::kSharedStorageSlots && IMOQ_UI_MEMBERS == imoq::kTotalCharacterCount);
 void PC_QuestsPoll();       // quests.cpp: game.quests, while a mod reads it
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
+int PC_NetAvatarList(ccChar** chars, int* peers, int max); // net_presence.cpp: other players' avatars (issue #25)
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
@@ -1492,6 +1493,7 @@ void game_ui_state(imoq_ui_state* s)
     {
         static const int kKindBits[8] = { 0x6, 0x8, 0x10, 0xD00, 0x200, 0x1000, 0x8000000, 0x400000 };
         ccChar* found[64];
+        int found_peer[64]; // (another player's avatar: its peer; -1 the game's own)
         int nf = 0;
         ccChar* roots[2] = { cmndPcRoot, cmndObjRoot };
         for (ccChar* root : roots) {
@@ -1509,7 +1511,28 @@ void game_ui_state(imoq_ui_state* s)
                     person = person || (t & b);
                 }
                 if (!party && person && !(t & 0xE0)) {
+                    found_peer[nf] = -1;
                     found[nf++] = c;
+                }
+            }
+        }
+        // Online, other players' avatars (issue #25): the presence code takes them off the
+        // command lists above (Action doesn't reach them), so they come from it.
+        {
+            ccChar* av[IMOQ_UI_NPCS];
+            int av_peer[IMOQ_UI_NPCS];
+            int na = PC_NetAvatarList(av, av_peer, IMOQ_UI_NPCS);
+            for (int a = 0; a < na && nf < 64; a++) {
+                bool dup = av[a] == kite;
+                for (int j = 0; j < nf && !dup; j++) {
+                    dup = found[j] == av[a];
+                }
+                for (int i = 0; i < 3 && !dup; i++) {
+                    dup = ccPartyManager.GetMemberChar(i) == av[a];
+                }
+                if (!dup && av[a]->base && av[a]->base->name && av[a]->base->name[0]) {
+                    found_peer[nf] = av_peer[a];
+                    found[nf++] = av[a];
                 }
             }
         }
@@ -1520,19 +1543,27 @@ void game_ui_state(imoq_ui_state* s)
             float dx = c->pos[0] - kite->pos[0], dy = c->pos[1] - kite->pos[1], dz = c->pos[2] - kite->pos[2];
             return dx * dx + dy * dy + dz * dz;
         };
-        std::sort(found, found + nf, [&](ccChar* a, ccChar* b) { return dist2(a) < dist2(b); });
+        int order[64];
+        for (int i = 0; i < nf; i++) {
+            order[i] = i;
+        }
+        std::sort(order, order + nf, [&](int a, int b) { return dist2(found[a]) < dist2(found[b]); });
         for (int i = 0; i < nf && s->npc_count < IMOQ_UI_NPCS; i++) {
-            ccChar* c = found[i];
+            ccChar* c = found[order[i]];
             auto& o = s->npcs[s->npc_count++];
             o.key = imoq_ui_key(c);
             copy_name(o.name, c->base->name);
             o.type = c->base->type;
+            o.peer = found_peer[order[i]];
             o.kind = 0;
             for (int k = 0; k < 8; k++) {
                 if (o.type & kKindBits[k]) {
                     o.kind = (short)k;
                     break;
                 }
+            }
+            if (o.peer >= 0) {
+                o.kind = 1; // (a player: its avatar is built from an event NPC's entry)
             }
             o.targeted = c == cmndTarget;
             for (int k = 0; k < 3; k++) {
