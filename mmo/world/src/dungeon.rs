@@ -953,6 +953,7 @@ mod tests {
         FieldCode {
             words: [1, 14, 28],
             server: 3,
+            volume: 4,
             field_type: 7,
             dungeon_size: size,
             weather: 0,
