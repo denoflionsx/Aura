@@ -1,5 +1,8 @@
 # Archipelago world
 
+New here? Start with [DEVELOPERS.md](DEVELOPERS.md): status, how the pieces fit, the
+logic, protocol support and what's not verified. This page is the detailed reference.
+
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
 the items Vol. 1's events give the player, the keywords of its event areas, the member
 addresses its events give, the fixed treasure of their Gott Statues, their dungeons'

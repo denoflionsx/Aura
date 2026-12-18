@@ -1,0 +1,164 @@
+# Aura and Archipelago: an overview for randomizer developers
+
+This page is the starting point for working on Aura's Archipelago support. Aura is a
+source port of the four US PlayStation 2 *.hack* games (see the [repository
+README](../README.md)). The Archipelago world covers **Vol. 1, Infection**. Each part
+links on to the page with the details: [README.md](README.md) for this folder,
+[en_Aura.md](aura/docs/en_Aura.md) for players and [setup_en.md](aura/docs/setup_en.md)
+for setup.
+
+## Status
+
+- **Where it lives:** the `archipelago` branch of
+  [denoflionsx/Aura](https://github.com/denoflionsx/Aura). It isn't merged and isn't in
+  any release yet, so you build the game client and the `.apworld` from this branch.
+- **Archipelago versions:** written and tested against Archipelago 0.6.9. The manifest
+  ([archipelago.json](aura/archipelago.json)) asks for 0.6.0 or later and has the fields
+  0.7.0 needs.
+- **Game name:** the world's game is called "Aura", the project's public name, not
+  ".hack//Infection". This is a deliberate choice: the world plays Aura's own build, not
+  the PS2 disc.
+- **Tests:** the world's 66 tests pass, seeds generate, and each feature below was tested
+  live against a local room with the Windows build (see "Testing" in
+  [README.md](README.md)). Gaps are listed under "Not verified yet".
+
+## The pieces
+
+| Part | Where | What it does |
+|---|---|---|
+| The world | [aura/](aura/) | Options, the item pool, logic, tests and the two web pages. |
+| Game data | [aura/data.py](aura/data.py) | Generated; don't edit it by hand. It holds items, locations with what each needs, filler weights, and the events after Data Drain. |
+| Exporter | [export_world.py](export_world.py) | Writes `data.py` from the game's own data (see "Regenerating the data"). |
+| Packer | [build_apworld.py](build_apworld.py) | Builds `archipelago/build/aura.apworld`. |
+| Connection | [port/net/archipelago.cpp](../port/net/archipelago.cpp), [port/net/tls.cpp](../port/net/tls.cpp) | The WebSocket client and the protocol, on a thread of its own. It handles `wss://` and compression, uses the browser's socket in the web build, and holds the PC Settings > Archipelago page. |
+| Game client | [port/game/archipelago.cpp](../port/game/archipelago.cpp) | Binds a save to a room, turns finds into location checks, gives received items, and handles milestones, Sprint, traps and the goal. |
+| Game hooks | `game/src/source/evmng.cpp`, `menu.cpp`, `savext.cpp` | The few places where the game's own code asks the client (`PC_Ap*`), and the save section ("AP01"). |
+
+## What's shuffled
+
+- **Items (about 50):**
+  - Every item Vol. 1's events give the player: key items including Virus Cores M, O and
+    T, books and equipment.
+  - The keywords of the event areas, except the tutorial's.
+  - Six member addresses: BlackRose, Mistral, Piros, Sanjuro, Gardenia and Natsume.
+  - The fixed treasure of the event areas' Gott Statues and chests.
+  - With the options on: Data Drain and two Progressive Sprints.
+  - The rest is weighted filler or traps.
+- **Locations (116):**
+  - The event gifts, keywords and member addresses those events would give.
+  - The event areas' Gott Statues and dungeon chests.
+  - Milestones: chests and statues opened, Data Drains, magic portals sealed and areas
+    gated to, counted from when the save joins the room.
+  - The goal is a locked event location: Vol. 1's ending.
+- **Options:** Shuffle Data Drain (on), Progressive Sprint (on) and Trap Percentage (10).
+  [README.md](README.md) explains what each does in the game.
+
+Ids are worked out from the game's own numbers, so the client needs no table and ids stay
+the same when the data is exported again. The scheme is in [README.md](README.md) and at
+the top of [export_world.py](export_world.py).
+
+## How the logic works
+
+All locations sit in one region ("Menu"), and each has an item rule. The exporter reads the
+event scripts and follows the event chain, where an event needs the events before it.
+
+- **An event location needs:**
+  - the keyword of every area the story enters up to it;
+  - the virus cores of the protected areas among those;
+  - the addresses of members a step checks are in the party (event condition 0x17 or 0x19);
+  - items a step checks the player holds (condition 0x21, for example Sanjuro's Kotetsu
+    Sword).
+- **A statue or chest needs** its area's keyword and cores.
+- **Ordinary areas** need nothing: they're open from the Chaos Gate.
+- **With Data Drain shuffled,** every event after MG0150 (G11, the bracelet's event) needs
+  the Data Drain item, and so do the goal and the Data Drain milestones. This is cautious
+  on purpose: the story's data-bug bosses need it, but some side quests after G11 likely
+  don't.
+- **Missable quests:** Vol. 1 locations past the ending can't be reached, because the game
+  moves on to Vol. 2, so they aren't locations.
+
+## The client and the protocol
+
+The client connects as game "Aura" with `items_handling` 0b111: other worlds' items, its
+own, and the starting inventory.
+
+| Protocol feature | Supported |
+|---|---|
+| Connecting, with a password | Yes |
+| `ReceivedItems`, with `Sync` when a gap shows up | Yes |
+| `LocationChecks` | Yes. Finds made while offline are sent again on the next connection. |
+| `LocationScouts` | Yes, used for the toasts ("Found Sword for Friend"). |
+| `StatusUpdate` (goal) | Yes |
+| `wss://` and permessage-deflate | Yes |
+| DeathLink or any other tags | No |
+| Chat (`Say`), `!` commands, hints shown in game | No |
+| DataStorage, an in-game tracker | No |
+
+**Save binding:** the first save that enters The World while a room is connected belongs
+to that room. The binding is stored in the save's extension file (`dhext01`) as an "AP01"
+section, with the received-item index, the locations found, the milestone base counts and
+the ability state. A save that belongs to another room keeps its finds to itself.
+
+**Received items** are given at a calm moment: no menu open and no event running. Traps
+also wait until Kite is in a field.
+
+**Hold-backs:** when an event would give something that's an Archipelago location (an
+item, keyword, member address, or the Data Drain skill), the game asks the client first.
+If the client says it's a location, the event finds a check instead of giving the thing.
+
+## Building
+
+The game needs the player's own US disc images; no game data is included. The repository
+README covers setting up `base.zip`.
+
+1. **The game client:** check out the `archipelago` branch and follow
+   [docs/building.md](../docs/building.md). For example:
+   `cmake --preset linux -DIMOQ_BUILD_GAME=ON && cmake --build --preset linux`. Use
+   `windows-clang` on Windows, or `windows` to cross-compile from Linux. The web presets
+   work too: the browser build uses the browser's WebSocket.
+2. **The world:** `python3 archipelago/build_apworld.py` writes `archipelago/build/aura.apworld`. For
+   development, link `archipelago/aura` into Archipelago's `worlds/` instead (see "Testing"
+   in [README.md](README.md)).
+
+## Regenerating the data
+
+`data.py` is committed, so building the world doesn't need the game. Export it again after
+changing the exporter, the id scheme or what counts as a location:
+
+```
+imoq --unpack        # once: writes <game>/studio/base, about 2 GB (Aura Studio does the same)
+python3 archipelago/export_world.py <game>/studio/base
+```
+
+The exporter needs Rust (cargo): it reads the event scripts with the data crate's dumper
+in `mmo/`. Check the summary line it prints (items, locations by kind), then run the tests.
+
+## Testing
+
+[README.md](README.md) has the full recipe:
+
+- installing Archipelago headless and running the tests;
+- generating seeds and hosting a local room, with or without TLS;
+- running the game's story runner against the room from kept saves.
+
+Test aids: `IMOQ_TEST_STATUE`, `IMOQ_TEST_CHEST` and `IMOQ_TEST_SPRINT`
+([docs/testing.md](../docs/testing.md)). The game logs every step it takes under
+`[archipelago]`.
+
+## Not verified yet
+
+- Saving and reloading a save that holds the newest AP01 fields (milestone bases, Data
+  Drain and Sprint).
+- Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
+  game's log.
+- A story step actually waiting for a missing member address in play.
+- Any of this on Linux or in the browser. Those builds compile, but the live tests ran
+  on Windows.
+
+## Ideas not done
+
+- Volumes 2-4. Each needs its own exported data and a way to handle the volume change:
+  some Vol. 2 and 3 quests are lost when the game moves to the next volume.
+- Per-monster kill or drain checks, from the save's `enemyKillCount`.
+- Shop slots.
+- DeathLink.
