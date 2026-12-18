@@ -6583,9 +6583,9 @@ void ccMenuCtrl::Disp()
                 DrawTargetNames();
                 cmndt = menuTargets[ml->select];
                 ccChangeCmndTarget(cmndt);
-                spm = ccGetSkillParam(chatSkill);
+                spm = chatSkill >= 0 ? ccGetSkillParam(chatSkill) : nullptr;
                 subTarget.clear();
-                if (spm->type & 0x6000) {
+                if (spm && (spm->type & 0x6000)) {
                     sceVu0CopyVector(pos0, cmndTarget->posP);
                     if (cmndTarget->base->type & 6) {
                         cmndc = cmndPcRoot;
@@ -17072,11 +17072,12 @@ void ccMenuCtrl::Disp()
 
         namespace {
 
-            // The partner's list (TradeMenu's tsil), tf: a fixed trade's (tpcTradeList: 4 rows an offer, the
-            // first what they give, the rest what they want); 0 when there's none.
-            ccItemList* PcTradeList(ccChar* t, int* tf)
+            // Each fixed offer contains the item given and up to three requirements.
+            using TraderOffers = ccItemList (*)[4];
+
+            ccItemList* PcTradeList(ccChar* t, TraderOffers& trader_offers)
             {
-                *tf = 0;
+                trader_offers = nullptr;
                 if (!t || !t->base) {
                     return 0;
                 }
@@ -17086,21 +17087,21 @@ void ccMenuCtrl::Disp()
                 }
                 if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
-                        *tf = 1;
-                        return tpcTradeListVol()[base->id - 66][0];
+                        trader_offers = tpcTradeListVol()[base->id - 66];
+                        return trader_offers[0];
                     }
-                    return saveData->npcTradeList[base->id >= 145 && base->id < 154 ? base->id - 109 : base->id - 30];
+                    return saveData->GetNpcTradeList(base->id);
                 }
                 return 0;
             }
 
             // The offers shown (ts): their rows in the list; how many.
-            int PcTradeSlots(ccChar* t, ccItemList* tsil, int tf, short* ts)
+            int PcTradeSlots(ccChar* t, ccItemList* tsil, TraderOffers trader_offers, short* ts)
             {
                 int n = 0;
-                for (int i = 0; i < 16; i++) {
-                    ccItemList* il = tf ? (i < 3 ? &tsil[i * 4] : 0) : &tsil[i];
-                    if (il && il->category >= 0 && il->category != 15 && il->id >= 0 && (!tf || TpcTradeSW(saveData, BaseOf(t)->id - 66, i))) {
+                for (int i = 0; i < (trader_offers ? 3 : 16); i++) {
+                    ccItemList* il = trader_offers ? trader_offers[i] : &tsil[i];
+                    if (il->category >= 0 && il->category != 15 && il->id >= 0 && (!trader_offers || TpcTradeSW(saveData, BaseOf(t)->id - 66, i))) {
                         ts[n++] = (short)i;
                     }
                 }
@@ -17126,16 +17127,16 @@ void ccMenuCtrl::Disp()
                     }
                 }
                 else if (base->type & 0x02000018) {
-                    rate = ccGetItemTradeRate(npcTradeRateTbl[base->id >= 145 && base->id < 154 ? base->id - 109 : base->id - 30], ca, id);
+                    rate = ccGetItemTradeRate(npcTradeRateTbl[saveData->GetNpcTradeIndex(base->id)], ca, id);
                 }
                 return count * pr * rate;
             }
 
             // Would the partner take give[] for the offer in row (TradeSubMenu's checks)?
-            bool PcTradeTakes(ccChar* t, ccItemList* tsil, int tf, int row, int get, int getn, const int* give, const int* count)
+            bool PcTradeTakes(ccChar* t, TraderOffers trader_offers, int row, int get, int getn, const int* give, const int* count)
             {
-                if (tf) { // (a fixed trade: each item they want, as many)
-                    ccItemList* il = &tsil[row * 4] + 1;
+                if (trader_offers) { // (a fixed trade: each item they want, as many)
+                    ccItemList* il = trader_offers[row] + 1;
                     for (int i = 0; i < 3; i++) {
                         if (il[i].category < 0 || il[i].id < 0 || il[i].num <= 0) {
                             continue;
@@ -17171,27 +17172,27 @@ void ccMenuCtrl::Disp()
             if (!((t == 48 || t == 49) && ccMenu->proccess == 3 && cmndTargetPrev)) {
                 return 0;
             }
-            int tf;
-            ccItemList* tsil = PcTradeList(cmndTargetPrev, &tf);
+            TraderOffers trader_offers = nullptr;
+            ccItemList* tsil = PcTradeList(cmndTargetPrev, trader_offers);
             if (!tsil) {
                 return 0;
             }
             short ts[16];
-            int n = PcTradeSlots(cmndTargetPrev, tsil, tf, ts);
+            int n = PcTradeSlots(cmndTargetPrev, tsil, trader_offers, ts);
             for (int k = 0; k < n; k++) {
-                ccItemList* il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+                ccItemList* il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];
                 codes[k] = (il->category << 16) | (il->id & 0xFFFF);
                 counts[k] = il->num;
-                worths[k] = tf ? 0 : PcTradeWorth(cmndTargetPrev, codes[k], il->num, 0);
+                worths[k] = trader_offers ? 0 : PcTradeWorth(cmndTargetPrev, codes[k], il->num, 0);
                 for (int i = 0; i < 3; i++) {
-                    ccItemList* w = tf ? &il[i + 1] : 0;
+                    ccItemList* w = trader_offers ? &il[i + 1] : 0;
                     needs[k][i][0] = w && w->category >= 0 && w->id >= 0 && w->num > 0 ? ((w->category << 16) | (w->id & 0xFFFF)) : -1;
                     needs[k][i][1] = w ? w->num : 0;
                 }
             }
             *stage = t == 48 ? 1 : 2;
             *partner = cmndTargetPrev;
-            *fixed = tf;
+            *fixed = trader_offers != nullptr;
             return n;
         }
 
@@ -17209,13 +17210,13 @@ void ccMenuCtrl::Disp()
             if (!((t == 48 || t == 49) && ccMenu->proccess == 3 && cmndTargetPrev) || g_pc_trade.phase) {
                 return g_pc_trade.phase ? "busy" : "not now";
             }
-            int tf;
-            ccItemList* tsil = PcTradeList(cmndTargetPrev, &tf);
+            TraderOffers trader_offers = nullptr;
+            ccItemList* tsil = PcTradeList(cmndTargetPrev, trader_offers);
             short ts[16];
-            int n = tsil ? PcTradeSlots(cmndTargetPrev, tsil, tf, ts) : 0;
+            int n = tsil ? PcTradeSlots(cmndTargetPrev, tsil, trader_offers, ts) : 0;
             int row = -1, getn = 0;
             for (int k = 0; k < n; k++) {
-                ccItemList* il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+                ccItemList* il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];
                 if (((il->category << 16) | (il->id & 0xFFFF)) == get) {
                     row = ts[k];
                     getn = il->num;
@@ -17240,7 +17241,7 @@ void ccMenuCtrl::Disp()
             if (!kinds) {
                 return "nothing offered";
             }
-            if (!PcTradeTakes(cmndTargetPrev, tsil, tf, row, get, getn, give, count)) {
+            if (!PcTradeTakes(cmndTargetPrev, trader_offers, row, get, getn, give, count)) {
                 return "not enough";
             }
             g_pc_trade.phase = t == 48 ? 1 : 2;
@@ -17343,14 +17344,13 @@ void ccMenuCtrl::Disp()
             ccItemList* isil;
             ccItemList* tsil = nullptr;
             ccItemList* il;
-            int tf;
+            TraderOffers trader_offers = nullptr;
             ccCharBaseParam* base;
             ccMsgData m;
 
             ml = &menuList[menu];
             isn = 0;
             tsn = 0;
-            tf = 0;
             isil = saveData->GetItemList(0);
             il = isil;
             for (i = 0; i < 40; il++, i++) {
@@ -17369,15 +17369,14 @@ void ccMenuCtrl::Disp()
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
-                        tsil = tpcTradeListVol()[base->id - 66][0];
-                        tf = 1;
+                        trader_offers = tpcTradeListVol()[base->id - 66];
                     }
                     else {
                         tsil = saveData->GetNpcTradeList(base->id);
                     }
                 }
 
-                if (!tf) {
+                if (!trader_offers) {
                     il = tsil;
                     for (i = 0; i < 16; il++, i++) {
                         ts[i] = -1;
@@ -17391,7 +17390,7 @@ void ccMenuCtrl::Disp()
                     for (i = 0; i < std::ssize(ts); i++) {
                         ts[i] = -1;
                         if (i < 3) {
-                            il = &tsil[i * 4];
+                            il = trader_offers[i];
                             if (il->category >= 0 && il->category != 15 && il->id >= 0 && TpcTradeSW(saveData, base->id - 66, i)) {
                                 ts[tsn] = i;
                                 tsn++;
@@ -17473,14 +17472,19 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
+                if (temp[4] < 0 || temp[4] >= tsn) {
+                    PcTradeEnd(0, "offer unavailable");
+                    proccess = 100;
+                    break;
+                }
                 if (g_pc_trade.phase == 1) { // (a mod's menu.act("trade"): this offer, as OK on it)
                     for (int k = 0; k < tsn; k++) {
-                        il = tf ? &tsil[ts[k] * 4] : &tsil[ts[k]];
+                        il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];
                         if (((il->category << 16) | (il->id & 0xFFFF)) == g_pc_trade.get) {
                             temp[4] = k;
                         }
                     }
-                    il = tf ? &tsil[ts[temp[4]] * 4] : &tsil[ts[temp[4]]];
+                    il = trader_offers ? trader_offers[ts[temp[4]]] : &tsil[ts[temp[4]]];
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
                     drainItem[0] = (il->category << 16) | (il->id & 0xFFFF);
@@ -17496,8 +17500,8 @@ void ccMenuCtrl::Disp()
                 SelectScr(0, 0, 0);
                 temp[4] = ml->select;
                 temp[5] = ml->dy;
-                if (tf) {
-                    il = &tsil[ts[temp[4]] * 4];
+                if (trader_offers) {
+                    il = trader_offers[ts[temp[4]]];
                 }
                 else {
                     il = &tsil[ts[temp[4]]];
@@ -17610,12 +17614,11 @@ void ccMenuCtrl::Disp()
             ccItemList* isil;
             ccItemList* tsil = nullptr;
             ccItemList* il;
-            int tf;
+            TraderOffers trader_offers = nullptr;
 
             ml = &menuList[menu];
             isn = 0;
             tsn = 0;
-            tf = 0;
             isil = saveData->GetItemList(0);
             il = isil;
             for (i = 0; i < std::ssize(is); i++) {
@@ -17640,15 +17643,14 @@ void ccMenuCtrl::Disp()
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
-                        tsil = tpcTradeListVol()[base->id - 66][0];
-                        tf = 1;
+                        trader_offers = tpcTradeListVol()[base->id - 66];
                     }
                     else {
                         tsil = saveData->GetNpcTradeList(base->id);
                     }
                 }
 
-                if (!tf) {
+                if (!trader_offers) {
                     il = tsil;
                     for (i = 0; i < std::ssize(ts); i++) {
                         ts[i] = -1;
@@ -17664,7 +17666,7 @@ void ccMenuCtrl::Disp()
                     for (i = 0; i < std::ssize(ts); i++) {
                         ts[i] = -1;
                         if (i < 3) {
-                            il = &tsil[i * 4];
+                            il = trader_offers[i];
                             if (il->category >= 0 && il->category != 15 && il->id >= 0 && TpcTradeSW(saveData, base->id - 66, i)) {
                                 ts[tsn] = i;
                                 tsn++;
@@ -17672,6 +17674,11 @@ void ccMenuCtrl::Disp()
                         }
                     }
                 }
+            }
+
+            if (proccess <= 6 && (temp[4] < 0 || temp[4] >= tsn)) {
+                PcTradeEnd(0, "offer unavailable");
+                proccess = 100;
             }
 
             switch (proccess) {
@@ -17800,13 +17807,13 @@ void ccMenuCtrl::Disp()
                     int cf;
 
                     cf = 0;
-                    if (tf) {
+                    if (trader_offers) {
                         int n;
                         int j;
                         int ca;
                         int id;
 
-                        il = &tsil[ts[temp[4]] * 4] + 1;
+                        il = trader_offers[ts[temp[4]]] + 1;
                         n = 0;
                         for (i = 0; i < 3; i++) {
                             if (il[i].category < 0 || il[i].id < 0 || il[i].num <= 0) {
@@ -18097,7 +18104,7 @@ void ccMenuCtrl::Disp()
                             saveData->DelSpcTradeList(base->id - 1, ts[temp[4]]);
                         }
                         else if (base->type & 0x02000018) {
-                            if (!tf) {
+                            if (!trader_offers) {
                                 saveData->DelNpcTradeList(base->id, ts[temp[4]]);
                             }
                             else {
@@ -18332,7 +18339,7 @@ void ccMenuCtrl::Disp()
             int isn;
             short is[40];
             ccItemList* isil;
-            int tf;
+            TraderOffers trader_offers = nullptr;
             int tsn;
             short ts[16];
             ccItemList* tsil = nullptr;
@@ -18355,7 +18362,6 @@ void ccMenuCtrl::Disp()
                 il++;
             }
 
-            tf = 0;
             tsn = 0;
             if (cmndTargetPrev) {
                 {
@@ -18367,15 +18373,14 @@ void ccMenuCtrl::Disp()
                     }
                     else if (base->type & 0x02000018) {
                         if (base->id >= 66 && base->id < 80) {
-                            tsil = tpcTradeListVol()[base->id - 66][0];
-                            tf = 1;
+                            trader_offers = tpcTradeListVol()[base->id - 66];
                         }
                         else {
                             tsil = saveData->GetNpcTradeList(base->id);
                         }
                     }
 
-                    if (!tf) {
+                    if (!trader_offers) {
                         il = tsil;
                         for (i = 0; i < std::ssize(ts); i++) {
                             ts[i] = -1;
@@ -18391,7 +18396,7 @@ void ccMenuCtrl::Disp()
                         for (i = 0; i < std::ssize(ts); i++) {
                             ts[i] = -1;
                             if (i < 3) {
-                                il = &tsil[i * 4];
+                                il = trader_offers[i];
                                 if (il->category >= 0 && il->category != 15 && il->id >= 0 && TpcTradeSW(saveData, base->id - 66, i)) {
                                     ts[tsn] = i;
                                     tsn++;
@@ -18561,13 +18566,16 @@ void ccMenuCtrl::Disp()
                 int pr0;
 
                 pr0 = 0;
-                if (tf) {
+                if (trader_offers) {
+                    if (temp[4] < 0 || temp[4] >= tsn) {
+                        return;
+                    }
                     int n;
                     int j;
                     int ca;
                     int id;
 
-                    il = &tsil[ts[temp[4]] * 4] + 1;
+                    il = trader_offers[ts[temp[4]]] + 1;
                     n = 0;
                     for (i = 0; i < 3; ++i) {
                         if (il[i].category < 0 || il[i].id < 0 || il[i].num <= 0) {
@@ -18761,8 +18769,8 @@ void ccMenuCtrl::Disp()
                     str[0] = 0;
                     for (i = 0; i < tsn; ++i) {
                         if (i >= temp[5]) {
-                            if (tf) {
-                                il = &tsil[ts[i] * 4];
+                            if (trader_offers) {
+                                il = trader_offers[ts[i]];
                             }
                             else {
                                 il = &tsil[ts[i]];
@@ -18886,7 +18894,12 @@ void ccMenuCtrl::Disp()
         }
 
         // Friendship thresholds for a gift value: equipment upgrades, then other items
-        static int presentFriendThreshold[8] = { -3000, 0, 1000, 3000, 100, 5000, 10000, 20000 };
+        static constexpr int sGiftThresholds[imoq::kVolumeCount][8] = {
+            { -3000, 0, 1000, 3000, 100, 5000, 10000, 20000 },
+            { -2000, 0, 500, 1000, 100, 1500, 3000, 6000 },
+            { -3000, 0, 600, 1300, 100, 2000, 4000, 8000 },
+            { -3000, 0, 1000, 3000, 100, 5000, 10000, 20000 },
+        };
 
         // The gift's trade value sets the friendship gained and the reply
         void ccMenuCtrl::PresentMenu()
@@ -19148,8 +19161,9 @@ void ccMenuCtrl::Disp()
                     int ca;
                     int id;
                     ccSpcParam* sp;
-                    int* th;
-                    ccItemList* tl;
+                    const int member = CharacterIDOf(cmndTargetPrev) - 1;
+                    const int* th = sGiftThresholds[volumeNum - 1];
+                    short* rates = spcTradeRateTbl2[member];
                     ccItemList* list;
                     int e;
                     int max;
@@ -19165,15 +19179,12 @@ void ccMenuCtrl::Disp()
                     id = itemNum & 0xFFFF;
                     sp = (ccSpcParam*)cmndTargetPrev->personality;
                     price = ccGetItemPrice(ca, id);
-                    price *= ccGetItemTradeRate(spcTradeRateTbl2[CharacterIDOf(cmndTargetPrev) - 1], ca, id);
+                    price *= ccGetItemTradeRate(rates, ca, id);
                     price /= 10;
-                    th = presentFriendThreshold;
 
-                    // A listed item is worth 50000 unless the member holds or wears one;
-                    // equipment counts only by how much it beats the member's best of that kind
-                    tl = spcTradeLimitListVol()[CharacterIDOf(cmndTargetPrev) - 1];
-                    for (i = 0; i < 16; tl++, i++) {
-                        if (tl->category == ca && tl->id == id) {
+                    // Infection shares Mutation's list but has no preferred equipment.
+                    for (const auto& gift : spcTradeLimitListVol()[member]) {
+                        if (gift.category == ca && gift.id == id && (volumeNum > 1 || ca >= imoq::kCatConsumable)) {
                             if (ca >= 0 && ca < 10) {
                                 list = saveData->GetItemList(CharacterIDOf(cmndTargetPrev));
                                 for (i = 0; i < 40; list++, i++) {
@@ -19282,7 +19293,7 @@ void ccMenuCtrl::Disp()
                             max = p;
                             id = eq;
                         }
-                        max *= ccGetItemTradeRate(spcTradeRateTbl2[CharacterIDOf(cmndTargetPrev) - 1], ca, id);
+                        max *= ccGetItemTradeRate(rates, ca, id);
                         price -= max / 10;
                     }
                     else {
