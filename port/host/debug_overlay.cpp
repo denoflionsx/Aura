@@ -2447,6 +2447,7 @@ void frame()
     }
     bool loot = !loot_offers.empty();
     bool toasts = host::overlay::pickup_toasts_update();
+    bool connection = connection_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
 #ifdef IMOQ_HAVE_ASSETS
@@ -2626,6 +2627,9 @@ void frame()
     }
     if (toasts) {
         host::overlay::draw_pickup_toasts();
+    }
+    if (connection) {
+        draw_connection_notice();
     }
     if (auto_marker) {
         draw_auto_attack_marker();

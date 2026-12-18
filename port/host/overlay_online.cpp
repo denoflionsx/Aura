@@ -17,6 +17,8 @@
 
 #include <imgui.h>
 
+extern "C" void ps2_log(const char* fmt, ...);
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -772,6 +774,117 @@ void open_chat()
     g_chat_open = true;
     g_chat_focus = true;
     input::block_keyboard(true);
+}
+
+// The connection, where a player sees it (2026-12-18: the party log's one line was easily
+// missed). A joined game hears the server at least every 100 ms (net.cpp kKeepaliveMs), so 2 s of
+// silence is a link in trouble: a banner counts down to the session's end (Config::timeout_ms).
+// When a session that was joined ends, a panel says why until OK or 30 s, then a badge stays in
+// the corner until a session starts again.
+namespace {
+constexpr int kQuietWarnMs = 2000;
+constexpr double kEndedPanelS = 30.0;
+enum class Conn { None, Quiet, Ended };
+Conn g_conn = Conn::None;
+online::Status g_conn_st;
+bool g_was_joined = false;   // this session was joined (an end is news, a failed join is on the desktop)
+bool g_ended_seen = false;   // the panel was shown for this end (OK or timed out): the badge now
+double g_ended_at = -1.0;
+} // namespace
+
+bool connection_notice_update()
+{
+    online::Status st = online::status();
+    bool guest = st.active && !st.host;
+    if (guest && st.connected && st.failed.empty()) {
+        g_was_joined = true;
+        g_ended_seen = false;
+        g_ended_at = -1.0;
+    }
+    Conn was = g_conn;
+    g_conn = Conn::None;
+    if (guest && st.connected && st.failed.empty() && st.quiet_ms >= kQuietWarnMs) {
+        g_conn = Conn::Quiet;
+    }
+    else if (guest && g_was_joined && !st.failed.empty()) {
+        g_conn = Conn::Ended;
+    }
+    else if (!st.active || st.host) {
+        g_was_joined = false;
+    }
+    if (g_conn != was) {
+        ps2_log("[online] connection notice: %s", g_conn == Conn::Quiet ? "the server is quiet" : g_conn == Conn::Ended ? "the session ended" : "none");
+    }
+    g_conn_st = st;
+    return g_conn != Conn::None;
+}
+
+void draw_connection_notice()
+{
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    host::picture_window_rect(&rx, &ry, &rw, &rh);
+    const ImVec4 amber(1.0f, 0.78f, 0.3f, 1.0f), red(1.0f, 0.42f, 0.35f, 1.0f);
+    const ImGuiWindowFlags still = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
+    if (g_conn == Conn::Quiet) {
+        int left = std::max(0, (g_conn_st.timeout_ms - g_conn_st.quiet_ms + 999) / 1000);
+        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.06f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.85f);
+        ImGui::PushStyleColor(ImGuiCol_Border, amber);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        if (ImGui::Begin("##conn_quiet", nullptr, still | ImGuiWindowFlags_NoInputs)) {
+            ImGui::TextColored(amber, "Connection to the server lost");
+            ImGui::Text("Waiting for it to answer... (%d s)", left);
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        return;
+    }
+    if (g_conn != Conn::Ended) {
+        return;
+    }
+    double now = ImGui::GetTime();
+    if (g_ended_at < 0.0) {
+        g_ended_at = now;
+    }
+    if (!g_ended_seen && now - g_ended_at > kEndedPanelS) {
+        g_ended_seen = true;
+    }
+    if (!g_ended_seen) {
+        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowBgAlpha(0.92f);
+        ImGui::PushStyleColor(ImGuiCol_Border, red);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+        if (ImGui::Begin("##conn_ended", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav)) {
+            ImGui::SetWindowFontScale(1.25f);
+            ImGui::TextColored(red, "Disconnected from the server");
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::Spacing();
+            std::string why = g_conn_st.failed;
+            if (!why.empty() && why[0] >= 'a' && why[0] <= 'z') {
+                why[0] = static_cast<char>(why[0] - 'a' + 'A');
+            }
+            ImGui::Text("%s.", why.c_str());
+            ImGui::TextDisabled("You are no longer playing online. Choose The World on the desktop to join again.");
+            ImGui::Spacing();
+            if (ImGui::Button("OK", ImVec2(px(90), 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                g_ended_seen = true;
+            }
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+        return;
+    }
+    // The badge: top right of the picture, for as long as the session stays ended
+    ImGui::SetNextWindowPos(ImVec2(rx + rw - px(8), ry + px(8)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    if (ImGui::Begin("##conn_badge", nullptr, still | ImGuiWindowFlags_NoInputs)) {
+        ImGui::TextColored(red, "Offline: disconnected");
+    }
+    ImGui::End();
 }
 
 } // namespace host::overlay::online_ui

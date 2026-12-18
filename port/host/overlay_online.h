@@ -32,5 +32,9 @@ void draw_bbs();
 void draw_loot(const std::vector<online::LootOffer>& offers);
 void draw_lobby(bool ended);
 void draw_online();
+// The connection's state, always on screen while it matters (not only in the F4 window): a banner
+// while the server has gone quiet, a panel when the session ends, then an "Offline" badge.
+bool connection_notice_update();
+void draw_connection_notice();
 
 } // namespace host::overlay::online_ui
