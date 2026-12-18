@@ -186,13 +186,19 @@ impl GameFont {
             .id()
     }
 
+    /// A code's glyph if the sheet has it: %A-Z run from 0x69, past the sheet's 112 after %G
+    /// (the parody board's posts use them; indexing past it crashed the studio).
+    fn on_sheet(&self, code: Option<usize>) -> Option<usize> {
+        code.filter(|&g| g < self.advance.len())
+    }
+
     /// A line's width in the game's pixels (Japanese characters as a full cell).
     pub fn width(&self, line: &str) -> f32 {
         pieces(line)
             .iter()
             .map(|p| match p {
-                Piece::Text(t, _) => t.chars().map(|c| glyph_code(c).map_or(KANJI_ADVANCE, |g| self.advance[g])).sum(),
-                Piece::Symbol(s, _) => symbol_code(*s).map_or(CELL.x, |g| self.advance[g]),
+                Piece::Text(t, _) => t.chars().map(|c| self.on_sheet(glyph_code(c)).map_or(KANJI_ADVANCE, |g| self.advance[g])).sum(),
+                Piece::Symbol(s, _) => self.on_sheet(symbol_code(*s)).map_or(KANJI_ADVANCE, |g| self.advance[g]),
                 Piece::Code(_) => 0.0,
             })
             .sum()
@@ -230,7 +236,7 @@ impl GameFont {
                     }
                 };
                 for ch in chars {
-                    let code = if symbol { symbol_code(ch) } else { glyph_code(ch) };
+                    let code = self.on_sheet(if symbol { symbol_code(ch) } else { glyph_code(ch) });
                     match code {
                         Some(g) => {
                             let (gx, gy) = ((g % 16) as f32 * CELL.x, (g / 16) as f32 * CELL.y);
@@ -265,5 +271,19 @@ mod tests {
         assert!(problems("Δ Server «81A0»").is_empty());
         assert_eq!(problems("café").len(), 1);
         assert!(encodable('Δ') && encodable('A') && !encodable('é'));
+    }
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::*;
+
+    #[test]
+    fn symbols_past_the_sheet_measure_without_a_glyph() {
+        // "%I" (and every %H-%Z) is past the 112-glyph sheet: the studio panicked measuring it.
+        let f = GameFont { image: egui::ColorImage::new([192, 140], vec![Color32::TRANSPARENT; 192 * 140]), advance: vec![CELL.x; 112], texture: None };
+        assert_eq!(f.width("%A"), CELL.x);
+        assert_eq!(f.width("%I"), KANJI_ADVANCE);
+        assert_eq!(f.width("%Z hi"), KANJI_ADVANCE + 3.0 * CELL.x);
     }
 }

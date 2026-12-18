@@ -35,7 +35,7 @@ fn shot(h: &mut Harness<'_, Studio>, name: &str) {
 fn screens() {
     let Some(base) = base() else { return };
     let m = scratch("mod-screens");
-    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses"), ("evmsg", "evMsgM101", "dialogue"), ("bbsmsg", "bbsMsgTbl", "board")] {
+    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses"), ("evmsg", "evMsgM101", "dialogue"), ("bbsmsg", "bbsMsgTbl", "board"), ("bbsmsgP", "bbsMsgTblP", "board_parody")] {
         let text = Text::load(&base, &m).unwrap();
         let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
         if !has_cjk() {
