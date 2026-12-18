@@ -2746,7 +2746,7 @@ console, metrics, backups, a log file and a database; each story is the server's
 leader's save; it has been tested on Windows (the engine's instances were tested on Linux only).
 
 **Even:** 15 players and 16 places at once (the engine: 15 players, 16 instances; here 16 virtual
-peers); relayed towns, chat, tells, mail, trades, parties and shared looks; the board kept for
+peers; 256 places since 2026-12-18); relayed towns, chat, tells, mail, trades, parties and shared looks; the board kept for
 newcomers; the game-data check at join; server keys (`server-keys.txt`, the same client side);
 every story boss (the game's table has 12: 0-7 and 12-15; 8-11 are empty); event areas run by the
 server by default; Lua scripts with NPCs, dialogue, shops, items, spawned enemies and player
