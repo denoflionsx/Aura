@@ -2579,6 +2579,39 @@ fn enemies_choose_ai_party_members_too() {
 }
 
 #[test]
+fn an_ai_party_members_hit_is_its_own() {
+    // An AI member's hit (AI_MEMBER) was worked out as its player's: from the player's place, so
+    // a member fighting beside an enemy the player stood back from was refused (out of reach), as
+    // with the player down (down). The enemy couldn't be hurt and went on hitting the party. It's
+    // the member's now (the player's nearest one to the enemy), credited to the player.
+    let t = tables();
+    for player_down in [false, true] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default());
+        if player_down {
+            p.hp = 0;
+        }
+        f.enter(p);
+        let members = proto::parse_ai(&ai_report(&[(1, 300, [3000.0, 0.0, 0.0]), (2, 300, [9000.0, 0.0, 0.0])])).unwrap();
+        f.take_ai(1, &members);
+        let e = f.zone.spawn(0, [3100.0, 0.0, 0.0], 0.0).unwrap();
+        let hit = |ai: bool| Affect { id: field::wire_id(e), t: proto::T_HIT, p: [0, 1, if ai { field::AI_MEMBER } else { 0 }] };
+        let refused = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused")));
+        assert!(refused(&f.take_affect(1, &hit(false))), "the player's own hit, from 3000 away: refused");
+        f.zone.take_events();
+        let out = f.take_affect(1, &hit(true));
+        assert!(!refused(&out), "the member's, beside it: taken (player down: {player_down}): {out:?}");
+        let near = imoq_world::ai_id(1, 1);
+        assert!(f.zone.events.iter().any(|ev| matches!(ev, imoq_world::Event::Hit { by: imoq_world::Who::Player(b), to: imoq_world::Who::Enemy(x), .. } if *b == near && *x == e)), "the nearer member's hit");
+        // shown to the player's game as theirs, an AI member's
+        let shown = f.step().into_iter().any(|o| {
+            matches!(o, Out::To { peer: 1, ref data, .. } if Affect::parse(data).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.p[1] == 2 && a.p[2] == 1))
+        });
+        assert!(shown, "shown as player 1's AI member's");
+    }
+}
+
+#[test]
 fn nobody_is_downed_in_the_tutorial_field() {
     // The tutorial's Goblin, held by Orca's lesson, still hits back when struck, for as long as
     // the player takes: a weak character went down there with no way on. In its field (event area
