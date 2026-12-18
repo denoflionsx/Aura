@@ -1088,9 +1088,9 @@ fn story_events() -> Events {
     e
 }
 
-#[test]
-fn a_players_story_runs_on_the_server() {
-    let mut s = server("story");
+/// A server running the story of a player who joined and saved their first character.
+fn story_server(name: &str) -> (Server, Guest, Vec<(Peer, Vec<u8>)>) {
+    let mut s = server(name);
     s.events = Some(Arc::new(story_events()));
     let addr = s.host.local_addr().unwrap();
     let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
@@ -1109,6 +1109,12 @@ fn a_players_story_runs_on_the_server() {
     }
     assert!(run(&mut s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_CHARACTER, proto::CHAR_SAVED])));
     assert!(heard.iter().any(|(_, d)| *d == vec![proto::K_STORY_ON, 1]), "the server runs their story from their first save");
+    (s, g, heard)
+}
+
+#[test]
+fn a_players_story_runs_on_the_server() {
+    let (mut s, mut g, mut heard) = story_server("story");
     let step = |grp: i16, ev: i16| move |d: &Vec<u8>| d.len() == 14 && d[0] == proto::K_MEMBER && d[1] == proto::NOTE_STEP && d[2..4] == grp.to_le_bytes() && d[4..6] == ev.to_le_bytes();
     let phase = |p: i16| move |d: &Vec<u8>| d.len() == 12 && d[0] == proto::K_MEMBER && d[1] == proto::NOTE_PHASE && d[10..12] == p.to_le_bytes();
     // the load's phase 0 in a field: step 0, then phase 1 for the players' loads
@@ -1150,6 +1156,36 @@ fn a_players_story_runs_on_the_server() {
     let story = imoq_data::story::Story::from_capture(&unhex(&s.store.load(&hex(&[8u8; 16])).unwrap().story).unwrap()).unwrap();
     assert!(!story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
     assert!(story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+/// Everyone down in a story fight: the game gates them out to town (net_presence.cpp), which
+/// leaves the field. The step whose enemy still lives plays again when they come back, as when
+/// they drop out; the scene's change seen first doesn't forget the fight.
+#[test]
+fn a_story_fight_lost_plays_again() {
+    let (mut s, mut g, mut heard) = story_server("fight_lost");
+    let peer = *s.conns.keys().next().unwrap();
+    let key = crate::Key::new(Place { area: 1, zone: -17, floor: -1, block: -1, story: -1 }, 0, peer);
+    let mut f = Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1);
+    f.zone.spawn(0, [0.0; 3], 0.0).unwrap();
+    let (t, code) = f.story_enemies()[0];
+    let ty = t.trailing_zeros() as i32;
+    s.fields.insert(key, f);
+    s.conns.get_mut(&peer).unwrap().field = Some(key);
+    let o = s.stories.get_mut(&peer).unwrap();
+    for step in [1, 2] {
+        o.runner.story.set_event_bit(50, imoq_world::story::step_bit(step), true);
+    }
+    o.fights = vec![(50, 2, ty, code), (50, 1, ty, code + 1)];
+    // the town's scene reported before the field is left
+    o.ev_place = [9; 4];
+    run(&mut s, &mut g, &mut heard, 5, |_, _| {}, |_| false);
+    s.leave_field(peer);
+    let o = &s.stories[&peer];
+    assert!(!o.runner.story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
+    assert!(o.runner.story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
+    assert!(o.fights.is_empty());
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
