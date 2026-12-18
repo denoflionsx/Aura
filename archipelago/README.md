@@ -2,9 +2,9 @@
 
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
 the items Vol. 1's events give the player, the keywords of its event areas, the member
-addresses its events give, the fixed treasure of their Gott Statues, and their
-dungeons' chests. The statues' random items,
-the chests of ordinary areas and Data Drain stay as they are.
+addresses its events give, the fixed treasure of their Gott Statues, their dungeons'
+chests, and opening milestones. The statues' random items, the chests of ordinary areas
+(but for the milestones they count toward) and Data Drain stay as they are.
 
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
@@ -17,6 +17,10 @@ the chests of ordinary areas and Data Drain stay as they are.
   (if 0x17, 0x19) before going on, so the steps after such a check, and the events after
   that one, need the address. Steps after a check that the player holds an item (if 0x21:
   Sanjuro's Kotetsu Sword) need that item the same way.
+- Opening milestones are locations: "Open 5 Chests" (5, 10, 15, 20, 30, 40, 50) and
+  "Open 1 Gott Statue" (1, 2, 3, 5, 8, 12), chests and statues anywhere, ordinary areas'
+  too. They count from the save's `itemBoxCount` and `itemIdolCount` when it joined the
+  room (kept in its "AP01" section), so a save joining mid-game starts from nothing.
 - A statue in an event area is a location: its fixed treasure is the room's, its two
   random items stay the player's. It opens once per save, as in the game.
 - A chest an event area's dungeon places (its table in `dungeon.cpp`, not the random
@@ -60,6 +64,7 @@ The game's client:
   - member address: category 17, the member's number as id (item 17000 + member + 1)
   - statue: 30000000 + area * 10 + dungeon
   - chest: 31000000 + area * 1000 + dungeon * 100 + its place among the dungeon's chests
+  - milestone: 32000000 + chests opened, 33000000 + statues opened
 - `build_apworld.py` packs `build/aura.apworld`, with the manifest fields
   Archipelago needs from 0.7.0 on.
 

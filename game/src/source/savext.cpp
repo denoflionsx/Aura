@@ -244,6 +244,8 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
         for (unsigned int id : archipelago.locations) {
             w.U32(id);
         }
+        w.U32(archipelago.boxBase); // (later fields: a reader stops where its section ends)
+        w.U32(archipelago.idolBase);
     }
     for (u32 word : extraSections) {
         w.U32(word);

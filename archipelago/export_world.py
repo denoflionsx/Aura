@@ -19,6 +19,8 @@ has one) an item; except Putrid Hot-blooded Scaffold's, whose remedies Vol. 1's 
 items too, their gifts locations (the tutorial's, Orca's, stays): a step after an
 event checks a member is in the party (if 0x17, 0x19) needs that member's address, as
 does a step after an event checks the player holds an item (if 0x21) need the item.
+Opening milestones are locations too: chests and Gott Statues opened anywhere (ordinary
+areas' too), counted from when the save joins the room (itemBoxCount, itemIdolCount).
 
 Ids are worked out from the game's own numbers so the game can find them without
 a table, and so they stay the same when the data is exported again:
@@ -27,6 +29,7 @@ a table, and so they stay the same when the data is exported again:
   location  group * 100000 + category * 1000 + id + 1
   statue    30000000 + area code * 10 + dungeon
   chest     31000000 + area code * 1000 + dungeon * 100 + its place among the dungeon's chests
+  milestone 32000000 + chests opened, 33000000 + statues opened
 """
 
 import json
@@ -50,6 +53,10 @@ MEMBERS = 17            # the member addresses' item category (the same)
 STATUE_BASE = 30000000
 CHEST_BASE = 31000000
 FIXED_CHEST_AREAS = {31}  # areas whose chests stay as they are (event 22's remedies)
+CHEST_MILESTONE_BASE = 32000000
+STATUE_MILESTONE_BASE = 33000000
+CHEST_MILESTONES = [5, 10, 15, 20, 30, 40, 50]
+STATUE_MILESTONES = [1, 2, 3, 5, 8, 12]
 TUTORIAL_GROUPS = range(0, 5)  # keywords given here stay where they are (the player can't act yet)
 STATUE_ROOM = 14        # ROOMDATA.type of a dungeon's statue room (dungeon.cpp, symroom)
 EDIT_PREFIX = {"1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "H": 6, "A": 7, "G": 8, "B": 9,
@@ -395,6 +402,12 @@ def main():
         loc_out[n] = {"id": CHEST_BASE + b["code"] * 1000 + b["index"] * 100 + b["n"], "group": -1,
                       "needs": needs([b["code"]])}
 
+    # (no needs: ordinary areas are open from the Chaos Gate)
+    for n in CHEST_MILESTONES:
+        loc_out[f"Open {n} Chests"] = {"id": CHEST_MILESTONE_BASE + n, "group": -1, "needs": []}
+    for n in STATUE_MILESTONES:
+        loc_out[f"Open {n} Gott Statue{'s' if n > 1 else ''}"] = {"id": STATUE_MILESTONE_BASE + n, "group": -1, "needs": []}
+
     filler = name(10, 0)
 
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
@@ -416,7 +429,7 @@ def main():
             f.write(f"    {n!r}: ({v['id']}, {v['group']}, {v['needs']!r}),\n")
         f.write("}\n")
     print(f"{len(items)} items ({sum(v['count'] for v in items.values())} in the pool), "
-          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(member_locations)} members, {len(statues)} statues, {len(boxes)} chests) "
+          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(member_locations)} members, {len(statues)} statues, {len(boxes)} chests, {len(CHEST_MILESTONES) + len(STATUE_MILESTONES)} milestones) "
           f"-> {os.path.relpath(OUT, ROOT)}")
 
 

@@ -78,6 +78,11 @@ public:
         bool goal = false;
         std::vector<unsigned int> checked;
         std::vector<unsigned int> locations; // the slot's (gifts are caught while the room is away)
+        // The save's chest and statue counts (itemBoxCount, itemIdolCount) when it joined the room:
+        // the opening milestones count from them. kUnset until the game sets them.
+        static constexpr unsigned int kUnset = 0xFFFFFFFFu;
+        unsigned int boxBase = kUnset;
+        unsigned int idolBase = kUnset;
     };
     Archipelago archipelago;
 
