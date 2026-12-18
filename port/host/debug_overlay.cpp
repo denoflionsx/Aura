@@ -1,6 +1,7 @@
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
+#include "ps2/auto_attack.h"
 #include "host/config_file.h"
 
 #include "host/input.h"
@@ -1185,6 +1186,11 @@ std::string key_use(int sc, int mods)
 {
     bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
     if (sc == SDL_SCANCODE_GRAVE) return "menu (`)";
+    if ((sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) && (mods & SDL_KMOD_ALT)) return "full screen (Alt+Enter)";
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
+    if (sc == SDL_SCANCODE_TAB) return "Targeting (Tab)";
+    if (sc == SDL_SCANCODE_ESCAPE) return "Clear target (Esc)";
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
     if (sc == SDL_SCANCODE_F2 && !ctrl) return "Graphics & Display (F2)";
     if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
     if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
@@ -1211,7 +1217,7 @@ void event(const SDL_Event& e)
                 g_menu_visible = !g_menu_visible;
             }
         }
-        else if (e.key.scancode == SDL_SCANCODE_F2) g_graphics_visible = !g_graphics_visible;
+        else if (e.key.scancode == SDL_SCANCODE_F2 && !(e.key.mod & SDL_KMOD_CTRL)) g_graphics_visible = !g_graphics_visible;
 #ifdef IMOQ_UI_MODS
         if (e.key.scancode == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
             ui_mods::request_reload(); // (Ctrl+F5: the UI mods' scripts loaded again)
@@ -1289,6 +1295,8 @@ void frame()
 #endif
         }
     }
+    bool toasts = pickup_toasts_update();
+    bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
     bool navigate = g_modal != nullptr;
 #ifdef IMOQ_UI_MODS
@@ -1304,7 +1312,7 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice) { shown = g_drawn = false; return; }
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !toasts && !auto_marker) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) {
@@ -1343,6 +1351,12 @@ void frame()
 #endif
 
     if (coop.text) draw_coop_label(coop);
+    if (toasts) {
+        draw_pickup_toasts();
+    }
+    if (auto_marker) {
+        draw_auto_attack_marker();
+    }
     if (notice) { // (autosave's notice: top centre, fading)
         float left = (float)(g_autosave_until - SDL_GetTicks()) / 1000.0f;
         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(12)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));

@@ -21,6 +21,7 @@
 #include "source/party.h"
 #include "source/sdmng.h"
 #include "source/calc.h"
+#include "pc_hud.h"
 #include "source/menu.h"
 #include "source/player.h"
 #include "source/dtmenu.h"
@@ -36,7 +37,10 @@
 #include "system/system.h"
 #include "string.h"
 
+#include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
+
+#include <chrono>
 
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
 ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
@@ -56,7 +60,7 @@ const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
 bool PC_UiWholeRow(int t, int i, int* page, int* row); // ui_state.cpp: a row of a list of several pages shown as one
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
-int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story); // menu.cpp
+int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story, short enemies[3]); // menu.cpp
 
 namespace {
 
@@ -119,6 +123,19 @@ bool in_party(ccChar* c)
         }
     }
     return false;
+}
+
+// A revival (skill 180, a skill or an item's) with no target asked for: the first knocked-out party
+// member (else or: Kite, whom it won't list).
+ccChar* downed_member(ccChar* or_)
+{
+    for (int i = 0; i < 3; i++) {
+        ccChar* c = ccPartyManager.memberChar[i];
+        if (c && c->condition.dead != 0 && c->condition.dead != 5) {
+            return c;
+        }
+    }
+    return or_;
 }
 
 bool drain_skill(int sid)
@@ -245,6 +262,9 @@ void use_item(imoq_ui_action* a)
     }
     ccItemParam* ip = ccGetItemParam(code);
     ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!a->target && ip && ip->skillID == 180) { // (a revival with no target asked for: as below)
+        tp = downed_member(tp);
+    }
     if (!ip || !target_listed(tp, ip->skillID, ca, id)) {
         fail(a, "no target");
         return;
@@ -278,6 +298,9 @@ void use_skill(imoq_ui_action* a)
         return;
     }
     ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!a->target && sid == 180) {
+        tp = downed_member(tp);
+    }
     if (!target_listed(tp, sid, -1, -1)) {
         fail(a, "no target");
         return;
@@ -719,8 +742,23 @@ void PC_UiActions()
         imoq_gate_preview p;
         memset(&p, 0, sizeof p);
         memcpy(p.ids, ids, sizeof p.ids);
-        p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story) == 0;
+        p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story, p.enemies) == 0;
         imoq_gate_preview_done(&p);
+    }
+    // game.gate_find's scan: as many words as fit in about 2 ms a frame, on the gate's first page
+    // (a few hundred: each generates the area's code and puts the world manager back).
+    if (ccMenu && ccMenu->CheckMenuType() == 28 && game) {
+        auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+        while (std::chrono::steady_clock::now() < until && imoq_gate_scan_take(game->server, ids)) {
+            imoq_gate_preview p;
+            memset(&p, 0, sizeof p);
+            memcpy(p.ids, ids, sizeof p.ids);
+            p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story, p.enemies) == 0;
+            imoq_gate_scan_done(&p);
+            if (!p.ok) {
+                break;
+            }
+        }
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
     // (kMenuIdle: one menu changing to another, CheckMenuType: not closed)
@@ -740,6 +778,17 @@ void PC_UiActions()
         a.reason[0] = 0;
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
+        // A locked item (menu.protect) doesn't go, whichever mod asks (the game's menus refuse it too).
+        bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;
+        bool locked = parts && imoq_item_protected(a.category, a.id);
+        for (int j = 0; a.kind == IMOQ_ACT_TRADE && j < 3; j++) {
+            locked = locked || (a.words[j] >= 0 && imoq_item_protected(a.words[j] >> 16, a.words[j] & 0xFFFF));
+        }
+        if (locked) {
+            fail(&a, "locked");
+            imoq_ui_action_done(&a);
+            continue;
+        }
         bool gate = a.kind == IMOQ_ACT_GATE || a.kind == IMOQ_ACT_GATE_TOWN;
         if (a.kind == IMOQ_ACT_GATE_OUT || a.kind == IMOQ_ACT_LOG_OUT) {
             // Gate Out and Log Out (request 34), from the Personal menu or with none open when it
@@ -1016,6 +1065,9 @@ void PC_UiActions()
                     plw.pw->pauseSW = 0;
                 }
             }
+        }
+        if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {
+            imoq_actions_say(a.reason); // input.use_item has no pending menu action.
         }
         imoq_ui_action_done(&a);
     }

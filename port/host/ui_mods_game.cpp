@@ -5,6 +5,7 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
 
 #include <cmath>
@@ -112,7 +113,8 @@ const char* skill_kind(int id, int type)
 
 } // namespace
 
-// game.skill_info(id): { id, name, description = { lines }, sp_cost, kind, target, level }, or nil.
+// game.skill_info(id): { id, name, description = { lines }, sp_cost, kind, target, level, element },
+// or nil; element (an elemental skill's: "Earth" ... "Darkness") is nil for one without.
 int l_skill_info(lua_State* L)
 {
     imoq_ui_skill_info si;
@@ -136,6 +138,10 @@ int l_skill_info(lua_State* L)
     set_str(L, "kind", skill_kind(id, si.type));
     set_str(L, "target", (si.target_type & 3) ? "party" : "enemy");
     set_int(L, "level", si.level);
+    if (si.element >= 2 && si.element <= 7) {
+        static const char* const kElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+        set_str(L, "element", kElements[si.element - 2]);
+    }
     return 1;
 }
 
@@ -428,7 +434,73 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     }
 }
 
+// game.actions: what Kite can use now without a menu (port/game/actions.cpp publishes it each frame:
+// his skills and his items of the kinds used in a fight), for a mod's own hotbar. Test: a table.
+const imoq_action_entry* g_test_actions = nullptr;
+int g_test_actions_n = 0;
+
+int action_entries(imoq_action_entry* out, int max, int* active)
+{
+    if (g_test_actions) {
+        int n = g_test_actions_n < max ? g_test_actions_n : max;
+        for (int i = 0; i < n; i++) {
+            out[i] = g_test_actions[i];
+        }
+        *active = 1;
+        return n;
+    }
+    return imoq_actions_entries(out, max, active);
+}
+
+void push_actions(lua_State* L)
+{
+    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
+    int active = 0;
+    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
+    lua_createtable(L, 0, 2);
+    set_bool(L, "active", active != 0); // (they work now: a field, no menu)
+    lua_createtable(L, n, 0);
+    for (int i = 0; i < n; i++) {
+        const imoq_action_entry& e = entries[i];
+        lua_createtable(L, 0, 7);
+        set_str(L, "kind", e.kind == IMOQ_ACTION_SKILL ? "skill" : "item");
+        set_int(L, "id", e.kind == IMOQ_ACTION_ITEM ? (e.id & 0xFFFF) : e.id);
+        if (e.kind == IMOQ_ACTION_ITEM) {
+            set_int(L, "category", (e.id >> 16) & 0xFFFF);
+            set_int(L, "count", e.count);
+        }
+        else {
+            set_int(L, "sp_cost", e.cost);
+        }
+        set_str(L, "name", e.name);
+        set_bool(L, "usable", active && e.usable);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "list");
+    lua_setfield(L, -2, "actions");
+}
+
 } // namespace
+
+// input.use_skill / use_item: whether Kite can use (kind, id) now (game.actions lists it usable).
+bool action_usable(int kind, int id)
+{
+    static imoq_action_entry entries[IMOQ_ACTIONS_MAX];
+    int active = 0;
+    int n = action_entries(entries, IMOQ_ACTIONS_MAX, &active);
+    for (int i = 0; i < n; i++) {
+        if (entries[i].kind == kind && entries[i].id == id) {
+            return active && entries[i].usable;
+        }
+    }
+    return false;
+}
+
+void set_test_actions(const imoq_action_entry* e, int n)
+{
+    g_test_actions = e;
+    g_test_actions_n = n;
+}
 
 namespace {
 imoq_ui_state g_cam; // the snapshot's camera (world_set_state)
@@ -749,6 +821,11 @@ void build_shop_gate(lua_State* L, const imoq_ui_state& s)
     push_shop_gate(L, s);
 }
 
+void build_actions(lua_State* L, const imoq_ui_state&)
+{
+    push_actions(L);
+}
+
 struct Section {
     const char* field;
     void (*build)(lua_State*, const imoq_ui_state&);
@@ -766,6 +843,7 @@ const Section kSections[] = {
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
     { "map", build_map },
+    { "actions", build_actions },
 };
 
 // __index of a game table: a list not built yet is built now, from the newest snapshot (a table
@@ -819,6 +897,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "map_to_picture");
     lua_pushcfunction(L, l_gate_status);
     lua_setfield(L, -2, "gate_status");
+    lua_pushcfunction(L, l_gate_find);
+    lua_setfield(L, -2, "gate_find");
     lua_pushcfunction(L, l_restart);
     lua_setfield(L, -2, "restart");
     lua_pushcfunction(L, l_quit);
@@ -909,6 +989,14 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             }
             push_char(L, t);
             lua_setfield(L, -2, "target");
+        }
+        if (imoq_auto_attack_scene()) {
+            // game.auto_attack (port/game/auto_attack.cpp): whether it's on, and whether it swings
+            // this frame (a fight, Kite free, his target a live enemy in reach)
+            lua_createtable(L, 0, 2);
+            set_bool(L, "on", imoq_auto_attack_on() != 0);
+            set_bool(L, "swinging", imoq_auto_attack_swinging() != 0);
+            lua_setfield(L, -2, "auto_attack");
         }
         set_bool(L, "personal_ready", s->personal_ready != 0);
         if (s->storage_open) { // game.storage (request 36): while its menu is open

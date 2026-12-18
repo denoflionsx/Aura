@@ -8,6 +8,7 @@
 // from the first menu of its chain.
 #include "host/ui_mods_internal.h"
 
+#include "include/pc_hud.h"
 #include "ps2/ui_state_host.h"
 
 #include <algorithm>
@@ -764,7 +765,12 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         bool none_open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0;
         return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
     }
-    return precheck(a);
+    bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;
+    bool locked = parts && imoq_item_protected(a.category, a.id);
+    for (int j = 0; a.kind == IMOQ_ACT_TRADE && j < 3; j++) {
+        locked = locked || (a.words[j] >= 0 && imoq_item_protected(a.words[j] >> 16, a.words[j] & 0xFFFF));
+    }
+    return locked ? "locked" : precheck(a);
 }
 
 // Queues a, for the mod that asked; the reason when it can't be.
@@ -931,6 +937,67 @@ int l_can(lua_State* L)
     const ActName* act = nullptr;
     const char* why = act_prepare(L, a, act);
     return act_result(L, why == nullptr, why);
+}
+
+// menu.protect(item [, on]): locks one of Kite's kinds of item (an entry of game.items, or any
+// { category, id }), or unlocks it (on false); menu.unprotect(item) the same. The game's menus then
+// won't sell it, discard it, throw it away for a find, throw it in a Spring of Myst, trade it or
+// give it, whoever asks (the player or a mod). Kept while the mod is loaded: save the list in
+// `savedata` and lock again at load. menu.protected(item): locked by any mod. menu.protected_items():
+// this mod's, { { category, id }, ... }.
+int item_code(lua_State* L, int arg)
+{
+    imoq_ui_action a;
+    check_item(L, arg, a);
+    if (a.category < 0 || a.category > 15 || a.id < 0 || a.id > 0xFFFF) {
+        luaL_argerror(L, arg, "no such item");
+    }
+    return a.category << 16 | a.id;
+}
+
+int l_protect(lua_State* L)
+{
+    int code = item_code(L, 1);
+    bool on = lua_isnoneornil(L, 2) || lua_toboolean(L, 2);
+    std::vector<int>& v = mod_of(L).protected_items;
+    v.erase(std::remove(v.begin(), v.end(), code), v.end());
+    if (on) {
+        if (v.size() >= 512) {
+            return luaL_error(L, "menu.protect: 512 items at most");
+        }
+        v.push_back(code);
+    }
+    publish_protected();
+    return 0;
+}
+
+int l_unprotect(lua_State* L)
+{
+    lua_settop(L, 1);
+    lua_pushboolean(L, 0);
+    return l_protect(L);
+}
+
+int l_protected(lua_State* L)
+{
+    int code = item_code(L, 1);
+    lua_pushboolean(L, imoq_item_protected(code >> 16, code & 0xFFFF) != 0);
+    return 1;
+}
+
+int l_protected_items(lua_State* L)
+{
+    const std::vector<int>& v = mod_of(L).protected_items;
+    lua_createtable(L, static_cast<int>(v.size()), 0);
+    for (size_t i = 0; i < v.size(); i++) {
+        lua_createtable(L, 0, 2);
+        lua_pushinteger(L, v[i] >> 16);
+        lua_setfield(L, -2, "category");
+        lua_pushinteger(L, v[i] & 0xFFFF);
+        lua_setfield(L, -2, "id");
+        lua_rawseti(L, -2, static_cast<int>(i) + 1);
+    }
+    return 1;
 }
 
 // menu.options() --> { title, items = { { label, enabled }, ... }, selected } or nil: the choices
@@ -1134,6 +1201,48 @@ void push_area_info(lua_State* L, const imoq_ui_state& s)
     lua_setfield(L, -2, "area_info");
 }
 
+namespace {
+const char* const kGateElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+
+// An attribute (2 Earth ... 7 Darkness) in the game's words, or nil.
+void push_attribute(lua_State* L, int a)
+{
+    if (a >= 2 && a <= 7) {
+        lua_pushstring(L, kGateElements[a - 2]);
+    }
+    else {
+        lua_pushnil(L);
+    }
+}
+
+// An area's enemies (game.gate_status, game.gate_find): { { kind, name, level, element, weak_to }, ... },
+// kind the enemy's table index, element its strongest attribute (nil for a tie), weak_to the one an
+// Elemental Hit needs against it (a skill's element: skill.cpp).
+void push_gate_enemies(lua_State* L, const short ids[3])
+{
+    lua_createtable(L, 3, 0);
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        imoq_ui_enemy_info e;
+        if (ids[i] < 0 || !imoq_ui_enemy_info_get(ids[i], &e)) {
+            continue;
+        }
+        lua_createtable(L, 0, 5);
+        lua_pushinteger(L, ids[i]);
+        lua_setfield(L, -2, "kind");
+        lua_pushstring(L, e.name);
+        lua_setfield(L, -2, "name");
+        lua_pushinteger(L, e.level);
+        lua_setfield(L, -2, "level");
+        push_attribute(L, e.element);
+        lua_setfield(L, -2, "element");
+        push_attribute(L, e.weak_to);
+        lua_setfield(L, -2, "weak_to");
+        lua_rawseti(L, -2, ++n);
+    }
+}
+} // namespace
+
 int l_gate_status(lua_State* L)
 {
     static const char* const kRows[9] = { "Field Type", "Dungeon", "Weather", "Ground Level", "Structures", "Area Level",
@@ -1220,6 +1329,8 @@ int l_gate_status(lua_State* L)
         lua_setfield(L, -2, "protected");
         lua_pushboolean(L, p.story != 0);
         lua_setfield(L, -2, "story");
+        push_gate_enemies(L, p.enemies);
+        lua_setfield(L, -2, "enemies");
     }
     else {
         if (g_gate_asked != key) {
@@ -1229,6 +1340,157 @@ int l_gate_status(lua_State* L)
         lua_pushboolean(L, 1);
         lua_setfield(L, -2, "pending");
     }
+    return 1;
+}
+
+// game.gate_find{ min_level, max_level, elements, limit } --> { results = { area, ... } }, or
+// { pending = true, scanned, total } while the game works through the gate's words, or nil, reason
+// (as game.gate_status). Every three words of the gate's columns (game.gate.words) on its first
+// page, worked out as game.gate_status's are, a few hundred a frame (port/game/ui_actions.cpp): kept
+// while the gate's words and server stay the same, so a new range doesn't scan again. An area:
+// { words = { three texts }, battle_level, element, protected, story, enemies }, as game.gate_status
+// gives them; those with min_level <= battle_level <= max_level (each optional), and with elements
+// (optional, a list of "Earth" ... "Darkness") those whose Element is one of them or one of whose
+// enemies is weak to one; by Battle Level, then the words; the first `limit` (optional).
+namespace {
+struct GateScan {
+    int server = -1;
+    std::vector<int> columns[3];
+    std::vector<imoq_gate_preview> areas;
+    size_t left = 0;
+};
+GateScan g_gate_scan;
+} // namespace
+
+int l_gate_find(lua_State* L)
+{
+    const imoq_ui_state& s = *g_menu_state_p;
+    bool open = g_menu_have && s.valid && s.menu_type >= 0 && std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0;
+    if (!open) {
+        lua_pushnil(L);
+        lua_pushstring(L, "menu not open");
+        return 2;
+    }
+    long long min_level = 0, max_level = 1 << 30, limit = -1;
+    int elements = 0; // (bits: 1 << attribute)
+    if (lua_istable(L, 1)) {
+        lua_getfield(L, 1, "min_level");
+        min_level = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : min_level;
+        lua_getfield(L, 1, "max_level");
+        max_level = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : max_level;
+        lua_getfield(L, 1, "limit");
+        limit = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : limit;
+        lua_getfield(L, 1, "elements");
+        if (lua_istable(L, -1)) {
+            for (lua_Integer i = 1;; i++) {
+                lua_rawgeti(L, -1, i);
+                const char* e = lua_tostring(L, -1);
+                lua_pop(L, 1);
+                if (!e) {
+                    break;
+                }
+                for (int a = 0; a < 6; a++) {
+                    if (std::strcmp(e, kGateElements[a]) == 0) {
+                        elements |= 1 << (a + 2);
+                    }
+                }
+            }
+        }
+        lua_pop(L, 4);
+    }
+    else if (!lua_isnoneornil(L, 1)) {
+        return luaL_argerror(L, 1, "a table");
+    }
+    // the gate's words, by column; a scan of them on this server, unless the last one was
+    std::vector<int> columns[3];
+    for (int k = 0; k < s.gate_word_count && k < 200; k++) {
+        if (s.gate_words[k].column >= 0 && s.gate_words[k].column < 3) {
+            columns[s.gate_words[k].column].push_back(s.gate_words[k].id);
+        }
+    }
+    GateScan& g = g_gate_scan;
+    if (g.server != s.gate_server || g.columns[0] != columns[0] || g.columns[1] != columns[1] || g.columns[2] != columns[2]) {
+        g = GateScan {};
+        g.server = s.gate_server;
+        for (int c = 0; c < 3; c++) {
+            g.columns[c] = columns[c];
+        }
+        ps2::gate_scan_start(g.server, g.columns);
+    }
+    g.left = ps2::gate_scan_results(g.areas);
+    if (g.left > 0) {
+        lua_createtable(L, 0, 3);
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "pending");
+        lua_pushinteger(L, static_cast<lua_Integer>(g.areas.size()));
+        lua_setfield(L, -2, "scanned");
+        lua_pushinteger(L, static_cast<lua_Integer>(g.areas.size() + g.left));
+        lua_setfield(L, -2, "total");
+        return 1;
+    }
+    std::vector<const imoq_gate_preview*> found;
+    for (const imoq_gate_preview& p : g.areas) {
+        if (p.level < min_level || p.level > max_level) {
+            continue;
+        }
+        if (elements) {
+            bool suits = p.element >= 0 && p.element < 6 && (elements >> (p.element + 2) & 1);
+            for (int i = 0; i < 3 && !suits; i++) {
+                imoq_ui_enemy_info e;
+                suits = p.enemies[i] >= 0 && imoq_ui_enemy_info_get(p.enemies[i], &e) && e.weak_to >= 2 && (elements >> e.weak_to & 1);
+            }
+            if (!suits) {
+                continue;
+            }
+        }
+        found.push_back(&p);
+    }
+    auto text = [&](int column, int id) -> const char* {
+        for (int k = 0; k < s.gate_word_count && k < 200; k++) {
+            if (s.gate_words[k].column == column && s.gate_words[k].id == id) {
+                return s.gate_words[k].text;
+            }
+        }
+        return "?";
+    };
+    std::stable_sort(found.begin(), found.end(), [&](const imoq_gate_preview* a, const imoq_gate_preview* b) {
+        if (a->level != b->level) {
+            return a->level < b->level;
+        }
+        for (int c = 0; c < 3; c++) {
+            if (int d = std::strcmp(text(c, a->ids[c]), text(c, b->ids[c]))) {
+                return d < 0;
+            }
+        }
+        return false;
+    });
+    if (limit >= 0 && found.size() > static_cast<size_t>(limit)) {
+        found.resize(static_cast<size_t>(limit));
+    }
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, static_cast<int>(found.size()), 0);
+    int n = 0;
+    for (const imoq_gate_preview* p : found) {
+        lua_createtable(L, 0, 6);
+        lua_createtable(L, 3, 0);
+        for (int c = 0; c < 3; c++) {
+            lua_pushstring(L, text(c, p->ids[c]));
+            lua_rawseti(L, -2, c + 1);
+        }
+        lua_setfield(L, -2, "words");
+        lua_pushinteger(L, p->level);
+        lua_setfield(L, -2, "battle_level");
+        lua_pushstring(L, p->element >= 0 && p->element < 6 ? kGateElements[p->element] : "?");
+        lua_setfield(L, -2, "element");
+        lua_pushboolean(L, p->prot != 0);
+        lua_setfield(L, -2, "protected");
+        lua_pushboolean(L, p->story != 0);
+        lua_setfield(L, -2, "story");
+        push_gate_enemies(L, p->enemies);
+        lua_setfield(L, -2, "enemies");
+        lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "results");
     return 1;
 }
 
@@ -1297,6 +1559,15 @@ void dialog_test(std::vector<int>* asked)
     g_dialog_test = asked;
 }
 
+void publish_protected()
+{
+    std::vector<int> codes;
+    for (const auto& m : mods_loaded()) {
+        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
+    }
+    ps2::items_set_protected(codes);
+}
+
 void open_menu(lua_State* L)
 {
     static const luaL_Reg dfns[] = { { "next", l_dialog_next }, { "choose", l_dialog_choose }, { nullptr, nullptr } };
@@ -1304,7 +1575,8 @@ void open_menu(lua_State* L)
     lua_setglobal(L, "dialog");
     static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
         { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
-        { "back", l_back }, { "page", l_page }, { nullptr, nullptr } };
+        { "back", l_back }, { "page", l_page }, { "protect", l_protect }, { "unprotect", l_unprotect }, { "protected", l_protected },
+        { "protected_items", l_protected_items }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "menu");
 }

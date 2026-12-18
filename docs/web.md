@@ -71,7 +71,10 @@ IMOQ_MEMCARD=/path/to/memcard node build/web-node/imoq.js --base /path/to/base.z
 | Left and right sticks | WASD and IJKL |
 | D-pad | Arrow keys |
 | Cross, Circle, Square, Triangle | Z, X, C, V |
-| L1, R1, L2, R2 | Q, E, 1, 3 |
+| L1, R1, L2, R2 | Q, E, Page Up, Page Down |
+| Select enemy, clear target | Tab (Shift reverses), Esc |
+| Select heal recipient | Ctrl+F1 through Ctrl+F3 |
+| Toggle auto-attack when enabled | R |
 | L3, R3, Start, Select | F, H, Enter, Backspace |
 | Screenshot | F9 |
 

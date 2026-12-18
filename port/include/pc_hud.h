@@ -28,7 +28,8 @@ enum {
     PC_HUD_CONDITION_GLOW = 18, // the tint a condition gives a character (poison's purple, paralysis' ...: ccChar::Draw,
                                 // ccBoss::Draw by conditionNum); the conditions and their effects stay
     PC_HUD_LOOT_ROLL = 19, // the online branch's Need/Greed loot roll window (port/host/debug_overlay.cpp, draw_loot)
-    PC_HUD_PARTS = 20
+    PC_HUD_AUTO_ATTACK = 20,
+    PC_HUD_PARTS = 21
 };
 
 extern "C" int imoq_hud_hidden(int part);
@@ -38,5 +39,9 @@ extern "C" int imoq_hud_hidden(int part);
 // port/host/ui_mods.cpp kEffectKinds); party: asked for a party member (the "party only" hides
 // count too).
 extern "C" int imoq_effect_hidden(int kind, int party);
+
+// Items a UI mod locked (menu.protect): the game's menus won't sell, discard, throw away, throw in,
+// trade or give them (menu.cpp: PC_ItemRefused). By the item's category and id.
+extern "C" int imoq_item_protected(int category, int id);
 
 #endif

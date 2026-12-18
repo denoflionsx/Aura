@@ -43,7 +43,7 @@
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
-void PC_TargetFrame();         // targeting.cpp
+void PC_ActionsFrame();        // actions.cpp
 void PC_MouseCameraResetFrame();               // mouse_camera.cpp: the middle button's camera reset
 void PC_HeadsFrame();                          // heads.cpp: the party's heads for UI mods' portraits
 
@@ -1071,7 +1071,7 @@ void PC_GameCtrlFrame()
         ccMenu->firstTime = 1;
         plw.pw->pauseSW = 1;
     }
-    PC_TargetFrame();
+    PC_ActionsFrame();
     PC_MouseCameraResetFrame();
     PC_HeadsFrame();
     PC_DebugWarpFrame();

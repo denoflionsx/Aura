@@ -215,9 +215,12 @@ const std::vector<IniRow>& game_rows()
         { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },
         { "Two players", "coop", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { "Quick pickup", "quick-pickup", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr }, // (issue #6: imoq_quick_pickup)
+        { "Auto-attack", "auto-attack", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr }, // (R, L1 + R3: imoq_auto_attack_enabled)
         { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
         { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
         { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
+        { "Party orders", "party-orders", { { "Kept", "" }, { "Original", "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
         { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
         { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
     };
@@ -227,7 +230,7 @@ const std::vector<IniRow>& game_rows()
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
             const std::string_view k = r.key;
-            if (k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running") {
+            if (k == "quick-pickup" || k == "auto-attack" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
                 v.push_back(r);
             }
         }
@@ -589,6 +592,21 @@ const Row* rows_of(int page, int* n)
 using namespace host::settings;
 using host::RenderSettings;
 namespace config = host::config;
+
+extern "C" int imoq_keep_party_orders()
+{
+    return config::get("party-orders") != "original";
+}
+
+extern "C" int imoq_quick_pickup()
+{
+    return truthy(config::get("quick-pickup"));
+}
+
+extern "C" int imoq_auto_attack_enabled()
+{
+    return truthy(config::get("auto-attack"));
+}
 
 extern "C" int imoq_smooth_running()
 {

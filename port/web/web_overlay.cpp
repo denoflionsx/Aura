@@ -17,7 +17,8 @@
 #include "assets/ccs.h"
 #endif
 
-#include "ps2/targeting.h"
+#include "ps2/actions.h"
+#include "ps2/auto_attack.h"
 
 #include <imgui.h>
 #include <imgui_impl_wgpu.h>
@@ -274,6 +275,12 @@ void key(int sc, int mods, bool down, bool repeat)
                 else if (sc == SDL_SCANCODE_ESCAPE) {
                     imoq_target_request(IMOQ_TARGET_CLEAR);
                 }
+                else if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && (mods & SDL_KMOD_CTRL)) {
+                    imoq_target_request(IMOQ_TARGET_ALLY + sc - SDL_SCANCODE_F1);
+                }
+                else if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) {
+                    imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
+                }
             }
         }
         // The game's name entry (as input.cpp): its keys, when no text box has them.
@@ -368,11 +375,13 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
             host::ui_mods::autosave_event(got[i].file, got[i].ok != 0, got[i].why);
         }
     }
+    bool toasts = host::overlay::pickup_toasts_update();
+    bool auto_marker = host::overlay::auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && Clock::now() < g_autosave_until;
     bool mods_on = host::ui_mods::active();
     ImGuiIO& io = ImGui::GetIO();
     g_typing = ps2::text::wanted() && !host::ui_mods::menu_takes_pad();
-    if (!mods_on && !g_menu && !notice) {
+    if (!mods_on && !g_menu && !notice && !toasts && !auto_marker) {
         drop_copy();
         g_want_mouse = false;
         io.ClearInputKeys();
@@ -388,6 +397,12 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     ImGui::NewFrame();
     if (mods_on) {
         host::ui_mods::frame(); // (first: the mods' parts are under the window)
+    }
+    if (toasts) {
+        host::overlay::draw_pickup_toasts();
+    }
+    if (auto_marker) {
+        host::overlay::draw_auto_attack_marker();
     }
     if (notice) {
         draw_notice();
@@ -566,6 +581,8 @@ std::string key_use(int sc, int mods)
     if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
     if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
     if (sc == SDL_SCANCODE_F9) return "Screenshot (F9)";
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
     if (sc == SDL_SCANCODE_TAB) return "Targeting (Tab)";
     if (sc == SDL_SCANCODE_ESCAPE) return "Clear target (Esc)";
     return "";
@@ -589,7 +606,7 @@ struct WebControl {
 const WebControl kWebControls[] = {
     { "cross", "Cross", { "Z" }, "a" }, { "circle", "Circle", { "X" }, "b" }, { "square", "Square", { "C" }, "x" },
     { "triangle", "Triangle", { "V" }, "y" }, { "l1", "L1", { "Q" }, "leftshoulder" }, { "r1", "R1", { "E" }, "rightshoulder" },
-    { "l2", "L2", { "1" }, "lefttrigger" }, { "r2", "R2", { "3" }, "righttrigger" }, { "l3", "L3", { "F" }, "leftstick" },
+    { "l2", "L2", { "PageUp" }, "lefttrigger" }, { "r2", "R2", { "PageDown" }, "righttrigger" }, { "l3", "L3", { "F" }, "leftstick" },
     { "r3", "R3", { "H" }, "rightstick" }, { "start", "Start", { "Return" }, "start" }, { "select", "Select", { "Backspace" }, "back" },
     { "up", "D-pad up", { "Up" }, "dpup" }, { "down", "D-pad down", { "Down" }, "dpdown" }, { "left", "D-pad left", { "Left" }, "dpleft" },
     { "right", "D-pad right", { "Right" }, "dpright" },

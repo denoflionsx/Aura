@@ -7,8 +7,9 @@
 // Each slot is a 3D layer with its own view (a camera of its own: the renderer tells the slots by their
 // views, PC_VkSetHeadView) and frame, side by side along the top of the screen, square on the
 // display, so the renderer's square slots show the head as it looks in the game. The layers are
-// tagged (syslayer.cpp AddAll: PC_LayerHeadTagged) so their draws go to the picture. A head: the top of the body's bones (Z is up), seen from in front
-// (the model faces its local -Y), lit softly, its fog and shadow off while it's drawn.
+// tagged (syslayer.cpp AddAll: PC_LayerHeadTagged) so their draws go to the picture. A head: the top of
+// the body's bones (Z is up), or its mesh where they don't fit it (framing), seen from in front (the
+// model faces its local -Y), lit softly, its fog and shadow off while it's drawn.
 #include "portability.h"
 #include "system/syslayer.h"
 #include "source/common.h"
@@ -157,6 +158,189 @@ void world_pos(ccCoord* c, float out[4])
     out[3] = 1.0f;
 }
 
+// The head's own mesh, whatever the bones in it: the box, in the head bone's space, around the
+// vertices held mostly by the head bone or one under it. Read from the models' packets as the
+// renderer reads them (render/mesh_decode.cpp; libccs2.cpp Decode_Mmat02 writes them).
+struct HeadBox {
+    float lo[3], hi[3];
+    int n; // the vertices in it (0: none found)
+};
+
+void add_point(HeadBox* box, sceVu0FMATRIX to_head, const float* p)
+{
+    sceVu0FVECTOR v = { p[0], p[1], p[2], 1.0f }, h;
+    sceVu0ApplyMatrix(h, to_head, v);
+    for (int k = 0; k < 3; k++) {
+        if (!box->n || h[k] < box->lo[k]) {
+            box->lo[k] = h[k];
+        }
+        if (!box->n || h[k] > box->hi[k]) {
+            box->hi[k] = h[k];
+        }
+    }
+    box->n++;
+}
+
+void add_model(HeadBox* box, ccModel* m, ccCoord* head_bone, sceVu0FMATRIX from_world)
+{
+    if (!m->objTbl || !m->mmat) {
+        return;
+    }
+    static sceVu0FMATRIX to_head[64]; // each bone's space to the head bone's, for the head's bones
+    static bool in_head[64];
+    int bones = m->objNum < 64 ? (int)m->objNum : 64;
+    for (int k = 0; k < bones; k++) {
+        in_head[k] = m->objTbl[k] && under(m->objTbl[k], head_bone);
+        if (in_head[k]) {
+            sceVu0FMATRIX w;
+            world_matrix(m->objTbl[k], w);
+            sceVu0MulMatrix(to_head[k], from_world, w);
+        }
+    }
+    for (int i = 0; i < m->mmatNum; i++) {
+        const ccMmat& mm = m->mmat[i];
+        const unsigned int* base = (const unsigned int*)mm.csBoneData;
+        if (!base || !mm.csBoneSize || !mm.vertexNum) {
+            continue;
+        }
+        const unsigned int* end = base + mm.csBoneSize * 4;
+        if (mm.offsetNum) { // a transfer: the rows' weight, bone and run; their places; normals; texture coordinates
+            unsigned int seen = 0;
+            for (const unsigned int* p = base; seen < mm.vertexNum && p + 6 < end;) {
+                unsigned int rows = p[4] >> 16 & 0xFF;
+                if ((p[4] & 0xFF00FFFFu) != 0x6900C001u || !rows) {
+                    break;
+                }
+                const unsigned short* row = (const unsigned short*)(p + 5);
+                const float* pos = (const float*)(p + 5 + (rows * 3 + 1) / 2 + 1);
+                const unsigned int* st = p + 5 + (rows * 3 + 1) / 2 + 1 + rows * 3 + 1 + rows;
+                if (st + 5 > end) {
+                    break;
+                }
+                unsigned int vertices = st[4] >> 16 & 0xFF;
+                for (unsigned int r = 0; r < rows; r++) {
+                    int b = (row[r * 3 + 1] - 20) / 4;
+                    if (row[r * 3] >= 2048 && b >= 0 && b < bones && in_head[b]) { // (4096: the whole weight)
+                        add_point(box, to_head[b], pos + r * 3);
+                    }
+                }
+                seen += vertices;
+                p += vertices + 13 + (rows + 1 + ((rows * 3 + 1) / 2 + 6 + rows * 3));
+            }
+        }
+        else { // one bone: runs of up to 82 vertices
+            const unsigned int* p = base + 1;
+            for (unsigned int left = mm.vertexNum; left && p + 12 < end;) {
+                unsigned int k = left < 82 ? left : 82;
+                int b = ((int)p[7] - 20) / 4;
+                if (p + 12 + k * 3 > end || b < 0 || b >= bones || !in_head[b]) {
+                    break;
+                }
+                for (unsigned int v = 0; v < k; v++) {
+                    add_point(box, to_head[b], (const float*)(p + 12) + v * 3);
+                }
+                left -= k;
+                p += k + 6 + (k + 1 + (k * 3 + 12));
+            }
+        }
+    }
+}
+
+void head_box(ccAnm* anm, ccCoord* head_bone, HeadBox* box)
+{
+    box->n = 0;
+    if (!anm->anmIndex) {
+        return;
+    }
+    sceVu0FMATRIX w, from_world;
+    world_matrix(head_bone, w);
+    sceVu0InversMatrix(from_world, w);
+    for (int i = 0; i < anm->anmChunk->indexNum; i++) {
+        ccObj* o = anm->anmIndex[i].ccstag == 0x100 ? (ccObj*)anm->anmIndex[i].subst : 0;
+        if (o && o->model && o->dispSW) {
+            add_model(box, o->model, head_bone, from_world);
+        }
+    }
+}
+
+// Where the bones don't tell where the face is: what the portrait shows instead. The highest bone is
+// the head's top on most of the cast, but an imported character's head can be taller or shorter than
+// the body's bones (issue #20), and Mia's is an ear's tip and Nuke Usagimaru's his hair's.
+struct Framing {
+    ccChar* c;
+    unsigned long long model; // (the meshes it was worked out from: another body can take a freed one's place)
+    bool own;                 // framed by this, not by the bones
+    sceVu0FVECTOR at;         // the height to look at, as a point in the head bone's space (it follows the pose)
+    float span;
+};
+Framing g_framing[kSlots];
+
+unsigned long long model_of(ccAnm* anm)
+{
+    unsigned long long h = 14695981039346656037ull;
+    for (int i = 0; anm->anmIndex && i < anm->anmChunk->indexNum; i++) {
+        ccObj* o = anm->anmIndex[i].ccstag == 0x100 ? (ccObj*)anm->anmIndex[i].subst : 0;
+        if (o && o->model && o->model->mmat && o->model->mmatNum) {
+            h = (h ^ (unsigned long long)(size_t)o->model->mmat[0].csBoneData) * 1099511628211ull;
+            h = (h ^ o->model->mmat[0].vertexNum) * 1099511628211ull;
+        }
+    }
+    return h;
+}
+
+// lo: the body's lowest bone; bone, top: the head bone's and the head's highest bone's heights.
+const Framing& framing(int i, ccChar* c, ccCoord* head_bone, float lo, float top)
+{
+    Framing& f = g_framing[i];
+    unsigned long long model = model_of(c->anm);
+    if (f.c == c && f.model == model) {
+        return f;
+    }
+    f.c = c;
+    f.model = model;
+    f.own = false;
+    sceVu0FMATRIX head, from_world;
+    world_matrix(head_bone, head);
+    sceVu0InversMatrix(from_world, head);
+    float bone = head[3][2], neck = bone - lo, height = top - lo;
+    HeadBox box;
+    head_box(c->anm, head_bone, &box);
+    if (neck <= 1.0f || box.n < 12) {
+        return f;
+    }
+    float mesh = -1e30f; // the mesh's top
+    for (int k = 0; k < 8; k++) {
+        sceVu0FVECTOR v = { k & 1 ? box.hi[0] : box.lo[0], k & 2 ? box.hi[1] : box.lo[1], k & 4 ? box.hi[2] : box.lo[2], 1.0f }, o;
+        sceVu0ApplyMatrix(o, head, v);
+        mesh = o[2] > mesh ? o[2] : mesh;
+    }
+    // The cast's: the mesh from 0.02 of the height below the top bone to 0.08 above it, and the head
+    // 0.12 to 0.18 of the height to its bone (Mia 0.34, Nuke Usagimaru 0.29).
+    float chin = bone, size, look = 0.33f, shown = 1.66f; // (as Kite: the chin a third of the head below the middle)
+    if (mesh < top - height * 0.03f || mesh > top + height * 0.085f) {
+        size = mesh - bone;
+        float across = box.hi[2] - box.lo[2]; // (the bone's own axis is up the head, its Z across the face)
+        if (size < across) {                  // (the bone is inside the head, not at the chin)
+            size = across;
+            chin = mesh - size;
+        }
+        size = size > neck * 0.4f ? neck * 0.4f : size; // (a tall hat: the face, not its tip)
+        look = 0.4f; // (a little closer: the whole head is in the size)
+        shown = 1.5f;
+    }
+    else if (top - bone > neck * 0.25f) {
+        size = neck * 0.175f;
+    }
+    else {
+        return f;
+    }
+    sceVu0FVECTOR at = { head[3][0], head[3][1], chin + size * look, 1.0f };
+    sceVu0ApplyMatrix(f.at, from_world, at);
+    f.span = size * shown;
+    f.own = true;
+    return f;
+}
+
 // Character c's head into slot i (frame at x, w wide in the view's frame space); false when it has
 // no model to draw.
 bool draw_head(int i, ccChar* c, float x, float w)
@@ -230,6 +414,17 @@ bool draw_head(int i, ccChar* c, float x, float w)
     // character setup's preview: ccView::SetView), so at distance d a span s is s * proj / d pixels.
     float at[4] = { head[0], head[1], head[2] - height * 0.10f, 1.0f };
     float span = height * 0.25f;
+    if (head_bone) {
+        const Framing& f = framing(i, c, head_bone, lo, hi);
+        if (f.own) {
+            sceVu0FMATRIX w;
+            sceVu0FVECTOR local = { f.at[0], f.at[1], f.at[2], 1.0f }, o;
+            world_matrix(head_bone, w);
+            sceVu0ApplyMatrix(o, w, local);
+            at[2] = o[2];
+            span = f.span;
+        }
+    }
     float proj = (float)ccSys->screenW / (2.0f * 0.2679f);
     float frame_px = kFrameH * (float)ccSys->screenH / 384.0f;
     float d = span * proj / frame_px;

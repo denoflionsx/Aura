@@ -403,6 +403,14 @@ int ccAnalyzeEnemyList(int server, int category, int rank)
     return level;
 }
 
+void PC_EnemyGroupIds(int server, int category, int rank, short out[3])
+{
+    auto group = Enemy_Group(server, category, rank);
+    for (int i = 0; i < 3; i++) {
+        out[i] = i < (int)group.size() && group[i] >= 0 && group[i] < ccGetEnemyCount() ? (short)group[i] : (short)-1;
+    }
+}
+
 void ccInitRegisterGimmick()
 {
     const int gimmickCount = ccGetGimmickCount();

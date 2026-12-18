@@ -1,8 +1,11 @@
 // UI mods' lookups of the game's own tables (ui_state.h: imoq_ui_skill_info_get,
-// imoq_ui_item_info_get), for game.skill_info and game.item_info: what the skill and item menus
-// show of each. The tables don't change, so the host's thread reads them directly.
+// imoq_ui_item_info_get, imoq_ui_enemy_info_get), for game.skill_info, game.item_info and the gate's
+// enemies: what the skill and item menus show of each. The tables don't change, so the host's thread
+// reads them directly.
 #include "portability.h"
 #include "source/common.h"
+#include "source/enetable.h"
+#include "source/skill.h"
 #include "source/skilltbl.h"
 #include "string.h"
 #include "../ps2/ui_state.h"
@@ -62,6 +65,41 @@ extern "C" int imoq_ui_skill_info_get(int id, imoq_ui_skill_info* out)
     out->type = sp.type;
     out->target_type = sp.targetType;
     out->level = sp.level;
+    out->element = ccSkillAttributeCheck(const_cast<ccSkillParam*>(&sp));
+    return 1;
+}
+
+// An enemy's strongest attribute as ccChar::CheckCharAttribute (common.cpp) works it out from the
+// same table: 2 Earth (soil), 3 Water, 4 Fire, 5 Wood (wind), 6 Thunder, 7 Darkness, -1 a tie for the
+// highest; with flag 1, the one opposite it (the attribute an Elemental Hit needs: skill.cpp).
+static int enemy_attribute(const ccAttribute& att, int flag)
+{
+    const int v[6] = { att.soil, att.water, att.fire, att.wind, att.thunder, att.dark };
+    int mn = v[0], an = 2;
+    for (int i = 1; i < 6; i++) {
+        if (mn < v[i]) {
+            mn = v[i];
+            an = 2 + i;
+        }
+        else if (mn == v[i]) {
+            an = -1;
+        }
+    }
+    static const int kOpposite[8] = { -1, -1, 5, 4, 3, 2, 7, 6 };
+    return an >= 0 && flag ? kOpposite[an] : an;
+}
+
+extern "C" int imoq_ui_enemy_info_get(int id, imoq_ui_enemy_info* out)
+{
+    if (id < 0 || id >= ccGetEnemyCount() || !out) {
+        return 0;
+    }
+    memset(out, 0, sizeof *out);
+    const ccEnemyParamData& e = enemyTbl[id].param;
+    copy_text(out->name, sizeof out->name, e.base.name, 0);
+    out->level = e.base.level;
+    out->element = enemy_attribute(e.elm.attribute, 0);
+    out->weak_to = enemy_attribute(e.elm.attribute, 1);
     return 1;
 }
 

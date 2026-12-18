@@ -3,6 +3,7 @@
 #pragma once
 
 #include <ctime>
+#include "ps2/actions.h"
 #include "ps2/ui_state.h"
 
 #include <imgui.h>
@@ -81,6 +82,7 @@ struct Mod {
     unsigned savedata_quiet = 0;                        // checks to skip (a savedata too large to keep: looked at less often)
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
+    std::vector<int> protected_items;                   // category << 16 | id
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
@@ -115,10 +117,12 @@ void open_menu(lua_State* L);
 void menu_set_state(const imoq_ui_state* s);
 void push_key_items_options(lua_State* L, const imoq_ui_state& s); // game.key_items, game.options (ui_mods_menu.cpp)
 int l_gate_status(lua_State* L); // game.gate_status (ui_mods_menu.cpp: it resolves words as menu.act("gate") does)
+int l_gate_find(lua_State* L);   // game.gate_find (ui_mods_menu.cpp)
 // Whether the open menu is one a mod that draws replaced (frame(): published to the game).
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
+void publish_protected();
 // menu.act's results from the game since the last call (on("menu_act"), to the mod that asked);
 // tests: actions queued into a vector instead, and results given by hand.
 struct MenuActResult {
@@ -161,6 +165,9 @@ void push_place(lua_State* L, const imoq_ui_state& s);
 // ui.world_to_screen (ui_mods_game.cpp) and the snapshot's camera it uses.
 int l_world_to_screen(lua_State* L);
 void world_set_state(const imoq_ui_state* s);
+// Tests: game.actions' list from these (null: the game's own).
+void set_test_actions(const imoq_action_entry* e, int n);
+bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_game.cpp)
 
 // Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
 // (mod, id).

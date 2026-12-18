@@ -25,6 +25,10 @@
 # Play
 # coop = false                 ; a second gamepad controls the first party member
 
+# quick-pickup = false         ; skip the item box when a pickup fits
+# auto-attack = false          ; toggle with R or L1 + R3
+# party-orders = kept         ; original lets skill orders expire
+
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World
 # debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)

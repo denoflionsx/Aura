@@ -16,6 +16,15 @@ Click the desktop's **Start** button or press Start on the controller to open **
 Use the mouse or controller. Select **Restart now** when a change requires it. The desktop saves game
 settings in `imoq.ini`. See [the web build](web.md) for browser storage and controls.
 
+Switch fullscreen with **Alt+Enter** or the **Display** page. The **Game** page offers three live settings.
+
+- **Quick pickup** skips confirmation for items that fit in the bag.
+- **Party orders** keeps skill orders between fights and areas by default. Select **Original** to let them expire.
+- **Auto-attack** enables R or L1 + R3 to toggle attacks on an enemy in reach. Moving pauses attacks.
+
+Tab cycles enemies, Shift+Tab cycles back and Esc releases the target. Ctrl+F1 through Ctrl+F3
+choose Kite or a party member for heals from a mod's hotbar.
+
 ## The World
 
 Choose **The World** from the desktop to reach the game's login and load a save. Back up the whole

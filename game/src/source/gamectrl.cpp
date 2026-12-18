@@ -140,6 +140,17 @@ static inline int ActDisable(ccCondition* c)
 
 void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp)
 ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked character, else 0
+// Whether a locked target is within the distance ccCheckTargetRange takes one at (300 beyond
+// both bodies, 150 in a battle; the facing it also asks isn't, as the attack turns Kite to it).
+static int PcLockInReach(ccChar* pl, ccChar* t)
+{
+    if (!pl || !t) {
+        return 0;
+    }
+    float ds = game->inBattle ? 150.0f : 300.0f;
+    return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
+}
+int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
 
 void ccThGameCtrl(ccTscb* tsm)
 {
@@ -406,10 +417,16 @@ void ccThGameCtrl(ccTscb* tsm)
                 if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
                     // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
                     int coopMenu = 0;
+                    int drainMenu = 0;
 
                     // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
                     // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
-                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
+                    if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                        cmndNum = 1;
+                        cmndTargetFix = 1;
+                        OpenMenu(ccMenu, drainMenu, 0);
+                    }
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
                         // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
                         cmndNum = 2;
                         cmndTargetFix = 1;
@@ -640,7 +657,7 @@ void ccThGameCtrl(ccTscb* tsm)
                             }
 
                             else if (fn & 0xE0) {
-                                if (!ccSkillCheck(cmnd)) {
+                                if ((!cmndTarget || cmndTarget != PC_TargetLock() || PcLockInReach(cmnd, cmndTarget)) && !ccSkillCheck(cmnd)) {
                                     ccSkillRequest(cmnd, cmndTarget, 1);
                                     SetPlAttack(1, ccMenu);
                                     cmndTargetFix = 1;

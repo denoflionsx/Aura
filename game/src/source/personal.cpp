@@ -272,8 +272,70 @@ static inline int SysMsgSend(int name, int p, int sender, int receiver, int prio
     return ccAISysMsgSend(name, p, sender, receiver, priority, delayTime);
 }
 
+#ifdef PC_PORT
+// Party orders kept (the Game page's Party orders, on by default): a member's skill order (the
+// chat menu's Skill Usage: Skills!, First Aid!, Weaken!, Strengthen!, Don't use skills!, Attack!,
+// Magic!) stays until another is given, where the game drops most of them when a fight ends or
+// Kite leaves it (ChatCommand) and every one with a new area (a new ccAI). Kept by cast member
+// for the session; a strategy order (whose skill use is its own) lets it go, as the game's does.
+extern "C" int imoq_keep_party_orders(void); // port/host/desktop_options.cpp
+namespace {
+struct PcOrder {
+    bool set;
+    unsigned char mask;
+    unsigned char self;
+};
+PcOrder pcOrders[256];
+} // namespace
+
+void ccAI::PcKeepOrder(int cmd)
+{
+    if (pcCast < 0 || pcCast >= 256) {
+        return;
+    }
+    switch (cmd) {
+    case 0:
+    case 13:
+    case 14:
+    case 15:
+    case 16:
+    case 17:
+    case 18:
+        pcOrders[pcCast] = { true, skillMask, (unsigned char)selfFlag };
+        break;
+    case 7:
+    case 8:
+    case 9:
+    case 10:
+        pcOrders[pcCast].set = false; // (a strategy: its own skill use)
+        break;
+    }
+}
+
+// Each frame of a fight (ChatCommand's end): the kept order back where the game dropped it,
+// unless another order is being carried out or the Recover strategy sets its own skill use.
+// Between fights the game's own skill use stands (its Skill Usage orders are taken only in one).
+void ccAI::PcRestoreOrder()
+{
+    if (pcCast < 0 || pcCast >= 256 || !pcOrders[pcCast].set || !imoq_keep_party_orders() || game->inBattle != 1) {
+        return;
+    }
+    if (strategy == 3 || strategyCMD == 6 || chatCmdFlag < 0 || chatCmdFlag > 2) {
+        return;
+    }
+    if (chatCmd != -1 && chatCmd != 0 && !(chatCmd >= 13 && chatCmd <= 18)) {
+        return; // (an order of another kind under way: a target, an item, Assemble)
+    }
+    skillMask = pcOrders[pcCast].mask;
+    selfFlag = pcOrders[pcCast].self;
+}
+#endif
+
 ccAI::ccAI(int spcID)
 {
+#ifdef PC_PORT
+    pcCast = spcID;
+#endif
     manualSW = 0;
     followSW = 0;
     targetFlag = 0;
@@ -3209,6 +3271,9 @@ void ccAI::ChatCommand()
                 chatCmdTime = 0;
                 chatCmdFlag = 2;
                 ChatMessageChatCmdAccept(chatCmd);
+#ifdef PC_PORT
+                PcKeepOrder(chatCmd); // (kept: Party orders)
+#endif
                 navi.finishFlag = 1;
 
                 switch (chatCmd) {
@@ -3326,6 +3391,9 @@ void ccAI::ChatCommand()
         maxDamage = 0;
         maxDamageCmd = 0;
     }
+#ifdef PC_PORT
+    PcRestoreOrder();
+#endif
 }
 
 // Returns 1 if it acts itself; sid 0 means any curable

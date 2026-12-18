@@ -552,6 +552,44 @@ int PC_PickupSource(int prev)
     }
     return 0;
 }
+
+extern "C" int imoq_quick_pickup(void);
+ccChar* PC_SortRoot();
+
+// Fall back to the normal pickup menu if the item doesn't fit.
+static int PcQuickTake(int code, int source)
+{
+    if (!imoq_quick_pickup() || code < 0) {
+        return 0;
+    }
+    int ca = code >> 16, id = code & 0xFFFF;
+    if (ca == 15) {
+        if (saveData->GetImpItemList()[id] >= 99) {
+            return 0;
+        }
+    }
+    else {
+        int num = saveData->GetItemNum(0, ca, id);
+        if (num >= 99 || (num <= 0 && saveData->GetItemSlot(0) < 0)) {
+            return 0;
+        }
+    }
+    saveData->AddItem(0, ca, id, 1);
+    ccSeOn(74);
+    PC_UiPickup(code, source, 1);
+    return 1;
+}
+
+// The still screen a quick pickup skipped, for the box after all (the item didn't fit).
+static void PcQuickStill(ccMenuCtrl* m)
+{
+    if (imoq_quick_pickup() && !m->still) {
+        m->bgStatus = 1;
+        m->mode = 0;
+        ccSleepAllThread();
+        m->StillOn();
+    }
+}
 // port/game/ui_state.cpp (UI mods' menu.current): the menu menu t came from, or -1.
 int PC_MenuParent(int t)
 {
@@ -710,6 +748,35 @@ static inline void SetItemHelp(ccMsgData* m, int ca, int id)
         m->str[3] = 0;
     }
 }
+
+#ifdef PC_PORT
+extern "C" void ps2_log(const char* fmt, ...);
+
+// Items a UI mod locked (menu.protect): the menus that would part Kite from one for good (sell,
+// discard, a full bag's throw-away, the Springs of Myst, a trade, a present) refuse it, with the
+// game's own "not allowed" sound, and its help line says why.
+static int PC_ItemRefused(int ca, int id)
+{
+    if (!imoq_item_protected(ca, id)) {
+        return 0;
+    }
+    ccSeOn(20);
+    static int logged;
+    if (logged++ < 20) {
+        ps2_log("[menu] item %d:%d is locked by a UI mod: refused (menu %d)", ca, id, ccMenu ? ccMenu->CheckMenuType() : -1);
+    }
+    return 1;
+}
+
+static void PC_ItemLockedHelp(ccMsgData* m, int ca, int id)
+{
+    if (imoq_item_protected(ca, id)) {
+        m->str[1] = "#RLocked#W by a UI mod: it stays with Kite.";
+        m->str[2] = "(Unlock it in the mod to part with it.)";
+        m->str[3] = 0;
+    }
+}
+#endif
 
 static inline int CheckTradeCount(int charType, int id)
 {
@@ -3271,7 +3338,7 @@ void ccMenuCtrl::Disp()
             menuWindowPr->MakePacket(1, 1);
             menuWindowPr->SetTexPos(0x54, 0x80, 1);
             menuWindowPr->SetTexelSize(8, 8);
-            n0 = hp * 56 / mhp;
+            n0 = PS2_DIV(hp * 56, mhp); // (as ccGetNowMaxColor: a maximum of 0)
             menuWindowPr->SetDrawSize(n0, 8.0f);
             menuWindowPr->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (24.0f + y));
             menuWindowPr->SetColor((ulong)(unsigned int)(fcol2 + 0x80508030));
@@ -3284,7 +3351,7 @@ void ccMenuCtrl::Disp()
                 menuWindowPr->MakePacket(0, 1);
             }
 
-            n0 = sp * 56 / msp;
+            n0 = PS2_DIV(sp * 56, msp);
             menuWindowPr->SetDrawSize(n0, 8.0f);
             menuWindowPr->SetPos(84.0f + (6.0f + hsx) - 56.0f - 2.0f, 4.0f + (52.0f + y));
             menuWindowPr->SetColor((ulong)(unsigned int)(fcol2 + 0x80805030));
@@ -7339,7 +7406,7 @@ void ccMenuCtrl::Disp()
                                     ccChar* cmnd;
                                     sceVu0FVECTOR pos;
 
-                                    for (cmnd = cmndSortRoot; cmnd; cmnd = cmnd->GetCmndSort()) {
+                                    for (cmnd = PC_SortRoot(); cmnd; cmnd = cmnd->GetCmndSort()) {
                                         if (cmnd->cmndDist <= 7000.0f && (cmnd->base->type & 0x28000)) {
                                             sceVu0CopyVector(pos, cmnd->pos);
                                             if (ccCheckCameraDeg(pos, 0x1400)) {
@@ -7949,7 +8016,11 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -7958,6 +8029,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:
@@ -8185,7 +8259,7 @@ void ccMenuCtrl::Disp()
                     if (il->category == 13 && il->id == 0) {
                         sceVu0FVECTOR pos;
 
-                        for (cmnd = cmndSortRoot; cmnd; cmnd = cmnd->GetCmndSort()) {
+                        for (cmnd = PC_SortRoot(); cmnd; cmnd = cmnd->GetCmndSort()) {
                             if (cmnd->cmndDist <= 7000.0f && (cmnd->base->type & 0x28000)) {
                                 sceVu0CopyVector(pos, cmnd->pos);
                                 if (ccCheckCameraDeg(pos, 0x1400)) {
@@ -8241,7 +8315,7 @@ void ccMenuCtrl::Disp()
                         }
                     }
 
-                    cmnd = cmndSortRoot;
+                    cmnd = PC_SortRoot();
                     while (cmnd) {
                         sceVu0FVECTOR pos;
                         int i;
@@ -8454,6 +8528,12 @@ void ccMenuCtrl::Disp()
                 case 5: {
                     ccItemList* il;
 
+                    if (!cmndTarget) {
+                        menuStatus = 3;
+                        panelStatus = 1;
+                        CloseMenu();
+                        break;
+                    }
                     il = &itlist[mlPrev->select];
                     saveData->DelItem(0, il->category, il->id, 1);
                     menuStatus = 3;
@@ -14278,7 +14358,11 @@ void ccMenuCtrl::Disp()
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
 
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         menuStatus = 3;
                         proccess++;
                         break;
@@ -14287,6 +14371,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:
@@ -14628,6 +14715,10 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
+                if (imoq_quick_pickup()) {
+                    proccess++; // (quick pickup: no wait, no still screen)
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 20) {
                     if (!still) {
                         bgStatus = 1;
@@ -14655,6 +14746,11 @@ void ccMenuCtrl::Disp()
                 AddItemBoxCount(saveData);
 
                 ccSpcMessageOpenTreasureBox();
+                if (PcQuickTake(itemNum, 2)) {
+                    CloseMenu();
+                    break;
+                }
+                PcQuickStill(this);
                 ChangeMenu(kMenuGetItem);
                 break;
             }
@@ -14884,6 +14980,17 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
+                if (imoq_quick_pickup()) { // (quick pickup: no wait, no still screen)
+                    itemNum = AreaItem(itemNum, 3);
+                    if (PcQuickTake(itemNum, 3)) {
+                        cmndTargetFix = 0;
+                        CloseMenu();
+                        break;
+                    }
+                    PcQuickStill(this); // (it didn't fit: the box)
+                    ChangeMenu(kMenuGetItem);
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 15) {
                     if (!still) {
                         bgStatus = 1;
@@ -15281,6 +15388,11 @@ void ccMenuCtrl::Disp()
                     cmndTargetFix = 0;
                     CloseMenu();
                 }
+#ifdef PC_PORT
+                else if (i == saveData->assignPADok && PC_ItemRefused(il->category, il->id)) {
+                    // (locked by a UI mod: not thrown in)
+                }
+#endif
                 else if (i == saveData->assignPADok) {
                     itemNum = (il->category << 16) | il->id;
                     menuWindow->InitCursol(1);
@@ -15290,6 +15402,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             }
@@ -15827,6 +15942,10 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
+                if (imoq_quick_pickup()) {
+                    proccess++; // (quick pickup: no wait, no still screen)
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 20) {
                     if (!still) {
                         bgStatus = 1;
@@ -15843,6 +15962,11 @@ void ccMenuCtrl::Disp()
                 }
 
                 AddFoodCount(saveData, Low16(itemNum));
+                if (PcQuickTake(itemNum, 1)) {
+                    CloseMenu();
+                    break;
+                }
+                PcQuickStill(this);
                 ChangeMenu(kMenuGetItem);
                 break;
             }
@@ -17810,6 +17934,11 @@ void ccMenuCtrl::Disp()
                         }
                     }
 
+#ifdef PC_PORT
+                    if (cf >= 0 && PC_ItemRefused(isil[is[temp[6]]].category, isil[is[temp[6]]].id)) {
+                        cf = -2; // (locked by a UI mod: not offered)
+                    }
+#endif
                     if (cf >= 0) {
                         int in;
 
@@ -17863,6 +17992,9 @@ void ccMenuCtrl::Disp()
                     il = &isil[is[temp[6]]];
                     m.emode = 0x100;
                     SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                    PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                     ccMsg->DispMsg(&m, 0);
                 }
                 break;
@@ -18832,7 +18964,11 @@ void ccMenuCtrl::Disp()
                 else if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -18841,6 +18977,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2: {
@@ -19374,7 +19513,11 @@ void ccMenuCtrl::Disp()
                 if (i == saveData->assignPADok) {
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
+#ifdef PC_PORT
+                    if (il->category >= 0 && !PC_ItemRefused(il->category, il->id)) { // (locked by a UI mod)
+#else
                     if (il->category >= 0) {
+#endif
                         exceptionDisp = 2;
                         waitCount = 1;
                         proccess++;
@@ -19383,6 +19526,9 @@ void ccMenuCtrl::Disp()
 
                 m.emode = 0x100;
                 SetItemHelp(&m, il->category, il->id);
+#ifdef PC_PORT
+                PC_ItemLockedHelp(&m, il->category, il->id);
+#endif
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 2:
@@ -21769,8 +21915,9 @@ void ccMenuCtrl::Disp()
         // three words (GtNewMenuDisp: Battle Level, Element), and whether the warp would stop at the hack
         // questions (GtNewMenu step 9's check), worked out by generating the area as that screen does, then
         // putting the world manager back as it was (the generation rewrites its seeds, wordparam, area
-        // number, field and dungeon types). From the gate's first page only. 0 when done.
-        int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story)
+        // number, field and dungeon types, and the field generator's seed and count). enemies: the area's
+        // enemy group, what Battle Level is the highest of. From the gate's first page only. 0 when done.
+        int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story, short enemies[3])
         {
             if (!ccMenu || ccMenu->CheckMenuType() != 28 || !worldman || !worldman->wordparam || !game || !saveData) {
                 return -1;
@@ -21782,6 +21929,8 @@ void ccMenuCtrl::Disp()
             static char keepParam[sizeof(WORDPARAM)];
             memcpy(keepMan, worldman, sizeof keepMan);
             memcpy(keepParam, worldman->wordparam, sizeof keepParam);
+            unsigned int keepSeed = seed;
+            int keepCount = randcnt;
             worldman->SimGenerateCode(w0, w1, w2);
             WORDPARAM* wpm = worldman->wordparam;
             int attr = worldman->GetFieldAttrb();
@@ -21801,12 +21950,15 @@ void ccMenuCtrl::Disp()
                 lv = 6;
             }
             *level = ccAnalyzeEnemyList(game->server, lv, ltp);
+            PC_EnemyGroupIds(game->server, lv, ltp, enemies);
             *element = attr;
             *story = info != 0;
             *prot = info && !CheckProtect(saveData, info->code) && info->server == game->GetServer()
                 && (info->protect[1] || info->protect[3] || info->protect[5] || info->protect[7]);
             memcpy(worldman->wordparam, keepParam, sizeof keepParam);
             memcpy(worldman, keepMan, sizeof keepMan);
+            seed = keepSeed;
+            randcnt = keepCount;
             return 0;
         }
         const char* PC_UiGateWarp(int w0, int w1, int w2)
@@ -27147,7 +27299,7 @@ void ccMenuCtrl::Disp()
         {
             int col;
 
-            n = n * 100 / m;
+            n = PS2_DIV(n * 100, m);
 
             if (n < 20) {
                 col = 2;
