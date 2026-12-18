@@ -1402,7 +1402,10 @@ impl Field {
             5 => {
                 // (one dead by now: its killer's game says so a while longer)
                 let lives = self.zone.enemies.iter().any(|e| e.id == enemy && e.dead == 0);
-                if !lives || self.zone.player_hold(self.hitter(peer, a, enemy), enemy) {
+                // (in the tutorial's field every hold is the lesson's: games from before
+                // HOLD_SCENE don't say so)
+                let scene = a.p[1] == proto::HOLD_SCENE || self.zone.no_death;
+                if !lives || self.zone.player_hold(self.hitter(peer, a, enemy), enemy, scene) {
                     Vec::new()
                 } else {
                     vec![Out::Log(format!("{}: player {peer}'s hold on enemy {} refused", self.name(), a.id))]

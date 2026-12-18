@@ -37,6 +37,7 @@
 #include "source/common.h"
 #include "source/entctrl.h"
 #include "source/enemy.h"
+#include "source/event.h"
 #include "source/enetable.h"
 #include "source/player.h"
 #include "source/world.h"
@@ -2565,7 +2566,15 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
                 q2 |= 0x100; // (the server's AI_MEMBER)
                 g_ai_by[p - g_pup] = by; // (its number, when it comes, is the member's: show_hit)
             }
-            imoq_affect_send(-1, p->id, t, p0, p1, q2);
+            // A hold while a scene plays here (evmng.cpp: ccThEvHold, Orca's lesson holding the
+            // tutorial's Goblin) keeps the enemy still, not only in place: the game's thinks stop a
+            // held enemy only in a puppet show (enemy.cpp: mycon->hold && eventMng->puppetShow), and
+            // an mmo server has no show of its own (proto::HOLD_SCENE).
+            int q1 = p1;
+            if (t == 5 && imoq_owner_is_server() && eventMng && eventMng->puppetShow) {
+                q1 = 1;
+            }
+            imoq_affect_send(-1, p->id, t, p0, q1, q2);
             static int logged;
             if (logged++ < 20) {
                 ps2_log("[combat] a hit on the owner's enemy %d sent: type %d, %d", p->id, t, p0);
