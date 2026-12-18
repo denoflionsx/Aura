@@ -533,15 +533,13 @@ before going on with the whole conversion.
    for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`). Tested on the user's PCSX2
    cards: twelve saves imported, slot 1 loaded, a debug save written and loaded again; a blank card
    is reported as one.
-   The Super-ROM keeps every volume's saves in one folder, `BASLUS-20564DOTHACK` (`ps2::kSaveDir`),
-   which the import, export, debug save and old-save conversion use; a card with only the retail
-   volumes' folders is reported as such. The online branch's `site/saves.html` does the same conversion in the browser
-   (card or `.psu` to a saves ZIP, a saves ZIP to a `.psu`). It takes the four retail volumes' folders
-   too: their saves are the same files (Mutation on: `ccSaveData` then `ccSaveDataEx`), copied with
-   their system entries into the slots chosen, so their checksums hold. An Infection save keeps its
-   0x8530 bytes; `ccSaveSys::ReadSlot` loads one in the four volumes' folder as Infection's folder's
-   (the `ccSaveDataEx` block as the title left it), and `LoadGame` starts the next volume from a
-   clear save. The old wide-save conversion stays on Infection's folder, where those builds saved.
+   The Super-ROM uses `BASLUS-20564DOTHACK` (`ps2::kSaveDir`) for all four volumes. Import prefers
+   this folder, then Outbreak, Mutation and Infection in that order. To combine saves from several
+   folders, use the [browser converter](../site/saves.html) to choose the destination slots.
+   Retail files keep their system entries and checksums. Infection saves contain only `ccSaveData`
+   (0x8530 bytes). From Mutation onward they also contain `ccSaveDataEx`. Save anywhere writes both
+   blocks and the same extension and mod files as the save screen. Conversion of old wide saves
+   runs only in Infection's folder, where those builds saved.
    *Movies (`port/ps2/movie.cpp`):* the port plays them itself, in place of the game's PS2
    player (its IPU decoding through DMA channel 4, its vblank handler's GS image transfers, its
    sound sent to the IOP): `ccDecodeMpeg` starts the port's player and waits, stopping it when

@@ -72,7 +72,7 @@ def credits(site):
 
 def assemble(site, web, manifest):
     source = ROOT / "site"
-    for name in ("style.css", "favicon.svg"):
+    for name in ("style.css", "favicon.svg", "saves.html"):
         shutil.copy2(source / name, site)
     page = (source / "index.html").read_text(encoding="utf-8")
     if manifest:
