@@ -494,6 +494,7 @@ void check(bool automatic)
         if (automatic && (g_state.installed.empty() || !Check_At_Start())) {
             return;
         }
+        g_state.automatic = automatic;
         if (g_state.installed.empty()) {
             g_state.phase = Phase::Failed;
             g_state.error = "A development build: not updated";
