@@ -413,6 +413,7 @@ const PageName kPages[] = {
     { "mods", TRGN("options.mods", "Mods"), TRGN("options.mods_hint", "Enable mods and set their load order.") },
     { "world", TRGN("options.the_world", "The World") },
     { "game_updates", TRGN("options.updates", "Updates") },
+    { "archipelago", PC_LOC_AS_IS("Archipelago"), TRGN("options.multiworld_randomizer", "multiworld randomizer") },
     { "controls", TRGN("options.controls", "Controls"), TRGN("options.controls_summary", "Input and camera") },
     { "bindings", TRGN("options.bindings", "Bindings"), TRGN("options.binding_summary", "Assign keys and buttons.") },
     { "pointer", TRGN("options.pointer", "Mouse and touch"), TRGN("options.pointer_hint", "Adjust the camera and touch controls.") },
@@ -446,7 +447,7 @@ const std::vector<int>& Categories()
     const auto list = [](bool with_host) {
         std::vector<int> result;
         for (int page : { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GRAPHICS, PC_DT_PAGE_MOTION, PC_DT_PAGE_HUD, PC_DT_PAGE_CONTROLS,
-            PC_DT_PAGE_GAME, PC_DT_PAGE_SYSTEM, PC_DT_PAGE_DATA, PC_DT_PAGE_INTERFACE, PC_DT_PAGE_GAME_UPDATES, PC_DT_PAGE_TOOLS }) {
+            PC_DT_PAGE_GAME, PC_DT_PAGE_SYSTEM, PC_DT_PAGE_DATA, PC_DT_PAGE_INTERFACE, PC_DT_PAGE_ARCHIPELAGO, PC_DT_PAGE_GAME_UPDATES, PC_DT_PAGE_TOOLS }) {
             if (page >= PC_DT_PAGE_CONTROLS && !with_host) {
                 continue;
             }
@@ -476,6 +477,8 @@ int Count(int page)
         return imoq_dt_world_rows();
     case PC_DT_PAGE_GAME_UPDATES:
         return imoq_dt_updates_rows();
+    case PC_DT_PAGE_ARCHIPELAGO:
+        return imoq_dt_ap_rows();
     case PC_DT_PAGE_SETTINGS:
         return static_cast<int>(Categories().size()) + (kWebBuild ? sRestart : 2);
     case PC_DT_PAGE_DATA:
@@ -792,11 +795,15 @@ extern "C" PC_AuraRow imoq_dt_row(int page, int index)
     if (index < 0 || index >= Count(page)) {
         return { {}, {}, nullptr, PC_DT_INFO, -1 };
     }
-    if (page == PC_DT_PAGE_WORLD || page == PC_DT_PAGE_GAME_UPDATES) {
+    if (page == PC_DT_PAGE_WORLD || page == PC_DT_PAGE_GAME_UPDATES || page == PC_DT_PAGE_ARCHIPELAGO) {
         PC_AuraRow row { {}, {}, nullptr, PC_DT_INFO, -1 };
         if (page == PC_DT_PAGE_WORLD) {
             row.Kind = imoq_dt_world_kind(index);
             imoq_dt_world_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
+        }
+        else if (page == PC_DT_PAGE_ARCHIPELAGO) {
+            row.Kind = imoq_dt_ap_kind(index);
+            imoq_dt_ap_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
         }
         else {
             row.Kind = imoq_dt_updates_kind(index);
@@ -831,6 +838,9 @@ extern "C" int imoq_dt_step(int page, int index, int direction)
     if (page == PC_DT_PAGE_GAME_UPDATES) {
         return imoq_dt_updates_step(index, direction ? direction : 1);
     }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        return imoq_dt_ap_step(index);
+    }
     const auto row = Get_Row(page, index);
     if (!row.Editable() || row.Kind == PC_DT_TEXT) {
         return 0;
@@ -845,6 +855,10 @@ extern "C" void imoq_dt_text(int page, int index, char* text, int size)
         imoq_dt_world_text(index, text, size);
         return;
     }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        imoq_dt_ap_text(index, text, size);
+        return;
+    }
     auto value = config::get(page == PC_DT_PAGE_DATA ? "iso" : "name");
     if (value.empty() && page == PC_DT_PAGE_DATA) {
         value = config::path("iso");
@@ -857,6 +871,10 @@ extern "C" void imoq_dt_set_text(int page, int index, const char* text)
     ps2::HostAllocScope host;
     if (page == PC_DT_PAGE_WORLD) {
         imoq_dt_world_set_text(index, text);
+        return;
+    }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        imoq_dt_ap_set_text(index, text);
         return;
     }
     std::string value = text;

@@ -16,7 +16,10 @@ The game's client:
   gifts that are locations (`evmng.cpp` 0x5d, 0x5e), gives received items at a calm
   moment and reports the ending (0x94). Its state is a section at the end of the
   save's extension file (`savext.cpp`, "AP01"), which older builds skip.
-- `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`.
+- `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`, which
+  the desktop's PC Settings > Archipelago page edits (`imoq_dt_ap_*` in
+  `port/net/archipelago.cpp`, page 7 / menu 20 in `dtmenu.cpp`), with the connection's
+  status, Connect and Disconnect.
 
 - `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the
   event scripts (through `mmo/data`'s event dumper), the item tables and the

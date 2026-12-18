@@ -81,6 +81,16 @@ struct Placed { // what one of our locations holds
 std::mutex g_mutex;
 bool g_started;
 std::atomic<int> g_state { 0 };
+std::atomic<unsigned> g_generation { 0 }; // each start (the page's Connect): an older thread stops
+std::string g_status;                     // for the desktop's page: what the connection is doing
+thread_local unsigned t_generation;       // (the connection thread's start)
+
+// The connection thread's start was replaced (the page's Connect or Disconnect): what it still
+// reads goes nowhere. Checked with g_mutex held, as restart_locked changes the state.
+bool stale()
+{
+    return t_generation != g_generation;
+}
 unsigned g_session;
 std::string g_seed;
 std::set<long long> g_locations; // the slot's, checked or not
@@ -553,6 +563,22 @@ std::string player_game(int slot)
     ps2_log("[archipelago] %s", line.c_str());
 }
 
+[[maybe_unused]] void status(const std::string& line)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!stale()) {
+        g_status = line;
+    }
+}
+
+[[maybe_unused]] void set_state(int state)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!stale()) {
+        g_state = state;
+    }
+}
+
 Json command(const char* cmd)
 {
     Json j = Json::object();
@@ -590,6 +616,9 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
     const std::string& cmd = cmd_p->str();
     if (cmd == "RoomInfo") {
         std::lock_guard<std::mutex> lock(g_mutex);
+        if (stale()) {
+            return;
+        }
         if (const Json* seed = m.find("seed_name"); seed && seed->is_string()) {
             g_seed = seed->str();
         }
@@ -605,6 +634,9 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
     }
     else if (cmd == "DataPackage") {
         std::lock_guard<std::mutex> lock(g_mutex);
+        if (stale()) {
+            return;
+        }
         if (const Json* data = m.find("data"); data && data->is_object()) {
             if (const Json* games = data->find("games"); games && games->is_object()) {
                 for (const auto& [game, pkg] : games->members()) {
@@ -645,14 +677,18 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
             }
         }
         say("the room refused the slot \"" + slot + "\": " + why);
+        status("refused: " + why);
         host::overlay::online_ui::text_toast("Archipelago refused the slot: " + why);
-        g_state = 3;
+        set_state(3);
     }
     else if (cmd == "Connected") {
         Json scout = command("LocationScouts");
         Json all = Json::array();
         {
             std::lock_guard<std::mutex> lock(g_mutex);
+            if (stale()) {
+                return;
+            }
             g_slot = static_cast<int>(m.at("slot").as_int());
             g_locations.clear();
             for (const char* key : { "missing_locations", "checked_locations" }) {
@@ -688,11 +724,15 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
         scout.set("create_as_hint", 0);
         s.send_text(message(std::move(scout)));
         say("connected as \"" + slot + "\" (slot " + std::to_string(g_slot) + ")");
+        status("connected as " + slot);
         host::overlay::online_ui::text_toast("Connected to Archipelago as " + slot);
-        g_state = 2;
+        set_state(2);
     }
     else if (cmd == "ReceivedItems") {
         std::lock_guard<std::mutex> lock(g_mutex);
+        if (stale()) {
+            return;
+        }
         size_t index = static_cast<size_t>(m.at("index").as_int());
         if (index == 0) {
             g_items.clear();
@@ -707,6 +747,9 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
     }
     else if (cmd == "LocationInfo") {
         std::lock_guard<std::mutex> lock(g_mutex);
+        if (stale()) {
+            return;
+        }
         for (const Json& it : m.at("locations").items()) {
             g_placed[it.at("location").as_int()] = { it.at("item").as_int(), static_cast<int>(it.at("player").as_int()) };
         }
@@ -716,6 +759,9 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
             std::string text;
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
+                if (stale()) {
+                    return;
+                }
                 text = print_text(*data);
             }
             say(text);
@@ -726,8 +772,18 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
     }
 }
 
-void run()
+// Sleeps up to seconds, less if this thread's start was replaced: whether it still runs.
+bool nap(int seconds, unsigned gen)
 {
+    for (int i = 0; i < seconds * 10 && g_generation == gen; i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return g_generation == gen;
+}
+
+void run(unsigned gen)
+{
+    t_generation = gen;
     std::string server = get("archipelago-server"), slot = get("archipelago-slot"), password = get("archipelago-password");
     // wss:// is TLS only, ws:// plain only; no scheme tries TLS first and then plain, as
     // Archipelago's own client does (archipelago.gg's rooms are TLS; a local server mostly isn't).
@@ -755,11 +811,12 @@ void run()
         say("no sockets");
         return;
     }
-    for (int attempt = 0;; attempt++) {
+    for (int attempt = 0; g_generation == gen; attempt++) {
         if (g_state == 3) {
             return; // (refused: a wrong slot or password won't come right by itself)
         }
-        g_state = 1;
+        set_state(1);
+        status("connecting to " + host + ":" + port);
         auto s = std::make_unique<Socket>();
         std::string why;
         bool secure = want != kPlain;
@@ -773,21 +830,25 @@ void run()
                 up = true;
             }
         }
+        if (g_generation != gen) {
+            return;
+        }
         if (!up) {
             if (attempt == 0) {
                 say(why + ": trying again every 10 seconds");
                 host::overlay::online_ui::text_toast("Archipelago: " + why);
             }
-            std::this_thread::sleep_for(std::chrono::seconds(10));
+            status(why + " (trying again)");
+            nap(10, gen);
             continue;
         }
         say(std::string("connected to ") + (secure ? "wss://" : "ws://") + host + ":" + port + (s->compressed() ? " (compressed)" : ""));
         up = true;
-        while (up) {
+        while (up && g_generation == gen) {
             std::string text;
             bool got = false;
             up = s->poll(50, &text, &got);
-            if (got) {
+            if (got && g_generation == gen) {
                 try {
                     Json list = assets::parse(text);
                     for (const Json& m : list.items()) {
@@ -801,7 +862,7 @@ void run()
             std::deque<std::string> out;
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
-                if (g_state == 2) {
+                if (g_state == 2 && !stale()) {
                     out.swap(g_outbox);
                 }
             }
@@ -812,9 +873,13 @@ void run()
                 return;
             }
         }
+        if (g_generation != gen) {
+            return; // (the page's Connect or Disconnect: closed on purpose)
+        }
         say("the connection to the room ended: connecting again");
         host::overlay::online_ui::text_toast("Archipelago: connection lost, reconnecting");
-        std::this_thread::sleep_for(std::chrono::seconds(3));
+        status("connection lost (connecting again)");
+        nap(3, gen);
     }
 }
 
@@ -822,19 +887,41 @@ void run()
 
 } // namespace
 
+// (Re)starts the connection with imoq.ini's settings as they are now, or stops it (connect false,
+// or no server set). The room's state goes: a new connection reads it all again.
+static void restart_locked(bool connect)
+{
+    unsigned gen = ++g_generation;
+    g_started = true;
+    g_seed.clear();
+    g_locations.clear();
+    g_items.clear();
+    g_placed.clear();
+    g_outbox.clear();
+    g_checked_here.clear();
+    g_goal = false;
+    g_ending_group = -1;
+    g_slot = -1;
+    if (!connect || !IMOQ_AP_SOCKETS || get("archipelago-server").empty()) {
+        g_state = 0;
+        g_status = !IMOQ_AP_SOCKETS ? "not in this build" : get("archipelago-server").empty() ? "no server set" : "disconnected";
+        return;
+    }
+    g_state = 1;
+    g_status = "connecting";
+#if IMOQ_AP_SOCKETS
+    std::thread(run, gen).detach();
+#else
+    (void)gen;
+#endif
+}
+
 extern "C" int imoq_ap_state()
 {
     ps2::HostAllocScope host_alloc;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_started) {
-        g_started = true;
-        if (!IMOQ_AP_SOCKETS || get("archipelago-server").empty()) {
-            return 0;
-        }
-#if IMOQ_AP_SOCKETS
-        g_state = 1;
-        std::thread(run).detach();
-#endif
+        restart_locked(true);
     }
     return g_state;
 }
@@ -947,4 +1034,95 @@ extern "C" void imoq_ap_toast(const char* text)
     ps2::HostAllocScope host_alloc;
     ps2_log("[archipelago] %s", text);
     host::overlay::online_ui::text_toast(text);
+}
+
+// ---- The desktop's Archipelago page (PC Settings > Archipelago; port/host/desktop_options.cpp
+// forwards its rows here): the room's address, the slot, its password, what the connection is
+// doing, and Connect / Disconnect. The settings are imoq.ini's, saved as they're typed.
+
+namespace {
+
+enum ApRow { kApServer, kApSlot, kApPassword, kApStatus, kApConnect, kApDisconnect, kApRows };
+const char* const kApKeys[] = { "archipelago-server", "archipelago-slot", "archipelago-password" };
+
+void put(char* out, int size, const std::string& s)
+{
+    if (size > 0) {
+        std::snprintf(out, static_cast<size_t>(size), "%s", s.c_str());
+    }
+}
+
+} // namespace
+
+extern "C" int imoq_dt_ap_rows(void)
+{
+    return g_state != 0 ? kApRows : kApDisconnect; // (Disconnect while a connection runs)
+}
+
+extern "C" int imoq_dt_ap_kind(int i)
+{
+    return i <= kApPassword ? 1 /* PC_DT_TEXT */ : i == kApStatus ? 3 /* PC_DT_INFO */ : 2 /* PC_DT_ACTION */;
+}
+
+extern "C" void imoq_dt_ap_row(int i, char* label, int label_size, char* value, int value_size)
+{
+    ps2::HostAllocScope host_alloc;
+    static const char* const kLabels[] = { "Server", "Slot name", "Password", "Status", "Connect", "Disconnect" };
+    put(label, label_size, i >= 0 && i < kApRows ? kLabels[i] : "");
+    std::string v;
+    if (i == kApServer) {
+        v = get(kApKeys[i]);
+        v = v.empty() ? "(none)" : v;
+    }
+    else if (i == kApSlot) {
+        v = get(kApKeys[i]);
+        v = v.empty() ? "(none)" : v;
+    }
+    else if (i == kApPassword) {
+        v = get(kApKeys[i]).empty() ? "(none)" : "****";
+    }
+    else if (i == kApStatus) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        v = g_started ? g_status : get("archipelago-server").empty() ? "no server set" : "not connected";
+        if (g_state == 2) {
+            v += g_items.size() == 1 ? " (1 item)" : " (" + std::to_string(g_items.size()) + " items)";
+        }
+    }
+    else if (i == kApConnect) {
+        v = g_state == 2 ? "again, with these settings" : "with these settings";
+    }
+    put(value, value_size, v);
+}
+
+extern "C" void imoq_dt_ap_text(int i, char* text, int size)
+{
+    ps2::HostAllocScope host_alloc;
+    put(text, size, i >= 0 && i <= kApPassword ? get(kApKeys[i]) : std::string());
+}
+
+extern "C" void imoq_dt_ap_set_text(int i, const char* text)
+{
+    ps2::HostAllocScope host_alloc;
+    if (i < 0 || i > kApPassword || !text) {
+        return;
+    }
+    std::string t = text;
+    while (!t.empty() && t.back() == ' ') {
+        t.pop_back();
+    }
+    while (!t.empty() && t.front() == ' ') {
+        t.erase(0, 1);
+    }
+    host::config::set(kApKeys[i], t); // (used at the next Connect)
+}
+
+extern "C" int imoq_dt_ap_step(int i)
+{
+    ps2::HostAllocScope host_alloc;
+    if (i != kApConnect && i != kApDisconnect) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    restart_locked(i == kApConnect);
+    return 1;
 }

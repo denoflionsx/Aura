@@ -18,6 +18,7 @@ Choose **OPTION → Aura Settings** at the title screen. On the desktop, press T
 | Data | Game data, rebuild, mods and folders |
 | Mods and interface | Load order, Aura's own mods, files, updates, UI mod settings, shortcuts and layout |
 | Tools | Performance monitor and party members |
+| Archipelago | Slot name, room settings and connection status |
 | Updates | Check, download and install a game update |
 
 Move up and down or scroll. Use Left/Right to change a value, OK to select and Cancel or right-click to go back. L1/R1 turn pages in long lists and reorder entries in **Mods**. On **Bindings**, use Left/Right to pick a slot, OK to bind it and Square to clear it.

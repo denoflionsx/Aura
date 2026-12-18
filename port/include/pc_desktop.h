@@ -18,6 +18,7 @@ enum {
     PC_DT_PAGE_MODS,
     PC_DT_PAGE_WORLD,
     PC_DT_PAGE_GAME_UPDATES,
+    PC_DT_PAGE_ARCHIPELAGO,
     PC_DT_PAGE_CONTROLS,
     PC_DT_PAGE_BINDINGS,
     PC_DT_PAGE_POINTER,
@@ -83,6 +84,15 @@ int imoq_dt_updates_kind(int i);
 void imoq_dt_updates_row(int i, char* label, int label_size, char* value, int value_size);
 int imoq_dt_updates_step(int i, int dir);
 int imoq_dt_update_waiting(void);
+
+/* The Archipelago page (port/net/archipelago.cpp): the room's address, slot and password, the
+   connection's status, Connect and Disconnect. */
+int imoq_dt_ap_rows(void);
+int imoq_dt_ap_kind(int i);
+void imoq_dt_ap_row(int i, char* label, int label_size, char* value, int value_size);
+void imoq_dt_ap_text(int i, char* text, int size);
+void imoq_dt_ap_set_text(int i, const char* text);
+int imoq_dt_ap_step(int i);
 
 #ifdef __cplusplus
 }
