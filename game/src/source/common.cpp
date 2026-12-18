@@ -1701,7 +1701,7 @@ int ccChar::CalcBattleDamage(ccChar* t, ccSkillParam* sk, float mag, int h)
                 if (con->dying && !(charType & 0x80)) {
                     // Risky Treasure checks the party member's weapon at the retail entRoot offset.
                     const bool rooted = (charType & 7) ? static_cast<ccSpcChar*>(t)->weaponPos[0] != nullptr : static_cast<ccEnemy*>(t)->entParam.entRoot != 0;
-                    if (rooted && rand() % 100 <= con->dying) {
+                    if (rooted && CC_DMG_RAND() % 100 <= con->dying) {
                         const int hp = t->HP * 3 / 4;
                         if (dmg < hp) {
                             dmg = hp;
