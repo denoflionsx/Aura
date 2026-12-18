@@ -32,4 +32,4 @@ Choose **The World** on the desktop. The sign-in screen has **Play offline**; **
 
 ## Updates
 
-In **PC Settings → Updates**, check for a release, download it, then choose **Install and restart**. The game checks the download against its `update.json` manifest. Saves, mods and game data stay in the installation. The dedicated server uses [its own updater](mmo-admins.md#updating) and `server-update.json`.
+When the check at start (`update-check`, on by default) finds a release, a notice in the top right corner says so for 15 seconds, and PC Settings' Updates row says "a new version" until it's installed. In **PC Settings → Updates**, check for a release, download it, then choose **Install and restart**. The game checks the download against its `update.json` manifest. Saves, mods and game data stay in the installation. The dedicated server uses [its own updater](mmo-admins.md#updating) and `server-update.json`.

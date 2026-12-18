@@ -8,6 +8,7 @@
 
 #include "host/input.h"
 #include "host/settings.h"
+#include "host/updater.h"
 #include "net/looks.h"
 #include "net/online.h"
 #include "ps2/text_input.h"
@@ -1515,6 +1516,18 @@ void frame()
     bool toasts = pickup_toasts_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
+    // The check at start found an update: said once, for 15 s, in the top right corner (PC
+    // Settings' Updates row says so too, for as long as it waits).
+    static uint64_t update_until = 0;
+    static std::string update_line;
+    if (update_line.empty()) {
+        updater::State u = updater::state();
+        if (u.automatic && u.phase == updater::Phase::Available) {
+            update_line = "Update available: " + updater::short_version(u.latest);
+            update_until = SDL_GetTicks() + 15000;
+        }
+    }
+    const bool update_notice = !update_line.empty() && SDL_GetTicks() < update_until;
     bool navigate = g_modal != nullptr;
 #ifdef IMOQ_UI_MODS
     navigate |= ui_mods::menu_takes_pad();
@@ -1529,7 +1542,7 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && !chat && !loot && !toasts && !auto_marker && g_busy.empty() && !ui_mods_on && !g_modal && !notice) {
+    if (!wants_pointer() && !coop.text && !chat && !loot && !toasts && !auto_marker && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !update_notice) {
         g_showing = g_drawn = false;
         return;
     }
@@ -1586,6 +1599,17 @@ void frame()
         ImGui::SetNextWindowBgAlpha(0.7f * std::min(1.0f, left));
         if (ImGui::Begin("##autosave", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
             ImGui::TextColored(g_autosave_ok ? ImVec4(0.6f, 1.0f, 0.65f, std::min(1.0f, left)) : ImVec4(1.0f, 0.75f, 0.5f, std::min(1.0f, left)), "%s", g_autosave_notice.c_str());
+        }
+        ImGui::End();
+    }
+    if (update_notice) {
+        float left = (float)(update_until - SDL_GetTicks()) / 1000.0f;
+        float a = std::min(1.0f, left);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - px(12), px(12)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.75f * a);
+        if (ImGui::Begin("##update", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+            ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, a), "%s", update_line.c_str());
+            ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, a), "Install it from the desktop: PC Settings > Updates");
         }
         ImGui::End();
     }
