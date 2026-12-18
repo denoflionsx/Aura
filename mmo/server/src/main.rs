@@ -1588,7 +1588,10 @@ impl Server {
                 o.settling = Some(frame);
                 o.unlisted()
             });
-            f.enter(p);
+            let refreshed = f.enter(p);
+            if refreshed > 0 {
+                log(&format!("{}: {refreshed} cleared spot(s) ready again: nobody was here", f.name()));
+            }
             f.reported.insert(peer, s.pos);
             c.field = Some(key);
             log(&format!("{} is in {} ({} there)", c.name, f.name(), f.players.len()));

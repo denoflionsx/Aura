@@ -9,6 +9,7 @@ can't be shown (it starts the game's colour codes).
 ## 2026-12-18
 - Ctrl+F1 to Ctrl+F3 choose a heal target. F2 still opens graphics settings.
 - The default picture is 4:3. Choose Widescreen for 16:9.
+- MMO server: going back to a field right after being downed there brings its enemies back. The server kept the field open for a minute with everything you'd cleared still cleared, so its magic portals were gone and nothing came for five minutes (the dungeon, always a new floor, had enemies). A field nobody is in now has its portals and groups ready again for whoever arrives, as the game makes a field anew each visit.
 - Online: the tutorial's Goblin no longer fights back during Orca's battle lesson. In the original game it stands still however often you strike it while Orca holds it, but the server let it swing back each time it was hit, which wore new characters down to 1 HP. A server update is enough for this; updated games also tell the server when a hold is a scene's.
 - MMO server: losing a story fight (the party's wipe gates everyone out to town) no longer counts it as won. The fight plays again when you go back, as after a dropped connection.
 - Save anywhere writes a whole save again, as the save screen does: the party block from Mutation on and the save's extra file came along only with the save screen's saves.
