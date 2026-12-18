@@ -117,6 +117,8 @@ struct LobbySession {
     uint32_t content = 0; // its content fingerprint's first 32 bits (content_short)
     std::string mods;     // the mods others must have ("" none), shortened
     std::string ws;       // where a browser joins (an mmo server's public WebSocket address), "" none
+    bool server = false;   // a dedicated server, always on (else a player's game, while they play)
+    bool official = false; // the official server: the lobby vouches for it, and lists it first
 };
 // A content fingerprint's first 32 bits (its first eight hex digits), as the lobby lists sessions.
 uint32_t content_short(const std::string& fingerprint);

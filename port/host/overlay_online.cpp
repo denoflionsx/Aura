@@ -509,8 +509,8 @@ void draw_lobby(bool ended)
     net::Config d = online::defaults();
     if (d.lobby.empty()) {
         if (!ended) {
-            ImGui::TextWrapped("Offline. Start the game with --host to host a session, --join ADDRESS to join one, or --lobby "
-                               "ADDRESS to find sessions on a lobby server.");
+            ImGui::TextWrapped("Offline, with no lobby to list games from. Choose The World on the desktop to join a server "
+                               "by its address or host a game, or set a lobby there (Game list from).");
         }
         return;
     }
@@ -521,7 +521,7 @@ void draw_lobby(bool ended)
     if (ended) {
         ImGui::Separator();
     }
-    ImGui::Text("Sessions on the lobby %s", d.lobby.c_str());
+    ImGui::Text("Online now, from the lobby %s", d.lobby.c_str());
     online::LobbyView v = online::lobby_view();
     ImGui::BeginDisabled(v.busy);
     if (ImGui::Button(v.busy ? "Looking..." : "Refresh")) {
@@ -529,7 +529,7 @@ void draw_lobby(bool ended)
     }
 #ifndef __EMSCRIPTEN__ // (a browser can't host)
     ImGui::SameLine();
-    if (ImGui::Button("Host a session")) {
+    if (ImGui::Button("Host a game")) {
         online::host_session();
     }
 #endif
@@ -538,7 +538,7 @@ void draw_lobby(bool ended)
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", v.error.c_str());
     }
     else if (v.fetched && v.sessions.empty()) {
-        ImGui::TextDisabled("No one is hosting right now.");
+        ImGui::TextDisabled("Nothing is listed right now.");
     }
     const uint32_t ours = net::content_short(online::defaults().content);
     for (const net::LobbySession& s : v.sessions) {
@@ -557,7 +557,7 @@ void draw_lobby(bool ended)
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::Text("%s's session  (%d/%d)", s.name.c_str(), s.players, s.max);
+        ImGui::Text(s.official ? "%s  (official server, %d/%d)" : s.server ? "%s  (server, %d/%d)" : "%s's game  (%d/%d)", s.name.c_str(), s.players, s.max);
         if (!s.mods.empty() || other) {
             ImGui::TextDisabled("    mods that change the game: %s%s", s.mods.empty() ? "none" : s.mods.c_str(), other ? " (yours differ)" : "");
         }

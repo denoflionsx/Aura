@@ -1,6 +1,6 @@
 // The World's sign-in (docs/desktop.md, milestone 5): the desktop's page shown when the player
-// chooses The World, before the game's own log-in: alone, hosting a session, joining an address,
-// or a lobby's session (online::host_session / start / join_lobby_session, as the overlay's F4
+// chooses The World, before the game's own log-in: offline, a server or game the lobby lists (the
+// official server first), hosting a game, or a server by its address (online::host_session / start / join_lobby_session, as the overlay's F4
 // window does). Its rows for the game's page (port/include/pc_desktop.h, dtmenu.cpp), forwarded
 // here from desktop_options.cpp; and whether the player chose to go on (imoq_dt_world_result).
 #include "include/pc_desktop.h"
@@ -20,14 +20,9 @@ extern "C" void imoq_save_who(char* out, int size); // port/game/net_saves.cpp
 namespace {
 
 std::mutex g_mutex;
-// The address to join, the official server's until the player types another (this run only:
-// imoq.ini's join would join at every start). The browser joins by WebSocket (net.cpp).
-#ifdef __EMSCRIPTEN__
-std::string g_address = "wss://dothack.online/imoq";
-#else
-std::string g_address = "dothack.online"; // (its UDP port is the default, 47267)
-#endif
-std::string g_note;    // what the last choice said (a session that couldn't start)
+std::string g_address;   // another server's address, as typed (this run only: imoq.ini's join would join at every start)
+std::string g_note;      // why hosting couldn't start
+std::string g_join_note; // why a join couldn't start (a join that started and ended: online::status().failed)
 std::atomic<int> g_result { 0 }; // 1: go on to The World
 std::atomic<bool> g_alone { false }; // the player chose to log in alone this run: not asked again
 std::atomic<bool> g_waiting { false }; // a join started, not yet accepted: the page stays until it is
@@ -38,8 +33,17 @@ bool joining(const online::Status& st)
     return st.active && !st.host && !st.connected && st.failed.empty();
 }
 
-enum { kAlone, kHost, kAddress, kJoin, kLobby, kRefresh, kSessions };
-const int kMaxSessions = 16 - kSessions;
+// The sign-in's rows, in order: offline; Online now (the lobby's list: the official server first,
+// then other servers, then players' games, as the lobby sorts them) and its games; hosting; joining
+// by address; the lobby's address. Where each is depends on how many games are listed (at most 16 rows).
+enum SignIn { kOffline, kList, kGame, kMore, kHost, kAddress, kLobby, kNone };
+const int kFixedRows = 5;
+const int kMaxGames = 16 - kFixedRows; // all of them when they fit; past that a page of one fewer, and More
+std::atomic<int> g_first { 0 }; // the list's first game shown (More moves it on a page)
+// Where the last join came from (the list, or an address): that row's value shows how it went.
+enum JoinFrom { kFromList, kFromAddress };
+std::atomic<int> g_join_from { kFromList };
+int join_cursor(); // (the row of the last join, to put the cursor back on)
 
 // The character screen, after joining a server that keeps several characters for each player
 // (docs/mmo-server.md, "Accounts"): the slots; a new one's, a deletion's and a link's steps.
@@ -112,7 +116,7 @@ std::vector<Row> char_rows()
             const online::Slot& c = s.slots[i];
             int n = static_cast<int>(i) + 1;
             r.push_back({ PC_DT_ACTION, kPick, std::to_string(n) + "  " + (c.used ? slot_name(s, n, 14) : "(empty)"),
-                s.picked == n ? "Playing now" : c.used ? slot_value(c) : "New character" });
+                s.picked == n ? "Playing now" : c.used ? slot_value(c) : "Create one" });
         }
         if (!s.picked) { // (with a character chosen the server takes no more than another's choice)
             r.push_back({ PC_DT_ACTION, kToDelete, "Delete a character", "" });
@@ -127,16 +131,15 @@ std::vector<Row> char_rows()
         imoq_save_who(who, sizeof who);
 #endif
         r.push_back({ PC_DT_INFO, kNothing, "New character", "Slot " + std::to_string(slot) });
-        r.push_back({ PC_DT_INFO, kNothing, "Starts from your save", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "Your save", who });
-        r.push_back({ PC_DT_INFO, kNothing, "For a fresh one, take New Game", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "at the title, then come here.", "" });
-        r.push_back({ PC_DT_ACTION, kStart, "Start it here", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "Made from your save", who });
+        r.push_back({ PC_DT_INFO, kNothing, "To start fresh, choose New Game", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "at the title, then come back.", "" });
+        r.push_back({ PC_DT_ACTION, kStart, "Create it", "" });
         r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
         break;
     }
     case kDeleteWhich:
-        r.push_back({ PC_DT_INFO, kNothing, "Delete which one?", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "Delete which character?", "" });
         for (size_t i = 0; i < s.slots.size(); i++) {
             if (s.slots[i].used) {
                 int n = static_cast<int>(i) + 1;
@@ -148,23 +151,24 @@ std::vector<Row> char_rows()
     case kDelete: {
         bool typable = slot >= 1 && slot <= static_cast<int>(s.slots.size()) && s.slots[static_cast<size_t>(slot) - 1].typable;
         r.push_back({ PC_DT_INFO, kNothing, "Delete", slot_name(s, slot, 20) });
-        r.push_back({ PC_DT_TEXT, kNothing, typable ? "Type its name" : "Type DELETE", typed.empty() ? "(type here)" : typed });
+        r.push_back({ PC_DT_TEXT, kNothing, typable ? "Type its name to confirm" : "Type DELETE to confirm", typed.empty() ? "(type here)" : typed });
         r.push_back({ PC_DT_ACTION, kDeleteIt, "Delete it", "" });
         r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
         break;
     }
     case kLink:
-        r.push_back({ PC_DT_INFO, kNothing, "Link code", s.code.empty() ? "..." : s.code });
-        r.push_back({ PC_DT_INFO, kNothing, "Good for", s.code.empty() ? "" : std::to_string(s.code_minutes) + " minutes, once" });
-        r.push_back({ PC_DT_INFO, kNothing, "On your other device, join here", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "and choose: Enter a link code.", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "Never give it to anyone else.", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "Your link code", s.code.empty() ? "..." : s.code });
+        r.push_back({ PC_DT_INFO, kNothing, "Works once, for", s.code.empty() ? "" : std::to_string(s.code_minutes) + " minutes" });
+        r.push_back({ PC_DT_INFO, kNothing, "On your other device, join this", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "server, then Enter a link code.", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "Keep it to yourself.", "" });
         r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
         break;
     case kEnterCode:
         r.push_back({ PC_DT_INFO, kNothing, "Your other device shows a code.", "" });
         r.push_back({ PC_DT_TEXT, kNothing, "Link code", typed.empty() ? "(type here)" : typed });
-        r.push_back({ PC_DT_INFO, kNothing, "Characters here move with you.", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "This device's characters join", "" });
+        r.push_back({ PC_DT_INFO, kNothing, "yours, if there's room for them.", "" });
         r.push_back({ PC_DT_ACTION, kLinkIt, "Link this device", "" });
         r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
         break;
@@ -189,7 +193,7 @@ int char_step(int i)
             return 0;
         }
         if (rejoins) {
-            show(kSignIn, kJoin); // (joining again: on once the server has that one)
+            show(kSignIn, join_cursor()); // (joining again: on once the server has that one)
             g_waiting = true;
         }
         else {
@@ -201,7 +205,7 @@ int char_step(int i)
     case kPick:
         if (!s.slots[static_cast<size_t>(i) - 1].used && s.picked != i) {
             g_slot = i;
-            show(kNew, 5);
+            show(kNew, 4); // (Create it)
             return 1;
         }
         return pick(i, s.picked && s.picked != i);
@@ -237,7 +241,7 @@ int char_step(int i)
         return 1;
     case kLeave:
         online::stop();
-        show(kSignIn, kAlone);
+        show(kSignIn, 0); // (Play offline)
         return 1;
     case kBack:
         show_choose(s);
@@ -253,7 +257,7 @@ bool choosing()
         return false;
     }
     if (online::slots().state < 2) {
-        show(kSignIn, kJoin);
+        show(kSignIn, join_cursor());
         return false;
     }
     return true;
@@ -267,17 +271,104 @@ void copy(char* dst, int size, const std::string& s)
     }
 }
 
-int session_count()
+// The games the sign-in shows: all, if they fit; else a page of them and a More row for the next.
+struct Games {
+    int first = 0, shown = 0, total = 0;
+    bool more = false;
+};
+
+Games games()
 {
-    online::LobbyView v = online::lobby_view();
-    int n = static_cast<int>(v.sessions.size());
-    return n < kMaxSessions ? n : kMaxSessions;
+    Games g;
+    g.total = static_cast<int>(online::lobby_view().sessions.size());
+    if (g.total <= kMaxGames) {
+        g.shown = g.total;
+        return g;
+    }
+    const int page = kMaxGames - 1;
+    g.first = g_first.load();
+    if (g.first < 0 || g.first >= g.total) {
+        g.first = 0; // (the list shrank under it: from the start)
+    }
+    g.shown = g.total - g.first < page ? g.total - g.first : page;
+    g.more = true;
+    return g;
 }
 
+// What sign-in row i is (and for a game, which of the list's).
+SignIn sign_in_at(int i, int* game = nullptr)
+{
+    const Games g = games();
+    const int after = 2 + g.shown + (g.more ? 1 : 0); // (Host a game's row)
+    if (game) {
+        *game = g.first + i - 2;
+    }
+    return i == 0 ? kOffline : i == 1 ? kList : i >= 2 && i < 2 + g.shown ? kGame : g.more && i == 2 + g.shown ? kMore
+        : i == after ? kHost : i == after + 1 ? kAddress : i == after + 2 ? kLobby : kNone;
+}
+
+int sign_in_index(SignIn what)
+{
+    const Games g = games();
+    const int after = 2 + g.shown + (g.more ? 1 : 0);
+    return what == kOffline ? 0 : what == kList ? 1 : what == kMore ? 2 + g.shown : what == kHost ? after : what == kAddress ? after + 1 : after + 2;
+}
+
+int join_cursor()
+{
+    return sign_in_index(g_join_from.load() == kFromAddress ? kAddress : kList);
+}
+
+// The lobby the sign-in lists games from: imoq.ini's (none when the player cleared it), else the
+// game's (main.cpp: the official one by default).
 std::string lobby_address()
 {
     std::string l = host::config::get("lobby");
-    return l.empty() ? online::defaults().lobby : l;
+    return l == "none" || l == "off" ? std::string() : l.empty() ? online::defaults().lobby : l;
+}
+
+// How the join started from `from` is going: "Joining...", or why it ended or couldn't start; ""
+// otherwise. (With g_mutex held.)
+std::string join_status(JoinFrom from)
+{
+    if (g_join_from.load() != from) {
+        return "";
+    }
+    if (!g_join_note.empty()) {
+        return g_join_note;
+    }
+    online::Status st = online::status();
+    return joining(st) ? "Joining..." : !st.host && !st.failed.empty() ? st.failed : "";
+}
+
+// Joins a server by its address (Join by address's value shows how it goes): the default port
+// unless it gives one (host:port; a ws:// URL, the browser's, as it is).
+int join(std::string addr)
+{
+    g_join_from = kFromAddress;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_join_note.clear();
+    }
+    net::Config c = online::defaults();
+    c.host = false;
+    c.lobby_session = 0;
+    c.port = net::kDefaultPort;
+    size_t colon = addr.find("://") == std::string::npos ? addr.rfind(':') : std::string::npos;
+    if (colon != std::string::npos) {
+        c.port = static_cast<uint16_t>(std::atoi(addr.c_str() + colon + 1));
+        addr.resize(colon);
+    }
+    c.address = addr;
+    if (!online::start(c)) {
+        if (online::status().failed.empty()) {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_join_note = "Couldn't join (the log says why)";
+        }
+        return 1; // (the row says why)
+    }
+    g_waiting = true; // (on to The World once the server accepts: imoq_dt_world_result)
+    return 1;
 }
 
 } // namespace
@@ -288,6 +379,7 @@ extern "C" void imoq_dt_world_begin(void)
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_note.clear();
+        g_join_note.clear();
     }
     if (!lobby_address().empty()) {
         online::refresh_lobby(); // (who's playing, fetched in the background)
@@ -295,6 +387,14 @@ extern "C" void imoq_dt_world_begin(void)
     online::Status st = online::status();
     online::Slots s = online::slots();
     g_screen = kSignIn;
+    if (st.active && !st.host) { // (--join or the overlay's join: its status on its row, the list's for a lobby game)
+        const bool lobby = st.port == 0 && st.address.find("://") == std::string::npos; // ("Name's session")
+        g_join_from = lobby ? kFromList : kFromAddress;
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!lobby && g_address.empty()) {
+            g_address = st.address;
+        }
+    }
     // (--join's session still trying, or its characters not here yet: wait for it here)
     g_waiting = joining(st) || (st.connected && !st.host && st.failed.empty() && s.state == 1);
     if (s.state >= 2) {
@@ -356,7 +456,8 @@ extern "C" int imoq_dt_world_rows(void)
     if (choosing()) {
         return static_cast<int>(char_rows().size());
     }
-    return kSessions + session_count();
+    const Games g = games();
+    return kFixedRows + g.shown + (g.more ? 1 : 0);
 }
 
 extern "C" int imoq_dt_world_kind(int i)
@@ -365,7 +466,8 @@ extern "C" int imoq_dt_world_kind(int i)
         std::vector<Row> r = char_rows();
         return i >= 0 && i < static_cast<int>(r.size()) ? r[static_cast<size_t>(i)].kind : PC_DT_INFO;
     }
-    return i == kAddress || i == kLobby ? PC_DT_TEXT : PC_DT_ACTION;
+    SignIn what = sign_in_at(i);
+    return what == kAddress || what == kLobby ? PC_DT_TEXT : what == kNone ? PC_DT_INFO : PC_DT_ACTION;
 }
 
 extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* value, int value_size)
@@ -377,56 +479,66 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
         copy(value, value_size, there ? r[static_cast<size_t>(i)].value : "");
         return;
     }
+    int game = 0;
+    const SignIn what = sign_in_at(i, &game);
     std::lock_guard<std::mutex> lock(g_mutex);
-    switch (i) {
-    case kAlone:
-        copy(label, label_size, "Log in alone");
-        copy(value, value_size, g_note);
+    switch (what) {
+    case kOffline:
+        copy(label, label_size, "Play offline");
+        copy(value, value_size, "");
         return;
+    case kList: {
+        online::LobbyView v = online::lobby_view();
+        std::string status = join_status(kFromList);
+        copy(label, label_size, "Online now");
+        copy(value, value_size, !status.empty() ? status : lobby_address().empty() ? "set Game list from below" : v.busy ? "Looking..." : !v.error.empty() ? v.error
+                : !v.fetched ? "Refresh" : v.sessions.empty() ? "None right now" : "Refresh (" + std::to_string(v.sessions.size()) + " found)");
+        return;
+    }
+    case kGame: {
+        // The official server, other servers (always on), players' games (while they play).
+        online::LobbyView v = online::lobby_view();
+        if (game < 0 || game >= static_cast<int>(v.sessions.size())) {
+            break;
+        }
+        const net::LobbySession& ls = v.sessions[static_cast<size_t>(game)];
+        std::string name = ls.name.size() > 20 ? ls.name.substr(0, 18) + ".." : ls.name;
+        copy(label, label_size, "  " + name);
+        std::string kind = ls.official ? "official" : ls.server ? "server" : "player's game";
+#ifdef __EMSCRIPTEN__
+        if (ls.ws.empty()) {
+            kind = "no browsers"; // (joined by its WebSocket only)
+        }
+#endif
+        copy(value, value_size, std::to_string(ls.players) + "/" + std::to_string(ls.max) + " " + (ls.players >= ls.max ? "full" : kind));
+        return;
+    }
+    case kMore: {
+        const Games g = games();
+        copy(label, label_size, "More");
+        copy(value, value_size, std::to_string(g.first + 1) + "-" + std::to_string(g.first + g.shown) + " of " + std::to_string(g.total));
+        return;
+    }
     case kHost:
-        copy(label, label_size, "Host a session");
+        copy(label, label_size, "Host a game");
 #ifdef __EMSCRIPTEN__
         copy(value, value_size, "not in a browser"); // (no UDP: the Windows or Linux game hosts)
 #else
-        copy(value, value_size, lobby_address().empty() ? "" : "listed on the lobby");
+        copy(value, value_size, !g_note.empty() ? g_note : "from this PC");
 #endif
         return;
-    case kAddress:
-        copy(label, label_size, "Address to join");
-        copy(value, value_size, g_address.empty() ? "(type one)" : g_address);
-        return;
-    case kJoin: {
-        // A join under way, or how the last one ended ("no answer from the host").
-        online::Status st = online::status();
-        copy(label, label_size, "Join that address");
-        copy(value, value_size, joining(st) ? "Joining..." : !st.host && !st.failed.empty() ? st.failed : "");
+    case kAddress: {
+        std::string status = join_status(kFromAddress);
+        copy(label, label_size, "Join by address");
+        copy(value, value_size, !status.empty() ? status : g_address.empty() ? "(type an address)" : g_address);
         return;
     }
     case kLobby:
-        copy(label, label_size, "Lobby server");
+        copy(label, label_size, "Game list from");
         copy(value, value_size, lobby_address().empty() ? "(none)" : lobby_address());
         return;
-    case kRefresh: {
-        online::LobbyView v = online::lobby_view();
-        copy(label, label_size, "Who's playing");
-        copy(value, value_size, lobby_address().empty() ? "no lobby" : v.busy ? "Looking..." : !v.error.empty() ? v.error
-                : !v.fetched ? "Refresh" : v.sessions.empty() ? "No one is hosting" : std::to_string(v.sessions.size()) + " hosting");
-        return;
-    }
-    }
-    online::LobbyView v = online::lobby_view();
-    int s = i - kSessions;
-    if (s >= 0 && s < static_cast<int>(v.sessions.size())) {
-        const net::LobbySession& ls = v.sessions[static_cast<size_t>(s)];
-        std::string name = ls.name.size() > 20 ? ls.name.substr(0, 18) + ".." : ls.name;
-        copy(label, label_size, "  " + name);
-#ifdef __EMSCRIPTEN__
-        const char* no_browsers = ls.ws.empty() ? " no browsers" : ""; // (joined by its WebSocket only)
-#else
-        const char* no_browsers = "";
-#endif
-        copy(value, value_size, std::to_string(ls.players) + "/" + std::to_string(ls.max) + (ls.players >= ls.max ? " full" : no_browsers));
-        return;
+    case kNone:
+        break;
     }
     copy(label, label_size, "");
     copy(value, value_size, "");
@@ -439,7 +551,8 @@ extern "C" void imoq_dt_world_text(int i, char* text, int size)
         copy(text, size, g_typed);
         return;
     }
-    copy(text, size, i == kAddress ? g_address : i == kLobby ? lobby_address() : std::string());
+    SignIn what = sign_in_at(i);
+    copy(text, size, what == kAddress ? g_address : what == kLobby ? lobby_address() : std::string());
 }
 
 // An address, such as wss://dothack.online/imoq, or a name or link code.
@@ -448,6 +561,8 @@ extern "C" int imoq_dt_world_text_max(int)
     return g_screen.load() == kSignIn ? 63 : 24;
 }
 
+// A typed line: another server's address (joined as soon as it's typed), the lobby's address, or a
+// character step's name or code.
 extern "C" void imoq_dt_world_set_text(int i, const char* text)
 {
     std::string t = text ? text : "";
@@ -459,12 +574,18 @@ extern "C" void imoq_dt_world_set_text(int i, const char* text)
         g_typed = t;
         return;
     }
-    if (i == kAddress) {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_address = t;
+    const SignIn what = sign_in_at(i);
+    if (what == kAddress) {
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_address = t;
+        }
+        if (!t.empty()) {
+            join(t);
+        }
     }
-    else if (i == kLobby) {
-        host::config::set("lobby", t); // (kept for the next start too)
+    else if (what == kLobby) {
+        host::config::set("lobby", t.empty() ? "none" : t); // (kept for the next start too; cleared: none, not the default)
         net::Config c = online::defaults();
         c.lobby = t;
         online::set_defaults(c);
@@ -473,6 +594,7 @@ extern "C" void imoq_dt_world_set_text(int i, const char* text)
         }
     }
 }
+
 
 extern "C" void imoq_dt_world_auto(void)
 {
@@ -499,66 +621,61 @@ extern "C" int imoq_dt_world_step(int i)
     if (g_screen.load() != kSignIn) {
         return char_step(i);
     }
-    auto failed = [](const std::string& why) {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_note = why;
-        return 1;
-    };
-    switch (i) {
-    case kAlone:
+    int game = 0;
+    switch (sign_in_at(i, &game)) {
+    case kOffline:
         if (joining(online::status())) {
-            online::stop(); // (alone after all: the join waiting for an answer stops)
+            online::stop(); // (offline after all: the join waiting for an answer stops)
         }
         g_waiting = false;
         g_alone = true;
         g_result = 1;
         return 1;
-    case kHost:
-        if (!online::host_session()) {
-            return failed("Couldn't host (the log says why)");
-        }
-        g_result = 1;
-        return 1;
-    case kJoin: {
-        std::string addr;
-        {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            addr = g_address;
-        }
-        if (addr.empty()) {
-            return 0;
-        }
-        net::Config c = online::defaults();
-        c.host = false;
-        c.lobby_session = 0;
-        size_t colon = addr.find("://") == std::string::npos ? addr.rfind(':') : std::string::npos; // (a ws:// URL, the browser's, as it is)
-        if (colon != std::string::npos) {
-            c.port = static_cast<uint16_t>(std::atoi(addr.c_str() + colon + 1));
-            addr.resize(colon);
-        }
-        c.address = addr;
-        if (!online::start(c)) {
-            return failed(online::status().failed.empty() ? "Couldn't join (see log)" : "Couldn't join"); // (why: this row)
-        }
-        g_waiting = true; // (on to The World once the host accepts: imoq_dt_world_result)
-        return 1;
-    }
-    case kRefresh:
+    case kList:
         if (lobby_address().empty()) {
             return 0;
         }
+        g_first = 0; // (a fresh list: from its start)
         online::refresh_lobby();
         return 1;
+    case kMore: {
+        const Games g = games();
+        g_first = g.first + g.shown >= g.total ? 0 : g.first + g.shown; // (past the last page: back to the first)
+        g_cursor = sign_in_index(kMore); // (the last page may be shorter: the cursor stays on More)
+        return 1;
     }
-    online::LobbyView v = online::lobby_view();
-    int s = i - kSessions;
-    if (s >= 0 && s < static_cast<int>(v.sessions.size())) {
-        const net::LobbySession& ls = v.sessions[static_cast<size_t>(s)];
-        if (ls.players >= ls.max || !online::join_lobby_session(ls)) {
+    case kGame: {
+        online::LobbyView v = online::lobby_view();
+        if (game < 0 || game >= static_cast<int>(v.sessions.size())) {
+            return 0;
+        }
+        const net::LobbySession& ls = v.sessions[static_cast<size_t>(game)];
+        if (ls.players >= ls.max) {
+            return 0;
+        }
+        g_join_from = kFromList;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_join_note.clear();
+        }
+        if (!online::join_lobby_session(ls)) {
             return 0;
         }
         g_waiting = true;
         return 1;
+    }
+    case kHost:
+        if (!online::host_session()) {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_note = "Couldn't host (the log says why)";
+            return 1;
+        }
+        g_result = 1;
+        return 1;
+    case kAddress:
+    case kLobby:
+    case kNone:
+        break;
     }
     return 0;
 }

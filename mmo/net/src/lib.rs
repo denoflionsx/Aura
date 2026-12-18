@@ -120,7 +120,13 @@ const PUNCH: u8 = 6; // (to a guest the lobby introduced: opens the host's route
 
 /// Lobby protocol magic. See docs/wire-protocol.md.
 pub const LOBBY_MAGIC: u32 = 0x4C51_4D49; // "IMQL"
-pub const LOBBY_PROTOCOL: u16 = 3;
+/// Lobby protocol 4 adds a flags byte to REGISTER and to each LISTING entry (LOBBY_FLAG_*); the
+/// lobby still takes protocol 3 (no flags) from older games.
+pub const LOBBY_PROTOCOL: u16 = 4;
+/// REGISTER and LISTING: a dedicated server (imoq_mmo), not a player's game.
+pub const LOBBY_FLAG_SERVER: u8 = 1;
+/// LISTING: a server the lobby vouches for (imoq_mmo_lobby --official: registered from its address).
+pub const LOBBY_FLAG_OFFICIAL: u8 = 2;
 pub const LOBBY_PORT: u16 = 47268;
 const LOBBY_REGISTER_MS: i64 = 2000;
 const LOBBY_MODS_MAX: usize = 32;
@@ -699,6 +705,7 @@ impl Host {
         w.u32(l.listing.content);
         w.str(&l.listing.mods.chars().take(LOBBY_MODS_MAX).collect::<String>());
         w.str(&l.listing.ws);
+        w.u8(LOBBY_FLAG_SERVER); // (this Host is imoq_mmo's: a dedicated server)
         let _ = self.sock.udp.send_to(&w.0, l.addr);
     }
 
