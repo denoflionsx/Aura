@@ -1122,6 +1122,26 @@ impl Field {
         self.hp.get(&peer).is_some_and(|w| w.paid.iter().any(|&(s, f)| s == skill && frame < f + PAID_FRAMES))
     }
 
+    /// Who made a hit, a condition or a hold on `enemy`: an AI party member's (`AI_MEMBER`; their
+    /// game doesn't say which) is that player's member nearest it, as the zone keeps it (`ai_id`):
+    /// its reach, stats and HP, not the player's. (Worked out as the player's, a member fighting
+    /// beside an enemy the player stood back from was refused, out of reach, or down with Kite
+    /// down: an enemy the party couldn't hurt, hurting them.) The player's own otherwise, and when
+    /// their game hasn't told the server its members (kAi).
+    fn hitter(&self, peer: Peer, a: &Affect, enemy: EnemyId) -> PlayerId {
+        let me = peer as PlayerId;
+        if a.p[2] & AI_MEMBER == 0 {
+            return me;
+        }
+        let Some(at) = self.zone.enemies.iter().find(|e| e.id == enemy).map(|e| e.pos) else { return me };
+        self.zone
+            .players
+            .iter()
+            .filter(|p| p.ai_of == Some(me) && p.alive())
+            .min_by(|x, y| self.zone.dist(x.pos, at).total_cmp(&self.zone.dist(y.pos, at)))
+            .map_or(me, |p| p.id)
+    }
+
     /// An AI party member's hit (`AI_MEMBER`): its skill's SP is the member's, which their game
     /// keeps (no kSpDelta comes for it), so it's taken up to `AI_SKILL_HITS` in `PAID_FRAMES`.
     fn ai_paid(&mut self, peer: Peer, a: &Affect) -> bool {
@@ -1306,7 +1326,8 @@ impl Field {
                 // the server sends (step: the hit; here: a refusal, shown as a miss).
                 self.zone.last_roll = None;
                 self.hit_from.insert(enemy, (peer, a.p[2] & AI_MEMBER != 0));
-                self.zone.player_hit(peer as PlayerId, enemy, a.p[1]);
+                let by = self.hitter(peer, a, enemy);
+                self.zone.player_hit(by, enemy, a.p[1]);
                 let mut rolled = Vec::new();
                 if LOG_ROLLS.load(std::sync::atomic::Ordering::Relaxed) {
                     if let Some((r, dmg)) = self.zone.last_roll.take() {
@@ -1326,21 +1347,22 @@ impl Field {
                     }
                 }
                 let refused = self.zone.events.iter().find_map(|e| match e {
-                    Event::Refused { player, why } if *player == peer as PlayerId => Some(*why),
+                    Event::Refused { player, why } if *player == by => Some(*why),
                     _ => None,
                 });
                 if let Some(why) = refused {
                     let miss = Affect { id: a.id, t: proto::T_SHOW_ONLY + proto::T_HIT, p: [-1, 0, 0] }.encode();
                     let mut out = vec![Out::To { peer, data: miss, reliable: true }];
                     // (where the server has both, for reports of hits shown as misses)
-                    let me = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos);
+                    let me = self.zone.players.iter().find(|p| p.id == by).map(|p| p.pos);
                     let it = self.zone.enemies.iter().find(|e| e.id == enemy).map(|e| (e.pos, e.table.param.base.width));
                     if let (Some(w), Some(me), Some((pos, width))) = (self.hp.get_mut(&peer), me, it) {
                         w.hits_refused += 1;
                         if w.hits_refused <= 40 {
                             out.push(Out::Log(format!(
-                                "{}: player {peer}'s hit (skill {}) on enemy {} refused: {why} ({:.0} apart, its width {width:.0})",
+                                "{}: player {peer}'s {}hit (skill {}) on enemy {} refused: {why} ({:.0} apart, its width {width:.0})",
                                 self.name(),
+                                if by != peer as PlayerId { "AI party member's " } else { "" },
                                 a.p[1],
                                 a.id,
                                 self.zone.dist(me, pos)
@@ -1355,7 +1377,7 @@ impl Field {
             // a condition skill took on it (their game set it on its copy): the server's copy too,
             // and the snapshots' condition bits show it to everyone
             0x11 | 0x12 => {
-                let took = self.zone.player_condition(peer as PlayerId, enemy, a.p[1]);
+                let took = self.zone.player_condition(self.hitter(peer, a, enemy), enemy, a.p[1]);
                 vec![Out::Log(format!("{}: player {peer}'s condition skill {} on enemy {}: {took:?}", self.name(), a.p[1], a.id))]
             }
             // protection worn: the server works PP out with its own hits
@@ -1364,7 +1386,7 @@ impl Field {
             5 => {
                 // (one dead by now: its killer's game says so a while longer)
                 let lives = self.zone.enemies.iter().any(|e| e.id == enemy && e.dead == 0);
-                if !lives || self.zone.player_hold(peer as PlayerId, enemy) {
+                if !lives || self.zone.player_hold(self.hitter(peer, a, enemy), enemy) {
                     Vec::new()
                 } else {
                     vec![Out::Log(format!("{}: player {peer}'s hold on enemy {} refused", self.name(), a.id))]
@@ -1661,6 +1683,7 @@ impl Field {
                 Event::Hit { by, to: Who::Enemy(e), dmg, .. } => {
                     let mut from = [0, 0]; // (p1, p2 of the shown number: who hit it)
                     if let Who::Player(p) = by {
+                        let p = imoq_world::ai_parts(p).map_or(p, |(owner, _)| owner); // (an AI member's: its player's)
                         self.last_hit.insert(e, p as Peer);
                         let ai = self.hit_from.get(&e).is_some_and(|&(q, ai)| q == p as Peer && ai);
                         from = [p as i32 + 1, ai as i32];
