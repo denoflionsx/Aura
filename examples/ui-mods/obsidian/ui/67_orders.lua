@@ -42,5 +42,5 @@ on("frame", function()
   if not O.in_world() or not settings.orders then return end
   local m = menu.current()
   local o = m and m.id == "chat" and menu.options()
-  if o then orders_window(o) end
+  if o then orders_window(o); O.menu_window("chat", "full") end
 end)

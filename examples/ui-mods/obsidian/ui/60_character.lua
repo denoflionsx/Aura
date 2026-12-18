@@ -408,9 +408,48 @@ local function merchant_window()
       end
       ui.end_table()
     end
-    ui.text_disabled("Sell from the Bags: click an item in the shop's Sell page.")
+    -- Kite's items, sold for what the shop pays (game.item_info's sell_price); locked ones stay.
+    if ui.collapsing_header("Sell", settings.replace_menus) then
+      if ui.begin_table("sell", 4, { row_bg = true, sizing_fixed = true }) then
+        ui.table_setup_column("##i", 24 * s)
+        ui.table_setup_column("Item", 170 * s)
+        ui.table_setup_column("Pays", 60 * s)
+        ui.table_setup_column("##sell", 130 * s)
+        for _, it in ipairs(game.items or {}) do
+          local info = game.item_info(it.category, it.id) or {}
+          local k = "s" .. it.category .. ":" .. it.id
+          ui.push_id(k)
+          ui.table_next_row()
+          ui.table_next_column()
+          O.icon_item(O.item_icon(it), 20 * s)
+          ui.table_next_column()
+          ui.text(it.name .. (it.count > 1 and ("  x" .. it.count) or ""))
+          if ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
+          ui.table_next_column()
+          ui.text_colored(O.C.gold, O.short(info.sell_price or 0))
+          ui.table_next_column()
+          if O.locked(it) then
+            ui.text_disabled("locked")
+          else
+            local n = math.min(buy_count[k] or 1, it.count)
+            ui.set_next_item_width(60 * s)
+            local _
+            _, n = ui.slider_int("##n", n, 1, math.max(1, it.count))
+            buy_count[k] = n
+            ui.same_line()
+            if ui.small_button("Sell") then
+              local ok, why = menu.act("sell", it, n)
+              if ok then O.toast("Sold " .. n .. " " .. it.name, O.C.gold, "data_gold") else O.toast("Sell: " .. why, O.C.bad) end
+            end
+          end
+          ui.pop_id()
+        end
+        ui.end_table()
+      end
+    end
   end
   O.finish()
+  O.menu_window("shop")
 end
 
 -- ---------------------------------------------------------------- the Chaos Gate
@@ -541,7 +580,100 @@ local function roll(g)
   end
 end
 
-local GATE_TABS = { "Random", "New Keyword", "Word List", "Warp History", "Other Servers" }
+-- Find Areas: the areas Kite's words make (game.gate_find, worked out by the game a few hundred a
+-- frame) whose Battle Level is near his and whose enemies the party's elements hit (game.skill_info's
+-- element against each enemy's weak_to: an Elemental Hit). Best first: most enemies hit, then the
+-- nearest Battle Level.
+local ELEMENTS = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" }
+local find = nil -- { lo, hi, on = { element = true }, key, results } while the gate is open
+
+-- The elements of the party's attack and magic skills (those present).
+local function party_elements()
+  local on = {}
+  for _, c in ipairs(game.party or {}) do
+    for _, sk in ipairs(c.skills or {}) do
+      if sk.kind == "attack" or sk.kind == "magic" then
+        local info = game.skill_info(sk.id)
+        if info and info.element then on[info.element] = true end
+      end
+    end
+  end
+  return on
+end
+
+local function find_areas(g, s)
+  local lv = game.player and game.player.level or 1
+  if not find then find = { lo = math.max(1, lv - 3), hi = lv + 3, on = party_elements() } end
+  ui.set_next_item_width(160 * s)
+  _, find.lo = ui.slider_int("##flo", find.lo, 1, 99, "From level %d")
+  ui.same_line()
+  ui.set_next_item_width(160 * s)
+  _, find.hi = ui.slider_int("##fhi", find.hi, 1, 99, "to %d")
+  if find.hi < find.lo then find.hi = find.lo end
+  ui.same_line()
+  ui.text_disabled("Kite " .. lv)
+  local wanted = {}
+  for i, e in ipairs(ELEMENTS) do
+    local _, v = ui.checkbox(e .. "##fel", find.on[e] or false)
+    find.on[e] = v or nil
+    if v then wanted[#wanted + 1] = e end
+    if i < #ELEMENTS then ui.same_line() end
+  end
+  -- asked again only when the range or the elements change (the game keeps the scan)
+  local key = find.lo .. "-" .. find.hi .. ":" .. table.concat(wanted, ",")
+  if find.key ~= key then
+    local r, why = game.gate_find({ min_level = find.lo, max_level = find.hi, elements = #wanted > 0 and wanted or nil })
+    if not r then ui.text_disabled(why); return end
+    if r.pending then
+      ui.progress(r.scanned / math.max(1, r.total), 300 * s, 16 * s, "Reading the words: " .. r.scanned .. " / " .. r.total, settings.accent, O.C.bg_dark)
+      return
+    end
+    -- rank: enemies an Elemental Hit takes, then the Battle Level nearest Kite's
+    for _, a in ipairs(r.results) do
+      a.hits = 0
+      for _, e in ipairs(a.enemies) do
+        if e.weak_to and find.on[e.weak_to] then a.hits = a.hits + 1 end
+      end
+    end
+    table.sort(r.results, function(a, b)
+      if a.hits ~= b.hits then return a.hits > b.hits end
+      return math.abs(a.battle_level - lv) < math.abs(b.battle_level - lv)
+    end)
+    find.key, find.results = key, r.results
+  end
+  local r = { results = find.results }
+  ui.text_disabled(#r.results == 0 and "No area of Kite's words is in that range." or (#r.results .. " areas"))
+  ui.begin_child("##fres", 0, 0)
+  if ui.begin_table("##ftab", 5, { sizing_fixed = true, row_bg = true }) then
+    for i, a in ipairs(r.results) do
+      if i > 200 then break end
+      ui.table_next_row()
+      ui.table_next_column()
+      if O.button("##fw" .. i, "Warp", 54 * s, 20 * s, false) then warp(a.words) end
+      ui.table_next_column()
+      ui.text_colored(a.story and O.C.drain or settings.accent, table.concat(a.words, " "))
+      if a.protected and ui.is_item_hovered() then ui.tooltip("Protected: the gate asks its hack questions first") end
+      ui.table_next_column()
+      ui.text("Lv " .. a.battle_level)
+      ui.table_next_column()
+      ui.text(a.element)
+      ui.table_next_column()
+      for k, e in ipairs(a.enemies) do
+        local hit = e.weak_to and find.on[e.weak_to]
+        if hit then ui.text_colored(O.C.good, e.name) else ui.text_disabled(e.name) end
+        if ui.is_item_hovered() then
+          ui.tooltip(e.name .. ", level " .. e.level .. (e.element and (", " .. e.element) or "")
+            .. (e.weak_to and (": " .. e.weak_to .. " hits it elementally") or ""))
+        end
+        if k < #a.enemies then ui.same_line() end
+      end
+    end
+    ui.end_table()
+  end
+  ui.end_child()
+end
+
+local GATE_TABS = { "Random", "New Keyword", "Word List", "Warp History", "Other Servers", "Find Areas" }
 
 -- The gate's whole menu (menu.replace "gate"): its five pages as tabs.
 local function gate_menu()
@@ -569,11 +701,11 @@ local function gate_menu()
       ui.dummy(460 * s, 1)
     else
       for i, name in ipairs(GATE_TABS) do
-        if O.button("##gtab" .. i, name, 104 * s, 24 * s, gate_tab == i) then gate_tab = i end
+        if O.button("##gtab" .. i, name, 96 * s, 24 * s, gate_tab == i) then gate_tab = i end
         if i < #GATE_TABS then ui.same_line() end
       end
       ui.spacing()
-      ui.begin_child("##gpage", 540 * s, 330 * s)
+      ui.begin_child("##gpage", (gate_tab == 6 and 700 or 540) * s, 330 * s) -- (Find Areas: room for the enemies)
       if gate_tab == 1 then
         ui.text_disabled("Three words Kite knows, drawn at random.")
         if not rolled then roll(g) end
@@ -603,6 +735,8 @@ local function gate_menu()
       elseif gate_tab == 4 then
         if #g.recent == 0 then ui.text_disabled("No warps from this server yet.") end
         for _, w in ipairs(g.recent) do keyword_line(g, w) end
+      elseif gate_tab == 6 then
+        find_areas(g, s)
       else
         if #(g.towns or {}) == 0 then ui.text_disabled("No other server's town to go to now.") end
         for _, t in ipairs(g.towns or {}) do
@@ -676,7 +810,7 @@ on("frame", function()
     if want_gate then menu.replace("gate") else menu.release("gate") end
     gate_replacing = want_gate
   end
-  if not (m and m.id == "gate") then warping = nil; rolled = nil end
+  if not (m and m.id == "gate") then warping = nil; rolled = nil; find = nil end
   if game.gate and m and m.id == "gate" then
     if gate_replacing then gate_menu() elseif settings.gate then gate_window() end
   end

@@ -24,12 +24,16 @@ local function hide_parts()
   -- The effects drawn on characters while a buff or condition lasts (Ap Vorma's shields ...): the
   -- frames show them, so they're off unless the setting wants them.
   if settings.status_effects then hud.show("condition_effects") else hud.hide("condition_effects") end
+  -- Or only on the enemies (the party's frames have theirs): "party_condition_effects".
+  if settings.status_effects and settings.effects_enemies_only then hud.hide("party_condition_effects") else hud.show("party_condition_effects") end
   -- The tint a condition gives a character (poison's purple ...), on its own (hud.hide("condition_glow")).
   if settings.status_glow then hud.show("condition_glow") else hud.hide("condition_glow") end
   -- With them on, the kinds the player turned off one by one (settings.hidden_effects, names
   -- separated by commas): the game draws the next kind on in their place (hud.hide_effect).
   for _, kind in ipairs(hud.effect_kinds()) do
     if settings.status_effects and O.effect_hidden(kind) then hud.hide_effect(kind) else hud.show_effect(kind) end
+    -- (and a kind can be off on the party alone: hud.hide_effect's party_only)
+    if settings.status_effects and O.effect_hidden(kind .. "@party") then hud.hide_effect(kind, true) else hud.show_effect(kind, true) end
   end
 end
 
@@ -40,8 +44,10 @@ end
 
 function O.set_effect_hidden(kind, hide)
   local list = {}
-  for _, k in ipairs(hud.effect_kinds()) do
-    if (k == kind and hide) or (k ~= kind and O.effect_hidden(k)) then list[#list + 1] = k end
+  for _, base in ipairs(hud.effect_kinds()) do
+    for _, k in ipairs({ base, base .. "@party" }) do -- (on everyone; on the party alone)
+      if (k == kind and hide) or (k ~= kind and O.effect_hidden(k)) then list[#list + 1] = k end
+    end
   end
   settings.hidden_effects = table.concat(list, ",")
 end

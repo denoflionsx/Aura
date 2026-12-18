@@ -1,6 +1,6 @@
 -- The character window, in place of the Personal menu: pages of paged lists and a detail pane.
 -- Lists page rather than scroll so pad navigation reaches every row (child windows need a press
--- to enter). Opened outside the menu it browses; acting opens the menu first.
+-- to enter). Personal actions also work while the game could open its menu.
 
 local H = {
   page = "skills", member = 1, sel = {}, pages = {}, search = "", filter = 1,
@@ -23,7 +23,7 @@ local FILTERS = {
 
 local function live()
   local m = menu.current()
-  return m and m.id == "personal"
+  return (m and m.id == "personal") or game.personal_ready
 end
 
 local function act(ok, why, what)
@@ -461,13 +461,13 @@ end
 
 local function game_page(w)
   local s = A.s
-  if not live() then
+  local m = menu.current()
+  if not m or m.id ~= "personal" then
     ui.text_disabled("The game's own choices (Party, Key Items, Log Out...) show here while its menu is open.")
-    if A.button("##open", "Open the menu", 220 * s, 32 * s) then need_menu() end
+    if A.button("##open", "Open the menu", 220 * s, 32 * s) then input.press("personal") end
     return
   end
   local o = menu.options()
-  local m = menu.current()
   A.section(o and o.title ~= "" and o.title or (m.page:gsub("_", " ")))
   if o then
     for i, it in ipairs(o.items) do

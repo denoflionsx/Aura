@@ -55,5 +55,5 @@ end
 
 on("frame", function()
   if not O.in_world() then return end
-  if settings.storage and game.storage then storage_window() end
+  if settings.storage and game.storage then storage_window(); O.menu_window("storage") end
 end)

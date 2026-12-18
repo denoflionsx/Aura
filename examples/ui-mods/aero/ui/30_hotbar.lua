@@ -1,4 +1,4 @@
--- The action bar. On the online branch: ten slots of Aero's own, kept with the save (savedata),
+-- The action bar. Ten slots of Aero's own, kept with the save (savedata),
 -- keys 1-0 (Aero's hotkeys: the Mods window rebinds them), click or key to use, drag to swap, right
 -- click to clear, drop a skill or item on one from Aero's windows; what's on them is used without a
 -- menu (input.use_skill / use_item). Elsewhere: Kite's skills, cast through the Personal menu.
@@ -99,7 +99,7 @@ local function use(i, key)
   return input.use_item(s.category, s.id, key)
 end
 
-if input.use_skill then -- (the online branch's)
+if input.use_skill then
   for i = 1, 10 do input.bind("slot" .. i, "Action bar slot " .. i, tostring(i % 10)) end
   on("hotkey", function(id)
     local i = tonumber(id:match("^slot(%d+)$") or "")

@@ -104,9 +104,10 @@ on("frame", function()
         if not e.dead then dot(e, e.drainable and O.C.drain or O.C.enemy, 3 * s) end
       end
       for i = 2, #game.party do dot(game.party[i], O.name_color(game.party[i]), 3.5 * s) end
-      -- Kite's arrow (facing: the game's arrow's own turn).
+      -- Kite's arrow, turned as the game turns its own: by -game.map.kite.facing, and half a
+      -- turn more in a town (the game's arrow points down at 0 there, up in fields and dungeons).
       local kx, ky = place(ku, kv)
-      local a = map.facing or 0
+      local a = map and (-map.kite.facing + (map.kind == "town" and math.pi or 0)) or 0
       local function pt(dx, dy)
         local c, sn = math.cos(a), math.sin(a)
         return kx + (dx * c - dy * sn) * s, ky + (dx * sn + dy * c) * s
