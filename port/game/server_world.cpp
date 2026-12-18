@@ -122,7 +122,7 @@ struct Place {
     int zone;
     int floor; // dungeons
     int block;
-    int server; // the game's server the players are on (Î”, Î˜: it takes part in laying a field out)
+    int server; // the game's server the players are on (Δ, Θ: it takes part in laying a field out)
     int story;  // an event area: whose story it follows (a party's own place: online.h), -1 shared
 };
 
