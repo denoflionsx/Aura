@@ -949,7 +949,7 @@ static ccEvMsgData evMsgM102p[57] = {
     { 0, 0, "#Y\x93]\x91\x97\x82\xB7\x82\xE9#W\x82\xF0\x91I\x82\xF1\x82\xC5\x82\xAD\x82\xEA\0\0\0" },
 };
 
-static ccEvMsgData evMsgM103p[58] = {
+static ccEvMsgData evMsgM103p[59] = {
     { 0,
       "\x83I\x83\x8B\x83J",
       "\x82\xC8\x82\xC9\x82\xA9\x82\xB5\x82\xC4\x97~\x82\xB5\x82\xA2\x82\xC6\x82\xAB\x82\xCD\0#Y\x83`\x83\x83\x83"
@@ -1258,6 +1258,7 @@ static ccEvMsgData evMsgM103p[58] = {
       "\x82\xB6\x82\xE1\x81"
       "A\x8D\xC5\x8C\xE3\x82\xCD#Y\x83J\x83\x81\x83\x89\x82\xCC\x83\x8A\x83Z\x83"
       "b\x83g#W\x91\x80\x8D\xEC\x82\xBE\0#Y\x82q\x82Q\x83{\x83^\x83\x93#W\x82\xF0\x89\x9F\x82\xB5\x82\xC4\x82\xDD\x82\xC4\0\0" },
+    { 0, "Orca", "Hey, wait a second! What's the\0rush?  Let's go to a magic\0portal first! :-)\0" },
 };
 
 static ccEvMsgData evMsgM104p[22] = {
@@ -8428,7 +8429,7 @@ static ccEvMsgData evMsgM416[1] = {
     { 0, 0, "You now have #YHelba, Tsukasa,\0#YSubaru, and Sora's Member#W\0#YAddresses#W.\0" },
 };
 
-static ccEvMsgData evMsgM401p[53] = {
+static ccEvMsgData evMsgM401p[55] = {
     { 0,
       0,
       "\x83\x81\x81[\x83\x8b\x82\xf0\x8c\xa9\x82\xc4\x82\xa8\x82\xad\x82\xa9\x81"
@@ -8651,6 +8652,8 @@ static ccEvMsgData evMsgM401p[53] = {
     { 0,
       0,
       "#Y\x83J\x83I\x83X\x83Q\x81[\x83g#W\x83\x81\x83j\x83\x85\x81[\x82\xcc\0#Y\x91\xbc\x82\xcc\x83T\x81[\x83o\x81[\x82\xd6\x93]\x91\x97#W\x82\xc5\x91I\x91\xf0\x82\xc5\x82\xab\x82\xdc\x82\xb7\0\0" },
+    { 0, "#0", "......\0\0\0" },
+    { 0, "#0", "Helba?!\0\0\0" },
 };
 
 static ccEvMsgData evMsgM402p[3] = {
@@ -9146,7 +9149,7 @@ static ccEvMsgData evMsgM408p[19] = {
       "c\x82\xc6\x82\xe8\x82\xa0\x82\xa6\x82\xb8\x89\xba\x82\xd6\x8ds\x82\xb1\x82\xa4\x81j\0\0\0" },
 };
 
-static ccEvMsgData evMsgM409p[26] = {
+static ccEvMsgData evMsgM409p[27] = {
     { 0,
       "\x83\x8f\x83"
       "C\x83Y\x83}\x83\x93",
@@ -9269,9 +9272,10 @@ static ccEvMsgData evMsgM409p[26] = {
       "\x81i\x82\xed\x82\xbd\x82\xb5\x82\xe0\x81"
       "c\x98"
       "A\x82\xea\x82\xc4\x8ds\x82\xc1\x82\xc4\x82\xad\x82\xea\x82\xe9\x82\xe6\x82\xcb\x81H\x81j\0\0\0" },
+    { 0, "Terajima Ryoko", "I hope all will go well today.\0\0\0" },
 };
 
-static ccEvMsgData evMsgM410p[9] = {
+static ccEvMsgData evMsgM410p[11] = {
     { 0,
       "\x83\x8a\x83\x87\x81[\x83X",
       "\x82\xa8\x82\xdc\x82\xa6\x82\xcc\x88\xa4\x82\xaa\x95|\x82\xa9\x82\xc1\x82\xbd\x81"
@@ -9310,6 +9314,8 @@ static ccEvMsgData evMsgM410p[9] = {
       "B\0\x82\xb2\x82\xdf\x82\xf1\x81"
       "B\x83q\x83Q\x82\xcd\x92\xe4\x82\xc1\x82\xc4\x82\xa8\x82\xad\x82\xe6\0\0" },
     { 0, "\x83^\x83\x8b\x83^\x83\x8b\x83K", "\x83m\x81[\x83v\x83\x8d\x83u\x83\x8c\x83\x93\x81I\x81@\x83\x84\x83@\x81I\0\0\0" },
+    { 0, "#0", "I need to take BlackRose there.\0\0\0" },
+    { 0, "BlackRose", "Come on, you hammerhead!\0\0\0" },
 };
 
 static ccEvMsgData evMsgM412p[14] = {
@@ -9610,7 +9616,7 @@ static ccEvMsgData evMsgM414p[2] = {
       "c\0\0\0" },
 };
 
-static ccEvMsgData evMsgM415p[28] = {
+static ccEvMsgData evMsgM415p[30] = {
     { 0, "\x83I\x83\x8b\x83J", "\x82\xa8\x82\xdc\x82\xa6\x82\xaa\x8e\xe5\x96\xf0\x82\xc1\x82\xc4\x94[\x93\xbe\x82\xc5\x82\xab\x82\xc8\x82\xa2\0\0\0" },
     { 0x2,
       "\x83~\x83X\x83g\x83\x89\x83\x8b",
@@ -9751,6 +9757,8 @@ static ccEvMsgData evMsgM415p[28] = {
       0,
       "\x83\x81\x81[\x83\x8b\x82\xf0\x8c\xa9\x82\xc4\x82\xa8\x82\xad\x82\xa9\x81"
       "c\0\0\0" },
+    { 0, "#0", "Let's talk with everyone...\0\0\0" },
+    { 0, "#0", "To the dungeon!\0\0\0" },
 };
 
 static ccEvMsgData evMsgS401[5] = {
@@ -10011,7 +10019,7 @@ ccEvMsgData* evMsgTblM4[50] = {
 
 ccEvMsgData* evMsgTblM4p[50] = {
     0,          evMsgM401p, evMsgM402p, evMsgM403p, evMsgM404p, evMsgM405p, evMsgM406p, 0, evMsgM408p, evMsgM409p, evMsgM410p, 0, evMsgM412p,
-    evMsgM413p, evMsgM414p, evMsgM415p, 0,          0,          0,          0,          0, 0,          0,          0,          0, 0,
+    evMsgM413p, evMsgM414p, evMsgM415p, evMsgM416,  0,          0,          0,          0, 0,          0,          0,          0, 0,
     0,          0,          0,          0,          0,          0,          0,          0, 0,          0,          0,          0, 0,
     0,          0,          0,          0,          0,          0,          0,          0, 0,          0,          0,
 };

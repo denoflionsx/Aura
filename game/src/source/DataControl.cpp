@@ -197,8 +197,8 @@ int Data_Control::Slot_Select()
         m_Max = 11;
         m_Min = 0;
 
-        if (m_PrevFlg) {
-            saveSys->LoadInfoPrevReq(m_SlotNO);
+        if (m_ImportVolume) {
+            saveSys->LoadInfoPrevReq(m_SlotNO, m_ImportVolume);
         }
         else {
             saveSys->LoadInfoReq(m_SlotNO);
@@ -230,8 +230,8 @@ int Data_Control::SlotStateData()
         m_CurNo = 0;
         m_SlotProc = 1;
 
-        if (m_PrevFlg) {
-            saveSys->LoadInfoPrevReq(m_SlotNO);
+        if (m_ImportVolume) {
+            saveSys->LoadInfoPrevReq(m_SlotNO, m_ImportVolume);
         }
         else {
             saveSys->LoadInfoReq(m_SlotNO);
@@ -300,8 +300,8 @@ int Data_Control::Data_Select()
         m_SlotProc = 1;
         m_dialog = 0;
 
-        if (m_PrevFlg) {
-            saveSys->LoadInfoPrevReq(m_SlotNO);
+        if (m_ImportVolume) {
+            saveSys->LoadInfoPrevReq(m_SlotNO, m_ImportVolume);
         }
         else {
             saveSys->LoadInfoReq(m_SlotNO);
@@ -312,8 +312,8 @@ int Data_Control::Data_Select()
         m_SlotProc = 1;
         m_dialog = 0;
 
-        if (m_PrevFlg) {
-            saveSys->LoadInfoPrevReq(m_SlotNO);
+        if (m_ImportVolume) {
+            saveSys->LoadInfoPrevReq(m_SlotNO, m_ImportVolume);
         }
         else {
             saveSys->LoadInfoReq(m_SlotNO);
@@ -354,7 +354,7 @@ int Data_Control::Data_Select()
 
     if (pn == 1 || pn == 0x10) {
         m_DataNO = m_CurNo;
-        if (m_PrevFlg) {
+        if (m_ImportVolume) {
             m_infoState = saveSys->GetInfoPrev(m_DataNO);
         }
         else {
@@ -376,7 +376,7 @@ int Data_Control::Data_Select()
         else if (ccSys->pad[0].push & saveData->assignPADok) {
             m_Mask |= 0x10;
 
-            if (!m_PrevFlg) {
+            if (!m_ImportVolume) {
                 if (m_infoState->status) {
                     m_DataNO = m_CurNo;
                     m_SlotProc = 3;
@@ -386,7 +386,7 @@ int Data_Control::Data_Select()
                 }
             }
 
-            else if (m_infoState->clearFlag >= volumeNum - 1) {
+            else if (m_infoState->status && m_infoState->clearFlag == m_ImportVolume) {
                 m_DataNO = m_CurNo;
                 m_SlotProc = 3;
                 m_dialog = 0;
@@ -712,7 +712,7 @@ void Data_Control::SetLoadPar(ccSaveDataInfo* infoState, int no)
 
     second = playtime / imoq::kFramesPerSecond;
 
-    if (m_PrevFlg == 0) {
+    if (m_ImportVolume == 0) {
         if (infoState->clearFlag > 0) {
             dec2sjis(infoState->clearFlag, VOLNUM, 1, 0);
             dec2sjis(no + 1, NO, 2, 2);
@@ -742,7 +742,7 @@ void Data_Control::SetLoadPar(ccSaveDataInfo* infoState, int no)
         }
     }
 
-    else if (infoState->clearFlag >= volumeNum - 1) {
+    else if (infoState->clearFlag == m_ImportVolume) {
         dec2sjis(infoState->clearFlag, VOLNUM, 1, 0);
         dec2sjis(no + 1, NO, 2, 2);
 
@@ -786,7 +786,7 @@ void Data_Control::SetLoadPar(ccSaveDataInfo* infoState, int no)
 
         SetPosII(&m_KanjiPar[0], Par_X, Par_Y + m_hi);
 
-        if (m_PrevFlg) {
+        if (m_ImportVolume) {
             if (infoState->status) {
                 m_KanjiPar[0].Disp(STR_NOFLG_DETA, -1, 1.0f, 1.0f);
             }
@@ -816,7 +816,7 @@ void Data_Control::Init()
 
     m_CurXY.X = 0;
     m_CurXY.Y = 0;
-    m_PrevFlg = 0;
+    m_ImportVolume = 0;
     m_StratProc = 1;
     m_LoadFlg = 0;
     m_CurNo = saveSys->GetPort();
@@ -961,12 +961,29 @@ int DataLoad_Control::Main_Control()
     Main();
 
     switch (m_SlotProc) {
-    case 0:
+    case 0: {
+        static constexpr const char* kSources[] = {
+            "Load IMOQ", "Import Infection clear data", "Import Mutation clear data", "Import Outbreak clear data",
+        };
+        static_assert(std::size(kSources) == imoq::kUnifiedSaveVolume);
+        if (ccSys->pad[0].push & 0xA000) {
+            const int direction = (ccSys->pad[0].push & 0x2000) ? 1 : -1;
+            m_ImportVolume = (m_ImportVolume + direction + imoq::kUnifiedSaveVolume) % imoq::kUnifiedSaveVolume;
+            ccSeOn(6);
+        }
+        m_KanjiPar[0].SetDrawPos(Par_X, Par_Y);
+        m_KanjiPar[0].SetColor(6);
+        m_KanjiPar[0].Disp(kSources[m_ImportVolume], -1, 1.0f, 1.0f);
+        m_KanjiPar[1].SetDrawPos(Par_X, Par_Y + m_hi);
+        m_KanjiPar[1].SetColor(7);
+        m_KanjiPar[1].Disp("Left/Right to change source.", -1, 1.0f, 1.0f);
+
         Slot_Select();
         if (m_SW == -1) {
             return -1;
         }
         break;
+    }
 
     case 1:
         SlotStateData();
@@ -1041,7 +1058,7 @@ NextDataLoad_Control::NextDataLoad_Control()
 {
     m_DataAct = 0;
     Init();
-    m_PrevFlg = 1;
+    m_ImportVolume = volumeNum - 1;
 }
 
 NextDataLoad_Control::~NextDataLoad_Control()
@@ -1128,7 +1145,7 @@ void BootMem_Control::Init()
     m_CurXY.X = 0;
     m_CurXY.Y = 0;
 
-    m_PrevFlg = 0;
+    m_ImportVolume = 0;
     m_StratProc = 1;
     m_CurNo = 0;
     m_Max = 1;

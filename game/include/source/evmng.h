@@ -3,8 +3,6 @@
 
 class ccTscb;
 
-void ccStartEventConvert();
-
 void ccStartThEvent();
 void ccEnableThEvent(int lv);
 void ccDisableThEvent();
