@@ -74,6 +74,8 @@ struct Status {
     unsigned port = 0;      // 0 through the lobby
     std::string name;
     std::string failed;     // why the session ended, if it did
+    int quiet_ms = 0;       // guest, joined: since the host was last heard (it sends every 100 ms)
+    int timeout_ms = 0;     // guest: the silence that ends the session
     std::string lobby;      // host: whether the lobby lists us (empty without a lobby)
     std::vector<net::PeerInfo> peers;
 };

@@ -91,6 +91,10 @@ public:
     void stop(); // tells the others and closes
 
     bool connected() const; // host: always; guest: once the host accepted
+    // Guest: how long since the host was last heard (it sends at least every 100 ms), 0 when not
+    // joined; the session ends at timeout_ms.
+    int quiet_ms() const;
+    int timeout_ms() const;
     uint8_t self() const;
     bool server_run() const; // guest: the host is an mmo server (per-client ids, it keeps the board, tells by id)
 

@@ -1514,6 +1514,7 @@ void frame()
     }
     bool loot = !loot_offers.empty();
     bool toasts = pickup_toasts_update();
+    bool connection = connection_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
     // The check at start found an update: said once, for 15 s, in the top right corner (PC
@@ -1542,7 +1543,7 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && !chat && !loot && !toasts && !auto_marker && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !update_notice) {
+    if (!wants_pointer() && !coop.text && !chat && !loot && !toasts && !connection && !auto_marker && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !update_notice) {
         g_showing = g_drawn = false;
         return;
     }
@@ -1654,6 +1655,9 @@ void frame()
     }
     if (toasts) {
         draw_pickup_toasts();
+    }
+    if (connection) {
+        draw_connection_notice();
     }
     if (auto_marker) {
         draw_auto_attack_marker();
