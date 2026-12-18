@@ -625,7 +625,7 @@ extern "C" int imoq_dt_page_available(int page)
 {
 #if defined(__EMSCRIPTEN__)
     // (a browser: no folders or disc image; Data and Mods when the page was given a mods folder)
-    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS // (no Archipelago: no sockets)
         || ((page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) && !assets::mods_folder().empty());
 #elif defined(IMOQ_DT_ONLINE)
     return page >= 0 && page < PC_DT_PAGES;
@@ -641,7 +641,7 @@ namespace {
 #else
 #define GAME_PAGE_ABOUT "the window, renderer, name"
 #endif
-const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
+const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES, PC_DT_PAGE_ARCHIPELAGO };
 
 int settings_page(int row)
 {
@@ -702,6 +702,9 @@ extern "C" int imoq_dt_rows(int page)
     if (page == PC_DT_PAGE_UPDATES) {
         return imoq_dt_updates_rows();
     }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        return imoq_dt_ap_rows();
+    }
     if (page == PC_DT_PAGE_WORLD) {
         return imoq_dt_world_rows();
     }
@@ -754,6 +757,9 @@ extern "C" int imoq_dt_kind(int page, int i)
     if (page == PC_DT_PAGE_UPDATES) {
         return imoq_dt_updates_kind(i);
     }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        return imoq_dt_ap_kind(i);
+    }
     if (page == PC_DT_PAGE_WORLD) {
         return imoq_dt_world_kind(i);
     }
@@ -786,6 +792,10 @@ extern "C" void imoq_dt_text(int page, int i, char* text, int size)
         imoq_dt_world_text(i, text, size);
         return;
     }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        imoq_dt_ap_text(i, text, size);
+        return;
+    }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc) {
         std::string v = config::get("iso");
         copy(text, size, v.empty() ? config::path("iso") : v);
@@ -805,6 +815,10 @@ static void set_text_impl(int page, int i, const char* text)
 {
     if (page == PC_DT_PAGE_WORLD) {
         imoq_dt_world_set_text(i, text);
+        return;
+    }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        imoq_dt_ap_set_text(i, text);
         return;
     }
     if (page == PC_DT_PAGE_DATA && data_index(i) == kDataDisc && text) {
@@ -830,15 +844,20 @@ static void set_text_impl(int page, int i, const char* text)
 extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
-        static const char* const kNames[PC_DT_PAGES] = { "Display", "Game", "Data", "Mods", "The World", "Updates", "" };
+        static const char* const kNames[PC_DT_PAGES] = { "Display", "Game", "Data", "Mods", "The World", "Updates", "", "Archipelago" };
         int p = settings_page(i);
         copy(label, label_size, p >= 0 ? kNames[p] : "");
         copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? "a new version" : p == PC_DT_PAGE_DISPLAY ? "graphics"
-                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? "game data, mods, folders" : "");
+                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? "game data, mods, folders"
+                : p == PC_DT_PAGE_ARCHIPELAGO ? "multiworld randomizer" : "");
         return;
     }
     if (page == PC_DT_PAGE_UPDATES) {
         imoq_dt_updates_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        imoq_dt_ap_row(i, label, label_size, value, value_size);
         return;
     }
     if (page == PC_DT_PAGE_WORLD) {
@@ -897,6 +916,9 @@ static int step_impl(int page, int i, int dir)
 {
     if (page == PC_DT_PAGE_UPDATES) {
         return imoq_dt_updates_step(i, dir);
+    }
+    if (page == PC_DT_PAGE_ARCHIPELAGO) {
+        return dir ? imoq_dt_ap_step(i) : 0;
     }
     if (page == PC_DT_PAGE_WORLD) {
         return dir ? imoq_dt_world_step(i) : 0;

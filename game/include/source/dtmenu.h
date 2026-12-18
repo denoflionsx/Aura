@@ -26,6 +26,7 @@ enum DtMenuId : int {
     kDtMenuPcWorld,
     kDtMenuPcUpdates,
     kDtMenuPcSettings,
+    kDtMenuPcArchipelago,
     kDtMenuCount,
 };
 

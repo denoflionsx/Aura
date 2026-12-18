@@ -108,6 +108,7 @@ static ccMenuElement dtMenuElementData[] = {
     { "The World", "THE WORLD", defNothingMenu }, // (opened by The World's icon: its sign-in, desktopMode.cpp)
     { "Updates", "UPDATES", defNothingMenu },
     { "PC Settings", "PC SETTINGS", defNothingMenu },
+    { "Archipelago", "ARCHIPELAGO", defNothingMenu }, // (20, from PC Settings)
 };
 static_assert(std::size(dtMenuElementData) == kDtMenuCount);
 static void ccThDtMenuDelete(void* p)
@@ -375,6 +376,7 @@ void ccDtMenu::ExceptionDisp()
     case 17:
     case 18:
     case 19:
+    case 20:
         PortMenuDisp();
         break;
     }
@@ -639,6 +641,7 @@ void ccThDtMenu(void* data)
         case 17:
         case 18:
         case 19:
+        case 20:
             dtMenu->PortMenu();
             break;
         }

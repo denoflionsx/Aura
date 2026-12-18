@@ -23,7 +23,13 @@ Aura: {}
 
 ## Connecting
 
-Add the room to `imoq.ini`, beside the game:
+On the desktop, open Options, then PC Settings, then Archipelago. Type the room's
+address in Server, your slot's name in Slot name, and the password if the room has
+one, then choose Connect. Status shows what the connection is doing. Disconnect
+ends it; Connect again uses the settings as they are now.
+
+The page saves these in `imoq.ini`, beside the game, and the game connects with
+them at every start. You can also write them there yourself:
 
 ```ini
 archipelago-server = archipelago.gg:38281
