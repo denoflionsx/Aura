@@ -18187,6 +18187,18 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
+            {
+                char why[96];
+
+                if (PC_NetTradeRefused(why)) { // the other player turned the trade down
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    menuStatus = 3;
+                    ccMsg->OpenInfo(why, 0, 0, 0, -1, -1);
+                    proccess = 31;
+                    break;
+                }
+            }
                 if (temp[4] < 0 || temp[4] >= tsn) {
                     PcTradeEnd(0, "offer unavailable");
                     proccess = 100;
