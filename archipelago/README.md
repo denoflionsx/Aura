@@ -7,8 +7,10 @@ treasure and Data Drain stay as they are.
 The game's client:
 
 - `port/net/archipelago.cpp` (the runtime) holds the WebSocket to the room and
-  speaks the protocol in a thread of its own. Plain `ws://` only: no TLS yet, no
-  compression (the server warns about that), nothing in the browser build.
+  speaks the protocol in a thread of its own. `wss://` goes through `port/net/tls.cpp`:
+  the system's TLS (SChannel on Windows, `libssl.so.3` loaded at run time elsewhere),
+  certificates checked. No compression yet (the server warns about that), nothing in
+  the browser build.
 - `port/game/archipelago.cpp` (the game) binds a save to the room, catches event
   gifts that are locations (`evmng.cpp` 0x5d, 0x5e), gives received items at a calm
   moment and reports the ending (0x94). Its state is a section at the end of the
@@ -47,6 +49,11 @@ To check the packed file, put `build/aura.apworld` in `src/custom_worlds/` in pl
 ```
 SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python MultiServer.py --host 0.0.0.0 --port 38281 --disable_save ../out/AP_<seed>.zip
 ```
+
+For TLS, give the server `--cert cert.pem --cert_key key.pem` (a self-signed pair:
+`openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -subj /CN=localhost`)
+and run the game with `IMOQ_TEST_AP_TLS_INSECURE=1` (test builds only; through WSL add
+`WSLENV=IMOQ_TEST_AP_TLS_INSECURE/w`). Without it the game refuses the certificate, as it should.
 
 Put `archipelago-server = localhost:38281` and `archipelago-slot = <name>` in the
 test folder's `imoq.ini`, then run the story runner from a kept save so events give

@@ -571,8 +571,11 @@ endif()
 
 add_executable(imoq "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_world.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_updates.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/looks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/net/archipelago.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/net/archipelago.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/tls.cpp")
 target_link_libraries(imoq PRIVATE imoq_host ps2rt imoq_net)
+if(WIN32)
+    target_link_libraries(imoq PRIVATE secur32) # Archipelago's wss:// (port/net/tls.cpp: SChannel)
+endif()
 # The in-game updater's default source (port/host/updater.cpp; imoq.ini's update-url wins): the
 # project's site unless the build says otherwise (IMOQ_UPDATE_URL).
 set(IMOQ_UPDATE_URL "$ENV{IMOQ_UPDATE_URL}" CACHE STRING "The in-game updater's default update.json URL (empty: the project's site)")

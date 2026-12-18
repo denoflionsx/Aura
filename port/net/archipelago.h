@@ -2,7 +2,8 @@
 // keeps a WebSocket to the room's server and speaks its JSON protocol; the game's side
 // (port/game/archipelago.cpp) calls the imoq_ap_* functions below on the game thread each frame.
 //
-// imoq.ini: archipelago-server (host:port; ws:// only for now), archipelago-slot, archipelago-password.
+// imoq.ini: archipelago-server (host:port; wss:// TLS only, ws:// plain only, no scheme tries TLS
+// and then plain), archipelago-slot, archipelago-password.
 // No server set: everything here is off.
 #pragma once
 
