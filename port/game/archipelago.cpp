@@ -56,8 +56,22 @@ constexpr int kKeywords = 16;               // the keywords' item and location c
 constexpr int kMembers = 17;                // the member addresses' item and location category
 constexpr unsigned kStatueBase = 30000000;
 constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
-constexpr unsigned kChestMilestones = 32000000; // + chests opened since the save joined the room
-constexpr unsigned kStatueMilestones = 33000000; // + Gott Statues opened since then
+// Milestones: the base of their location ids (+ the count reached since the save joined the
+// room), what they count, for the log; saveExt.archipelago.bases holds the counts at the join.
+constexpr unsigned kMilestones = 32000000;
+struct Milestone {
+    unsigned base;
+    const char* what;
+    int (*count)();
+};
+const Milestone kMilestoneKinds[] = {
+    { 32000000, "chests opened", [] { return static_cast<int>(saveData->itemBoxCount); } },
+    { 33000000, "Gott Statues opened", [] { return static_cast<int>(saveData->itemIdolCount); } },
+    { 34000000, "Data Drains", [] { return static_cast<int>(saveData->drainCount); } },
+    { 35000000, "magic portals sealed", [] { return static_cast<int>(saveData->circleCount); } },
+    { 36000000, "areas gated to", [] { return static_cast<int>(saveData->areaCount); } },
+};
+static_assert(std::size(kMilestoneKinds) == decltype(saveExt.archipelago)::kBases);
 
 unsigned g_session;    // the connection's session the finds were last sent in
 bool g_said_other;     // told that this save is another room's
@@ -120,10 +134,11 @@ bool attach()
         return false;
     }
     auto& ap = saveExt.archipelago;
-    if (ap.boxBase == ap.kUnset || ap.idolBase == ap.kUnset) { // (the milestones count from here)
-        ap.boxBase = static_cast<unsigned>(std::max<int>(0, saveData->itemBoxCount));
-        ap.idolBase = static_cast<unsigned>(std::max<int>(0, saveData->itemIdolCount));
-        ps2_log("[archipelago] opening milestones count from %u chests, %u statues", ap.boxBase, ap.idolBase);
+    for (int i = 0; i < ap.kBases; i++) { // (the milestones count from here)
+        if (ap.bases[i] == ap.kUnset) {
+            ap.bases[i] = static_cast<unsigned>(std::max(0, kMilestoneKinds[i].count()));
+            ps2_log("[archipelago] milestones of %s count from %u", kMilestoneKinds[i].what, ap.bases[i]);
+        }
     }
     unsigned session = imoq_ap_session();
     if (session != g_session) {
@@ -339,29 +354,33 @@ void PC_ApEnding(int grp)
     imoq_ap_toast("Archipelago goal complete!");
 }
 
-// The opening milestones reached: chests and Gott Statues opened since the save joined the room.
+// The milestones reached: chests and Gott Statues opened, Data Drains, magic portals sealed and
+// areas gated to since the save joined the room.
 void milestones()
 {
     auto& ap = saveExt.archipelago;
-    int boxes = std::max<int>(0, saveData->itemBoxCount - static_cast<int>(ap.boxBase));
-    int idols = std::max<int>(0, saveData->itemIdolCount - static_cast<int>(ap.idolBase));
-    static int lastBoxes = -1, lastIdols = -1;
+    int counts[std::size(kMilestoneKinds)];
+    static int last[std::size(kMilestoneKinds)] = { -1, -1, -1, -1, -1 };
     static unsigned lastSession;
-    if (boxes == lastBoxes && idols == lastIdols && lastSession == g_session) { // (only when a count moves, or a new connection)
+    bool moved = lastSession != g_session;
+    for (size_t i = 0; i < std::size(kMilestoneKinds); i++) {
+        counts[i] = std::max(0, kMilestoneKinds[i].count() - static_cast<int>(ap.bases[i]));
+        moved |= counts[i] != last[i];
+        last[i] = counts[i];
+    }
+    lastSession = g_session;
+    if (!moved) { // (only when a count moves, or on a new connection)
         return;
     }
-    lastBoxes = boxes;
-    lastIdols = idols;
-    lastSession = g_session;
     for (unsigned loc : ap.locations) {
-        if (loc < kChestMilestones || loc >= kStatueMilestones + 1000000 || contains(ap.checked, loc)) {
+        if (loc < kMilestones || loc >= kMilestones + std::size(kMilestoneKinds) * 1000000 || contains(ap.checked, loc)) {
             continue;
         }
-        bool chests = loc < kStatueMilestones;
-        int need = static_cast<int>(loc - (chests ? kChestMilestones : kStatueMilestones));
-        if ((chests ? boxes : idols) >= need) {
+        size_t kind = (loc - kMilestones) / 1000000;
+        int need = static_cast<int>((loc - kMilestones) % 1000000);
+        if (counts[kind] >= need) {
             char what[64];
-            snprintf(what, sizeof what, "%d %s opened", need, chests ? "chests" : "Gott Statues");
+            snprintf(what, sizeof what, "%d %s", need, kMilestoneKinds[kind].what);
             found(loc, what);
         }
     }

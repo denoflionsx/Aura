@@ -78,11 +78,12 @@ public:
         bool goal = false;
         std::vector<unsigned int> checked;
         std::vector<unsigned int> locations; // the slot's (gifts are caught while the room is away)
-        // The save's chest and statue counts (itemBoxCount, itemIdolCount) when it joined the room:
-        // the opening milestones count from them. kUnset until the game sets them.
+        // The save's counts when it joined the room, which the milestones count from: chests and
+        // statues opened, Data Drains, magic portals sealed, areas gated to (itemBoxCount,
+        // itemIdolCount, drainCount, circleCount, areaCount). kUnset until the game sets them.
         static constexpr unsigned int kUnset = 0xFFFFFFFFu;
-        unsigned int boxBase = kUnset;
-        unsigned int idolBase = kUnset;
+        static constexpr int kBases = 5;
+        unsigned int bases[kBases] = { kUnset, kUnset, kUnset, kUnset, kUnset };
     };
     Archipelago archipelago;
 
