@@ -20,7 +20,13 @@ extern "C" void imoq_save_who(char* out, int size); // port/game/net_saves.cpp
 namespace {
 
 std::mutex g_mutex;
-std::string g_address; // the address typed to join (this run only: imoq.ini's join would join at every start)
+// The address to join, the official server's until the player types another (this run only:
+// imoq.ini's join would join at every start). The browser joins by WebSocket (net.cpp).
+#ifdef __EMSCRIPTEN__
+std::string g_address = "wss://dothack.online/imoq";
+#else
+std::string g_address = "dothack.online"; // (its UDP port is the default, 47267)
+#endif
 std::string g_note;    // what the last choice said (a session that couldn't start)
 std::atomic<int> g_result { 0 }; // 1: go on to The World
 std::atomic<bool> g_alone { false }; // the player chose to log in alone this run: not asked again

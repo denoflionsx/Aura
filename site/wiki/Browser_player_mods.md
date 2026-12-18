@@ -27,12 +27,12 @@ Turn mods on and off in **PC Settings**, **Data**, **Mods**. Your choices are ke
 
 The browser player joins an Aura server, as the native game does. Browsers can't use the game's own connection, so it joins the server's WebSocket instead. Servers take browser players and native players in the same world.
 
-1. On the start screen, put the server's address in **Online server**:
+1. On the start screen, **Online server** has the official server, `wss://dothack.online/imoq`, filled in. To join another, put its address there:
    - `wss://server.example/imoq`, the address the server's host gives you;
    - or just `server.example`, which the page turns into `wss://server.example/imoq` (`ws://` when the page itself isn't served over https).
 2. Start the game. It joins the server as it starts, and you go online when you enter The World.
 
-The page remembers the last address, and a link can give one: `play/?server=server.example`. Leave the box empty to play alone. The World page on the game's desktop can also join a server by its address.
+The page remembers the last address, and a link can give one: `play/?server=server.example`. Clear the box to play alone; the page remembers that too. The World page on the game's desktop can also join a server by its address, and it starts with the official server's.
 
 In the game the online windows are the native ones: the session window (F4), your look (F7), chat (T), mail (F6) and the board (F8). The `` ` `` window has buttons for them too.
 
