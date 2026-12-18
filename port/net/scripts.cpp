@@ -1288,11 +1288,17 @@ int l_place(lua_State* L)
 int l_enemy_kinds(lua_State* L)
 {
     int kinds[0x130];
-    int n = g_test_place ? 2 : PC_ServerEnemyKinds(kinds, 0x130);
+    int n = 0;
     if (g_test_place) {
+        n = 2;
         kinds[0] = 5;
         kinds[1] = 9;
     }
+#ifdef IMOQ_BUILD_GAME
+    else {
+        n = PC_ServerEnemyKinds(kinds, 0x130);
+    }
+#endif
     lua_createtable(L, n, 0);
     for (int i = 0; i < n; i++) {
         lua_pushinteger(L, kinds[i]);
@@ -1326,7 +1332,15 @@ int l_spawn_enemy(lua_State* L)
     if (s.spawned >= kMaxSpawned) {
         return luaL_error(L, "spawn_enemy: at most %d a place", kMaxSpawned);
     }
-    int r = g_spawn_sink ? g_spawn_sink(kind, pos) : PC_ServerSpawnEnemy(kind, pos);
+    int r = 0;
+    if (g_spawn_sink) {
+        r = g_spawn_sink(kind, pos);
+    }
+#ifdef IMOQ_BUILD_GAME
+    else {
+        r = PC_ServerSpawnEnemy(kind, pos);
+    }
+#endif
     if (r < 0) {
         return luaL_error(L, "spawn_enemy: kind %d isn't loaded in this place (server.enemy_kinds())", kind);
     }

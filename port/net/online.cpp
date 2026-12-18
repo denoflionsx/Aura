@@ -549,10 +549,14 @@ void char_take(int peer, CharPeer& c)
         why = "this server keeps no character of yours to save";
     }
     else {
+#ifdef IMOQ_BUILD_GAME
         char text[160] = "";
         if (!PC_CharacterCheck(c.up.data(), got > 0 ? before.data() : nullptr, text, sizeof text)) {
             why = text;
         }
+#else
+        why = "character validation requires the game";
+#endif
     }
     if (why.empty() && !char_store(c.key, c.up)) {
         why = "the server couldn't write it";
