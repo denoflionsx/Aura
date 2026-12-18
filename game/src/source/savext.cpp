@@ -207,8 +207,9 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
         for (unsigned int id : archipelago.locations) {
             w.U32(id);
         }
-        w.U32(archipelago.boxBase); // (later fields: a reader stops where its section ends)
-        w.U32(archipelago.idolBase);
+        for (unsigned int base : archipelago.bases) { // (later fields: a reader stops where its section ends)
+            w.U32(base);
+        }
     }
     return w.Size();
 }
@@ -272,9 +273,12 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
         for (u32 count = reader.Count(); count; --count) {
             archipelago.locations.push_back(reader.U32());
         }
-        if (reader.Ok() && reader.More()) { // (a save bound by an earlier build has none: set on its next connection)
-            archipelago.boxBase = reader.U32();
-            archipelago.idolBase = reader.U32();
+        // (a save bound by an earlier build has fewer, or none: the rest are set on its next connection)
+        for (unsigned int& base : archipelago.bases) {
+            if (!reader.Ok() || !reader.More()) {
+                break;
+            }
+            base = reader.U32();
         }
     }
     if (!reader.Ok()) {

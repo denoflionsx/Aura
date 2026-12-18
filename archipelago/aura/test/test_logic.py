@@ -96,13 +96,17 @@ class TestMembers(AuraTestBase):
 
 class TestMilestones(AuraTestBase):
     def test_milestones_need_nothing(self) -> None:
-        for name in ("Open 5 Chests", "Open 50 Chests", "Open 1 Gott Statue", "Open 12 Gott Statues"):
+        for name in ("Open 5 Chests", "Open 50 Chests", "Open 1 Gott Statue", "Open 12 Gott Statues",
+                     "Data Drain 1 Time", "Data Drain 20 Times", "Seal 100 Magic Portals", "Gate to 40 Areas"):
             self.assertEqual(LOCATIONS[name][2], [], name)
             self.assertTrue(self.can_reach_location(name), name)
 
     def test_milestone_ids(self) -> None:
         self.assertEqual(LOCATIONS["Open 10 Chests"][0], 32000010)
         self.assertEqual(LOCATIONS["Open 3 Gott Statues"][0], 33000003)
+        self.assertEqual(LOCATIONS["Data Drain 5 Times"][0], 34000005)
+        self.assertEqual(LOCATIONS["Seal 25 Magic Portals"][0], 35000025)
+        self.assertEqual(LOCATIONS["Gate to 10 Areas"][0], 36000010)
 
 
 class TestPool(AuraTestBase):
