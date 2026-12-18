@@ -2196,7 +2196,10 @@ impl Field {
         let food = item >> 16 == 15 && (0x1A..=0x29).contains(&(item & 0xFFFF));
         let near = self.wrapped_dist(at, me) < BOX_REACH;
         let taken = self.foods.get(&peer).map_or(0, Vec::len);
-        let again = self.foods.get(&peer).is_some_and(|v| v.iter().any(|&p| dist2d(p, at) < 200.0));
+        // (the game sends the food's own place, so the same food comes back at the same place;
+        // within 200 took foods laid side by side, 146-190 apart, as one: issue #26)
+        const SAME_FOOD: f32 = 40.0;
+        let again = self.foods.get(&peer).is_some_and(|v| v.iter().any(|&p| dist2d(p, at) < SAME_FOOD));
         match item_key(item).filter(|_| food && near && !again && taken < MAX_FOODS) {
             Some(key) => {
                 self.foods.entry(peer).or_default().push(at);
