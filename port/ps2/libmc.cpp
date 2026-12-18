@@ -6,6 +6,7 @@
 #include "ps2/memory.h"
 #include "ps2/game_hooks.h"
 #include "ps2/ps2_log.h"
+#include "ps2/ps2.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libmc.h"
@@ -92,7 +93,7 @@ fs::path card_root()
 }
 
 // Resolves a card path ("/DIR/file", or relative to the current directory) into its
-// normalized absolute form on the card, e.g. "/BASLUS-20267DOTHACK/dhdata01".
+// normalized absolute form on the card, e.g. "/BASLUS-20564DOTHACK/dhdata01".
 std::string card_path(const char* name)
 {
     std::string in = name ? name : "";
@@ -223,8 +224,8 @@ void migrate_wide_saves()
 {
     constexpr size_t kFileSize = 0x8530;
     constexpr size_t kSumAt = 0x16; // ccSaveDataInfo.sum (status, level, clearFlag, parodyFlag, name[18])
-    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
-    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
+    const fs::path dir = card_root() / ps2::kSaveDir;
+    const fs::path sys_path = dir / ps2::kSaveDir;
     ps2::HostAllocScope host_alloc;
     const int info_size = imoq_save_info_size();
     std::error_code ec;
@@ -397,13 +398,13 @@ void debug_save_poll()
         ps2_log("[mc] debug save: no save data yet (load or start a game first)");
         return;
     }
-    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
+    const fs::path dir = card_root() / ps2::kSaveDir;
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) {
         ps2_log("[mc] debug save: %s does not exist; save once from the game's save screen first", dir.string().c_str());
         return;
     }
-    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
+    const fs::path sys_path = dir / ps2::kSaveDir;
     std::vector<uint8_t> sys(static_cast<size_t>(info_size) * 12, 0xff); // unused entries read as -1
     if (std::FILE* f = std::fopen(sys_path.string().c_str(), "rb")) {
         size_t n = std::fread(sys.data(), 1, sys.size(), f);

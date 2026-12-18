@@ -533,6 +533,10 @@ before going on with the whole conversion.
    for PCSX2's memory card manager or a PS2 (`memcard_files.cpp`). Tested on the user's PCSX2
    cards: twelve saves imported, slot 1 loaded, a debug save written and loaded again; a blank card
    is reported as one.
+   The Super-ROM keeps every volume's saves in one folder, `BASLUS-20564DOTHACK` (`ps2::kSaveDir`),
+   which the import, export, debug save and old-save conversion use; a card with only the retail
+   volumes' folders is reported as such. `site/saves.html` does the same conversion in the browser
+   (card or `.psu` to a saves ZIP, a saves ZIP to a `.psu`).
    *Movies (`port/ps2/movie.cpp`):* the port plays them itself, in place of the game's PS2
    player (its IPU decoding through DMA channel 4, its vblank handler's GS image transfers, its
    sound sent to the IOP): `ccDecodeMpeg` starts the port's player and waits, stopping it when

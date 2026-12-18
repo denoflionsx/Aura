@@ -1,7 +1,7 @@
 // The game's saves in and out of the formats PS2 tools use (--import-saves, --export-saves).
 //
 // The port keeps a save as plain files: the card is a folder (libmc.cpp: memcard/, or
-// $IMOQ_MEMCARD), the game's saves its folder BASLUS-20267DOTHACK (the system file of that name,
+// $IMOQ_MEMCARD), the game's saves its folder BASLUS-20564DOTHACK (ps2::kSaveDir; the system file of that name,
 // dhdata01-12, the icons). What comes in:
 //   - a PS2 memory card image (.ps2, PCSX2's and the raw dumps tools make: 8 MB of 512-byte pages,
 //     with or without each page's 16 bytes of ECC), its file system read for the game's folder;
@@ -35,7 +35,7 @@ fs::path memcard_root(); // libmc.cpp
 
 namespace {
 
-const char* const kGameDir = "BASLUS-20267DOTHACK";
+const char* const kGameDir = ps2::kSaveDir;
 
 using Files = std::map<std::string, std::vector<uint8_t>>; // the game folder's files by name
 
@@ -147,6 +147,10 @@ public:
             return true;
         }
         *err = std::string("the card has no ") + kGameDir + " folder (it has: " + (seen.empty() ? "nothing" : seen) + ")";
+        if (seen.find("BASLUS-20267DOTHACK") != std::string::npos || seen.find("BASLUS-20562DOTHACK") != std::string::npos ||
+            seen.find("BASLUS-20563DOTHACK") != std::string::npos) {
+            *err += "; BASLUS-20267/20562/20563DOTHACK are the retail volumes' saves, which this game doesn't read";
+        }
         return false;
     }
 

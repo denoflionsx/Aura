@@ -108,6 +108,10 @@ void mouse_reset_press();
 // (on the game thread) writes the live save data to memory card slot 12.
 void request_debug_save();
 
+// The card folder the game keeps its saves in: the Super-ROM's one folder for all four volumes
+// (game/src/source/mcard.cpp, mcDirName[kUnifiedSaveDirIndex]), its system file of the same name.
+inline constexpr const char* kSaveDir = "BASLUS-20564DOTHACK";
+
 // The game's saves from a PCSX2 memory card (.ps2), a .psu export or a folder into the card
 // folder (what's there moved aside first), and out as a .psu (memcard_files.cpp). 0 on success.
 int import_saves(const std::string& from);
