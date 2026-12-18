@@ -280,8 +280,8 @@ pub struct Zone {
     /// most there is, so a debug build's test runs and the server agree.
     pub mercy: bool,
     /// Enemies' hits leave players at 1 HP at least: the tutorial's field (event area 14), where
-    /// Orca's lesson holds its Goblin (which still hits back when struck) for as long as the player
-    /// takes, and a weak character downed there had no way on (Orca's party stands by in it).
+    /// a weak character downed had no way on (Orca's party stands by in it). Its holds count
+    /// as the lesson's scene hold too (field.rs: proto::HOLD_SCENE, for games from before it).
     pub no_death: bool,
     /// Testing (the server's IMOQ_MMO_TEST_DRAIN_AFTER): with mercy, the boss's protection
     /// breaks only after this many ticks of its fight, so its moves play before the drain.
@@ -641,10 +641,11 @@ impl Zone {
         Some(self.enemies[ei].modify_condition(skill, &sk, &view))
     }
 
-    /// A player's skill holding an enemy in place (`EntryAffect` 5, from `ccSkillHold` each frame a
-    /// skill's effect plays: Orca's tutorial lesson, a spell): its next tick held, as the game's
-    /// `condition.hold` (cleared after each tick). Within the widest skill reach the tables have.
-    pub fn player_hold(&mut self, id: PlayerId, enemy: EnemyId) -> bool {
+    /// A player's game holding an enemy in place (`EntryAffect` 5: `ccSkillHold` each frame a
+    /// skill's effect plays, or a scene's hold, `ccThEvHold`: Orca's tutorial lesson): its next tick
+    /// held, as the game's `condition.hold` (cleared after each tick); `scene`: in a puppet show,
+    /// which keeps it still too (`Enemy::hold`). Within the widest skill reach the tables have.
+    pub fn player_hold(&mut self, id: PlayerId, enemy: EnemyId, scene: bool) -> bool {
         let Some(pos) = self.players.iter().find(|p| p.id == id && p.alive()).map(|p| p.pos) else { return false };
         let Some(ei) = self.enemies.iter().position(|e| e.id == enemy && e.dead == 0) else { return false };
         let widest = self.tables.skills.iter().map(|s| s.target_range.max(s.trigger_range)).fold(0.0f32, f32::max);
@@ -652,7 +653,7 @@ impl Zone {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return false;
         }
-        self.enemies[ei].hold();
+        self.enemies[ei].hold(scene);
         true
     }
 

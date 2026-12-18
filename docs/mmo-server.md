@@ -1688,10 +1688,17 @@ player's game follows it as it follows the engine's instance.
   - **The tutorial's field** (area 14) lays its circle spots out but puts nothing on them
     (world.cpp); the server leaves them empty.
     Nobody is downed there (`Zone::no_death`, 2026-12-17): enemies' hits leave a player at 1
-    HP. Orca's lesson holds its Goblin, which still hits back when struck (as the game's held
-    enemies do), for as long as the player takes, and Orca's party stands by (boot status 4): a
-    weak created character went down mid-lesson, the server refused its hits and the lesson's
-    hold from then on, and nothing gated it out.
+    HP. A weak created character had gone down mid-lesson (the server refused its hits and the
+    lesson's hold from then on, Orca's party stands by with boot status 4, and nothing gated it
+    out). The cause was the Goblin hitting back (2026-12-18, below); the floor stays as a safety.
+  - **Scene holds** (2026-12-18): the game's thinks keep a held enemy still, struck or not, only
+    in a puppet show (enemy.cpp: `mycon->hold && eventMng->puppetShow`, also enemyG.cpp); out
+    of one, a held enemy struck hits back. Orca's lesson holds its Goblin (evmng.cpp `ccThEvHold`)
+    inside the show for the whole fight, so in the game it never swings (checked offline: struck
+    over and over, never act 6). A hold message (type 5) says it is a scene's with p1
+    `proto::HOLD_SCENE`, which the client sets while its puppet show plays; the server's enemy
+    then stays still where the game's would (`Enemy::stilled`). In the tutorial's field every
+    hold counts as the lesson's, for games from before the flag.
   - **Event entries:** the interpreter now reports 0x75 (`EventPos`: event positions, the
     script's times 10), 0xb (`Entry`) and 0xc (`Portal`) at level 2. The owner's event positions
     are kept until the scene changes; an entry stands at the first position with its marker,
