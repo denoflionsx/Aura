@@ -1,6 +1,6 @@
 # UI mods
 
-UI mods are Lua scripts in a mod that draw an interface of their own over the game with Dear ImGui: unit frames, bars, lists, whole menus. They can hide the game's own HUD parts and draw replacements.
+UI mods are Lua scripts in a mod that draw an interface of their own over the game with Dear ImGui: unit frames, bars, lists, a hotbar, whole menus. They can hide the game's own HUD parts and draw replacements.
 
 They read the game, and act on it only for the player. When the player clicks one of the mod's widgets, drops something on one, or presses one of its hotkeys, a mod may press a pad button, target a character, use a skill or item, or do what the game's open menu does on confirm. It never acts on its own.
 
@@ -8,7 +8,7 @@ They read the game, and act on it only for the player. When the player clicks on
 
 ## Principles
 
-- **Presentation, and the player's own actions.** A UI mod shows things and reads the game. It doesn't change the game's state, its saves by itself. What it does is what the player could do in the same place, one action a click. There's no way to set a value.
+- **Presentation, and the player's own actions.** A UI mod shows things and reads the game. It doesn't change the game's state or its saves by itself. What it does is what the player could do in the same place, one action a click. There's no way to set a value.
 - **What the player could know.** The API gives what the game shows, or what Kite's game holds about itself, its party and what's on screen. Where a number the game never shows is useful (an enemy's exact HP), it's a deliberate, listed choice.
 - **Sandboxed.** Lua 5.5 without files, the OS, or loading code from disk; an instruction budget per call and a memory cap per mod. An error disables that mod's handler, with a line in the log and a notice in the corner, never a crash.
 - **Off the game's thread.** Mods read a copy of the game's state taken once per game frame, so the game is never stopped or raced.
@@ -34,8 +34,8 @@ on("frame", function()
 end)
 ```
 
-Turn it on in the Mods window (the `` ` `` menu, Game, Mods), and restart the game so the mod list
-takes effect. From then on, Ctrl+F5 loads the scripts again after you edit them.
+Turn it on in the Mods window (the `` ` `` menu, Game, Mods), click **Save**, and restart the game
+so the mod list takes effect. From then on, Ctrl+F5 loads the scripts again after you edit them.
 
 ## Where scripts live
 
@@ -57,8 +57,8 @@ mods/my-hud/
 - **Zips:** in a zip, `ui/` may be at the top or one folder down (a zip made of the mod's folder).
 - **Name:** the mod's name is its folder's name (or the zip's file name). It names the mod's
   settings file and labels its log lines.
-- **Trying a mod:** `IMOQ_UI_MOD=dir[;dir...]` loads mod folders from anywhere, besides the mods
-  folder's, without installing them.
+- **Trying a mod:** `IMOQ_UI_MOD=dir[;dir...]` loads mod folders from anywhere, in addition to
+  those in the mods folder, without installing them.
 
 ## How scripts run
 
@@ -112,7 +112,7 @@ mods/my-hud/
 | `end_window, but the newest thing open is a table (begin_table)` | Ends out of order. Close the newest first. |
 | `..., but nothing is open` | An end with no begin. In a settings handler, the window is the runtime's. |
 | `an empty label (give it one, or "##name" for none shown)` | A widget with `""` as its label. |
-| `no event "x" (frame, load, battle, area, settings)` | `on` with an unknown event. |
+| `no event "x" (frame, load, battle, ...)` | `on` with an unknown event. |
 | `no HUD part "x" (party_panels, ...)` | `hud.hide` with an unknown part. |
 | `no button or action "x"` | `input.press` with an unknown name. |
 | `no style colour "x"` | An unknown colour name for `push_style_color`. |

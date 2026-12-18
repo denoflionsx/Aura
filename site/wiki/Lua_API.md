@@ -10,15 +10,15 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 | `menu`, `dialog` | [[Lua_menu]] | The game's menus and message window, and acting through them |
 | `hud` | [[Lua_hud]] | Hiding the game's own HUD parts |
 | `settings`, `savedata` | [[Lua_settings]] | Saved options, data kept with the save, the player's window layout |
-| `input` | [[Lua_input]] | Pad presses, targeting and hotkeys |
+| `input` | [[Lua_input]] | Pad presses, targeting, skills and items, hotkeys |
 
 ## The rules every call follows
 
-- **Lua 5.5, sandboxed.** The base library, `string`, `table`, `math`, `utf8` and `coroutine`. No `io`, `os`, `debug` or `package`; no `dofile`, `loadfile`, `require` or `string.dump`; `load` takes text only.
+- **Lua 5.5, sandboxed.** The base library, `string`, `table`, `math`, `utf8` and `coroutine`. No `io`, `os`, `debug` or `package`; no `dofile`, `loadfile`, `collectgarbage`, `require` or `string.dump`; `load` takes text only.
 - **Budgets.** Each call may run 2 million Lua instructions in a frame (10 times that while loading). Each mod may hold 32 MB.
 - **Colours** are `0xAARRGGBB` numbers, or `{ r, g, b [, a] }` tables of 0–1. `ui.rgba(r, g, b [, a])` makes one from 0–255 values.
 - **Positions and sizes** are the game window's pixels. `game.screen` is the game's picture in them.
-- **Acting needs the player.** Anything that changes the game (`input.press` or `menu.act`) works only in the call where the player clicked one of the mod's widgets, dropped something on one, pressed Enter in its text box, or pressed one of its hotkeys. One action per click. The functions return `false` (and a reason) otherwise.
+- **Acting needs the player.** Anything that changes the game (`input.press`, `input.use_skill`, `menu.act`) works only in the call where the player clicked one of the mod's widgets, dropped something on one, pressed Enter in its text box, or pressed one of its hotkeys. One action per click. Otherwise the functions return `false`, and some also give a reason.
 - **Begin and end calls pair.** Every `begin_*` or `push_*` needs its `end_*` or `pop_*`. Whatever a call leaves open is closed after it, so one mod can't break the frame for the others.
 
 ## Globals
@@ -32,8 +32,9 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 | `game` | The game's state, a fresh copy each frame ([[Lua_game|`game`]]). |
 | `hud` | The game's own HUD parts ([[Lua_hud|`hud`]]). |
 | `settings` | The mod's saved options ([[Lua_settings#settings-saved-options|`settings`]]). |
-| `savedata` | What the mod keeps with the loaded save, such as HUD preferences ([[Lua_settings#savedata-kept-with-the-save|`savedata`]]). |
+| `savedata` | What the mod keeps with the loaded save, such as its hotbar's slots ([[Lua_settings#savedata-kept-with-the-save|`savedata`]]). |
 | `input` | Pressing pad buttons on the player's clicks ([[Lua_input|`input`]]). |
+| `menu` | The game's menus, read and acted through ([[Lua_menu|`menu`]]). |
 | `dialog` | Going on through the game's message window ([[Lua_menu#dialog-the-message-window|`dialog`]]). |
 
 ## Events

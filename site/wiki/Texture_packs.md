@@ -41,13 +41,13 @@ Turn the mod on in the Mods window and start the game.
 
 ## Making a whole pack with an upscaler
 
-`tools/make_texture_pack.sh DUMP OUT.zip [--model M] [--rgba] [--gpu N]` makes a pack from a dump with the Real-ESRGAN upscaler:
+`tools/make_texture_pack.sh DUMP OUT.zip [--model M] [--rgba] [--work DIR] [--gpu N]` makes a pack from a dump with the Real-ESRGAN upscaler:
 
 1. It writes each dumped texture through its palette, padded so edges and tiling come out right, with its transparency as an image of its own.
 2. The upscaler makes it 4× larger.
 3. It cuts the result back and maps it onto the texture's own palette, so recolours still work (`--rgba` keeps full colour instead).
 
-Upscaled images are kept, and only textures whose input changed are upscaled again. A whole dump took 17 minutes on a laptop GPU and made a 628 MB pack.
+Upscaled images are kept in the work folder (by default beside `OUT.zip`), and only textures whose input changed are upscaled again. A whole dump took 17 minutes on a laptop GPU and made a 628 MB pack.
 
 ## Region replacements
 
@@ -57,12 +57,12 @@ Some textures change as the game runs, such as the page the game writes text int
 textures/r<W>x<H>b<bits>_<x>_<y>_<w>x<h>_<key>.png
 ```
 
-The key is that of the rectangle's own indices. `tools/texture_region.py DUMP X Y W H PACK` crops and names one from a dump. The font page's glyphs are replaced this way.
+The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.png X Y W H PACK_DIR` crops and names one from a dumped texture. The font page's glyphs are replaced this way.
 
 ## Memory and speed
 
 - PNGs are decoded on worker threads the first time a texture is seen. The game's own texture shows until the replacement is ready.
-- Decoded images are kept within 512 MB, and the colours palettes make within 384 MB. The least recently used are dropped and decoded again when needed.
+- Decoded images are kept within 512 MB, and the coloured copies made from them for each palette within 384 MB. The least recently used are dropped and decoded again when needed.
 - Each replacement gets mip levels, so it doesn't shimmer when it's drawn small.
 - `IMOQ_TEX_REPLACE=0` turns packs off.
 

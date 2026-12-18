@@ -13,7 +13,7 @@ A small HUD in the spirit of FFXIV's DelvUI.
 - **The enemy list** on the right: the enemies near Kite by distance, their HP, and a marker on the target.
 - **Conditions** as short coloured tags (PSN, PAR, SLP…) with the seconds left under the timed ones.
 - **An action bar** at the bottom: Personal, Chat, Map and Options, each pressing the button the player gave that action.
-- **Settings:** which frames show, their size and widths, how numbers read (`63 / 80`, `79%`), the enemy list only in battle.
+- **Settings:** which frames and portraits show, their size and widths, how numbers read (`63 / 80`, `79%`, `63 / 80 (79%)` or `63`), and whether the enemy list shows only in battle and includes defeated enemies.
 
 It hides the game's party panels, condition icons and target panel (a setting). Its files: `draw.lua` (bars, shadowed text, condition tags, colours), `frames.lua` (the windows), `settings.lua` (defaults and the settings window).
 
@@ -21,19 +21,19 @@ It hides the game's party panels, condition icons and target panel (a setting). 
 
 A whole HUD in the spirit of WoW's interface replacements, and a tour of nearly every call in the API:
 
-- unit frames, nameplates and floating combat text;
+- unit frames, nameplates, speech bubbles and floating combat text;
 - a minimap from the game's own picture;
-- a data bar;
+- an action bar with drag and drop, an auto-attack button and hotkeys, and a data bar;
 - bags, a character window in place of the Personal menu, a merchant's window;
-- a Chaos Gate panel;
-- a damage meter and notices;
+- replacements for the game's menus, including the Chaos Gate, Options, storage, saving, trades and the message window,
+- a damage meter and toasts,
 - a full settings window.
 
-Its icons and interface textures are drawn by its own `tools/make_icons.py` (pure Python) into one atlas, and it brings its own fonts. Its README maps each part to the calls it uses.
+Its own `tools/make_icons.py` (pure Python) draws its icon atlas and interface textures, and it brings its own fonts. Its README maps each part to the calls it uses.
 
 ## Aero
 
-Another whole interface, in the game's own look with its own icons, for keyboard and mouse or a controller.
+Another whole interface in the game's own look, using the game's own icons, for keyboard and mouse or a controller.
 
 ## A first mod of your own
 

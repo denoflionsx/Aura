@@ -34,7 +34,7 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 | `--dump-all-textures [DIR]` | Writes every texture in the game's model files, without playing. |
 | `IMOQ_TEX_REPLACE=0` | Turns texture packs off. |
 | `tools/make_texture_pack.sh` | Makes a whole pack from a dump with an upscaler (in Aura's source). |
-| `tools/texture_region.py` | Crops and names a region replacement from a dump (in Aura's source). |
+| `tools/texture_region.py` | Crops and names a region replacement from one dumped texture (in Aura's source). |
 
 ## UI mods
 
@@ -54,5 +54,10 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 ```
 imoq_studio --import-character <source> <body export .gltf> [--preview <png>]
     [--map <bone>=<joint>] [--turn <joint>=<degrees>] [--tilt <joint>=<degrees>]
-    [--body-proportions] [--triangles <n>] [--kit <kit>] [--dry]
+    [--body-proportions] [--triangles <n>] [--dry]
+    [--kit <kit> [--motion <motion>=<clip>[:own-arms|:arms=<motion>[@<seconds>]]]]
+    [--pose <motion>:<seconds>]
 ```
+
+- `--kit` takes a kit's folder or `Universal`. `--motion` plays a clip over one of the body's motions, in place of the kit's own line for it.
+- `--pose` shows the `--preview` picture at that moment of a motion.

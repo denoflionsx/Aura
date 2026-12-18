@@ -4,7 +4,7 @@ The [browser player](../play/) reads the same `mods` folder as the Windows and L
 
 ## Choosing the folder
 
-On the player's start screen, **Mods folder**, **Choose…**, and pick the native game's `mods` folder.
+On the player's start screen, under **Mods folder**, click **Choose folder** and pick the native game's `mods` folder.
 
 - In Chrome and Edge the page remembers the folder, and asks to read it again at each visit.
 - In other browsers, choose it at each visit.

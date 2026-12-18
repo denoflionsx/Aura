@@ -2,9 +2,6 @@
 
 `ui` draws the mod's interface with Dear ImGui. Its functions follow ImGui's, with snake_case names (`ImGui::BeginTable` is `ui.begin_table`), so ImGui's own documentation explains what each one does. Free shapes, images and fonts are on [[Lua_drawing]].
 
-The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTable` is
-`ui.begin_table`), so ImGui's own documentation explains what each does.
-
 **Conventions:**
 - **Colours** are `0xAARRGGBB` numbers (`0xff40c060` is opaque green), or tables `{ r, g, b [, a] }`
   of 0–1. `ui.rgba(r, g, b [, a])` makes a colour number from 0–255 values.
@@ -12,9 +9,9 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
   gives the picture's rectangle in them.
 - **Labels** must not be empty. `"##name"` gives a widget an id without showing a label, and
   `"Text##name"` shows `Text` with id `name`.
-- **Changing widgets** return `changed, value`, so write `_, v = ui.slider("Size", v, 0, 1)`.
+- **Widgets that edit a value** return `changed, value`, so write `_, v = ui.slider("Size", v, 0, 1)`.
 - **Where calls go:** functions that draw an item must be called inside a window (between
-  `begin_window` and `end_window`) or a tooltip. Elsewhere they're an error.
+  `begin_window` and `end_window`), a tooltip or a menu. Elsewhere they're an error.
 
 ## Windows
 
@@ -22,8 +19,8 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 |---|---|---|
 | `begin_window(title [, opts])` | `bool` | True when the contents are to be drawn. **Always** call `end_window()` after it, whatever it returned. |
 | `end_window()` | | |
-| `set_next_window_pos(x, y [, when [, pivot_x, pivot_y]])` | | Call before `begin_window`. `when`: `"always"` (default), `"first"`, `"once"`, `"appearing"`. The pivot is 0–1: `(1, 0)` puts the window's top-right corner at `(x, y)`. |
-| `set_next_window_size(w, h [, when])` | | |
+| `set_next_window_pos(x, y [, when [, pivot_x, pivot_y]])` | | Call before `begin_window`. `when` is `"always"` (the default), `"first"` (only the first time the window ever appears), `"once"` (once each time the mod loads) or `"appearing"` (each time the window appears). The pivot is 0–1: `(1, 0)` puts the window's top-right corner at `(x, y)`. Ignored in layout mode, while the player places the windows. |
+| `set_next_window_size(w, h [, when])` | | `when` as for `set_next_window_pos`. Ignored in layout mode. |
 | `set_next_window_bg_alpha(a)` | | 0–1. |
 | `window_pos()` | `x, y` | The current window's. |
 | `window_size()` | `w, h` | |
@@ -138,8 +135,8 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `display_size()` | `w, h`: the game window's size. |
 | `mouse_pos()` | `x, y` |
 | `mouse_wheel()` | `number`: this frame's vertical wheel movement, positive away from the player; 0 when none. Act on it only while the mouse is over your own item (`is_item_hovered`). While the mouse is over a window that takes input, the game doesn't get the wheel. |
-| `set_clipboard(text)` | `ok [, reason]`: puts `text` (up to 64 KB) on the system's clipboard, for a Copy button. On the player's click only, one a click (`"no click"`). |
-| `open_url(url)` | `ok [, reason]`: opens an `http://` or `https://` link in the system's browser, on the player's click only. The first time each site is asked for (each run), the overlay asks the player itself ("Open a link?", the site and the link; Open or Cancel), and a mod can't answer for them; `ok` is true when it's opened or asked. Anything else is `"not an http(s) link"`. |
+| `set_clipboard(text)` | `ok [, reason]`: puts `text` (up to 64 KB) on the system's clipboard, for a Copy button. On the player's click only, one action per click (`"no click"`). |
+| `open_url(url)` | `ok [, reason]`: opens an `http://` or `https://` link in the system's browser, on the player's click only. The first time each site is asked for (each run), the overlay asks the player itself ("Open a link?", the site and the link; Open or Cancel), and a mod can't answer for them; `ok` is true when it's opened or asked. Anything else is `"not an http(s) link"`, and without a click it's `"no click"`. |
 | `is_item_hovered()` | `bool`: the previous item. |
 | `is_item_clicked([button])` | `bool`: 0 left (default), 1 right, 2 middle. |
 | `time()` | Seconds since the overlay started. |
@@ -186,11 +183,11 @@ its own payloads.
 
 | Function | |
 |---|---|
-| `ui.begin_drag_source()` → `bool` | The player is dragging the last item. Then `ui.set_drag_payload` and what to draw by the mouse, and `ui.end_drag_source()` (only when it returned true). |
-| `ui.set_drag_payload(kind, text)` → `bool` | What's dragged. `true` when a target accepted it this frame. |
-| `ui.begin_drop_target()` → `bool` | Something is dragged over the last item. Then `ui.accept_drop`, and `ui.end_drop_target()` (only when it returned true). |
-| `ui.accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `menu.act`). |
-| `ui.drag_payload()` → `kind, text` or nil | What this mod's drag carries, while one goes on. |
+| `begin_drag_source()` → `bool` | The player is dragging the last item. Then `set_drag_payload` and what to draw by the mouse, and `end_drag_source()` (only when it returned true). |
+| `set_drag_payload(kind, text)` → `bool` | What's dragged. `true` when a target accepted it this frame. |
+| `begin_drop_target()` → `bool` | Something is dragged over the last item. Then `accept_drop`, and `end_drop_target()` (only when it returned true). |
+| `accept_drop(kind)` → `text` or nil | The payload's text in the frame it's dropped here. A drop counts as the player's click (`input.press`, `input.use_skill`, `menu.act`). |
+| `drag_payload()` → `kind, text` or nil | What this mod's drag carries, while one goes on. |
 
 Not in layout mode (the player is moving windows then). The begin and end calls pair like the
 other scopes.
