@@ -15,6 +15,7 @@
 #include "host/input.h"
 #include "host/software_keyboard.h"
 #include "host/settings.h"
+#include "host/updater.h"
 #include "net/looks.h"
 #include "net/online.h"
 #include "ps2/text_input.h"
