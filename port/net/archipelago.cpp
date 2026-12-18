@@ -1,5 +1,5 @@
 // Archipelago multiworld client, the runtime's side (archipelago.h). One thread holds a WebSocket
-// (RFC 6455, client frames masked, text only) to the room's server and speaks its protocol
+// (RFC 6455, client frames masked, text only; TLS for wss://: net/tls.cpp) to the room's server and speaks its protocol
 // (docs/network protocol.md in ArchipelagoMW/Archipelago): RoomInfo -> GetDataPackage ->
 // Connect -> Connected, then ReceivedItems, LocationInfo (all the slot's locations scouted once,
 // for "Sword for Friend"), PrintJSON and so on. The game thread only reads what the thread keeps
@@ -8,6 +8,7 @@
 #include "net/archipelago.h"
 
 #include "assets/json.h"
+#include "net/tls.h"
 #include "host/config_file.h"
 #include "host/overlay_online.h"
 #include "ps2/memory.h"
@@ -25,6 +26,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #ifdef __EMSCRIPTEN__
@@ -131,12 +133,14 @@ class Socket {
 public:
     ~Socket()
     {
+        m_tls.reset();
         if (m_s != kNoSocket) {
             close_socket(m_s);
         }
     }
 
-    bool open(const std::string& host, const std::string& port, std::string* why)
+    // secure: TLS (wss://), the certificate checked unless verify is false (test builds only).
+    bool open(const std::string& host, const std::string& port, bool secure, bool verify, std::string* why)
     {
         addrinfo hints {}, *res = nullptr;
         hints.ai_family = AF_UNSPEC;
@@ -164,6 +168,9 @@ public:
         }
         int one = 1;
         setsockopt(m_s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
+        if (secure && !(m_tls = tls::connect(static_cast<uintptr_t>(m_s), host, verify, why))) {
+            return false;
+        }
         return handshake(host, port, why);
     }
 
@@ -183,6 +190,15 @@ public:
             if (m_closed) {
                 return false;
             }
+            if (m_tls && m_tls->pending()) {
+                char buf[16384];
+                int n = m_tls->recv(buf, sizeof buf);
+                if (n <= 0) {
+                    return false;
+                }
+                m_in.append(buf, static_cast<size_t>(n));
+                continue;
+            }
             fd_set r;
             FD_ZERO(&r);
             FD_SET(m_s, &r);
@@ -195,7 +211,7 @@ public:
                 return true;
             }
             char buf[16384];
-            int got_bytes = static_cast<int>(recv(m_s, buf, sizeof buf, 0));
+            int got_bytes = read_some(buf, sizeof buf);
             if (got_bytes <= 0) {
                 return false;
             }
@@ -205,8 +221,16 @@ public:
     }
 
 private:
+    int read_some(char* buf, size_t size)
+    {
+        return m_tls ? m_tls->recv(buf, size) : static_cast<int>(recv(m_s, buf, static_cast<int>(size), 0));
+    }
+
     bool send_all(const std::string& data)
     {
+        if (m_tls) {
+            return m_tls->send(data.data(), data.size());
+        }
         size_t at = 0;
         while (at < data.size()) {
             int n = static_cast<int>(::send(m_s, data.data() + at, static_cast<int>(data.size() - at), 0));
@@ -233,7 +257,7 @@ private:
         }
         while (m_in.find("\r\n\r\n") == std::string::npos) {
             char buf[4096];
-            int n = static_cast<int>(recv(m_s, buf, sizeof buf, 0));
+            int n = read_some(buf, sizeof buf);
             if (n <= 0 || m_in.size() > 65536) {
                 *why = "the server didn't answer as a WebSocket server";
                 return false;
@@ -341,6 +365,7 @@ private:
     }
 
     socket_t m_s = kNoSocket;
+    std::unique_ptr<tls::Session> m_tls; // (wss://; destroyed before the socket closes)
     std::string m_in, m_message;
     bool m_closed = false;
     std::mt19937 m_rng { std::random_device {}() };
@@ -582,11 +607,25 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
 void run()
 {
     std::string server = get("archipelago-server"), slot = get("archipelago-slot"), password = get("archipelago-password");
-    for (const char* scheme : { "ws://", "wss://" }) {
-        if (server.compare(0, std::strlen(scheme), scheme) == 0) {
-            server.erase(0, std::strlen(scheme));
-        }
+    // wss:// is TLS only, ws:// plain only; no scheme tries TLS first and then plain, as
+    // Archipelago's own client does (archipelago.gg's rooms are TLS; a local server mostly isn't).
+    enum { kEither, kSecure, kPlain } want = kEither;
+    if (server.compare(0, 6, "wss://") == 0) {
+        want = kSecure;
+        server.erase(0, 6);
     }
+    else if (server.compare(0, 5, "ws://") == 0) {
+        want = kPlain;
+        server.erase(0, 5);
+    }
+    while (!server.empty() && server.back() == '/') {
+        server.pop_back();
+    }
+    bool verify = true;
+#if IMOQ_TEST_SWITCHES
+    const char* insecure = std::getenv("IMOQ_TEST_AP_TLS_INSECURE"); // (a local test room's self-signed certificate)
+    verify = !(insecure && *insecure && *insecure != '0');
+#endif
     size_t colon = server.rfind(':');
     std::string host = colon == std::string::npos ? server : server.substr(0, colon);
     std::string port = colon == std::string::npos ? "38281" : server.substr(colon + 1);
@@ -599,26 +638,38 @@ void run()
             return; // (refused: a wrong slot or password won't come right by itself)
         }
         g_state = 1;
-        Socket s;
+        auto s = std::make_unique<Socket>();
         std::string why;
-        if (!s.open(host, port, &why)) {
+        bool secure = want != kPlain;
+        bool up = s->open(host, port, secure, verify, &why);
+        if (!up && want == kEither) {
+            std::string plain_why;
+            auto plain = std::make_unique<Socket>();
+            if (plain->open(host, port, false, verify, &plain_why)) {
+                s = std::move(plain);
+                secure = false;
+                up = true;
+            }
+        }
+        if (!up) {
             if (attempt == 0) {
                 say(why + ": trying again every 10 seconds");
+                host::overlay::online_ui::text_toast("Archipelago: " + why);
             }
             std::this_thread::sleep_for(std::chrono::seconds(10));
             continue;
         }
-        say("connected to " + host + ":" + port);
-        bool up = true;
+        say(std::string("connected to ") + (secure ? "wss://" : "ws://") + host + ":" + port);
+        up = true;
         while (up) {
             std::string text;
             bool got = false;
-            up = s.poll(50, &text, &got);
+            up = s->poll(50, &text, &got);
             if (got) {
                 try {
                     Json list = assets::parse(text);
                     for (const Json& m : list.items()) {
-                        handle(s, m, slot, password);
+                        handle(*s, m, slot, password);
                     }
                 }
                 catch (const std::exception& e) {
@@ -633,7 +684,7 @@ void run()
                 }
             }
             for (const std::string& o : out) {
-                up = up && s.send_text(o);
+                up = up && s->send_text(o);
             }
             if (g_state == 3) {
                 return;
