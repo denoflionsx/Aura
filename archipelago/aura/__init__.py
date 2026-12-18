@@ -1,9 +1,11 @@
-"""Aura: the .hack PC port's Archipelago world. First version: Vol. 1, items only.
+"""Aura: the .hack PC port's Archipelago world. Vol. 1.
 
-The items Vol. 1's events give the player are shuffled. Event areas, treasure and
-Data Drain stay as they are. Logic follows the event chain: an event's gifts need
-the virus cores of every protected area the story has to gate hack before it.
-The game data comes from data.py, which archipelago/export_world.py writes.
+Shuffled: the items Vol. 1's events give the player, the Delta server's area
+keywords (the tutorial's stay), and the Gott Statue treasure of each event area's
+dungeon. Logic follows the event chain: an event's gifts need the keyword of every
+area the story enters before it, and the virus cores of the protected ones; a
+statue needs its area's keyword and cores. The game data comes from data.py, which
+archipelago/export_world.py writes.
 """
 
 from dataclasses import dataclass
@@ -12,7 +14,7 @@ from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
 from Options import PerGameCommonOptions
 from worlds.AutoWorld import WebWorld, World
 
-from .data import ENDING_GROUP, FILLER, FILLER_ID, GOAL_NEEDS, ITEMS, LOCATIONS, VOLUME
+from .data import ENDING_GROUP, FILLER, FILLER_ID, GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS, VOLUME
 
 GAME = "Aura"
 VICTORY = "Victory"
@@ -64,7 +66,14 @@ class AuraWorld(World):
 
     item_name_to_id = {name: v[0] for name, v in ITEMS.items()} | {FILLER: FILLER_ID}
     location_name_to_id = {name: v[0] for name, v in LOCATIONS.items()}
-    item_name_groups = {"Virus Cores": {name for name in ITEMS if name.startswith("Virus Core")}}
+    item_name_groups = {
+        "Virus Cores": {name for name in ITEMS if name.startswith("Virus Core")},
+        "Keywords": {name for name in ITEMS if name.startswith("Keyword: ")},
+    }
+    location_name_groups = {
+        "Gott Statues": {name for name in LOCATIONS if name.startswith("Gott Statue: ")},
+        "Keywords": {name for name in LOCATIONS if ": Keyword: " in name},
+    }
 
     def create_item(self, name: str) -> AuraItem:
         if name == FILLER:
@@ -86,9 +95,10 @@ class AuraWorld(World):
         self.multiworld.regions.append(menu)
 
     def create_items(self) -> None:
-        for name, (_, _, count, _) in ITEMS.items():
-            for _ in range(count):
-                self.multiworld.itempool.append(self.create_item(name))
+        pool = [self.create_item(name) for name, (_, _, count, _) in ITEMS.items() for _ in range(count)]
+        # (statues whose treasure the game rolls: filler in their place)
+        pool += [self.create_item(FILLER) for _ in range(len(LOCATIONS) - len(pool))]
+        self.multiworld.itempool += pool
 
     def set_rules(self) -> None:
         player = self.player
@@ -102,5 +112,6 @@ class AuraWorld(World):
 
     def fill_slot_data(self) -> dict:
         # The game works out location ids from its own numbers (see export_world.py);
-        # this tells it which volume's ending is the goal.
-        return {"volume": VOLUME, "ending_group": ENDING_GROUP, "data_version": 1}
+        # this tells it which volume's ending is the goal and which areas' keywords it
+        # holds back (they come from the room instead).
+        return {"volume": VOLUME, "ending_group": ENDING_GROUP, "keywords": KEYWORD_CODES, "data_version": 2}

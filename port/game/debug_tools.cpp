@@ -211,6 +211,102 @@ int game_warp_info(int* here, int* points, int max, int* busy)
     return n;
 }
 
+// IMOQ_TEST_STATUE=CODE (testing, Archipelago): from a town, to event area CODE by its own
+// keyword, into its first dungeon, to the statue room, and its Gott Statue opened as Kite's Action
+// would (menu.cpp ItemIdolMenu). Logged as [statue].
+void test_statue_frame()
+{
+    static int code = -1, state, wait;
+    if (code < 0) {
+        const char* e = getenv("IMOQ_TEST_STATUE");
+        code = e && atoi(e) > 0 ? atoi(e) : 0;
+    }
+    if (!code || state == 4 || !saveData || !game || !worldman || !ccMenu || !g_entCtrl || !plw.pw || game->request[0] || !game->enableReset
+        || !eventMng || eventMng->puppetShow) {
+        wait = 0;
+        return;
+    }
+    // (free_to_move counts frames Kite's been free: asked each frame, so the town step waits half a second, not minutes)
+    bool free = game->area == 0 && state == 0 && free_to_move();
+    if (++wait < 240 && !free) {
+        return;
+    }
+    wait = 0;
+    if (free) {
+        WORDPARAM* w[3] = { worldman->GetWordParamFromEvCode(code, 0), worldman->GetWordParamFromEvCode(code, 1), worldman->GetWordParamFromEvCode(code, 2) };
+        if (!w[0] || !w[1] || !w[2]) {
+            ps2_log("[statue] IMOQ_TEST_STATUE: no area %d", code);
+            state = 4;
+            return;
+        }
+        state = 1;
+        ps2_log("[statue] IMOQ_TEST_STATUE: gating to area %d (words %d %d %d)", code, w[0]->ID, w[1]->ID, w[2]->ID);
+        ccSpcManager.DeleteNoPartyMember();
+        saveData->SetGateRecord(game->GetServer(), w[0]->ID * 1000000 + w[1]->ID * 1000 + w[2]->ID);
+        worldman->SetGenerateCode(w[0]->ID, w[1]->ID, w[2]->ID);
+        return;
+    }
+    if (game->area == 1 && state == 1) {
+        state = 2;
+        ps2_log("[statue] IMOQ_TEST_STATUE: in area %d's field: into its dungeon", worldman->GetEventAreaNumber());
+        worldman->position[0] = worldman->position[1] = worldman->position[2] = worldman->position[3] = 0.0f;
+        game->ChangeArea(2, 0);
+        return;
+    }
+    DUNGEON* d = game->area == 2 ? worldman->Current_Dungeon() : nullptr;
+    if (d && state == 2) {
+        state = 3;
+        ps2_log("[statue] IMOQ_TEST_STATUE: to the statue room, floor %d room %d", d->symFloor, d->symBlock);
+        game_warp_to(code, d->symFloor, d->symBlock);
+        return;
+    }
+    if (d && (state == 3 || state == 5)) {
+        ccEntryObj* o = g_entCtrl->gimHead;
+        for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
+            if (o->entParam.id < 0x26 || o->entParam.id > 0x2B) {
+                continue;
+            }
+            if (!o->objFlag) { // (another room's statue: the game runs only those in Kite's room)
+                if (state == 3) {
+                    ps2_log("[statue] IMOQ_TEST_STATUE: a statue in floor %d room %d; Kite in floor %d room %d", o->entParam.floor, o->entParam.block,
+                        g_entCtrl->floor, g_entCtrl->block);
+                }
+                continue;
+            }
+            if (state == 3) {
+                // (as test_door_frame moves him: the world's centre follows Kite, his posP zero)
+                sceVu0FVECTOR to, offset;
+                sceVu0CopyVector(to, o->pos);
+                to[0] += 250.0f;
+                ccTransPosW2P(offset, to);
+                worldman->AddCenter(offset[0], offset[1]);
+                plw.pw->pos[0] += offset[0];
+                plw.pw->pos[1] += offset[1];
+                plw.pw->W2MPos(plw.pw->pos, plw.pw->pos);
+                ZERO_VECTOR(plw.pw->posP);
+                state = 5; // (beside it first: a target once the game has listed what's near Kite)
+                ps2_log("[statue] IMOQ_TEST_STATUE: beside the statue");
+                return;
+            }
+            ccChangeCmndTarget(o);
+            if (cmndTarget != o) {
+                ps2_log("[statue] IMOQ_TEST_STATUE: the statue isn't a target yet");
+                return;
+            }
+            state = 4;
+            cmndTargetFix = 1; // (as the command's own Action does: the target stays it)
+            ccMenu->openReqNum = kMenuOpenNoWindow | kMenuItemIdol;
+            ccMenu->mode = 1;
+            ccMenu->firstTime = 1;
+            plw.pw->pauseSW = 1;
+            ps2_log("[statue] IMOQ_TEST_STATUE: opening the statue (gimmick %d, event entry %d, item %d, dungeon %d, unopened %d)", o->entParam.id,
+                (int)o->entParam.param[0], (int)o->entParam.param[1], o->entParam.areaNum, (int)o->entParam.param[2]);
+            return;
+        }
+        ps2_log("[statue] IMOQ_TEST_STATUE: no statue here yet");
+    }
+}
+
 // IMOQ_TEST_GATE=A,B,C[,S] gates to keyword ids A,B,C from town S (0-4, default here).
 void test_gate()
 {
@@ -1305,6 +1401,7 @@ void PC_GameCtrlFrame()
     test_talk_frame();
     test_spring_frame();
     test_trap_frame();
+    test_statue_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;

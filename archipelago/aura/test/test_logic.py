@@ -1,5 +1,5 @@
 from . import AuraTestBase
-from ..data import GOAL_NEEDS, LOCATIONS
+from ..data import GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS
 
 
 class TestVirusCores(AuraTestBase):
@@ -14,8 +14,46 @@ class TestVirusCores(AuraTestBase):
         for name in free:
             self.assertTrue(self.can_reach_location(name), name)
 
-    def test_the_ending_needs_the_story_cores(self) -> None:
-        self.assertEqual(sorted(GOAL_NEEDS), ["Virus Core M", "Virus Core O"])
+    def test_the_ending_needs_the_story_cores_and_keywords(self) -> None:
+        self.assertIn("Virus Core M", GOAL_NEEDS)
+        self.assertIn("Virus Core O", GOAL_NEEDS)
+        self.assertIn("Keyword: Closed Oblivious Twin Hills", GOAL_NEEDS)
         self.assertBeatable(False)
         self.collect_by_name(GOAL_NEEDS)
         self.assertBeatable(True)
+
+
+class TestKeywords(AuraTestBase):
+    def test_every_keyword_is_progression_and_once_in_the_pool(self) -> None:
+        names = [item.name for item in self.multiworld.itempool if item.player == self.player]
+        for code in KEYWORD_CODES:
+            keyword = next(n for n, v in ITEMS.items() if v[1] == (16, code))
+            self.assertEqual(names.count(keyword), 1, keyword)
+            self.assertTrue(self.world.create_item(keyword).advancement, keyword)
+
+    def test_the_tutorial_keyword_stays(self) -> None:
+        self.assertNotIn(14, KEYWORD_CODES)  # Aqua Field: the tutorial's
+        self.assertTrue(self.can_reach_location("Gott Statue: Bursting Passed Over Aqua Field"))
+
+    def test_a_statue_needs_its_keyword(self) -> None:
+        statue = "Gott Statue: Expansive Haunted Sea of Sand"
+        self.assertAccessDependency([statue], [["Keyword: Expansive Haunted Sea of Sand"]], only_check_listed=True)
+
+    def test_a_protected_statue_needs_its_core_too(self) -> None:
+        statue = "Gott Statue: Closed Oblivious Twin Hills"
+        self.assertFalse(self.can_reach_location(statue))
+        self.collect_by_name(["Keyword: Closed Oblivious Twin Hills"])
+        self.assertFalse(self.can_reach_location(statue))
+        self.collect_by_name(["Virus Core M"])
+        self.assertTrue(self.can_reach_location(statue))
+
+    def test_the_story_after_holy_ground_needs_its_keyword(self) -> None:
+        self.assertAccessDependency(["MG0150 (11): Virus Core M"], [["Keyword: Hidden Forbidden Holy Ground"]],
+                                    only_check_listed=True)
+
+
+class TestPool(AuraTestBase):
+    def test_the_pool_fills_every_location(self) -> None:
+        mine = [loc for loc in self.multiworld.get_locations(self.player) if loc.address is not None]
+        pool = [item for item in self.multiworld.itempool if item.player == self.player]
+        self.assertEqual(len(mine), len(pool))
