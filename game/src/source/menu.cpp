@@ -75,6 +75,7 @@ static inline int PC_MenuWait(short& wc)
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
+int PC_ApStatue(int field, int dungeon); // port/game/archipelago.cpp: an event area's statue that is an Archipelago location (found): 1
 void PC_HudEnd();
 
 #include "system/fade.h"
@@ -15787,6 +15788,7 @@ void ccMenuCtrl::Disp()
         }
 
         // Three items, shown by the data drain sub menu
+        static int g_apStatue; // the statue opened is an Archipelago location (PC_ApStatue)
         void ccMenuCtrl::ItemIdolMenu()
         {
             ccEntryParam* ent;
@@ -15794,11 +15796,15 @@ void ccMenuCtrl::Disp()
             case 0:
                 cmndTargetFix = 1;
                 itemNum = -1;
+                g_apStatue = 0;
                 if (cmndTarget) {
                     PC_NetIdolTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     ent = &((ccEntryObj*)cmndTarget)->entParam;
                     itemNum = ent->param[1];
+                    if (ent->entRoot == 0 && worldman->GetEventAreaNumber()) { // (an event area's statue: opened once)
+                        g_apStatue = PC_ApStatue(worldman->GetEventAreaNumber(), ent->areaNum);
+                    }
                 }
                 ccChangeCmndTarget(0);
                 waitCount = 0;
@@ -15826,6 +15832,9 @@ void ccMenuCtrl::Disp()
                 drainItem[2] = AreaItem(itemNum, 4);
                 drainItem[1] = AreaItem(-1, 5);
                 drainItem[0] = AreaItem(-1, 5);
+                if (g_apStatue) {
+                    drainItemCnt = 2; // (its fixed treasure is the Archipelago room's: the find)
+                }
                 {
                     const int gave[3] = { drainItem[0], drainItem[1], drainItem[2] };
                     if (PC_NetIdolItems(gave, 3)) { // (rolled for, or each player's own: net_enemies.cpp)

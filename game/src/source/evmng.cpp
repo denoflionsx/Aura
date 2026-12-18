@@ -81,6 +81,7 @@ int PC_StoryPlayersTargetable(); // net_story.cpp: whether the story has Kite on
 void PC_StoryKiteReset(); // ... a new scene put him back
 void PC_StoryKiteListed(int on); // the event put Kite on the target list (1) or took him off (MenuBan, MenuClr, 0x42)
 int PC_ApGift(int grp, int category, int id); // port/game/archipelago.cpp: an Archipelago location (found, not given): 1
+int PC_ApKeyword(int grp, int code, int shown); // port/game/archipelago.cpp: an area keyword the Archipelago room holds (not given): 1
 void PC_ApEnding(int grp); // ... an ending was reached (0x94)
 // The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
 // members", 2 "someone besides evPartyMember is in it"; 0 none.
@@ -5053,6 +5054,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvAreaCodeAdd* eos = (ccEvAreaCodeAdd*)eot;
 
         eot = (signed short*)(eos + 1);
+        if (lv >= 1 && PC_ApKeyword(grp, eos->code, 0)) {
+            break;
+        }
         if (lv >= 1) {
             EVENTAREA_INFO* info = worldman->GetEventAreaInfo(eos->code);
             WORDPARAM* a = worldman->GetWordParamFromEvCode(eos->code, 0);
@@ -5070,6 +5074,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvAreaCodeAdd* eos = (ccEvAreaCodeAdd*)eot;
 
         eot = (signed short*)(eos + 1);
+        if (lv >= 1 && PC_ApKeyword(grp, eos->code, 1)) {
+            break;
+        }
         if (lv >= 1) {
             EVENTAREA_INFO* info = worldman->GetEventAreaInfo(eos->code);
             WORDPARAM* a = worldman->GetWordParamFromEvCode(eos->code, 0);

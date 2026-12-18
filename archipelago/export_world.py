@@ -8,13 +8,17 @@ scripts are read with the data crate's dumper (cargo run -p imoq_data --example
 event), the item names from TEXT/itemtbl.json and TEXT/equiptbl.json, and the
 protected areas' virus cores from TEXT/world_man.json.
 
-First version: Vol. 1 only, items only. Locations are the items Vol. 1's events
-give the player; area unlocks and treasure stay where they are.
+Vol. 1. Locations: the items Vol. 1's events give the player, the area keywords
+they give (event ops 0x5a), and the Gott Statue of each event area's dungeon. The
+keywords of the Delta server's event areas are items too (the tutorial's stay put),
+and so is each statue's fixed treasure (its dungeon's statue room's itemID, from
+EditDungeon in game/src/source/dungeon.cpp).
 
 Ids are worked out from the game's own numbers so the game can find them without
 a table, and so they stay the same when the data is exported again:
-  item      category * 1000 + id + 1
+  item      category * 1000 + id + 1          (keywords: category 16, id = area code)
   location  group * 100000 + category * 1000 + id + 1
+  statue    30000000 + area code * 10 + dungeon
 """
 
 import json
@@ -33,6 +37,12 @@ GROUPS = range(0, 100)
 ENDING = {1: 31, 2: 116, 3: 219, 4: 314}[VOLUME]
 
 KEY_ITEMS = 15
+KEYWORDS = 16           # the area keywords' item category (not the game's: the client applies them)
+STATUE_BASE = 30000000
+TUTORIAL_GROUPS = range(0, 5)  # keywords given here stay where they are (the player can't act yet)
+STATUE_ROOM = 14        # ROOMDATA.type of a dungeon's statue room (dungeon.cpp, symroom)
+EDIT_PREFIX = {"1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "H": 6, "A": 7, "G": 8, "B": 9,
+               "R": 10, "D": 11, "U": 12, "X": 13, "T": 14, "E": 15}  # sdmng.cpp kItemEditCodeMap
 FILLER_CATEGORIES = {10, 11, 14}  # recovery items, spell scrolls, Grunty items
 ITEM_TABLES = {10: "itemTblR", 11: "itemTblD", 12: "itemTblU", 13: "itemTblX", 14: "itemTblT", 15: "itemTblE"}
 # Equipment categories 0-9, in game/src/source/equiptbl.cpp's order.
@@ -67,7 +77,7 @@ def parse(text):
         if m := LINE_EVENT.match(line):
             ev["label"] = m.group(2)
         elif m := LINE_STEP.match(line):
-            step = {"fields": [], "gifts": []}
+            step = {"fields": [], "gifts": [], "keywords": []}
             ev["steps"].append(step)
         elif m := LINE_TAG.match(line):
             kind, tag, _, rest = m.groups()
@@ -83,18 +93,58 @@ def parse(text):
                 # 0x5d adds an item, 0x5e adds it with the "got item" window. A code other
                 # than 0 is a gift to a party member, not the player.
                 step["gifts"].append((f["category"], f["id"]))
+            elif kind == "do" and tag in (0x59, 0x5a):
+                # 0x59 adds an area's keyword quietly, 0x5a with the "got keyword" window.
+                step["keywords"].append((f["code"], tag == 0x5a))
     return ev
 
 
-def item_names(base):
+def tables(base):
     text = os.path.join(base, "TEXT")
     items = json.load(open(os.path.join(text, "itemtbl.json"), encoding="utf-8"))
     equip = json.load(open(os.path.join(text, "equiptbl.json"), encoding="utf-8"))
+    return lambda category: equip[EQUIP_CATEGORY[category]] if category < 10 else items[ITEM_TABLES[category]]
 
-    def name(category, id):
-        table = equip[EQUIP_CATEGORY[category]] if category < 10 else items[ITEM_TABLES[category]]
-        return table[id]["name"]
-    return name
+
+def item_names(base):
+    table = tables(base)
+    return lambda category, id: table(category)[id]["name"]
+
+
+def edit_item(base, item_id):
+    """A dungeon room's itemID (dungeon.cpp ItemCodeFromEditID) -> (category, id), or None."""
+    if not item_id:
+        return None
+    prefix, num = chr(item_id >> 16), item_id & 0xFFFF
+    category = EDIT_PREFIX.get(prefix)
+    if category is None:
+        return None
+    code = f"{prefix}{num:03d}"
+    for i, entry in enumerate(tables(base)(category)):
+        if entry.get("code") == code:
+            return (category, i)
+    return None
+
+
+def statue_rooms():
+    """(area code, dungeon) -> its statue room's itemID, from EditDungeon in dungeon.cpp."""
+    src = open(os.path.join(ROOT, "game", "src", "source", "dungeon.cpp"), encoding="utf-8").read()
+    rooms = {}
+    for m in re.finditer(r"ROOMDATA (\w+)_room\[\d+\] = \{(.*?)\n\};", src, re.S):
+        rooms[m.group(1)] = [[int(v) for v in r.split(",")] for r in re.findall(r"\{([^{}]*)\}", m.group(2))]
+    table = re.search(r"EDITDUNGEON EditDungeon\[\d+\] = \{(.*?)\n\};", src, re.S).group(1)
+    out = {}
+    for code, index, name in re.findall(r"\{ (\d+), (\d+), \(ROOMDATA\*\)(\w+)_room,", table):
+        for r in rooms.get(name, []):
+            if r[4] == STATUE_ROOM:  # (floor, index, x, y, type, ..., itemID)
+                out[(int(code), int(index))] = r[18]
+    return out
+
+
+def areas(base):
+    """Event area code -> its row of world_man.json's eventAreaInfo."""
+    rows = json.load(open(os.path.join(base, "TEXT", "world_man.json"), encoding="utf-8"))["eventAreaInfo"]
+    return {a["code"]: a for a in rows if a["wordA"]}
 
 
 def protected(base):
@@ -115,6 +165,11 @@ def main():
     base = sys.argv[1]
     name = item_names(base)
     gates = protected(base)
+    area = areas(base)
+
+    def area_name(code):
+        a = area[code]
+        return f"{a['wordA']} {a['wordB']} {a['wordC']}"
 
     events = {}
     for g in GROUPS:
@@ -137,16 +192,30 @@ def main():
     def entered(g):
         return {f for s in events[g]["steps"] for f in s["fields"]}
 
+    # Keywords that move: the Delta server's (the volume's own), given with the window by an
+    # event the player plays, not in the tutorial.
+    shown = {code for g in reachable for st in events[g]["steps"] for code, window in st["keywords"] if window}
+    tutorial = {code for g in TUTORIAL_GROUPS if g in events for st in events[g]["steps"] for code, _ in st["keywords"]}
+    keywords = sorted(c for c in shown - tutorial if c in area and area[c]["server"] == 0)
+    known = sorted((shown | tutorial) & {c for c in area if area[c]["server"] == 0})
+
     locations = []
     gifted = {}
+    keyword_locations = []
     for g in sorted(reachable):
         before = set()
         for a in ancestors(g):
             if a in events:
                 before |= entered(a)
         seen = set()
+        seen_kw = set()
         for step in events[g]["steps"]:
             before |= set(step["fields"])
+            for code, window in step["keywords"]:
+                if window and code in keywords and code not in seen_kw:
+                    seen_kw.add(code)
+                    keyword_locations.append({"group": g, "label": events[g]["label"], "code": code,
+                                              "areas": sorted(before)})
             for cat, id in step["gifts"]:
                 if (cat, id) in seen:
                     continue  # the same gift on another branch of the event
@@ -158,13 +227,31 @@ def main():
     # Virus cores events give out are the ones that can move; the rest come from Data Drain.
     shuffled_cores = {id for (cat, id) in gifted if cat == KEY_ITEMS and name(cat, id).startswith("Virus Core")}
 
+    def keyword_name(code):
+        return f"Keyword: {area_name(code)}"
+
     def needs(areas):
         out = set()
         for a in areas:
             for core, _ in gates.get(a, []):
                 if core in shuffled_cores:
                     out.add(item_name(KEY_ITEMS, core))
+            if a in keywords:
+                out.add(keyword_name(a))
         return sorted(out)
+
+    # The statues of the areas the volume knows: each a location, its fixed treasure an item.
+    rooms = statue_rooms()
+    statues = []
+    for code in known:
+        if not area[code]["dungeonNum"]:
+            continue
+        for (c, index), item_id in sorted(rooms.items()):
+            if c == code:
+                treasure = edit_item(base, item_id)
+                statues.append({"code": code, "index": index, "treasure": treasure})
+                if treasure:
+                    gifted[treasure] = gifted.get(treasure, 0) + 1
 
     names_used = {}
 
@@ -180,8 +267,10 @@ def main():
         if a in events:
             goal_areas |= entered(a)
     needed = set(needs(goal_areas))
-    for loc in locations:
+    for loc in locations + keyword_locations:
         needed |= set(needs(loc["areas"]))
+    for st in statues:
+        needed |= set(needs([st["code"]]))
     shuffled_cores = {id for id in shuffled_cores if item_name(KEY_ITEMS, id) in needed}
 
     items = {}
@@ -194,12 +283,22 @@ def main():
         else:
             kind = "useful"
         items[n] = {"id": cat * 1000 + id + 1, "category": cat, "item": id, "count": count, "kind": kind}
+    for code in keywords:
+        items[keyword_name(code)] = {"id": KEYWORDS * 1000 + code + 1, "category": KEYWORDS, "item": code,
+                                     "count": 1, "kind": "progression"}
 
     loc_out = {}
     for loc in locations:
         n = f"{loc['label']} ({loc['group']}): {item_name(loc['category'], loc['id'])}"
         loc_out[n] = {"id": loc["group"] * 100000 + loc["category"] * 1000 + loc["id"] + 1,
                       "group": loc["group"], "needs": needs(loc["areas"])}
+    for loc in keyword_locations:
+        n = f"{loc['label']} ({loc['group']}): {keyword_name(loc['code'])}"
+        loc_out[n] = {"id": loc["group"] * 100000 + KEYWORDS * 1000 + loc["code"] + 1,
+                      "group": loc["group"], "needs": needs(loc["areas"])}
+    for st in statues:
+        n = f"Gott Statue: {area_name(st['code'])}" + (f" (dungeon {st['index'] + 1})" if st["index"] else "")
+        loc_out[n] = {"id": STATUE_BASE + st["code"] * 10 + st["index"], "group": -1, "needs": needs([st["code"]])}
 
     filler = name(10, 0)
 
@@ -208,7 +307,9 @@ def main():
         f.write(f"VOLUME = {VOLUME}\nENDING_GROUP = {ENDING}\n")
         f.write(f"FILLER = {filler!r}\n")
         f.write(f"FILLER_ID = {10 * 1000 + 0 + 1}\n")
-        f.write(f"GOAL_NEEDS = {needs(goal_areas)!r}\n\n")
+        f.write(f"GOAL_NEEDS = {needs(goal_areas)!r}\n")
+        f.write(f"# the area codes whose keywords are items (the client holds the game's own back)\n")
+        f.write(f"KEYWORD_CODES = {keywords!r}\n\n")
         f.write("# name: id, (category, id) in the save, how many the pool holds, classification\n")
         f.write("ITEMS = {\n")
         for n, v in items.items():
@@ -218,7 +319,8 @@ def main():
             f.write(f"    {n!r}: ({v['id']}, {v['group']}, {v['needs']!r}),\n")
         f.write("}\n")
     print(f"{len(items)} items ({sum(v['count'] for v in items.values())} in the pool), "
-          f"{len(loc_out)} locations -> {os.path.relpath(OUT, ROOT)}")
+          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(statues)} statues) "
+          f"-> {os.path.relpath(OUT, ROOT)}")
 
 
 if __name__ == "__main__":

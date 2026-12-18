@@ -2,9 +2,12 @@
 
 ## What does randomization do to this game?
 
-The items Vol. 1's events give you are shuffled into the multiworld. When an event
-would hand you an item, it finds a check instead, and you receive whatever the
-multiworld puts there. Items other players find for you arrive in your inventory.
+The items Vol. 1's events give you, its event areas' keywords and its Gott Statues'
+fixed treasure are shuffled into the multiworld. When an event would hand you an item
+or a keyword, it finds a check instead, and you receive whatever the multiworld puts
+there. Opening a Gott Statue in an event area finds a check too; it still gives you its
+two random items. Items other players find for you arrive in your inventory, and a
+keyword you receive opens its area at the Chaos Gate.
 
 ## What is the goal?
 
@@ -13,8 +16,9 @@ Finish Vol. 1: reach its ending.
 ## Which items can be in another player's world?
 
 Key items (including Virus Cores M, O and T), books and equipment that Vol. 1's
-story and side quests give you. Event areas, treasure chests, Gott statues and
-Data Drain drops are not shuffled in this version.
+story and side quests give you, the keywords of its event areas (except the
+tutorial's), and the fixed treasure of their Gott Statues. Treasure chests, the
+statues' random items and Data Drain drops are not shuffled in this version.
 
 ## What does another world's item look like in Aura?
 

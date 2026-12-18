@@ -6,9 +6,14 @@
 //    given: it's a find, told to the server, and the toast says what it was ("Sword for Friend");
 //  - the items the room sends (the slot's own finds too) go into Kite's items at a calm moment
 //    (no menu, no scene), each once: the save counts how many it has;
+//  - an area keyword the room holds (the slot has a location for it: an event's 0x5a) isn't given
+//    by any event (0x59, 0x5a): the shown one is a find; the room sends the keyword as an item;
+//  - an event area's Gott Statue that is a location gives its two random treasures, not its fixed
+//    one: opening it is the find (menu.cpp ItemIdolMenu);
 //  - reaching the goal's ending (0x94 in its event group) tells the server.
-// Ids, as archipelago/export_world.py works them out: an item is category * 1000 + id + 1; a
-// location group * 100000 + category * 1000 + id + 1.
+// Ids, as archipelago/export_world.py works them out: an item is category * 1000 + id + 1 (an
+// area keyword: category 16, id its area code); a location group * 100000 + category * 1000 +
+// id + 1, a statue 30000000 + area code * 10 + dungeon.
 #include "portability.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
@@ -19,6 +24,7 @@
 #include "source/savext.h"
 #include "source/sdmng.h"
 #include "source/spcchar.h"
+#include "source/world_man.h"
 #include "string.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -38,6 +44,8 @@ extern "C" void imoq_ap_toast(const char* text);
 namespace {
 
 constexpr int kVol1Ending = 31;
+constexpr int kKeywords = 16;               // the keywords' item and location category
+constexpr unsigned kStatueBase = 30000000;
 
 unsigned g_session;    // the connection's session the finds were last sent in
 bool g_said_other;     // told that this save is another room's
@@ -118,7 +126,87 @@ bool attach()
     return true;
 }
 
+// A location of the slot's reached: recorded, told to the server (now, or at the next connection),
+// and its find toasted when it's another player's item. what: for the log.
+void found(unsigned loc, const char* what)
+{
+    auto& ap = saveExt.archipelago;
+    if (!contains(ap.checked, loc)) {
+        ap.checked.push_back(loc);
+    }
+    imoq_ap_check(loc);
+    char text[128];
+    int whose = imoq_ap_location_text(loc, text, sizeof text);
+    ps2_log("[archipelago] %s is location %u: %s", what, loc, whose ? text : "(not known yet)");
+    if (whose == 2) {
+        char line[160];
+        snprintf(line, sizeof line, "Found %s", text);
+        imoq_ap_toast(line); // (the slot's own items arrive as items: their toast is then)
+    }
+}
+
+// Whether the room holds area code's keyword: the slot has a keyword location for it (each the
+// world moves has one; the save keeps the slot's locations, so this holds offline too).
+bool keyword_held(int code)
+{
+    for (unsigned loc : saveExt.archipelago.locations) {
+        if (loc < kStatueBase && (loc - 1) / 1000 % 100 == kKeywords && static_cast<int>((loc - 1) % 1000) == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A keyword item: what the event would have done (evmng.cpp 0x59), the area added to its server's
+// gate list and its three words known.
+void give_keyword(int code)
+{
+    EVENTAREA_INFO* info = worldman ? worldman->GetEventAreaInfo(code) : nullptr;
+    WORDPARAM* a = worldman ? worldman->GetWordParamFromEvCode(code, 0) : nullptr;
+    WORDPARAM* b = worldman ? worldman->GetWordParamFromEvCode(code, 1) : nullptr;
+    WORDPARAM* c = worldman ? worldman->GetWordParamFromEvCode(code, 2) : nullptr;
+    if (!info || !a || !b || !c) {
+        ps2_log("[archipelago] keyword for area %d: no such area", code);
+        return;
+    }
+    saveData->SetGateList(info->server, code);
+    SetWordFlag(saveData, a->ID);
+    SetWordFlag(saveData, b->ID);
+    SetWordFlag(saveData, c->ID);
+}
+
 } // namespace
+
+int PC_ApKeyword(int grp, int code, int shown)
+{
+    attach();
+    if (!bound() || !keyword_held(code)) {
+        return 0;
+    }
+    unsigned loc = static_cast<unsigned>(grp * 100000 + kKeywords * 1000 + code + 1);
+    if (shown && contains(saveExt.archipelago.locations, loc)) {
+        char what[64];
+        snprintf(what, sizeof what, "event %d's keyword for area %d", grp, code);
+        found(loc, what);
+    }
+    return 1; // (held back: the room sends it)
+}
+
+int PC_ApStatue(int field, int dungeon)
+{
+    attach();
+    if (!bound() || field <= 0 || dungeon < 0 || dungeon > 9) {
+        return 0;
+    }
+    unsigned loc = kStatueBase + static_cast<unsigned>(field * 10 + dungeon);
+    if (!contains(saveExt.archipelago.locations, loc)) {
+        return 0;
+    }
+    char what[64];
+    snprintf(what, sizeof what, "area %d's Gott Statue", field);
+    found(loc, what);
+    return 1;
+}
 
 int PC_ApGift(int grp, int category, int id)
 {
@@ -129,23 +217,13 @@ int PC_ApGift(int grp, int category, int id)
     if (!bound()) {
         return 0;
     }
-    auto& ap = saveExt.archipelago;
     unsigned loc = static_cast<unsigned>(grp * 100000 + category * 1000 + id + 1);
-    if (!contains(ap.locations, loc)) {
+    if (!contains(saveExt.archipelago.locations, loc)) {
         return 0;
     }
-    if (!contains(ap.checked, loc)) {
-        ap.checked.push_back(loc);
-    }
-    imoq_ap_check(loc);
-    char text[128];
-    int whose = imoq_ap_location_text(loc, text, sizeof text);
-    ps2_log("[archipelago] event %d's gift (%d, %d) is location %u: %s", grp, category, id, loc, whose ? text : "(not known yet)");
-    if (whose == 2) {
-        char line[160];
-        snprintf(line, sizeof line, "Found %s", text);
-        imoq_ap_toast(line); // (the slot's own items arrive as items: their toast is then)
-    }
+    char what[64];
+    snprintf(what, sizeof what, "event %d's gift (%d, %d)", grp, category, id);
+    found(loc, what);
     return 1;
 }
 
@@ -182,7 +260,12 @@ void game_archipelago_poll()
             continue;
         }
         int category = static_cast<int>((item - 1) / 1000), id = static_cast<int>((item - 1) % 1000);
-        saveData->AddItem(0, category, id, 1);
+        if (category == kKeywords) {
+            give_keyword(id);
+        }
+        else {
+            saveData->AddItem(0, category, id, 1);
+        }
         char line[160];
         snprintf(line, sizeof line, "Received %s", text);
         imoq_ap_toast(line);
