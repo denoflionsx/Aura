@@ -73,6 +73,13 @@ void imoq_debug_items_poll()
     }
 }
 
+void imoq_archipelago_poll()
+{
+    if (HOOK(archipelago_poll)) {
+        g_game->archipelago_poll();
+    }
+}
+
 void imoq_body_change(int id)
 {
     if (HOOK(body_change)) {

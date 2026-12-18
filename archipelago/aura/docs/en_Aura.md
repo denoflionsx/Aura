@@ -18,4 +18,5 @@ Data Drain drops are not shuffled in this version.
 
 ## What does another world's item look like in Aura?
 
-The "got item" window names the item and the player it went to.
+A toast names the item and the player it went to ("Found Sword for Friend").
+Items you receive show a toast too ("Received Book of Law from Friend").

@@ -1,0 +1,777 @@
+// Archipelago multiworld client, the runtime's side (archipelago.h). One thread holds a WebSocket
+// (RFC 6455, client frames masked, text only) to the room's server and speaks its protocol
+// (docs/network protocol.md in ArchipelagoMW/Archipelago): RoomInfo -> GetDataPackage ->
+// Connect -> Connected, then ReceivedItems, LocationInfo (all the slot's locations scouted once,
+// for "Sword for Friend"), PrintJSON and so on. The game thread only reads what the thread keeps
+// and queues what it sends, under g_mutex. The browser build has no sockets: it's off there (it
+// would use the browser's WebSocket, as net.cpp does).
+#include "net/archipelago.h"
+
+#include "assets/json.h"
+#include "host/config_file.h"
+#include "host/overlay_online.h"
+#include "ps2/memory.h"
+#include "ps2/ps2_log.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <random>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef __EMSCRIPTEN__
+#define IMOQ_AP_SOCKETS 0
+#else
+#define IMOQ_AP_SOCKETS 1
+#endif
+
+#if !IMOQ_AP_SOCKETS
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+using socket_t = SOCKET;
+constexpr socket_t kNoSocket = INVALID_SOCKET;
+#else
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using socket_t = int;
+constexpr socket_t kNoSocket = -1;
+#endif
+
+using assets::Json;
+
+namespace {
+
+constexpr const char* kGame = "Aura";
+
+struct Item {
+    long long item;
+    long long location;
+    int player;
+    int flags;
+};
+
+struct Placed { // what one of our locations holds
+    long long item;
+    int player;
+};
+
+std::mutex g_mutex;
+bool g_started;
+std::atomic<int> g_state { 0 };
+unsigned g_session;
+std::string g_seed;
+std::set<long long> g_locations; // the slot's, checked or not
+std::vector<Item> g_items;       // received, in the server's order
+std::map<long long, Placed> g_placed;
+int g_ending_group = -1;
+int g_slot = -1;
+std::map<int, std::string> g_player_names; // slot -> alias
+std::map<int, std::string> g_player_games; // slot -> game
+std::map<std::string, std::map<long long, std::string>> g_item_names; // game -> id -> name
+std::map<std::string, std::map<long long, std::string>> g_location_names;
+std::deque<std::string> g_outbox; // JSON texts waiting for the thread
+std::set<long long> g_checked_here;  // sent this run (sent again on each new session)
+bool g_goal;
+
+#if IMOQ_AP_SOCKETS
+void close_socket(socket_t s)
+{
+#ifdef _WIN32
+    closesocket(s);
+#else
+    close(s);
+#endif
+}
+
+bool sockets_ready()
+{
+#ifdef _WIN32
+    static bool wsa = [] {
+        WSADATA d;
+        return WSAStartup(MAKEWORD(2, 2), &d) == 0;
+    }();
+    return wsa;
+#else
+    return true;
+#endif
+}
+
+std::string base64(const unsigned char* p, size_t n)
+{
+    static const char* k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = p[i] << 16 | (i + 1 < n ? p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
+        out += k[v >> 18 & 63];
+        out += k[v >> 12 & 63];
+        out += i + 1 < n ? k[v >> 6 & 63] : '=';
+        out += i + 2 < n ? k[v & 63] : '=';
+    }
+    return out;
+}
+
+// One connection: the socket, and what came in but isn't a whole frame yet.
+class Socket {
+public:
+    ~Socket()
+    {
+        if (m_s != kNoSocket) {
+            close_socket(m_s);
+        }
+    }
+
+    bool open(const std::string& host, const std::string& port, std::string* why)
+    {
+        addrinfo hints {}, *res = nullptr;
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
+            *why = "can't find " + host;
+            return false;
+        }
+        for (addrinfo* a = res; a && m_s == kNoSocket; a = a->ai_next) {
+            socket_t s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+            if (s == kNoSocket) {
+                continue;
+            }
+            if (connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) == 0) {
+                m_s = s;
+            }
+            else {
+                close_socket(s);
+            }
+        }
+        freeaddrinfo(res);
+        if (m_s == kNoSocket) {
+            *why = "can't connect to " + host + ":" + port;
+            return false;
+        }
+        int one = 1;
+        setsockopt(m_s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
+        return handshake(host, port, why);
+    }
+
+    bool send_text(const std::string& text) { return send_frame(0x1, text); }
+
+    // Waits up to ms for data; a whole text message, if one came. False when the connection ended.
+    bool poll(int ms, std::string* message, bool* got)
+    {
+        *got = false;
+        for (;;) {
+            if (take_frame(message, got)) {
+                if (*got) {
+                    return true;
+                }
+                continue; // (a control frame, handled: look for more)
+            }
+            if (m_closed) {
+                return false;
+            }
+            fd_set r;
+            FD_ZERO(&r);
+            FD_SET(m_s, &r);
+            timeval tv { ms / 1000, (ms % 1000) * 1000 };
+            int n = select(static_cast<int>(m_s) + 1, &r, nullptr, nullptr, &tv);
+            if (n < 0) {
+                return false;
+            }
+            if (n == 0) {
+                return true;
+            }
+            char buf[16384];
+            int got_bytes = static_cast<int>(recv(m_s, buf, sizeof buf, 0));
+            if (got_bytes <= 0) {
+                return false;
+            }
+            m_in.append(buf, static_cast<size_t>(got_bytes));
+            ms = 0;
+        }
+    }
+
+private:
+    bool send_all(const std::string& data)
+    {
+        size_t at = 0;
+        while (at < data.size()) {
+            int n = static_cast<int>(::send(m_s, data.data() + at, static_cast<int>(data.size() - at), 0));
+            if (n <= 0) {
+                return false;
+            }
+            at += static_cast<size_t>(n);
+        }
+        return true;
+    }
+
+    bool handshake(const std::string& host, const std::string& port, std::string* why)
+    {
+        unsigned char key[16];
+        std::random_device rd;
+        for (unsigned char& k : key) {
+            k = static_cast<unsigned char>(rd());
+        }
+        std::string req = "GET / HTTP/1.1\r\nHost: " + host + ":" + port + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            "Sec-WebSocket-Key: " + base64(key, sizeof key) + "\r\nSec-WebSocket-Version: 13\r\n\r\n";
+        if (!send_all(req)) {
+            *why = "the connection dropped";
+            return false;
+        }
+        while (m_in.find("\r\n\r\n") == std::string::npos) {
+            char buf[4096];
+            int n = static_cast<int>(recv(m_s, buf, sizeof buf, 0));
+            if (n <= 0 || m_in.size() > 65536) {
+                *why = "the server didn't answer as a WebSocket server";
+                return false;
+            }
+            m_in.append(buf, static_cast<size_t>(n));
+        }
+        size_t end = m_in.find("\r\n\r\n");
+        std::string head = m_in.substr(0, end);
+        m_in.erase(0, end + 4);
+        if (head.compare(0, 12, "HTTP/1.1 101") != 0) {
+            *why = "the server refused the WebSocket: " + head.substr(0, head.find("\r\n"));
+            return false;
+        }
+        return true;
+    }
+
+    bool send_frame(int opcode, const std::string& payload)
+    {
+        std::string f;
+        f += static_cast<char>(0x80 | opcode);
+        size_t n = payload.size();
+        if (n < 126) {
+            f += static_cast<char>(0x80 | n);
+        }
+        else if (n < 65536) {
+            f += static_cast<char>(0x80 | 126);
+            f += static_cast<char>(n >> 8);
+            f += static_cast<char>(n);
+        }
+        else {
+            f += static_cast<char>(0x80 | 127);
+            for (int i = 7; i >= 0; i--) {
+                f += static_cast<char>(static_cast<unsigned long long>(n) >> (i * 8));
+            }
+        }
+        unsigned char mask[4];
+        for (unsigned char& m : mask) {
+            m = static_cast<unsigned char>(m_rng());
+        }
+        f.append(reinterpret_cast<const char*>(mask), 4);
+        size_t at = f.size();
+        f += payload;
+        for (size_t i = 0; i < n; i++) {
+            f[at + i] = static_cast<char>(f[at + i] ^ mask[i & 3]);
+        }
+        return send_all(f);
+    }
+
+    // One frame out of m_in, if it's all there: true. A text message's last frame sets *got.
+    bool take_frame(std::string* message, bool* got)
+    {
+        if (m_in.size() < 2) {
+            return false;
+        }
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(m_in.data());
+        bool fin = p[0] & 0x80;
+        int op = p[0] & 0x0f;
+        bool masked = p[1] & 0x80;
+        unsigned long long n = p[1] & 0x7f;
+        size_t at = 2;
+        if (n == 126) {
+            if (m_in.size() < 4) {
+                return false;
+            }
+            n = static_cast<unsigned long long>(p[2]) << 8 | p[3];
+            at = 4;
+        }
+        else if (n == 127) {
+            if (m_in.size() < 10) {
+                return false;
+            }
+            n = 0;
+            for (int i = 0; i < 8; i++) {
+                n = n << 8 | p[2 + i];
+            }
+            at = 10;
+        }
+        size_t mask_at = at;
+        at += masked ? 4 : 0;
+        if (m_in.size() < at + n) {
+            return false;
+        }
+        std::string payload = m_in.substr(at, static_cast<size_t>(n));
+        if (masked) {
+            for (size_t i = 0; i < payload.size(); i++) {
+                payload[i] = static_cast<char>(payload[i] ^ m_in[mask_at + (i & 3)]);
+            }
+        }
+        m_in.erase(0, at + static_cast<size_t>(n));
+        if (op == 0x8) {
+            m_closed = true;
+        }
+        else if (op == 0x9) {
+            send_frame(0xA, payload);
+        }
+        else if (op == 0x1 || op == 0x2 || op == 0x0) {
+            m_message += payload;
+            if (fin) {
+                *message = std::move(m_message);
+                m_message.clear();
+                *got = true;
+            }
+        }
+        return true;
+    }
+
+    socket_t m_s = kNoSocket;
+    std::string m_in, m_message;
+    bool m_closed = false;
+    std::mt19937 m_rng { std::random_device {}() };
+};
+
+#endif // IMOQ_AP_SOCKETS
+
+std::string get(const char* key)
+{
+    return host::config::get(key);
+}
+
+const std::string& name_of(const std::map<std::string, std::map<long long, std::string>>& names, const std::string& game, long long id)
+{
+    static const std::string unknown = "something";
+    auto g = names.find(game);
+    if (g == names.end()) {
+        return unknown;
+    }
+    auto n = g->second.find(id);
+    return n == g->second.end() ? unknown : n->second;
+}
+
+std::string player_name(int slot)
+{
+    auto p = g_player_names.find(slot);
+    return p == g_player_names.end() ? (slot == 0 ? std::string("the server") : "player " + std::to_string(slot)) : p->second;
+}
+
+std::string player_game(int slot)
+{
+    auto p = g_player_games.find(slot);
+    return p == g_player_games.end() ? std::string() : p->second;
+}
+
+// PrintJSON's parts as plain text (ids named as the data package names them).
+[[maybe_unused]] std::string print_text(const Json& data)
+{
+    std::string out;
+    for (const Json& part : data.items()) {
+        const Json* t = part.find("text");
+        const Json* type = part.find("type");
+        std::string text = t && t->is_string() ? t->str() : "";
+        std::string kind = type && type->is_string() ? type->str() : "";
+        const Json* player = part.find("player");
+        int owner = player && player->is_number() ? static_cast<int>(player->as_int()) : g_slot;
+        if (kind == "player_id") {
+            text = player_name(std::atoi(text.c_str()));
+        }
+        else if (kind == "item_id") {
+            text = name_of(g_item_names, player_game(owner), std::atoll(text.c_str()));
+        }
+        else if (kind == "location_id") {
+            text = name_of(g_location_names, player_game(owner), std::atoll(text.c_str()));
+        }
+        out += text;
+    }
+    return out;
+}
+
+[[maybe_unused]] void say(const std::string& line)
+{
+    ps2_log("[archipelago] %s", line.c_str());
+}
+
+Json command(const char* cmd)
+{
+    Json j = Json::object();
+    j.set("cmd", cmd);
+    return j;
+}
+
+std::string message(Json cmd)
+{
+    Json list = Json::array();
+    list.push(std::move(cmd));
+    return list.dump(",", ":");
+}
+
+[[maybe_unused]] std::string uuid()
+{
+    std::string u = get("archipelago-uuid");
+    if (u.empty()) {
+        std::mt19937_64 rng { std::random_device {}() };
+        char buf[40];
+        std::snprintf(buf, sizeof buf, "%016llx%016llx", static_cast<unsigned long long>(rng()), static_cast<unsigned long long>(rng()));
+        u = buf;
+    }
+    return u;
+}
+
+#if IMOQ_AP_SOCKETS
+// One server message; replies go straight out on s.
+void handle(Socket& s, const Json& m, const std::string& slot, const std::string& password)
+{
+    const Json* cmd_p = m.find("cmd");
+    if (!cmd_p || !cmd_p->is_string()) {
+        return;
+    }
+    const std::string& cmd = cmd_p->str();
+    if (cmd == "RoomInfo") {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (const Json* seed = m.find("seed_name"); seed && seed->is_string()) {
+            g_seed = seed->str();
+        }
+        Json games = Json::array();
+        if (const Json* g = m.find("games"); g && g->is_array()) {
+            for (const Json& n : g->items()) {
+                games.push(n);
+            }
+        }
+        Json ask = command("GetDataPackage");
+        ask.set("games", std::move(games));
+        s.send_text(message(std::move(ask)));
+    }
+    else if (cmd == "DataPackage") {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (const Json* data = m.find("data"); data && data->is_object()) {
+            if (const Json* games = data->find("games"); games && games->is_object()) {
+                for (const auto& [game, pkg] : games->members()) {
+                    if (const Json* items = pkg.find("item_name_to_id"); items && items->is_object()) {
+                        for (const auto& [n, id] : items->members()) {
+                            g_item_names[game][id.as_int()] = n;
+                        }
+                    }
+                    if (const Json* locs = pkg.find("location_name_to_id"); locs && locs->is_object()) {
+                        for (const auto& [n, id] : locs->members()) {
+                            g_location_names[game][id.as_int()] = n;
+                        }
+                    }
+                }
+            }
+        }
+        Json c = command("Connect");
+        c.set("password", password);
+        c.set("game", kGame);
+        c.set("name", slot);
+        c.set("uuid", uuid());
+        Json v = Json::object();
+        v.set("major", 0);
+        v.set("minor", 6);
+        v.set("build", 0);
+        v.set("class", "Version");
+        c.set("version", std::move(v));
+        c.set("items_handling", 0b111); // other worlds' items, our own, and the starting inventory
+        c.set("tags", Json::array());
+        c.set("slot_data", true);
+        s.send_text(message(std::move(c)));
+    }
+    else if (cmd == "ConnectionRefused") {
+        std::string why;
+        if (const Json* e = m.find("errors"); e && e->is_array()) {
+            for (const Json& x : e->items()) {
+                why += (why.empty() ? "" : ", ") + (x.is_string() ? x.str() : std::string("?"));
+            }
+        }
+        say("the room refused the slot \"" + slot + "\": " + why);
+        host::overlay::online_ui::text_toast("Archipelago refused the slot: " + why);
+        g_state = 3;
+    }
+    else if (cmd == "Connected") {
+        Json scout = command("LocationScouts");
+        Json all = Json::array();
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_slot = static_cast<int>(m.at("slot").as_int());
+            g_locations.clear();
+            for (const char* key : { "missing_locations", "checked_locations" }) {
+                if (const Json* l = m.find(key); l && l->is_array()) {
+                    for (const Json& id : l->items()) {
+                        g_locations.insert(id.as_int());
+                        all.push(id.as_int());
+                    }
+                }
+            }
+            if (const Json* players = m.find("players"); players && players->is_array()) {
+                for (const Json& p : players->items()) {
+                    g_player_names[static_cast<int>(p.at("slot").as_int())] = p.at("alias").str();
+                }
+            }
+            if (const Json* info = m.find("slot_info"); info && info->is_object()) {
+                for (const auto& [k, v] : info->members()) {
+                    if (const Json* game = v.find("game"); game && game->is_string()) {
+                        g_player_games[std::atoi(k.c_str())] = game->str();
+                    }
+                }
+            }
+            if (const Json* data = m.find("slot_data"); data && data->is_object()) {
+                if (const Json* e = data->find("ending_group"); e && e->is_number()) {
+                    g_ending_group = static_cast<int>(e->as_int());
+                }
+            }
+            g_session++;
+            g_checked_here.clear();
+            g_goal = false;
+        }
+        scout.set("locations", std::move(all));
+        scout.set("create_as_hint", 0);
+        s.send_text(message(std::move(scout)));
+        say("connected as \"" + slot + "\" (slot " + std::to_string(g_slot) + ")");
+        host::overlay::online_ui::text_toast("Connected to Archipelago as " + slot);
+        g_state = 2;
+    }
+    else if (cmd == "ReceivedItems") {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        size_t index = static_cast<size_t>(m.at("index").as_int());
+        if (index == 0) {
+            g_items.clear();
+        }
+        else if (index != g_items.size()) {
+            s.send_text(message(command("Sync"))); // (a gap: the server sends the whole list again)
+            return;
+        }
+        for (const Json& it : m.at("items").items()) {
+            g_items.push_back({ it.at("item").as_int(), it.at("location").as_int(), static_cast<int>(it.at("player").as_int()), static_cast<int>(it.at("flags").as_int()) });
+        }
+    }
+    else if (cmd == "LocationInfo") {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const Json& it : m.at("locations").items()) {
+            g_placed[it.at("location").as_int()] = { it.at("item").as_int(), static_cast<int>(it.at("player").as_int()) };
+        }
+    }
+    else if (cmd == "PrintJSON") {
+        if (const Json* data = m.find("data"); data && data->is_array()) {
+            std::string text;
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                text = print_text(*data);
+            }
+            say(text);
+        }
+    }
+    else if (cmd == "InvalidPacket") {
+        say("the server called a packet invalid: " + m.dump());
+    }
+}
+
+void run()
+{
+    std::string server = get("archipelago-server"), slot = get("archipelago-slot"), password = get("archipelago-password");
+    for (const char* scheme : { "ws://", "wss://" }) {
+        if (server.compare(0, std::strlen(scheme), scheme) == 0) {
+            server.erase(0, std::strlen(scheme));
+        }
+    }
+    size_t colon = server.rfind(':');
+    std::string host = colon == std::string::npos ? server : server.substr(0, colon);
+    std::string port = colon == std::string::npos ? "38281" : server.substr(colon + 1);
+    if (!sockets_ready()) {
+        say("no sockets");
+        return;
+    }
+    for (int attempt = 0;; attempt++) {
+        if (g_state == 3) {
+            return; // (refused: a wrong slot or password won't come right by itself)
+        }
+        g_state = 1;
+        Socket s;
+        std::string why;
+        if (!s.open(host, port, &why)) {
+            if (attempt == 0) {
+                say(why + ": trying again every 10 seconds");
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(10));
+            continue;
+        }
+        say("connected to " + host + ":" + port);
+        bool up = true;
+        while (up) {
+            std::string text;
+            bool got = false;
+            up = s.poll(50, &text, &got);
+            if (got) {
+                try {
+                    Json list = assets::parse(text);
+                    for (const Json& m : list.items()) {
+                        handle(s, m, slot, password);
+                    }
+                }
+                catch (const std::exception& e) {
+                    say(std::string("a message didn't read: ") + e.what());
+                }
+            }
+            std::deque<std::string> out;
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                if (g_state == 2) {
+                    out.swap(g_outbox);
+                }
+            }
+            for (const std::string& o : out) {
+                up = up && s.send_text(o);
+            }
+            if (g_state == 3) {
+                return;
+            }
+        }
+        say("the connection to the room ended: connecting again");
+        host::overlay::online_ui::text_toast("Archipelago: connection lost, reconnecting");
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+    }
+}
+
+#endif // IMOQ_AP_SOCKETS
+
+} // namespace
+
+extern "C" int imoq_ap_state()
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_started) {
+        g_started = true;
+        if (!IMOQ_AP_SOCKETS || get("archipelago-server").empty()) {
+            return 0;
+        }
+#if IMOQ_AP_SOCKETS
+        g_state = 1;
+        std::thread(run).detach();
+#endif
+    }
+    return g_state;
+}
+
+extern "C" unsigned imoq_ap_session()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session;
+}
+
+extern "C" int imoq_ap_seed(char* out, int size)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::snprintf(out, static_cast<size_t>(size), "%s", g_seed.c_str());
+    return static_cast<int>(g_seed.size());
+}
+
+extern "C" int imoq_ap_has_location(long long id)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_locations.count(id) ? 1 : 0;
+}
+
+extern "C" void imoq_ap_check(long long id)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_checked_here.insert(id).second) {
+        return;
+    }
+    Json c = command("LocationChecks");
+    Json ids = Json::array();
+    ids.push(id);
+    c.set("locations", std::move(ids));
+    g_outbox.push_back(message(std::move(c)));
+}
+
+extern "C" void imoq_ap_goal()
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_goal) {
+        return;
+    }
+    g_goal = true;
+    Json c = command("StatusUpdate");
+    c.set("status", 30);
+    g_outbox.push_back(message(std::move(c)));
+}
+
+extern "C" int imoq_ap_ending_group()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_ending_group;
+}
+
+extern "C" int imoq_ap_item_count()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return static_cast<int>(g_items.size());
+}
+
+extern "C" long long imoq_ap_item(int i, char* text, int size)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (i < 0 || static_cast<size_t>(i) >= g_items.size()) {
+        return 0;
+    }
+    const Item& it = g_items[static_cast<size_t>(i)];
+    std::string line = name_of(g_item_names, kGame, it.item);
+    if (it.player != g_slot && it.player != 0) { // (0: the server's, the starting items)
+        line += " from " + player_name(it.player);
+    }
+    std::snprintf(text, static_cast<size_t>(size), "%s", line.c_str());
+    return it.item;
+}
+
+extern "C" int imoq_ap_location_text(long long id, char* out, int size)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto p = g_placed.find(id);
+    if (p == g_placed.end()) {
+        return 0;
+    }
+    std::string line = name_of(g_item_names, player_game(p->second.player), p->second.item);
+    if (p->second.player != g_slot) {
+        line += " for " + player_name(p->second.player);
+    }
+    std::snprintf(out, static_cast<size_t>(size), "%s", line.c_str());
+    return p->second.player == g_slot ? 1 : 2;
+}
+
+extern "C" int imoq_ap_locations(long long* out, int max)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int n = 0;
+    for (long long id : g_locations) {
+        if (n < max) {
+            out[n] = id;
+        }
+        n++;
+    }
+    return n;
+}
+
+extern "C" void imoq_ap_toast(const char* text)
+{
+    ps2::HostAllocScope host_alloc;
+    ps2_log("[archipelago] %s", text);
+    host::overlay::online_ui::text_toast(text);
+}

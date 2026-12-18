@@ -44,6 +44,9 @@ typedef struct imoq_game_hooks {
     int (*scene_report)(char* buf, int size);
     /* port/ps2/ui_state.cpp, each buffer swap while UI mods draw: the snapshot they read */
     void (*ui_state)(struct imoq_ui_state* out);
+    /* port/ps2/libgraph.cpp, each buffer swap on the game thread: Archipelago's items and finds
+       (port/game/archipelago.cpp) */
+    void (*archipelago_poll)(void);
 } imoq_game_hooks;
 
 /* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
@@ -61,6 +64,7 @@ void imoq_party_poll(void);
 void imoq_appearance_poll(void);
 void imoq_drain_poll(void);
 void imoq_debug_items_poll(void);
+void imoq_archipelago_poll(void);
 void imoq_body_change(int id);
 int imoq_body_change_pending(void);
 void imoq_look_set(const int* look);

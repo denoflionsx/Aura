@@ -77,6 +77,8 @@ void PC_StoryStepDone(int step); // ... done here (the party's leader: to the in
 int PC_StoryPlayersTargetable(); // net_story.cpp: whether the story has Kite on the target list
 void PC_StoryKiteReset(); // ... a new scene put him back
 void PC_StoryKiteListed(int on); // the event put Kite on the target list (1) or took him off (MenuBan, MenuClr, 0x42)
+int PC_ApGift(int grp, int category, int id); // port/game/archipelago.cpp: an Archipelago location (found, not given): 1
+void PC_ApEnding(int grp); // ... an ending was reached (0x94)
 // The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
 // members", 2 "someone besides evPartyMember is in it"; 0 none.
 static int evPartySize;
@@ -5053,6 +5055,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvAddItem* eos = (ccEvAddItem*)eot;
 
         eot = (signed short*)(eos + 1);
+        if (lv >= 1 && eos->code == 0 && PC_ApGift(grp, eos->category, eos->id)) {
+            break;
+        }
         if (lv >= 1) {
             ccChar* spc;
 
@@ -5069,6 +5074,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvAddItem* eos = (ccEvAddItem*)eot;
 
         eot = (signed short*)(eos + 1);
+        if (lv >= 1 && eos->code == 0 && PC_ApGift(grp, eos->category, eos->id)) {
+            break;
+        }
         if (lv >= 1) {
             if (lv > 1) {
                 ccMenu->itemNum = (eos->category << 16) | (unsigned short)eos->id;
@@ -5930,6 +5938,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
     }
     case 0x94: {
         if (lv > 1) {
+            PC_ApEnding(grp);
             if (!saveData->parodyFlag) {
                 saveData->clearFlag++;
             }

@@ -59,6 +59,19 @@ public:
     // kRetailEventStatus + n.
     std::vector<signed char> eventStatus;
 
+    // An Archipelago multiworld's state, when this save plays one (port/game/archipelago.cpp): the
+    // room's seed (a save belongs to one room), how many of the items the room sent are in it,
+    // the locations found and all of the slot's, and whether the goal was told. A section after the others, so
+    // older builds read the rest and leave it.
+    struct Archipelago {
+        std::vector<char> seed; // (empty: not a multiworld save)
+        unsigned int applied = 0;
+        bool goal = false;
+        std::vector<unsigned int> checked;
+        std::vector<unsigned int> locations; // the slot's (gifts are caught while the room is away)
+    };
+    Archipelago archipelago;
+
     enum class ReadResult {
         Ok,
         Malformed, // truncated, bad magic or bad section counts

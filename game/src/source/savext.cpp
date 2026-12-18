@@ -37,6 +37,7 @@ static constexpr unsigned int kMagic = 0x58514D49; // "IMQX"
 // The only format this build reads: any other version (none exist outside testing) is rejected
 static constexpr unsigned int kVersion = 8;
 static constexpr int kMaxEnemyKills = 99;
+static constexpr unsigned int kArchipelagoTag = 0x31305041; // "AP01": the optional section after keyItems
 
 namespace {
 
@@ -113,6 +114,11 @@ public:
         return valid;
     }
 
+    bool More() const
+    {
+        return !input.empty();
+    }
+
 private:
     std::span<const u8> input;
     bool valid = true;
@@ -130,6 +136,7 @@ void ccSaveExtension::Clear()
     eventStatus.clear();
     tableValues.clear();
     keyItems.clear();
+    archipelago = {};
 }
 
 // Layout: magic, version, then counted sections in version order.
@@ -184,6 +191,23 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
     for (signed char n : keyItems) {
         w.U32(static_cast<unsigned char>(n));
     }
+    if (!archipelago.seed.empty()) {
+        w.U32(kArchipelagoTag);
+        w.Count(archipelago.seed.size());
+        for (char c : archipelago.seed) {
+            w.U32(static_cast<unsigned char>(c));
+        }
+        w.U32(archipelago.applied);
+        w.U32(archipelago.goal);
+        w.Count(archipelago.checked.size());
+        for (unsigned int id : archipelago.checked) {
+            w.U32(id);
+        }
+        w.Count(archipelago.locations.size());
+        for (unsigned int id : archipelago.locations) {
+            w.U32(id);
+        }
+    }
     return w.Size();
 }
 
@@ -233,6 +257,19 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
     }
     for (u32 count = reader.Count(); count; --count) {
         keyItems.push_back(static_cast<s8>(reader.U32()));
+    }
+    if (reader.Ok() && reader.More() && reader.U32() == kArchipelagoTag) {
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.seed.push_back(static_cast<char>(reader.U32()));
+        }
+        archipelago.applied = reader.U32();
+        archipelago.goal = reader.U32() != 0;
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.checked.push_back(reader.U32());
+        }
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.locations.push_back(reader.U32());
+        }
     }
     if (!reader.Ok()) {
         Clear();

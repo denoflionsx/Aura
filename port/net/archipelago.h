@@ -1,0 +1,42 @@
+// Archipelago (archipelago.gg) multiworld client: the runtime's side (archipelago.cpp). A thread
+// keeps a WebSocket to the room's server and speaks its JSON protocol; the game's side
+// (port/game/archipelago.cpp) calls the imoq_ap_* functions below on the game thread each frame.
+//
+// imoq.ini: archipelago-server (host:port; ws:// only for now), archipelago-slot, archipelago-password.
+// No server set: everything here is off.
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The game thread, each frame: starts the connection the first time. 0 off (no server set),
+   1 connecting, 2 connected to the room (the slot accepted), 3 refused (wrong slot, password...). */
+int imoq_ap_state(void);
+/* Counts each time the slot is accepted: the game sends its finds again when it changes. */
+unsigned imoq_ap_session(void);
+/* The room's seed name (a save belongs to one room): its length, 0 before the first connection. */
+int imoq_ap_seed(char* out, int size);
+/* Whether a location id is one of this slot's (as the server listed them). */
+int imoq_ap_has_location(long long id);
+/* A location was found: told to the server (now, or once connected). */
+void imoq_ap_check(long long id);
+/* The goal is done (StatusUpdate 30). */
+void imoq_ap_goal(void);
+/* From slot data: the event group whose ending is the goal, -1 before. */
+int imoq_ap_ending_group(void);
+/* Items received for this slot, in the server's order: how many there are, and item i's id and a
+   line for the player ("Book of Law from BlackRose"). */
+int imoq_ap_item_count(void);
+long long imoq_ap_item(int i, char* text, int size);
+/* What's at one of this slot's locations, for the player: "Sword for Friend", "Book of Law".
+   0 when not known yet, 1 an item of this slot's own, 2 another player's. */
+int imoq_ap_location_text(long long id, char* out, int size);
+/* The slot's locations (up to max of them): how many there are, 0 before the first connection. */
+int imoq_ap_locations(long long* out, int max);
+/* A line in the overlay's toasts. */
+void imoq_ap_toast(const char* text);
+
+#ifdef __cplusplus
+}
+#endif

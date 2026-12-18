@@ -319,6 +319,7 @@ int sceGsSwapDBuff(void* dbuff, int id)
     imoq_appearance_poll();
     imoq_drain_poll();
     imoq_debug_items_poll();
+    imoq_archipelago_poll();
     ps2::ui_state_poll(); // (UI mods' snapshot, while they draw: port/ps2/ui_state.cpp)
     // IMOQ_HASH_SWAPS=a,b,...: logs a hash of EE RAM at those game frames (determinism checks).
     static const char* hash_swaps = std::getenv("IMOQ_HASH_SWAPS");

@@ -8,6 +8,7 @@ void game_party_poll();      // debug_party.cpp
 void game_appearance_poll(); // appearance.cpp
 void game_drain_poll();      // debug_drain.cpp
 void game_debug_items_poll(); // debug_items.cpp
+void game_archipelago_poll(); // archipelago.cpp
 void game_body_change(int id); // body.cpp
 int game_body_change_pending();
 void game_look_set(const int* look); // appearance.cpp
@@ -34,6 +35,7 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->party_poll = game_party_poll;
     h->appearance_poll = game_appearance_poll;
     h->drain_poll = game_drain_poll;
+    h->archipelago_poll = game_archipelago_poll;
     h->debug_items_poll = game_debug_items_poll;
     h->body_change = game_body_change;
     h->body_change_pending = game_body_change_pending;
