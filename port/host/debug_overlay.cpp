@@ -2085,6 +2085,7 @@ void frame()
     }
     bool loot = !loot_offers.empty();
     bool toasts = host::overlay::pickup_toasts_update();
+    bool connection = connection_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
 #ifdef IMOQ_HAVE_ASSETS
@@ -2112,7 +2113,7 @@ void frame()
     SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
     // Run a final frame to release the software cursor and text focus.
     if (!wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
-        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !auto_marker && !touch::visible()) {
+        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !auto_marker && !touch::visible()) {
         g_showing = g_drawn = false;
         return;
     }
@@ -2248,6 +2249,9 @@ void frame()
     }
     if (toasts) {
         host::overlay::draw_pickup_toasts();
+    }
+    if (connection) {
+        draw_connection_notice();
     }
     if (auto_marker) {
         draw_auto_attack_marker();

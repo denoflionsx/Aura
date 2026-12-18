@@ -2397,6 +2397,8 @@ Status status()
         st.connected = g_session->connected();
         st.peers = g_session->peers();
         st.lobby = g_session->lobby_status();
+        st.quiet_ms = g_session->quiet_ms();
+        st.timeout_ms = g_session->timeout_ms();
     }
     return st;
 }

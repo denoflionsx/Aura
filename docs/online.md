@@ -66,6 +66,12 @@ simple, a persona can't also be invited as an AI party member in the same game.
 - **Pauses:** each game keeps running when its owner opens a menu. Only the local player's
   game pauses, which differs from single-player, where menus freeze the world. A party
   member's menu doesn't pause the leader's field.
+- **Lost connections:** a host sends at least every 100 ms, so a joined game that hears nothing
+  for 2 s shows a banner at the top of the picture counting down to the session's timeout (10 s).
+  When a joined session ends, a panel gives the reason until OK, Enter, Esc or 30 s, then an
+  `Offline: disconnected` badge stays in the top right until a session starts again
+  (`overlay_online.cpp` `connection_notice_update`, native and browser overlays; the log says
+  `[online] connection notice: ...`). Test: join a local `imoq_mmo`, then stop it.
 - **Discovery:** direct connection (`--host`, `--join address`), or a lobby server
   (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). The game
   uses the official lobby, `dothack.online`, unless `--lobby ADDRESS` (or `lobby =` in
