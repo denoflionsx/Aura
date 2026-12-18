@@ -2,7 +2,18 @@
 
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world. First version: Vol. 1,
 items only. The items Vol. 1's events give the player are shuffled. Event areas,
-treasure and Data Drain stay as they are. The game-side client isn't written yet.
+treasure and Data Drain stay as they are.
+
+The game's client:
+
+- `port/net/archipelago.cpp` (the runtime) holds the WebSocket to the room and
+  speaks the protocol in a thread of its own. Plain `ws://` only: no TLS yet, no
+  compression (the server warns about that), nothing in the browser build.
+- `port/game/archipelago.cpp` (the game) binds a save to the room, catches event
+  gifts that are locations (`evmng.cpp` 0x5d, 0x5e), gives received items at a calm
+  moment and reports the ending (0x94). Its state is a section at the end of the
+  save's extension file (`savext.cpp`, "AP01"), which older builds skip.
+- `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`.
 
 - `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the
   event scripts (through `mmo/data`'s event dumper), the item tables and the
@@ -30,3 +41,17 @@ SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python Generate.py --player_files_path ..
 
 `../players` holds one YAML per player, for example `name: Kite`, `game: Aura`, `Aura: {}`.
 To check the packed file, put `build/aura.apworld` in `src/custom_worlds/` in place of the link.
+
+### With the game
+
+```
+SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python MultiServer.py --host 0.0.0.0 --port 38281 --disable_save ../out/AP_<seed>.zip
+```
+
+Put `archipelago-server = localhost:38281` and `archipelago-slot = <name>` in the
+test folder's `imoq.ini`, then run the story runner from a kept save so events give
+items, for example `tools/runner/port_test.py --windows --test story --resume --from 10 --to 11
+"--game-args=--host --port 47950"` with `IMOQ_STORY_SAVES` pointing at a copy of the
+kept saves (the runner keeps new ones, bound to the room). The game's log shows each
+step under `[archipelago]`. Another slot's finds can be sent with a few lines of
+Python over the same protocol (a `Connect`, then `LocationChecks`).

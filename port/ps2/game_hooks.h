@@ -65,6 +65,7 @@ void imoq_appearance_poll(void);
 void imoq_drain_poll(void);
 void imoq_debug_items_poll(void);
 void imoq_randomizer_poll();
+void imoq_archipelago_poll(void);
 void imoq_body_change(int id);
 int imoq_body_change_pending(void);
 void imoq_look_set(const int* look);

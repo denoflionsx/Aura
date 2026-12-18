@@ -23,6 +23,18 @@ Aura: {}
 
 ## Connecting
 
-Start Aura, open Archipelago on the desktop, enter the server address, your slot
-name and the room password, and load or start the save to play the seed with.
-A save stays tied to the room it was started in.
+Add the room to `imoq.ini`, beside the game:
+
+```ini
+archipelago-server = archipelago.example.org:38281
+archipelago-slot = YourName
+archipelago-password =
+```
+
+Start Aura and load (or start) the save to play the seed with. The first save
+that loads into The World, or gets an item from an event, while the room is
+connected belongs to that room from then on. A save of another room keeps its
+items to itself.
+
+Only `ws://` rooms work for now: rooms hosted on archipelago.gg need `wss://`,
+which comes later. The browser version doesn't connect yet.

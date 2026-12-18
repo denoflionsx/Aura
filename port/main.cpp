@@ -279,6 +279,9 @@ std::vector<std::string> load_config(const std::string& path)
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
             continue;
         }
+        if (key == "archipelago-server" || key == "archipelago-slot" || key == "archipelago-password" || key == "archipelago-uuid") {
+            continue; // (port/net/archipelago.cpp reads them)
+        }
         const ConfigKey* k = nullptr;
         for (const ConfigKey& c : kConfigKeys) {
             k = key == c.key ? &c : k;

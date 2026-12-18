@@ -38,6 +38,7 @@ static constexpr unsigned int kMagic = 0x58514D49; // "IMQX"
 static constexpr unsigned int kVersion = 8;
 static constexpr u32 kAcquisitionTag = 0x31514341; // "ACQ1"
 static constexpr u32 kRandomizerTag = 0x31444E52; // "RND1"
+static constexpr u32 kArchipelagoTag = 0x31305041; // "AP01"
 static constexpr int kMaxEnemyKills = 99;
 
 namespace {
@@ -115,6 +116,18 @@ public:
         return !input.empty();
     }
 
+    bool At(u32 tag) const
+    {
+        return input.size() >= sizeof(tag) && memcmp(input.data(), &tag, sizeof(tag)) == 0;
+    }
+
+    void Archipelago_Field(u32& value)
+    {
+        if (Ok() && More() && !At(kAcquisitionTag) && !At(kRandomizerTag)) {
+            value = U32();
+        }
+    }
+
     bool Ok() const
     {
         return valid;
@@ -137,6 +150,7 @@ void ccSaveExtension::Clear()
     eventStatus.clear();
     tableValues.clear();
     keyItems.clear();
+    archipelago = {};
     acquisitionOrder.clear();
     randomizer.clear();
     extraSections.clear();
@@ -214,6 +228,23 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
     for (signed char n : keyItems) {
         w.U32(static_cast<unsigned char>(n));
     }
+    if (!archipelago.seed.empty()) {
+        w.U32(kArchipelagoTag);
+        w.Count(archipelago.seed.size());
+        for (char c : archipelago.seed) {
+            w.U32(static_cast<unsigned char>(c));
+        }
+        w.U32(archipelago.applied);
+        w.U32(archipelago.goal);
+        w.Count(archipelago.checked.size());
+        for (unsigned int id : archipelago.checked) {
+            w.U32(id);
+        }
+        w.Count(archipelago.locations.size());
+        for (unsigned int id : archipelago.locations) {
+            w.U32(id);
+        }
+    }
     for (u32 word : extraSections) {
         w.U32(word);
     }
@@ -280,6 +311,27 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
     }
     for (u32 count = reader.Count(); count; --count) {
         keyItems.push_back(static_cast<s8>(reader.U32()));
+    }
+    if (reader.Ok() && reader.At(kArchipelagoTag)) {
+        reader.U32();
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.seed.push_back(static_cast<char>(reader.U32()));
+        }
+        archipelago.applied = reader.U32();
+        archipelago.goal = reader.U32() != 0;
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.checked.push_back(reader.U32());
+        }
+        for (u32 count = reader.Count(); count; --count) {
+            archipelago.locations.push_back(reader.U32());
+        }
+        // Older AP01 records may end before any optional field.
+        for (u32& base : archipelago.bases) {
+            reader.Archipelago_Field(base);
+        }
+        reader.Archipelago_Field(archipelago.drainShuffled);
+        reader.Archipelago_Field(archipelago.sprint);
+        reader.Archipelago_Field(archipelago.ending);
     }
     while (reader.Ok() && reader.More()) {
         const u32 word = reader.U32();

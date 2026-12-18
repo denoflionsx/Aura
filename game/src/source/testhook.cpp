@@ -313,13 +313,22 @@ int SaveFormatCheck()
         return kMalformedAccepted;
     }
 
-    const u32 shared[] = { 0x58514D49, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0x31305041, 1, 'A', 0, 0, 0, 0 };
-    if (copy.Read(reinterpret_cast<const u8*>(shared), sizeof(shared)) != ccSaveExtension::ReadResult::Ok) {
+    // Short AP01, with ACQ1 appended by a build that preserves the room as opaque data.
+    const u32 migrated[] = { 0x58514D49, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0x31305041, 1, 'A', 0, 0, 0, 0, 0x31514341, 1, (10u << 16) | 6 };
+    if (copy.Read(reinterpret_cast<const u8*>(migrated), sizeof(migrated)) != ccSaveExtension::ReadResult::Ok || copy.Acquisition_Order(10, 6) != 1
+        || copy.archipelago.seed.size() != 1 || copy.archipelago.seed[0] != 'A') {
+        return kRoundTripFailed;
+    }
+
+    // Preserve every room field, including any beyond those known to this build.
+    const u32 room[] = { 0x58514D49, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0x31305041, 1, 'B', 4, 1, 1, 5, 1, 6, 1, 2, 3, 4, 5, 1, 2, 116, 0x12345678 };
+    if (copy.Read(reinterpret_cast<const u8*>(room), sizeof(room)) != ccSaveExtension::ReadResult::Ok || !copy.acquisitionOrder.empty()) {
         return kRoundTripFailed;
     }
     copy.Record_Acquisition(10, 6);
-    u8 extended[sizeof(shared) + 3 * sizeof(u32)];
-    if (copy.Write(extended, sizeof(extended)) != sizeof(extended) || memcmp(extended, shared, sizeof(shared))
+    const u32 order[] = { 0x31514341, 1, (10u << 16) | 6 };
+    u8 extended[sizeof(room) + sizeof(order)];
+    if (copy.Write(extended, sizeof(extended)) != sizeof(extended) || memcmp(extended, room, sizeof(room)) || memcmp(extended + sizeof(room), order, sizeof(order))
         || copy.Read(extended, sizeof(extended)) != ccSaveExtension::ReadResult::Ok || copy.Acquisition_Order(10, 6) != 1) {
         return kRoundTripFailed;
     }
