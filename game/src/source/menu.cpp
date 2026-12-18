@@ -76,6 +76,7 @@ static inline int PC_MenuWait(short& wc)
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
 int PC_ApStatue(int field, int dungeon); // port/game/archipelago.cpp: an event area's statue that is an Archipelago location (found): 1
+int PC_ApChest(int field, int dungeon, int floor, int room, float x, float y); // port/game/archipelago.cpp: the same for a chest
 void PC_HudEnd();
 
 #include "system/fade.h"
@@ -15359,6 +15360,7 @@ void ccMenuCtrl::Disp()
         }
 
         // trapNum set, or 1 in 8, rolls from the danger list
+        static int g_apChest; // the chest opened is an Archipelago location (PC_ApChest)
         void ccMenuCtrl::ItemBoxMenu()
         {
             ccEntryParam* ent;
@@ -15367,12 +15369,16 @@ void ccMenuCtrl::Disp()
                 cmndTargetFix = 1;
                 itemNum = -1;
                 trapNum = -1;
+                g_apChest = 0;
                 if (cmndTarget) {
                     PC_NetLootBox(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                     ent = &((ccEntryObj*)cmndTarget)->entParam;
                     itemNum = ent->param[1];
                     trapNum = ent->param[2];
+                    if (ent->entRoot == 0 && worldman->GetEventAreaNumber()) { // (an event area's chest: opened once)
+                        g_apChest = PC_ApChest(worldman->GetEventAreaNumber(), ent->areaNum, ent->floor, ent->block, ent->pos[0], ent->pos[1]);
+                    }
                 }
                 ccChangeCmndTarget(0);
                 waitCount = 0;
@@ -15408,6 +15414,12 @@ void ccMenuCtrl::Disp()
                 }
 
                 AddItemBoxCount(saveData);
+                if (g_apChest) { // (its item is the Archipelago room's: the find)
+                    ccSeOn(74);
+                    ccSpcMessageOpenTreasureBox();
+                    CloseMenu();
+                    break;
+                }
                 if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
                     CloseMenu();
                     break;
@@ -15507,6 +15519,12 @@ void ccMenuCtrl::Disp()
             case 6:
                 itemNum = AreaItem(itemNum, 2);
                 AddItemBoxCount(saveData);
+                if (g_apChest) { // (its item is the Archipelago room's: the find)
+                    ccSeOn(74);
+                    ccSpcMessageOpenTreasureBox();
+                    CloseMenu();
+                    break;
+                }
                 if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
                     CloseMenu();
                     break;

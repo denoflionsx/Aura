@@ -1,9 +1,9 @@
 # Archipelago world
 
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
-the items Vol. 1's events give the player, the keywords of its event areas, and the
-fixed treasure of their Gott Statues. Chests, the statues' random items and Data Drain
-stay as they are.
+the items Vol. 1's events give the player, the keywords of its event areas, the fixed
+treasure of their Gott Statues, and their dungeons' chests. The statues' random items,
+the chests of ordinary areas and Data Drain stay as they are.
 
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
@@ -11,6 +11,10 @@ stay as they are.
   area's events, statue and the story after it need its keyword.
 - A statue in an event area is a location: its fixed treasure is the room's, its two
   random items stay the player's. It opens once per save, as in the game.
+- A chest an event area's dungeon places (its table in `dungeon.cpp`, not the random
+  ones) is a location, opened once per save; a fixed item it held is in the pool. The
+  remedies in Putrid Hot-blooded Scaffold's chests stay there: Vol. 1's event 22 needs
+  them in that area, as the game itself keeps them.
 
 The game's client:
 
@@ -24,8 +28,9 @@ The game's client:
   thread); a page served over https can open only `wss://` rooms.
 - `port/game/archipelago.cpp` (the game) binds a save to the room, catches event
   gifts that are locations (`evmng.cpp` 0x5d, 0x5e), keywords shown or added by events
-  (0x5a, 0x59: `PC_ApKeyword`) and opened statues (`menu.cpp` ItemIdolMenu:
-  `PC_ApStatue`), gives received items (a keyword opens its area: `SetGateList` and its
+  (0x5a, 0x59: `PC_ApKeyword`), opened statues (`menu.cpp` ItemIdolMenu:
+  `PC_ApStatue`) and chests (ItemBoxMenu: `PC_ApChest`, the chest found by its room and
+  spot in the dungeon's table), gives received items (a keyword opens its area: `SetGateList` and its
   three words) at a calm moment and reports the ending (0x94). Its state is a section at the end of the
   save's extension file (`savext.cpp`, "AP01"), which older builds skip.
 - `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`, which
@@ -36,12 +41,13 @@ The game's client:
 - `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the
   event scripts (through `mmo/data`'s event dumper), the item tables, the event areas
   (`TEXT/world_man.json`: words, virus cores) and the statue rooms' treasure (room type
-  14 in `game/src/source/dungeon.cpp`'s tables). Ids come from the game's own numbers, so they stay
+  14 in `game/src/source/dungeon.cpp`'s tables) and their chests (gimmicks of type 0). Ids come from the game's own numbers, so they stay
   the same on every export:
   - item: category * 1000 + id + 1
   - location: event group * 100000 + category * 1000 + id + 1
   - keyword: category 16, the area's number as id (item 16000 + area + 1)
   - statue: 30000000 + area * 10 + dungeon
+  - chest: 31000000 + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 - `build_apworld.py` packs `build/aura.apworld`, with the manifest fields
   Archipelago needs from 0.7.0 on.
 
@@ -87,3 +93,7 @@ Event G11 needs Holy Ground's keyword: give the slot `start_inventory:
 A statue: `IMOQ_TEST_STATUE=CODE` (docs/testing.md) gates from town to event area CODE,
 goes to its statue room and opens the statue, for example with `--quick-start 1` and a
 save past G11; the log shows `area 14's Gott Statue is location 30000140`.
+`IMOQ_TEST_CHEST=CODE` does the same for the area's first chest (`area 14's chest 1 is
+location 31014000`). Event areas match only on their own server: a save past Vol. 1's
+Δ server areas gates to ordinary areas with those words. A kept save bound to an older
+room can be freed by cutting its `dhext` file at the `AP01` section.

@@ -223,10 +223,12 @@ int game_warp_info(int* here, int* points, int max, int* busy)
 // would (menu.cpp ItemIdolMenu). Logged as [statue].
 void test_statue_frame()
 {
-    static int code = -1, state, wait;
+    static int code = -1, state, wait, chest;
     if (code < 0) {
         const char* e = getenv("IMOQ_TEST_STATUE");
-        code = e && atoi(e) > 0 ? atoi(e) : 0;
+        const char* c = getenv("IMOQ_TEST_CHEST"); // (the same for the area's first chest)
+        chest = !(e && atoi(e) > 0) && c && atoi(c) > 0;
+        code = chest ? atoi(c) : e && atoi(e) > 0 ? atoi(e) : 0;
     }
     if (!code || state == 4 || !saveData || !game || !worldman || !ccMenu || !g_entCtrl || !plw.pw || game->request[0] || !game->enableReset
         || !eventMng || eventMng->puppetShow) {
@@ -261,16 +263,32 @@ void test_statue_frame()
         return;
     }
     DUNGEON* d = game->area == 2 ? worldman->Current_Dungeon() : nullptr;
+    // (a chest the dungeon's table placed: entRoot 0, gimmick 0)
+    auto wanted = [](ccEntryObj* o) { return chest ? o->entParam.id == 0 && o->entParam.entRoot == 0 : o->entParam.id >= 0x26 && o->entParam.id <= 0x2B; };
     if (d && state == 2) {
+        int floor = d->symFloor, room = d->symBlock;
+        if (chest) {
+            ccEntryObj* o = g_entCtrl->gimHead;
+            for (int i = 0; i < g_entCtrl->gimNum && o && !wanted(o); i++) {
+                o = o->next;
+            }
+            if (!o || !wanted(o)) {
+                ps2_log("[statue] IMOQ_TEST_CHEST: no chest in area %d", code);
+                state = 4;
+                return;
+            }
+            floor = o->entParam.floor;
+            room = o->entParam.block;
+        }
         state = 3;
-        ps2_log("[statue] IMOQ_TEST_STATUE: to the statue room, floor %d room %d", d->symFloor, d->symBlock);
-        game_warp_to(code, d->symFloor, d->symBlock);
+        ps2_log("[statue] IMOQ_TEST_STATUE: to the %s room, floor %d room %d", chest ? "chest's" : "statue", floor, room);
+        game_warp_to(code, floor, room);
         return;
     }
     if (d && (state == 3 || state == 5)) {
         ccEntryObj* o = g_entCtrl->gimHead;
         for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
-            if (o->entParam.id < 0x26 || o->entParam.id > 0x2B) {
+            if (!wanted(o)) {
                 continue;
             }
             if (!o->objFlag) { // (another room's statue: the game runs only those in Kite's room)
@@ -292,25 +310,25 @@ void test_statue_frame()
                 plw.pw->W2MPos(plw.pw->pos, plw.pw->pos);
                 ZERO_VECTOR(plw.pw->posP);
                 state = 5; // (beside it first: a target once the game has listed what's near Kite)
-                ps2_log("[statue] IMOQ_TEST_STATUE: beside the statue");
+                ps2_log("[statue] IMOQ_TEST_STATUE: beside the %s", chest ? "chest" : "statue");
                 return;
             }
             ccChangeCmndTarget(o);
             if (cmndTarget != o) {
-                ps2_log("[statue] IMOQ_TEST_STATUE: the statue isn't a target yet");
+                ps2_log("[statue] IMOQ_TEST_STATUE: the %s isn't a target yet", chest ? "chest" : "statue");
                 return;
             }
             state = 4;
             cmndTargetFix = 1; // (as the command's own Action does: the target stays it)
-            ccMenu->openReqNum = kMenuOpenNoWindow | kMenuItemIdol;
+            ccMenu->openReqNum = kMenuOpenNoWindow | (chest ? kMenuItemBox : kMenuItemIdol);
             ccMenu->mode = 1;
             ccMenu->firstTime = 1;
             plw.pw->pauseSW = 1;
-            ps2_log("[statue] IMOQ_TEST_STATUE: opening the statue (gimmick %d, event entry %d, item %d, dungeon %d, unopened %d)", o->entParam.id,
-                (int)o->entParam.param[0], (int)o->entParam.param[1], o->entParam.areaNum, (int)o->entParam.param[2]);
+            ps2_log("[statue] IMOQ_TEST_STATUE: opening the %s (gimmick %d, event entry %d, item %d, dungeon %d, unopened %d)",
+                chest ? "chest" : "statue", o->entParam.id, (int)o->entParam.param[0], (int)o->entParam.param[1], o->entParam.areaNum, (int)o->entParam.param[2]);
             return;
         }
-        ps2_log("[statue] IMOQ_TEST_STATUE: no statue here yet");
+        ps2_log("[statue] IMOQ_TEST_STATUE: no %s here yet", chest ? "chest" : "statue");
     }
 }
 
