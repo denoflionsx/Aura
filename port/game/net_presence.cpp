@@ -616,6 +616,28 @@ int PC_NetAvatarChar(ccChar* c)
     return 0;
 }
 
+// ui_state.cpp (game.npcs, issue #25): other players' avatars, as their names show over them (not
+// while mostly warped away), up to max; their peers in peers. They aren't on the command list
+// game.npcs walks (create takes them off it, so Action doesn't reach them); a server's script
+// NPCs are on it already and left out here.
+int PC_NetAvatarList(ccChar** chars, int* peers, int max)
+{
+    if (!g_init) {
+        return 0;
+    }
+    int n = 0;
+    for (int i = 0; i < kSlots && n < max; i++) {
+        const Slot& s = g_slots[i];
+        if (s.peer < 0 || s.peer >= IMOQ_NPC_PEER_BASE || !s.pc || s.owner != g_entCtrl || s.pc->transrate < 0.5f) {
+            continue;
+        }
+        chars[n] = (ccChar*)s.pc;
+        peers[n] = s.peer;
+        n++;
+    }
+    return n;
+}
+
 // message.cpp (ccChatMsg::Disp): how high over c its chat bubble goes. The game uses 0.9 of the
 // character's height; Kite's is his own, so in another body his bubble goes just above that
 // body's top instead (other players' avatars carry a height that puts theirs over the name).

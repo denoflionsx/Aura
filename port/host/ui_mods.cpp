@@ -2419,7 +2419,7 @@ end)
         ast.opt_item[2] = (3 << 16) | 7, ast.opt_item_count[2] = 4; // (an item row, as the Springs of Myst's list has: request 56)
         ast.npc_count = 1; // (game.npcs)
         std::snprintf(ast.npcs[0].name, sizeof ast.npcs[0].name, "Monsieur");
-        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99;
+        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99, ast.npcs[0].peer = -1;
         ast.status = 5;
         ast.cutscene = 1;
         ast.dialog_kind = 3;
