@@ -381,8 +381,13 @@ Steps, each checked against the real client before the next:
   stands at the layout's start point. **Listed change, respawn:** a group all killed comes back
   `--respawn` seconds on (300; 30 until 2026-12-12), only once no player is within 3000; a used
   portal can open again after the same wait and once everyone has left it (`Spawner::again`:
-  before, it opened again under the player who had just beaten it). A player arriving while a portal is cleared (back from town before the field closed, a
-  minute after its last player left) is told so (kLoot 6, `what` 2: `send_used_portals`), and
+  before, it opened again under the player who had just beaten it). **A field nobody is in** has
+  its cleared portals and groups ready again for whoever arrives next (`Field::refresh_spawners`,
+  2026-12-18), as the game makes a field anew each visit: a player downed there and back from
+  town at once (before the field closed, a minute after its last player left) found the portals
+  they'd cleared gone and nothing coming for 300 s; the dungeon, always a new floor, had enemies.
+  Event portals, dungeon rooms and a portal whose box isn't opened stay as they are. A player
+  arriving while someone else is there and a portal is cleared is told so (kLoot 6, `what` 2: `send_used_portals`), and
   their game, which loaded the field fresh, takes that circle away (`PC_NetCircleUsed`). When a
   cleared portal is back, everyone there hears so (`what` 3) and their games make its circle again
   as it was (`circle_back`, from the parameters kept as it went). Without a layout (a field the tables don't know) the old ring spawners stay. Live
