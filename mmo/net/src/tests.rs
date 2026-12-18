@@ -107,6 +107,32 @@ fn a_leaving_guest_is_announced() {
 }
 
 #[test]
+fn a_server_runs_many_places_and_a_game_sees_only_its_own() {
+    // 16 places were the most: past them no field or floor opened. Now VIRTUAL_COUNT, and a game
+    // whose view the server picks sees only the place it's given, not all of them.
+    let mut h = host(6);
+    h.views_set_only = true;
+    let addr = h.local_addr().unwrap();
+    for i in 0..VIRTUAL_COUNT {
+        assert!(h.add_virtual(VIRTUAL_FIRST + i, &format!("Field {i}")));
+    }
+    assert!(VIRTUAL_COUNT > 16 && h.free_virtual().is_none());
+    assert!(!h.add_virtual(VIRTUAL_FIRST + VIRTUAL_COUNT, "one too many"));
+    let mut a = Guest::connect(addr, "Alice", 6, "c").unwrap();
+    let (mut hev, mut gev) = (Vec::new(), vec![Vec::new()]);
+    assert!(pump(&mut h, &mut [&mut a], &mut hev, &mut gev, |h, _| h.iter().any(|e| matches!(e, Event::Joined { .. }))));
+    let alice = conn(&h, "Alice");
+    let last = VIRTUAL_FIRST + VIRTUAL_COUNT - 1;
+    h.set_view(alice, vec![last]);
+    let (mut hev, mut gev) = (Vec::new(), vec![Vec::new()]);
+    assert!(pump(&mut h, &mut [&mut a], &mut hev, &mut gev, |_, g| g[0].iter().any(|e| matches!(e, Event::Joined { name, .. } if *name == format!("Field {}", VIRTUAL_COUNT - 1)))));
+    let fields = gev[0].iter().filter(|e| matches!(e, Event::Joined { name, .. } if name.starts_with("Field "))).count();
+    assert_eq!(fields, 1, "only its own place");
+    h.remove_virtual(VIRTUAL_FIRST + 3);
+    assert_eq!(h.free_virtual(), Some(VIRTUAL_FIRST + 3));
+}
+
+#[test]
 fn a_virtual_peer_joins_speaks_and_is_spoken_to() {
     let mut h = host(6);
     let addr = h.local_addr().unwrap();

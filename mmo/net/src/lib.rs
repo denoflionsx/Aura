@@ -102,10 +102,12 @@ const WIRE_ALL: u8 = 0xFF;
 pub const OUT_OF_VIEW: u8 = 0xFE;
 pub const MAX_MESSAGE: usize = 1024;
 pub const SYSTEM_CHANNEL: u8 = 0xFF;
-/// Peer ids from here up are the host's own virtual peers (`Host::add_virtual`): guests get 1..16.
-/// The host's virtual peers' ids (each guest numbers them itself).
+/// Peer ids from here up are the host's own virtual peers (`Host::add_virtual`: an mmo server's
+/// places, each field or dungeon floor it runs); guests' are below. Each guest numbers them
+/// itself, and sees only those its view holds (its own place), so their count doesn't take from
+/// the game's 31 peers. (16 was the most places at once: past them no field or floor opened.)
 pub const VIRTUAL_FIRST: Peer = 0xF000;
-pub const VIRTUAL_COUNT: Peer = 16;
+pub const VIRTUAL_COUNT: Peer = 256;
 const MAX_PACKET: usize = 1200;
 const KEEPALIVE_MS: i64 = 100;
 const CONNECT_RETRY_MS: i64 = 250;
