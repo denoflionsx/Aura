@@ -8,12 +8,17 @@
 //    (no menu, no scene), each once: the save counts how many it has;
 //  - an area keyword the room holds (the slot has a location for it: an event's 0x5a) isn't given
 //    by any event (0x59, 0x5a): the shown one is a find; the room sends the keyword as an item;
+//  - a member address the room holds (an event's 0x50 for it is a location) isn't given by any
+//    event: the event's is a find, and the room sends the address as an item (the member can
+//    then be invited); the event's own call (0x51, 0x52) still happens;
 //  - an event area's Gott Statue that is a location gives its two random treasures, not its fixed
-//    one: opening it is the find (menu.cpp ItemIdolMenu);
+//    one: opening it is the find (menu.cpp ItemIdolMenu); a chest that is one gives nothing of its
+//    own (ItemBoxMenu);
 //  - reaching the goal's ending (0x94 in its event group) tells the server.
 // Ids, as archipelago/export_world.py works them out: an item is category * 1000 + id + 1 (an
-// area keyword: category 16, id its area code); a location group * 100000 + category * 1000 +
-// id + 1, a statue 30000000 + area code * 10 + dungeon.
+// area keyword: category 16, id its area code; a member address: category 17, id the member); a
+// location group * 100000 + category * 1000 + id + 1, a statue 30000000 + area code * 10 +
+// dungeon, a chest 31000000 + area code * 1000 + dungeon * 100 + its place.
 #include "portability.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
@@ -47,6 +52,7 @@ namespace {
 
 constexpr int kVol1Ending = 31;
 constexpr int kKeywords = 16;               // the keywords' item and location category
+constexpr int kMembers = 17;                // the member addresses' item and location category
 constexpr unsigned kStatueBase = 30000000;
 constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 
@@ -160,6 +166,29 @@ bool keyword_held(int code)
     return false;
 }
 
+// Whether the room holds member code's address: the slot has an address location for it.
+bool member_held(int code)
+{
+    for (unsigned loc : saveExt.archipelago.locations) {
+        if (loc < kStatueBase && (loc - 1) / 1000 % 100 == kMembers && static_cast<int>((loc - 1) % 1000) == code) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A member address item: what the event would have done (evmng.cpp 0x50), the member listed
+// (partyMemberFlag: invitable) and their level kept up with Kite's (partyMemberExp).
+void give_member(int code)
+{
+    if (code <= 0 || code >= 21) {
+        ps2_log("[archipelago] member address %d: no such member", code);
+        return;
+    }
+    saveData->partyMemberFlag |= 1 << code;
+    saveData->partyMemberExp |= 1 << code;
+}
+
 // A keyword item: what the event would have done (evmng.cpp 0x59), the area added to its server's
 // gate list and its three words known.
 void give_keyword(int code)
@@ -190,6 +219,21 @@ int PC_ApKeyword(int grp, int code, int shown)
     if (shown && contains(saveExt.archipelago.locations, loc)) {
         char what[64];
         snprintf(what, sizeof what, "event %d's keyword for area %d", grp, code);
+        found(loc, what);
+    }
+    return 1; // (held back: the room sends it)
+}
+
+int PC_ApMember(int grp, int code)
+{
+    attach();
+    if (!bound() || !member_held(code)) {
+        return 0;
+    }
+    unsigned loc = static_cast<unsigned>(grp * 100000 + kMembers * 1000 + code + 1);
+    if (contains(saveExt.archipelago.locations, loc)) {
+        char what[64];
+        snprintf(what, sizeof what, "event %d's member address %d", grp, code);
         found(loc, what);
     }
     return 1; // (held back: the room sends it)
@@ -308,6 +352,9 @@ void game_archipelago_poll()
         int category = static_cast<int>((item - 1) / 1000), id = static_cast<int>((item - 1) % 1000);
         if (category == kKeywords) {
             give_keyword(id);
+        }
+        else if (category == kMembers) {
+            give_member(id);
         }
         else {
             saveData->AddItem(0, category, id, 1);
