@@ -47,6 +47,8 @@
 #include "source/gimmick.h"
 #include "source/sdmng.h"
 #include "source/skill.h"
+#include "source/event.h"
+#include "source/boss.h"
 #include "stdio.h"
 #include "stdlib.h"
 #include "string.h"
@@ -57,6 +59,15 @@ extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp: bounds f
 extern "C" int PC_NetEntryValid(int type, int id);
 
 extern "C" void ps2_log(const char* fmt, ...);
+extern "C" int PC_ServerMode(void);                               // port/ps2/display_opts.cpp
+float PC_ServerNearest(float* pos);                               // port/game/server_world.cpp
+int PC_ServerHit(ccChar* target, ccChar* by, int t, int p0);
+ccChar* PC_ServerProxyOf(int peer);
+int PC_ServerHitCap(int peer, ccChar* e, int skill);
+int PC_CondSize();                                   // port/game/net_actions.cpp: condition notes
+void PC_CondRead(ccChar* c, void* out);
+unsigned long long PC_CondSig(const void* note);
+void PC_CondPut(ccChar* c, const void* note, const char* who);
 ccChar* PC_NetMemberCharOf(int peer); // port/game/net_members.cpp
 void PC_NetBubble(ccChar* c, const char* text); // port/game/net_presence.cpp
 void PC_NetForceGateOut();
@@ -100,6 +111,13 @@ bool in_field()
     return game && worldman && g_entCtrl && (game->area == 1 || game->area == 2);
 }
 
+// Whether this game shares its field with others through an owner (a dedicated server running
+// it, or a party's leader): docs/server.md.
+bool shared()
+{
+    return imoq_field_owner() >= 0;
+}
+
 // Whether a player in state s is where Kite is.
 bool same_place(const imoq_avatar_state& s)
 {
@@ -119,7 +137,7 @@ void refresh_members()
     imoq_remote r[IMOQ_MAX_REMOTES];
     int n = imoq_presence_remotes(r, IMOQ_MAX_REMOTES);
     for (int i = 0; i < n; i++) {
-        if (r[i].has_state && imoq_party_has(r[i].peer) && same_place(r[i].state)) {
+        if (r[i].has_state && imoq_field_has(r[i].peer) && same_place(r[i].state)) {
             g_member_pos[g_member_n][0] = r[i].state.pos[0];
             g_member_pos[g_member_n][1] = r[i].state.pos[1];
             g_member_peer[g_member_n] = r[i].peer;
@@ -438,15 +456,84 @@ bool leader_here()
     return false;
 }
 
-// Whether the field's owner is where Kite is (the owner is the leader).
+// Whether the field's owner is where Kite is: a dedicated server owns a field only for those in
+// the place it runs (online.cpp: kServe), a leader where its presence says.
 bool owner_here()
 {
-    return leader_here();
+    int owner = imoq_field_owner();
+    if (imoq_party_in() && owner == imoq_party_leader()) {
+        return leader_here();
+    }
+    return owner >= 0;
+}
+
+// Testing switches that play Kite's part against the owner's enemies (each frame, a player's game).
+void test_hits()
+{
+    ccChar* boss_char(); // (below)
+    // IMOQ_TEST_AUTOHIT=1 (testing): every second and a half Kite hits the nearest of the owner's
+    // enemies as his attack would (the hit goes the way a real one does: PC_NetAffect).
+    static int autohit = -1;
+    if (autohit < 0) {
+        const char* e = getenv("IMOQ_TEST_AUTOHIT");
+        autohit = e && *e && *e != '0' ? 1 : 0;
+    }
+    static int tick;
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (autohit && kite && ++tick % 45 == 0) {
+        Puppet* best = 0;
+        float bd = 1e18f;
+        for (int i = 0; i < kMax; i++) {
+            if (g_pup[i].e && g_pup[i].alive && !g_pup[i].target.dead) {
+                float dx = g_pup[i].e->pos[0] - kite->pos[0], dy = g_pup[i].e->pos[1] - kite->pos[1];
+                if (dx * dx + dy * dy < bd) {
+                    bd = dx * dx + dy * dy;
+                    best = &g_pup[i];
+                }
+            }
+        }
+        if (best) {
+            best->e->EntryAffect(kite, 1, kite->CalcBattleDamage(best->e, 1, 1.0f, -1), 1, 0);
+        }
+        else if (ccChar* b = boss_char()) { // (the story's boss: milestone 6d)
+            b->EntryAffect(kite, 1, kite->CalcBattleDamage(b, 1, 1.0f, -1), 1, 0);
+        }
+    }
+    // IMOQ_TEST_DRAIN=1 (testing, milestone 6d): Kite Data Drains an owner's enemy whose protection
+    // is broken here, as the Data Drain scene's hit goes (affect 13: PC_NetAffect), once each.
+    static int drain = -1;
+    if (drain < 0) {
+        const char* e = getenv("IMOQ_TEST_DRAIN");
+        drain = e && *e && *e != '0' ? 1 : 0;
+    }
+    static int boss_hits, boss_drained;
+    ccChar* b = boss_char();
+    if (!b) {
+        boss_hits = boss_drained = 0;
+    }
+    else if (autohit && tick % 45 == 0) {
+        boss_hits++;
+    }
+    if (drain && kite && b && !boss_drained && boss_hits >= 10) { // the story's boss: after ten hits
+        boss_drained = 1;
+        ps2_log("[combat] IMOQ_TEST_DRAIN: Data Drain on the owner's boss");
+        b->EntryAffect(kite, 13, 0, 0, 0);
+    }
+    if (drain && kite && tick % 45 == 20) {
+        for (int i = 0; i < kMax; i++) {
+            Puppet& p = g_pup[i];
+            if (p.e && p.alive && !p.target.dead && !p.draining && p.e->eParam.PPcount > 0) {
+                ps2_log("[combat] IMOQ_TEST_DRAIN: Data Drain on the owner's enemy %d", p.id);
+                p.e->EntryAffect(kite, 13, 0, 0, 0);
+                break;
+            }
+        }
+    }
 }
 
 void follow()
 {
-    bool mirror = imoq_party_in() && !imoq_field_owning() && owner_here() && !game->request[0];
+    bool mirror = shared() && !imoq_field_owning() && owner_here() && !game->request[0];
     if (!mirror) {
         if (g_mirror) {
             ps2_log("[combat] not following the field owner's enemies");
@@ -466,6 +553,7 @@ void follow()
     int n = imoq_enemies_take(list, kMax, &zone, &floor, &block);
     int hz, hf, hb;
     here(&hz, &hf, &hb);
+
     if (n < 0 || zone != hz || floor != hf || block != hb) {
         return; // nothing new, or about another place (the leader moving on)
     }
@@ -506,6 +594,32 @@ void follow()
     }
 }
 
+// A boss (docs/server.md, milestone 6d): the story's (evmng.cpp: ccBossEntryStart), a thread's own
+// object, not one of the enemies sent. It goes by its own number; the owner sends players its HP
+// (kBossState: HP, most HP, 1 there) and where it is (kBossPos: x, y, z) a few times a second.
+// Each player's game runs its own copy of the boss (the event that starts it plays there too),
+// which shows the fight: its HP and place follow the owner's, its hits don't land (the owner's
+// boss's come as hits do), and Kite's hits and drains on it go to the owner's.
+const int kBossId = 9999;
+const int kBossState = 6000;
+const int kBossPos = 6001;
+int g_boss_hp, g_boss_max, g_boss_age = 9999;
+float g_boss_pos[3];
+
+// The story's boss here, while it fights (its thread's object: evmng.cpp, bossTscb), or 0.
+ccChar* boss_char()
+{
+    static ccTscb* seen;
+    if (eventMng && eventMng->bossTscb != seen) {
+        seen = eventMng->bossTscb;
+        ps2_log("[combat] the story's boss %d: %s", eventMng->bossEntry, seen ? "starts" : "gone");
+    }
+    if (!eventMng || !eventMng->bossTscb || eventMng->bossTscb->param[0] || !eventMng->bossTscb->param[1]) {
+        return 0;
+    }
+    return (ccBoss*)eventMng->bossTscb->param[1];
+}
+
 // ---- Hits ----
 
 bool g_applying; // applying a hit from the network (PC_NetAffect lets it through)
@@ -523,6 +637,9 @@ ccEntryObj* sent_obj(int id)
 
 int sent_id(ccChar* c)
 {
+    if (c && c == boss_char()) {
+        return kBossId;
+    }
     for (int i = 0; i < kMax; i++) {
         if (g_sent[i].obj && (ccChar*)g_sent[i].obj == c) {
             return g_sent[i].id;
@@ -577,7 +694,7 @@ void show_to_members(int id, int t, int p0, int except)
         return;
     }
     int mem[4];
-    int n = imoq_party_members(mem, 4);
+    int n = imoq_field_players(mem, 4);
     for (int i = 0; i < n; i++) {
         if (mem[i] != except) {
             imoq_affect_send(mem[i], id, kShowOnly + t, p0, 0, 0);
@@ -658,8 +775,112 @@ bool cure(ccChar* target, int skill)
     return true;
 }
 
+// Heals and revivals landing on Kite, which his reported HP gains say they were (hp_authority:
+// the server judges each kind).
+int g_claim_heal;    // a heal's amount not yet seen in his HP
+bool g_claim_revive; // a revival not yet seen
+int g_claim_age;     // frames they have waited
+int g_claim_cond;    // what changed his conditions lately (IMOQ_COND_CURE, IMOQ_COND_SKILL), for cond_authority
+int g_claim_cond_age;
+
+void note_claim(ccChar* target, int t, int p0)
+{
+    if (target != ccPartyManager.GetMemberChar(0)) {
+        return;
+    }
+    if (t == 7 && p0 > 0) {
+        g_claim_heal += p0;
+        g_claim_age = 0;
+    }
+    else if (t == 20) {
+        g_claim_revive = true;
+        g_claim_age = 0;
+    }
+    else if (t == 0x10) { // a cure (skill.cpp: RecoverySystem; Antidote, Restorative)
+        g_claim_cond |= IMOQ_COND_CURE;
+        g_claim_cond_age = 0;
+    }
+    else if (t == 0x11 || t == 0x12) { // a condition skill took (a buff, or worse)
+        g_claim_cond |= IMOQ_COND_SKILL;
+        g_claim_cond_age = 0;
+    }
+}
+
+// Each frame in a server's field: Kite's conditions go to the server when they change (with what
+// changed them, if this game knows) and now and then; when the server's word has differed from
+// his for a second with nothing in flight, he takes it (docs/server.md: the server keeps them).
+void cond_authority()
+{
+    static unsigned char note[256], snote[256];
+    static unsigned long long sent_sig = ~0ull;
+    static int frames, quiet, off;
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    int hp, most, size = PC_CondSize();
+    if (!kite || imoq_hp_server(&hp, &most) < 0 || size > 256) {
+        sent_sig = ~0ull;
+        g_claim_cond = 0;
+        return;
+    }
+    // Testing: IMOQ_TEST_CLEARCOND=1 clears Kite's conditions by hand (as a cheat would),
+    // IMOQ_TEST_CURE=1 cures him as an Antidote does (the cure affect: RecoverySystem), and
+    // IMOQ_TEST_FAKEBUFF=1 raises his attack by hand; every five seconds each.
+    static int test_clear = -1, test_cure, test_buff, tick;
+    if (test_clear < 0) {
+        const char* a = getenv("IMOQ_TEST_CLEARCOND");
+        const char* b = getenv("IMOQ_TEST_CURE");
+        const char* c = getenv("IMOQ_TEST_FAKEBUFF");
+        test_clear = a && *a && *a != '0' ? 1 : 0;
+        test_cure = b && *b && *b != '0' ? 1 : 0;
+        test_buff = c && *c && *c != '0' ? 1 : 0;
+    }
+    if (++tick % 150 == 0 && !kite->condition.dead) {
+        ccSpcParam* sp = (ccSpcParam*)kite->personality;
+        if (test_clear && kite->condition.poison) {
+            ps2_log("[combat] IMOQ_TEST_CLEARCOND: Kite's poison cleared by hand");
+            kite->condition.poison = 0;
+        }
+        if (test_cure && kite->condition.poison) {
+            ps2_log("[combat] IMOQ_TEST_CURE: Kite cured as an Antidote does");
+            kite->EntryAffect(kite, 0x10, 0, 178, 0);
+            cure(kite, 178);
+        }
+        if (test_buff && sp && !sp->time.battleAbility.pAtk) {
+            ps2_log("[combat] IMOQ_TEST_FAKEBUFF: Kite's attack raised by hand");
+            sp->temp.battleAbility.pAtk = 50;
+            sp->time.battleAbility.pAtk = 900;
+        }
+    }
+    PC_CondRead(kite, note);
+    unsigned long long sig = PC_CondSig(note);
+    if (sig != sent_sig || ++frames >= 60) {
+        imoq_cond_up_send(sig != sent_sig ? g_claim_cond : 0, note, size);
+        if (sig != sent_sig) {
+            g_claim_cond = 0;
+            quiet = 0;
+        }
+        sent_sig = sig;
+        frames = 0;
+    }
+    if (g_claim_cond && ++g_claim_cond_age > 60) {
+        g_claim_cond = 0;
+    }
+    quiet++;
+    int age = imoq_cond_server(snote, size);
+    off = age >= 0 && age < 1500 && PC_CondSig(snote) != sig ? off + 1 : 0;
+    if (off >= 30 && quiet > 30 && !kite->condition.dead) {
+        static int logged;
+        if (logged++ < 20) {
+            ps2_log("[combat] Kite's conditions %016llx, the server's %016llx: taking the server's", sig, PC_CondSig(snote));
+        }
+        PC_CondPut(kite, snote, "the server's word on Kite");
+        off = 0;
+        quiet = 0;
+    }
+}
+
 void apply(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
 {
+    note_claim(target, t, p0);
     if (t == 20 && p0 > 0 && p2 > 0) { // a revival with the HP it gives (PC_NetAffect): as a share of this one's
         int hp = target->maxHP * p0 / p2;
         target->HP = (short)(hp < 1 ? 1 : hp > target->maxHP ? target->maxHP : hp);
@@ -682,8 +903,148 @@ void apply(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
     g_applying = false;
 }
 
+// ---- Kite's HP in a server's field (docs/server.md: the server keeps it) ----
+
+int g_owner_damage;     // the owner's hits on Kite this game has landed, not yet seen in his HP
+int g_owner_damage_age; // frames they have waited
+int g_hp_prev = -1;     // Kite's HP last frame
+int g_hp_quiet;         // frames since this game reported a change or took an owner's hit
+int g_hp_off;           // frames the server's word has differed from Kite's
+
+// Each frame in a server's field: Kite's HP changes the server didn't make (a heal, a potion,
+// regeneration, poison, a trap, a revival: his change less the server's hits landed) go to it, and
+// when the server's word has differed from his for a second with nothing in flight, he takes it
+// (at 0 by a hit, so the game knocks him out its own way).
+void hp_authority()
+{
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    int shp, smax;
+    int age = imoq_hp_server(&shp, &smax);
+    if (!kite || age < 0) {
+        g_hp_prev = -1;
+        g_owner_damage = 0;
+        return;
+    }
+    static int selfheal = -1; // IMOQ_TEST_SELFHEAL=N (testing): Kite heals N every five seconds, as a potion
+    static int heal_tick;
+    if (selfheal < 0) {
+        const char* e = getenv("IMOQ_TEST_SELFHEAL");
+        selfheal = e && *e ? atoi(e) : 0;
+    }
+    if (selfheal > 0 && ++heal_tick % 150 == 0 && kite->HP > 0 && kite->HP < kite->maxHP) {
+        kite->EntryAffect(kite, 7, (short)selfheal, 0, 0); // as a potion heals (useitem.cpp)
+        ps2_log("[combat] IMOQ_TEST_SELFHEAL: Kite heals %d", selfheal);
+    }
+    static int fakeheal = -1; // IMOQ_TEST_FAKEHEAL=N (testing): a game that raises Kite's HP by N every five seconds, no heal
+    if (fakeheal < 0) {
+        const char* e = getenv("IMOQ_TEST_FAKEHEAL");
+        fakeheal = e && *e ? atoi(e) : 0;
+    }
+    if (fakeheal > 0 && heal_tick % 150 == 75 && kite->HP > 0 && kite->HP < kite->maxHP) {
+        kite->HP = (short)(kite->HP + fakeheal < kite->maxHP ? kite->HP + fakeheal : kite->maxHP);
+        ps2_log("[combat] IMOQ_TEST_FAKEHEAL: Kite's HP made %d", kite->HP);
+    }
+    if (fakeheal > 0 && selfheal <= 0) {
+        heal_tick++;
+    }
+    int now = kite->HP;
+    if (g_hp_prev >= 0) {
+        int change = now - g_hp_prev;
+        if (change < 0 && g_owner_damage > 0) {
+            int took = -change < g_owner_damage ? -change : g_owner_damage;
+            g_owner_damage -= took;
+            change += took;
+        }
+        if (change < 0) {
+            imoq_hp_delta_send(change, IMOQ_HP_LOSS);
+            g_hp_quiet = 0;
+        }
+        else if (change > 0) { // what it was: a heal, a revival, or neither (regeneration...)
+            if (g_claim_revive) {
+                imoq_hp_delta_send(change, IMOQ_HP_REVIVE);
+                g_claim_revive = false;
+                g_claim_heal = 0;
+                change = 0;
+            }
+            int heal = change < g_claim_heal ? change : g_claim_heal;
+            if (heal > 0) {
+                imoq_hp_delta_send(heal, IMOQ_HP_HEAL);
+                g_claim_heal = 0; // one heal, however much of it HP could hold
+                change -= heal;
+            }
+            if (change > 0) {
+                imoq_hp_delta_send(change, IMOQ_HP_OTHER);
+            }
+            g_hp_quiet = 0;
+        }
+    }
+    if ((g_claim_heal || g_claim_revive) && ++g_claim_age > 60) {
+        g_claim_heal = 0; // never seen in his HP (full already, or nothing came of it)
+        g_claim_revive = false;
+    }
+    if (g_owner_damage > 0 && ++g_owner_damage_age > 60) {
+        g_owner_damage = 0; // never landed (a dodge, a scene): not waited for any longer
+    }
+    g_hp_quiet++;
+    g_hp_off = shp != now && age < 1500 ? g_hp_off + 1 : 0;
+    if (g_hp_off >= 30 && g_hp_quiet > 30 && g_owner_damage == 0) {
+        static int logged;
+        if (logged++ < 20) {
+            ps2_log("[combat] Kite's HP %d, the server's %d: taking the server's", now, shp);
+        }
+        if (shp <= 0 && now > 0 && !kite->condition.dead) {
+            kite->EntryAffect(kite, 1, (short)now, 1, 0); // knocked out as a hit does it
+        }
+        else if (shp > 0) {
+            kite->HP = (short)(shp < kite->maxHP ? shp : kite->maxHP);
+        }
+        now = kite->HP;
+        g_hp_off = 0;
+        g_hp_quiet = 0;
+    }
+    g_hp_prev = now;
+}
+
 // Hits from the others: a member's on one of this game's enemies (the leader's), or the
 // leader's enemies' on Kite (a member's).
+// The owner: its boss's HP and place, to the players there, every 10 frames (and once more as it
+// goes).
+void send_boss(int frame)
+{
+    static bool had;
+    ccChar* b = boss_char();
+    if ((!b && !had) || frame % 10) {
+        return;
+    }
+    had = b != 0;
+    int peers[16];
+    int n = imoq_field_players(peers, 16);
+    for (int i = 0; i < n; i++) {
+        imoq_affect_send(peers[i], kBossId, kBossState, b ? b->HP : 0, b ? b->maxHP : 0, b ? 1 : 0);
+        if (b) {
+            imoq_affect_send(peers[i], kBossId, kBossPos, (int)b->pos[0], (int)b->pos[1], (int)b->pos[2]);
+        }
+    }
+}
+
+// A player: this game's boss follows the owner's (its HP, and its place, eased toward).
+void follow_boss()
+{
+    ccChar* b = boss_char();
+    g_boss_age++;
+    if (!b || g_boss_age > 60) {
+        return;
+    }
+    b->HP = (short)(g_boss_hp < b->maxHP ? g_boss_hp : b->maxHP);
+    for (int k = 0; k < 3; k++) {
+        b->pos[k] += (g_boss_pos[k] - b->pos[k]) * 0.25f;
+    }
+    static int logged;
+    if (logged++ % 300 == 0) {
+        ps2_log("[combat] the owner's boss: HP %d of %d", g_boss_hp, g_boss_max);
+    }
+}
+
 void take_affects()
 {
     int peer, id, t, p0, p1, p2;
@@ -722,11 +1083,25 @@ void take_affects()
             }
         }
         else if (imoq_field_owning()) {
-            ccEntryObj* obj = sent_obj(id);
+            ccChar* obj = id == kBossId ? boss_char() : (ccChar*)sent_obj(id);
             if (!obj) {
                 continue; // gone meanwhile
             }
-            ccChar* by = PC_NetMemberCharOf(peer); // credited to their party member
+            ccChar* by = PC_ServerMode() ? PC_ServerProxyOf(peer) : PC_NetMemberCharOf(peer); // credited to their party member (a server: proxy)
+            static int strong = -1; // --debug-strong on a server (testing): players' hits aren't cut
+            if (strong < 0) {
+                const char* se = getenv("IMOQ_DEBUG_STRONG");
+                strong = se && *se && *se != '0' ? 1 : 0;
+            }
+            if (PC_ServerMode() && !strong && (t == 1 || t == 3) && p0 > 0) {
+                // The server judges the damage: no more than the player's record allows.
+                int cap = PC_ServerHitCap(peer, obj, p1);
+                static int logged;
+                if (p0 > cap && logged++ < 40) {
+                    ps2_log("[server] player %d's hit on %s: %d is more than their %d at most: cut", peer, obj->base && obj->base->name ? obj->base->name : "?", p0, cap);
+                }
+                p0 = p0 > cap ? cap : p0;
+            }
             apply(obj, by ? by : ccPartyManager.GetMemberChar(0), t, p0, p1, p2);
             show_to_members(id, t, p0, peer);
         }
@@ -734,6 +1109,7 @@ void take_affects()
             Puppet* p = puppet_id(id);
             if (p && g_mirror) {
                 ccEnemy* e = p->e;
+                ps2_log("[combat] the field owner's %s died: its experience here", e->base && e->base->name ? e->base->name : "enemy");
                 ccExpDistributor(e->base->level);
                 saveData->AddEnemyKill(e->eneId);
                 saveData->SetEnemyKillArea(e->eneId, game->server, worldman->A, worldman->B, worldman->C);
@@ -745,6 +1121,16 @@ void take_affects()
                 effResistantShield(p->e, p0 ? 1 : 0, -1);
             }
         }
+        else if (t == kBossState && id == kBossId) { // the owner's boss
+            g_boss_hp = p0;
+            g_boss_max = p1;
+            g_boss_age = p2 ? 0 : 9999;
+        }
+        else if (t == kBossPos && id == kBossId) {
+            g_boss_pos[0] = (float)p0;
+            g_boss_pos[1] = (float)p1;
+            g_boss_pos[2] = (float)p2;
+        }
         else if (t >= kShowOnly) { // the leader's (or another member's) hit on its enemy id
             Puppet* p = puppet_id(id);
             if (p) {
@@ -753,10 +1139,23 @@ void take_affects()
         }
         else {
             ccChar* kite = ccPartyManager.GetMemberChar(0);
-            Puppet* p = id ? puppet_id(id) : 0;
-            ccChar* by = p ? (ccChar*)p->e : PC_NetMemberCharOf(peer);
+            Puppet* p = id && id != kBossId ? puppet_id(id) : 0;
+            ccChar* by = id == kBossId ? boss_char() : p ? (ccChar*)p->e : PC_NetMemberCharOf(peer);
+            static int ignore = -1; // IMOQ_TEST_IGNOREHITS=1 (testing): a game that drops the owner's hits on Kite
+            if (ignore < 0) {
+                const char* e = getenv("IMOQ_TEST_IGNOREHITS");
+                ignore = e && *e && *e != '0' ? 1 : 0;
+            }
+            int shp, smax;
+            if (kite && ignore && imoq_hp_server(&shp, &smax) >= 0) {
+                continue;
+            }
             if (kite) {
                 apply(kite, by ? by : kite, t, p0, p1, p2);
+                if ((t == 1 || t == 3) && p0 > 0) {
+                    g_owner_damage += p0; // the owner's: a server has taken it off already (hp_authority)
+                    g_owner_damage_age = 0;
+                }
             }
         }
     }
@@ -855,12 +1254,12 @@ void start_roll(int item, const float* pos, const char* name, int opener)
     }
     int players[4];
     int count = 0;
-    if (same_place(at)) {
+    if (same_place(at) && !PC_ServerMode()) { // a server's Kite is nobody: never rolls
         players[count++] = self;
     }
     for (int i = 0; i < n && count < 4; i++) {
         const imoq_avatar_state& s = r[i].state;
-        if (r[i].has_state && imoq_party_has(r[i].peer) && s.area == at.area && s.zone == at.zone && s.floor == at.floor && s.block == at.block) {
+        if (r[i].has_state && imoq_field_has(r[i].peer) && s.area == at.area && s.zone == at.zone && s.floor == at.floor && s.block == at.block) {
             players[count++] = r[i].peer;
         }
     }
@@ -930,6 +1329,11 @@ void take_loot()
             break;
         case 2: // offered: every copy of the box opens, and Kite is asked (the party menu)
             open_copy(e.pos);
+            if (getenv("IMOQ_TEST_AUTOLOOT")) { // testing: need, at once
+                ps2_log("[loot] IMOQ_TEST_AUTOLOOT: need for %s", e.name);
+                imoq_loot_choose(e.id, 1);
+                break;
+            }
             if (loot_native() && g_rolls_n < kNativeRolls) { // else the overlay's loot window asks
                 NativeRoll& r = g_rolls_waiting[g_rolls_n++];
                 r.id = e.id;
@@ -1056,7 +1460,17 @@ int PC_NetEnemyMain(ccEnemy* e)
 // member following the leader's enemies opens its own only when the leader's at that spot has.
 int PC_NetCircleOpen(ccEntryObj* c, int near)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !in_field()) {
+    if (PC_ServerMode()) {
+        // A server's Kite is nobody (off the target list, which the game's rule asks for): a circle
+        // opens when a player comes near (plDist: server_world.cpp, PC_ServerNearest), and the
+        // players' copies of it open with it.
+        if (c->plDist > kNear) {
+            return 0;
+        }
+        imoq_circle_open(c->pos);
+        return 1;
+    }
+    if (!imoq_online_active() || !shared() || !in_field()) {
         return near;
     }
     if (imoq_field_owning()) {
@@ -1097,7 +1511,10 @@ int PC_NetEnemyBlocked()
 // members too, so for it the nearest player here counts, Kite or a member.
 float PC_NetNearestPlayer(float* pos, float dist)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !imoq_field_owning() || !in_field()) {
+    if (PC_ServerMode()) { // a server's Kite is nobody: its players are (server_world.cpp)
+        return PC_ServerNearest(pos);
+    }
+    if (!imoq_online_active() || !shared() || !imoq_field_owning() || !in_field()) {
         return dist;
     }
     for (int i = 0; i < g_member_n; i++) {
@@ -1117,7 +1534,34 @@ float PC_NetNearestPlayer(float* pos, float dist)
 // them, and only shows them land (the number and mark): its HP is the player's.
 int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
 {
-    if (g_applying || !imoq_online_active() || !imoq_party_in() || !in_field()) {
+    if (PC_ServerMode() && !g_applying) {
+        // A server: a hit on a player's proxy goes to that player, whose game lands it on Kite (as a
+        // leader's on a member's); its own Kite takes none; the rest land here.
+        static int strong = -1; // --debug-strong on a server: enemies' hits on players do nothing (testing)
+        if (strong < 0) {
+            const char* e = getenv("IMOQ_DEBUG_STRONG");
+            strong = e && *e && *e != '0' ? 1 : 0;
+        }
+        if (strong && (t == 1 || t == 3) && p0 > 0 && !(by && (by->base->type & 7))) {
+            p0 = 0;
+        }
+        int peer = PC_ServerHit(target, by, t, p0); // (it takes the HP off the player's, which the server keeps)
+        static int stopped[16]; // a boss holding the party (5 stop, 6 go: each frame while it does): once each
+        if (peer >= 0 && peer < 16 && (t == 5 || t == 6)) {
+            if (stopped[peer] == t) {
+                return 1;
+            }
+            stopped[peer] = t;
+        }
+        if (peer >= 0) {
+            imoq_affect_send(peer, sent_id(by), t, p0, p1, p2);
+        }
+        return peer == -1 ? 0 : 1;
+    }
+    if (!g_applying && !PC_ServerMode()) {
+        note_claim(target, t, p0); // Kite's own heals and revivals (applied ones note theirs in apply)
+    }
+    if (g_applying || !imoq_online_active() || !shared() || !in_field()) {
         return 0;
     }
     // Another player's party member's own: their actions replayed here (net_actions.cpp), and its
@@ -1130,6 +1574,20 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
         return 1;
     }
     bool lead = imoq_field_owning();
+    ccChar* boss = boss_char();
+    if (!lead && boss && imoq_field_owner() >= 0 && (target == boss || by == boss)) {
+        // The story's boss: this game's copy shows the owner's. Kite's hits (and a Data Drain) go
+        // to the owner's; its own hits, and other characters' on it here, don't land.
+        if (target == boss && by == ccPartyManager.GetMemberChar(0)) {
+            imoq_affect_send(-1, kBossId, t, p0, p1, p2);
+            show_hit(target, by, t, p0);
+            static int logged;
+            if (logged++ < 20) {
+                ps2_log("[combat] a hit on the owner's boss sent: type %d, %d", t, p0);
+            }
+        }
+        return 1;
+    }
     if (!lead && g_mirror) {
         Puppet* p = puppet_char(target);
         if (p) {
@@ -1150,6 +1608,10 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
                 imoq_affect_send(-1, p->id, kProtect, e->eParam.PP - p->target.pp, 0, 0);
             }
             imoq_affect_send(-1, p->id, t, p0, p1, p2);
+            static int logged;
+            if (logged++ < 20) {
+                ps2_log("[combat] a hit on the owner's enemy %d sent: type %d, %d", p->id, t, p0);
+            }
             show_hit(target, by, t, p0);
             return 1;
         }
@@ -1193,7 +1655,7 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
 // it), 0 if it isn't one; and the enemy here with that number, 0 if none.
 int PC_NetEnemyRef(ccChar* c)
 {
-    if (!c || !imoq_party_in()) {
+    if (!c || !shared()) {
         return 0;
     }
     if (imoq_field_owning()) {
@@ -1205,7 +1667,7 @@ int PC_NetEnemyRef(ccChar* c)
 
 ccChar* PC_NetEnemyByRef(int id)
 {
-    if (!id || !imoq_party_in()) {
+    if (!id || !shared()) {
         return 0;
     }
     if (imoq_field_owning()) {
@@ -1227,7 +1689,7 @@ int PC_NetApplyingHit()
 // test, which the leader's enemy, debuffs and all, has).
 void PC_NetEnemyShield(ccEnemy* e, int kind)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !imoq_field_owning() || !in_field()) {
+    if (!imoq_online_active() || !shared() || !imoq_field_owning() || !in_field()) {
         return;
     }
     int id = sent_id(e);
@@ -1235,7 +1697,7 @@ void PC_NetEnemyShield(ccEnemy* e, int kind)
         return;
     }
     int mem[4];
-    int n = imoq_party_members(mem, 4);
+    int n = imoq_field_players(mem, 4);
     for (int i = 0; i < n; i++) {
         imoq_affect_send(mem[i], id, kShield, kind, 0, 0);
     }
@@ -1245,7 +1707,7 @@ void PC_NetEnemyShield(ccEnemy* e, int kind)
 // experience; each member here gets theirs from its own game, as for its own kill.
 void PC_NetEnemyKilled(ccEnemy* e)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !imoq_field_owning() || !in_field()) {
+    if (!imoq_online_active() || !shared() || !imoq_field_owning() || !in_field()) {
         return;
     }
     int id = sent_id(e);
@@ -1253,7 +1715,7 @@ void PC_NetEnemyKilled(ccEnemy* e)
         return;
     }
     int mem[4];
-    int n = imoq_party_members(mem, 4);
+    int n = imoq_field_players(mem, 4);
     for (int i = 0; i < n; i++) {
         imoq_affect_send(mem[i], id, kKilled, 0, 0, 0);
     }
@@ -1263,7 +1725,7 @@ void PC_NetEnemyKilled(ccEnemy* e)
 // drop, a circle's): each member gets one there too, its own to open.
 void PC_NetDropped(ccEntryParam* ep)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !imoq_field_owning() || !in_field() || !member_here(0, 0)) {
+    if (!imoq_online_active() || !shared() || !imoq_field_owning() || !in_field() || !member_here(0, 0)) {
         return;
     }
     imoq_drop d;
@@ -1292,7 +1754,7 @@ void PC_NetLootBox(ccChar* box)
 
 int PC_NetLootOpened(int item)
 {
-    if (!imoq_online_active() || !imoq_party_in() || !in_field()) {
+    if (!imoq_online_active() || !shared() || !in_field()) {
         return 0;
     }
     // Every box: the leader's drops are in every game, and the field's own are laid out alike in
@@ -1386,8 +1848,12 @@ void PC_NetEnemiesFrame()
 {
     static int frame;
     frame++;
+    boss_char(); // (logs a boss starting)
     forget_all_on_move();
-    if (!imoq_online_active() || !in_field() || !imoq_party_in()) {
+    if (imoq_online_active() && in_field()) {
+        test_hits(); // the testing switches (a player's game, an owner's, or one alone)
+    }
+    if (!imoq_online_active() || !in_field() || !shared()) {
         g_member_n = 0;
         if (g_mirror) {
             g_mirror = false;
@@ -1401,6 +1867,7 @@ void PC_NetEnemiesFrame()
         if (member_here(0, 0) && imoq_net_pace(IMOQ_PACE_ENEMIES)) { // (20 a second by the clock)
             lead();
         }
+        send_boss(frame);
         // Tests: IMOQ_TEST_LOOT=N, a roll for a Health Drink (category 10, id 0) every N frames
         // while a member is here, as if Kite opened a box (docs/testing.md).
         static const int test_loot = getenv("IMOQ_TEST_LOOT") ? atoi(getenv("IMOQ_TEST_LOOT")) : 0;
@@ -1419,8 +1886,38 @@ void PC_NetEnemiesFrame()
     take_circles();
     follow();
     take_affects();
+    follow_boss();
+    hp_authority();
+    cond_authority();
     take_loot();
     take_field_uses();
+    // IMOQ_TEST_OPENBOX=1 (testing): a box within reach is opened as the item menu opens one
+    // (menu.cpp: ItemBoxMenu, PC_NetLootBox and PC_NetLootOpened), with a Spiral Edge in it.
+    static int openbox = -1;
+    if (openbox < 0) {
+        const char* e = getenv("IMOQ_TEST_OPENBOX");
+        openbox = e && *e && *e != '0' ? 1 : 0;
+    }
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (openbox && kite && frame % 60 == 0) {
+        ccGimmick* box = box_at(kite->pos);
+        static ccGimmick* opened;
+        if (!box) {
+            ccEntryObj* obj = g_entCtrl->gimHead;
+            for (int i = 0; i < g_entCtrl->gimNum && obj && !box; i++, obj = obj->next) {
+                float dx = obj->pos[0] - kite->pos[0], dy = obj->pos[1] - kite->pos[1];
+                if (dx * dx + dy * dy < 600.0f * 600.0f && (obj->base->type & kBoxTypes) && ccCheckTarget(obj)) {
+                    box = (ccGimmick*)obj;
+                }
+            }
+        }
+        if (box && box != opened) {
+            opened = box;
+            ps2_log("[loot] IMOQ_TEST_OPENBOX: opening the box at %.0f %.0f", box->pos[0], box->pos[1]);
+            PC_NetLootBox(box);
+            PC_NetLootOpened((0 << 16) | 60);
+        }
+    }
     imoq_drop d;
     while (imoq_drop_take(&d)) {
         if (!g_mirror) {

@@ -705,6 +705,16 @@ void cdvd_close_iso()
 bool cdvd_read_sectors(uint32_t lsn, uint32_t count, void* dst)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
+    // IMOQ_DISC_LOG=file: every read's first sector and count, a line each (which parts of the
+    // disc a run uses: docs/server.md, a server's disc).
+    static std::FILE* log = [] {
+        const char* p = std::getenv("IMOQ_DISC_LOG");
+        return p && *p ? std::fopen(p, "w") : static_cast<std::FILE*>(nullptr);
+    }();
+    if (log) {
+        std::fprintf(log, "%u %u\n", lsn, count);
+        std::fflush(log);
+    }
     return read_locked(lsn, count, dst);
 }
 

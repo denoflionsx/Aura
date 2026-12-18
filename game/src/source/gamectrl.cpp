@@ -107,6 +107,8 @@ int PC_NetMemberIs(ccChar* c); // port/game/net_members.cpp: another player's pa
 int PC_LootMenuRequest(); // port/game/net_enemies.cpp: an item won in a loot roll (menu 29)
 int PC_TradeMenuRequest(); // ... its menu (48) once their list has come
 int PC_InviteMenuRequest(); // port/game/net_party.cpp: the party menu for another player's invitation
+int PC_ScriptNpcTalk(ccChar* c); // port/game/net_presence.cpp: Kite talks to a server's script NPC
+ccChar* PC_ShopMenuRequest(); // ... and a shop it opens for him
 static int ccCheckTargetRange(ccChar* cmnd);
 static int Int2StrFF(char* str, int r, int k);
 
@@ -422,10 +424,21 @@ void ccThGameCtrl(ccTscb* tsm)
                     // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
                     int coopMenu = 0;
                     int drainMenu = 0;
+                    ccChar* shopNpc = nullptr;
 
-                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
-                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
-                    if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                    // Only check whether menus are allowed here. Claiming the operation would block examining event targets.
+                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (shopNpc = PC_ShopMenuRequest()) != 0) {
+                        // A server's script NPC's shop (port/game/net_presence.cpp): as the action
+                        // button opens a vendor's, on that NPC.
+                        ccChangeCmndTarget(shopNpc);
+                        cmndTargetFix = 1;
+                        pl->pauseSW = 1;
+                        cmndNum = 5;
+                        OpenMenu(ccMenu, 0x18, 1);
+                    }
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                        // As the skill menu goes on to it (the personal menu: cmndNum 1), keeping
+                        // the drained enemy as the target.
                         cmndNum = 1;
                         cmndTargetFix = 1;
                         OpenMenu(ccMenu, drainMenu, 0);
@@ -526,6 +539,11 @@ void ccThGameCtrl(ccTscb* tsm)
                             }
                             fn = cmndTarget->base->type;
                             if ((fn & 0x6) && PC_NetMemberIs(cmndTarget)) { // another player: no orders (trades: the Party menu)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
+                            if (PC_ScriptNpcTalk(cmndTarget)) { // a server's script NPC: the server answers (port/game/net_presence.cpp)
                                 cmndNum = 0;
                                 pl->pauseSW = 0;
                                 break;

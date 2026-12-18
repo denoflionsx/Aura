@@ -551,7 +551,12 @@ void draw_online()
             draw_lobby(true);
         }
         ImGui::Separator();
-        if (st.peers.empty() && st.failed.empty()) {
+        auto is_server = [&](int id) { return std::find(st.server_peers.begin(), st.server_peers.end(), id) != st.server_peers.end(); };
+        size_t players = 0;
+        for (const net::PeerInfo& p : st.peers) {
+            players += is_server(p.id) ? 0 : 1;
+        }
+        if (players == 0 && st.failed.empty()) {
             ImGui::TextDisabled(st.host ? "Waiting for players to join." : "No one else here yet.");
         }
         // An invitation waiting for an answer.
@@ -588,6 +593,15 @@ void draw_online()
         auto in_party = [&](int id) { return std::find(party.members.begin(), party.members.end(), id) != party.members.end(); };
         online::looks::View looks = online::looks::view();
         for (const net::PeerInfo& p : st.peers) {
+            if (is_server(p.id)) { // a dedicated server (a hub or its instance), not a player
+                if (p.rtt_ms >= 0) {
+                    ImGui::TextDisabled("%-20s (server)  %d ms", p.name.c_str(), p.rtt_ms);
+                }
+                else {
+                    ImGui::TextDisabled("%-20s (server)", p.name.c_str());
+                }
+                continue;
+            }
             std::string pname = p.name; // their character's name once they send it
             for (int i = 0; i < nrp; i++) {
                 if (rp[i].peer == p.id && rp[i].name[0]) {

@@ -5,6 +5,8 @@
 
 #include "net/net.h"
 
+#include <array>
+#include <filesystem>
 #include <cstdint>
 #include <chrono>
 #include <string>
@@ -20,6 +22,20 @@ void stop();
 // name, build and lobby address; set at startup), and the lobby's sessions, fetched in the
 // background.
 void set_defaults(const net::Config& config);
+// Server-side saves (docs/server-scripting.md). A dedicated server: whether it keeps players'
+// characters, in <data>/characters/ (before start). A player: 0 not with a server that keeps them,
+// 1 waiting for it, 2 it has none of ours (we send ours entering The World), 3 it sent the one it
+// keeps (character_file); character_send: our character the first time, or a save of it;
+// character_reply: 1 the server kept it, 2 it refused (why), 0 nothing new.
+void set_characters(bool keep, const std::filesystem::path& data);
+int character_state();
+bool character_file(std::vector<uint8_t>* out);
+bool character_send(bool first, const std::vector<uint8_t>& file);
+int character_reply(std::string* why);
+// A dedicated server's hub (Config::instances): how it starts an instance, the arguments after
+// the executable (the disc, --instance, --join to the hub and so on; "{n}" in one becomes the
+// instance's number), and its memory card folder (copied into each instance's own folder).
+void set_instance_launch(const std::vector<std::string>& args, const std::string& memcard);
 net::Config defaults();
 void refresh_lobby();
 struct LobbyView {
@@ -35,6 +51,9 @@ bool join_lobby_session(const net::LobbySession& s); // joins one through the lo
 struct Status {
     bool active = false;    // a session was started
     bool host = false;
+    bool dedicated = false; // we are a dedicated server (docs/server.md)
+    int server_peer = -1;   // guest: the session's dedicated server, -1 when the host is a player
+    std::vector<int> server_peers; // every dedicated server in the session (a hub and its instances)
     bool connected = false; // host: always; guest: accepted by the host
     std::string address;    // guest: where it is joining (through the lobby: "Name's session")
     unsigned port = 0;      // 0 through the lobby
@@ -59,6 +78,10 @@ struct AvatarState {
     float dir[3] = {};     // rotation (ccChar::dirc), radians
     int32_t act = 0;       // 0 idle, 1 walk, 2 run
     int32_t hp = 0, sp = 0; // Kite's, for a party member's panel
+    int32_t server = 0;     // the game's server (Δ, Θ), which takes part in laying a field out
+    int32_t event = 0;      // publishing: Kite is in an event area (its story is the party's own)
+    int32_t story = -1;     // ... whose story the place follows there (the party's leader, or the
+                            // player alone), -1 a place everyone shares (set when published)
 };
 
 // Plain data: the game thread fills a fixed array (its allocations go to the game's heap).
@@ -124,6 +147,98 @@ struct Party {
     int owner = -1;
 };
 Party party();
+// The field's owner (docs/server.md): a dedicated server running the field Kite is in, else the
+// party's; -1 none. The players sharing the field as its owner sees them (the server's there, else
+// the party's members). The server: the field it runs and the players there (kServe).
+int field_owner();
+std::vector<int> field_players();
+void serve_place(bool on, int area, int zone, int floor, int block, int story, const int* players, int n);
+// A dedicated server's part (docs/server.md, milestone 5): 0 on its own (it runs where most players
+// are), 1 a hub (it runs no field: its instances do), 2 an instance (it runs what the hub assigned).
+int server_role();
+
+// Script NPCs (docs/server-scripting.md, milestone 2). A dedicated server's scripts put, move and
+// remove them (sent to every player, and to newcomers); a player's game takes them as town avatars
+// (imoq_script_npcs: peer numbers from kNpcPeerBase, so they're never taken for players).
+struct ScriptNpc {
+    uint16_t id = 0;
+    int body = 0;      // port/game/body.cpp kBodies
+    std::string name;
+    int town = 0;
+    float pos[3] = {}, target[3] = {}; // where it is, where it heads (pos: standing)
+    float speed = 0;   // units a second
+    float dir = 0;     // facing while standing (radians, ccChar::dirc[2])
+    int act = 0;       // standing: 0 idle, 1 walk, 2 run
+};
+void npc_put(const ScriptNpc& n);
+void npc_remove(uint16_t id);
+void npc_clear();
+size_t npc_out_count(); // (tests)
+
+// Dialogue (milestone 3). A server: a line (ask 0) or a question (choices, at most 3 of 15
+// characters) for a player, from its NPC; the talks to its NPCs and the answers, taken in order;
+// where a player is (as their game last said). A player's game: its talk to a script NPC (its
+// avatar's peer number), the first line or question waiting and its answer (choice from 1, 0
+// backed out: sent for a question).
+struct Dialog {
+    int server = -1;
+    uint16_t ask = 0, npc = 0;
+    std::string name, text;
+    std::vector<std::string> choices;
+};
+void dialog_send(int peer, uint16_t ask, uint16_t npc, const std::string& name, const std::string& text, const std::vector<std::string>& choices);
+bool take_talk(int* peer, uint16_t* npc);
+bool take_dialog_answer(int* peer, uint16_t* ask, int* choice);
+bool player_place(int peer, std::string* name, int* area, int* town, float* pos);
+void npc_talk(int avatar_peer);
+bool dialog_front(Dialog* out);
+void dialog_answer(int choice);
+
+// Items and shops (milestone 4). A server: an item given to or taken from a player (sent to their
+// game, which applies it; the copy below updated at once), what their game last said they carry
+// (-1: it hasn't said), and a shop for them from its NPC (kind 0 items, 1 equipment, 2 magic; up
+// to 24 (category, id)). inventory_put: a player's items (what kInventory carries; tests). A
+// player's game: what it carries (sent to the servers), and the server's item and shop orders.
+void item_send(int peer, bool give, int category, int id, int count);
+int item_count(int peer, int category, int id);
+void inventory_put(int peer, const std::vector<std::array<int, 3>>& items);
+void shop_send(int peer, uint16_t npc, int kind, const std::vector<std::pair<int, int>>& items);
+void inventory_send(const std::vector<std::array<int, 3>>& items);
+bool take_item_order(int* category, int* id, int* count);
+bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items);
+constexpr int kNpcPeerBase = 1 << 24;
+// A player, with a hub in the session (hub_flags: its kServer flags, -1 none): the place their game
+// is loading, for the hub to send an instance there; whether a server runs the place they're in.
+int hub_flags();
+void heading(int area, int zone, int floor, int block, int server, bool event);
+bool place_served();
+// Milestone 6b: whether this game leads the story of an event area an instance runs; an action
+// Kite tried there, to the instance (operate_send); the instance takes them in order.
+bool story_leading();
+// Milestone 6c: a story's note (an instance's to the players in its event area, a player's to the
+// instance); whose story this game follows there (the instance's peer, -2 none yet, -1 no instance's).
+void story_note(int kind, const void* data, size_t size);
+int story_server();
+bool serving_story(); // an instance: it runs a party's event area now
+void operate_send(int num, int type, int code, const float* pos);
+bool operate_take(int* num, int* type, int* code, float* pos);
+// A party's story (milestone 6): its leader's game sends it (the save's story part: net_story.cpp)
+// as it heads into an event area; an instance takes the latest for a party (1; serial counts them).
+void story_state(const void* data, int size);
+int story_state_take(int story, void* out, int size, unsigned* serial);
+// An instance: the place the hub assigned it (false: none; it waits in town).
+bool assigned(int* area, int* zone, int* floor, int* block, int* server, int* story);
+// Players' HP kept by a server (docs/server.md): it sends a player theirs; a player reports the
+// changes it didn't make; the player reads what it last said (ms since, -1 none).
+void send_hp(int peer, int hp, int maxhp);
+bool take_hp_delta(int* peer, int* amount, int* kind);
+void send_hp_delta(int amount, int kind);
+int server_hp(int* hp, int* maxhp);
+// Players' conditions kept by a server, the same way (notes: net_actions.cpp's ConditionNote).
+void send_cond_up(int claims, const void* note, size_t size);
+bool take_cond_up(int* peer, int* claims, void* note, size_t size);
+void send_cond(int peer, const void* note, size_t size);
+int server_cond(void* note, size_t size);
 int self_id();                       // our peer id, -1 without a session
 
 // Loot rolls (milestone 5): a drop someone opened, offered to the players there; each chooses

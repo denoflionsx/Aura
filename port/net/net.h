@@ -20,9 +20,9 @@
 namespace net {
 
 constexpr uint16_t kDefaultPort = 47267;
-constexpr int kMaxPeers = 8;
+constexpr int kMaxPeers = 32;
 // Guests that are players; the rest of kMaxPeers - 1 is kept for a hub's instances (instance_key).
-constexpr int kMaxPlayerGuests = kMaxPeers - 1;
+constexpr int kMaxPlayerGuests = 15;
 constexpr int kMaxInstanceGuests = kMaxPeers - 1 - kMaxPlayerGuests;
 constexpr uint8_t kHost = 0;
 constexpr uint8_t kBroadcast = 0xFF;
@@ -31,6 +31,10 @@ constexpr uint8_t kSystemChannel = 0xFF; // reserved
 
 struct Config {
     bool host = false;
+    bool dedicated = false; // a dedicated server (docs/server.md), not a player itself: the host,
+                            // or (not host) one of its instances
+    int instances = 0;      // dedicated host: the most instances it runs at once (milestone 5), 0 none
+    int instances_min = 1;  // ... and the least, started at once
     std::string address;  // joining: the host's name or IPv4 address (unused through the lobby)
     uint16_t port = kDefaultPort;
     std::string name;     // this player's name, shown to the others

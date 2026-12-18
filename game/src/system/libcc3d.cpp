@@ -2322,6 +2322,8 @@ int ccModel::CheckBoundingBox(sceVu0FMATRIX lw)
     return 1;
 }
 
+extern "C" int PC_ServerMode(void); // port/ps2/display_opts.cpp
+
 static inline float ClipMinDepth(ccView* view)
 {
     return view->bboxClipMin[3];
@@ -2341,6 +2343,9 @@ void ccEff::Draw(unsigned short patNum)
     ccLayer* layer;
     ccView* view;
     ccEffPac0* dl;
+    if (PC_ServerMode()) { // a dedicated server draws nothing (Draw(pos, patNum) still keeps the position)
+        return;
+    }
     t = Ftoi0(transparency * (int)pat[patNum].transparency) >> 5;
     if (t < 0) {
         return;
@@ -3882,6 +3887,9 @@ void ccModel::Draw(ccDrawModelParam* param)
     ccMmat* l_mmat;
     int full;
 
+    if (PC_ServerMode()) { // a dedicated server draws nothing (static map models come here directly)
+        return;
+    }
     if (mmatNum) {
         if (!(param->transparency < 0.0078125f)) {
             PC_FaceUV(this);
@@ -4038,6 +4046,9 @@ void ccObj::Draw(float tp)
     unsigned int f;
     ccDrawModelParam* param;
     UpdateLWMatrix();
+    if (PC_ServerMode()) { // a dedicated server draws nothing; the matrix above is game state
+        return;
+    }
 
     tp *= (flag & 1) ? _GetTransparency() : worldtp;
     f = 0;

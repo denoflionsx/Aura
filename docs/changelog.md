@@ -156,6 +156,9 @@ can't be shown (it starts the game's colour codes).
 - Texture packs (GPU renderer): higher-resolution textures from a mod's textures/ folder or zip. Recolours still work.
 - --dump-all-textures writes every texture in the game data, named for packs.
 - The F3 report's Copy button says where you were, your party, the options and mods.
+- Servers can keep players' characters (--server-saves): there you play and save the server's copy, and your memory card isn't touched.
+- Your key for each such server is in server-keys.txt beside the game: keep it, it's your character there.
+- Servers can script NPCs that talk, give items and run shops.
 
 ## 2026-11-19
 - Fixed: crashes after the title screen sat for a while (and after a game over).

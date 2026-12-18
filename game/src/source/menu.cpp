@@ -730,6 +730,7 @@ void PC_NetInvite(int id);
 int PC_NetInviteResult(int id);
 void PC_NetInviteText(int id, int result, char* str);
 int PC_InviteQuestion(char* str);
+int* PC_ShopList(); // port/game/net_presence.cpp: a server's script NPC's shop's stock, while open
 void PC_InviteAnswer(int choice, char* str); // the row chosen, from 1 (0: backed out)
 int PC_InviteRows(char* rows); // ... the question's rows if not yes and no (how many)
 void PC_NetOcarinaUsed(); // port/game/net_presence.cpp: a member's Sprite Ocarina takes the party
@@ -11765,6 +11766,10 @@ void ccMenuCtrl::Disp()
                     ml->x = 9;
                     ml->disp = 4;
                     PC_InviteOutcome(qstr);
+                    if (!qstr[0]) { // (a script NPC's page: nothing to say after it, port/game/net_dialogue.cpp)
+                        CloseMenu();
+                        return;
+                    }
                     OpenInfo1(qstr);
                     proccess++;
                 }
@@ -20309,6 +20314,9 @@ void ccMenuCtrl::Disp()
             else {
                 il = itemShopItemListVol()[game->server];
             }
+            if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
+                il = script;
+            }
 
             switch (proccess) {
             case 0:
@@ -20665,6 +20673,9 @@ void ccMenuCtrl::Disp()
             }
             else {
                 il = itemShopItemListVol()[game->server];
+            }
+            if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
+                il = script;
             }
 
             str[0] = 0;

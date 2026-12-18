@@ -3068,7 +3068,8 @@ void queue_display_snapshot()
                 static_cast<unsigned long long>(g_pool ? g_pool->done_id.load() : 0), g_filling->retired.size(), bytes >> 20);
         }
     }
-    static const bool off = std::getenv("IMOQ_GS_NO_DISPLAY_SNAPSHOT") != nullptr;
+    // A server shows nothing (ps2::server_mode): no 4 MB copy of GS memory per frame.
+    static const bool off = std::getenv("IMOQ_GS_NO_DISPLAY_SNAPSHOT") != nullptr || ps2::server_mode();
     if (off) {
         return;
     }
@@ -4320,7 +4321,9 @@ struct ParseCmd {
 
 bool sync_parse()
 {
-    static const bool on = std::getenv("IMOQ_GS_SYNC_PARSE") != nullptr || ps2::deterministic(); // (a deterministic run: what a vblank shows is fixed)
+    // A server (ps2::server_mode) draws nothing, so it needs no parse thread: the little that
+    // still reaches the GS (privileged register writes) is handled on the caller.
+    static const bool on = std::getenv("IMOQ_GS_SYNC_PARSE") != nullptr || ps2::deterministic() || ps2::server_mode(); // (a deterministic run: what a vblank shows is fixed)
     return on;
 }
 
@@ -5641,6 +5644,9 @@ void set_gif_sink(GifSink* sink)
 
 void gif_path(int path, const void* data, size_t qwc)
 {
+    if (ps2::server_mode()) { // a server draws nothing (the game's direct uploads included)
+        return;
+    }
     if (render::vk_active() && !t_sink) {
         render::capture_gif_packet(data, qwc);
         return;
@@ -5659,6 +5665,9 @@ void gif_path(int path, const void* data, size_t qwc)
 
 void gif_path_end(int path)
 {
+    if (ps2::server_mode()) { // nothing went down the path (gif_path)
+        return;
+    }
     if (render::vk_active()) {
         render::capture_gif_path_end();
         return;

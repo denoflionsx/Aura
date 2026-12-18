@@ -18,6 +18,9 @@ typedef struct imoq_avatar_state {
     float dir[3]; /* rotation (ccChar::dirc), radians */
     int act;      /* 0 idle, 1 walk, 2 run */
     int hp, sp;   /* Kite's, for a party member's panel */
+    int server;   /* the game's server (game->server: Δ, Θ), which takes part in laying a field out */
+    int event;    /* publishing: an event area (its story is the party's own) */
+    int story;    /* whose story the place follows (the party's leader, or the player alone), -1 shared */
 } imoq_avatar_state;
 
 typedef struct imoq_remote {
@@ -48,6 +51,34 @@ enum { IMOQ_PACE_PRESENCE = 0, IMOQ_PACE_ENEMIES = 1, IMOQ_PACE_MEMBERS = 2 };
 int imoq_net_pace(int kind);
 void imoq_presence_away(void); /* out of The World (the desktop, the title): area -1, for the others */
 int imoq_presence_remotes(imoq_remote* out, int max); /* how many were written */
+/* A dedicated server's script NPCs in towns (docs/server-scripting.md), as remotes to draw as town
+   avatars: peer IMOQ_NPC_PEER_BASE and on (never a player's), has_info and has_state set, their
+   position along their motion now. How many were written. */
+#define IMOQ_NPC_PEER_BASE (1 << 24)
+int imoq_script_npcs(imoq_remote* out, int max);
+/* Their dialogue (milestone 3): Kite talked to one (its avatar's peer number); the first line or
+   question waiting from a server (the NPC's name, the text, up to 3 choices of 16 bytes each, its
+   ask id: 0 a line); its answer (choice from 1, 0 backed out), which takes it off. */
+void imoq_npc_talk(int avatar_peer);
+int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, int* ask);
+void imoq_dialog_answer(int choice);
+/* Items and shops (milestone 4): the next item a server gives (count > 0) or takes (count < 0);
+   what Kite carries, (category, id, count) triples, for the servers; the next shop a server opens
+   (its NPC's avatar peer, the kind: 0 items, 1 equipment, 2 magic; up to 24 items, category << 16 | id). */
+int imoq_item_order(int* category, int* id, int* count);
+void imoq_inventory(const int* triples, int n);
+int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
+/* Server-side saves (online::character_state and its kin): 0 not with a server that keeps
+   characters, 1 waiting for it, 2 it has none of ours, 3 it sent the one it keeps (take: into out,
+   size bytes, the game's file layout); send: ours the first time (first) or a save of it; reply:
+   1 the server kept it, 2 it refused (why), 0 nothing new. */
+int imoq_character_state(void);
+void imoq_online_leave(void); /* the session left (its pump stopped), as at exit */
+void imoq_sleep_ms(int ms);
+/* The server's copy of our character (its bytes into out, at most size): how many, 0 none. */
+int imoq_character_take(unsigned char* out, int size);
+int imoq_character_send(int first, const unsigned char* file, int size);
+int imoq_character_reply(char* why, int size);
 /* The most other players a session has (a dedicated server's: 15 guests; a hosted one: 7): the
    size for imoq_presence_remotes' lists. */
 #define IMOQ_MAX_REMOTES 15
@@ -174,10 +205,60 @@ int imoq_party_lead_story(unsigned long long* mask);
 int imoq_party_members(int* out, int max);
 int imoq_party_leading(void);
 int imoq_party_leader(void);
-/* The party's field owner: the game running its enemies, drops and rolls (the leader, for now;
-   -1 without a party); whether this game is it. */
+/* The field's owner: the game running its enemies, drops and rolls (a dedicated server running
+   the field Kite is in, else the party's leader; -1 none); whether this game is it. */
 int imoq_field_owner(void);
 int imoq_field_owning(void);
+/* The players sharing the field with this game as its owner sees them (others: their peer ids);
+   whether peer is one. A dedicated server: the field it runs (on 0: none) and its players there. */
+int imoq_field_players(int* out, int max);
+int imoq_field_has(int peer);
+void imoq_serve_place(int on, int area, int zone, int floor, int block, int story, const int* players, int n);
+/* A dedicated server's part (milestone 5): 0 on its own, 1 a hub (its instances run the fields), 2
+   an instance; an instance's assigned place (0: none). */
+int imoq_server_role(void);
+/* A player with a hub in the session (flags: 1 a hub, 2 it runs event areas too; -1 no hub): the
+   place their game is loading; whether a server runs the place they're in. */
+int imoq_hub_flags(void);
+void imoq_heading(int area, int zone, int floor, int block, int server, int event);
+int imoq_place_served(void);
+unsigned imoq_clock_ms(void);
+void imoq_server_leave(void); /* a server whose game left The World (the story's volume ended) ends */
+void imoq_debug_places(void); /* logs where Kite and the servers are, as this game sees them */ /* a wall clock (ms), for waits on the network */
+/* Milestone 6b: whether this game leads the story of the event area an instance runs here; the
+   actions Kite tries there (ccEvent::CheckOperate's number, the target's kinds, story id and
+   position), sent to the instance, which takes them. */
+int imoq_story_leading(void);
+/* Milestone 6c: a story's note (an instance's to the players in its event area, read as party notes;
+   a player's to the instance); whose story this game follows there (the instance's peer, -2 while
+   none runs it yet, -1 the party's way). */
+void imoq_story_note(int kind, const void* data, int size);
+int imoq_story_server(void);
+int imoq_serving_story(void); /* an instance: it runs a party's event area now */
+void imoq_operate_send(int num, int type, int code, const float* pos);
+int imoq_operate_take(int* num, int* type, int* code, float* pos);
+/* A party's story (milestone 6): the leader's game sends its save's story part as it heads into an
+   event area; an instance takes the latest for a party's story (1 when there is one that size). */
+void imoq_story_state(const void* data, int size);
+int imoq_story_state_take(int story, void* out, int size, unsigned* serial);
+int imoq_assigned(int* area, int* zone, int* floor, int* block, int* server, int* story);
+/* Players' HP kept by a dedicated server: the server sends a player theirs and takes the changes
+   they report; a player reports the changes the server didn't make, and reads what it last said
+   (returns ms since, -1 none). */
+void imoq_hp_send(int peer, int hp, int maxhp);
+int imoq_hp_delta_take(int* peer, int* amount, int* kind);
+void imoq_hp_delta_send(int amount, int kind);
+/* What a reported change says it was (the server judges each kind: docs/server.md). */
+enum { IMOQ_HP_LOSS = 0, IMOQ_HP_HEAL = 1, IMOQ_HP_REVIVE = 2, IMOQ_HP_OTHER = 3 };
+/* Players' conditions kept by a dedicated server, as for HP: a player sends Kite's condition note
+   with what changed it (claims), the server takes them and sends a player theirs, a player reads
+   the server's (returns ms since, -1 none). */
+enum { IMOQ_COND_CURE = 1, IMOQ_COND_SKILL = 2 };
+void imoq_cond_up_send(int claims, const void* note, int size);
+int imoq_cond_up_take(int* peer, int* claims, void* note, int size);
+void imoq_cond_send(int peer, const void* note, int size);
+int imoq_cond_server(void* note, int size);
+int imoq_hp_server(int* hp, int* maxhp);
 void imoq_party_remove(int peer);
 void imoq_party_leave(void);
 void imoq_player_name(int peer, char* name, int size);

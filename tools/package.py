@@ -115,15 +115,17 @@ def manifest(out, platform, path, commit, built, filename="downloads.json"):
     temp.replace(dest)
 
 
-def game_files(build, executable):
+def game_files(build, executable, host="sdl"):
     cache = {}
     for line in (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines():
         if "=" in line:
             key, value = line.split("=", 1)
             cache[key.partition(":")[0]] = value
     enabled = ("ON", "TRUE", "1")
-    if cache.get("IMOQ_HOST") != "sdl" or cache.get("IMOQ_BUILD_GAME") not in enabled:
-        raise SystemExit(f"{build} must be an SDL build with IMOQ_BUILD_GAME=ON")
+    if cache.get("IMOQ_HOST") != host or cache.get("IMOQ_BUILD_GAME") not in enabled:
+        raise SystemExit(f"{build} must be a {host} build with IMOQ_BUILD_GAME=ON")
+    if host == "headless":
+        return [build / executable]
     slangc = cache.get("IMOQ_SLANGC")
     if cache.get("IMOQ_VULKAN") in enabled and (not slangc or slangc.endswith("NOTFOUND")):
         raise SystemExit(f"{build} has no Vulkan renderer. Configure with -DIMOQ_SLANGC=PATH.")
@@ -140,6 +142,7 @@ def package(platform, args, version, commit, built):
     out = args.out.resolve()
     preset = platform.removesuffix("-x64") + ("" if windows else "-release")
     build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
+    server_build = ROOT / "build" / (preset + "-headless" + ("-game" if windows else ""))
     if not args.no_build:
         switches = "ON" if args.test_switches else "OFF"
         command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
@@ -148,6 +151,10 @@ def package(platform, args, version, commit, built):
         subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
         if not args.no_launcher:
             subprocess.run(["sh", "tools/build_launcher.sh", platform], cwd=ROOT, check=True)
+        command = ["cmake", "--preset", preset, "-B", server_build, "-DIMOQ_HOST=headless", "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
+        subprocess.run(command, cwd=ROOT, check=True)
+        subprocess.run(["cmake", "--build", server_build, "--target", "imoq"], cwd=ROOT, check=True)
+    server, = game_files(server_build, "imoq" + suffix, "headless")
     binaries = game_files(build, "imoq" + suffix)
     binaries.append(build / ("imoq_lobby" + suffix))
     if not args.no_launcher:
@@ -159,11 +166,12 @@ def package(platform, args, version, commit, built):
         symbols.mkdir(parents=True, exist_ok=True)
         shutil.copy2(build / "imoq.debug", symbols)
 
-    for binary in binaries:
+    for binary in [*binaries, server]:
         check_binary(binary, platform)
     with tempfile.TemporaryDirectory(dir=out) as temp:
         stage = Path(temp) / name
         stage.mkdir()
+        shutil.copy2(server, stage / ("imoq_server" + suffix))
         for path in [*binaries, ROOT / "imoq.ini.example"]:
             shutil.copy2(path, stage)
         (stage / "version.txt").write_text(commit + "\n", encoding="utf-8")
@@ -173,6 +181,7 @@ def package(platform, args, version, commit, built):
         movies = any("imoq_mpeg" in path.name for path in binaries)
         parallel = any("parallel_gs" in path.name for path in binaries)
         licenses.collect(stage, target, movies=movies, parallel=parallel)
+        licenses.crates(stage / "licenses", "launcher", target)
         archive = Path(shutil.make_archive(str(stage), "zip" if windows else "gztar", temp, name))
         dest = out / archive.name
         archive.replace(dest)

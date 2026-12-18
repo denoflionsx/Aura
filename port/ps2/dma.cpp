@@ -33,6 +33,14 @@ int channel_index(const sceDmaChan* d)
     return -1;
 }
 
+// A dedicated server (--server, docs/server.md) draws nothing: the GS's and VU1's work is dropped
+// here, where everything drawn passes (GIF and VIF1, tags' VIF codes included). VIF0 stays: VU0
+// can be game logic.
+bool dropped(int ch)
+{
+    return (ch == GIF || ch == VIF1) && ps2::server_mode();
+}
+
 void deliver(int ch, const void* data, uint32_t qwc)
 {
     if (!qwc) {
@@ -41,6 +49,9 @@ void deliver(int ch, const void* data, uint32_t qwc)
     if (reinterpret_cast<uintptr_t>(data) < 0x10000) {
         // A tag pointing at address 0: on the PS2 that reads low (kernel) memory.
         PS2_UNIMPLEMENTED("DMA transfer from address 0 (skipped)");
+        return;
+    }
+    if (dropped(ch)) {
         return;
     }
     switch (ch) {
@@ -94,7 +105,7 @@ ChainEnd run_chain(int ch, const uint64_t* tag, bool tte, bool tie)
             ps2_log("[dma]   tag %p id %u qwc %u addr %08x irq %u", static_cast<const void*>(tag), id, qwc, addr, static_cast<unsigned>((lo >> 31) & 1));
         }
 
-        if (tte && (ch == VIF0 || ch == VIF1)) {
+        if (tte && (ch == VIF0 || ch == VIF1) && !dropped(ch)) {
             // With TTE, the upper 64 bits of the tag are VIF codes (often starting a
             // command whose data is this tag's transfer).
             ps2::vif::feed(ch, reinterpret_cast<const uint32_t*>(tag) + 2, 2, 2);

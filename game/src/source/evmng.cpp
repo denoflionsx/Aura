@@ -67,6 +67,8 @@ void PC_StoryAnswerWait(ccMessage* box, int grp, int msg); // a question waits: 
 void PC_StoryJump(); // port/game/debug_tools.cpp: --story-to (and online, story progress)
 int PC_StoryCatchUpNext(int* grp, int* ev); // a leader's event this game missed, to take now (flags only)
 void PC_StorySoloArea(int code, int member); // an event closed area code to a party: solo (member -1) or Kite and member only
+void PC_StoryOperate(int num, int flag); // an action Kite tries (CheckOperate): to a dedicated server's instance running the story
+void PC_StoryOperateApply(); // ... on the instance: the party leader's, tried here
 // The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
 // members", 2 "someone besides evPartyMember is in it"; 0 none.
 static int evPartySize;
@@ -6523,6 +6525,7 @@ int ccEvent::CheckAreaCode(signed short c0, signed short c1, signed short c2)
 
 int ccEvent::CheckOperate(int num, int flag)
 {
+    PC_StoryOperate(num, flag);
     if (num < 0) {
         return 1;
     }
@@ -7561,6 +7564,7 @@ void ccThEvent(ccTscb* tscb)
         ClearOperateState(eventMng);
         ClearAreaCodeSet(eventMng);
         tscb->Breath(1);
+        PC_StoryOperateApply();
 
         if (game->status == 5 && eventMng->enablePhase >= 4) {
             if (compulsionGameOver) {

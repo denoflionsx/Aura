@@ -265,6 +265,7 @@ std::string report_context()
         }
         online::Party pt = online::party();
         out += pt.in ? " in a party of " + std::to_string(pt.members.size()) + (pt.leading ? ", leading" : "") + ", led by player " + std::to_string(pt.leader) : " no party";
+        out += ", field owner " + std::to_string(online::field_owner()); // (a dedicated server's instance, or the party's)
         out += "\n";
         online::looks::View lv = online::looks::view();
         for (const online::looks::PeerView& p : lv.peers) {

@@ -440,6 +440,8 @@ int ccSaveSys::CheckClearData()
     return 0;
 }
 
+int PC_ServerSave(); // port/game/net_saves.cpp: a server's character's save goes to that server
+
 void ccSaveSys::MainProccess()
 {
     int chk;
@@ -785,6 +787,10 @@ void ccSaveSys::MainProccess()
     case 12:
     case 13: {
         proccess = 1;
+        if (int r = PC_ServerSave()) { // a server's character: saved there, not on the card
+            result = r;
+            break;
+        }
 
         if (game) {
             game->gameCntStop = 1;

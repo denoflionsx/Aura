@@ -1,17 +1,22 @@
 // The game's online session: see online.h.
 #include "net/online.h"
 #include "net/looks.h"
+#include "net/presence.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "net/spawn.h"
 
 #include <atomic>
 #include <chrono>
 #include <ctime>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <tuple>
+#include <filesystem>
 #include <algorithm>
 #include <array>
 #include <random>
@@ -38,7 +43,52 @@ std::atomic<bool> g_quit { false };
 // kChat: the type byte, then the text. Parties: kInvite (to the invited), kAnswer (1 accept, 0
 // decline), kParty (the leader's list: leader, count, members), kLeave, kGate (w0, w1, w2, server),
 // kFloor (area, dungeon, floor, zone: where the leader went in a field's dungeon).
-enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kParty = 6, kLeave = 7, kGate = 8, kFloor = 9, kEnemies = 10, kCircle = 11, kAffect = 12, kDrop = 13, kLoot = 14, kField = 15, kTrade = 16, kMail = 17, kBbs = 18, kMember = 19 };
+enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kParty = 6, kLeave = 7, kGate = 8, kFloor = 9, kEnemies = 10, kCircle = 11, kAffect = 12, kDrop = 13, kLoot = 14, kField = 15, kTrade = 16, kMail = 17, kBbs = 18, kMember = 19, kServer = 20, kServe = 21, kHp = 22, kHpDelta = 23, kCondUp = 24, kCond = 25, kAssign = 26, kHeading = 27, kStoryState = 28, kOperate = 29, kNpc = 30, kTalk = 31, kDialog = 32, kDialogAnswer = 33, kInventory = 34, kGiveItem = 35, kTakeItem = 36, kShop = 37, kAccount = 38, kCharacter = 39, kCharacterUp = 40 };
+// kServer: a dedicated server (docs/server.md) tells each newcomer it is one, so guests leave it
+// out of the players (remote_players); then flags (1): kServerHub (a hub: its instances run the
+// fields), kServerAnyArea (its instances run event areas: a party's story there is theirs; on
+// unless IMOQ_SERVER_EVENT_AREAS=0, or for a server on its own with IMOQ_SERVER_ANY_AREA=1).
+// kHeading (a player to the hub, milestone 5): the place their game is loading (area, zone (4),
+// floor, block, the game's server), before they're there, so an instance is on its way.
+// kServe (docs/server.md, milestone 4): where the dedicated server runs a field: on (0 none), area,
+// zone (4), floor, block; sent to everyone when it changes and every two seconds. A guest in that
+// place has the server as its field's owner, ahead of a party's leader.
+// kHp (server to a player there): their HP as the server keeps it (2), and its most (2). kHpDelta
+// (a player to the server): a change to Kite's HP the server didn't make: its amount (2, signed)
+// and what it says it was (1: kHpLoss, kHpHeal, kHpRevive, kHpOther), which the server judges.
+// kCondUp (a player to the server): Kite's conditions (a condition note: net_actions.cpp) with
+// what changed them, if this game knows (1: claims); kCond (the server to a player there): their
+// conditions as the server keeps them.
+// kAssign (a hub to its instance, milestone 5): the place it is to run: on (0 none: back to town),
+// area, zone (4), floor, block, the game's server.
+const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4;
+// Server-side saves (docs/server-scripting.md): a server that keeps players' characters says so in
+// kServer (kServerKeeps, then its id: 16 bytes, made once and kept in its data folder). kAccount (a
+// player to it): their key for that server (16 bytes, made once per server id and kept beside the
+// game, server-keys.txt). kCharacter (the server to them): what (1: kCharNew, none yet: they send
+// theirs; kCharKept, a part of the one it keeps: part (1), parts (1), bytes; kCharSaved, their save
+// was kept; kCharRefused, the reason's text). kCharacterUp (a player to it): what (1: kUpFirst,
+// their character the first time; kUpSave, a save), part (1), parts (1), bytes. Saves are the game's
+// file layout, in parts of kCharPart: Infection's (PC_SAVE_FILE_SIZE, as servers kept them before
+// the four volumes), or the four volumes' slot (PC_SAVE_SLOT_FILE_SIZE) and its extension after it.
+const uint8_t kCharNew = 0, kCharKept = 1, kCharSaved = 2, kCharRefused = 3, kUpFirst = 0, kUpSave = 1;
+const size_t kCharPart = 1000, kCharFile = 0x8530, kCharFileMax = 0x8530 + 0x854 + 0x4000; // (ccSaveData.h, savext.h)
+bool char_size_ok(size_t n)
+{
+    return n >= kCharFile && n <= kCharFileMax;
+}
+// kStoryState (milestone 6): a party's story as its leader's save has it (story_state), for the
+// instance running their event area: the story (1: the leader's peer), the part (1) and how many
+// (1), then up to kStoryPart bytes. The leader sends it to the hub, the hub to the instance.
+const size_t kStoryPart = 960;
+// kOperate (milestone 6b: a party's leader to the instance running its event area's story): an
+// action Kite tried (ccEvent::CheckOperate's number, 1), and what he had targeted: its kinds (4),
+// its id to the story (2, -1 none) and where it stands (12).
+struct Operate {
+    int num, type, code;
+    float pos[3];
+};
+std::deque<Operate> g_operates;                    // an instance: the leader's actions, to try here
 // The party's field owner (Party::owner, sent in kParty) sends the enemies, drops, circles and
 // loot results, and takes the hits on its enemies and the loot requests and choices. Today it is
 // always the leader; the server branch plans a dedicated server in its place.
@@ -91,6 +141,8 @@ struct StateMsg {
     uint32_t time_ms; // sender's clock
     float pos[3];
     float dir[3];
+    int8_t server; // the game's server (Δ, Θ: game->server), which takes part in laying a field out
+    int8_t story;  // an event area: whose story the place follows (AvatarState::story), else -1
 };
 #pragma pack(pop)
 
@@ -108,6 +160,146 @@ struct Remote {
     std::chrono::steady_clock::time_point newest_arrival;
 };
 std::map<uint8_t, Remote> g_remotes;
+int g_server_peer = -1;                            // guest: the session's first dedicated server (its hub, usually), -1 none
+bool is_server_locked(int peer);
+
+// Script NPCs (docs/server-scripting.md, milestone 2): a dedicated server's scripts' characters in
+// towns, sent reliably when they appear, change or go (kNpc). Their motion is sent, not their
+// position: where they start, where they head and how fast, so each game moves them along it.
+#pragma pack(push, 1)
+struct NpcMsg {
+    uint8_t type;  // kNpc
+    uint8_t flags; // 1 gone, 2 every one of this server's gone (a reload)
+    uint16_t id;
+    uint8_t body;  // port/game/body.cpp kBodies
+    int8_t town;
+    uint8_t act;   // standing still: 0 idle, 1 walk, 2 run
+    uint8_t pad;
+    char name[24];
+    float pos[3];    // where it was when sent
+    float target[3]; // where it heads (pos: standing)
+    float speed;     // units a second
+    float dir;       // facing (radians, as ccChar::dirc[2]) while standing
+};
+#pragma pack(pop)
+std::map<uint16_t, NpcMsg> g_npcs_out; // a server: its scripts' NPCs, for newcomers
+struct NpcIn {
+    NpcMsg m;
+    int from;
+    std::chrono::steady_clock::time_point at;
+};
+std::map<int, NpcIn> g_npcs_in; // a player: the servers' NPCs, by (server, id)
+// Dialogue (milestone 3): kTalk (a player used the action button on a script NPC: its id),
+// kDialog (the server: a line or a question for that player: ask id, 0 for a line; the NPC's id;
+// its name; the text; the choices), kDialogAnswer (the player: ask id, choice from 1, 0 backed out).
+struct TalkIn {
+    int peer;
+    uint16_t npc;
+};
+std::deque<TalkIn> g_talks;                                 // a server: talks to its NPCs
+std::deque<std::tuple<int, uint16_t, int>> g_dialog_answers; // ... and answers (peer, ask, choice)
+std::deque<Dialog> g_dialogs;                               // a player: lines and questions to show
+// Items and shops (milestone 4): kInventory (a player's game: what it carries, a (category u8,
+// id u16, count u8) for each it has, when that changes), kGiveItem and kTakeItem (the server:
+// category, id, count), kShop (the server: the NPC's id, the kind (0 items, 1 equipment, 2 magic)
+// and up to 24 (category, id)).
+std::map<int, std::map<uint32_t, int>> g_inventories; // a server: each player's items, as their game says
+struct ItemOrder {
+    int server, category, id, count; // count < 0: take
+};
+std::deque<ItemOrder> g_item_orders;  // a player: items the server gives or takes
+struct ShopOrder {
+    int server = -1;
+    uint16_t npc = 0;
+    int kind = 0;
+    std::vector<int> items; // (category << 16 | id)
+};
+std::deque<ShopOrder> g_shop_orders; // a player: shops a server opens
+
+// Server-side saves. A server's side:
+bool g_keep_chars = false;                // it keeps players' characters (set_characters)
+std::filesystem::path g_char_dir;         // ... in <data>/characters/
+std::array<uint8_t, 16> g_server_id {};   // ... and is known to players' games by this
+struct CharPeer {
+    bool keyed = false;
+    std::array<uint8_t, 16> key {};
+    bool kept = false;                    // it has a character for them
+    std::vector<uint8_t> up;              // the parts of what they're sending
+    int up_what = -1, up_next = 0, up_parts = 0;
+};
+std::map<int, CharPeer> g_char_peers;
+// A player's side:
+bool g_char_keeps = false;                // the server keeps characters (kServerKeeps)
+std::array<uint8_t, 16> g_char_server {}; // ... its id
+int g_char_state = 0;                     // 0 none, 1 waiting for it, 2 new (send ours), 3 kept (g_char_file)
+std::vector<uint8_t> g_char_file;         // the character it keeps for us
+std::vector<uint8_t> g_char_in;           // ... its parts coming
+std::vector<uint8_t> g_char_sent;         // our last save sent, kept as ours once the server says so
+std::deque<std::pair<int, std::string>> g_char_replies; // (1 saved, 2 refused: why)
+uint32_t g_host_joined_ms = 0;            // a guest: when the host joined us (its kServer comes right after)
+// A place in a field: a dungeon's floor and block count, a field's don't (-1).
+struct FieldPlace {
+    bool on = false;
+    int area = 0, zone = 0, floor = -1, block = -1;
+    int story = -1; // an event area: whose story it follows (each party has its own), -1 shared
+    bool operator==(const FieldPlace& o) const
+    {
+        return on == o.on && area == o.area && zone == o.zone && story == o.story && (area != 2 || (floor == o.floor && block == o.block));
+    }
+};
+FieldPlace g_served;                               // the server: where it runs a field
+std::map<int, FieldPlace> g_servers;               // every dedicated server (kServer) and where it runs a field (kServe)
+std::vector<int> g_served_players;                 // the server: the players there (serve_place)
+uint32_t g_served_sent_ms;                         // the server: kServe last sent
+struct HpDelta {
+    int peer, amount, kind;
+};
+struct CondUp {
+    int peer, claims;
+    std::vector<uint8_t> note;
+};
+std::deque<CondUp> g_cond_ups;                     // the server: players' conditions as they reported them
+std::vector<uint8_t> g_cond_server;                // guest: the server's word on Kite's conditions
+uint32_t g_cond_ms;                                // ... when it came
+std::deque<HpDelta> g_hp_deltas;                   // the server: changes players reported
+bool g_hp_have = false;                            // guest: the server's word on Kite's HP came
+int g_hp_server = 0, g_hp_server_max = 0;          // ... what it says
+uint32_t g_hp_ms;                                  // ... when it came
+FieldPlace g_self_place;                           // guest: where Kite is (publish_state)
+// A hub's instances (milestone 5): game processes it starts, each running one place for it.
+struct Instance {
+    int n = 0;                                     // its number: its folder and name
+    long long handle = 0;                          // the process (spawn.h)
+    int peer = -1;                                 // in the session (-1: not yet)
+    uint32_t started_ms = 0;
+    FieldPlace place;                              // what it was assigned (on false: nothing)
+    int server = 0;                                // ... the game's server there
+    uint32_t empty_ms = 0;                         // since when nobody is there (0: someone is)
+    uint32_t idle_ms = 0;                          // unassigned since
+    uint32_t sent_ms = 0;                          // kAssign last sent
+};
+std::vector<Instance> g_instances;
+std::vector<std::string> g_instance_args;          // set_instance_launch
+std::string g_instance_key;                        // ... and the key its instances join with (net::Config::instance_key)
+std::string g_instance_card;
+uint32_t g_hub_ms;                                 // the hub's last look at its places
+FieldPlace g_assigned;                             // an instance: what the hub assigned it
+struct Heading {
+    FieldPlace place;
+    int server;
+    std::chrono::steady_clock::time_point at;
+};
+std::map<int, Heading> g_headings;                 // the hub: where players' games are loading (kHeading)
+int g_hub_flags = -1;                              // guest: the hub's kServer flags, -1 no hub
+uint32_t g_leave_ms;                               // a server whose game left The World: since (0: not)
+struct StoryState {
+    std::vector<std::vector<uint8_t>> parts;       // coming in
+    std::vector<uint8_t> whole;                    // the latest whole one
+    uint32_t serial = 0;                           // how many wholes came
+};
+std::map<int, StoryState> g_stories;               // the hub and an instance: each party's story
+void send_story(int peer, int story);
+int g_assigned_server = 0;
 std::deque<ChatLine> g_chat;                       // the log
 uint64_t g_chat_seq = 0;                           // lines added to it ever (chat_seq)
 void log_line(const std::string& name, const std::string& text, bool self, bool tell = false, const std::string& to = "", const char* channel = "all");
@@ -205,22 +397,244 @@ void send_to(int peer, const std::vector<uint8_t>& m)
 
 void party_log(const std::string& text);
 
-// The party's field owner: Party::owner, else its leader (-1: no party).
+// ---- Server-side saves: the server's store and the players' keys ----
+
+} // namespace
+} // namespace online
+// port/game/net_saves.cpp: whether a save may be a server's character (and, given the one it
+// keeps, the next save of it); why not, in why.
+extern "C" int PC_CharacterCheck(const unsigned char* file, const unsigned char* before, char* why, int size);
+namespace online {
+namespace {
+
+std::string hex_of(const uint8_t* b, size_t n)
+{
+    static const char* d = "0123456789abcdef";
+    std::string s;
+    for (size_t i = 0; i < n; i++) {
+        s += d[b[i] >> 4];
+        s += d[b[i] & 15];
+    }
+    return s;
+}
+
+bool hex_to(const std::string& s, uint8_t* out, size_t n)
+{
+    if (s.size() != n * 2) {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        int v = 0;
+        for (int k = 0; k < 2; k++) {
+            char c = s[i * 2 + k];
+            int x = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (x < 0) {
+                return false;
+            }
+            v = v << 4 | x;
+        }
+        out[i] = (uint8_t)v;
+    }
+    return true;
+}
+
+void random_bytes(uint8_t* out, size_t n)
+{
+    std::random_device rd;
+    for (size_t i = 0; i < n; i++) {
+        out[i] = (uint8_t)rd();
+    }
+}
+
+// Where the server keeps a key's character: named by two hashes of the key (the file holds the key
+// too, checked on reading).
+std::filesystem::path char_path(const std::array<uint8_t, 16>& key)
+{
+    uint64_t a = 0xcbf29ce484222325ull, b = 0x84222325cbf29ce4ull;
+    for (uint8_t v : key) {
+        a = (a ^ v) * 0x100000001b3ull;
+        b = (b + v) * 0xff51afd7ed558ccdull;
+        b ^= b >> 29;
+    }
+    uint8_t h[16];
+    std::memcpy(h, &a, 8);
+    std::memcpy(h + 8, &b, 8);
+    return g_char_dir / (hex_of(h, 16) + ".sav");
+}
+
+// 1: the key's character in *file; 0: none; -1: another key's file (refused).
+int char_load(const std::array<uint8_t, 16>& key, std::vector<uint8_t>* file)
+{
+    std::FILE* f = std::fopen(char_path(key).string().c_str(), "rb");
+    if (!f) {
+        return 0;
+    }
+    std::vector<uint8_t> d(16 + kCharFileMax + 1);
+    size_t n = std::fread(d.data(), 1, d.size(), f);
+    std::fclose(f);
+    if (n < 16 || !char_size_ok(n - 16) || std::memcmp(d.data(), key.data(), 16) != 0) {
+        return -1;
+    }
+    file->assign(d.begin() + 16, d.begin() + n);
+    return 1;
+}
+
+bool char_store(const std::array<uint8_t, 16>& key, const std::vector<uint8_t>& file)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(g_char_dir, ec);
+    std::filesystem::path p = char_path(key), tmp = p;
+    tmp += ".tmp";
+    std::FILE* f = std::fopen(tmp.string().c_str(), "wb");
+    if (!f) {
+        return false;
+    }
+    bool ok = std::fwrite(key.data(), 1, 16, f) == 16 && std::fwrite(file.data(), 1, file.size(), f) == file.size();
+    ok = std::fclose(f) == 0 && ok;
+    if (ok) {
+        std::filesystem::rename(tmp, p, ec);
+        ok = !ec;
+    }
+    return ok;
+}
+
+// A save in parts of kCharPart: kCharacter (a server's, kCharKept) or kCharacterUp (a player's).
+void send_parts(int peer, uint8_t type, uint8_t what, const std::vector<uint8_t>& file)
+{
+    size_t parts = (file.size() + kCharPart - 1) / kCharPart;
+    for (size_t i = 0; i < parts; i++) {
+        std::vector<uint8_t> m = { type, what, (uint8_t)i, (uint8_t)parts };
+        size_t at = i * kCharPart, n = std::min(kCharPart, file.size() - at);
+        m.insert(m.end(), file.begin() + at, file.begin() + at + n);
+        send_to(peer, m);
+    }
+}
+
+void char_reply(int peer, uint8_t what, const std::string& why = std::string())
+{
+    std::vector<uint8_t> m = { kCharacter, what };
+    m.insert(m.end(), why.begin(), why.end());
+    send_to(peer, m);
+}
+
+// The server: a player's character or save, all its parts in: checked, then kept (or refused).
+void char_take(int peer, CharPeer& c)
+{
+    const char* name = g_remotes.count((uint8_t)peer) ? g_remotes[(uint8_t)peer].name.c_str() : "?";
+    std::vector<uint8_t> before;
+    int got = char_load(c.key, &before);
+    std::string why;
+    if (!char_size_ok(c.up.size())) {
+        why = "the save isn't whole";
+    }
+    else if (got < 0) {
+        why = "the server can't read the character it keeps for you";
+    }
+    else if (c.up_what == kUpFirst && got > 0) {
+        why = "this server already keeps a character of yours";
+    }
+    else if (c.up_what == kUpSave && got == 0) {
+        why = "this server keeps no character of yours to save";
+    }
+    else {
+        char text[160] = "";
+        if (!PC_CharacterCheck(c.up.data(), got > 0 ? before.data() : nullptr, text, sizeof text)) {
+            why = text;
+        }
+    }
+    if (why.empty() && !char_store(c.key, c.up)) {
+        why = "the server couldn't write it";
+    }
+    if (!why.empty()) {
+        ps2_log("[characters] %s's %s refused: %s", name, c.up_what == kUpFirst ? "character" : "save", why.c_str());
+        char_reply(peer, kCharRefused, why);
+    }
+    else {
+        ps2_log("[characters] %s's %s kept", name, c.up_what == kUpFirst ? "character (their first time here)" : "save");
+        c.kept = true;
+        char_reply(peer, kCharSaved);
+    }
+    c.up.clear();
+    c.up_what = -1;
+}
+
+// A player: their key for the server with this id (made the first time, kept in server-keys.txt).
+std::array<uint8_t, 16> char_key(const std::array<uint8_t, 16>& server)
+{
+    std::string id = hex_of(server.data(), 16);
+    std::array<uint8_t, 16> key {};
+    std::vector<std::string> lines;
+    if (std::FILE* f = std::fopen("server-keys.txt", "rb")) {
+        char line[256];
+        while (std::fgets(line, sizeof line, f)) {
+            std::string l(line);
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) {
+                l.pop_back();
+            }
+            if (l.size() == 65 && l.compare(0, 32, id) == 0 && hex_to(l.substr(33), key.data(), 16)) {
+                std::fclose(f);
+                return key;
+            }
+            lines.push_back(l);
+        }
+        std::fclose(f);
+    }
+    random_bytes(key.data(), 16);
+    if (std::FILE* f = std::fopen("server-keys.txt", "ab")) {
+        std::fprintf(f, "%s %s\n", id.c_str(), hex_of(key.data(), 16).c_str());
+        std::fclose(f);
+    }
+    ps2_log("[characters] a new key for this server (server-keys.txt: keep it, it's your character there)");
+    return key;
+}
+
+// The field's owner: a dedicated server running the field Kite is in (kServe), else the party's
+// (Party::owner, else its leader); -1: none (alone, or no field). On the server, itself while it
+// runs a field.
 int owner_locked()
 {
+    if (g_config.dedicated) {
+        return g_served.on && g_session ? (int)g_session->self() : -1;
+    }
+    if (g_self_place.on) { // a dedicated server (a hub's instance) running the field Kite is in
+        for (auto& [peer, place] : g_servers) {
+            if (place.on && place == g_self_place) {
+                return peer;
+            }
+        }
+    }
     return !g_party.in ? -1 : g_party.owner >= 0 ? g_party.owner : g_party.leader;
 }
 
 bool owning_locked()
 {
-    return g_party.in && g_session && owner_locked() == (int)g_session->self();
+    return g_session && owner_locked() >= 0 && owner_locked() == (int)g_session->self();
 }
 
-// The field's owner: to every player of the party but itself.
+bool is_server_locked(int peer)
+{
+    return g_servers.count(peer) != 0;
+}
+
+// In an event area, whose story Kite's place follows: the party's leader's, or ours alone.
+int story_peer_locked()
+{
+    return g_party.in && g_party.leader >= 0 ? g_party.leader : g_session ? (int)g_session->self() : -1;
+}
+
+// Whether peer shares the field with this game as its owner sees it: the server's players there,
+// else the party's members.
+bool field_player_locked(int peer)
+{
+    const std::vector<int>& v = g_config.dedicated ? g_served_players : g_party.members;
+    return std::find(v.begin(), v.end(), peer) != v.end();
+}
+
+// The field's owner: to every player sharing it but itself (the server's players, or the party).
 void send_owned(const std::vector<uint8_t>& m, bool reliable = true)
 {
     int self = g_session ? (int)g_session->self() : -1;
-    for (int id : g_party.members) {
+    for (int id : g_config.dedicated ? g_served_players : g_party.members) {
         if (id != self && g_session) {
             g_session->send((uint8_t)id, kPresenceChannel, m.data(), m.size(), reliable);
         }
@@ -291,6 +705,16 @@ void drop_member(int peer)
     }
 }
 std::deque<std::pair<int, std::string>> g_bubbles; // lines for the game to show (peer, -1 us)
+
+// Printable ASCII only (the game's font), '\n' kept (a script's line break), any length.
+std::string clean_text(const std::string& in)
+{
+    std::string out;
+    for (char c : in) {
+        out += (c >= 32 && c < 127) || c == '\n' ? c : '?';
+    }
+    return out;
+}
 
 // Printable ASCII only (the game's font), at most kChatMax characters.
 std::string clean(const std::string& in)
@@ -870,6 +1294,317 @@ void on_message(const net::Event& e)
         return;
     }
     switch (e.data[0]) {
+    case kHp: // the server: Kite's HP as it keeps it
+        if (e.peer == owner_locked() && is_server_locked(e.peer) && e.data.size() == 5) {
+            int16_t v[2];
+            std::memcpy(v, e.data.data() + 1, 4);
+            g_hp_server = v[0];
+            g_hp_server_max = v[1];
+            g_hp_have = true;
+            g_hp_ms = now_ms();
+        }
+        return;
+    case kCondUp: // a player: their conditions
+        if (g_config.dedicated && field_player_locked(e.peer) && e.data.size() >= 2 && e.data.size() <= 2 + 256 && g_cond_ups.size() < 64) {
+            g_cond_ups.push_back(CondUp { e.peer, e.data[1], std::vector<uint8_t>(e.data.begin() + 2, e.data.end()) });
+        }
+        return;
+    case kCond: // the server: Kite's conditions as it keeps them
+        if (e.peer == owner_locked() && is_server_locked(e.peer) && e.data.size() >= 1 && e.data.size() <= 1 + 256) {
+            g_cond_server.assign(e.data.begin() + 1, e.data.end());
+            g_cond_ms = now_ms();
+        }
+        return;
+    case kHpDelta: // a player: a change to their HP the server didn't make
+        if (g_config.dedicated && field_player_locked(e.peer) && e.data.size() == 4 && g_hp_deltas.size() < 256) {
+            int16_t v;
+            std::memcpy(&v, e.data.data() + 1, 2);
+            g_hp_deltas.push_back(HpDelta { e.peer, v, e.data[3] });
+        }
+        return;
+    case kServe:
+        if (is_server_locked(e.peer) && e.data.size() == 1 + 1 + 1 + 4 + 1 + 1 + 1) {
+            FieldPlace p;
+            p.on = e.data[1] != 0;
+            p.area = (int8_t)e.data[2];
+            std::memcpy(&p.zone, e.data.data() + 3, 4);
+            p.floor = (int8_t)e.data[7];
+            p.block = (int8_t)e.data[8];
+            p.story = (int8_t)e.data[9];
+            if (!(p == g_servers[e.peer])) {
+                ps2_log(p.on ? "[online] server %d runs area %d zone %d floor %d room %d" : "[online] server %d runs no field", e.peer, p.area, p.zone,
+                    p.floor, p.block);
+            }
+            g_servers[e.peer] = p;
+        }
+        return;
+    case kHeading: // a player: the place their game is loading
+        if (g_config.dedicated && g_config.host && e.data.size() == 10) {
+            Heading h;
+            h.place.story = (int8_t)e.data[9];
+            h.place.on = true;
+            h.place.area = (int8_t)e.data[1];
+            std::memcpy(&h.place.zone, e.data.data() + 2, 4);
+            h.place.floor = (int8_t)e.data[6];
+            h.place.block = (int8_t)e.data[7];
+            h.server = (int8_t)e.data[8];
+            h.at = std::chrono::steady_clock::now();
+            g_headings[e.peer] = h;
+        }
+        return;
+    case kStoryState: // a party's story: from its leader (to the hub), or the hub (to an instance)
+        if (g_config.dedicated && e.data.size() >= 4 && e.data.size() <= 4 + kStoryPart && e.data[3] > 0 && e.data[2] < e.data[3]
+            && ((g_config.host && (int8_t)e.data[1] == (int)e.peer) || (!g_config.host && e.peer == net::kHost))) {
+            int story = (int8_t)e.data[1];
+            StoryState& st = g_stories[story];
+            if (st.parts.size() != e.data[3]) {
+                st.parts.assign(e.data[3], {});
+            }
+            st.parts[e.data[2]].assign(e.data.begin() + 4, e.data.end());
+            if (e.data[2] + 1 == e.data[3]) { // the last part: whole now
+                st.whole.clear();
+                for (auto& part : st.parts) {
+                    st.whole.insert(st.whole.end(), part.begin(), part.end());
+                }
+                st.serial++;
+                ps2_log("[%s] party %d's story came (%zu bytes)", g_config.host ? "hub" : "instance", story, st.whole.size());
+                for (Instance& in : g_instances) { // the hub: on to the instances running their places
+                    if (in.place.on && in.place.story == story) {
+                        send_story(in.peer, story);
+                    }
+                }
+            }
+        }
+        return;
+    case kOperate: // the party's leader: an action, for the story
+        if (g_config.dedicated && g_served.on && e.peer == g_served.story && e.data.size() == 1 + 1 + 4 + 2 + 12 && g_operates.size() < 32) {
+            Operate o;
+            o.num = (int8_t)e.data[1];
+            std::memcpy(&o.type, e.data.data() + 2, 4);
+            int16_t code;
+            std::memcpy(&code, e.data.data() + 6, 2);
+            o.code = code;
+            std::memcpy(o.pos, e.data.data() + 8, 12);
+            g_operates.push_back(o);
+        }
+        return;
+    case kAssign: // the hub: the place to run
+        if (g_config.dedicated && !g_config.host && e.peer == net::kHost && e.data.size() == 11) {
+            FieldPlace p;
+            p.on = e.data[1] != 0;
+            p.area = p.on ? (int8_t)e.data[2] : 0;
+            std::memcpy(&p.zone, e.data.data() + 3, 4);
+            p.zone = p.on ? p.zone : 0;
+            p.floor = p.on ? (int8_t)e.data[7] : -1;
+            p.block = p.on ? (int8_t)e.data[8] : -1;
+            p.story = p.on ? (int8_t)e.data[10] : -1;
+            if (!(p == g_assigned)) {
+                ps2_log(p.on ? "[instance] assigned area %d zone %d floor %d room %d" : "[instance] assigned nothing: to town", p.area, p.zone, p.floor,
+                    p.block);
+            }
+            g_assigned = p;
+            g_assigned_server = (int8_t)e.data[9];
+        }
+        return;
+    case kInventory:
+        if (g_config.dedicated && e.data.size() >= 2 && e.data.size() == 2 + (size_t)e.data[1] * 4) {
+            std::map<uint32_t, int>& inv = g_inventories[e.peer];
+            inv.clear();
+            for (size_t i = 0; i < e.data[1]; i++) {
+                const uint8_t* q = &e.data[2 + i * 4];
+                inv[(uint32_t)q[0] << 16 | (uint32_t)(q[1] | q[2] << 8)] = q[3];
+            }
+        }
+        return;
+    case kGiveItem:
+    case kTakeItem:
+        if (!g_config.dedicated && is_server_locked(e.peer) && e.data.size() == 5 && g_item_orders.size() < 64) {
+            int count = e.data[4];
+            g_item_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8, e.data[0] == kGiveItem ? count : -count });
+        }
+        return;
+    case kShop:
+        if (!g_config.dedicated && is_server_locked(e.peer) && e.data.size() >= 5 && e.data.size() == 5 + (size_t)e.data[4] * 3 && e.data[4] <= 24
+            && g_shop_orders.size() < 4) {
+            ShopOrder o;
+            o.server = e.peer;
+            o.npc = (uint16_t)(e.data[1] | e.data[2] << 8);
+            o.kind = e.data[3] % 3;
+            for (size_t i = 0; i < e.data[4]; i++) {
+                const uint8_t* q = &e.data[5 + i * 3];
+                o.items.push_back(q[0] << 16 | (q[1] | q[2] << 8));
+            }
+            g_shop_orders.push_back(o);
+        }
+        return;
+    case kAccount:
+        if (g_config.dedicated && g_keep_chars && e.data.size() == 17) {
+            CharPeer& c = g_char_peers[e.peer];
+            std::memcpy(c.key.data(), &e.data[1], 16);
+            c.keyed = true;
+            std::vector<uint8_t> file;
+            int got = char_load(c.key, &file);
+            c.kept = got > 0;
+            if (got > 0) {
+                ps2_log("[characters] %s: sending the character this server keeps", r.name.c_str());
+                send_parts(e.peer, kCharacter, kCharKept, file);
+            }
+            else if (got == 0) {
+                ps2_log("[characters] %s: no character here yet (theirs is taken when they enter The World)", r.name.c_str());
+                char_reply(e.peer, kCharNew);
+            }
+            else {
+                char_reply(e.peer, kCharRefused, "the server can't read the character it keeps for you");
+            }
+        }
+        return;
+    case kCharacterUp:
+        if (g_config.dedicated && g_keep_chars && e.data.size() >= 4) {
+            auto it = g_char_peers.find(e.peer);
+            if (it == g_char_peers.end() || !it->second.keyed) {
+                return;
+            }
+            CharPeer& c = it->second;
+            int what = e.data[1], part = e.data[2], parts = e.data[3];
+            if (part == 0) {
+                c.up.clear();
+                c.up_what = what;
+                c.up_next = 0;
+                c.up_parts = parts;
+            }
+            if (what != c.up_what || part != c.up_next || parts != c.up_parts || c.up.size() + e.data.size() - 4 > kCharFileMax) {
+                c.up_what = -1; // (out of order or too long: dropped; their game is told by no reply)
+                return;
+            }
+            c.up.insert(c.up.end(), e.data.begin() + 4, e.data.end());
+            if (++c.up_next == c.up_parts) {
+                char_take(e.peer, c);
+            }
+        }
+        return;
+    case kCharacter:
+        if (!g_config.dedicated && is_server_locked(e.peer) && e.peer == g_server_peer && e.data.size() >= 2) {
+            switch (e.data[1]) {
+            case kCharNew:
+                g_char_state = 2;
+                break;
+            case kCharKept:
+                if (e.data.size() >= 4) {
+                    if (e.data[2] == 0) {
+                        g_char_in.clear();
+                    }
+                    g_char_in.insert(g_char_in.end(), e.data.begin() + 4, e.data.end());
+                    if (e.data[2] + 1 == e.data[3]) {
+                        if (char_size_ok(g_char_in.size())) {
+                            g_char_file = g_char_in;
+                            g_char_state = 3;
+                            ps2_log("[characters] the server sent the character it keeps for you");
+                        }
+                        g_char_in.clear();
+                    }
+                }
+                break;
+            case kCharSaved:
+                if (!g_char_sent.empty()) {
+                    g_char_file = g_char_sent;
+                    g_char_sent.clear();
+                    g_char_state = 3;
+                }
+                if (g_char_replies.size() < 8) {
+                    g_char_replies.emplace_back(1, std::string());
+                }
+                break;
+            case kCharRefused:
+                g_char_sent.clear();
+                if (g_char_replies.size() < 8) {
+                    g_char_replies.emplace_back(2, clean_text(std::string(e.data.begin() + 2, e.data.begin() + std::min<size_t>(e.data.size(), 2 + 150))));
+                }
+                break;
+            }
+        }
+        return;
+    case kTalk:
+        if (g_config.dedicated && e.data.size() == 3 && g_talks.size() < 64) {
+            g_talks.push_back({ e.peer, (uint16_t)(e.data[1] | e.data[2] << 8) });
+        }
+        return;
+    case kDialogAnswer:
+        if (g_config.dedicated && e.data.size() == 4 && g_dialog_answers.size() < 64) {
+            g_dialog_answers.emplace_back(e.peer, (uint16_t)(e.data[1] | e.data[2] << 8), e.data[3]);
+        }
+        return;
+    case kDialog:
+        // ask u16, npc u16, name (24), text length u16, text, choice count u8, (length u8, text)...
+        if (!g_config.dedicated && is_server_locked(e.peer) && e.data.size() >= 1 + 2 + 2 + 24 + 2 + 1 && g_dialogs.size() < 16) {
+            const auto& d = e.data;
+            Dialog g;
+            g.server = e.peer;
+            g.ask = (uint16_t)(d[1] | d[2] << 8);
+            g.npc = (uint16_t)(d[3] | d[4] << 8);
+            g.name = std::string(reinterpret_cast<const char*>(&d[5]), strnlen(reinterpret_cast<const char*>(&d[5]), 24));
+            size_t at = 5 + 24;
+            size_t len = d[at] | d[at + 1] << 8;
+            at += 2;
+            if (len > 600 || at + len + 1 > d.size()) {
+                return;
+            }
+            g.text = clean_text(std::string(reinterpret_cast<const char*>(&d[at]), len));
+            at += len;
+            size_t n = std::min<size_t>(d[at++], 3);
+            for (size_t i = 0; i < n && at < d.size(); i++) {
+                size_t l = d[at++];
+                if (at + l > d.size()) {
+                    return;
+                }
+                g.choices.push_back(clean_text(std::string(reinterpret_cast<const char*>(&d[at]), l)).substr(0, 15));
+                at += l;
+            }
+            g.name = clean_text(g.name);
+            g_dialogs.push_back(g);
+        }
+        return;
+    case kNpc:
+        if (!g_config.dedicated && is_server_locked(e.peer) && e.data.size() == sizeof(NpcMsg)) {
+            NpcMsg m;
+            std::memcpy(&m, e.data.data(), sizeof m);
+            m.name[sizeof m.name - 1] = 0;
+            if (m.flags & 2) {
+                for (auto it = g_npcs_in.begin(); it != g_npcs_in.end();) {
+                    it = it->second.from == e.peer ? g_npcs_in.erase(it) : std::next(it);
+                }
+            }
+            int key = e.peer << 16 | m.id;
+            if (m.flags & 1) {
+                g_npcs_in.erase(key);
+            }
+            else if (!(m.flags & 2) && (g_npcs_in.count(key) || g_npcs_in.size() < 256)) {
+                g_npcs_in[key] = { m, e.peer, std::chrono::steady_clock::now() };
+            }
+        }
+        return;
+    case kServer:
+        if (!is_server_locked(e.peer)) {
+            ps2_log("[online] %s is a dedicated server", r.name.c_str());
+            g_servers[e.peer] = FieldPlace();
+        }
+        if (g_server_peer < 0 || e.peer < g_server_peer) {
+            g_server_peer = e.peer; // the hub (the host) before its instances
+        }
+        if (e.data.size() >= 2 && (e.data[1] & kServerHub)) {
+            g_hub_flags = e.data[1];
+        }
+        if (e.data.size() >= 18 && (e.data[1] & kServerKeeps) && e.peer == g_server_peer && !g_char_keeps && !g_config.dedicated) {
+            // It keeps characters: our key for it, and it sends the one it keeps (or asks for ours).
+            g_char_keeps = true;
+            std::memcpy(g_char_server.data(), &e.data[2], 16);
+            g_char_state = 1;
+            std::array<uint8_t, 16> key = char_key(g_char_server);
+            std::vector<uint8_t> m = { kAccount };
+            m.insert(m.end(), key.begin(), key.end());
+            send_to(e.peer, m);
+            ps2_log("[characters] %s keeps players' characters", r.name.c_str());
+        }
+        break;
     case kInvite:
         if (!g_party.in && g_invite_from < 0) {
             g_invite_from = e.peer;
@@ -919,6 +1654,9 @@ void on_message(const net::Event& e)
         if (e.data.size() < 3 || e.data.size() < 3u + e.data[2]) {
             return;
         }
+        if (g_config.dedicated) {
+            return; // a server is in no party
+        }
         bool was = g_party.in;
         g_party.in = true;
         g_party.leading = false;
@@ -954,7 +1692,7 @@ void on_message(const net::Event& e)
         }
         return;
     case kEnemies:
-        if (g_party.in && !owning_locked() && e.peer == owner_locked() && e.data.size() >= sizeof(EnemyMsgHead)) {
+        if (!owning_locked() && e.peer == owner_locked() && e.data.size() >= sizeof(EnemyMsgHead)) {
             EnemyMsgHead h;
             std::memcpy(&h, e.data.data(), sizeof h);
             if (h.count <= kMaxNetEnemies && e.data.size() == sizeof h + h.count * sizeof(EnemyMsgEntry)
@@ -970,17 +1708,28 @@ void on_message(const net::Event& e)
             }
         }
         return;
-    case kMember: // kind, then what a party member's Kite did or has (net_actions.cpp)
-        if (g_party.in && e.data.size() >= 2 && e.data.size() <= 2 + 256
-            && std::find(g_party.members.begin(), g_party.members.end(), (int)e.peer) != g_party.members.end()) {
+    case kMember: // kind, then what a party member's Kite did or has (net_actions.cpp); or a story's
+                  // note between an instance and the players in its event area (milestone 6c)
+        if (e.data.size() >= 2 && e.data.size() <= 2 + 256
+            && ((g_party.in && std::find(g_party.members.begin(), g_party.members.end(), (int)e.peer) != g_party.members.end())
+                || (!g_config.dedicated && is_server_locked(e.peer) && g_self_place.on && g_servers[e.peer] == g_self_place)
+                || (g_config.dedicated && g_served.on && (int)e.peer == g_served.story))) {
             if (g_member_notes.size() < 256) {
                 g_member_notes.push_back(MemberNote { e.peer, e.data[1], std::vector<uint8_t>(e.data.begin() + 2, e.data.end()) });
             }
         }
+        else if (!g_config.dedicated && is_server_locked(e.peer)) { // a story's note not for this place
+            static int logged;
+            const FieldPlace& p = g_servers[e.peer];
+            if (logged++ < 20) {
+                ps2_log("[online] server %d's note %d not taken: it runs %d/%d/%d/%d/%d story %d, Kite is at %d/%d/%d/%d/%d story %d", e.peer, e.data[1], p.on,
+                    p.area, p.zone, p.floor, p.block, p.story, g_self_place.on, g_self_place.area, g_self_place.zone, g_self_place.floor, g_self_place.block,
+                    g_self_place.story);
+            }
+        }
         return;
     case kAffect: // a hit: the field's owner to a player (on its Kite), or a player's to the owner (on an enemy)
-        if (g_party.in && e.data.size() == 1 + 2 + 4 * 2
-            && (e.peer == owner_locked() || std::find(g_party.members.begin(), g_party.members.end(), (int)e.peer) != g_party.members.end())) {
+        if (owner_locked() >= 0 && e.data.size() == 1 + 2 + 4 * 2 && (e.peer == owner_locked() || field_player_locked(e.peer))) {
             uint16_t id;
             int16_t v[4];
             std::memcpy(&id, e.data.data() + 1, 2);
@@ -1125,17 +1874,17 @@ void on_message(const net::Event& e)
         }
         return;
     case kLoot:
-        if (g_party.in && e.data.size() >= 4) {
+        if (owner_locked() >= 0 && e.data.size() >= 4) {
             loot_message(e.peer, e.data);
         }
         return;
     case kDrop:
-        if (g_party.in && !owning_locked() && e.peer == owner_locked() && e.data.size() > 1 && g_drops.size() < 64) {
+        if (!owning_locked() && e.peer == owner_locked() && e.data.size() > 1 && g_drops.size() < 64) {
             g_drops.emplace_back(e.data.begin() + 1, e.data.end());
         }
         return;
     case kCircle:
-        if (g_party.in && !owning_locked() && e.peer == owner_locked() && e.data.size() == 1 + 3 * 4) {
+        if (!owning_locked() && e.peer == owner_locked() && e.data.size() == 1 + 3 * 4) {
             std::array<float, 3> p;
             std::memcpy(p.data(), e.data.data() + 1, sizeof(float) * 3);
             g_circles.push_back(p);
@@ -1167,6 +1916,8 @@ void on_message(const net::Event& e)
         s.state.act = m.act;
         s.state.hp = m.hp;
         s.state.sp = m.sp;
+        s.state.server = m.server;
+        s.state.story = m.story;
         std::memcpy(s.state.pos, m.pos, sizeof m.pos);
         std::memcpy(s.state.dir, m.dir, sizeof m.dir);
         r.samples.push_back(s);
@@ -1227,7 +1978,7 @@ void invite_locked(int peer);
 void auto_party()
 {
     static const char* mode = std::getenv("IMOQ_AUTO_PARTY");
-    if (!mode || !*mode || !g_session) {
+    if (!mode || !*mode || !g_session || g_config.dedicated) {
         return;
     }
     if (std::strcmp(mode, "join") == 0) {
@@ -1245,9 +1996,259 @@ void auto_party()
     for (auto& [id, r] : g_remotes) {
         bool asked = std::find(g_invited.begin(), g_invited.end(), (int)id) != g_invited.end() || g_invite_result.count(id);
         bool member = std::find(g_party.members.begin(), g_party.members.end(), (int)id) != g_party.members.end();
-        if (r.has_info && !asked && !member) {
+        if (!is_server_locked(id) && r.has_info && !asked && !member) {
             ps2_log("[party] IMOQ_AUTO_PARTY: inviting %s", r.name.c_str());
             invite_locked(id);
+        }
+    }
+}
+
+// ---- A hub and its instances (docs/server.md, milestone 5) ----
+
+std::string instance_name(int n)
+{
+    return g_config.name + " instance " + std::to_string(n);
+}
+
+// A party's story, as the hub has it, to an instance (or the leader's own to the hub: peer kHost).
+void send_story_bytes(int peer, int story, const std::vector<uint8_t>& whole)
+{
+    size_t n = (whole.size() + kStoryPart - 1) / kStoryPart;
+    for (size_t i = 0; i < n && n < 256; i++) {
+        size_t at = i * kStoryPart, len = std::min(kStoryPart, whole.size() - at);
+        std::vector<uint8_t> m(4 + len);
+        m[0] = kStoryState;
+        m[1] = (uint8_t)(int8_t)story;
+        m[2] = (uint8_t)i;
+        m[3] = (uint8_t)n;
+        std::memcpy(m.data() + 4, whole.data() + at, len);
+        g_session->send((uint8_t)peer, kPresenceChannel, m.data(), m.size(), true);
+    }
+}
+
+void send_story(int peer, int story)
+{
+    auto it = g_stories.find(story);
+    if (peer >= 0 && g_session && it != g_stories.end() && !it->second.whole.empty()) {
+        send_story_bytes(peer, story, it->second.whole);
+    }
+}
+
+void send_assign(Instance& in)
+{
+    if (in.peer < 0 || !g_session) {
+        return;
+    }
+    std::vector<uint8_t> m(1 + 1 + 1 + 4 + 1 + 1 + 1 + 1);
+    m[0] = kAssign;
+    m[1] = in.place.on ? 1 : 0;
+    m[2] = (uint8_t)(int8_t)in.place.area;
+    std::memcpy(m.data() + 3, &in.place.zone, 4);
+    m[7] = (uint8_t)(int8_t)in.place.floor;
+    m[8] = (uint8_t)(int8_t)in.place.block;
+    m[9] = (uint8_t)(int8_t)in.server;
+    m[10] = (uint8_t)(int8_t)in.place.story;
+    g_session->send((uint8_t)in.peer, kPresenceChannel, m.data(), m.size(), true);
+    in.sent_ms = now_ms();
+}
+
+void assign(Instance& in, const FieldPlace& p, int server)
+{
+    if (p.on) {
+        ps2_log("[hub] instance %d (player %d): area %d zone %d floor %d room %d (story %d)", in.n, in.peer, p.area, p.zone, p.floor, p.block, p.story);
+    }
+    else {
+        ps2_log("[hub] instance %d (player %d): nothing to run", in.n, in.peer);
+    }
+    in.place = p;
+    in.server = server;
+    in.empty_ms = 0;
+    in.idle_ms = p.on ? 0 : now_ms();
+    if (p.on && p.story >= 0) {
+        send_story(in.peer, p.story); // first, so the instance has it before it goes in
+    }
+    send_assign(in);
+}
+
+bool spawn_instance()
+{
+    int n = 1;
+    for (bool taken = true; taken; n += taken ? 1 : 0) {
+        taken = false;
+        for (const Instance& in : g_instances) {
+            taken = taken || in.n == n;
+        }
+    }
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path dir = fs::absolute(fs::path("instances") / std::to_string(n), ec);
+    fs::create_directories(dir / "memcard", ec);
+    fs::copy(g_instance_card, dir / "memcard", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        ps2_log("[hub] couldn't copy the memory card %s for instance %d: %s", g_instance_card.c_str(), n, ec.message().c_str());
+    }
+    std::vector<std::string> args;
+    for (std::string a : g_instance_args) {
+        size_t at = a.find("{n}");
+        if (at != std::string::npos) {
+            a.replace(at, 3, std::to_string(n));
+        }
+        args.push_back(a);
+    }
+    args.push_back("--name");
+    args.push_back(instance_name(n));
+    Instance in;
+    in.n = n;
+    in.started_ms = now_ms();
+    in.idle_ms = in.started_ms;
+    in.handle = spawn::start(spawn::self_exe(), args, dir.string(), { "IMOQ_MEMCARD=" + (dir / "memcard").string(), "IMOQ_NO_LOG_FILE=1", "IMOQ_INSTANCE_KEY=" + g_instance_key },
+        (dir / "imoq.log").string());
+    if (!in.handle) {
+        ps2_log("[hub] couldn't start instance %d", n);
+        return false;
+    }
+    ps2_log("[hub] started instance %d (its log: %s)", n, (dir / "imoq.log").string().c_str());
+    g_instances.push_back(in);
+    return true;
+}
+
+void stop_instance(size_t i)
+{
+    ps2_log("[hub] stopping instance %d", g_instances[i].n);
+    spawn::stop(g_instances[i].handle);
+    g_instances.erase(g_instances.begin() + i);
+}
+
+// Every half second: each place a player is in gets an instance (the one running a room of the
+// same dungeon or field first, so a party moving on takes theirs along); one waits ready while
+// there's room for it; a place empty for 15 seconds is let go; a spare idle for two minutes stops.
+void hub_tick()
+{
+    uint32_t t = now_ms();
+    if (!g_session || !g_config.dedicated || !g_config.host || g_config.instances <= 0 || t - g_hub_ms < 500) {
+        return;
+    }
+    g_hub_ms = t;
+    for (size_t i = 0; i < g_instances.size();) { // ended (or never came)
+        Instance& in = g_instances[i];
+        bool late = in.peer < 0 && t - in.started_ms > 120000;
+        if (!spawn::running(in.handle) || late) {
+            ps2_log("[hub] instance %d %s", in.n, late ? "never joined" : "ended");
+            if (late) {
+                spawn::stop(in.handle);
+            }
+            g_instances.erase(g_instances.begin() + i);
+            continue;
+        }
+        i++;
+    }
+    // The places players are in: each one's newest word, where they are (presence) or where
+    // their game is loading (kHeading).
+    std::vector<std::pair<FieldPlace, int>> places;
+    for (auto it = g_headings.begin(); it != g_headings.end();) {
+        it = g_remotes.count(it->first) ? std::next(it) : g_headings.erase(it);
+    }
+    for (auto& [id, r] : g_remotes) {
+        if (is_server_locked(id)) {
+            continue;
+        }
+        FieldPlace p;
+        int server = 0;
+        auto h = g_headings.find(id);
+        if (h != g_headings.end() && (r.samples.empty() || h->second.at > r.newest_arrival)) {
+            p = h->second.place;
+            server = h->second.server;
+        }
+        else if (!r.samples.empty()) {
+            const AvatarState& s = r.samples.back().state;
+            p.on = s.area == 1 || s.area == 2;
+            p.area = s.area;
+            p.zone = s.zone;
+            p.floor = s.area == 2 ? s.floor : -1;
+            p.block = s.area == 2 ? s.block : -1;
+            p.story = p.on ? s.story : -1;
+            server = s.server;
+        }
+        bool have = !p.on;
+        for (auto& q : places) {
+            have = have || q.first == p;
+        }
+        if (!have) {
+            places.push_back({ p, server });
+        }
+    }
+    auto occupied = [&](const FieldPlace& p) {
+        for (auto& q : places) {
+            if (q.first == p) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (Instance& in : g_instances) {
+        if (in.place.on) {
+            if (occupied(in.place)) {
+                in.empty_ms = 0;
+            }
+            else if (!in.empty_ms) {
+                in.empty_ms = t;
+            }
+            else if (t - in.empty_ms > 15000) {
+                assign(in, FieldPlace(), 0);
+            }
+        }
+        if (in.peer >= 0 && t - in.sent_ms > 5000) {
+            send_assign(in); // again now and then (an instance that restarted its session)
+        }
+    }
+    for (auto& [p, server] : places) {
+        bool served = false;
+        for (Instance& in : g_instances) {
+            served = served || (in.place.on && in.place == p);
+        }
+        if (served) {
+            continue;
+        }
+        // Which: 0 the one running this party's story elsewhere, now empty (it has played their
+        // story so far); 1 a free one in this dungeon or field, 2 one whose place emptied there,
+        // 3 any free one, 4 any whose place emptied.
+        Instance* best = nullptr;
+        int best_rank = 5;
+        for (Instance& in : g_instances) {
+            if (in.peer < 0) {
+                continue;
+            }
+            auto it = g_servers.find(in.peer);
+            bool near = (in.place.on && in.place.zone == p.zone) || (!in.place.on && it != g_servers.end() && it->second.on && it->second.zone == p.zone);
+            int rank = !in.place.on ? (near ? 1 : 3) : in.empty_ms ? (near ? 2 : 4) : 5;
+            if (p.story >= 0 && in.place.on && in.empty_ms && in.place.story == p.story) {
+                rank = 0;
+            }
+            if (rank < best_rank) {
+                best = &in;
+                best_rank = rank;
+            }
+        }
+        if (best) {
+            assign(*best, p, server);
+        }
+    }
+    // The least (instances_min) run from the start; when every one is busy another starts, up to
+    // the most (instances), so one is always ready (an instance takes a while to start).
+    int spare = 0;
+    for (const Instance& in : g_instances) {
+        spare += !in.place.on ? 1 : 0;
+    }
+    int total = (int)g_instances.size();
+    if (!g_instance_args.empty() && total < g_config.instances && (total < g_config.instances_min || spare == 0)) {
+        spawn_instance();
+    }
+    // A spare unused for two minutes stops, down to the least, keeping one ready.
+    for (size_t i = 0; i < g_instances.size(); i++) {
+        Instance& in = g_instances[i];
+        if (!in.place.on && in.peer >= 0 && in.idle_ms && t - in.idle_ms > 120000 && total > g_config.instances_min && spare > 1) {
+            stop_instance(i);
+            break; // (one a tick)
         }
     }
 }
@@ -1294,8 +2295,31 @@ void pump()
                         e.player ? (", id " + std::to_string(e.player)).c_str() : "");
                     g_remotes[e.peer].name = e.text;
                     g_remotes[e.peer].player = e.player;
+                    if (!g_config.host && e.peer == 0) {
+                        g_host_joined_ms = std::max<uint32_t>(1, now_ms());
+                    }
+                    for (Instance& in : g_instances) { // one of a hub's instances
+                        if (in.peer < 0 && e.text == instance_name(in.n)) {
+                            in.peer = e.peer;
+                            in.idle_ms = now_ms();
+                            ps2_log("[hub] instance %d joined as player %d", in.n, e.peer);
+                            send_assign(in);
+                        }
+                    }
                     bbs_catch_up(e.peer); // and catch up with the board
                     looks::on_joined(g_session, e.peer); // and learn which looks we share
+                    if (g_config.dedicated) { // a server, not a player: the newcomer leaves us out
+                        const char* any = std::getenv("IMOQ_SERVER_ANY_AREA");
+                        const char* off = std::getenv("IMOQ_SERVER_EVENT_AREAS");
+                        bool events = g_config.host && g_config.instances > 0 ? !(off && *off == '0') : any && *any && *any != '0';
+                        uint8_t m[18] = { kServer, (uint8_t)((g_config.host && g_config.instances > 0 ? kServerHub : 0)
+                                                       | (events ? kServerAnyArea : 0) | (g_keep_chars && g_config.host ? kServerKeeps : 0)) };
+                        std::memcpy(m + 2, g_server_id.data(), 16);
+                        g_session->send(e.peer, kPresenceChannel, m, g_keep_chars && g_config.host ? 18 : 2, true);
+                        for (const auto& [id, n] : g_npcs_out) { // and its scripts' NPCs (after kServer: only a server's are taken)
+                            g_session->send(e.peer, kPresenceChannel, &n, sizeof n, true);
+                        }
+                    }
                     if (g_have_info) { // newcomers learn our look
                         g_session->send(e.peer, kPresenceChannel, &g_info, sizeof g_info, true);
                     }
@@ -1316,6 +2340,25 @@ void pump()
                         g_invite_from = -1;
                     }
                     g_remotes.erase(e.peer);
+                    g_servers.erase(e.peer);
+                    for (auto it = g_npcs_in.begin(); it != g_npcs_in.end();) {
+                        it = it->second.from == e.peer ? g_npcs_in.erase(it) : std::next(it);
+                    }
+                    for (Instance& in : g_instances) {
+                        if (in.peer == e.peer) { // (its process ends or is gone: hub_tick)
+                            in.peer = -1;
+                            in.place = FieldPlace();
+                            in.started_ms = now_ms();
+                        }
+                    }
+                    g_char_peers.erase(e.peer);
+                    if (g_server_peer == e.peer) {
+                        if (g_char_keeps) { // (the server that keeps our character: gone)
+                            g_char_keeps = false;
+                            g_char_state = 0;
+                        }
+                        g_server_peer = g_servers.empty() ? -1 : g_servers.begin()->first;
+                    }
                     break;
                 case net::Event::Failed:
                     ps2_log("[online] session ended: %s", e.text.c_str());
@@ -1336,11 +2379,36 @@ void pump()
             }
         }
         if (periodic) {
+            ps2::HostAllocScope host;
             std::lock_guard<std::mutex> lock(g_mutex);
             auto_party();
+            hub_tick();
             if (g_bbs_dirty) { // (once per batch, not per post)
                 g_bbs_dirty = false;
                 save_bbs();
+            }
+            if (g_leave_ms) { // a server leaving: once its players have left its place (they replay its last events), or a minute
+                int here = 0;
+                for (auto& [id, r] : g_remotes) {
+                    if (!is_server_locked(id) && !r.samples.empty() && g_served.on) {
+                        const AvatarState& s = r.samples.back().state;
+                        FieldPlace p;
+                        p.on = s.area == 1 || s.area == 2;
+                        p.area = s.area;
+                        p.zone = s.zone;
+                        p.floor = s.area == 2 ? s.floor : -1;
+                        p.block = s.area == 2 ? s.block : -1;
+                        p.story = p.on ? s.story : -1;
+                        here += p == g_served ? 1 : 0;
+                    }
+                }
+                if (!here || now_ms() - g_leave_ms > 60000) {
+                    ps2_log("[server] %s: this server ends", here ? "a minute gone" : "its players have gone on");
+                    std::fflush(stderr);
+                    delete g_session; // (its goodbye)
+                    g_session = nullptr;
+                    std::_Exit(0);
+                }
             }
         }
         // Until a message comes, or the periodic work is due (a fixed 50 ms sleep made every
@@ -1406,6 +2474,10 @@ bool start(const net::Config& config_in)
     if (!config.host && config.instance_key.empty() && key && *key) {
         config.instance_key = key;
     }
+    if (config.host) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        config.instance_key = g_instance_key; // (a hub's; empty otherwise)
+    }
     if (config.host && !std::getenv("IMOQ_NET_RELAY_ALL")) { // (a fresh one each session: places start unknown)
         config.relay_filter = state_relay_filter();
     }
@@ -1419,7 +2491,10 @@ bool start(const net::Config& config_in)
         delete s;
         return false;
     }
-    if (config.host) {
+    if (config.dedicated) {
+        ps2_log("[online] dedicated server on UDP port %u: %s", config.port, config.name.c_str());
+    }
+    else if (config.host) {
         ps2_log("[online] hosting on UDP port %u as %s", config.port, config.name.c_str());
     }
     else if (!config.lobby_session) {
@@ -1433,7 +2508,10 @@ bool start(const net::Config& config_in)
         g_session = s;
         g_config = config;
         g_failed.clear();
-        if (config.host && !g_self_name.empty()) { // hosted from the Online window: a save is loaded
+        if (config.dedicated) { // listed under its own name: it has no player
+            s->set_listing_name(config.name);
+        }
+        else if (config.host && !g_self_name.empty()) { // hosted from the Online window: a save is loaded
             s->set_listing_name(g_self_name);
         }
     }
@@ -1462,6 +2540,23 @@ void stop()
     looks::reset();
     g_remotes.clear();
     g_known_players.clear();
+    g_server_peer = -1;
+    g_servers.clear();
+    g_char_peers.clear();
+    g_char_keeps = false;
+    g_char_state = 0;
+    g_char_in.clear();
+    g_char_sent.clear();
+    g_host_joined_ms = 0;
+    for (Instance& in : g_instances) {
+        spawn::stop(in.handle);
+    }
+    g_instances.clear();
+    g_assigned = FieldPlace();
+    g_headings.clear();
+    g_hub_flags = -1;
+    g_stories.clear();
+    g_operates.clear();
     g_bubbles.clear();
     g_party = Party();
     g_invited.clear();
@@ -1476,6 +2571,10 @@ void stop()
     g_drops.clear();
     g_rolls.clear();
     g_field_uses.clear();
+    g_hp_deltas.clear();
+    g_hp_have = false;
+    g_cond_ups.clear();
+    g_cond_server.clear();
     g_trade_events.clear();
     g_loot_events.clear();
     g_offers.clear();
@@ -1488,6 +2587,11 @@ Status status()
     Status st;
     st.active = g_session != nullptr || !g_failed.empty();
     st.host = g_config.host;
+    st.dedicated = g_config.dedicated;
+    st.server_peer = g_server_peer;
+    for (auto& [peer, place] : g_servers) {
+        st.server_peers.push_back(peer);
+    }
     st.address = g_config.lobby_session ? g_config.address + "'s session" : g_config.address;
     st.port = g_config.lobby_session ? 0 : g_config.port;
     st.name = g_config.name;
@@ -1500,10 +2604,439 @@ Status status()
     return st;
 }
 
+void set_instance_launch(const std::vector<std::string>& args, const std::string& memcard)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_instance_args = args;
+    g_instance_card = memcard;
+    if (g_instance_key.empty()) { // (random each run: only the instances this hub starts have it)
+        std::random_device rd;
+        char hex[33];
+        for (int i = 0; i < 4; i++) {
+            std::snprintf(hex + i * 8, 9, "%08x", static_cast<unsigned>(rd()));
+        }
+        g_instance_key = hex;
+    }
+}
+
+void npc_put(const ScriptNpc& n)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    NpcMsg m {};
+    m.type = kNpc;
+    m.id = n.id;
+    m.body = (uint8_t)n.body;
+    m.town = (int8_t)n.town;
+    m.act = (uint8_t)n.act;
+    std::snprintf(m.name, sizeof m.name, "%s", n.name.c_str());
+    for (int k = 0; k < 3; k++) {
+        m.pos[k] = n.pos[k];
+        m.target[k] = n.target[k];
+    }
+    m.speed = n.speed;
+    m.dir = n.dir;
+    g_npcs_out[n.id] = m;
+    if (g_session) {
+        g_session->send(net::kBroadcast, kPresenceChannel, &m, sizeof m, true);
+    }
+}
+
+void npc_remove(uint16_t id)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_npcs_out.find(id);
+    if (it == g_npcs_out.end()) {
+        return;
+    }
+    NpcMsg m = it->second;
+    m.flags = 1;
+    g_npcs_out.erase(it);
+    if (g_session) {
+        g_session->send(net::kBroadcast, kPresenceChannel, &m, sizeof m, true);
+    }
+}
+
+void dialog_send(int peer, uint16_t ask, uint16_t npc, const std::string& name, const std::string& text, const std::vector<std::string>& choices)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session) {
+        return;
+    }
+    std::vector<uint8_t> m = { kDialog, (uint8_t)ask, (uint8_t)(ask >> 8), (uint8_t)npc, (uint8_t)(npc >> 8) };
+    char nm[24] = {};
+    std::snprintf(nm, sizeof nm, "%s", name.c_str());
+    m.insert(m.end(), nm, nm + 24);
+    std::string t = text.substr(0, 600);
+    m.push_back((uint8_t)t.size());
+    m.push_back((uint8_t)(t.size() >> 8));
+    m.insert(m.end(), t.begin(), t.end());
+    m.push_back((uint8_t)std::min<size_t>(choices.size(), 3));
+    for (size_t i = 0; i < choices.size() && i < 3; i++) {
+        std::string c = choices[i].substr(0, 15);
+        m.push_back((uint8_t)c.size());
+        m.insert(m.end(), c.begin(), c.end());
+    }
+    g_session->send((uint8_t)peer, kPresenceChannel, m.data(), m.size(), true);
+}
+
+bool take_talk(int* peer, uint16_t* npc)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_talks.empty()) {
+        return false;
+    }
+    *peer = g_talks.front().peer;
+    *npc = g_talks.front().npc;
+    g_talks.pop_front();
+    return true;
+}
+
+bool take_dialog_answer(int* peer, uint16_t* ask, int* choice)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dialog_answers.empty()) {
+        return false;
+    }
+    std::tie(*peer, *ask, *choice) = g_dialog_answers.front();
+    g_dialog_answers.pop_front();
+    return true;
+}
+
+bool player_place(int peer, std::string* name, int* area, int* town, float* pos)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_remotes.find((uint8_t)peer);
+    if (it == g_remotes.end() || it->second.samples.empty()) {
+        return false;
+    }
+    const AvatarState& st = it->second.samples.back().state;
+    *name = it->second.name;
+    *area = st.area;
+    *town = st.town;
+    for (int k = 0; k < 3; k++) {
+        pos[k] = st.pos[k];
+    }
+    return true;
+}
+
+bool dialog_front(Dialog* out)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dialogs.empty()) {
+        return false;
+    }
+    *out = g_dialogs.front();
+    return true;
+}
+
+void dialog_answer(int choice)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dialogs.empty()) {
+        return;
+    }
+    Dialog g = g_dialogs.front();
+    g_dialogs.pop_front();
+    if (g.ask && g_session) {
+        uint8_t m[4] = { kDialogAnswer, (uint8_t)g.ask, (uint8_t)(g.ask >> 8), (uint8_t)std::clamp(choice, 0, 3) };
+        g_session->send((uint8_t)g.server, kPresenceChannel, m, 4, true);
+    }
+}
+
+void npc_talk(int avatar_peer)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int key = avatar_peer - kNpcPeerBase;
+    if (key < 0 || !g_npcs_in.count(key) || !g_session) {
+        return;
+    }
+    uint16_t id = (uint16_t)(key & 0xFFFF);
+    uint8_t m[3] = { kTalk, (uint8_t)id, (uint8_t)(id >> 8) };
+    g_session->send((uint8_t)(key >> 16), kPresenceChannel, m, 3, true);
+}
+
+void item_send(int peer, bool give, int category, int id, int count)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::map<uint32_t, int>& inv = g_inventories[peer]; // (kept as it will be: the game says so soon after)
+    int& have = inv[(uint32_t)category << 16 | (uint32_t)id];
+    have = std::clamp(have + (give ? count : -count), 0, 99);
+    if (g_session) {
+        uint8_t m[5] = { give ? kGiveItem : kTakeItem, (uint8_t)category, (uint8_t)id, (uint8_t)(id >> 8), (uint8_t)count };
+        g_session->send((uint8_t)peer, kPresenceChannel, m, 5, true);
+    }
+}
+
+int item_count(int peer, int category, int id)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto p = g_inventories.find(peer);
+    if (p == g_inventories.end()) {
+        return -1; // (their game hasn't said yet)
+    }
+    auto it = p->second.find((uint32_t)category << 16 | (uint32_t)id);
+    return it == p->second.end() ? 0 : it->second;
+}
+
+void inventory_put(int peer, const std::vector<std::array<int, 3>>& items)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::map<uint32_t, int>& inv = g_inventories[peer];
+    inv.clear();
+    for (const auto& it : items) {
+        inv[(uint32_t)it[0] << 16 | (uint32_t)it[1]] = it[2];
+    }
+}
+
+void shop_send(int peer, uint16_t npc, int kind, const std::vector<std::pair<int, int>>& items)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session) {
+        return;
+    }
+    std::vector<uint8_t> m = { kShop, (uint8_t)npc, (uint8_t)(npc >> 8), (uint8_t)kind, (uint8_t)std::min<size_t>(items.size(), 24) };
+    for (size_t i = 0; i < items.size() && i < 24; i++) {
+        m.push_back((uint8_t)items[i].first);
+        m.push_back((uint8_t)items[i].second);
+        m.push_back((uint8_t)(items[i].second >> 8));
+    }
+    g_session->send((uint8_t)peer, kPresenceChannel, m.data(), m.size(), true);
+}
+
+void inventory_send(const std::vector<std::array<int, 3>>& items)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || g_server_peer < 0) {
+        return; // (only a server keeps it)
+    }
+    size_t n = std::min<size_t>(items.size(), 250);
+    std::vector<uint8_t> m = { kInventory, (uint8_t)n };
+    for (size_t i = 0; i < n; i++) {
+        m.push_back((uint8_t)items[i][0]);
+        m.push_back((uint8_t)items[i][1]);
+        m.push_back((uint8_t)(items[i][1] >> 8));
+        m.push_back((uint8_t)std::clamp(items[i][2], 0, 255));
+    }
+    for (const auto& [peer, place] : g_servers) {
+        g_session->send((uint8_t)peer, kPresenceChannel, m.data(), m.size(), true);
+    }
+}
+
+bool take_item_order(int* category, int* id, int* count)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_item_orders.empty()) {
+        return false;
+    }
+    *category = g_item_orders.front().category;
+    *id = g_item_orders.front().id;
+    *count = g_item_orders.front().count;
+    g_item_orders.pop_front();
+    return true;
+}
+
+bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_shop_orders.empty()) {
+        return false;
+    }
+    *npc = g_shop_orders.front().npc;
+    *server = g_shop_orders.front().server;
+    *kind = g_shop_orders.front().kind;
+    *items = g_shop_orders.front().items;
+    g_shop_orders.pop_front();
+    return true;
+}
+
+size_t npc_out_count()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_npcs_out.size();
+}
+
+void npc_clear()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_npcs_out.clear();
+    NpcMsg m {};
+    m.type = kNpc;
+    m.flags = 2;
+    if (g_session) {
+        g_session->send(net::kBroadcast, kPresenceChannel, &m, sizeof m, true);
+    }
+}
+
+// Where an NPC is now along its motion (pos toward target at speed since `secs`), its facing
+// and animation.
+void npc_now(const NpcMsg& m, double secs, float* pos, float* dir, int* act)
+{
+    float d[3] = { m.target[0] - m.pos[0], m.target[1] - m.pos[1], m.target[2] - m.pos[2] };
+    float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    float go = m.speed > 0 ? static_cast<float>(m.speed * secs) : len;
+    if (len < 0.001f || go >= len) {
+        for (int k = 0; k < 3; k++) {
+            pos[k] = m.target[k];
+        }
+        *dir = len >= 0.001f ? std::atan2(d[0], -d[1]) : m.dir; // (as it arrived: facing on)
+        *act = m.act;
+        return;
+    }
+    for (int k = 0; k < 3; k++) {
+        pos[k] = m.pos[k] + d[k] * (go / len);
+    }
+    *dir = std::atan2(d[0], -d[1]); // (fellow.cpp's facing: atan2(dx, -dy))
+    *act = m.speed >= 250.0f ? 2 : 1;
+}
+
+int script_npcs(imoq_remote* out, int max)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_config.dedicated) {
+        return 0;
+    }
+    auto now = std::chrono::steady_clock::now();
+    int n = 0;
+    for (const auto& [key, in] : g_npcs_in) {
+        if (n >= max) {
+            break;
+        }
+        const NpcMsg& m = in.m;
+        imoq_remote& o = out[n++];
+        std::memset(&o, 0, sizeof o);
+        o.peer = kNpcPeerBase + (in.from << 16 | m.id);
+        std::snprintf(o.name, sizeof o.name, "%s", m.name);
+        o.has_info = 1;
+        o.body = m.body < 18 ? m.body : 0;
+        static const short identity[10] = { 0, 100, 100, 0, 100, 100, 0, 100, 100, 0 };
+        std::memcpy(o.look, identity, sizeof o.look);
+        o.job = 0;
+        o.weapon = -1;
+        o.level = 1;
+        for (int k = 0; k < 4; k++) {
+            o.equip[k] = -1;
+        }
+        o.has_state = 1;
+        o.state.area = 0;
+        o.state.town = m.town;
+        o.state.zone = 0;
+        o.state.floor = -1;
+        o.state.block = -1;
+        o.state.server = m.town;
+        o.state.story = -1;
+        float dir;
+        npc_now(m, std::chrono::duration<double>(now - in.at).count(), o.state.pos, &dir, &o.state.act);
+        o.state.dir[2] = dir;
+    }
+    return n;
+}
+
+int server_role()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return !g_config.dedicated ? 0 : !g_config.host ? 2 : g_config.instances > 0 ? 1 : 0;
+}
+
+bool assigned(int* area, int* zone, int* floor, int* block, int* server, int* story)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    *area = g_assigned.area;
+    *zone = g_assigned.zone;
+    *floor = g_assigned.floor;
+    *block = g_assigned.block;
+    *server = g_assigned_server;
+    *story = g_assigned.story;
+    return g_assigned.on;
+}
+
 void set_defaults(const net::Config& config)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_defaults = config;
+}
+
+void set_characters(bool keep, const std::filesystem::path& data)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_keep_chars = keep;
+    if (!keep) {
+        return;
+    }
+    g_char_dir = data / "characters";
+    std::error_code ec;
+    std::filesystem::create_directories(g_char_dir, ec);
+    std::filesystem::path idf = g_char_dir / "server-id";
+    bool have = false;
+    if (std::FILE* f = std::fopen(idf.string().c_str(), "rb")) {
+        char line[64] = "";
+        have = std::fgets(line, sizeof line, f) && hex_to(std::string(line, strnlen(line, 32)), g_server_id.data(), 16);
+        std::fclose(f);
+    }
+    if (!have) {
+        random_bytes(g_server_id.data(), 16);
+        if (std::FILE* f = std::fopen(idf.string().c_str(), "wb")) {
+            std::fprintf(f, "%s\n", hex_of(g_server_id.data(), 16).c_str());
+            std::fclose(f);
+        }
+    }
+    ps2_log("[characters] this server keeps players' characters, in %s", g_char_dir.string().c_str());
+}
+
+int character_state()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_failed.empty() || g_config.dedicated) {
+        return 0; // (an instance plays no character of its own)
+    }
+    if (g_char_state == 0 && !g_config.host && (g_host_joined_ms == 0 || now_ms() - g_host_joined_ms < 1500)) {
+        return 1; // (joining: whether the host keeps characters isn't known yet)
+    }
+    return g_char_state;
+}
+
+bool character_file(std::vector<uint8_t>* out)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_char_state != 3) {
+        return false;
+    }
+    *out = g_char_file;
+    return true;
+}
+
+bool character_send(bool first, const std::vector<uint8_t>& file)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_char_keeps || g_server_peer < 0 || !char_size_ok(file.size())) {
+        return false;
+    }
+    g_char_sent = file;
+    send_parts(g_server_peer, kCharacterUp, first ? kUpFirst : kUpSave, file);
+    return true;
+}
+
+int character_reply(std::string* why)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_char_replies.empty()) {
+        return 0;
+    }
+    int r = g_char_replies.front().first;
+    *why = g_char_replies.front().second;
+    g_char_replies.pop_front();
+    return r;
 }
 
 net::Config defaults()
@@ -1600,6 +3133,9 @@ void publish_info(int body, const int16_t* look, int job, int weapon, int level,
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_config.dedicated) { // a server's Kite is hidden: never shown to anyone
+        return;
+    }
     InfoMsg m {};
     m.type = kInfo;
     m.body = (uint8_t)body;
@@ -1634,10 +3170,17 @@ void publish_state(const AvatarState& s, bool reliable)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_session) {
+    if (!g_session || g_config.dedicated) {
         return;
     }
+    g_self_place.on = s.area == 1 || s.area == 2;
+    g_self_place.area = s.area;
+    g_self_place.zone = s.zone;
+    g_self_place.floor = s.floor;
+    g_self_place.block = s.block;
+    g_self_place.story = s.event ? story_peer_locked() : -1;
     StateMsg m {};
+    m.story = (int8_t)g_self_place.story;
     m.type = kState;
     m.act = (uint8_t)s.act;
     m.area = (int8_t)s.area;
@@ -1647,6 +3190,7 @@ void publish_state(const AvatarState& s, bool reliable)
     m.block = (int8_t)s.block;
     m.hp = (int16_t)s.hp;
     m.sp = (int16_t)s.sp;
+    m.server = (int8_t)s.server;
     m.time_ms = now_ms();
     std::memcpy(m.pos, s.pos, sizeof m.pos);
     std::memcpy(m.dir, s.dir, sizeof m.dir);
@@ -1661,6 +3205,9 @@ void say(const std::string& raw, bool bubble)
         return;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_config.dedicated) {
+        return;
+    }
     if (g_session) {
         std::vector<uint8_t> m;
         m.push_back(kChat);
@@ -1769,6 +3316,122 @@ Party party()
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_party;
+}
+
+int field_owner()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return owner_locked();
+}
+
+int hub_flags()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session ? g_hub_flags : -1;
+}
+
+void heading(int area, int zone, int floor, int block, int server, bool event)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || g_config.dedicated) {
+        return;
+    }
+    g_self_place.on = area == 1 || area == 2;
+    g_self_place.area = area;
+    g_self_place.zone = zone;
+    g_self_place.floor = floor;
+    g_self_place.block = block;
+    g_self_place.story = event ? story_peer_locked() : -1;
+    std::vector<uint8_t> m(10);
+    m[0] = kHeading;
+    m[9] = (uint8_t)(int8_t)g_self_place.story;
+    m[1] = (uint8_t)(int8_t)area;
+    std::memcpy(m.data() + 2, &zone, 4);
+    m[6] = (uint8_t)(int8_t)floor;
+    m[7] = (uint8_t)(int8_t)block;
+    m[8] = (uint8_t)(int8_t)server;
+    g_session->send(net::kHost, kPresenceChannel, m.data(), m.size(), true);
+}
+
+void story_state(const void* data, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || g_config.dedicated || g_hub_flags < 0 || size <= 0 || story_peer_locked() != (int)g_session->self()) {
+        return; // (only a party's leader, or a player alone, has a story to send)
+    }
+    const uint8_t* b = static_cast<const uint8_t*>(data);
+    send_story_bytes(net::kHost, story_peer_locked(), std::vector<uint8_t>(b, b + size));
+}
+
+int story_state_take(int story, void* out, int size, unsigned* serial)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_stories.find(story);
+    if (it == g_stories.end() || it->second.whole.empty() || (int)it->second.whole.size() != size) {
+        return 0;
+    }
+    std::memcpy(out, it->second.whole.data(), size);
+    *serial = it->second.serial;
+    return 1;
+}
+
+bool story_leading()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || g_config.dedicated || !g_self_place.on || g_self_place.story != (int)g_session->self()) {
+        return false;
+    }
+    int o = owner_locked();
+    return o >= 0 && is_server_locked(o);
+}
+
+void operate_send(int num, int type, int code, const float* pos)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int o = owner_locked();
+    if (!g_session || o < 0 || !is_server_locked(o)) {
+        return;
+    }
+    std::vector<uint8_t> m(1 + 1 + 4 + 2 + 12);
+    m[0] = kOperate;
+    m[1] = (uint8_t)(int8_t)num;
+    std::memcpy(m.data() + 2, &type, 4);
+    int16_t c = (int16_t)code;
+    std::memcpy(m.data() + 6, &c, 2);
+    std::memcpy(m.data() + 8, pos, 12);
+    g_session->send((uint8_t)o, kPresenceChannel, m.data(), m.size(), true);
+}
+
+bool operate_take(int* num, int* type, int* code, float* pos)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_operates.empty()) {
+        return false;
+    }
+    const Operate& o = g_operates.front();
+    *num = o.num;
+    *type = o.type;
+    *code = o.code;
+    std::memcpy(pos, o.pos, 12);
+    g_operates.pop_front();
+    return true;
+}
+
+bool place_served()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int o = owner_locked();
+    return o >= 0 && is_server_locked(o);
+}
+
+std::vector<int> field_players()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_config.dedicated ? g_served_players : g_party.members;
 }
 
 int self_id()
@@ -1955,7 +3618,7 @@ void send_enemies(const EnemyMsgEntry* list, int n, int zone, int floor, int blo
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_session || !owning_locked() || g_party.members.size() < 2) {
+    if (!g_session || !owning_locked() || (g_config.dedicated ? g_served_players.empty() : g_party.members.size() < 2)) {
         return;
     }
     static uint32_t seq;
@@ -2002,7 +3665,7 @@ void send_affect(int peer, int id, int t, int p0, int p1, int p2)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_party.in) {
+    if (owner_locked() < 0) {
         return;
     }
     int to = peer < 0 ? owner_locked() : peer;
@@ -2015,8 +3678,212 @@ void send_affect(int peer, int id, int t, int p0, int p1, int p2)
     send_to(to, m);
 }
 
+// The server: player peer's HP as it keeps it, to them.
+void send_hp(int peer, int hp, int maxhp)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_config.dedicated) {
+        return;
+    }
+    int16_t v[2] = { (int16_t)hp, (int16_t)maxhp };
+    std::vector<uint8_t> m(1 + 4);
+    m[0] = kHp;
+    std::memcpy(m.data() + 1, v, 4);
+    send_to(peer, m);
+}
+
+// Players' conditions kept by a server: a player's game sends Kite's (with claims), the server
+// takes them and sends a player theirs; a player reads what it last said.
+void send_cond_up(int claims, const void* note, size_t size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (!g_session || owner < 0 || !is_server_locked(owner) || size > 256) {
+        return;
+    }
+    std::vector<uint8_t> m(2 + size);
+    m[0] = kCondUp;
+    m[1] = (uint8_t)claims;
+    std::memcpy(m.data() + 2, note, size);
+    send_to(owner, m);
+}
+
+bool take_cond_up(int* peer, int* claims, void* note, size_t size)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    while (!g_cond_ups.empty() && g_cond_ups.front().note.size() != size) {
+        g_cond_ups.pop_front(); // not this build's layout
+    }
+    if (g_cond_ups.empty()) {
+        return false;
+    }
+    *peer = g_cond_ups.front().peer;
+    *claims = g_cond_ups.front().claims;
+    std::memcpy(note, g_cond_ups.front().note.data(), size);
+    g_cond_ups.pop_front();
+    return true;
+}
+
+void send_cond(int peer, const void* note, size_t size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_config.dedicated || size > 256) {
+        return;
+    }
+    std::vector<uint8_t> m(1 + size);
+    m[0] = kCond;
+    std::memcpy(m.data() + 1, note, size);
+    send_to(peer, m);
+}
+
+int server_cond(void* note, size_t size)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (g_cond_server.size() != size || owner < 0 || !is_server_locked(owner)) {
+        return -1;
+    }
+    std::memcpy(note, g_cond_server.data(), size);
+    return (int)(now_ms() - g_cond_ms);
+}
+
+// The server: the next change a player reported (false: none).
+bool take_hp_delta(int* peer, int* amount, int* kind)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_hp_deltas.empty()) {
+        return false;
+    }
+    *peer = g_hp_deltas.front().peer;
+    *amount = g_hp_deltas.front().amount;
+    *kind = g_hp_deltas.front().kind;
+    g_hp_deltas.pop_front();
+    return true;
+}
+
+// A player in a server's field: a change to Kite's HP the server didn't make, to it.
+void send_hp_delta(int amount, int kind)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (!g_session || owner < 0 || !is_server_locked(owner) || amount == 0) {
+        return;
+    }
+    int16_t v = (int16_t)(amount > 32767 ? 32767 : amount < -32768 ? -32768 : amount);
+    std::vector<uint8_t> m(1 + 2 + 1);
+    m[0] = kHpDelta;
+    std::memcpy(m.data() + 1, &v, 2);
+    m[3] = (uint8_t)kind;
+    send_to(owner, m);
+}
+
+// A player in a server's field: Kite's HP as the server keeps it, and how long ago that came (-1:
+// it hasn't, or the server doesn't run this field).
+int server_hp(int* hp, int* maxhp)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (!g_hp_have || owner < 0 || !is_server_locked(owner)) {
+        return -1;
+    }
+    *hp = g_hp_server;
+    *maxhp = g_hp_server_max;
+    return (int)(now_ms() - g_hp_ms);
+}
+
+// The server: the field it runs now (on false: none) and the players there; kServe to everyone
+// when it changes and every two seconds.
+void serve_place(bool on, int area, int zone, int floor, int block, int story, const int* players, int n)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_config.dedicated) {
+        return;
+    }
+    FieldPlace p;
+    p.on = on;
+    p.area = on ? area : 0;
+    p.zone = on ? zone : 0;
+    p.floor = on ? floor : -1;
+    p.block = on ? block : -1;
+    p.story = on ? story : -1;
+    g_served_players.assign(players, players + (on ? n : 0));
+    uint32_t t = now_ms();
+    if (p == g_served && t - g_served_sent_ms < 2000) {
+        return;
+    }
+    if (!(p == g_served)) {
+        ps2_log(on ? "[server] running area %d zone %d floor %d room %d (story %d) for %d player(s)" : "[server] running no field", p.area, p.zone, p.floor,
+            p.block, p.story, n);
+    }
+    g_served = p;
+    g_served_sent_ms = t;
+    std::vector<uint8_t> m(1 + 1 + 1 + 4 + 1 + 1 + 1);
+    m[0] = kServe;
+    m[1] = p.on ? 1 : 0;
+    m[2] = (uint8_t)(int8_t)p.area;
+    std::memcpy(m.data() + 3, &p.zone, 4);
+    m[7] = (uint8_t)(int8_t)p.floor;
+    m[8] = (uint8_t)(int8_t)p.block;
+    m[9] = (uint8_t)(int8_t)p.story;
+    g_session->send(net::kBroadcast, kPresenceChannel, m.data(), m.size(), true);
+}
+
 // What Kite (or, leading, the party's other characters) did or has, to the rest of the party;
 // reliable, or unreliable for the latest state.
+// A story's note (milestone 6c): an instance's to every player (each takes those of its place), a
+// player's to the instance running its event area.
+void story_note(int kind, const void* data, size_t size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || size > 256) {
+        return;
+    }
+    std::vector<uint8_t> m(2 + size);
+    m[0] = kMember;
+    m[1] = (uint8_t)kind;
+    std::memcpy(m.data() + 2, data, size);
+    if (g_config.dedicated) {
+        if (g_served.on && g_served.story >= 0) {
+            g_session->send(net::kBroadcast, kPresenceChannel, m.data(), m.size(), true);
+        }
+        else {
+            static int logged;
+            if (logged++ < 20) {
+                ps2_log("[instance] story note %d not sent: running %d story %d", kind, g_served.on, g_served.story);
+            }
+        }
+        return;
+    }
+    int o = owner_locked();
+    if (o >= 0 && is_server_locked(o)) {
+        send_to(o, m);
+    }
+}
+
+// Whose story this game follows in its event area (milestone 6c): with a hub running event areas,
+// the instance running ours (its peer), -2 while none does yet; -1 the party's way (no instance's).
+bool serving_story()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_config.dedicated && g_served.on && g_served.story >= 0;
+}
+
+int story_server()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || g_config.dedicated || g_hub_flags < 0 || !(g_hub_flags & kServerAnyArea) || !g_self_place.on || g_self_place.story < 0) {
+        return -1;
+    }
+    int o = owner_locked();
+    return o >= 0 && is_server_locked(o) ? o : -2;
+}
+
 void send_member_note(int kind, const void* data, size_t size, bool reliable = true)
 {
     ps2::HostAllocScope host;
@@ -2148,7 +4015,7 @@ void loot_request(int id, int item, const float* pos, const std::string& name)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_party.in || owning_locked()) {
+    if (owner_locked() < 0 || owning_locked()) {
         return;
     }
     std::string n = clean(name).substr(0, 40);
@@ -2197,7 +4064,7 @@ void loot_choose(int id, int choice)
             offer = &o;
         }
     }
-    if (!offer || offer->chosen || offer->decided || !g_party.in || !g_session) {
+    if (!offer || offer->chosen || offer->decided || owner_locked() < 0 || !g_session) {
         return;
     }
     offer->chosen = true;
@@ -2456,6 +4323,9 @@ int remote_players(RemotePlayer* out, int max)
         if (n >= max) {
             break;
         }
+        if (is_server_locked(id)) { // a server: not a player
+            continue;
+        }
         RemotePlayer& p = out[n++];
         p = RemotePlayer();
         p.peer = id;
@@ -2539,11 +4409,120 @@ extern "C" void imoq_presence_state(const imoq_avatar_state* s)
     a.act = s->act;
     a.hp = s->hp;
     a.sp = s->sp;
+    a.server = s->server;
+    a.event = s->event;
     for (int k = 0; k < 3; k++) {
         a.pos[k] = s->pos[k];
         a.dir[k] = s->dir[k];
     }
     online::publish_state(a);
+}
+
+extern "C" int imoq_item_order(int* category, int* id, int* count)
+{
+    return online::take_item_order(category, id, count) ? 1 : 0;
+}
+
+extern "C" void imoq_inventory(const int* triples, int n)
+{
+    ps2::HostAllocScope host;
+    std::vector<std::array<int, 3>> items;
+    for (int i = 0; i < n; i++) {
+        items.push_back({ triples[i * 3], triples[i * 3 + 1], triples[i * 3 + 2] });
+    }
+    online::inventory_send(items);
+}
+
+extern "C" void imoq_sleep_ms(int ms)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+extern "C" void imoq_online_leave(void)
+{
+    online::stop();
+}
+
+extern "C" int imoq_character_state()
+{
+    return online::character_state();
+}
+
+extern "C" int imoq_character_take(unsigned char* out, int size)
+{
+    ps2::HostAllocScope host;
+    std::vector<uint8_t> f;
+    if (!online::character_file(&f) || (int)f.size() > size) {
+        return 0;
+    }
+    std::memcpy(out, f.data(), f.size());
+    return (int)f.size();
+}
+
+extern "C" int imoq_character_send(int first, const unsigned char* file, int size)
+{
+    ps2::HostAllocScope host;
+    return online::character_send(first != 0, std::vector<uint8_t>(file, file + size)) ? 1 : 0;
+}
+
+extern "C" int imoq_character_reply(char* why, int size)
+{
+    ps2::HostAllocScope host;
+    std::string w;
+    int r = online::character_reply(&w);
+    if (r) {
+        std::snprintf(why, size, "%s", w.c_str());
+    }
+    return r;
+}
+
+extern "C" int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n)
+{
+    ps2::HostAllocScope host;
+    uint16_t npc;
+    int server;
+    std::vector<int> list;
+    if (!online::take_shop_order(&npc, &server, kind, &list)) {
+        return 0;
+    }
+    *npc_peer = online::kNpcPeerBase + (server << 16 | npc);
+    *n = static_cast<int>(std::min<size_t>(list.size(), 24));
+    for (int i = 0; i < *n; i++) {
+        items[i] = list[i];
+    }
+    return 1;
+}
+
+extern "C" void imoq_npc_talk(int avatar_peer)
+{
+    online::npc_talk(avatar_peer);
+}
+
+extern "C" int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, int* ask)
+{
+    ps2::HostAllocScope host;
+    online::Dialog d;
+    if (!online::dialog_front(&d)) {
+        return 0;
+    }
+    std::snprintf(name, name_size, "%s", d.name.c_str());
+    std::snprintf(text, text_size, "%s", d.text.c_str());
+    *nchoices = static_cast<int>(d.choices.size());
+    for (size_t i = 0; i < d.choices.size() && i < 3; i++) {
+        std::snprintf(choices + i * 16, 16, "%s", d.choices[i].c_str());
+    }
+    *ask = d.ask;
+    return 1;
+}
+
+extern "C" void imoq_dialog_answer(int choice)
+{
+    online::dialog_answer(choice);
+}
+
+extern "C" int imoq_script_npcs(imoq_remote* out, int max)
+{
+    return online::script_npcs(out, max);
 }
 
 extern "C" int imoq_presence_remotes(imoq_remote* out, int max)
@@ -2588,6 +4567,8 @@ extern "C" int imoq_presence_remotes(imoq_remote* out, int max)
         o.state.block = r[i].state.block;
         o.state.act = r[i].state.act;
         o.state.hp = r[i].state.hp;
+        o.state.server = r[i].state.server;
+        o.state.story = r[i].state.story;
         o.state.sp = r[i].state.sp;
         for (int k = 0; k < 3; k++) {
             o.state.pos[k] = r[i].state.pos[k];
@@ -2811,6 +4792,21 @@ extern "C" int imoq_affect_take(int* peer, int* id, int* t, int* p0, int* p1, in
     return online::take_affect(peer, id, t, p0, p1, p2) ? 1 : 0;
 }
 
+extern "C" void imoq_story_note(int kind, const void* data, int size)
+{
+    online::story_note(kind, data, size > 0 ? (size_t)size : 0);
+}
+
+extern "C" int imoq_serving_story(void)
+{
+    return online::serving_story() ? 1 : 0;
+}
+
+extern "C" int imoq_story_server(void)
+{
+    return online::story_server();
+}
+
 extern "C" void imoq_member_send(int kind, const void* data, int size)
 {
     online::send_member_note(kind, data, size > 0 ? (size_t)size : 0);
@@ -2924,14 +4920,150 @@ extern "C" int imoq_party_leader(void)
 
 extern "C" int imoq_field_owner(void)
 {
-    online::Party p = online::party();
-    return !p.in ? -1 : p.owner >= 0 ? p.owner : p.leader;
+    return online::field_owner();
+}
+
+extern "C" int imoq_hub_flags(void)
+{
+    return online::hub_flags();
+}
+
+extern "C" void imoq_heading(int area, int zone, int floor, int block, int server, int event)
+{
+    online::heading(area, zone, floor, block, server, event != 0);
+}
+
+extern "C" void imoq_story_state(const void* data, int size)
+{
+    online::story_state(data, size);
+}
+
+extern "C" int imoq_story_state_take(int story, void* out, int size, unsigned* serial)
+{
+    return online::story_state_take(story, out, size, serial);
+}
+
+extern "C" int imoq_story_leading(void)
+{
+    return online::story_leading() ? 1 : 0;
+}
+
+extern "C" void imoq_operate_send(int num, int type, int code, const float* pos)
+{
+    online::operate_send(num, type, code, pos);
+}
+
+extern "C" int imoq_operate_take(int* num, int* type, int* code, float* pos)
+{
+    return online::operate_take(num, type, code, pos) ? 1 : 0;
+}
+
+extern "C" void imoq_debug_places(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    const online::FieldPlace& s = online::g_self_place;
+    ps2_log("[online] places: Kite %d/%d/%d/%d/%d story %d; owner %d", s.on, s.area, s.zone, s.floor, s.block, s.story, online::owner_locked());
+    for (auto& [peer, p] : online::g_servers) {
+        ps2_log("[online]   server %d: %d/%d/%d/%d/%d story %d", peer, p.on, p.area, p.zone, p.floor, p.block, p.story);
+    }
+}
+
+extern "C" void imoq_server_leave(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (!online::g_leave_ms) {
+        ps2_log("[server] the game left The World: this server ends once its players have gone on (a hub starts another)");
+        online::g_leave_ms = online::now_ms();
+    }
+}
+
+extern "C" unsigned imoq_clock_ms(void)
+{
+    return online::now_ms();
+}
+
+extern "C" int imoq_place_served(void)
+{
+    return online::place_served() ? 1 : 0;
 }
 
 extern "C" int imoq_field_owning(void)
 {
     int owner = imoq_field_owner();
     return owner >= 0 && owner == online::self_id() ? 1 : 0;
+}
+
+extern "C" int imoq_field_players(int* out, int max)
+{
+    std::vector<int> v = online::field_players();
+    int n = 0;
+    for (int id : v) {
+        if (id != online::self_id() && n < max) {
+            out[n++] = id;
+        }
+    }
+    return n;
+}
+
+extern "C" int imoq_field_has(int peer)
+{
+    std::vector<int> v = online::field_players();
+    return std::find(v.begin(), v.end(), peer) != v.end() ? 1 : 0;
+}
+
+extern "C" void imoq_serve_place(int on, int area, int zone, int floor, int block, int story, const int* players, int n)
+{
+    online::serve_place(on != 0, area, zone, floor, block, story, players, n);
+}
+
+extern "C" int imoq_server_role(void)
+{
+    return online::server_role();
+}
+
+extern "C" int imoq_assigned(int* area, int* zone, int* floor, int* block, int* server, int* story)
+{
+    return online::assigned(area, zone, floor, block, server, story) ? 1 : 0;
+}
+
+extern "C" void imoq_hp_send(int peer, int hp, int maxhp)
+{
+    online::send_hp(peer, hp, maxhp);
+}
+
+extern "C" int imoq_hp_delta_take(int* peer, int* amount, int* kind)
+{
+    return online::take_hp_delta(peer, amount, kind) ? 1 : 0;
+}
+
+extern "C" void imoq_hp_delta_send(int amount, int kind)
+{
+    online::send_hp_delta(amount, kind);
+}
+
+extern "C" int imoq_hp_server(int* hp, int* maxhp)
+{
+    return online::server_hp(hp, maxhp);
+}
+
+extern "C" void imoq_cond_up_send(int claims, const void* note, int size)
+{
+    online::send_cond_up(claims, note, (size_t)size);
+}
+
+extern "C" int imoq_cond_up_take(int* peer, int* claims, void* note, int size)
+{
+    return online::take_cond_up(peer, claims, note, (size_t)size) ? 1 : 0;
+}
+
+extern "C" void imoq_cond_send(int peer, const void* note, int size)
+{
+    online::send_cond(peer, note, (size_t)size);
+}
+
+extern "C" int imoq_cond_server(void* note, int size)
+{
+    return online::server_cond(note, (size_t)size);
 }
 
 extern "C" void imoq_party_remove(int peer)

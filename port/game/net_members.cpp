@@ -61,7 +61,7 @@ void PC_NetWhere(imoq_avatar_state* st); // port/game/net_presence.cpp
 namespace {
 
 const int kMembers = 2;       // the party's places besides Kite
-const int kLookSlot = 8;      // appearance.cpp's avatar looks after net_presence.cpp's 8
+const int kLookSlot = 16;     // appearance.cpp's avatar looks after net_presence.cpp's 16
 const float kSnap = 600.0f;   // farther than this from the player: put there at once
 const float kNear = 40.0f;    // closer: stand, facing as the player does
 const float kRunFrom = 200.0f; // farther: run even if the player walks (to catch up)

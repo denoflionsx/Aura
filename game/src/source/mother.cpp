@@ -537,7 +537,12 @@ restart:
 
             if (eventMng->enablePhase >= 4) {
                 if (!game->pauseFlag) {
+#ifdef IMOQ_HEADLESS
+                    // Headless (a server, a scripted run): no pad is ever plugged in, so no pause for it.
+                    if (0) {
+#else
                     if (PadConnected(&ccSys->pad[0]) == 0) {
+#endif
                         FlipOff(game);
                         evTscb->mask &= ~2;
                         ccSleepThread(evTscb);
@@ -793,6 +798,8 @@ static void ccSetupNewGame()
 
 void PC_SceneTeardown(); // port/game/body.cpp: a mid-game change of Kite's body: the scene is entered afresh
 void PC_SceneSetup(); // ... and the new body takes effect
+void PC_NetSceneHold(); // port/game/net_presence.cpp: online, a dedicated server's instance comes first
+void PC_NetSceneStart(); // ... and where this scene is, told before it loads
 extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
 
 // The scene change's fades, out and in, in ticks: the game's 10, or with PC Settings' Room changes
@@ -856,6 +863,7 @@ static void ccSetupGameCtrl()
     PC_RoomTime("two frames waited");
     ClearBattle(game);
     PC_SceneSetup();
+    PC_NetSceneStart();
 
     font = fontDef;
     font->SetAlpha(0x80);
@@ -983,6 +991,7 @@ static void ccSetupGameCtrl()
         }
     }
 
+    PC_NetSceneHold();
     SetEnableReset(1, game);
 
     initHitCheck();

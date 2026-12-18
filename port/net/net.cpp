@@ -856,8 +856,14 @@ struct Session::Impl {
             w.u16(kLobbyProtocol);
             w.u32(cfg.build);
             w.str(listing_name);
-            w.u8(static_cast<uint8_t>(1 + names.size()));
-            w.u8(static_cast<uint8_t>(1 + kMaxPlayerGuests)); // (the host and its player guests)
+            // Players: the guests and the host, unless the host is a dedicated server; its
+            // instances (guests in their own slots) neither, nor their places.
+            int players = cfg.dedicated ? 0 : 1;
+            for (int i = 1; i < kMaxPeers; i++) {
+                players += links[i].active && !links[i].instance ? 1 : 0;
+            }
+            w.u8(static_cast<uint8_t>(players));
+            w.u8(static_cast<uint8_t>((cfg.dedicated ? 0 : 1) + kMaxPlayerGuests));
             w.u32(lan_ip);
             w.u16(cfg.port);
             w.u32(content_short(cfg.content));

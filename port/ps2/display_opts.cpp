@@ -38,6 +38,15 @@ bool fixed_aspect_now()
     return g_2d_screens.load(std::memory_order_relaxed) || g_book_fixed.load(std::memory_order_relaxed) || g_staff_fixed.load(std::memory_order_relaxed);
 }
 
+bool server_mode()
+{
+    static const bool on = [] {
+        const char* e = std::getenv("IMOQ_SERVER");
+        return e && *e && *e != '0';
+    }();
+    return on;
+}
+
 bool widescreen_now() { return widescreen() && !fixed_aspect_now(); }
 
 void set_window_aspect(float aspect)
@@ -61,6 +70,12 @@ float active_aspect()
 } // namespace ps2
 
 extern "C" {
+
+// IMOQ_Decomp (libcc3d.cpp ccObj::Draw, ...): a dedicated server builds no display lists.
+int PC_ServerMode(void)
+{
+    return ps2::server_mode() ? 1 : 0;
+}
 
 float PC_WidescreenScale(void)
 {

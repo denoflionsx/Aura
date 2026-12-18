@@ -39,7 +39,11 @@
 #include "source/event.h"
 #include "source/message.h"
 #include "source/menu.h"
+#include "source/gamectrl.h"
+#include "source/entctrl.h"
+#include "source/party.h"
 #include "stdlib.h"
+#include "stddef.h"
 #include "string.h"
 #include "stdio.h"
 #include "../net/presence.h"
@@ -49,6 +53,9 @@ void ccEventFlagSet(int grp); // evmng.cpp
 int PC_EventGroupExists(int grp); // evmng.cpp: whether a script group has a script
 void PC_NetLeadFloors();     // net_presence.cpp
 void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
+int PC_NetMemberIs(ccChar* c); // net_members.cpp
+int PC_CastOf(int id);
+extern "C" int PC_ServerMode(void);
 bool PC_StoryStateNote(int peer, int kind, const void* data, int size); // below: a borrowed story's notes
 static void borrow_frame();                                              // ... and its frame
 
@@ -109,10 +116,57 @@ short part() // a dungeon's room (floor and block: each is a scene), or a field'
     return (short)(game->area == 2 ? game->GetFloor() * 256 + (game->GetBlock() & 0xFF) : (game->GetBlock() > 0 ? game->GetBlock() : 0));
 }
 
+// Milestone 6c: with a hub running event areas, the story there is the instance's. A player's
+// game follows it (the leader's too): the instance's peer, -2 while none runs the place yet, -1
+// the party's way. On the instance, its events are the leader's.
+int instance_source()
+{
+    return !PC_ServerMode() && in_field() && game->GetField() != 0 ? imoq_story_server() : -1;
+}
+
+bool serving_story()
+{
+    return PC_ServerMode() && in_field() && imoq_serving_story();
+}
+
+// Whose events this game follows here: the instance's, the party leader's (a member), -1 its own.
+int source()
+{
+    int s = instance_source();
+    if (s != -1) {
+        return s;
+    }
+    return imoq_online_active() && imoq_party_in() && !imoq_party_leading() ? imoq_party_leader() : -1;
+}
+
+// Whether this game's events go to the others: the party's leader (no instance's story here), or
+// the instance running it.
+bool leads_story()
+{
+    if (PC_ServerMode()) {
+        return imoq_serving_story() != 0;
+    }
+    return imoq_online_active() && imoq_party_in() && imoq_party_leading() && instance_source() == -1;
+}
+
 bool leading_in_field()
 {
-    return imoq_online_active() && imoq_party_in() && imoq_party_leading() && in_field();
+    return leads_story() && in_field();
 }
+
+// A story's note to those following this game: the party, or (an instance) the players there.
+void story_send(int kind, const void* data, int size)
+{
+    if (PC_ServerMode()) {
+        imoq_story_note(kind, data, size);
+    }
+    else {
+        imoq_member_send(kind, data, size);
+    }
+}
+
+bool g_question;     // an instance: a question waits for the party leader's answer
+int g_question_wait;
 
 StoryNote g_cur_at; // where the event playing in full began
 
@@ -126,7 +180,7 @@ void send(int grp, int ev)
 {
     PC_NetLeadFloors(); // where the leader is, first (a door's new block, as a scene starts there)
     StoryNote n = g_cur_at.grp == grp && g_cur_at.ev == ev ? g_cur_at : where_now(grp, ev); // where it began
-    imoq_member_send(kStory, &n, sizeof n);
+    story_send(kStory, &n, sizeof n);
     g_sent = true;
     ps2_log("[story] the party plays event %d.%d after the leader", grp, ev);
 }
@@ -177,6 +231,30 @@ void forget()
 // for it, PC_StoryHold), whatever it shows.
 void PC_StoryEventStart(int grp, int ev, int once)
 {
+    static int log_events = -1; // IMOQ_LOG_EVENTS=1: every event that plays in full, logged
+    if (log_events < 0) {
+        const char* e = getenv("IMOQ_LOG_EVENTS");
+        log_events = e && *e && *e != '0' ? 1 : 0;
+    }
+    if (PC_ServerMode() || log_events) { // (a dedicated server's instance running a party's story: always)
+        // An event that starts again and again (a scene's background event: some saves have one
+        // restarting several times a second) is logged once; its repeats are counted and said in
+        // one line when another event plays.
+        static int last_grp = -1, last_ev = -1, repeats = 0;
+        const char* who = PC_ServerMode() ? "server" : "story";
+        if (grp == last_grp && ev == last_ev) {
+            repeats++;
+        }
+        else {
+            if (repeats) {
+                ps2_log("[%s] event %d.%d played %d more time%s", who, last_grp, last_ev, repeats, repeats == 1 ? "" : "s");
+            }
+            ps2_log("[%s] event %d.%d plays", who, grp, ev);
+            last_grp = grp;
+            last_ev = ev;
+            repeats = 0;
+        }
+    }
     g_cur_grp = grp;
     g_cur_ev = ev;
     g_sent = false;
@@ -192,8 +270,7 @@ void PC_StoryEventStart(int grp, int ev, int once)
 // ... and has ended; done: it set its flag (a one-off).
 void PC_StoryEventEnd(int grp, int ev, int done)
 {
-    if (done && !g_sent && grp == g_cur_grp && ev == g_cur_ev && g_cur_in_field && imoq_online_active() && imoq_party_in()
-        && imoq_party_leading()) { // (where it began: it may have ended by leaving)
+    if (done && !g_sent && grp == g_cur_grp && ev == g_cur_ev && g_cur_in_field && leads_story()) { // (where it began: it may have ended by leaving)
         send(grp, ev);
     }
     if (done && grp == g_cur_grp && ev == g_cur_ev && g_cur_in_field && g_logged < kLog) {
@@ -220,6 +297,9 @@ void PC_StoryScene()
 int PC_StoryFollowing()
 {
     static bool asked;
+    if (PC_ServerMode() || instance_source() != -1) {
+        PC_NetStoryPump(); // an instance's story: its notes (on the instance, the leader's answers)
+    }
     if (imoq_online_active() && imoq_party_in() && !imoq_party_leading()) {
         PC_NetStoryPump(); // the game control thread may not run now (a scene loading)
         if (!asked) { // joined a party: what the leader has played that this game may have missed
@@ -238,10 +318,13 @@ int PC_StoryFollowing()
         if (memcmp(&n, &last, sizeof n) != 0) {
             last = n;
             PC_NetLeadFloors(); // where, first
-            imoq_member_send(kStoryPhase, &n, sizeof n);
+            story_send(kStoryPhase, &n, sizeof n);
+            if (getenv("IMOQ_LOG_PHASES")) {
+                ps2_log("[story] phase %d sent (area %d field %d dungeon %d part %d)", n.phase, n.area, n.field, n.dungeon, n.part);
+            }
         }
     }
-    if (!imoq_online_active() || !imoq_party_in() || imoq_party_leading()) {
+    if (source() == -1) {
         forget();
         g_at[0] = -9;
         return 0;
@@ -330,15 +413,24 @@ int PC_StoryHold()
     }
     bool same = g_lead.area == game->area && g_lead.field == game->GetField() && g_lead.dungeon == (game->area == 2 ? game->GetDungeon() : -1)
         && g_lead.part == part();
-    if ((same && g_lead.phase > phase) || (!same && game->area == 2)) {
+    bool instance = instance_source() != -1; // an instance's story: it runs every room the party is in
+    if ((same && g_lead.phase > phase) || (!same && game->area == 2 && !instance)) {
         g_held = 0; // past it; or a dungeon's room the leader isn't in (members walk its rooms freely)
         return 0;
     }
-    int limit = same ? 60 * 60 : 60 * 5; // the leader here and behind (its scenes take time), or not here yet
+    // The leader here and behind (its scenes take time), or not here yet (an instance: on its way):
+    // the network's time (ms), not the game's.
+    unsigned limit = same ? 60000 : instance ? 15000 : 5000;
+    static unsigned since;
+    if (getenv("IMOQ_LOG_SCENES") && g_held % 120 == 0) {
+        imoq_debug_places();
+    }
     if (g_held == 0) {
+        since = imoq_clock_ms();
         ps2_log("[story] holding phase %d for the leader (%s)", phase, same ? "here, behind" : "not here yet");
     }
-    if (++g_held > limit) {
+    ++g_held;
+    if (imoq_clock_ms() - since > limit) {
         ps2_log("[story] the leader hasn't come past phase %d here: going on", phase);
         g_held = 0;
         g_lead.phase = 99; // until it says otherwise
@@ -363,17 +455,44 @@ void PC_StoryReplay(int on)
 // evmng.cpp (a question, in the field): the leader's answer goes to the party.
 void PC_StoryAnswered(int grp, int msg, int select)
 {
-    if (!g_replaying && leading_in_field()) {
-        AnswerNote n = { (short)grp, (short)msg, (short)select };
+    AnswerNote n = { (short)grp, (short)msg, (short)select };
+    if (PC_ServerMode()) { // an instance: the party leader's answer, on to the players
+        g_question = false;
+        if (serving_story()) {
+            story_send(kStoryAnswer, &n, sizeof n);
+        }
+    }
+    else if (!g_replaying && leading_in_field()) {
         imoq_member_send(kStoryAnswer, &n, sizeof n);
     }
+    else if (g_replaying && imoq_story_leading()) { // the party's leader, in an instance's story: its answer is the story's
+        ps2_log("[story] answered %d: to the instance", select);
+        imoq_story_note(kStoryAnswer, &n, sizeof n);
+    }
+}
+
+// debug_tools.cpp (--debug-auto-text, a server's): not while a question waits for the leader.
+int PC_StoryQuestionPending()
+{
+    return g_question ? 1 : 0;
 }
 
 // ... a question waits for its answer on a member playing the leader's event: the leader's, as if
 // chosen here (message.cpp: Check closes the box with select + 1, as confirming does).
 void PC_StoryAnswerWait(ccMessage* box, int grp, int msg)
 {
-    if (!g_replaying || box->waitCloseCnt) {
+    if (PC_ServerMode() && serving_story() && !box->waitCloseCnt) { // an instance: the party leader answers
+        if (!g_question) {
+            g_question = true;
+            g_question_wait = 0;
+            ps2_log("[server] a question (%d.%d): waiting for the party leader's answer", grp, msg);
+        }
+        if (++g_question_wait > 60 * 120) { // (the leader gone: the first answer, as auto text gives)
+            ps2_log("[server] no answer from the party leader: the first");
+            g_question = false;
+        }
+    }
+    else if (!g_replaying || box->waitCloseCnt) {
         return;
     }
     for (int i = 0; i < g_answered; i++) {
@@ -405,7 +524,17 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         }
         return;
     }
-    if (peer != imoq_party_leader() || imoq_party_leading()) {
+    if (PC_ServerMode()) { // an instance: only the party leader's answers (online.cpp: theirs alone come)
+        if (kind == kStoryAnswer && size == (int)sizeof(AnswerNote)) {
+            if (g_answered == kAnswers) {
+                g_answered--;
+                memmove(g_answers, g_answers + 1, g_answered * sizeof g_answers[0]);
+            }
+            memcpy(&g_answers[g_answered++], data, sizeof(AnswerNote));
+        }
+        return;
+    }
+    if (peer != source() || source() < 0) {
         return;
     }
     if (kind == kStoryNotice && size > 0 && size <= 80 && ((const char*)data)[size - 1] == 0) {
@@ -439,6 +568,10 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
     }
     else if (kind == kStoryPhase && size == (int)sizeof(PhaseNote)) {
         memcpy(&g_lead, data, sizeof g_lead);
+        if (getenv("IMOQ_LOG_PHASES")) {
+            ps2_log("[story] leader's phase %d (area %d field %d dungeon %d part %d); here area %d field %d part %d", g_lead.phase, g_lead.area, g_lead.field,
+                g_lead.dungeon, g_lead.part, game ? game->area : -9, game ? game->GetField() : -9, game ? part() : -9);
+        }
     }
     else if (kind == kStoryAnswer && size == (int)sizeof(AnswerNote)) {
         if (g_answered == kAnswers) {
@@ -1089,4 +1222,190 @@ void PC_StoryLeavingWorld()
     g_borrow_want = false;
     g_lent.clear();
     give_back("left The World", false);
+}
+
+// ---- A party's story on a dedicated server's instance (docs/server.md, milestone 6) ----
+//
+// An event area's enemies, objects and events follow the story's flags, which are the party
+// leader's save's. The story part of a save: the party (who has joined, who is called) and the
+// events (their entries, gates and keywords, flags, statuses, areas barred). A leader's game heading
+// into an event area sends it (PC_StoryStateSend); the instance running the party's place puts it
+// in its own save before it goes in (PC_StoryStateTake).
+
+namespace {
+
+struct Range {
+    size_t at, size;
+};
+
+const Range kStoryRanges[] = {
+    { offsetof(ccSaveData, partyMemberFlag), offsetof(ccSaveData, townMoveFlag) - offsetof(ccSaveData, partyMemberFlag) },
+    { offsetof(ccSaveData, eventEntry), offsetof(ccSaveData, protectArea) - offsetof(ccSaveData, eventEntry) },
+};
+
+int story_size()
+{
+    int n = 0;
+    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
+        n += (int)kStoryRanges[i].size;
+    }
+    return n;
+}
+
+unsigned char g_story_buf[0x3000];
+
+} // namespace
+
+// net_presence.cpp (PC_NetSceneHold): heading into an event area, with a hub in the session.
+void PC_StoryStateSend()
+{
+    if (!saveData || story_size() > (int)sizeof g_story_buf) {
+        return;
+    }
+    unsigned char* o = g_story_buf;
+    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
+        memcpy(o, (char*)saveData + kStoryRanges[i].at, kStoryRanges[i].size);
+        o += kStoryRanges[i].size;
+    }
+    imoq_story_state(g_story_buf, story_size());
+}
+
+// server_world.cpp: an instance about to go into party story's event area: their story into its
+// save (1), or 0 while it hasn't come.
+int PC_StoryStateTake(int story)
+{
+    static unsigned taken[256];
+    unsigned serial = 0;
+    if (!saveData || story < 0 || story >= 256 || story_size() > (int)sizeof g_story_buf
+        || !imoq_story_state_take(story, g_story_buf, story_size(), &serial)) {
+        return 0;
+    }
+    if (taken[story] == serial) {
+        return 1; // (in already)
+    }
+    // The same party's again: its leader's save may not have every event this instance played yet
+    // (theirs still to replay), so done flags and statuses stay as they are here, or further.
+    static int last = -1;
+    static slong flags[512];
+    static char status[80];
+    bool same = last == story;
+    memcpy(flags, saveData->eventFlag, sizeof flags);
+    memcpy(status, saveData->eventStatus, sizeof status);
+    const unsigned char* in = g_story_buf;
+    for (size_t i = 0; i < sizeof kStoryRanges / sizeof kStoryRanges[0]; i++) {
+        memcpy((char*)saveData + kStoryRanges[i].at, in, kStoryRanges[i].size);
+        in += kStoryRanges[i].size;
+    }
+    if (same) {
+        for (int i = 0; i < 512; i++) {
+            saveData->eventFlag[i] |= flags[i];
+        }
+        for (int i = 0; i < 80; i++) {
+            saveData->eventStatus[i] = saveData->eventStatus[i] > status[i] ? saveData->eventStatus[i] : status[i];
+        }
+    }
+    last = story;
+    if (taken[story] != serial) {
+        taken[story] = serial;
+        ps2_log("[server] party %d's story in this save (%d bytes)", story, story_size());
+    }
+    return 1;
+}
+
+// ---- The party leader's actions, tried on the instance (milestone 6b) ----
+//
+// An event opens on what Kite does as well as where he is: an action tried (ccEvent::CheckOperate:
+// 9 the action button on a target, 10 to 17 the menus and the map), with what he targeted. In an
+// event area a dedicated server's instance runs, the party leader's game sends each to it; the
+// instance tries it in its event thread's next frame (between the frame's clearing and its events'
+// checks), against its own copy of the target (the same kind and story id, the nearest to where
+// the leader saw it). Kite's position there is the leader's (server_world.cpp).
+
+// evmng.cpp (CheckOperate): Kite tries action num (flag 1: only asks whether it's allowed).
+void PC_StoryOperate(int num, int flag)
+{
+    if (num < 0 || flag || PC_ServerMode() || !game || !imoq_story_leading()) {
+        return;
+    }
+    int type = 0, code = -1;
+    float pos[3] = { 0.0f, 0.0f, 0.0f };
+    if (num == 9 && cmndTarget) {
+        ccCharBaseParam* bp = cmndTarget->GetBaseParam();
+        type = bp->type;
+        code = PC_NetMemberIs(cmndTarget) ? PC_CastOf(bp->id) : bp->id;
+        pos[0] = cmndTarget->pos[0];
+        pos[1] = cmndTarget->pos[1];
+        pos[2] = cmndTarget->pos[2];
+    }
+    static int last_num = -1, last_code, last_cnt;
+    int cnt = game->gameCntTotal;
+    if (num == last_num && code == last_code && cnt - last_cnt < 10) { // (asked each frame: once is enough)
+        last_cnt = cnt;
+        return;
+    }
+    last_num = num;
+    last_code = code;
+    last_cnt = cnt;
+    ps2_log("[story] action %d (on %d) to the instance running the story", num, code);
+    imoq_operate_send(num, type, code, pos);
+}
+
+namespace {
+
+// The instance's copy of what the leader targeted: the same kind and story id, nearest to pos.
+ccChar* operate_target(int type, int code, const float* pos)
+{
+    ccChar* best = 0;
+    float best_d = 1e30f;
+    ccEntryObj* heads[4] = { g_entCtrl->enHead, g_entCtrl->gimHead, g_entCtrl->npcHead, g_entCtrl->mcHead };
+    int nums[4] = { g_entCtrl->enNum, g_entCtrl->gimNum, g_entCtrl->npcNum, g_entCtrl->mcNum };
+    for (int l = 0; l < 4; l++) {
+        ccEntryObj* o = heads[l];
+        for (int i = 0; o && i < nums[l]; i++, o = o->next) {
+            ccChar* c = (ccChar*)o;
+            ccCharBaseParam* bp = c->GetBaseParam();
+            if (!bp || !(bp->type & type) || bp->id != code) {
+                continue;
+            }
+            float dx = c->pos[0] - pos[0], dy = c->pos[1] - pos[1], dz = c->pos[2] - pos[2];
+            float d = dx * dx + dy * dy + dz * dz;
+            if (d < best_d) {
+                best = c;
+                best_d = d;
+            }
+        }
+    }
+    for (int i = 0; i < 5 && !best; i++) { // a party member (the story's cast)
+        ccChar* c = ccPartyManager.GetMemberChar(i);
+        if (c && c->GetBaseParam() && (c->GetBaseParam()->type & type) && c->GetBaseParam()->id == code) {
+            best = c;
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+// evmng.cpp (the event thread, each frame, before its events' checks): on an instance, the party
+// leader's actions, tried here.
+void PC_StoryOperateApply()
+{
+    if (!PC_ServerMode() || !eventMng || !g_entCtrl) {
+        return;
+    }
+    int num, type, code;
+    float pos[3];
+    while (imoq_operate_take(&num, &type, &code, pos)) {
+        ccChar* was = cmndTarget;
+        ccChar* t = num == 9 && code >= 0 ? operate_target(type, code, pos) : 0;
+        if (num == 9 && code >= 0 && !t) {
+            ps2_log("[server] the leader's action on %d (kinds %x): nothing like it here", code, type);
+            continue;
+        }
+        cmndTarget = t;
+        int free = eventMng->CheckOperate(num, 0);
+        cmndTarget = was;
+        ps2_log("[server] the leader's action %d (on %d)%s", num, code, free ? "" : ": an event takes it");
+        (void)free;
+    }
 }

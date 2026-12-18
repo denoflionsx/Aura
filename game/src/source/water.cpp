@@ -5,6 +5,7 @@
 #include "system/sysview.h"
 #include "system/system.h"
 #include "portability.h"
+extern "C" int PC_ServerMode(void); // port/ps2/display_opts.cpp
 #include "pc_vk_render.h"
 
 namespace {
@@ -52,6 +53,9 @@ const float waterWidth = 512;
 
 void waterUVModifi(ccObj* obj)
 {
+    if (PC_ServerMode()) { // texture scrolling only: a dedicated server draws nothing
+        return;
+    }
     WaterUVScratch* s;
     if (obj->CheckBoundingBox()) {
         s = static_cast<WaterUVScratch*>(ccSpadAlloc(sizeof(WaterUVScratch)));
@@ -115,6 +119,10 @@ void waterUVModifi(ccObj* obj)
 int waterUVModifi2(ccObj* obj, float* camPos, float clp)
 {
     WaterUVClipScratch* s;
+
+    if (PC_ServerMode()) { // texture scrolling only: a dedicated server draws nothing
+        return 0;
+    }
     if (!obj->CheckBoundingBox()) {
         return 0;
     }

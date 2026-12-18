@@ -196,7 +196,7 @@ void send_npc_conditions()
 
 // The latest conditions of each player (by peer), kept until their party member is here to take
 // them (a scene makes the party again: taken again whenever theirs differ).
-const int kPeers = 8;
+const int kPeers = 16;
 ConditionNote g_cond[kPeers];
 bool g_cond_have[kPeers];
 ConditionNote g_npc_cond[imoq::kTotalCharacterCount]; // the leader's NPCs', by cast id
@@ -288,6 +288,28 @@ void replay(int peer, const ActionNote& a)
 }
 
 } // namespace
+
+// A character's conditions as a condition note (docs/server.md: a server keeps players'), for
+// net_enemies.cpp and server_world.cpp: its size, reading one, which are on, putting one on.
+int PC_CondSize()
+{
+    return (int)sizeof(ConditionNote);
+}
+
+void PC_CondRead(ccChar* c, void* out)
+{
+    read_conditions(c, (ccSpcParam*)c->personality, (ConditionNote*)out);
+}
+
+unsigned long long PC_CondSig(const void* note)
+{
+    return signature(*(const ConditionNote*)note);
+}
+
+void PC_CondPut(ccChar* c, const void* note, const char* who)
+{
+    put_conditions(c, *(const ConditionNote*)note, who, 0);
+}
 
 // skill.cpp (_ccSkillRequest): a skill request; Kite's go to the rest of the party.
 void PC_NetSkillRequest(ccChar* cp, ccChar* tp, int id, int type)
@@ -413,7 +435,7 @@ int g_pending_n;
 bool story_kind(int kind)
 {
     return kind == kStory || kind == kStoryAnswer || kind == kStoryPhase || kind == kStoryAsk || kind == kStoryLog || kind == kStoryNotice
-        || kind == 15 || kind == 16; // (a borrowed story's: net_story.cpp)
+        || kind == 15 || kind == 16; // (15, 16: a borrowed story's, net_story.cpp)
 }
 
 int take_note(int* peer, int* kind, void* data, int max)
@@ -464,11 +486,15 @@ void PC_NetActionsFrame()
         memset(g_cond_have, 0, sizeof g_cond_have);
         memset(g_npc_cond_have, 0, sizeof g_npc_cond_have);
         memset(g_npc_sig_sent, 0, sizeof g_npc_sig_sent);
-        while (1) {
+        while (1) { // (an instance's story notes come without a party: net_story.cpp, milestone 6c)
             int peer, kind;
             char buf[256];
-            if (take_note(&peer, &kind, buf, sizeof buf) < 0) {
+            int n = take_note(&peer, &kind, buf, sizeof buf);
+            if (n < 0) {
                 break;
+            }
+            if (story_kind(kind)) {
+                PC_NetStoryNote(peer, kind, buf, n);
             }
         }
         return;

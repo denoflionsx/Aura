@@ -1859,7 +1859,7 @@ SDL_GPUDevice* device()
     }
     tried = true;
     const char* e = std::getenv("IMOQ_GS_BACKEND");
-    if (!e || std::strcmp(e, "gpu") != 0) {
+    if (!e || std::strcmp(e, "gpu") != 0 || ps2::server_mode()) { // (a dedicated server draws nothing: no device, whatever imoq.ini says)
         return nullptr;
     }
     ps2::HostAllocScope host_alloc;

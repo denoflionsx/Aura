@@ -478,9 +478,14 @@ void PC_DebugWarpFrame()
 // message.cpp (ccMessage::Check, each frame a message box waits): --debug-auto-text
 // (IMOQ_AUTO_TEXT) confirms it every 20 frames, so a scripted run gets through the story's text
 // (a question takes its first answer).
+void PC_StoryCatchUpTo(int grp, unsigned long long mask); // net_story.cpp
+int PC_StoryQuestionPending(); // net_story.cpp: an instance's question waits for the party leader
 int PC_DebugAutoText()
 {
     static int on = -1, frames;
+    if (PC_StoryQuestionPending()) {
+        return 0;
+    }
     if (on < 0) {
         const char* e = getenv("IMOQ_AUTO_TEXT");
         on = e && *e && *e != '0';
@@ -580,6 +585,14 @@ void PC_StoryJump()
         }
     }
     ps2_log("[story] --story-to %d: %d script group(s) done (flags only)", to, n);
+    // --story-to G.K: and group G's events before K too, flags only (the catch-up path), to reach a
+    // step inside a group (a boss: testing).
+    const char* dot = strchr(getenv("IMOQ_STORY_TO"), '.');
+    int k = dot ? atoi(dot + 1) : 0;
+    if (k > 0 && to < 50) {
+        PC_StoryCatchUpTo(to, k >= 64 ? ~0ull : (1ull << k) - 1);
+        ps2_log("[story] --story-to %d.%d: its events before %d as well (flags only)", to, k, k);
+    }
 }
 
 // --debug-strong (IMOQ_DEBUG_STRONG=1): Kite's hits on enemies take what the game's damage allows

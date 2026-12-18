@@ -58,6 +58,10 @@ float active_aspect();
 // only gamepad, leaving the keyboard to port 1), and that pad drives a party member.
 bool coop();
 
+// A dedicated server (--server, IMOQ_SERVER; docs/server.md): nothing is drawn or shown. GIF
+// and VIF1 transfers are dropped (dma.cpp, gs::gif_path) and the display isn't read out.
+bool server_mode();
+
 // Windows scheduling hints (port/ps2/host_tune.cpp): for the process at start-up, and for a
 // thread that paces the game (the DMA and GS parse threads). No-ops elsewhere.
 void host_tune_process();

@@ -40,6 +40,9 @@ void log_line(const char* line)
 
 bool init()
 {
+    if (ps2::server_mode()) { // a dedicated server draws nothing: no GPU, no Vulkan device
+        return false;
+    }
     const char* want = std::getenv("IMOQ_GS_BACKEND");
     if (!want || std::strcmp(want, "parallel") != 0) {
         return false; // Legacy paraLLEl-GS is opt-in (--gs-backend parallel)

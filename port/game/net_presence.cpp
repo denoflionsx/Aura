@@ -9,6 +9,7 @@
 // is a network avatar (PC_NetAvatarMain: placed from the network instead of its own AI).
 #include "portability.h"
 #include "source/mother.h"
+#include "source/sdmng.h"
 #include "source/party.h"
 #include "source/spcchar.h"
 #include "source/spc.h"
@@ -33,6 +34,7 @@
 #include "system/libccs2.h"
 #include "string.h"
 #include "stdio.h"
+#include "math.h"
 #include "../net/presence.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -49,6 +51,8 @@ void PC_NetMembersFrame(); // port/game/net_members.cpp: other players in the pa
 void PC_NetActionsFrame(); // port/game/net_actions.cpp: their actions and conditions on them
 void PC_NetEnemiesFrame(); // port/game/net_enemies.cpp: the leader's enemies
 void PC_NetTradeFrame();   // port/game/net_trade.cpp: trades
+void PC_ServerWorldFrame(); // port/game/server_world.cpp: a dedicated server's field
+extern "C" int PC_ServerMode(void); // port/ps2/display_opts.cpp
 int PC_NetMemberPeer(int peer);
 int PC_NetMemberIs(ccChar* c);
 void PC_NetMembersLeaveAll();
@@ -56,7 +60,8 @@ ccChar* PC_NetMemberChar(int k, int* body, const char** name, int* peer);
 
 namespace {
 
-const int kSlots = 8;
+const int kSlots = 16;       // other players' avatars (8 at most) and a server's script NPCs (docs/server-scripting.md)
+const int kPlayerSlots = 8;
 
 // The event NPC whose entry builds each body's avatar (npcTbl: EVSPC..); Kite, Mia and Orca have
 // none and borrow Aura's (136): the avatar is given the body file either way.
@@ -264,9 +269,18 @@ bool create(Slot& s, const imoq_remote& r)
     g_creating = -1;
     e.ccsc = saved;
     if (!obj) {
+        static int logged;
+        if (logged++ < 8) {
+            ps2_log("[presence] %s: the town couldn't make an avatar from NPC entry %d (body %d)", r.name, id, r.body);
+        }
         return false;
     }
-    ccDeleteCmnd(obj);
+    if (r.peer < IMOQ_NPC_PEER_BASE) {
+        ccDeleteCmnd(obj);
+    }
+    else {
+        ccEntryCmnd(obj); // a script NPC is one the action button reaches (PC_ScriptNpcTalk); town NPCs' own code adds them, which avatars skip
+    }
     // Others walk through each other in town, as players do online.
     obj->bodyHit.SetHitSW(0);
     s.pc = (ccRtownPC*)obj;
@@ -290,7 +304,9 @@ bool create(Slot& s, const imoq_remote& r)
     hold_weapon(s.pc, r.job, r.weapon); // first: the weapon is coloured with the rest
     // (a mod's new body, shared as its base's look, keeps its colours as on its player's game)
     PC_AvatarLook((int)(&s - g_slots), s.pc->clump, imoq_look_own_colours(s.shared) ? -1 : r.body, s.look);
-    gate_in(s);
+    if (r.peer < IMOQ_NPC_PEER_BASE) {
+        gate_in(s); // (a script NPC is simply there: no warp)
+    }
     ps2_log("[presence] %s appears in the %s as %s", r.name, game->area == 0 ? "town" : game->area == 1 ? "field" : "dungeon", s.shared[0] ? s.shared : file);
     return true;
 }
@@ -409,9 +425,14 @@ void where(imoq_avatar_state* st)
 {
     st->area = game->area;
     st->town = game->area == 0 ? game->town : -1;
-    st->zone = game->area == 0 ? 0 : (int)(worldman->A * 1000000 + worldman->B * 1000 + worldman->C);
+    // A field: its keywords' (A * 1000000 + B * 1000 + C); an event area's: its number, negative (a
+    // story's way in, a special room's door, keeps the keywords of where it was taken from).
+    st->zone = game->area == 0 ? 0 : game->GetField() != 0 ? -game->GetField() : (int)(worldman->A * 1000000 + worldman->B * 1000 + worldman->C);
     st->floor = game->area == 2 ? game->floor : -1;
     st->block = game->area == 2 ? game->block : -1;
+    st->server = game->GetServer();
+    st->event = game->area && game->GetField() != 0 ? 1 : 0; // an event area: the party's own story
+    st->story = -1;
 }
 
 // Whether a remote player in state s is where Kite is.
@@ -426,6 +447,12 @@ bool same_place(const imoq_avatar_state& s)
 // Kite's state: where he is and whether he walks or runs (ccPlayer actNum 6 walk, 5 run).
 void send_local()
 {
+    if (getenv("IMOQ_LOG_SCENES") && game && game->request[0]) {
+        static int n;
+        if (n++ % 300 == 0) {
+            ps2_log("[online] a scene change pending: requests %d %d %d", game->request[0], game->request[1], game->request[2]);
+        }
+    }
     // Not while the scene changes, nor just after: the area changes at once (mother.cpp:
     // ChangeScene) but Kite's position only with the new scene, and the others would put him
     // where he stood in the old one (outside a town's map: NaN positions, a black world).
@@ -440,6 +467,10 @@ void send_local()
     }
     ccChar* me = ccPartyManager.GetMemberChar(0);
     if (!me || !game) {
+        static int n;
+        if (getenv("IMOQ_LOG_SCENES") && n++ % 300 == 0) {
+            ps2_log("[online] no presence: no Kite");
+        }
         return;
     }
     imoq_avatar_state st;
@@ -452,10 +483,78 @@ void send_local()
     st.act = act == 6 ? 1 : act == 5 ? 2 : 0;
     st.hp = me->HP;
     st.sp = me->SP;
+    static int logged_area = -9, logged_zone, logged_block;
+    if (getenv("IMOQ_LOG_SCENES") && (st.area != logged_area || st.zone != logged_zone || st.block != logged_block)) {
+        logged_area = st.area;
+        logged_zone = st.zone;
+        logged_block = st.block;
+        ps2_log("[online] presence from area %d zone %d floor %d room %d", st.area, st.zone, st.floor, st.block);
+    }
     imoq_presence_state(&st);
 }
 
 } // namespace
+
+// mother.cpp (ccSetupGameCtrl): a field or dungeon room loaded, before anything in it starts. With
+// a dedicated server's hub in the session (docs/server.md, milestone 5), the game waits here, the
+// screen still black, until an instance runs the place (the hub sends one: imoq_heading), so its
+// enemies are the only ones there from the start; after 15 seconds (every instance busy) it goes
+// on without, as before. Event areas are the party leader's (unless the hub runs them too).
+void PC_StoryStateSend(); // net_story.cpp
+
+// mother.cpp (ccSetupGameCtrl): a scene starts loading, before its events' first phase. With a hub
+// in the session, where it is goes to the hub now (an event area: with the party's story), so an
+// instance is on its way while it loads, and its events reach this game's load (net_story.cpp).
+void PC_ServerSceneStart(); // server_world.cpp
+void PC_NetSceneStart()
+{
+    if (getenv("IMOQ_LOG_SCENES") && game) {
+        ps2_log("[online] scene: area %d town %d field %d dungeon %d floor %d block %d, requests %d %d", game->area, game->town, game->GetField(),
+            game->area == 2 ? game->GetDungeon() : -1, game->floor, game->block, game->request[0], game->request[1]);
+    }
+    if (PC_ServerMode()) {
+        PC_ServerSceneStart();
+        return;
+    }
+    if (!game || !worldman || !imoq_online_active() || imoq_hub_flags() < 0 || (game->area != 1 && game->area != 2)) {
+        return;
+    }
+    imoq_avatar_state st;
+    where(&st);
+    if (st.event) {
+        PC_StoryStateSend(); // the party's story, for the instance (when we lead it: online.cpp)
+    }
+    imoq_heading(st.area, st.zone, st.floor, st.block, st.server, st.event);
+}
+
+void PC_NetSceneHold()
+{
+    if (!game || !worldman || PC_ServerMode() || !imoq_online_active() || (game->area != 1 && game->area != 2)) {
+        return;
+    }
+    int hub = imoq_hub_flags();
+    if (hub < 0 || (game->GetField() != 0 && !(hub & 2))) {
+        return;
+    }
+    imoq_avatar_state st;
+    where(&st);
+    imoq_heading(st.area, st.zone, st.floor, st.block, st.server, st.event);
+    unsigned start = imoq_clock_ms(); // (the network's time, not the game's: an instance on its way)
+    for (int f = 0; imoq_clock_ms() - start < 15000; f++) {
+        if (imoq_place_served()) {
+            if (f > 0) {
+                ps2_log("[online] an instance runs this place: in after %.1f s", (imoq_clock_ms() - start) / 1000.0f);
+            }
+            return;
+        }
+        if (getenv("IMOQ_LOG_SCENES") && f % 120 == 0) {
+            imoq_debug_places();
+        }
+        game->fade->SendPacket();
+        ccBreathThread(1);
+    }
+    ps2_log("[online] no instance came for this place in 15 s: in without");
+}
 
 // net_members.cpp: where Kite is (area, town, zone, floor, block), for the party's NPCs he leads.
 void PC_NetWhere(imoq_avatar_state* st)
@@ -570,6 +669,154 @@ int PC_NetAvatarSetup(ccRtownPC* pc)
 
 // rtownnpc.cpp, at the top of ccRtownPC::main: a network avatar is placed and animated from the
 // network instead of thinking for itself (1: it is one).
+void PC_CharacterFrame(); // net_saves.cpp
+
+// ---- A server's items and shops (docs/server-scripting.md, milestone 4) ----
+
+extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp
+
+namespace {
+
+int g_shop_peer = -1;     // the script NPC whose shop waits to open, or is open
+int g_shop_kind;          // 0 items, 1 equipment, 2 magic
+int g_shop_items[25];     // its stock (category << 16 | id), -1 after the last
+bool g_shop_open;         // its vendor menu was opened
+bool g_shop_seen;         // ... and has been seen open (CheckMenuType), so its closing is
+ccRtownPC* g_shop_pc;
+unsigned short g_shop_type; // the NPC's own type, put back once the shop closes
+unsigned int g_inv_hash;
+int g_inv_frame;
+
+// Each frame: the server's item orders applied to the save, what Kite carries reported (when it
+// changes, at most once a second), shops asked for.
+void server_items()
+{
+    if (!saveData) {
+        return;
+    }
+    int ca, iid, count;
+    while (imoq_item_order(&ca, &iid, &count)) {
+        if (!PC_NetItemValid(ca, iid) || count == 0) {
+            continue;
+        }
+        const char* name = ccGetItemName(ca, iid);
+        char line[96];
+        if (count > 0) {
+            saveData->AddItem(0, ca, iid, count);
+            sprintf(line, "Received %s x%d.", name ? name : "an item", count);
+        }
+        else {
+            int have = saveData->GetItemNum(0, ca, iid);
+            int n = -count < have ? -count : have;
+            if (n <= 0) {
+                continue;
+            }
+            saveData->DelItem(0, ca, iid, n);
+            sprintf(line, "Handed over %s x%d.", name ? name : "an item", n);
+        }
+        imoq_party_notice(line);
+    }
+    if (++g_inv_frame >= 60) {
+        g_inv_frame = 0;
+        static int items[250 * 3];
+        int n = 0;
+        unsigned int h = 2166136261u;
+        for (int c = 0; c < 16 && n < 250; c++) {
+            for (int i = 0; PC_NetItemValid(c, i) && n < 250; i++) {
+                int have = saveData->GetItemNum(0, c, i);
+                if (have > 0) {
+                    items[n * 3] = c;
+                    items[n * 3 + 1] = i;
+                    items[n * 3 + 2] = have;
+                    n++;
+                    h = (h ^ (unsigned int)(c << 24 | i << 8 | have)) * 16777619u;
+                }
+            }
+        }
+        if (h != g_inv_hash) {
+            g_inv_hash = h;
+            imoq_inventory(items, n);
+        }
+    }
+    int peer, kind, list[24], nlist;
+    if (imoq_shop_order(&peer, &kind, list, &nlist) && !g_shop_open) {
+        g_shop_peer = peer;
+        g_shop_kind = kind;
+        for (int i = 0; i < nlist; i++) {
+            g_shop_items[i] = list[i];
+        }
+        for (int i = nlist; i < 25; i++) {
+            g_shop_items[i] = -1; // (as the game's lists: every slot past the stock -1, which its drawing reads)
+        }
+    }
+    if (g_shop_open) {
+        bool open = ccMenu && ccMenu->CheckMenuType() != -1;
+        g_shop_seen = g_shop_seen || open;
+        if (g_shop_seen && !open) { // closed: the NPC is itself again
+            if (g_shop_pc && alive(g_shop_pc)) {
+                g_shop_pc->base->type = g_shop_type;
+            }
+            g_shop_open = g_shop_seen = false;
+            g_shop_peer = -1;
+            g_shop_pc = 0;
+        }
+    }
+}
+
+} // namespace
+
+// menu.cpp (BuyMenu): a script NPC's shop's stock in place of the town's, while it is open.
+int* PC_ShopList()
+{
+    return g_shop_open ? g_shop_items : 0;
+}
+
+// gamectrl.cpp, when the game would let Kite open a menu: a script NPC's shop waiting opens as the
+// action button opens a vendor's (the vendor menu, 0x18), on that NPC, its type made the shop's
+// for as long as it is open. The NPC, or 0.
+ccChar* PC_ShopMenuRequest()
+{
+    if (g_shop_peer < 0 || g_shop_open || !game || game->area != 0 || !g_init) {
+        return 0;
+    }
+    for (int i = 0; i < kSlots; i++) {
+        Slot& s = g_slots[i];
+        if (s.peer == g_shop_peer && s.pc && alive(s.pc)) {
+            g_shop_pc = s.pc;
+            g_shop_type = s.param.base.type;
+            s.param.base.type = g_shop_kind == 1 ? 0x100 : g_shop_kind == 2 ? 0x800 : 0x400; // (BuyMenu: 0x100 equipment, 0x800 magic, else items)
+            s.param.base.msg = 0;                                                            // (no vendor's greeting: the script has its say)
+            g_shop_open = true;
+            g_shop_seen = false;
+            int n = 0;
+            while (n < 24 && g_shop_items[n] >= 0) {
+                n++;
+            }
+            ps2_log("[presence] %s's shop opens (%d items)", s.name, n);
+            return (ccChar*)s.pc;
+        }
+    }
+    g_shop_peer = -1; // (the NPC isn't here)
+    return 0;
+}
+
+// gamectrl.cpp (the action button): Kite talks to c; when it's a server's script NPC the talk goes
+// to the server (its script answers, port/game/net_dialogue.cpp shows it) and the game does nothing.
+int PC_ScriptNpcTalk(ccChar* c)
+{
+    if (!g_init || !c) {
+        return 0;
+    }
+    for (int i = 0; i < kSlots; i++) {
+        if (g_slots[i].peer >= IMOQ_NPC_PEER_BASE && (ccChar*)g_slots[i].pc == c) {
+            ps2_log("[presence] Kite talks to %s", g_slots[i].name);
+            imoq_npc_talk(g_slots[i].peer);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int PC_NetAvatarMain(ccRtownPC* pc)
 {
     Slot* s = g_init ? slot_of(pc) : 0;
@@ -998,6 +1245,9 @@ void PC_LeaveWorld()
     PC_StoryLeavingWorld();
     if (imoq_online_active()) {
         ps2_log("[presence] left The World");
+        if (PC_ServerMode()) { // a server's story ended its volume (an instance's party's): nothing to run any more
+            imoq_server_leave();
+        }
         imoq_presence_away();
     }
 }
@@ -1005,13 +1255,18 @@ void PC_LeaveWorld()
 // gamectrl.cpp (PC_GameCtrlFrame), each frame of the game control thread.
 void net_frame();
 
+extern "C" void imoq_scripts_frame(); // port/net/scripts.cpp: a dedicated server's scripts
+
 void PC_NetFrame()
 {
     if (!imoq_online_active()) {
         return;
     }
+    imoq_scripts_frame();
     init();
     net_frame();
+    server_items();
+    PC_CharacterFrame();
     // Again last: this frame's own changes (another player's member knocked out, net_members.cpp)
     // may complete the wipe, and the game control checks for one right after (gamectrl.cpp).
     forced_gate_out();
@@ -1054,6 +1309,10 @@ void net_frame()
     PC_NetActionsFrame();
     PC_NetEnemiesFrame();
     PC_NetTradeFrame();
+    if (PC_ServerMode()) { // a server shows nobody: its players are proxies (server_world.cpp)
+        PC_ServerWorldFrame();
+        return;
+    }
 
     // Avatars made in another scene went with it.
     for (int i = 0; i < kSlots; i++) {
@@ -1064,7 +1323,8 @@ void net_frame()
         }
     }
     imoq_remote r[kSlots];
-    int n = imoq_presence_remotes(r, kSlots);
+    int n = imoq_presence_remotes(r, kPlayerSlots);
+    n += imoq_script_npcs(r + n, kSlots - n); // (peers from IMOQ_NPC_PEER_BASE: a server's characters, drawn as avatars)
     bool made = false;
     for (int i = 0; i < kSlots; i++) {
         Slot& s = g_slots[i];
@@ -1086,7 +1346,12 @@ void net_frame()
         }
         bool here = rp && rp->has_state && same_place(rp->state);
         if (!here || rp->body != s.body || rp->job != s.job || rp->weapon != s.weapon) { // gone (made again if it changed)
-            gate_out(s);
+            if (s.peer >= IMOQ_NPC_PEER_BASE) {
+                drop(s); // (a script NPC removed or gone elsewhere: no warp)
+            }
+            else {
+                gate_out(s);
+            }
             continue;
         }
         char shared[32];
@@ -1105,6 +1370,21 @@ void net_frame()
         }
     }
     step_warps();
+    if (getenv("IMOQ_LOG_NPC")) { // debugging: whether script NPCs can be talked to
+        static int t;
+        if (t++ % 60 == 0) {
+            extern ccChar* cmndTarget; // gamectrl.cpp
+            ccChar* me = ccPartyManager.GetMemberChar(0);
+            for (int i = 0; i < kSlots; i++) {
+                Slot& q = g_slots[i];
+                if (q.peer >= IMOQ_NPC_PEER_BASE && q.pc && me) {
+                    float dx = q.pc->pos[0] - me->pos[0], dy = q.pc->pos[1] - me->pos[1];
+                    ps2_log("[npc] %s: listed %d, target %d, type 0x%x, %.0f away (Kite at %.0f %.0f, facing %.2f)", q.name, ccCheckTarget(q.pc), cmndTarget == (ccChar*)q.pc,
+                        q.pc->base ? q.pc->base->type : -1, sqrtf(dx * dx + dy * dy), me->pos[0], me->pos[1], me->dirc[2]);
+                }
+            }
+        }
+    }
     draw_names();
     show_chat();
     for (int j = 0; j < n && !made; j++) { // at most one new avatar a frame (its file may load)

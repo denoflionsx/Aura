@@ -32,6 +32,11 @@ int PC_StoryBehind(int a, unsigned long long amask, int b, unsigned long long bm
 void PC_StoryCatchUpTo(int grp, unsigned long long mask);
 int PC_StoryVolume(int progress);
 void PC_StoryBorrow(const char* lender); // ... joined: play the leader's story while in the party
+int PC_DialogAsk(); // port/game/net_dialogue.cpp: a server's script NPC's line or question, asked here first
+int PC_DialogQuestion(char* str);
+int PC_DialogRows(char* rows);
+int PC_DialogAnswer(int choice);
+int PC_DialogClosed();
 
 namespace {
 
@@ -153,8 +158,11 @@ int PC_NetInviteResult(int id)
 // invitation waits for him in town, once.
 int PC_InviteMenuRequest()
 {
-    if (imoq_online_active() && game) { // a trade offer or a loot roll: anywhere
-        int m = PC_NetTradeAsk();
+    if (imoq_online_active() && game) { // a script NPC's dialogue, a trade offer or a loot roll: anywhere
+        int m = PC_DialogAsk();
+        if (!m) {
+            m = PC_NetTradeAsk();
+        }
         if (!m) {
             m = PC_NetRollAsk();
         }
@@ -215,6 +223,9 @@ struct UiInviteHook {
 int PC_InviteQuestion(char* str)
 {
     g_behind = false;
+    if (imoq_online_active() && PC_DialogQuestion(str)) {
+        return 1;
+    }
     if (imoq_online_active() && PC_NetTradeQuestion(str)) {
         return 1;
     }
@@ -256,6 +267,10 @@ int PC_InviteQuestion(char* str)
 // ... its rows when they aren't the game's yes and no (rows: 16 columns each): how many, or 0.
 int PC_InviteRows(char* rows)
 {
+    int d = PC_DialogRows(rows);
+    if (d) {
+        return d;
+    }
     if (g_story == kStoryBehind) {
         strcpy(rows, "Catch up, join  Borrow, join    Decline         ");
         return 3;
@@ -268,6 +283,9 @@ int PC_InviteRows(char* rows)
 // up and join, 2 borrow the story and join, 3 decline.
 void PC_InviteAnswer(int choice, char* str)
 {
+    if (PC_DialogAnswer(choice)) {
+        return;
+    }
     if (PC_NetTradeAnswer(choice == 1)) {
         return;
     }
@@ -291,6 +309,10 @@ void PC_InviteAnswer(int choice, char* str)
 // menu.cpp (PartyMenu), once the question has closed: the line to show.
 void PC_InviteOutcome(char* str)
 {
+    if (PC_DialogClosed()) {
+        str[0] = 0; // (menu.cpp closes the menu at once: the next page opens it again)
+        return;
+    }
     if (PC_NetTradeOutcome(str)) {
         return;
     }

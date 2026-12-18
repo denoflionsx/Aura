@@ -46,6 +46,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "assets/iso.h"
 #include "assets/looks.h"
 #include "net/looks.h"
+#include "net/scripts.h"
 #include "ps2/tex_dump.h"
 #endif
 #include "host/config_file.h"
@@ -97,6 +98,10 @@ struct Args {
     std::string looks = "on"; // shared looks online: on, send, receive or off (--looks)
     bool looks_selftest = false; // the shared looks' rules checked over the game data, then exit (--looks-selftest)
     std::string dump_all_textures; // every texture in the game data written there, then exit (--dump-all-textures)
+    std::string content;           // a dedicated server's scripts (--content; default server-content beside the game)
+    std::string data;              // ... and what they keep of players (--data; default server-data beside the game)
+    bool server_saves = false;     // a dedicated server keeps players' characters (--server-saves)
+    bool scripts_selftest = false; // the scripts' sandbox checked, then exit (--scripts-selftest)
     std::vector<std::string> swap; // DONOR TARGET MOD: a character swap made as a mod folder (--swap)
     std::vector<std::string> unpack_ccs; // FILE DIR: one CCS file (raw or gzipped) unpacked (--unpack-ccs)
     long frames = -1; // stop after N frames (automated runs)
@@ -115,8 +120,11 @@ struct Args {
     bool online_on = false;
 };
 
-void set_env(const char* name, const char* value)
+void set_env(const char* name, const char* value, bool overwrite = true)
 {
+    if (!overwrite && std::getenv(name)) {
+        return;
+    }
 #ifdef _WIN32
     _putenv_s(name, value);
 #else
@@ -189,6 +197,12 @@ void usage(const char* exe)
         "  --looks MODE   online: your mods' look of your character (its body's model and textures, its\n"
         "                 voice) shown to the others, and theirs to you: on (default), send, receive or off\n"
         "  --looks-selftest  check the shared looks' rules over the game data and exit\n"
+        "  --content DIR  a dedicated server's scripts (default: server-content beside the game;\n"
+        "                 docs/server-scripting.md); its console reads reload and lua CODE\n"
+        "  --data DIR     what its scripts keep of players (default: server-data beside the game)\n"
+        "  --server-saves  a dedicated server keeps players' characters (in DIR/characters): they\n"
+        "                 play and save its copy there, so saves edited at home have no effect\n"
+        "  --scripts-selftest  check the server scripts' sandbox and exit\n"
         "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
         "                 --dump-textures writes them, and exit\n"
         "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
@@ -201,6 +215,15 @@ void usage(const char* exe)
         "  --trace F      the game's state each frame, to F (tools/verify.py; $IMOQ_TRACE)\n"
         "  --record-input F  record pad 1 per game frame to F ($IMOQ_INPUT_RECORD)\n"
         "  --replay-input F  play pad 1 back from such a file ($IMOQ_INPUT_REPLAY)\n"
+        "  --server       a dedicated server (docs/server.md): hosts a session with no player in it,\n"
+        "                 draws nothing, and logs into The World from memory card file 1 (or\n"
+        "                 --quick-start N) as a hidden Kite; --name is the listed session's name\n"
+        "  --instances N  with --server (implied): a hub that runs no field itself; instances of the\n"
+        "                 game, up to N at once, each run one place players are in (their folders\n"
+        "                 and logs in instances/)\n"
+        "  --instances-min M  the hub's instances started at once and kept (default 1): when all are\n"
+        "                 busy another starts; a spare unused for two minutes stops, down to M\n"
+        "  --instance     a hub's instance (the hub starts it so: --join to the hub)\n"
         "  --host         host an online session (docs/online.md; UDP port 47267 unless --port)\n"
         "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
         "  --port N       the online session's UDP port\n"
@@ -221,8 +244,8 @@ struct ConfigKey {
 const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
     { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
-    { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
-    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
+    { "replay-input", true }, { "host", false }, { "server", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
+    { "lobby", true }, { "instances", true }, { "instances-min", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true }, { "content", true }, { "data", true }, { "server-saves", false },
     { "assets", true },
 };
 
@@ -513,6 +536,26 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
         }
+        else if (a == "--content") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.content = v;
+        }
+        else if (a == "--server-saves") {
+            args.server_saves = true;
+        }
+        else if (a == "--data") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.data = v;
+        }
+        else if (a == "--scripts-selftest") {
+            args.scripts_selftest = true;
+        }
         else if (a == "--no-dynamic-timestep") {
 #ifdef _WIN32
             _putenv_s("IMOQ_DYNAMIC_TIMESTEP", "0");
@@ -654,6 +697,30 @@ bool parse(int argc, char** argv, Args& args)
         }
         else if (a == "--fullscreen") {
             args.host.fullscreen = true;
+        }
+        else if (a == "--server" || a == "--instances" || a == "--instance") {
+            if (a == "--instances") {
+                const char* v = value();
+                if (!v) {
+                    return false;
+                }
+                args.online.instances = std::max(0, std::min(net::kMaxInstanceGuests, std::atoi(v)));
+            }
+            args.online_on = true;
+            args.online.host = a != "--instance"; // an instance joins its hub
+            args.online.dedicated = true;
+            // Read by dma.cpp (nothing drawn), quickstart.cpp, debug_warp.cpp (message boxes) and
+            // host_sdl.cpp (no sound); an explicit --quick-start N wins.
+            set_env("IMOQ_SERVER", "1", true);
+            set_env("IMOQ_QUICK_START", "1", false);
+            set_env("IMOQ_AUDIO", "0", true);
+        }
+        else if (a == "--instances-min") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.online.instances_min = std::max(0, std::atoi(v));
         }
         else if (a == "--host") {
             args.online_on = true;
@@ -913,6 +980,9 @@ int main(int argc, char** argv)
 #if !IMOQ_TEST_SWITCHES
     drop_test_switches();
 #endif
+    if (args.online.dedicated) {
+        set_env("IMOQ_AUTO_TEXT", "1"); // Instances must dismiss dialogue even in release builds.
+    }
     std::string copy; // online: which window is which, with two copies on one desktop
     if (args.online_on) {
         std::string role = args.online.host ? "Host" : "Guest", name = args.online.name;
@@ -952,6 +1022,9 @@ int main(int argc, char** argv)
         return 1;
     }
     ps2_log("[host] backend: %s", host::name());
+    if (args.online.dedicated && std::strcmp(host::name(), "headless") != 0) {
+        ps2_log("[server] this is the windowed game: imoq_server (the headless build, beside it in a package) runs a server without a window");
+    }
     ps2::memory_init(); // (before any events are pumped: they reach the pads)
 #ifdef IMOQ_HAVE_ASSETS
     if (!args.pack_src.empty()) { // (no disc)
@@ -984,6 +1057,11 @@ int main(int argc, char** argv)
         }
         host::shutdown();
         return ok;
+    }
+    if (args.scripts_selftest) { // (no disc)
+        int failures = scripts::selftest();
+        host::shutdown();
+        return failures ? 1 : 0;
     }
     if (!args.swap.empty()) { // (no disc)
         int files = assets::make_swap_mod(std::filesystem::u8path(args.swap[0]), args.swap[1], std::filesystem::u8path(args.swap[2]));
@@ -1353,7 +1431,7 @@ int main(int argc, char** argv)
     host::set_title(port::window_title(ps2::cdvd_boot_file()) + copy); // "Aura - " and the game on the disc
 
     if (args.online.name.empty()) {
-        args.online.name = "Player";
+        args.online.name = args.online.dedicated ? "Server" : "Player";
     }
     args.online.build = IMOQ_ONLINE_BUILD; // (port/net/online_build.h)
 #ifdef IMOQ_HAVE_ASSETS
@@ -1369,8 +1447,65 @@ int main(int argc, char** argv)
 #endif
     online::looks::set_mode(args.looks == "on" || args.looks == "send", args.looks == "on" || args.looks == "receive");
     online::set_defaults(args.online); // the Online window hosts and joins with these
+    if (args.online.dedicated && args.online.host && args.online.instances > 0) {
+        // A hub's instances: this game on the same disc, joining it here.
+        std::error_code ec;
+        std::string iso = std::filesystem::absolute(args.iso, ec).string();
+        const char* card = std::getenv("IMOQ_MEMCARD");
+        std::string memcard = std::filesystem::absolute(card && *card ? card : "memcard", ec).string();
+        // The same game data: the base archive (or the disc), the mods and the asset overlay, so
+        // its content fingerprint is the hub's (net.cpp refuses another). Instances run in their
+        // own folders (instances/<n>/), so every path is made absolute.
+        std::vector<std::string> launch = { "--iso", iso };
+        if (args.from_iso) {
+            launch.push_back("--from-iso");
+        }
+        else {
+            launch.push_back("--base");
+            launch.push_back(std::filesystem::absolute(base_path, ec).u8string());
+        }
+        if (args.no_mods) {
+            launch.push_back("--no-mods");
+        }
+        else {
+            launch.push_back("--mods");
+            launch.push_back(std::filesystem::absolute(args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods), ec).u8string());
+        }
+        if (!args.assets.empty()) {
+            launch.push_back("--assets");
+            launch.push_back(std::filesystem::absolute(std::filesystem::u8path(args.assets), ec).u8string());
+        }
+        if (!args.content.empty()) {
+            launch.push_back("--content");
+            launch.push_back(std::filesystem::absolute(std::filesystem::u8path(args.content), ec).u8string());
+        }
+        for (const char* a : { "--looks", "off", "--instance", "--join" }) {
+            launch.push_back(a);
+        }
+        launch.push_back("127.0.0.1:" + std::to_string(args.online.port));
+        online::set_instance_launch(launch, memcard);
+        args.online.instances_min = std::min(args.online.instances_min, args.online.instances);
+        online::set_defaults(args.online);
+        ps2_log("[hub] %d to %d instances, from the memory card in %s", args.online.instances_min, args.online.instances, memcard.c_str());
+    }
+    if (args.online.dedicated && args.online.host && args.server_saves) {
+        online::set_characters(true, args.data.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "server-data" : std::filesystem::u8path(args.data));
+    }
     if (args.online_on) {
         online::start(args.online);
+    }
+    if (args.online.dedicated) {
+        // Its scripts (docs/server-scripting.md), run on the game thread's frames; the console for
+        // a hub or a server on its own (an instance shares its hub's input).
+        int role = online::server_role();
+        std::filesystem::path dir = args.content.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "server-content" : std::filesystem::u8path(args.content);
+        if (role != 2) { // (players' data is the hub's: an instance keeps its scripts' in memory)
+            scripts::set_data_dir(args.data.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "server-data" : std::filesystem::u8path(args.data));
+        }
+        scripts::start(dir, role == 1 ? "hub" : role == 2 ? "instance" : "own");
+        if (role != 2) {
+            scripts::start_console();
+        }
     }
     ps2::sound_rpc_init();
     // The game (or the self test) gives its entry point and hooks in one call (game_hooks.h).
@@ -1750,7 +1885,10 @@ int main(int argc, char** argv)
             ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
         static long late_presents = 0;
         static std::vector<uint32_t> movie_pixels;
-        if (ps2::deterministic()) {
+        if (ps2::server_mode()) {
+            // A server shows nothing: no display to read out.
+        }
+        else if (ps2::deterministic()) {
             // (read at the safe point, before this field's vblank: above, ahead of it)
         }
         else if (ps2::movie::frame(&movie_pixels, &w, &h)) {
