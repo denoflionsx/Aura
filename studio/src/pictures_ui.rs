@@ -56,7 +56,7 @@ impl PicturesView {
                     c => pictures::category_title(c),
                 };
                 let open = !f.is_empty() || self.open.is_some_and(|o| folders[o].category == cat);
-                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).id_salt(&cat).open(open.then_some(true)).show(ui, |ui| {
+                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).id_salt(&cat).open(crate::editor::reveal(ui, ("pictures", &cat), open)).show(ui, |ui| {
                     for i in idx {
                         let fo = &folders[i];
                         let label = match &fo.title {

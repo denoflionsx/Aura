@@ -77,7 +77,7 @@ impl ModelsView {
                 }
                 let title = if cat == "cutscenes" { "Cutscenes".to_owned() } else { pictures::category_title(cat) };
                 let open = !f.is_empty() || self.open.is_some_and(|o| folders[o].category == cat);
-                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).id_salt(cat).open(open.then_some(true)).show(ui, |ui| {
+                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).id_salt(cat).open(crate::editor::reveal(ui, ("models", cat), open)).show(ui, |ui| {
                     for i in idx {
                         let x = &folders[i];
                         let label = x.title.as_ref().map_or_else(|| x.file.clone(), |t| format!("{t}  ·  {}", x.file));
