@@ -136,7 +136,7 @@ DiscFile ResolveFile(const FileListEntry& entry)
                 return { lsn, size, flag != 0, static_cast<unsigned int>(flag) };
             }
         }
-        for (auto* file = kCategoryFdTbl[entry.category]; strcmp(file->fn, "NULL") != 0; ++file) {
+        for (auto* file = kCategoryFdTbl[entry.category]; file->fn[0] && strcmp(file->fn, "NULL") != 0; ++file) {
             if (strcmp(file->fn, entry.name) == 0 && file->size > 0) {
                 unsigned int sector = ccCd->fpData.lsn + (kCateCdOfsTbl[entry.category] >> 11) + ((file->ofs + 0x7ff) >> 11);
                 return { sector, static_cast<unsigned int>(file->size), file->flag != 0, static_cast<unsigned int>(file->flag) };

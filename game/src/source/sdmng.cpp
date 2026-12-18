@@ -11,7 +11,6 @@ extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
 #include "source/debugmode.h"
 #include "source/sdmng.h"
 #include "source/ccSaveData.h"
-#include "source/evmng.h"
 #include "source/gamectrl.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
@@ -74,29 +73,20 @@ static const char* saveSysMsgMKDIR2 = "Creating save data.\0Do not remove memory
 static const char* saveSysMsgMKDIREND = "Save data created.\0\0\0\0";
 static const char* saveSysMsgMKDIRERR = "Data creation failed.\0\0\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_10 =
-    "Data about to be overwritten is\0#R.hack//INFECTION Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
+    "Data about to be overwritten is\0#R.hack//INFECTION Clear Data#W.\0\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_11 = "Saving will result in loss of\0#R.hack//INFECTION Clear Data#W.\0Overwrite data?\0\0";
-static const char* saveSysMsgClrDataOVERWRITE_20 =
-    "Data about to be overwritten is\0#R.hack//MUTATION Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
+static const char* saveSysMsgClrDataOVERWRITE_20 = "Data about to be overwritten is\0#R.hack//MUTATION Clear Data#W.\0\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_21 = "Saving will result in loss of\0#R.hack//MUTATION Clear Data#W.\0Overwrite data?\0\0";
-static const char* saveSysMsgClrDataOVERWRITE_30 =
-    "Data about to be overwritten is\0#R.hack//OUTBREAK Clear Data#W.\0This is required to transfer data\0to the next volume.\0";
+static const char* saveSysMsgClrDataOVERWRITE_30 = "Data about to be overwritten is\0#R.hack//OUTBREAK Clear Data#W.\0\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_31 = "Saving will result in loss of\0#R.hack//OUTBREAK Clear Data#W.\0Overwrite data?\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_40 = "Data about to be overwritten is\0#R.hack//QUARANTINE Clear Data#W.\0\0\0";
 static const char* saveSysMsgClrDataOVERWRITE_41 = "Saving will result in loss of\0#R.hack//QUARANTINE Clear Data#W.\0Overwrite data?\0\0";
 static const char* saveSysMsgNODIR = "There is no saved data for this\0game. Create new save data?\0\0\0";
-static const char* saveSysMsgNODIR_10 = "There is no saved data for\0.hack//INFECTION (each volume\0requires its own saved data).\0\0";
-static const char* saveSysMsgNODIR_11 = "Create new save data for\0.hack//INFECTION?\0\0\0";
-static const char* saveSysMsgNODIR_20 = "There is no saved data for\0.hack//MUTATION (each volume\0requires its own saved data).\0\0";
-static const char* saveSysMsgNODIR_21 = "Create new save data for\0.hack//MUTATION?\0\0\0";
-static const char* saveSysMsgNODIR_30 = "There is no saved data for\0.hack//OUTBREAK. (each volume\0requires its own saved data).\0\0";
-static const char* saveSysMsgNODIR_31 = "Create new save data for\0.hack//OUTBREAK?\0\0\0";
-static const char* saveSysMsgNODIR_40 = "There is no saved data for\0.hack//QUARANTINE (each volume\0requires its own saved data).\0\0";
-static const char* saveSysMsgNODIR_41 = "Create new save data for\0.hack//QUARANTINE?\0\0\0";
+static const char* saveSysMsgMissing = "No IMOQ save data was found.\0All four volumes share the same\0save data.\0\0";
+static const char* saveSysMsgCreate = "Create new IMOQ save data?\0\0\0\0";
 static const char* saveSysMsgNODIR_10_LD = "There is no .hack//INFECTION\0saved data.\0\0\0";
 static const char* saveSysMsgNODIR_20_LD = "There is no .hack//MUTATION\0saved data.\0\0\0";
 static const char* saveSysMsgNODIR_30_LD = "There is no .hack//OUTBREAK\0saved data.\0\0\0";
-static const char* saveSysMsgNODIR_40_LD = "There is no .hack//QUARANTINE\0saved data.\0\0\0";
 static const char* saveSysMsgDATA_BRK = "Data is corrupted.\0\0\0\0";
 static const char* saveSysMsgNOCARD_Boot =
     "Memory card (8MB) (for PlayStation%E2) is not\0inserted. At least 701KB is needed to\0save this game.\0Start the game anyway?\0";
@@ -155,19 +145,19 @@ static const char* saveSysMsg[64] = {
     saveSysMsgClrDataOVERWRITE_31,
     saveSysMsgClrDataOVERWRITE_40,
     saveSysMsgClrDataOVERWRITE_41,
-    saveSysMsgNODIR_10,
-    saveSysMsgNODIR_11,
-    saveSysMsgNODIR_20,
-    saveSysMsgNODIR_21,
-    saveSysMsgNODIR_30,
-    saveSysMsgNODIR_31,
-    saveSysMsgNODIR_40,
-    saveSysMsgNODIR_41,
+    saveSysMsgMissing,
+    saveSysMsgCreate,
+    saveSysMsgMissing,
+    saveSysMsgCreate,
+    saveSysMsgMissing,
+    saveSysMsgCreate,
+    saveSysMsgMissing,
+    saveSysMsgCreate,
     saveSysMsgNOFORMAT,
     saveSysMsgNODIR_10_LD,
     saveSysMsgNODIR_20_LD,
     saveSysMsgNODIR_30_LD,
-    saveSysMsgNODIR_40_LD,
+    saveSysMsgMissing,
     saveSysMsgDATA_BRK,
 };
 
@@ -310,9 +300,10 @@ void ccSaveSys::LoadInfoReq(int pn)
     }
 }
 
-void ccSaveSys::LoadInfoPrevReq(int pn)
+void ccSaveSys::LoadInfoPrevReq(int pn, int volume)
 {
     InitInfo();
+    ImportVolume = volume;
 
     proccess = 4;
     result = 4;
@@ -423,7 +414,7 @@ int ccSaveSys::CheckClearData()
     int i;
 
     for (port = 0; port < 2; port++) {
-        if (ccMc->CheckPort(port, 0) < 0) {
+        if (ccMc->CheckPort(port, 0, false) < 0) {
             if (ccMc->ReadSys(port, 0, infoTemp, sizeof(infoTemp), imoq::kUnifiedSaveVolume) != 5) {
                 if (CheckRightInfo(infoTemp)) {
                     for (i = 0; i < std::ssize(infoTemp); i++) {
@@ -472,7 +463,7 @@ void ccSaveSys::MainProccess()
     if ((result & 0xFFF) == 1) {
         return;
     }
-    chk = ccMc->CheckPort(port, 0);
+    chk = ccMc->CheckPort(port, 0, operate != 1 && operate != 2);
     if (chk == 0) {
         if (port == 0) {
             result = 0x2005;
@@ -508,27 +499,6 @@ void ccSaveSys::MainProccess()
                     proccess = 1;
                     return;
                 case 3:
-                    if (operate == 2) {
-                        break;
-                    }
-                    if (operate == 1) {
-                        switch (volumeNum) {
-                        default:
-                            result = 0x103B;
-                            break;
-                        case 2:
-                            result = 0x103C;
-                            break;
-                        case 3:
-                            result = 0x103D;
-                            break;
-                        case 4:
-                            result = 0x103E;
-                            break;
-                        }
-                        proccess = 1;
-                        return;
-                    }
                     result = 0x2008;
                     proccess = 1;
                     return;
@@ -547,39 +517,7 @@ void ccSaveSys::MainProccess()
                     if (operate == 2) {
                         break;
                     }
-                    if (operate == 1) {
-                        switch (volumeNum) {
-                        default:
-                            result = 0x103B;
-                            break;
-                        case 2:
-                            result = 0x103C;
-                            break;
-                        case 3:
-                            result = 0x103D;
-                            break;
-                        case 4:
-                            result = 0x103E;
-                            break;
-                        }
-                        proccess = 1;
-                        return;
-                    }
-
-                    switch (volumeNum) {
-                    default:
-                        result = 0x1032;
-                        break;
-                    case 2:
-                        result = 0x1034;
-                        break;
-                    case 3:
-                        result = 0x1036;
-                        break;
-                    case 4:
-                        result = 0x1038;
-                        break;
-                    }
+                    result = operate == 1 ? 0x103E : 0x1032;
                     proccess = 1;
                     return;
                 }
@@ -597,38 +535,7 @@ void ccSaveSys::MainProccess()
         info = infoTemp;
 
         if ((ret = ccMc->ReadSys(port, 0, info, sizeof(infoTemp), imoq::kUnifiedSaveVolume)) == 5) {
-            if (operate == 1 || operate == 2) {
-                switch (volumeNum) {
-                default:
-                    result = 0x103B;
-                    break;
-                case 2:
-                    result = 0x103C;
-                    break;
-                case 3:
-                    result = 0x103D;
-                    break;
-                case 4:
-                    result = 0x103E;
-                    break;
-                }
-            }
-            else {
-                switch (volumeNum) {
-                default:
-                    result = 0x1032;
-                    break;
-                case 2:
-                    result = 0x1034;
-                    break;
-                case 3:
-                    result = 0x1036;
-                    break;
-                case 4:
-                    result = 0x1038;
-                    break;
-                }
-            }
+            result = 0x2018;
         }
         else if (saveSys->CheckRightInfo(info)) {
             info = saveSys->GetInfo(0);
@@ -638,7 +545,7 @@ void ccSaveSys::MainProccess()
             result = 1;
         }
         else {
-            result = 1;
+            result = 0x203F;
         }
         break;
     case 4:
@@ -646,10 +553,7 @@ void ccSaveSys::MainProccess()
         proccess = 1;
 
         info = infoTemp;
-        vol = volumeNum - 1;
-        if (vol <= 0 || vol > 3) {
-            vol = 1;
-        }
+        vol = ImportVolume;
 
         if ((ret = ccMc->ReadSys(port, 0, info, sizeof(infoTemp), vol)) == 5) {
             if (operate == 1 || operate == 2) {
@@ -693,7 +597,7 @@ void ccSaveSys::MainProccess()
             result = 1;
         }
         else {
-            result = 1;
+            result = 0x203F;
         }
         break;
     case 6:
@@ -741,11 +645,7 @@ void ccSaveSys::MainProccess()
             result = 0x10014;
         }
 
-        vol = volumeNum - 1;
-        if (vol <= 0 || vol > 3) {
-            vol = 1;
-        }
-        result = ReadSlot(vol);
+        result = ReadSlot(ImportVolume, true);
 
         if (game) {
             game->gameCntStop = 0;
@@ -860,7 +760,7 @@ void ccDebugRefill(ccSaveData* s)
 // Reads slot fileNum on port from volume vol's save directory into saveData and saveDataEx;
 // unified saves also load their extension file. Returns the result code (0x1017 on success,
 // 0x2018 read error, 0x203F checksum mismatch).
-int ccSaveSys::ReadSlot(int vol)
+int ccSaveSys::ReadSlot(int vol, bool require_clear)
 {
     if (fileNum < 0 || fileNum >= imoq::kSaveSlotCount || vol < 1 || vol > imoq::kUnifiedSaveVolume) {
         return 0x2018;
@@ -887,7 +787,7 @@ int ccSaveSys::ReadSlot(int vol)
             PC_SaveDataExUnpack(reinterpret_cast<ccSaveDataEx*>(sd + 1), file + PC_SAVE_FILE_SIZE);
         }
         ret = 0x203F;
-        if ((unified ? GetInfo(fileNum) : GetInfoPrev(fileNum))->sum == sum0) {
+        if ((unified ? GetInfo(fileNum) : GetInfoPrev(fileNum))->sum == sum0 && (!require_clear || sd->clearFlag == vol)) {
             if (!unified || !hasEx) {
                 saveData->Init(1); // fields earlier volumes did not save
             }
@@ -972,7 +872,7 @@ bool ccSaveSys::ReadInfo(int vol)
 {
     InitInfo();
     ccSaveDataInfo* table = vol == imoq::kUnifiedSaveVolume ? info : infoPrev;
-    return ccMc->ReadSys(port, 0, table, sizeof(info), vol) != 5;
+    return ccMc->ReadSys(port, 0, table, sizeof(info), vol) != 5 && CheckRightInfo(table);
 }
 
 void ccSaveSys::NextProccess(int sel)
@@ -1640,7 +1540,7 @@ void ccSaveData::Init(int flag)
 #endif
     }
 
-    void ccSaveData::LoadGame()
+    bool ccSaveData::LoadGame()
     {
         int i;
         ccCharBaseParam* base;
@@ -1648,13 +1548,23 @@ void ccSaveData::Init(int flag)
         char* nl;
         int j;
 
-        // Synchronize active volume with loaded save progress; if loading a Vol 1-3
-        // Clear Save whose next volume has not been started yet, auto-convert into it.
         volumeNum = ccGetVolumeFromClearFlag(clearFlag);
-        if (clearFlag >= 1 && clearFlag < kMaxVolume && !(eventFlag[clearFlag * 100] & 0x4000000000000000L)) {
-            ccStartEventConvert();
+        const int first_event = clearFlag * imoq::kEventBankStride;
+        const bool start_volume = clearFlag >= 1 && clearFlag < kMaxVolume && !(eventFlag[first_event] & imoq::kEventCompleteBit);
+        if (start_volume) {
+            eventFlag[first_event] |= imoq::kEventCompleteBit;
             ConvGame();
-            return;
+        }
+        else {
+            RepairTradeItemVolume();
+        }
+
+        // Older saves put the last four Test Version replies in the Epitaph thread.
+        for (int post = 11; post <= 14; post++) {
+            if (!bbsList[4][post]) {
+                bbsList[4][post] = bbsList[13][post];
+            }
+            bbsList[13][post] = 0;
         }
 
         ccSpcParamData* volCharTbl = ccGetCharTbl(volumeNum);
@@ -1687,8 +1597,6 @@ void ccSaveData::Init(int flag)
 
         SetDefaultWord();
 
-        RepairTradeItemVolume();
-
         setCameraCtrlType(camType);
 
         ccPad::actuaterSw = vibration;
@@ -1696,6 +1604,7 @@ void ccSaveData::Init(int flag)
         ccSys->SetDisplayOffset(screenX, screenY);
 
         SetSoundEnv();
+        return start_volume;
     }
 
     void ccSaveData::ConvGame()
@@ -1732,8 +1641,7 @@ void ccSaveData::Init(int flag)
                 }
             }
         }
-        LoadGame();
-        saveData->InitTradeItem();
+        InitTradeItem();
         newGameFlag = 2;
     }
 
@@ -1916,19 +1824,25 @@ void ccSaveData::Init(int flag)
         int i;
         int j;
         ccItemList* il1;
-        ccSpcParam* spc;
         ccItemList* il;
+
+        // Equipment skills vary by volume. Data Drain is learned through the story.
+        for (int index = 0; index < imoq::kTotalCharacterCount; index++) {
+            for (short& skill : GetSkillList(index)) {
+                if (skill != 2) {
+                    skill = -1;
+                }
+            }
+            ChangeEquipment(index, ccGetJobWeaponCategory(GetSpcParam(index)->job), -1);
+            for (int category = imoq::kCatArmorHead; category <= imoq::kCatArmorFeet; category++) {
+                ChangeEquipment(index, category, -1);
+            }
+        }
+
         if (newGameFlag == 0 || newGameFlag == 2) {
             for (i = 1; i < 21; i++) {
                 if (newGameFlag == 0 || !(partyMemberFlag & (1 << i)) || i == 2) {
-                    ChangeEquipment(i, ccGetJobWeaponCategory(GetSpcParam(i)->job), -1);
-                    ChangeEquipment(i, 6, -1);
-                    ChangeEquipment(i, 7, -1);
-                    ChangeEquipment(i, 8, -1);
-                    ChangeEquipment(i, 9, -1);
-
                     il1 = ccGetSpcDefaultItemList(volumeNum, i);
-                    spc = GetSpcParam(i); // unused
                     for (j = 0; j < 10; j++) {
                         if (il1->category >= 0) {
                             AddItem(i, il1->category, il1->id, il1->num);
@@ -1940,14 +1854,6 @@ void ccSaveData::Init(int flag)
         }
 
         if (newGameFlag == 0) {
-            spc = GetSpcParam(0);
-
-            ChangeEquipment(0, ccGetJobWeaponCategory(spc->job), -1);
-            ChangeEquipment(0, 6, -1);
-            ChangeEquipment(0, 7, -1);
-            ChangeEquipment(0, 8, -1);
-            ChangeEquipment(0, 9, -1);
-
             il = ccGetPlayerDefaultItemList(volumeNum);
 
             for (i = 0; i < 24; i++) {
@@ -2160,29 +2066,41 @@ void ccSaveData::Init(int flag)
 #ifdef PC_PORT
     extern "C" void ps2_log(const char* fmt, ...);
 #endif
-    // Saves from when every volume traded from Vol. 4's tables (the Super-ROM before
-    // tools/gen_volume_tables.py) hold Vol. 4's offers in a Vol. 1-3 game. A slot still as Vol.
-    // 4's table set it, and unlike this volume's, becomes this volume's; slots a trade changed stay.
+    // Only migrate entire lists still using Quarantine stock. Preserve completed trades.
     void ccSaveData::RepairTradeItemVolume()
     {
-        if (volumeNum < 1 || volumeNum > 3) {
+        if (volumeNum < 1 || volumeNum >= kMaxVolume) {
             return;
         }
         auto same = [](const ccItemList& a, const ccItemList& b) { return a.id == b.id && a.category == b.category && a.num == b.num; };
         int fixed = 0;
-        auto repair = [&](ccItemList* il, const ccTradeList* vol4, const ccTradeList* mine) {
-            for (int j = 0; j < 16; j++) {
-                if (same(il[j], vol4[j].lst) && !same(il[j], mine[j].lst)) {
-                    il[j] = mine[j].lst;
-                    fixed++;
+        auto repair = [&](ccItemList* saved, const ccTradeList* previous, const ccTradeList* current, int count) {
+            bool outdated = false;
+            for (int index = 0; index < count; index++) {
+                if (saved[index].id < 0) {
+                    continue;
+                }
+                if (!same(saved[index], previous[index].lst)) {
+                    return;
+                }
+                outdated |= !same(saved[index], current[index].lst);
+            }
+            if (outdated) {
+                for (int index = 0; index < count; index++) {
+                    if ((saved[index].id >= 0 || previous[index].lst.id < 0) && !same(saved[index], current[index].lst)) {
+                        saved[index] = current[index].lst;
+                        fixed++;
+                    }
                 }
             }
         };
-        for (int i = 0; i < imoq::kPartyMemberCount; i++) {
-            repair(GetSpcTradeList(i), spcDefTradeList[i], spcDefTradeListVol()[i]);
+        for (int index = 0; index < imoq::kPartyMemberCount; index++) {
+            repair(GetSpcTradeList(index), spcDefTradeList[index], spcDefTradeListVol()[index], 16);
         }
-        for (int i = 0; i < 54; i++) {
-            repair(i >= 48 ? saveDataEx->GetNpcTradeList(i - 48) : npcTradeList[i], npcDefTradeList[i], npcDefTradeListVol()[i]);
+        for (int index = 0; index < 54; index++) {
+            ccItemList* items = index < 48 ? npcTradeList[index] : saveDataEx->GetNpcTradeList(index - 48);
+            // The last NPC offer is generated in town.
+            repair(items, npcDefTradeList[index], npcDefTradeListVol()[index], 15);
         }
 #ifdef PC_PORT
         if (fixed) {
