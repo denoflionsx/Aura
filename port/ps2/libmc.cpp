@@ -7,10 +7,12 @@
 #include "ps2/game_hooks.h"
 #include "ps2/ps2_log.h"
 #include "ps2/ps2.h"
+#include "ps2/savedata.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libmc.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -224,8 +226,10 @@ void migrate_wide_saves()
 {
     constexpr size_t kFileSize = 0x8530;
     constexpr size_t kSumAt = 0x16; // ccSaveDataInfo.sum (status, level, clearFlag, parodyFlag, name[18])
-    const fs::path dir = card_root() / ps2::kSaveDir;
-    const fs::path sys_path = dir / ps2::kSaveDir;
+    // (Those builds saved in Infection's folder, before the Super-ROM's own: never this one, whose
+    // files are longer than 0x8530 by design.)
+    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
+    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
     ps2::HostAllocScope host_alloc;
     const int info_size = imoq_save_info_size();
     std::error_code ec;
@@ -412,13 +416,29 @@ void debug_save_poll()
         std::fclose(f);
     }
     std::memcpy(&sys[static_cast<size_t>(info_size) * (debug_save_slot() - 1)], info.data(), info.size());
-    char name[16];
-    std::snprintf(name, sizeof(name), "dhdata%02d", debug_save_slot());
-    bool ok = false;
-    if (std::FILE* f = std::fopen((dir / name).string().c_str(), "wb")) {
-        ok = std::fwrite(data.data(), 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
-        ok = std::fclose(f) == 0 && ok;
-    }
+    // The slot's files as the save screen writes them (sdmng.cpp, WriteSlot): the save (dhdata),
+    // the save extension after it in the snapshot (dhext), UI mods' data (dhmod); none: it goes.
+    auto put = [&](const char* kind, const uint8_t* bytes, size_t n) {
+        char name[16];
+        std::snprintf(name, sizeof(name), "%s%02d", kind, debug_save_slot());
+        if (!n) {
+            std::error_code rec;
+            fs::remove(dir / name, rec);
+            return true;
+        }
+        bool wrote = false;
+        if (std::FILE* f = std::fopen((dir / name).string().c_str(), "wb")) {
+            wrote = std::fwrite(bytes, 1, n, f) == n;
+            wrote = std::fclose(f) == 0 && wrote;
+        }
+        return wrote;
+    };
+    const size_t slot_size = std::min(static_cast<size_t>(size), static_cast<size_t>(kSaveSlotFileSize));
+    bool ok = put("dhdata", data.data(), slot_size);
+    ok = put("dhext", data.data() + slot_size, static_cast<size_t>(size) - slot_size) && ok;
+    std::vector<uint8_t> mods(IMOQ_SAVEDATA_MAX);
+    const int mods_size = imoq_savedata_file(mods.data(), static_cast<int>(mods.size()));
+    ok = put("dhmod", mods.data(), mods_size > 0 ? static_cast<size_t>(mods_size) : 0) && ok;
     if (std::FILE* f = std::fopen(sys_path.string().c_str(), "wb")) {
         ok = std::fwrite(sys.data(), 1, sys.size(), f) == sys.size() && ok;
         ok = std::fclose(f) == 0 && ok;

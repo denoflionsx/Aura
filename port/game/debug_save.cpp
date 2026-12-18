@@ -3,18 +3,33 @@
 // the game's flags so it sees the game's ccSaveData layout.
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/ccSaveData.h"
+#include "source/savext.h"
 #include "source/sdmng.h"
 
 #include <cstring>
 
+static_assert(PC_SAVE_SLOT_FILE_SIZE == 0x8530 + 0x854, "the runtime splits the snapshot there (ps2::kSaveSlotFileSize)");
+
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
     // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)
-    if (!saveData || capacity < PC_SAVE_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
+    if (!saveData || !saveDataEx || capacity < PC_SAVE_SLOT_FILE_SIZE || !saveData->spcParam[0].base.name || saveData->spcParam[0].base.level <= 0) {
         return -1;
     }
-    PC_SaveDataPack(saveData, static_cast<unsigned char*>(data)); // the file's layout, the PS2's (sdmng.cpp)
-    unsigned short sum = PC_SaveDataSum(static_cast<const unsigned char*>(data));
+    // As the save screen writes a slot (sdmng.cpp, WriteSlot): ccSaveData and ccSaveDataEx in the
+    // PS2's layout, their checksum over both, then the save extension (dhextNN) after them.
+    unsigned char* file = static_cast<unsigned char*>(data);
+    ccSyncExtensionToSave();
+    const int ext = saveExt.Write(file + PC_SAVE_SLOT_FILE_SIZE, capacity - PC_SAVE_SLOT_FILE_SIZE);
+    if (ext < 0) {
+        return -1;
+    }
+    PC_SaveDataPack(saveData, file);
+    PC_SaveDataExPack(saveDataEx, file + PC_SAVE_FILE_SIZE);
+    unsigned short sum = 0;
+    for (int i = 0; i < PC_SAVE_SLOT_FILE_SIZE; i++) {
+        sum = static_cast<unsigned short>(sum + file[i]);
+    }
     ccSaveDataInfo info;
     std::memset(&info, 0, sizeof(info));
     info.status = 1;
@@ -27,7 +42,7 @@ int game_save_snapshot(void* data, int capacity, void* info_out) // the game's h
     info.parodyFlag = saveData->parodyFlag;
     info.sum = sum;
     std::memcpy(info_out, &info, sizeof(info));
-    return PC_SAVE_FILE_SIZE;
+    return PC_SAVE_SLOT_FILE_SIZE + ext;
 }
 
 int game_save_info_size() // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_info_size)

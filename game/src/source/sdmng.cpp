@@ -205,10 +205,10 @@ static inline void SlotChecksum(unsigned short& sum, const void* data, int size)
 
 // Reads base save `file` of a slot, which must be exactly `size` bytes. Returns the SlotRead status:
 // the size on success, kSlotMissing, or kSlotError (also for a file of the wrong size).
-static int ReadSlotFile(int port, int fileNum, int file, void* buf, int size, int vol = imoq::kUnifiedSaveVolume)
+static int ReadSlotFile(int port, int fileNum, int file, void* buf, int size, int vol = imoq::kUnifiedSaveVolume, int alt = -1)
 {
     const int read = ccMc->SlotRead(port, fileNum, file, buf, size, vol);
-    return read == ccMcard::kSlotMissing ? read : read == size ? size : ccMcard::kSlotError;
+    return read == ccMcard::kSlotMissing ? read : read == size || read == alt ? read : ccMcard::kSlotError;
 }
 
 // Reads a slot's extension: a missing file is an empty extension, but one this build cannot read
@@ -867,15 +867,18 @@ int ccSaveSys::ReadSlot(int vol)
     // Infection saved only ccSaveData and its checksum covers exactly that; Mutation onward also
     // save the ccSaveDataEx block and checksum both
     const bool unified = vol == imoq::kUnifiedSaveVolume;
-    const bool hasEx = vol > 1;
     // The card holds the PS2's layout (PC_SaveDataPack): read the file's bytes, check them, then
-    // unpack them into the native records.
-    const int size = hasEx ? PC_SAVE_SLOT_FILE_SIZE : PC_SAVE_FILE_SIZE;
-    unsigned char* file = static_cast<unsigned char*>(ccMalloc(size));
+    // unpack them into the native records. In the four volumes' folder an Infection save may stand
+    // as it was (one the website's save converter copied over: the online branch's site/saves.html): it loads as
+    // Infection's own folder's do, the ccSaveDataEx block left as the title set it.
+    const int want = vol > 1 ? PC_SAVE_SLOT_FILE_SIZE : PC_SAVE_FILE_SIZE;
+    unsigned char* file = static_cast<unsigned char*>(ccMalloc(want));
     ccSaveData* sd = static_cast<ccSaveData*>(ccMalloc(sizeof(ccSaveData) + sizeof(ccSaveDataEx)));
     ccSaveExtension loaded;
     int ret = 0x2018;
-    if (ReadSlotFile(port, fileNum, ccMcard::kSlotBase, file, size, vol) == size && (!unified || ReadSaveExtension(port, fileNum, loaded))) {
+    const int size = ReadSlotFile(port, fileNum, ccMcard::kSlotBase, file, want, vol, unified ? PC_SAVE_FILE_SIZE : -1);
+    const bool hasEx = size == PC_SAVE_SLOT_FILE_SIZE;
+    if (size > 0 && (!unified || ReadSaveExtension(port, fileNum, loaded))) {
         unsigned short sum0;
         SlotChecksum(sum0, file, size);
         PC_SaveDataUnpack(sd, file);
@@ -884,7 +887,7 @@ int ccSaveSys::ReadSlot(int vol)
         }
         ret = 0x203F;
         if ((unified ? GetInfo(fileNum) : GetInfoPrev(fileNum))->sum == sum0) {
-            if (!unified) {
+            if (!unified || !hasEx) {
                 saveData->Init(1); // fields earlier volumes did not save
             }
             *saveData = *sd;

@@ -535,8 +535,13 @@ before going on with the whole conversion.
    is reported as one.
    The Super-ROM keeps every volume's saves in one folder, `BASLUS-20564DOTHACK` (`ps2::kSaveDir`),
    which the import, export, debug save and old-save conversion use; a card with only the retail
-   volumes' folders is reported as such. `site/saves.html` does the same conversion in the browser
-   (card or `.psu` to a saves ZIP, a saves ZIP to a `.psu`).
+   volumes' folders is reported as such. The online branch's `site/saves.html` does the same conversion in the browser
+   (card or `.psu` to a saves ZIP, a saves ZIP to a `.psu`). It takes the four retail volumes' folders
+   too: their saves are the same files (Mutation on: `ccSaveData` then `ccSaveDataEx`), copied with
+   their system entries into the slots chosen, so their checksums hold. An Infection save keeps its
+   0x8530 bytes; `ccSaveSys::ReadSlot` loads one in the four volumes' folder as Infection's folder's
+   (the `ccSaveDataEx` block as the title left it), and `LoadGame` starts the next volume from a
+   clear save. The old wide-save conversion stays on Infection's folder, where those builds saved.
    *Movies (`port/ps2/movie.cpp`):* the port plays them itself, in place of the game's PS2
    player (its IPU decoding through DMA channel 4, its vblank handler's GS image transfers, its
    sound sent to the IOP): `ccDecodeMpeg` starts the port's player and waits, stopping it when
