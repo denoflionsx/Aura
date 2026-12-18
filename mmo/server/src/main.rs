@@ -1662,6 +1662,8 @@ impl Server {
     }
 
     fn leave_field(&mut self, peer: Peer) {
+        // (a story fight left behind, its enemy alive: a wipe's gate out to town, a warp away)
+        self.fights_left(peer);
         let Some(c) = self.conns.get_mut(&peer) else { return };
         if let Some(key) = c.field.take() {
             if let Some(f) = self.fields.get_mut(&key) {
@@ -2233,7 +2235,7 @@ impl Server {
                 log(&format!("story: player {p}'s game is at area {} field {} dungeon {} part {} (phase {})", here[0], here[1], here[2], here[3], facts.phase));
                 o.ev_place = here;
                 o.place_notes.clear();
-                o.fights.clear();
+                // (o.fights stays: `leave_field` settles them, the field's enemies still there)
                 o.ev_pos.clear(); // (a new scene's event positions)
                 o.held_entries.clear();
                 // an event dungeon's own (`SetEventData`: its edit gimmicks of type 2), first
@@ -2421,10 +2423,12 @@ impl Server {
     }
 
     /// An event's portal or enemies, made in the field the server runs for the story's owner.
-    /// A player dropped out (a crash, a closed window) mid-fight: each step here whose enemy or
-    /// boss still lives is unplayed, so it plays again next time. Their game would never have
+    /// A player who leaves that field mid-fight (dropped out: a crash, a closed window; or gone
+    /// from it: the party's wipe gates them out to town, a warp) leaves each step here whose enemy
+    /// or boss still lives unplayed, so it plays again next time. Their game would never have
     /// saved it (a PS2 saves only in town), and the step after it waits for that enemy gone: kept
-    /// played, the fight counted as won when they came back (data bug, 14.9, 2026-12-15).
+    /// played, the fight counted as won when they came back (data bug, 14.9, 2026-12-15; after a
+    /// wipe, 2026-12-18).
     fn fights_left(&mut self, peer: Peer) {
         let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else { return };
         let (Some(f), Some(o)) = (self.fields.get(&key), self.stories.get_mut(&peer)) else { return };
