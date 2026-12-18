@@ -8,6 +8,9 @@ multiworld. When an event would hand you an item
 or a keyword, it finds a check instead, and you receive whatever the multiworld puts
 there. Opening a Gott Statue in an event area finds a check too; it still gives you its
 two random items. Opening one of those chests finds a check instead of its item.
+Opening chests and Gott Statues anywhere also reaches milestones (5, 10, 15, 20, 30, 40
+and 50 chests; 1, 2, 3, 5, 8 and 12 statues), each a check, counted from when your save
+joins the room.
 Items other players find for you arrive in your inventory, and a
 keyword you receive opens its area at the Chaos Gate. A member address you receive lets
 you invite that member; until it arrives, a story step that needs them in your party

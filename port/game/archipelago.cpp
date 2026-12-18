@@ -31,6 +31,7 @@
 #include "source/sdmng.h"
 #include "source/spcchar.h"
 #include "source/world_man.h"
+#include <algorithm>
 #include "math.h"
 #include "string.h"
 
@@ -55,6 +56,8 @@ constexpr int kKeywords = 16;               // the keywords' item and location c
 constexpr int kMembers = 17;                // the member addresses' item and location category
 constexpr unsigned kStatueBase = 30000000;
 constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
+constexpr unsigned kChestMilestones = 32000000; // + chests opened since the save joined the room
+constexpr unsigned kStatueMilestones = 33000000; // + Gott Statues opened since then
 
 unsigned g_session;    // the connection's session the finds were last sent in
 bool g_said_other;     // told that this save is another room's
@@ -117,6 +120,11 @@ bool attach()
         return false;
     }
     auto& ap = saveExt.archipelago;
+    if (ap.boxBase == ap.kUnset || ap.idolBase == ap.kUnset) { // (the milestones count from here)
+        ap.boxBase = static_cast<unsigned>(std::max<int>(0, saveData->itemBoxCount));
+        ap.idolBase = static_cast<unsigned>(std::max<int>(0, saveData->itemIdolCount));
+        ps2_log("[archipelago] opening milestones count from %u chests, %u statues", ap.boxBase, ap.idolBase);
+    }
     unsigned session = imoq_ap_session();
     if (session != g_session) {
         g_session = session;
@@ -331,6 +339,34 @@ void PC_ApEnding(int grp)
     imoq_ap_toast("Archipelago goal complete!");
 }
 
+// The opening milestones reached: chests and Gott Statues opened since the save joined the room.
+void milestones()
+{
+    auto& ap = saveExt.archipelago;
+    int boxes = std::max<int>(0, saveData->itemBoxCount - static_cast<int>(ap.boxBase));
+    int idols = std::max<int>(0, saveData->itemIdolCount - static_cast<int>(ap.idolBase));
+    static int lastBoxes = -1, lastIdols = -1;
+    static unsigned lastSession;
+    if (boxes == lastBoxes && idols == lastIdols && lastSession == g_session) { // (only when a count moves, or a new connection)
+        return;
+    }
+    lastBoxes = boxes;
+    lastIdols = idols;
+    lastSession = g_session;
+    for (unsigned loc : ap.locations) {
+        if (loc < kChestMilestones || loc >= kStatueMilestones + 1000000 || contains(ap.checked, loc)) {
+            continue;
+        }
+        bool chests = loc < kStatueMilestones;
+        int need = static_cast<int>(loc - (chests ? kChestMilestones : kStatueMilestones));
+        if ((chests ? boxes : idols) >= need) {
+            char what[64];
+            snprintf(what, sizeof what, "%d %s opened", need, chests ? "chests" : "Gott Statues");
+            found(loc, what);
+        }
+    }
+}
+
 // Game thread, each buffer swap (port/ps2/libgraph.cpp, through the hook).
 void game_archipelago_poll()
 {
@@ -341,6 +377,7 @@ void game_archipelago_poll()
     if (!calm()) {
         return;
     }
+    milestones();
     int count = imoq_ap_item_count();
     for (int given = 0; ap.applied < static_cast<unsigned>(count) && given < 4; given++) { // (a few a frame)
         char text[128];

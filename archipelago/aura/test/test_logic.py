@@ -94,6 +94,17 @@ class TestMembers(AuraTestBase):
         self.assertEqual(LOCATIONS["MG0150 (11): Member Address: BlackRose"][2], [])
 
 
+class TestMilestones(AuraTestBase):
+    def test_milestones_need_nothing(self) -> None:
+        for name in ("Open 5 Chests", "Open 50 Chests", "Open 1 Gott Statue", "Open 12 Gott Statues"):
+            self.assertEqual(LOCATIONS[name][2], [], name)
+            self.assertTrue(self.can_reach_location(name), name)
+
+    def test_milestone_ids(self) -> None:
+        self.assertEqual(LOCATIONS["Open 10 Chests"][0], 32000010)
+        self.assertEqual(LOCATIONS["Open 3 Gott Statues"][0], 33000003)
+
+
 class TestPool(AuraTestBase):
     def test_the_pool_fills_every_location(self) -> None:
         mine = [loc for loc in self.multiworld.get_locations(self.player) if loc.address is not None]
