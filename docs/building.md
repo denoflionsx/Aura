@@ -12,7 +12,7 @@ build/linux/imoq
 ```
 
 Edit `game/` directly. `game/units.txt` lists the translation units.
-`IMOQ_Decomp` tracks the `IMOQ` branch's four-volume Super-ROM at `bebd316a`. It serves as the reference and supplies release notices. Merge later upstream code changes into `game/` and update the submodule to match.
+`IMOQ_Decomp` tracks the `IMOQ` branch's four-volume Super-ROM at `92be9d17`. It serves as the reference and supplies release notices. Merge later upstream code changes into `game/` and update the submodule to match.
 
 ## Native builds
 
