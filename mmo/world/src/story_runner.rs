@@ -19,7 +19,7 @@
 //! current-open context, so the rest of that pass checks the group's later steps with none (7c);
 //! the runner keeps the context.
 use crate::story::{check_open, execute, frame_groups, step_bit, CurrentOpen, Ctx, Effect, Facts, Level};
-use imoq_data::events::{Command, Events};
+use imoq_data::events::{Command, Events, BANK, BANKS};
 use imoq_data::story::{field, Story};
 use std::collections::BTreeSet;
 
@@ -74,7 +74,7 @@ fn repeats(actions: &[Command]) -> bool {
 /// A pass suspended inside a group: the step it waits on played, it goes on from the next.
 #[derive(Clone, Debug)]
 struct Pass {
-    /// The groups 50-399 of this pass (the main banks), then 400-499 decided on reaching them.
+    /// The groups 0-399 of this pass (the main banks), then 400-499 decided on reaching them.
     groups: Vec<i32>,
     tail_added: bool,
     at: usize,
@@ -175,7 +175,7 @@ impl Runner {
             self.sent.clear();
             self.setups.clear();
             // ccStartThEvent: an event finished (0x1 with -1) is complete from the next scene
-            for grp in 0..450 {
+            for grp in 0..(BANKS.len() * BANK) as i32 {
                 if self.story.event_bit(grp, FINISHED) {
                     self.story.set_event_bit(grp, COMPLETE, true);
                 }
@@ -223,10 +223,10 @@ impl Runner {
             let grp = pass.groups[pass.at];
             let (first, mut open) = match pass.step.take() {
                 Some(s) => s,
+                None if facts.phase < 0 => break,
                 None => {
-                    // each pass over the banks below 400 stops once an event disables the manager
                     let w = self.story.event_word(grp);
-                    let skip = (grp < 400 && facts.phase < 0) || w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
+                    let skip = w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
                     let script = events.scripts.get(&(grp as usize));
                     match script {
                         Some(sc) if !skip && check_open(&self.story, ctx, facts, &CurrentOpen::default(), grp, -1, &sc.header) => (0, CurrentOpen::default()),
@@ -432,6 +432,23 @@ mod tests {
     }
 
     #[test]
+    fn disabling_events_mid_pass_stops_mail() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: false };
+        let mut events = events();
+        let mail = imoq_data::events::parse(450, "mail", "test", &[0, 0, 4, 0, -1]).unwrap();
+        events.scripts.insert(450, mail);
+        let mut runner = Runner::new(blank());
+        let mut facts = Facts { phase: 5, volume: 1, ..Default::default() };
+        runner.frame(&ctx, &facts, &events);
+        runner.done(&ctx, &events, 50, 1, true).unwrap();
+        facts.phase = -1;
+        assert!(runner.frame(&ctx, &facts, &events).is_empty());
+        facts.phase = 5;
+        assert!(runner.frame(&ctx, &facts, &events).iter().any(|note| matches!(note, Note::Step { grp: 450, .. })));
+    }
+
+    #[test]
     fn repeating_steps_go_once_and_finished_events_complete_at_a_scene_change() {
         let world = WorldTables::default();
         let ctx = Ctx { world: &world, parody: true };
@@ -465,6 +482,7 @@ mod tests {
         // a new scene at the same place (the top page, then the desktop: one place to the story)
         // is a new load: an event finished in the last one completes, and its phases run again
         r.story.set_event_bit(8, FINISHED, true);
+        r.story.set_event_bit(499, FINISHED, true);
         f.phase = 5;
         r.frame(&ctx, &f, &e);
         assert!(!r.story.event_bit(8, COMPLETE), "the same scene");
@@ -472,6 +490,7 @@ mod tests {
         f.phase = 0;
         assert_eq!(r.frame(&ctx, &f, &e), vec![Note::Phase(1)], "phase 0 again");
         assert!(r.story.event_bit(8, COMPLETE), "complete from the new scene");
+        assert!(r.story.event_bit(499, COMPLETE), "late mail also completes");
     }
 
     /// 7g: the volume's end (the ending's 0x94 then 0x93, at level 2): the clear counted, the
@@ -487,7 +506,7 @@ mod tests {
         assert_eq!(s.volume(), 1, "(level 1: nothing)");
         crate::story::execute(&mut s, &ctx, 31, 1, &acts, crate::story::Level::Play);
         assert_eq!(s.volume(), 2);
-        assert!(s.completed().contains(&100), "ccStartEventConvert: Vol. 2's first event");
+        assert!(s.completed().contains(&100), "LoadGame marks Vol. 2's first event complete");
         let parody = crate::story::Ctx { world: &w, parody: true };
         crate::story::execute(&mut s, &parody, 31, 1, &acts, crate::story::Level::Play);
         assert_eq!(s.volume(), 2, "parody mode counts no clear");
