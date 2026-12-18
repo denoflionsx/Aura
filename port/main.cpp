@@ -226,9 +226,9 @@ void usage(const char* exe)
         "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
         "  --port N       the online session's UDP port\n"
         "  --name NAME    your name online (default Player)\n"
-        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268): --host lists the session\n"
-        "                 there; without --host or --join, find and join sessions in the Online\n"
-        "                 window (F4)\n"
+        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268; default dothack.online, the\n"
+        "                 official one, except with --host; none for no lobby): a hosted session is\n"
+        "                 listed there; The World's sign-in and the Online window (F4) list its sessions\n"
         "  --lobby-join ID  join session ID on the lobby (as The World's sign-in lists them; needs --lobby)\n"
         "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
         "                 (0: ask, even with --quick-start)\n"
@@ -980,6 +980,15 @@ int main(int argc, char** argv)
             return 2;
         }
     }
+    // The lobby: the official one unless another is given, or none ("none", as The World's sign-in
+    // keeps a cleared one). Not for a game started with --host: scripts and tests host that way, and
+    // their games aren't for the public list (hosting from the sign-in is).
+    if (args.online.lobby == "none" || args.online.lobby == "off") {
+        args.online.lobby.clear();
+    }
+    else if (args.online.lobby.empty() && !args.online.host) {
+        args.online.lobby = "dothack.online";
+    }
 #if !IMOQ_TEST_SWITCHES
     drop_test_switches();
 #endif
@@ -1555,8 +1564,8 @@ int main(int argc, char** argv)
             ps2_log("[test] lobby %s: %s", args.online.lobby.c_str(), err.c_str());
         }
         for (const net::LobbySession& ls : v) {
-            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'", ls.id, ls.name.c_str(), ls.players, ls.max,
-                ls.content, ls.mods.c_str(), ls.ws.c_str());
+            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'%s", ls.id, ls.name.c_str(), ls.players, ls.max,
+                ls.content, ls.mods.c_str(), ls.ws.c_str(), ls.official ? " official server" : ls.server ? " server" : " player's game");
         }
         ps2_log("[test] lobby listed %zu session(s)", v.size());
         if (std::strcmp(t, "join") == 0 && !args.online_on) {

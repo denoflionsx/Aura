@@ -135,8 +135,11 @@ registers every 2 seconds from its game socket, so the lobby learns the address 
 sees, and opens its router toward each player the lobby introduces (UDP hole punching). The log
 says `lobby: listed (session N)` once the lobby has answered.
 
-The lobby is `imoq_mmo_lobby [--port N] [--ws-port N] [--no-websocket]` (in this archive; UDP
-47268 by default). Browsers list over a WebSocket at `/lobby` on the same port number (TCP;
+The lobby is `imoq_mmo_lobby [--port N] [--ws-port N] [--no-websocket] [--official IP ...]` (in
+this archive; UDP 47268 by default). Games list servers first and mark them as servers; a
+server registering from an address `--official` names is listed first of all as the official
+one (`127.0.0.1` when the server runs on the lobby's machine with `lobby = 127.0.0.1`). The
+lobby logs `listed NAME at ADDR (session N, the official server)` for it. Browsers list over a WebSocket at `/lobby` on the same port number (TCP;
 behind a TLS proxy as `wss://SITE/lobby`, the way the game's `/imoq` is), and hosting games'
 listings work in it too. It shows player counts past 255 and each session's browser address.
 

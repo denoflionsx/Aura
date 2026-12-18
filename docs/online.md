@@ -67,9 +67,11 @@ simple, a persona can't also be invited as an AI party member in the same game.
   game pauses, which differs from single-player, where menus freeze the world. A party
   member's menu doesn't pause the leader's field.
 - **Discovery:** direct connection (`--host`, `--join address`), or a lobby server
-  (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). A host
-  started with `--lobby ADDRESS` lists its session there; a game started with only `--lobby`
-  lists the sessions in the Online window (F4), to join one or host. The lobby only introduces
+  (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). The game
+  uses the official lobby, `dothack.online`, unless `--lobby ADDRESS` (or `lobby =` in
+  `imoq.ini`) names another, or `none`; a game started with `--host` gets no lobby by default, so
+  scripts and tests stay off the public list. A session hosted with a lobby is listed there, and
+  The World's sign-in (Online now) and the Online window (F4) list the lobby's sessions to join. The lobby only introduces
   players: a host registers from its session's own socket, so the lobby learns its public
   address, and a joining guest is told that address while the host is told the guest's, and
   sends it a packet that opens the host's router (UDP hole punching). Players behind the same
