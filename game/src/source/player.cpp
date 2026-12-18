@@ -78,6 +78,7 @@ extern int pgR;
 static void Influence(ccChar* p);
 // The port's character creation (port/game/appearance.cpp, port/game/body.cpp).
 void PC_PlayerAppearance(ccAnm* anm, ccStream* ccsc);
+void PC_PlayerAppearanceGone(); // port/game/appearance.cpp: his recolour slots forgotten
 int PC_BodyActive();
 ccAnmChunk* PC_PlayerAnim(ccStream* ccsc, const char* name);
 
@@ -353,6 +354,7 @@ ccPlayer::~ccPlayer()
     int n;
     if (pcLivePlayer == this) {
         pcLivePlayer = 0;
+        PC_PlayerAppearanceGone();
     }
     delete anm;
     delete clump;
