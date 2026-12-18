@@ -5,6 +5,7 @@
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #include "ps2/ui_state_host.h"
+#include "include/pc_input.h"
 #endif
 
 #include "host/debug_overlay.h"
@@ -1201,6 +1202,14 @@ static void Update_Cursor(SDL_Gamepad* pad)
 #endif
     if (!left && sCursor.toggle) {
         sCursor.toggle = false;
+#ifdef IMOQ_UI_MODS
+        // Defer Sprint until release so the HUD editor chord still works.
+        const auto state = ps2::ui_state_latest();
+        if (state && state->valid && state->sprint_l3 && !Cursor_Active() && !overlay::Controller_Menu() && !ui_mods::live_navigation()) {
+            PC_PadPress(ps2::PAD_L3 << 8);
+            return;
+        }
+#endif
         sCursor.stick = g_bind.pad_cursor && !Cursor_Active();
         sCursor.touch = false;
     }

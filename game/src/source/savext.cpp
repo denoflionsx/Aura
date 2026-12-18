@@ -247,6 +247,8 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
         for (unsigned int base : archipelago.bases) { // (later fields: a reader stops where its section ends)
             w.U32(base);
         }
+        w.U32(archipelago.drainShuffled);
+        w.U32(archipelago.sprint);
     }
     for (u32 word : extraSections) {
         w.U32(word);
@@ -332,6 +334,8 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
         for (u32& base : archipelago.bases) {
             reader.Archipelago_Field(base);
         }
+        reader.Archipelago_Field(archipelago.drainShuffled);
+        reader.Archipelago_Field(archipelago.sprint);
     }
     while (reader.Ok() && reader.More()) {
         const u32 word = reader.U32();

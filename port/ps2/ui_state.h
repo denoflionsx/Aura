@@ -362,6 +362,7 @@ typedef struct imoq_ui_state {
     /* The player's button for each of the game's actions (saveData->assignPAD*, the game's ccPad bits):
        action, personal, chat, option, map, ok, cancel, cam_in, cam_out, cam_reset, cam_mode. */
     unsigned short pad_assign[IMOQ_UI_PAD_ACTIONS];
+    short sprint_l3;
     /* The minimap, when the game drew one this frame: its kind (0 none, 1 town, 2 field, 3
        dungeon); a world (x, y) to the picture: u = kite_u + (x - kite_x) * scale_u, the same for v
        (it moves with Kite, who is at kite_u, kite_v); his facing; its icons; the dungeon's explored

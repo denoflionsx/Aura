@@ -96,6 +96,7 @@ std::set<long long> g_locations; // the slot's, checked or not
 std::vector<Item> g_items;       // received, in the server's order
 std::map<long long, Placed> g_placed;
 int g_ending_group = -1;
+std::map<std::string, int> g_slot_ints; // slot_data's numbers (data_drain, ...)
 int g_slot = -1;
 std::map<int, std::string> g_player_names; // slot -> alias
 std::map<int, std::string> g_player_games; // slot -> game
@@ -857,6 +858,12 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
                 if (const Json* e = data->find("ending_group"); e && e->is_number()) {
                     g_ending_group = static_cast<int>(e->as_int());
                 }
+                g_slot_ints.clear();
+                for (const auto& [k, v] : data->members()) {
+                    if (v.is_number()) {
+                        g_slot_ints[k] = static_cast<int>(v.as_int());
+                    }
+                }
             }
             g_session++;
             g_checked_here.clear();
@@ -1042,6 +1049,7 @@ static void restart_locked(bool connect)
     g_checked_here.clear();
     g_goal = false;
     g_ending_group = -1;
+    g_slot_ints.clear();
     g_slot = -1;
     if (!connect || get("archipelago-server").empty()) {
         g_state = 0;
@@ -1113,6 +1121,13 @@ extern "C" int imoq_ap_ending_group()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_ending_group;
+}
+
+extern "C" int imoq_ap_slot_int(const char* key, int fallback)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_slot_ints.find(key);
+    return it == g_slot_ints.end() ? fallback : it->second;
 }
 
 extern "C" int imoq_ap_item_count()

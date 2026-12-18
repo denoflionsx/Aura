@@ -84,6 +84,10 @@ public:
         static constexpr unsigned int kUnset = 0xFFFFFFFFu;
         static constexpr int kBases = 5;
         unsigned int bases[kBases] = { kUnset, kUnset, kUnset, kUnset, kUnset };
+        // The room shuffles Data Drain (G11's bracelet then gives no skill: the item does), and
+        // the Progressive Sprint items received (0-2). Kept so they hold while not connected.
+        unsigned int drainShuffled = 0;
+        unsigned int sprint = 0;
     };
     Archipelago archipelago;
 

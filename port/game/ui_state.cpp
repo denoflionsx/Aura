@@ -1472,6 +1472,7 @@ void game_ui_state(imoq_ui_state* s)
     if ((s->menu_root == 28 || s->menu_type == 28 || s->menu_type == 78 || s->menu_type == 79) && worldman) { // the Chaos Gate, and the tutorial's
         fill_gate_cached(s);
     }
+    s->sprint_l3 = !saveExt.archipelago.seed.empty() && saveExt.archipelago.sprint && s->menu_type < 0 && !s->cutscene;
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         s->pad_assign[k] = (unsigned short)assign[k];

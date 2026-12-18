@@ -3,8 +3,9 @@
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
 the items Vol. 1's events give the player, the keywords of its event areas, the member
 addresses its events give, the fixed treasure of their Gott Statues, their dungeons'
-chests, and milestones. The statues' random items, the chests of ordinary areas
-(but for the milestones they count toward) and Data Drain stay as they are.
+chests, and milestones; options add Data Drain itself, Progressive Sprint and traps.
+The statues' random items, the chests of ordinary areas (but for the milestones they
+count toward) and Data Drain's drops stay as they are.
 
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
@@ -23,6 +24,26 @@ chests, and milestones. The statues' random items, the chests of ordinary areas
   ordinary areas too. They count from the save's `itemBoxCount`, `itemIdolCount`,
   `drainCount`, `circleCount` and `areaCount` when it joined the room (kept in its "AP01"
   section), so a save joining mid-game starts from nothing.
+- Options (`AuraOptions`):
+  - `shuffle_data_drain` (on by default): the bracelet's event (MG0150, G11, op 0x7e)
+    gives Kite no Data Drain skill (`PC_ApDrainHeld`): a "Data Drain" item does
+    (`AddSkill(0, 2)`). Every event after G11 (`DRAIN_GROUPS`, its descendants: their
+    bosses are data bugs), the goal and the Data Drain milestones need it. Side quests
+    after G11 need it too, which is more than they strictly do. `slot_data["data_drain"]`
+    tells the game, which keeps it in the save (`drainShuffled`) for when it isn't connected.
+  - `progressive_sprint` (on): two "Progressive Sprint" items. With one, L3 (F on the
+    keyboard; the game uses L3 for nothing) turns a run on and off at 1.3 times Kite's
+    speed; with both, 1.75 times, the Speed Charm's. It's the Speed Charm's condition
+    (`condition.speed`, `speedValue`, with its glow), set while it's on and nothing slows
+    Kite; a Speed Charm's own still runs out on its own. The level is kept in the save
+    (`sprint`).
+  - `trap_percentage` (10): how much of the filler is traps: Poison, Paralysis, Slow,
+    Sleep, Confusion and Curse Trap. One goes off at a time, a second apart, once Kite is in
+    a field and free, through the game's own spell code (`_ccSkillModifyCondition` with
+    Kite as caster and target), so it lasts as the spell would, and an area change (into a
+    dungeon) ends it, as it does the spell's.
+  - Filler is drawn by weight (`FILLER_WEIGHTS`: mostly Health Drinks and Healing
+    Potions, then remedies, Resurrects, Mage's Souls, first-level scrolls and charms).
 - A statue in an event area is a location: its fixed treasure is the room's, its two
   random items stay the player's. It opens once per save, as in the game.
 - A chest an event area's dungeon places (its table in `dungeon.cpp`, not the random
@@ -68,6 +89,8 @@ The game's client:
   - chest: 31000000 + area * 1000 + dungeon * 100 + its place among the dungeon's chests
   - milestone: 32000000 + chests opened, 33000000 + statues opened, 34000000 + Data
     Drains, 35000000 + magic portals sealed, 36000000 + areas gated to
+  - abilities (the world's own, category 18): Data Drain 18001, Progressive Sprint 18002
+  - traps (category 19): 19001-19006, Poison, Paralysis, Slow, Sleep, Confusion, Curse
 - `build_apworld.py` packs `build/aura.apworld`, with the manifest fields
   Archipelago needs from 0.7.0 on.
 
