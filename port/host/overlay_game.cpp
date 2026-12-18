@@ -1,6 +1,5 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
-#include "host/overlay_online.h"
 #include "include/pc_hud.h"
 #include "include/pc_loc.h"
 #include "ps2/actions.h"
@@ -10,9 +9,8 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <mutex>
-#include <utility>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace host::overlay {
@@ -29,25 +27,10 @@ struct PickupToast {
 std::vector<PickupToast> g_pickup_toasts;
 constexpr double kToastLife = 3.0;
 
-std::mutex g_text_toasts_mutex;
-std::vector<std::string> g_text_toasts; // (any thread: taken by pickup_toasts_update)
-
-void online_ui::text_toast(const std::string& text)
-{
-    std::lock_guard<std::mutex> lock(g_text_toasts_mutex);
-    if (g_text_toasts.size() < 16) {
-        g_text_toasts.push_back(text);
-    }
-}
-
 bool pickup_toasts_update()
 {
-    {
-        std::lock_guard<std::mutex> lock(g_text_toasts_mutex);
-        for (std::string& t : g_text_toasts) {
-            g_pickup_toasts.push_back({ std::move(t), -1.0, IMOQ_NOTICE_ACTION });
-        }
-        g_text_toasts.clear();
+    for (std::string& text : archipelago::take_toasts()) {
+        g_pickup_toasts.push_back({ std::move(text), -1.0, IMOQ_NOTICE_ACTION });
     }
     imoq_ui_pickup p[16];
     int n = ps2::ui_state_pickup_toast_take(p, 16);

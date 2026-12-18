@@ -47,4 +47,5 @@ connected belongs to that room from then on. A save of another room keeps its
 items to itself.
 
 Secure connections use the system's own TLS (Windows, or OpenSSL on Linux) and
-check the server's certificate. The browser version doesn't connect yet.
+check the server's certificate. The browser version uses the browser's own connection;
+from a page served over https it can join only `wss://` rooms, which archipelago.gg's are.

@@ -4,14 +4,13 @@
 // (docs/network protocol.md in ArchipelagoMW/Archipelago): RoomInfo -> GetDataPackage ->
 // Connect -> Connected, then ReceivedItems, LocationInfo (all the slot's locations scouted once,
 // for "Sword for Friend"), PrintJSON and so on. The game thread only reads what the thread keeps
-// and queues what it sends, under g_mutex. The browser build has no sockets: it's off there (it
-// would use the browser's WebSocket, as net.cpp does).
+// and queues what it sends, under g_mutex. In a browser the WebSocket is the browser's own (its
+// TLS, compression and certificate checks), as net.cpp's lobby uses it.
 #include "net/archipelago.h"
 
 #include "assets/json.h"
 #include "net/tls.h"
 #include "host/config_file.h"
-#include "host/overlay_online.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 
@@ -25,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <random>
@@ -34,13 +34,12 @@
 #include <type_traits>
 #include <vector>
 
-#ifdef __EMSCRIPTEN__
-#define IMOQ_AP_SOCKETS 0
-#else
-#define IMOQ_AP_SOCKETS 1
-#endif
-
-#if !IMOQ_AP_SOCKETS
+#ifdef __EMSCRIPTEN__ // (a browser: its own WebSocket)
+#include <condition_variable>
+#include <memory>
+#include <emscripten/em_asm.h>
+#include <emscripten/em_js.h>
+#include <emscripten/websocket.h>
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -106,7 +105,139 @@ std::deque<std::string> g_outbox; // JSON texts waiting for the thread
 std::set<long long> g_checked_here;  // sent this run (sent again on each new session)
 bool g_goal;
 
-#if IMOQ_AP_SOCKETS
+#ifdef __EMSCRIPTEN__
+EM_JS_DEPS(imoq_ap_websocket, "emscripten_websocket_new");
+
+bool sockets_ready()
+{
+    return emscripten_websocket_is_supported();
+}
+
+// One connection, the browser's WebSocket: TLS (wss://) and compression are the browser's, and
+// so is the certificate's check. Its events come on the runtime's main thread and wait in a queue
+// for the connection thread (port/net/net.cpp's lobby does the same).
+class Socket {
+    struct Queue {
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::string> in;
+        bool open = false, closed = false;
+        std::string why; // (the close's reason, if it gave one)
+    };
+
+public:
+    ~Socket()
+    {
+        if (m_ws > 0) {
+            emscripten_websocket_close(m_ws, 1000, "bye");
+            emscripten_websocket_delete(m_ws);
+        }
+        // (an event already on its way to the main thread may still use the queue: the last few
+        // are kept a while)
+        static std::mutex kept_m;
+        static std::deque<std::shared_ptr<Queue>> kept;
+        std::lock_guard<std::mutex> lock(kept_m);
+        kept.push_back(m_q);
+        if (kept.size() > 8) {
+            kept.pop_front();
+        }
+    }
+
+    // secure: wss:// (the certificate checked by the browser, always)
+    bool open(const std::string& host, const std::string& port, bool secure, bool, std::string* why)
+    {
+        std::string url = (secure ? "wss://" : "ws://") + host + ":" + port;
+        EmscriptenWebSocketCreateAttributes attr;
+        emscripten_websocket_init_create_attributes(&attr);
+        attr.url = url.c_str();
+        attr.protocols = nullptr;
+        attr.createOnMainThread = true;
+        // (an address the browser refuses outright throws: ws:// from a page on https)
+        m_ws = MAIN_THREAD_EM_ASM_INT({
+            try {
+                return _emscripten_websocket_new($0);
+            } catch (e) {
+                console.warn('[archipelago] WebSocket refused: ' + e);
+                return e && e.name === 'SecurityError' ? -1001 : -1002;
+            }
+        }, &attr);
+        if (m_ws <= 0) {
+            *why = m_ws == -1001 ? "this page (https) can only open wss:// rooms" : "can't open " + url;
+            m_ws = 0;
+            return false;
+        }
+        pthread_t main_thread = EM_CALLBACK_THREAD_CONTEXT_MAIN_RUNTIME_THREAD;
+        Queue* q = m_q.get();
+        emscripten_websocket_set_onopen_callback_on_thread(m_ws, q, [](int, const EmscriptenWebSocketOpenEvent*, void* u) -> EM_BOOL {
+            Queue* q = static_cast<Queue*>(u);
+            std::lock_guard<std::mutex> lock(q->m);
+            q->open = true;
+            q->cv.notify_all();
+            return EM_TRUE;
+        }, main_thread);
+        emscripten_websocket_set_onmessage_callback_on_thread(m_ws, q, [](int, const EmscriptenWebSocketMessageEvent* e, void* u) -> EM_BOOL {
+            Queue* q = static_cast<Queue*>(u);
+            size_t n = e->numBytes;
+            if (e->isText && n > 0 && e->data[n - 1] == 0) {
+                n--; // (text comes with its terminator)
+            }
+            std::lock_guard<std::mutex> lock(q->m);
+            q->in.emplace_back(reinterpret_cast<const char*>(e->data), n);
+            q->cv.notify_all();
+            return EM_TRUE;
+        }, main_thread);
+        emscripten_websocket_set_onclose_callback_on_thread(m_ws, q, [](int, const EmscriptenWebSocketCloseEvent* e, void* u) -> EM_BOOL {
+            Queue* q = static_cast<Queue*>(u);
+            std::lock_guard<std::mutex> lock(q->m);
+            q->closed = true;
+            if (e && e->reason[0]) {
+                q->why = e->reason;
+            }
+            q->cv.notify_all();
+            return EM_TRUE;
+        }, main_thread);
+        emscripten_websocket_set_onerror_callback_on_thread(m_ws, q, [](int, const EmscriptenWebSocketErrorEvent*, void* u) -> EM_BOOL {
+            Queue* q = static_cast<Queue*>(u);
+            std::lock_guard<std::mutex> lock(q->m);
+            q->closed = true;
+            q->cv.notify_all();
+            return EM_TRUE;
+        }, main_thread);
+        std::unique_lock<std::mutex> lock(q->m);
+        q->cv.wait_for(lock, std::chrono::seconds(20), [&] { return q->open || q->closed; });
+        if (!q->open || q->closed) {
+            *why = "can't connect to " + url + (q->why.empty() ? "" : " (" + q->why + ")");
+            return false;
+        }
+        return true;
+    }
+
+    bool send_text(const std::string& text)
+    {
+        return emscripten_websocket_send_utf8_text(m_ws, text.c_str()) == EMSCRIPTEN_RESULT_SUCCESS;
+    }
+
+    bool compressed() const { return false; } // (the browser's own, which it doesn't tell)
+
+    bool poll(int ms, std::string* message, bool* got)
+    {
+        *got = false;
+        std::unique_lock<std::mutex> lock(m_q->m);
+        m_q->cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return !m_q->in.empty() || m_q->closed; });
+        if (!m_q->in.empty()) {
+            *message = std::move(m_q->in.front());
+            m_q->in.pop_front();
+            *got = true;
+            return true;
+        }
+        return !m_q->closed;
+    }
+
+private:
+    EMSCRIPTEN_WEBSOCKET_T m_ws = 0;
+    std::shared_ptr<Queue> m_q = std::make_shared<Queue>();
+};
+#else
 void close_socket(socket_t s)
 {
 #ifdef _WIN32
@@ -503,7 +634,7 @@ private:
     std::mt19937 m_rng { std::random_device {}() };
 };
 
-#endif // IMOQ_AP_SOCKETS
+#endif // __EMSCRIPTEN__ (the native socket)
 
 std::string get(const char* key)
 {
@@ -534,7 +665,7 @@ std::string player_game(int slot)
 }
 
 // PrintJSON's parts as plain text (ids named as the data package names them).
-[[maybe_unused]] std::string print_text(const Json& data)
+std::string print_text(const Json& data)
 {
     std::string out;
     for (const Json& part : data.items()) {
@@ -558,12 +689,24 @@ std::string player_game(int slot)
     return out;
 }
 
-[[maybe_unused]] void say(const std::string& line)
+std::mutex g_toasts_mutex;
+std::deque<std::string> g_toasts; // (any thread: taken by the overlay, archipelago::take_toasts)
+
+void toast(const std::string& text)
+{
+    std::lock_guard<std::mutex> lock(g_toasts_mutex);
+    g_toasts.push_back(text);
+    if (g_toasts.size() > 16) {
+        g_toasts.pop_front(); // (no overlay taking them: the last few)
+    }
+}
+
+void say(const std::string& line)
 {
     ps2_log("[archipelago] %s", line.c_str());
 }
 
-[[maybe_unused]] void status(const std::string& line)
+void status(const std::string& line)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!stale()) {
@@ -571,7 +714,7 @@ std::string player_game(int slot)
     }
 }
 
-[[maybe_unused]] void set_state(int state)
+void set_state(int state)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!stale()) {
@@ -593,7 +736,7 @@ std::string message(Json cmd)
     return list.dump(",", ":");
 }
 
-[[maybe_unused]] std::string uuid()
+std::string uuid()
 {
     std::string u = get("archipelago-uuid");
     if (u.empty()) {
@@ -605,7 +748,6 @@ std::string message(Json cmd)
     return u;
 }
 
-#if IMOQ_AP_SOCKETS
 // One server message; replies go straight out on s.
 void handle(Socket& s, const Json& m, const std::string& slot, const std::string& password)
 {
@@ -678,7 +820,7 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
         }
         say("the room refused the slot \"" + slot + "\": " + why);
         status("refused: " + why);
-        host::overlay::online_ui::text_toast("Archipelago refused the slot: " + why);
+        toast("Archipelago refused the slot: " + why);
         set_state(3);
     }
     else if (cmd == "Connected") {
@@ -725,7 +867,7 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
         s.send_text(message(std::move(scout)));
         say("connected as \"" + slot + "\" (slot " + std::to_string(g_slot) + ")");
         status("connected as " + slot);
-        host::overlay::online_ui::text_toast("Connected to Archipelago as " + slot);
+        toast("Connected to Archipelago as " + slot);
         set_state(2);
     }
     else if (cmd == "ReceivedItems") {
@@ -836,7 +978,7 @@ void run(unsigned gen)
         if (!up) {
             if (attempt == 0) {
                 say(why + ": trying again every 10 seconds");
-                host::overlay::online_ui::text_toast("Archipelago: " + why);
+                toast("Archipelago: " + why);
             }
             status(why + " (trying again)");
             nap(10, gen);
@@ -877,13 +1019,12 @@ void run(unsigned gen)
             return; // (the page's Connect or Disconnect: closed on purpose)
         }
         say("the connection to the room ended: connecting again");
-        host::overlay::online_ui::text_toast("Archipelago: connection lost, reconnecting");
+        toast("Archipelago: connection lost, reconnecting");
         status("connection lost (connecting again)");
         nap(3, gen);
     }
 }
 
-#endif // IMOQ_AP_SOCKETS
 
 } // namespace
 
@@ -902,18 +1043,14 @@ static void restart_locked(bool connect)
     g_goal = false;
     g_ending_group = -1;
     g_slot = -1;
-    if (!connect || !IMOQ_AP_SOCKETS || get("archipelago-server").empty()) {
+    if (!connect || get("archipelago-server").empty()) {
         g_state = 0;
-        g_status = !IMOQ_AP_SOCKETS ? "not in this build" : get("archipelago-server").empty() ? "no server set" : "disconnected";
+        g_status = get("archipelago-server").empty() ? "no server set" : "disconnected";
         return;
     }
     g_state = 1;
     g_status = "connecting";
-#if IMOQ_AP_SOCKETS
     std::thread(run, gen).detach();
-#else
-    (void)gen;
-#endif
 }
 
 extern "C" int imoq_ap_state()
@@ -1033,7 +1170,7 @@ extern "C" void imoq_ap_toast(const char* text)
 {
     ps2::HostAllocScope host_alloc;
     ps2_log("[archipelago] %s", text);
-    host::overlay::online_ui::text_toast(text);
+    toast(text);
 }
 
 // ---- The desktop's Archipelago page (PC Settings > Archipelago; port/host/desktop_options.cpp
@@ -1125,4 +1262,12 @@ extern "C" int imoq_dt_ap_step(int i)
     std::lock_guard<std::mutex> lock(g_mutex);
     restart_locked(i == kApConnect);
     return 1;
+}
+
+std::vector<std::string> archipelago::take_toasts()
+{
+    std::lock_guard<std::mutex> lock(g_toasts_mutex);
+    std::vector<std::string> out(std::make_move_iterator(g_toasts.begin()), std::make_move_iterator(g_toasts.end()));
+    g_toasts.clear();
+    return out;
 }
