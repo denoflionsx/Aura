@@ -15519,12 +15519,6 @@ void ccMenuCtrl::Disp()
             case 6:
                 itemNum = AreaItem(itemNum, 2);
                 AddItemBoxCount(saveData);
-                if (g_apChest) { // (its item is the Archipelago room's: the find)
-                    ccSeOn(74);
-                    ccSpcMessageOpenTreasureBox();
-                    CloseMenu();
-                    break;
-                }
                 if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
                     CloseMenu();
                     break;
