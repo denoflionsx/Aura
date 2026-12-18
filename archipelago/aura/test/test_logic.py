@@ -52,6 +52,23 @@ class TestKeywords(AuraTestBase):
                                     only_check_listed=True)
 
 
+class TestChests(AuraTestBase):
+    def test_a_chest_needs_its_keyword(self) -> None:
+        chest = "Chest 1: Expansive Haunted Sea of Sand"
+        self.assertAccessDependency([chest], [["Keyword: Expansive Haunted Sea of Sand"]], only_check_listed=True)
+
+    def test_the_tutorial_areas_chests_need_nothing(self) -> None:
+        self.assertTrue(self.can_reach_location("Chest 1: Bursting Passed Over Aqua Field"))
+
+    def test_a_fixed_chest_item_is_in_the_pool(self) -> None:
+        self.assertIn("Chest 4: Bursting Passed Over Aqua Field", LOCATIONS)
+        self.assertGreater(len(ITEMS), 38)
+
+    def test_the_remedy_chests_stay(self) -> None:
+        self.assertFalse([name for name in LOCATIONS if name.startswith("Chest ") and name.endswith(": Putrid Hot-blooded Scaffold")])
+        self.assertFalse([name for name, (id, _, _) in LOCATIONS.items() if 31031000 <= id < 31032000])
+
+
 class TestPool(AuraTestBase):
     def test_the_pool_fills_every_location(self) -> None:
         mine = [loc for loc in self.multiworld.get_locations(self.player) if loc.address is not None]

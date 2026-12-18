@@ -17,6 +17,7 @@
 #include "portability.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
+#include "source/dungeon.h"
 #include "source/event.h"
 #include "source/gamectrl.h"
 #include "source/menu.h"
@@ -25,6 +26,7 @@
 #include "source/sdmng.h"
 #include "source/spcchar.h"
 #include "source/world_man.h"
+#include "math.h"
 #include "string.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -46,6 +48,7 @@ namespace {
 constexpr int kVol1Ending = 31;
 constexpr int kKeywords = 16;               // the keywords' item and location category
 constexpr unsigned kStatueBase = 30000000;
+constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 
 unsigned g_session;    // the connection's session the finds were last sent in
 bool g_said_other;     // told that this save is another room's
@@ -206,6 +209,49 @@ int PC_ApStatue(int field, int dungeon)
     snprintf(what, sizeof what, "area %d's Gott Statue", field);
     found(loc, what);
     return 1;
+}
+
+// A chest an event area's dungeon places (DUNGEON::SetEventGimmick: EditDungeon's gimmicks of
+// type 0) is opened: 1 when it is a location of the room (found), so the chest gives nothing
+// of its own. Which chest: its place among the dungeon's chests, matched by room and spot.
+int PC_ApChest(int field, int dungeon, int floor, int room, float x, float y)
+{
+    attach();
+    if (!bound() || field <= 0 || dungeon < 0 || dungeon > 9) {
+        return 0;
+    }
+    for (const EDITDUNGEON& e : EditDungeon) {
+        if (e.evNumber != field || e.index != dungeon || !e.gimname) {
+            continue;
+        }
+        // (the chest of that room nearest the spot: the game may settle a chest a little off its place)
+        int n = 0, best = -1;
+        float bestDist = 500.0f;
+        for (int i = 0; i < e.gimnum; i++) {
+            const GIMMICKDATA& g = e.gimname[i];
+            if (g.type != 0) {
+                continue;
+            }
+            float d = fabsf(g.x - x) + fabsf(g.y - y);
+            if (g.floor == floor && g.index == room && d < bestDist) {
+                best = n;
+                bestDist = d;
+            }
+            n++;
+        }
+        if (best < 0) {
+            return 0;
+        }
+        unsigned loc = kChestBase + static_cast<unsigned>(field * 1000 + dungeon * 100 + best);
+        if (!contains(saveExt.archipelago.locations, loc)) {
+            return 0;
+        }
+        char what[64];
+        snprintf(what, sizeof what, "area %d's chest %d", field, best + 1);
+        found(loc, what);
+        return 1;
+    }
+    return 0;
 }
 
 int PC_ApGift(int grp, int category, int id)

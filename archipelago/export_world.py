@@ -12,13 +12,17 @@ Vol. 1. Locations: the items Vol. 1's events give the player, the area keywords
 they give (event ops 0x5a), and the Gott Statue of each event area's dungeon. The
 keywords of the Delta server's event areas are items too (the tutorial's stay put),
 and so is each statue's fixed treasure (its dungeon's statue room's itemID, from
-EditDungeon in game/src/source/dungeon.cpp).
+EditDungeon in game/src/source/dungeon.cpp). Each chest an event area's dungeon
+places (its EditDungeon gimmicks of type 0) is a location too, its fixed item (if it
+has one) an item; except Putrid Hot-blooded Scaffold's, whose remedies Vol. 1's event
+22 needs there (menu.cpp ItemBoxMenu).
 
 Ids are worked out from the game's own numbers so the game can find them without
 a table, and so they stay the same when the data is exported again:
   item      category * 1000 + id + 1          (keywords: category 16, id = area code)
   location  group * 100000 + category * 1000 + id + 1
   statue    30000000 + area code * 10 + dungeon
+  chest     31000000 + area code * 1000 + dungeon * 100 + its place among the dungeon's chests
 """
 
 import json
@@ -39,6 +43,8 @@ ENDING = {1: 31, 2: 116, 3: 219, 4: 314}[VOLUME]
 KEY_ITEMS = 15
 KEYWORDS = 16           # the area keywords' item category (not the game's: the client applies them)
 STATUE_BASE = 30000000
+CHEST_BASE = 31000000
+FIXED_CHEST_AREAS = {31}  # areas whose chests stay as they are (event 22's remedies)
 TUTORIAL_GROUPS = range(0, 5)  # keywords given here stay where they are (the player can't act yet)
 STATUE_ROOM = 14        # ROOMDATA.type of a dungeon's statue room (dungeon.cpp, symroom)
 EDIT_PREFIX = {"1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 5, "H": 6, "A": 7, "G": 8, "B": 9,
@@ -138,6 +144,23 @@ def statue_rooms():
         for r in rooms.get(name, []):
             if r[4] == STATUE_ROOM:  # (floor, index, x, y, type, ..., itemID)
                 out[(int(code), int(index))] = r[18]
+    return out
+
+
+def chests():
+    """(area code, dungeon) -> [(floor, room, fixed itemID or 0)] of its chests, in table order,
+    from EditDungeon's gimmicks in dungeon.cpp (type 0 is a chest: DUNGEON::SetEventGimmick)."""
+    src = open(os.path.join(ROOT, "game", "src", "source", "dungeon.cpp"), encoding="utf-8").read()
+    gims = {}
+    for m in re.finditer(r"GIMMICKDATA (\w+)_gim\[\d+\] = \{(.*?)\};", src, re.S):
+        gims[m.group(1)] = [[int(v) for v in r.split(",")] for r in re.findall(r"\{([^{}]*)\}", m.group(2))]
+    table = re.search(r"EDITDUNGEON EditDungeon\[\d+\] = \{(.*?)\n\};", src, re.S).group(1)
+    out = {}
+    for code, index, name in re.findall(r"\{ (\d+), (\d+), \(ROOMDATA\*\)\w+_room, \d+, \(GIMMICKDATA\*\)(\w+)_gim,", table):
+        # (floor, room, x, y, type, kind, flag, direc); flag: a fixed item, prefix << 16 | number
+        boxes = [(g[0], g[1], g[6]) for g in gims.get(name, []) if g[4] == 0]
+        if boxes:
+            out[(int(code), int(index))] = boxes
     return out
 
 
@@ -253,6 +276,17 @@ def main():
                 if treasure:
                     gifted[treasure] = gifted.get(treasure, 0) + 1
 
+    # The chests of the areas the volume knows: each a location, a fixed item an item.
+    boxes = []
+    for (code, index), placed in sorted(chests().items()):
+        if code not in known or code in FIXED_CHEST_AREAS:
+            continue
+        for n, (floor, room, item_id) in enumerate(placed):
+            item = edit_item(base, (item_id >> 16) << 16 | (item_id & 0xFF)) if item_id else None
+            boxes.append({"code": code, "index": index, "n": n, "floor": floor, "room": room, "item": item})
+            if item:
+                gifted[item] = gifted.get(item, 0) + 1
+
     names_used = {}
 
     def item_name(cat, id):
@@ -269,7 +303,7 @@ def main():
     needed = set(needs(goal_areas))
     for loc in locations + keyword_locations:
         needed |= set(needs(loc["areas"]))
-    for st in statues:
+    for st in statues + boxes:
         needed |= set(needs([st["code"]]))
     shuffled_cores = {id for id in shuffled_cores if item_name(KEY_ITEMS, id) in needed}
 
@@ -300,6 +334,11 @@ def main():
         n = f"Gott Statue: {area_name(st['code'])}" + (f" (dungeon {st['index'] + 1})" if st["index"] else "")
         loc_out[n] = {"id": STATUE_BASE + st["code"] * 10 + st["index"], "group": -1, "needs": needs([st["code"]])}
 
+    for b in boxes:
+        n = f"Chest {b['n'] + 1}: {area_name(b['code'])}" + (f" (dungeon {b['index'] + 1})" if b["index"] else "")
+        loc_out[n] = {"id": CHEST_BASE + b["code"] * 1000 + b["index"] * 100 + b["n"], "group": -1,
+                      "needs": needs([b["code"]])}
+
     filler = name(10, 0)
 
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
@@ -319,7 +358,7 @@ def main():
             f.write(f"    {n!r}: ({v['id']}, {v['group']}, {v['needs']!r}),\n")
         f.write("}\n")
     print(f"{len(items)} items ({sum(v['count'] for v in items.values())} in the pool), "
-          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(statues)} statues) "
+          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(statues)} statues, {len(boxes)} chests) "
           f"-> {os.path.relpath(OUT, ROOT)}")
 
 

@@ -72,6 +72,7 @@ class AuraWorld(World):
     }
     location_name_groups = {
         "Gott Statues": {name for name in LOCATIONS if name.startswith("Gott Statue: ")},
+        "Chests": {name for name in LOCATIONS if name.startswith("Chest ")},
         "Keywords": {name for name in LOCATIONS if ": Keyword: " in name},
     }
 

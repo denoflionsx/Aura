@@ -2,11 +2,13 @@
 
 ## What does randomization do to this game?
 
-The items Vol. 1's events give you, its event areas' keywords and its Gott Statues'
-fixed treasure are shuffled into the multiworld. When an event would hand you an item
+The items Vol. 1's events give you, its event areas' keywords, its Gott Statues'
+fixed treasure and the chests of its event areas' dungeons are shuffled into the
+multiworld. When an event would hand you an item
 or a keyword, it finds a check instead, and you receive whatever the multiworld puts
 there. Opening a Gott Statue in an event area finds a check too; it still gives you its
-two random items. Items other players find for you arrive in your inventory, and a
+two random items. Opening one of those chests finds a check instead of its item.
+Items other players find for you arrive in your inventory, and a
 keyword you receive opens its area at the Chaos Gate.
 
 ## What is the goal?
@@ -17,8 +19,10 @@ Finish Vol. 1: reach its ending.
 
 Key items (including Virus Cores M, O and T), books and equipment that Vol. 1's
 story and side quests give you, the keywords of its event areas (except the
-tutorial's), and the fixed treasure of their Gott Statues. Treasure chests, the
-statues' random items and Data Drain drops are not shuffled in this version.
+tutorial's), the fixed treasure of their Gott Statues, and the fixed items of their
+dungeons' chests. The remedies in Putrid Hot-blooded Scaffold's chests stay there
+(the story needs them in that area). Chests in ordinary areas, the statues' random
+items and Data Drain drops are not shuffled in this version.
 
 ## What does another world's item look like in Aura?
 
