@@ -7390,6 +7390,10 @@ int PC_StorySceneStarts() { return s_pc_scene_starts; } // (net_story.cpp: a new
 
 void ccStartThEvent()
 {
+    s_pc_scene_starts++;
+    s_pc_volume_change = false; // (a new scene: the next volume's, or a reload)
+    PC_StoryKiteReset(); // (a new scene enters Kite on the target list again: an event's 0x37
+                           // taking him off lasts only its scene; else G218's field stayed shut)
     eventMng->registNpcNum = 0;
 
     eventMng->Init();
@@ -7615,18 +7619,42 @@ void ccThEvent(ccTscb* tscb)
         {
             int cgrp, cev;
 
-        // Each volume's story precedes its sidequests. Earlier sidequests stay available.
-        const int main_bank = (volumeNum - 1) * 2;
-        for (int bank = 0; bank < imoq::kVolumeCount * 2; bank++) {
-            if (bank % 2 == 0 && bank != main_bank) {
-                continue;
-            }
-            for (int index = 0; index < imoq::kEventBankSize && eventMng->enablePhase >= 0; index++) {
-                eventSub(bank * imoq::kEventBankSize + index);
+            while (PC_StoryCatchUpNext(&cgrp, &cev)) {
+                eventCatchUp(cgrp, cev);
             }
         }
 
-        if (!saveData->parodyFlag && eventMng->enablePhase >= 0) {
+        if (PC_StoryFollowing()) {
+            int grp, ev;
+
+            while (PC_StoryNext(&grp, &ev)) {
+                int r = eventReplay(grp, ev);
+
+                if (r < 0) {
+                    break; // not yet: its phase of the scene's start hasn't come
+                }
+
+                PC_StoryTaken(r);
+            }
+
+            if (PC_StoryHold()) {
+                continue; // the load doesn't go on (the switch below) until the leader's has
+            }
+        }
+        else {
+            // Each volume's story precedes its sidequests. Earlier sidequests stay available.
+            const int main_bank = (volumeNum - 1) * 2;
+            for (int bank = 0; bank < imoq::kVolumeCount * 2; bank++) {
+                if (bank % 2 == 0 && bank != main_bank) {
+                    continue;
+                }
+                for (int index = 0; index < imoq::kEventBankSize && eventMng->enablePhase >= 0; index++) {
+                    eventSub(bank * imoq::kEventBankSize + index);
+                }
+            }
+        }
+
+        if (!saveData->parodyFlag && !PC_StoryServerRuns() && eventMng->enablePhase >= 0) {
             const auto complete = [](int group) {
                 return (saveData->eventFlag[group] & imoq::kEventCompleteBit) != 0;
             };
