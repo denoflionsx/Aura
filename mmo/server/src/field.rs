@@ -152,6 +152,8 @@ pub struct HpWatch {
     pub ai_hits: Vec<u64>,
     /// Hits the zone refused (out of reach, ...), logged so far.
     pub hits_refused: u32,
+    /// Hits on an enemy id the field doesn't have (gone, or their game's ids not the server's).
+    pub hits_unknown: u32,
     /// SP reports not taken, logged so far.
     pub sp_refused: u32,
 }
@@ -1306,7 +1308,21 @@ impl Field {
         if part < imoq_world::boss::LEAVES && self.zone.boss.is_some() {
             return self.affect_part(peer, part, a);
         }
-        let Some(enemy) = self.zone.enemies.iter().find(|e| wire_id(e.id) == a.id).map(|e| e.id) else { return Vec::new() };
+        let Some(enemy) = self.zone.enemies.iter().find(|e| wire_id(e.id) == a.id).map(|e| e.id) else {
+            // (one just gone is usual; many are their game's enemies not being the server's)
+            let mut out = Vec::new();
+            if a.t == proto::T_HIT {
+                if let Some(w) = self.hp.get_mut(&peer) {
+                    w.hits_unknown += 1;
+                    let n = w.hits_unknown;
+                    if n <= 20 || n % 100 == 0 {
+                        let ids: Vec<u16> = self.zone.enemies.iter().map(|e| wire_id(e.id)).collect();
+                        out.push(Out::Log(format!("{}: player {peer}'s hit on enemy {}: no such enemy here ({n} so far; here: {ids:?})", self.name(), a.id)));
+                    }
+                }
+            }
+            return out;
+        };
         match a.t {
             proto::T_HIT | 0x11 | 0x12 if !self.paid(peer, a.p[1]) && !self.ai_paid(peer, a) => {
                 // a skill with a cost they never paid for (kSpDelta)
