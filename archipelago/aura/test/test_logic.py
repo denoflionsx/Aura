@@ -1,5 +1,5 @@
 from . import AuraTestBase
-from ..data import GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS
+from ..data import GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS, MEMBER_CODES
 
 
 class TestVirusCores(AuraTestBase):
@@ -67,6 +67,31 @@ class TestChests(AuraTestBase):
     def test_the_remedy_chests_stay(self) -> None:
         self.assertFalse([name for name in LOCATIONS if name.startswith("Chest ") and name.endswith(": Putrid Hot-blooded Scaffold")])
         self.assertFalse([name for name, (id, _, _) in LOCATIONS.items() if 31031000 <= id < 31032000])
+
+
+class TestQuests(AuraTestBase):
+    def test_sanjuros_reward_needs_the_kotetsu_sword(self) -> None:
+        # (event 58 checks the player holds it, from Far Thunder's statue, before the reward)
+        self.assertIn("Kotetsu Sword", LOCATIONS["SANJURO (58): Tolerance Book"][2])
+        self.assertEqual(ITEMS["Kotetsu Sword"][3], "progression")
+        self.assertNotIn("Kotetsu Sword", LOCATIONS["SANJURO (58): Keyword: Hideous Destroyer's Far Thunder"][2])
+
+
+class TestMembers(AuraTestBase):
+    def test_every_address_is_once_in_the_pool(self) -> None:
+        for code in MEMBER_CODES:
+            names = [n for n, (id, _, _, _) in ITEMS.items() if id == 17000 + code + 1]
+            self.assertEqual(len(names), 1, code)
+        self.assertNotIn(2, MEMBER_CODES)  # Orca's, the tutorial's, stays
+
+    def test_the_story_after_blackrose_joins_needs_her_address(self) -> None:
+        self.assertIn("Member Address: BlackRose", GOAL_NEEDS)
+        self.assertEqual(ITEMS["Member Address: BlackRose"][3], "progression")
+        self.assertAccessDependency(["MG0150 (11): Virus Core M"], [["Member Address: BlackRose"]],
+                                    only_check_listed=True)
+
+    def test_her_own_address_needs_nothing(self) -> None:
+        self.assertEqual(LOCATIONS["MG0150 (11): Member Address: BlackRose"][2], [])
 
 
 class TestPool(AuraTestBase):

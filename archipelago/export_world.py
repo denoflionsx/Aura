@@ -15,11 +15,15 @@ and so is each statue's fixed treasure (its dungeon's statue room's itemID, from
 EditDungeon in game/src/source/dungeon.cpp). Each chest an event area's dungeon
 places (its EditDungeon gimmicks of type 0) is a location too, its fixed item (if it
 has one) an item; except Putrid Hot-blooded Scaffold's, whose remedies Vol. 1's event
-22 needs there (menu.cpp ItemBoxMenu).
+22 needs there (menu.cpp ItemBoxMenu). The member addresses events give (op 0x50) are
+items too, their gifts locations (the tutorial's, Orca's, stays): a step after an
+event checks a member is in the party (if 0x17, 0x19) needs that member's address, as
+does a step after an event checks the player holds an item (if 0x21) need the item.
 
 Ids are worked out from the game's own numbers so the game can find them without
 a table, and so they stay the same when the data is exported again:
-  item      category * 1000 + id + 1          (keywords: category 16, id = area code)
+  item      category * 1000 + id + 1          (keywords: category 16, id = area code;
+                                              member addresses: category 17, id = member)
   location  group * 100000 + category * 1000 + id + 1
   statue    30000000 + area code * 10 + dungeon
   chest     31000000 + area code * 1000 + dungeon * 100 + its place among the dungeon's chests
@@ -42,6 +46,7 @@ ENDING = {1: 31, 2: 116, 3: 219, 4: 314}[VOLUME]
 
 KEY_ITEMS = 15
 KEYWORDS = 16           # the area keywords' item category (not the game's: the client applies them)
+MEMBERS = 17            # the member addresses' item category (the same)
 STATUE_BASE = 30000000
 CHEST_BASE = 31000000
 FIXED_CHEST_AREAS = {31}  # areas whose chests stay as they are (event 22's remedies)
@@ -83,7 +88,7 @@ def parse(text):
         if m := LINE_EVENT.match(line):
             ev["label"] = m.group(2)
         elif m := LINE_STEP.match(line):
-            step = {"fields": [], "gifts": [], "keywords": []}
+            step = {"fields": [], "gifts": [], "keywords": [], "holds": [], "party": [], "members": []}
             ev["steps"].append(step)
         elif m := LINE_TAG.match(line):
             kind, tag, _, rest = m.groups()
@@ -99,6 +104,15 @@ def parse(text):
                 # 0x5d adds an item, 0x5e adds it with the "got item" window. A code other
                 # than 0 is a gift to a party member, not the player.
                 step["gifts"].append((f["category"], f["id"]))
+            elif kind == "if" and tag == 0x21 and f["code"] == 0 and f["comp"] == 1 and f["num"] >= 1:
+                # The player holds an item (at least num): a quest's "bring me this".
+                step["holds"].append((f["category"], f["id"]))
+            elif kind == "if" and tag in (0x17, 0x19) and f["code"] >= 0:
+                # A member is in the party (0x19: the party is Kite and that member).
+                step["party"].append(f["code"])
+            elif kind == "do" and tag == 0x50:
+                # A member's address (partyMemberFlag: the player can invite them).
+                step["members"].append(f["code"])
             elif kind == "do" and tag in (0x59, 0x5a):
                 # 0x59 adds an area's keyword quietly, 0x5a with the "got keyword" window.
                 step["keywords"].append((f["code"], tag == 0x5a))
@@ -164,6 +178,12 @@ def chests():
     return out
 
 
+def member_names(base):
+    """Member code -> its name (TEXT/chartbl.json, the volume's table)."""
+    rows = json.load(open(os.path.join(base, "TEXT", "chartbl.json"), encoding="utf-8"))["charTblVol"][VOLUME - 1]
+    return [r["base"]["name"] for r in rows]
+
+
 def areas(base):
     """Event area code -> its row of world_man.json's eventAreaInfo."""
     rows = json.load(open(os.path.join(base, "TEXT", "world_man.json"), encoding="utf-8"))["eventAreaInfo"]
@@ -222,30 +242,50 @@ def main():
     keywords = sorted(c for c in shown - tutorial if c in area and area[c]["server"] == 0)
     known = sorted((shown | tutorial) & {c for c in area if area[c]["server"] == 0})
 
+    # Member addresses that move: those the volume's events give, but the tutorial's.
+    member = member_names(base)
+    tutorial_members = {c for g in TUTORIAL_GROUPS if g in events for st in events[g]["steps"] for c in st["members"]}
+    members = sorted({c for g in reachable for st in events[g]["steps"] for c in st["members"]} - tutorial_members)
+
+    def checked(g):  # members an event checks are in the party (a later event needs them too)
+        return {c for st in events[g]["steps"] for c in st["party"]}
+
     locations = []
     gifted = {}
     keyword_locations = []
+    member_locations = []
     for g in sorted(reachable):
         before = set()
+        party = set()
         for a in ancestors(g):
             if a in events:
                 before |= entered(a)
+                party |= checked(a)
         seen = set()
         seen_kw = set()
+        held = set()  # items the event has checked the player holds by now
+        seen_m = set()
         for step in events[g]["steps"]:
             before |= set(step["fields"])
+            held |= set(step["holds"])
+            party |= set(step["party"])
+            for code in step["members"]:
+                if code in members and code not in seen_m:
+                    seen_m.add(code)
+                    member_locations.append({"group": g, "label": events[g]["label"], "code": code,
+                                             "areas": sorted(before), "holds": sorted(held), "party": sorted(party)})
             for code, window in step["keywords"]:
                 if window and code in keywords and code not in seen_kw:
                     seen_kw.add(code)
                     keyword_locations.append({"group": g, "label": events[g]["label"], "code": code,
-                                              "areas": sorted(before)})
+                                              "areas": sorted(before), "holds": sorted(held), "party": sorted(party)})
             for cat, id in step["gifts"]:
                 if (cat, id) in seen:
                     continue  # the same gift on another branch of the event
                 seen.add((cat, id))
                 gifted[(cat, id)] = gifted.get((cat, id), 0) + 1
                 locations.append({"group": g, "label": events[g]["label"], "category": cat, "id": id,
-                                  "areas": sorted(before)})
+                                  "areas": sorted(before), "holds": sorted(held), "party": sorted(party)})
 
     # Virus cores events give out are the ones that can move; the rest come from Data Drain.
     shuffled_cores = {id for (cat, id) in gifted if cat == KEY_ITEMS and name(cat, id).startswith("Virus Core")}
@@ -253,8 +293,13 @@ def main():
     def keyword_name(code):
         return f"Keyword: {area_name(code)}"
 
-    def needs(areas):
-        out = set()
+    def member_name(code):
+        return f"Member Address: {member[code]}"
+
+    def needs(areas, holds=(), party=()):
+        # (a held item or a member the world moves is needed too; one it doesn't is where the game puts it)
+        out = {item_name(cat, id) for cat, id in holds if (cat, id) in gifted}
+        out |= {member_name(c) for c in party if c in members}
         for a in areas:
             for core, _ in gates.get(a, []):
                 if core in shuffled_cores:
@@ -297,12 +342,15 @@ def main():
     # Only cores a check or the ending needs are progression: a core events give before
     # its own area (Virus Core T) moves the player on to nothing.
     goal_areas = set()
+    goal_party = set()
     for a in ancestors(ENDING) | {ENDING}:
         if a in events:
             goal_areas |= entered(a)
-    needed = set(needs(goal_areas))
-    for loc in locations + keyword_locations:
-        needed |= set(needs(loc["areas"]))
+            goal_party |= checked(a)
+    goal_needs = needs(goal_areas, (), goal_party)
+    needed = set(goal_needs)
+    for loc in locations + keyword_locations + member_locations:
+        needed |= set(needs(loc["areas"], loc["holds"], loc["party"]))
     for st in statues + boxes:
         needed |= set(needs([st["code"]]))
     shuffled_cores = {id for id in shuffled_cores if item_name(KEY_ITEMS, id) in needed}
@@ -310,13 +358,17 @@ def main():
     items = {}
     for (cat, id), count in sorted(gifted.items()):
         n = item_name(cat, id)
-        if cat == KEY_ITEMS and id in shuffled_cores:
-            kind = "progression"
+        if cat == KEY_ITEMS and id in shuffled_cores or cat != KEY_ITEMS and n in needed:
+            kind = "progression"  # (a core a gate needs, or an item a quest checks for)
         elif cat in FILLER_CATEGORIES:
             kind = "filler"
         else:
             kind = "useful"
         items[n] = {"id": cat * 1000 + id + 1, "category": cat, "item": id, "count": count, "kind": kind}
+    for code in members:
+        n = member_name(code)
+        items[n] = {"id": MEMBERS * 1000 + code + 1, "category": MEMBERS, "item": code, "count": 1,
+                    "kind": "progression" if n in needed else "useful"}
     for code in keywords:
         items[keyword_name(code)] = {"id": KEYWORDS * 1000 + code + 1, "category": KEYWORDS, "item": code,
                                      "count": 1, "kind": "progression"}
@@ -325,11 +377,15 @@ def main():
     for loc in locations:
         n = f"{loc['label']} ({loc['group']}): {item_name(loc['category'], loc['id'])}"
         loc_out[n] = {"id": loc["group"] * 100000 + loc["category"] * 1000 + loc["id"] + 1,
-                      "group": loc["group"], "needs": needs(loc["areas"])}
+                      "group": loc["group"], "needs": needs(loc["areas"], loc["holds"], loc["party"])}
     for loc in keyword_locations:
         n = f"{loc['label']} ({loc['group']}): {keyword_name(loc['code'])}"
         loc_out[n] = {"id": loc["group"] * 100000 + KEYWORDS * 1000 + loc["code"] + 1,
-                      "group": loc["group"], "needs": needs(loc["areas"])}
+                      "group": loc["group"], "needs": needs(loc["areas"], loc["holds"], loc["party"])}
+    for loc in member_locations:
+        n = f"{loc['label']} ({loc['group']}): {member_name(loc['code'])}"
+        loc_out[n] = {"id": loc["group"] * 100000 + MEMBERS * 1000 + loc["code"] + 1,
+                      "group": loc["group"], "needs": needs(loc["areas"], loc["holds"], loc["party"])}
     for st in statues:
         n = f"Gott Statue: {area_name(st['code'])}" + (f" (dungeon {st['index'] + 1})" if st["index"] else "")
         loc_out[n] = {"id": STATUE_BASE + st["code"] * 10 + st["index"], "group": -1, "needs": needs([st["code"]])}
@@ -346,9 +402,11 @@ def main():
         f.write(f"VOLUME = {VOLUME}\nENDING_GROUP = {ENDING}\n")
         f.write(f"FILLER = {filler!r}\n")
         f.write(f"FILLER_ID = {10 * 1000 + 0 + 1}\n")
-        f.write(f"GOAL_NEEDS = {needs(goal_areas)!r}\n")
+        f.write(f"GOAL_NEEDS = {goal_needs!r}\n")
         f.write(f"# the area codes whose keywords are items (the client holds the game's own back)\n")
-        f.write(f"KEYWORD_CODES = {keywords!r}\n\n")
+        f.write(f"KEYWORD_CODES = {keywords!r}\n")
+        f.write(f"# the members whose addresses are items\n")
+        f.write(f"MEMBER_CODES = {members!r}\n\n")
         f.write("# name: id, (category, id) in the save, how many the pool holds, classification\n")
         f.write("ITEMS = {\n")
         for n, v in items.items():
@@ -358,7 +416,7 @@ def main():
             f.write(f"    {n!r}: ({v['id']}, {v['group']}, {v['needs']!r}),\n")
         f.write("}\n")
     print(f"{len(items)} items ({sum(v['count'] for v in items.values())} in the pool), "
-          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(statues)} statues, {len(boxes)} chests) "
+          f"{len(loc_out)} locations ({len(keyword_locations)} keywords, {len(member_locations)} members, {len(statues)} statues, {len(boxes)} chests) "
           f"-> {os.path.relpath(OUT, ROOT)}")
 
 

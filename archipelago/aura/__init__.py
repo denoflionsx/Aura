@@ -14,7 +14,7 @@ from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
 from Options import PerGameCommonOptions
 from worlds.AutoWorld import WebWorld, World
 
-from .data import ENDING_GROUP, FILLER, FILLER_ID, GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS, VOLUME
+from .data import ENDING_GROUP, FILLER, FILLER_ID, GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS, MEMBER_CODES, VOLUME
 
 GAME = "Aura"
 VICTORY = "Victory"
@@ -69,11 +69,13 @@ class AuraWorld(World):
     item_name_groups = {
         "Virus Cores": {name for name in ITEMS if name.startswith("Virus Core")},
         "Keywords": {name for name in ITEMS if name.startswith("Keyword: ")},
+        "Member Addresses": {name for name in ITEMS if name.startswith("Member Address: ")},
     }
     location_name_groups = {
         "Gott Statues": {name for name in LOCATIONS if name.startswith("Gott Statue: ")},
         "Chests": {name for name in LOCATIONS if name.startswith("Chest ")},
         "Keywords": {name for name in LOCATIONS if ": Keyword: " in name},
+        "Member Addresses": {name for name in LOCATIONS if ": Member Address: " in name},
     }
 
     def create_item(self, name: str) -> AuraItem:
@@ -115,4 +117,5 @@ class AuraWorld(World):
         # The game works out location ids from its own numbers (see export_world.py);
         # this tells it which volume's ending is the goal and which areas' keywords it
         # holds back (they come from the room instead).
-        return {"volume": VOLUME, "ending_group": ENDING_GROUP, "keywords": KEYWORD_CODES, "data_version": 2}
+        return {"volume": VOLUME, "ending_group": ENDING_GROUP, "keywords": KEYWORD_CODES, "members": MEMBER_CODES,
+                "data_version": 3}

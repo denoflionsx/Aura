@@ -1,14 +1,22 @@
 # Archipelago world
 
 `aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
-the items Vol. 1's events give the player, the keywords of its event areas, the fixed
-treasure of their Gott Statues, and their dungeons' chests. The statues' random items,
+the items Vol. 1's events give the player, the keywords of its event areas, the member
+addresses its events give, the fixed treasure of their Gott Statues, and their
+dungeons' chests. The statues' random items,
 the chests of ordinary areas and Data Drain stay as they are.
 
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
   would show it finds a check instead, and the area opens when the item arrives. An
   area's events, statue and the story after it need its keyword.
+- A member address is an item ("Member Address: BlackRose", one per member an event gives
+  one for, Orca's in the tutorial excepted): the event that would give it finds a check
+  instead, and the member can be invited when the item arrives. The event's own call
+  (0x51, 0x52: the member answers) still happens. Events check a member is in the party
+  (if 0x17, 0x19) before going on, so the steps after such a check, and the events after
+  that one, need the address. Steps after a check that the player holds an item (if 0x21:
+  Sanjuro's Kotetsu Sword) need that item the same way.
 - A statue in an event area is a location: its fixed treasure is the room's, its two
   random items stay the player's. It opens once per save, as in the game.
 - A chest an event area's dungeon places (its table in `dungeon.cpp`, not the random
@@ -26,26 +34,30 @@ The game's client:
   socket is the browser's WebSocket (`Socket` under `__EMSCRIPTEN__`: its TLS, compression
   and certificate checks; events on the runtime's main thread, queued for the connection
   thread); a page served over https can open only `wss://` rooms.
-- `port/game/archipelago.cpp` (the game) binds a save to the room, catches event
-  gifts that are locations (`evmng.cpp` 0x5d, 0x5e), keywords shown or added by events
-  (0x5a, 0x59: `PC_ApKeyword`), opened statues (`menu.cpp` ItemIdolMenu:
-  `PC_ApStatue`) and chests (ItemBoxMenu: `PC_ApChest`, the chest found by its room and
-  spot in the dungeon's table), gives received items (a keyword opens its area: `SetGateList` and its
-  three words) at a calm moment and reports the ending (0x94). Its state is a section at the end of the
-  save's extension file (`savext.cpp`, "AP01"), which older builds skip.
+- `port/game/archipelago.cpp` (the game) binds a save to the room, catches event gifts
+  that are locations (`evmng.cpp` 0x5d, 0x5e), keywords shown or added by events
+  (0x5a, 0x59: `PC_ApKeyword`), member addresses (0x50: `PC_ApMember`), opened statues
+  (`menu.cpp` ItemIdolMenu: `PC_ApStatue`) and chests (ItemBoxMenu: `PC_ApChest`, the
+  chest found by its room and spot in the dungeon's table), gives received items (a
+  keyword opens its area: `SetGateList` and its three words, an address its
+  `partyMemberFlag` and `partyMemberExp` bits) at a calm moment and reports the ending
+  (0x94). Its state is a section at the end of the save's extension file
+  (`savext.cpp`, "AP01"), which older builds skip.
 - `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`, which
   the desktop's PC Settings > Archipelago page edits (`imoq_dt_ap_*` in
   `port/net/archipelago.cpp`, page 7 / menu 20 in `dtmenu.cpp`), with the connection's
   status, Connect and Disconnect.
 
-- `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the
-  event scripts (through `mmo/data`'s event dumper), the item tables, the event areas
-  (`TEXT/world_man.json`: words, virus cores) and the statue rooms' treasure (room type
-  14 in `game/src/source/dungeon.cpp`'s tables) and their chests (gimmicks of type 0). Ids come from the game's own numbers, so they stay
-  the same on every export:
+- `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the event
+  scripts (through `mmo/data`'s event dumper), the item tables, the event areas
+  (`TEXT/world_man.json`: words, virus cores), the members' names
+  (`TEXT/chartbl.json`) and the statue rooms' treasure (room type 14 in
+  `game/src/source/dungeon.cpp`'s tables) and their chests (gimmicks of type 0). Ids
+  come from the game's own numbers, so they stay the same on every export:
   - item: category * 1000 + id + 1
   - location: event group * 100000 + category * 1000 + id + 1
   - keyword: category 16, the area's number as id (item 16000 + area + 1)
+  - member address: category 17, the member's number as id (item 17000 + member + 1)
   - statue: 30000000 + area * 10 + dungeon
   - chest: 31000000 + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 - `build_apworld.py` packs `build/aura.apworld`, with the manifest fields

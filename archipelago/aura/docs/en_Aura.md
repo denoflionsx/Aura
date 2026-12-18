@@ -2,14 +2,16 @@
 
 ## What does randomization do to this game?
 
-The items Vol. 1's events give you, its event areas' keywords, its Gott Statues'
-fixed treasure and the chests of its event areas' dungeons are shuffled into the
+The items Vol. 1's events give you, its event areas' keywords, the member addresses
+its events give, its Gott Statues' fixed treasure and the chests of its event areas' dungeons are shuffled into the
 multiworld. When an event would hand you an item
 or a keyword, it finds a check instead, and you receive whatever the multiworld puts
 there. Opening a Gott Statue in an event area finds a check too; it still gives you its
 two random items. Opening one of those chests finds a check instead of its item.
 Items other players find for you arrive in your inventory, and a
-keyword you receive opens its area at the Chaos Gate.
+keyword you receive opens its area at the Chaos Gate. A member address you receive lets
+you invite that member; until it arrives, a story step that needs them in your party
+waits.
 
 ## What is the goal?
 
@@ -19,7 +21,8 @@ Finish Vol. 1: reach its ending.
 
 Key items (including Virus Cores M, O and T), books and equipment that Vol. 1's
 story and side quests give you, the keywords of its event areas (except the
-tutorial's), the fixed treasure of their Gott Statues, and the fixed items of their
+tutorial's), the member addresses of BlackRose, Mistral, Piros, Sanjuro, Gardenia and
+Natsume, the fixed treasure of their Gott Statues, and the fixed items of their
 dungeons' chests. The remedies in Putrid Hot-blooded Scaffold's chests stay there
 (the story needs them in that area). Chests in ordinary areas, the statues' random
 items and Data Drain drops are not shuffled in this version.
