@@ -1,3 +1,4 @@
+#include "source/voltables.h"
 #include <vector>
 #include "source/testhook.h"
 #include "source/menu.h"
@@ -493,15 +494,15 @@ int PC_ShopItems(int* out, int* kind)
 {
     int* il;
     if (menuList[24].index & 0x100) {
-        il = equipShopItemList[game->server];
+        il = equipShopItemListVol()[game->server];
         *kind = 1;
     }
     else if (menuList[24].index & 0x800) {
-        il = magicShopItemList[game->server];
+        il = magicShopItemListVol()[game->server];
         *kind = 2;
     }
     else {
-        il = itemShopItemList[game->server];
+        il = itemShopItemListVol()[game->server];
         *kind = 0;
     }
     int n = 0;
@@ -14177,7 +14178,7 @@ void ccMenuCtrl::Disp()
             if (in < 0) {
                 switch (ltype) {
                 case 0:
-                    il = ItemBoxList[AreaListIndex(game->server)];
+                    il = ItemBoxListVol()[AreaListIndex(game->server)];
                     break;
                 case 1:
                     il = DangerItemBoxList[AreaListIndex(game->server)];
@@ -14190,10 +14191,10 @@ void ccMenuCtrl::Disp()
                     il = areaItemList[AreaListIndex(game->server)];
                     break;
                 case 4:
-                    il = idolItemList[AreaListIndex(game->server)];
+                    il = idolItemListVol()[AreaListIndex(game->server)];
                     break;
                 case 5:
-                    il = idolSubItemList[game->server];
+                    il = idolSubItemListVol()[game->server];
                     break;
                 }
 
@@ -15471,7 +15472,7 @@ void ccMenuCtrl::Disp()
                     elv += 5;
                 }
 
-                fet = feTbl[itemNum >> 16];
+                fet = feTblVol()[itemNum >> 16];
                 in = -1;
                 for (i = 0; i < f_limitTbl[elv]; i++) {
                     if ((itemNum & 0xFFFF) == fet[i]) {
@@ -15624,7 +15625,7 @@ void ccMenuCtrl::Disp()
                         }
 
                         inx = -1;
-                        fet = feTbl[ca];
+                        fet = feTblVol()[ca];
                         for (i = 0; i < f_limitTbl[elv]; i++) {
                             if (in == fet[i]) {
                                 inx = i;
@@ -16806,7 +16807,7 @@ void ccMenuCtrl::Disp()
 
                                 if (talkNum >= 0) {
                                     talkTradeFlag = 0;
-                                    il = tpcTradeList[base->id - 66][talkNum];
+                                    il = tpcTradeListVol()[base->id - 66][talkNum];
 
                                     ln = 0;
                                     str[0][0] = 0;
@@ -16962,7 +16963,7 @@ void ccMenuCtrl::Disp()
                 if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
                         *tf = 1;
-                        return tpcTradeList[base->id - 66][0];
+                        return tpcTradeListVol()[base->id - 66][0];
                     }
                     return saveData->npcTradeList[base->id >= 145 && base->id < 154 ? base->id - 109 : base->id - 30];
                 }
@@ -17244,7 +17245,7 @@ void ccMenuCtrl::Disp()
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
-                        tsil = tpcTradeList[base->id - 66][0];
+                        tsil = tpcTradeListVol()[base->id - 66][0];
                         tf = 1;
                     }
                     else {
@@ -17515,7 +17516,7 @@ void ccMenuCtrl::Disp()
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
-                        tsil = tpcTradeList[base->id - 66][0];
+                        tsil = tpcTradeListVol()[base->id - 66][0];
                         tf = 1;
                     }
                     else {
@@ -18234,7 +18235,7 @@ void ccMenuCtrl::Disp()
                     }
                     else if (base->type & 0x02000018) {
                         if (base->id >= 66 && base->id < 80) {
-                            tsil = tpcTradeList[base->id - 66][0];
+                            tsil = tpcTradeListVol()[base->id - 66][0];
                             tf = 1;
                         }
                         else {
@@ -19031,7 +19032,7 @@ void ccMenuCtrl::Disp()
 
                     // A listed item is worth 50000 unless the member holds or wears one;
                     // equipment counts only by how much it beats the member's best of that kind
-                    tl = spcTradeLimitList[CharacterIDOf(cmndTargetPrev) - 1];
+                    tl = spcTradeLimitListVol()[CharacterIDOf(cmndTargetPrev) - 1];
                     for (i = 0; i < 16; tl++, i++) {
                         if (tl->category == ca && tl->id == id) {
                             if (ca >= 0 && ca < 10) {
@@ -19608,13 +19609,13 @@ void ccMenuCtrl::Disp()
             ml = &menuList[menu];
             mlPrev = &menuList[ml->prev];
             if (mlPrev->index & 0x100) {
-                il = equipShopItemList[game->server];
+                il = equipShopItemListVol()[game->server];
             }
             else if (mlPrev->index & 0x800) {
-                il = magicShopItemList[game->server];
+                il = magicShopItemListVol()[game->server];
             }
             else {
-                il = itemShopItemList[game->server];
+                il = itemShopItemListVol()[game->server];
             }
 
             switch (proccess) {
@@ -19965,13 +19966,13 @@ void ccMenuCtrl::Disp()
             int df;
 
             if (mlPrev->index & 0x100) {
-                il = equipShopItemList[game->server];
+                il = equipShopItemListVol()[game->server];
             }
             else if (mlPrev->index & 0x800) {
-                il = magicShopItemList[game->server];
+                il = magicShopItemListVol()[game->server];
             }
             else {
-                il = itemShopItemList[game->server];
+                il = itemShopItemListVol()[game->server];
             }
 
             str[0] = 0;

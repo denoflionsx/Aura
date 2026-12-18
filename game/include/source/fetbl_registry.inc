@@ -14,5 +14,8 @@ static const PcTextTable pcTextTables_fetbl[] = {
     { "feTbl5", (void*)&feTbl5, sizeof(feTbl5), "h", 0, 0, 0 },
     { "feTbl6", (void*)&feTbl6, sizeof(feTbl6), "h", 0, 0, 0 },
     { "feTbl", (void*)&feTbl, sizeof(feTbl), "p", 0, 0, 0 },
+    { "vol1_feTbl4", (void*)&vol1_feTbl4, sizeof(vol1_feTbl4), "h", 0, 0, 0 },
+    { "vol1_feTbl6", (void*)&vol1_feTbl6, sizeof(vol1_feTbl6), "h", 0, 0, 0 },
+    { "vol1_feTbl", (void*)&vol1_feTbl, sizeof(vol1_feTbl), "p", 0, 0, 0 },
 };
-static PcTextRegistrar pcTextRegistrar_fetbl("fetbl", pcTextTables_fetbl, 11);
+static PcTextRegistrar pcTextRegistrar_fetbl("fetbl", pcTextTables_fetbl, 14);

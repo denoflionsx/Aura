@@ -88,5 +88,111 @@ int* magicShopItemList[imoq::kServerCount] = {
     magicShopItemList_01, magicShopItemList_02, magicShopItemList_03, magicShopItemList_04, magicShopItemList_05,
 };
 
+// ---- Vol. 1-3 tables (tools/gen_volume_tables.py: generated, edit the volN_ tables in mods) ----
+extern int volumeNum;
+
+static int vol1_itemShopItemList_04[ShopStockSlots] = {
+    0x000A0002, 0x000A0012, 0x000A0013, 0x000A0003, 0x000A0004, 0x000A0005, 0x000D0000, 0x000D0001, 0x000D0002, 0x000A0006, 0x000A0007, 0x000A0008,
+    0x000A0009, 0x000A000A, 0x000A000B, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol1_equipShopItemList_01[ShopStockSlots] = {
+    0x00000002, 0x00000003, 0x00010003, 0x00020001, 0x00020002, 0x00030003, 0x00040002, 0x00050001, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol1_magicShopItemList_03[ShopStockSlots] = {
+    0x000B0038, 0x000B003A, 0x000B0025, 0x000B0027, 0x000B0002, 0x000B0003, 0x000B0008, 0x000B0009, 0x000B000E, 0x000B000F, 0x000B0014, 0x000B0015,
+    0x000B001A, 0x000B001B, 0x000B0020, 0x000B0021, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol2_itemShopItemList_04[ShopStockSlots] = {
+    0x000A0002, 0x000A0012, 0x000A0013, 0x000A0003, 0x000A0004, 0x000A0005, 0x000D0000, 0x000D0001, 0x000D0002, 0x000A0006, 0x000A0007, 0x000A0008,
+    0x000A0009, 0x000A000A, 0x000A000B, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol2_equipShopItemList_01[ShopStockSlots] = {
+    0x00000002, 0x00000003, 0x00010003, 0x00020001, 0x00020002, 0x00030003, 0x00040002, 0x00050001, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol2_magicShopItemList_03[ShopStockSlots] = {
+    0x000B0038, 0x000B003A, 0x000B0025, 0x000B0027, 0x000B0002, 0x000B0003, 0x000B0008, 0x000B0009, 0x000B000E, 0x000B000F, 0x000B0014, 0x000B0015,
+    0x000B001A, 0x000B001B, 0x000B0020, 0x000B0021, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+static int vol3_equipShopItemList_01[ShopStockSlots] = {
+    0x00000002, 0x00000003, 0x00010003, 0x00020001, 0x00020002, 0x00030003, 0x00040002, 0x00050001, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+};
+
+int* vol1_equipShopItemList[imoq::kServerCount] = {
+    vol1_equipShopItemList_01, equipShopItemList_02, equipShopItemList_03, equipShopItemList_04, equipShopItemList_05,
+};
+
+int* vol1_itemShopItemList[imoq::kServerCount] = {
+    itemShopItemList_01, itemShopItemList_02, itemShopItemList_03, vol1_itemShopItemList_04, itemShopItemList_05,
+};
+
+int* vol1_magicShopItemList[imoq::kServerCount] = {
+    magicShopItemList_01, magicShopItemList_02, vol1_magicShopItemList_03, magicShopItemList_04, magicShopItemList_05,
+};
+
+int* vol2_equipShopItemList[imoq::kServerCount] = {
+    vol2_equipShopItemList_01, equipShopItemList_02, equipShopItemList_03, equipShopItemList_04, equipShopItemList_05,
+};
+
+int* vol2_itemShopItemList[imoq::kServerCount] = {
+    itemShopItemList_01, itemShopItemList_02, itemShopItemList_03, vol2_itemShopItemList_04, itemShopItemList_05,
+};
+
+int* vol2_magicShopItemList[imoq::kServerCount] = {
+    magicShopItemList_01, magicShopItemList_02, vol2_magicShopItemList_03, magicShopItemList_04, magicShopItemList_05,
+};
+
+int* vol3_equipShopItemList[imoq::kServerCount] = {
+    vol3_equipShopItemList_01, equipShopItemList_02, equipShopItemList_03, equipShopItemList_04, equipShopItemList_05,
+};
+
+// itemShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
+decltype(&itemShopItemList[0]) itemShopItemListVol()
+{
+    switch (volumeNum) {
+    case 1:
+        return vol1_itemShopItemList;
+    case 2:
+        return vol2_itemShopItemList;
+    }
+    return itemShopItemList;
+}
+
+// equipShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
+decltype(&equipShopItemList[0]) equipShopItemListVol()
+{
+    switch (volumeNum) {
+    case 1:
+        return vol1_equipShopItemList;
+    case 2:
+        return vol2_equipShopItemList;
+    case 3:
+        return vol3_equipShopItemList;
+    }
+    return equipShopItemList;
+}
+
+// magicShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
+decltype(&magicShopItemList[0]) magicShopItemListVol()
+{
+    switch (volumeNum) {
+    case 1:
+        return vol1_magicShopItemList;
+    case 2:
+        return vol2_magicShopItemList;
+    }
+    return magicShopItemList;
+}
+
+// ---- end of the Vol. 1-3 tables ----
+
 #include "pc_text.h"
 #include "source/shoplist_registry.inc" // (the asset overlay's text patching)

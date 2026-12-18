@@ -46,3 +46,9 @@ and string lengths. `tools/text_tables_extra.txt` lists additional tables.
 - Multi-line literals become arrays of strings. A missing string is `null`.
   Table references use the symbol name or a row such as `rtpcChat[3]`.
 - A mod can include only the tables it edits. Voice and cutscene tooling use the same registries.
+- Trades, shops, item boxes and the fountain's ranks were different on each retail disc. A table
+  Vol. 1, 2 or 3 had in another form has a copy named `volN_TABLE` beside the main one (Vol. 4's,
+  and every volume's that had the same): `vol1_npcDefTradeList` in `TEXT/tradelst.json`,
+  `vol1_ItemBoxList00` in `TEXT/itemlist.json`. A mod edits the copy for that volume. The copies
+  come from the matched decompilations in IMOQ_Decomp's history (`tools/gen_volume_tables.py`);
+  the game reads them through `TABLEVol()` (`game/include/source/voltables.h`).

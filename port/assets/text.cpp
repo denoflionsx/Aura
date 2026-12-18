@@ -2254,13 +2254,13 @@ void patch_items(Patcher& pt, const Json& tables, const std::string& unit)
         // The kind: from the unit's declarations as item_tables.py names them.
         std::string kind;
         if (unit == "tradelst") {
-            kind = name.find("RateTbl") != std::string::npos ? "short" : name == "tpcTradeList" ? "stack" : "trade";
+            kind = name.find("RateTbl") != std::string::npos ? "short" : name.find("tpcTradeList") != std::string::npos ? "stack" : "trade";
         }
         else if (unit == "charitem") {
             kind = "stack";
         }
         else if (unit == "fetbl") {
-            kind = name == "feTbl" ? "lookup" : "equipment";
+            kind = name == "feTbl" || name == "vol1_feTbl" ? "lookup" : "equipment";
         }
         else if (unit == "enelist") {
             kind = name == "ccEnemyListInfo" ? "lookup" : "enemy";
@@ -2843,8 +2843,10 @@ const char* const ITEM_LETTERS = "123456HAGBRDUXTE";
 
 enum class LabelKind { None, Item, Equipment, Enemy, Stack, Trade };
 
-LabelKind label_kind(const std::string& table, int* category)
+LabelKind label_kind(const std::string& volume_table, int* category)
 {
+    // (a Vol. 1-3 copy, volN_NAME (tools/gen_volume_tables.py), as its main table)
+    const std::string table = volume_table.size() > 5 && volume_table.rfind("vol", 0) == 0 && volume_table[4] == '_' ? volume_table.substr(5) : volume_table;
     static const std::regex item("^(areaItemList|DangerItemBoxList|SukaItemBoxList|ItemBoxList|idolItemList|idolSubItemList|itemShopItemList_|equipShopItemList_|magicShopItemList_)[0-9]+$");
     static const std::regex enemy("^enemyList[0-9]+$");
     if (std::regex_match(table, item)) {

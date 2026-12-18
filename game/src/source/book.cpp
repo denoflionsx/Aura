@@ -1,3 +1,4 @@
+#include "source/voltables.h"
 #include <vector>
 #include "source/testhook.h"
 #include <algorithm>
@@ -239,7 +240,7 @@ static inline int IsNpcOnline(int id)
 
 static ccItemList* GetTpcTradeList(int i)
 {
-    return tpcTradeList[i][0];
+    return tpcTradeListVol()[i][0];
 }
 
 // 20 party characters, 36 NPCs, 14 traders and six more NPCs

@@ -145,6 +145,7 @@ public:
 
     void SetDefaultWord();
     void InitTradeItem();
+    void RepairTradeItemVolume();
     int GetEquipmentNum(int id, int type);
     void ChangeEquipment(int id, int type, int e);
     void AddSkill(int pid, int n);

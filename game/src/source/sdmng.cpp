@@ -2,6 +2,7 @@
 enum { IMOQ_SAVEDATA_MAX = 0x10000 };
 extern "C" int imoq_savedata_file(unsigned char* out, int max);
 extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
+#include "source/voltables.h"
 #include <vector>
 #include "source/testhook.h"
 #include <algorithm>
@@ -869,7 +870,7 @@ int ccSaveSys::ReadSlot(int vol)
     const bool unified = vol == imoq::kUnifiedSaveVolume;
     // The card holds the PS2's layout (PC_SaveDataPack): read the file's bytes, check them, then
     // unpack them into the native records. In the four volumes' folder an Infection save may stand
-    // as it was (one the website's save converter copied over: the online branch's site/saves.html): it loads as
+    // as it was (one the save converter on the site copied over: site/saves.html): it loads as
     // Infection's own folder's do, the ccSaveDataEx block left as the title set it.
     const int want = vol > 1 ? PC_SAVE_SLOT_FILE_SIZE : PC_SAVE_FILE_SIZE;
     unsigned char* file = static_cast<unsigned char*>(ccMalloc(want));
@@ -1686,6 +1687,8 @@ void ccSaveData::Init(int flag)
 
         SetDefaultWord();
 
+        RepairTradeItemVolume();
+
         setCameraCtrlType(camType);
 
         ccPad::actuaterSw = vibration;
@@ -2115,7 +2118,7 @@ void ccSaveData::Init(int flag)
         for (int i = 1; i < 21; i++) {
             int j;
             il = GetSpcTradeList(i - 1);
-            tl = spcDefTradeList[i - 1];
+            tl = spcDefTradeListVol()[i - 1];
             for (j = 0; j < 16; j++) {
                 *il = tl->lst;
                 tl++;
@@ -2127,11 +2130,11 @@ void ccSaveData::Init(int flag)
             int j;
             if (i >= 48) {
                 il = saveDataEx->GetNpcTradeList(i - 48);
-                tl = npcDefTradeList[i];
+                tl = npcDefTradeListVol()[i];
             }
             else {
                 il = npcTradeList[i];
-                tl = npcDefTradeList[i];
+                tl = npcDefTradeListVol()[i];
             }
 
             for (j = 0; j < 16; j++) {
@@ -2144,7 +2147,7 @@ void ccSaveData::Init(int flag)
         for (int i = 0; i < 24; i++) {
             int j;
             for (j = 0; j < 3; j++) { // Retail tests list 0 for all three
-                if (tpcTradeList[i][0][0].category >= 0) {
+                if (tpcTradeListVol()[i][0][0].category >= 0) {
                     tpcTradeListSW[i][j] = 1;
                 }
                 else {
@@ -2152,6 +2155,40 @@ void ccSaveData::Init(int flag)
                 }
             }
         }
+    }
+
+#ifdef PC_PORT
+    extern "C" void ps2_log(const char* fmt, ...);
+#endif
+    // Saves from when every volume traded from Vol. 4's tables (the Super-ROM before
+    // tools/gen_volume_tables.py) hold Vol. 4's offers in a Vol. 1-3 game. A slot still as Vol.
+    // 4's table set it, and unlike this volume's, becomes this volume's; slots a trade changed stay.
+    void ccSaveData::RepairTradeItemVolume()
+    {
+        if (volumeNum < 1 || volumeNum > 3) {
+            return;
+        }
+        auto same = [](const ccItemList& a, const ccItemList& b) { return a.id == b.id && a.category == b.category && a.num == b.num; };
+        int fixed = 0;
+        auto repair = [&](ccItemList* il, const ccTradeList* vol4, const ccTradeList* mine) {
+            for (int j = 0; j < 16; j++) {
+                if (same(il[j], vol4[j].lst) && !same(il[j], mine[j].lst)) {
+                    il[j] = mine[j].lst;
+                    fixed++;
+                }
+            }
+        };
+        for (int i = 0; i < imoq::kPartyMemberCount; i++) {
+            repair(GetSpcTradeList(i), spcDefTradeList[i], spcDefTradeListVol()[i]);
+        }
+        for (int i = 0; i < 54; i++) {
+            repair(i >= 48 ? saveDataEx->GetNpcTradeList(i - 48) : npcTradeList[i], npcDefTradeList[i], npcDefTradeListVol()[i]);
+        }
+#ifdef PC_PORT
+        if (fixed) {
+            ps2_log("[save] Vol. %d trades: %d offers set from this volume's tables (were Vol. 4's)", volumeNum, fixed);
+        }
+#endif
     }
 
     void ccSaveData::SetTradeItemTown()
@@ -2163,7 +2200,7 @@ void ccSaveData::Init(int flag)
         for (int i = 1; i < 21; i++) {
             int j;
             il = GetSpcTradeList(i - 1);
-            tl = spcDefTradeList[i - 1];
+            tl = spcDefTradeListVol()[i - 1];
             for (j = 0; j < 16; j++) {
                 if (tl->sw) {
                     *il = tl->lst;
@@ -2177,11 +2214,11 @@ void ccSaveData::Init(int flag)
             int j;
             if (i >= 48) {
                 il = saveDataEx->GetNpcTradeList(i - 48);
-                tl = npcDefTradeList[i];
+                tl = npcDefTradeListVol()[i];
             }
             else {
                 il = npcTradeList[i];
-                tl = npcDefTradeList[i];
+                tl = npcDefTradeListVol()[i];
             }
 
             ilt = il;
@@ -2208,62 +2245,62 @@ void ccSaveData::Init(int flag)
                 switch (ca) {
                 case 0:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl1;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[0];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 1:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl2;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[1];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 3:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl4;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[3];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 4:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl5;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[4];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 5:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl6;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[5];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 2:
                     id = GetSpcParam(0)->equipment.weapon;
-                    fe = feTbl3;
-                    fe0 = feTbl1;
+                    fe = feTblVol()[2];
+                    fe0 = feTblVol()[0];
                     im = f_limitTbl[game->server + 15];
                     break;
                 case 6:
                     id = GetSpcParam(0)->equipment.head;
-                    fe = feTblH;
-                    fe0 = feTblH;
+                    fe = feTblVol()[6];
+                    fe0 = feTblVol()[6];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 7:
                     id = GetSpcParam(0)->equipment.body;
-                    fe = feTblA;
-                    fe0 = feTblA;
+                    fe = feTblVol()[7];
+                    fe0 = feTblVol()[7];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 8:
                     id = GetSpcParam(0)->equipment.arm;
-                    fe = feTblG;
-                    fe0 = feTblG;
+                    fe = feTblVol()[8];
+                    fe0 = feTblVol()[8];
                     im = f_limitTbl[game->server + 10];
                     break;
                 case 9:
                     id = GetSpcParam(0)->equipment.leg;
-                    fe = feTblB;
-                    fe0 = feTblB;
+                    fe = feTblVol()[9];
+                    fe0 = feTblVol()[9];
                     im = f_limitTbl[game->server + 10];
                     break;
                 }
