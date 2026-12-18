@@ -42,7 +42,7 @@ pub const FRAMES_PER_SECOND: u32 = 30;
 pub type PlayerId = u32;
 
 /// A player's AI party member's id: the player's in its top half, party slot `slot` (1 or 2) in
-/// its low bits, above every player's (a connection's number, below 0xF010).
+/// its low bits, above every player's (a connection's or place's number, below 0xF100).
 pub fn ai_id(owner: PlayerId, slot: u8) -> PlayerId {
     (owner << 16) | 0xFFF0 | (slot as PlayerId & 3)
 }

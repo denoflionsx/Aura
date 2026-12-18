@@ -388,7 +388,7 @@ first update manually if the current package predates `built.txt`.
 
 ## Limits
 
-- `max-players` at once (default 15; 500 measured at 8 ms frames); 16 places at once (towns don't count: they're relayed).
+- `max-players` at once (default 15; 500 measured at 8 ms frames); 256 places at once (fields and dungeon floors; a shared field is one place however many are in it; towns don't count: they're relayed).
 - 64 browser connections at once.
 - Every story boss and event area runs on the server. A party's story is its leader's: a boss
   waits up to 30 seconds for the party to reach its stage.
