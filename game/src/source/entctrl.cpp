@@ -379,7 +379,7 @@ static std::span<const int> Enemy_Group(int server, int category, int rank)
     if (server < 0 || server >= imoq::kServerCount || category < 0 || category >= ENEMY_LIST_CATEGORY_COUNT) {
         return {};
     }
-    const auto& group = ccEnemyListInfo[server][category];
+    const auto& group = Get_Enemy_List(volumeNum, server, category);
     if (!group.list || group.num <= 0) {
         return {};
     }

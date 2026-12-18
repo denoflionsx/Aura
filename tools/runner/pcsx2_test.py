@@ -43,7 +43,7 @@ TEST_SAVE_DIR = 'BASLUS-20564IMOQTEST'  # include/source/mcard.cpp kTestSaveDir
 # --test story keeps the save made after each group here (vol1_gNN.psu) as a starting point
 STORY_SAVES = Path(os.environ.get('IMOQ_STORY_SAVES', Path.home() / '.local/share/imoq/story_saves'))
 
-# Must match include/source/testhook.h
+# Must match game/include/source/testhook.h. The Super-ROM walkthrough has its own driver.
 MAGIC = 0x54534554
 HOOK_FIELDS = ('magic', 'boot', 'bootSlot', 'bootVolume', 'scene', 'frames', 'desktopIdle', 'playerReady', 'sceneSerial', 'desktopLaunch', 'toppageMode', 'toppageCursor', 'bbsReady', 'padOk', 'padCancel', 'menuId', 'menuSelect', 'menuPage', 'bookOpen', 'heapUsed', 'overlayReleases', 'overlayFreed', 'testSaveDir', 'playStreams', 'bootVoice', 'cardPort', 'padTap', 'trackAllocs', 'allocCycle', 'allocOverflow',
                *[f'censusCaller{i}' for i in range(8)], *[f'censusCount{i}' for i in range(8)], *[f'censusBytes{i}' for i in range(8)], 'command', 'arg', 'result', 'seq', 'dtMenuId', 'volume', 'erosion')
@@ -346,8 +346,8 @@ def linux_main(args):
     syms = elf_symbols()
     hook = syms.get('ccTestHook')
     pad = syms.get('ccPadInject')
-    if hook is None:
-        raise SystemExit('ccTestHook not in the ELF; rebuild')
+    if hook is None or pad is None:
+        raise SystemExit('This ELF lacks the legacy test hooks. For IMOQ use IMOQ_Decomp/tools/walkthrough/run.py with a --walkthrough build.')
     entry, word = elf_entry_word()
 
     py = shutil.which('python.exe')

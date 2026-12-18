@@ -2797,7 +2797,7 @@ ccMailData MailTbl[] = {
       "CC Corporation",
       23,
       15,
-      "\0\"The World\" has been updated to\0#YVer. 3.02#W. With this update,\0the following features have been\0added:\0\0Grunty Search:\0Grunties can now search for objects\0in the field.\0\0For more details, please see the\0Version Update Information listed\0on the BOARD.\0\0\0",
+      "\0\"The World\" has been updated to\0#YVer. 3.02#W.\0\0We have added a guide to\0#YGrunty Search#W on the BOARD.\0\0Find out how your Grunty can help\0you locate food, Magic Portals,\0and dungeon entrances.\0\0For details, please see Version\0Update Information on the BOARD.\0\0\0",
       { 0 },
       { 0 } },
     { 324,

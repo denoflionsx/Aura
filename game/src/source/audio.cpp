@@ -343,7 +343,7 @@ int Audio_control::SelectMode()
 {
     char colortitle[30] = "";
     char NO[10] = "";
-    char STR[20] = "";
+    char STR[32] = "";
     int Mode;
     Mode = 0;
 

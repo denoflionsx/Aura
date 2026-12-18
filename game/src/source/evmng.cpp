@@ -5891,18 +5891,11 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             }
 
             if (!saveData->parodyFlag && volumeNum < kMaxVolume) {
-                static const char* const kVolOpeningMpeg[4] = {
-                    "opening.pss",
-                    "opening2.pss",
-                    "opening3.pss",
-                    "opening4.pss",
-                };
-                volumeNum++;
-                ccStartEventConvert();
-                saveData->ConvGame();
-                ccAllSoundOff();
-                ccDecodeMpeg(const_cast<char*>(kVolOpeningMpeg[volumeNum - 1]), 1);
-                ccBreathThread(1);
+                if (saveData->LoadGame()) {
+                    ccAllSoundOff();
+                    Play_Volume_Opening(volumeNum);
+                    ccBreathThread(1);
+                }
                 ccWakeAllThread();
                 SetDtForbid(dtMenu, 0);
                 game->ChangeRequest(3, 7);
@@ -7396,16 +7389,15 @@ static void ccThEvHold(ccTscb* tscb)
 
 void ccStartThEvent()
 {
-    int grp;
     eventMng->registNpcNum = 0;
 
     eventMng->Init();
 
     ccClearGtHack();
 
-    for (grp = 0; grp < 450; grp++) {
-        if (ccEventWordValue(grp) & 0x8000000000000000L) {
-            ccEventWord(grp) |= 0x4000000000000000L;
+    for (int group = 0; group < std::ssize(eventTbl) * imoq::kEventBankSize; group++) {
+        if (ccEventWordValue(group) & imoq::kEventLockedBit) {
+            ccEventWord(group) |= imoq::kEventCompleteBit;
         }
     }
 }
@@ -7494,28 +7486,6 @@ void ccStartEvent(int vol, int sf)
         }
         grp = 300;
     }
-    ccEventWord(grp) |= 0x4000000000000000L;
-}
-
-void ccStartEventConvert()
-{
-    int grp;
-
-    switch (volumeNum) {
-    default:
-        grp = 0;
-        break;
-    case 2:
-        grp = 100;
-        break;
-    case 3:
-        grp = 200;
-        break;
-    case 4:
-        grp = 300;
-        break;
-    }
-
     ccEventWord(grp) |= 0x4000000000000000L;
 }
 
@@ -7640,7 +7610,6 @@ void ccThEvent(ccTscb* tscb)
             continue;
         }
         eventMng->actEvent = -1;
-        int grp;
 
         PC_StoryJump(); // port/game/debug_tools.cpp: --story-to, once in a town
         {
@@ -7652,7 +7621,7 @@ void ccThEvent(ccTscb* tscb)
         }
 
         if (PC_StoryFollowing()) {
-            int ev;
+            int grp, ev;
 
             while (PC_StoryNext(&grp, &ev)) {
                 int r = eventReplay(grp, ev);
@@ -7669,56 +7638,28 @@ void ccThEvent(ccTscb* tscb)
             }
         }
         else {
-            // Volume 2's groups; each pass stops once an event disables the manager
-            for (grp = 50; grp < 100; grp++) {
-                if (eventMng->enablePhase < 0) {
-                    break;
+            // Each volume's story precedes its sidequests. Earlier sidequests stay available.
+            const int main_bank = (volumeNum - 1) * 2;
+            for (int bank = 0; bank < imoq::kVolumeCount * 2; bank++) {
+                if (bank % 2 == 0 && bank != main_bank) {
+                    continue;
                 }
-                eventSub(grp);
-            }
-            for (grp = 150; grp < 200; grp++) {
-                if (eventMng->enablePhase < 0) {
-                    break;
+                for (int index = 0; index < imoq::kEventBankSize && eventMng->enablePhase >= 0; index++) {
+                    eventSub(bank * imoq::kEventBankSize + index);
                 }
-                eventSub(grp);
-            }
-            for (grp = 250; grp < 300; grp++) {
-                if (eventMng->enablePhase < 0) {
-                    break;
-                }
-                eventSub(grp);
-            }
-            // Active volume's main story bank (Vol 1: 0..49, Vol 2: 100..149, Vol 3: 200..249, Vol 4: 300..349)
-            const int mainBankStart = (volumeNum - 1) * 100;
-            for (grp = mainBankStart; grp < mainBankStart + 50; grp++) {
-                if (eventMng->enablePhase < 0) {
-                    break;
-                }
-                eventSub(grp);
-            }
-            for (grp = 350; grp < 400; grp++) {
-                if (eventMng->enablePhase < 0) {
-                    break;
-                }
-                eventSub(grp);
             }
         }
 
-        if (!saveData->parodyFlag) {
-            int m = 1;
-            if ((saveData->eventFlag[100] & 0x4000000000000000L) && !(saveData->eventFlag[101] & 0x4000000000000000L)) {
-                m = 0;
-            }
-            else if ((saveData->eventFlag[200] & 0x4000000000000000L) && !(saveData->eventFlag[203] & 0x4000000000000000L)) {
-                m = 0;
-            }
-            if ((saveData->eventFlag[203] & 0x4000000000000000L) && !(saveData->eventFlag[308] & 0x4000000000000000L)) {
-                m = 2;
-            }
-            if (m) {
-                for (grp = 400; grp < 500; grp++) {
-                    if (grp < 407 || grp >= 411 || m != 2) {
-                        eventSub(grp);
+        if (!saveData->parodyFlag && eventMng->enablePhase >= 0) {
+            const auto complete = [](int group) {
+                return (saveData->eventFlag[group] & imoq::kEventCompleteBit) != 0;
+            };
+            const bool opening = (complete(100) && !complete(101)) || (complete(200) && !complete(203));
+            const bool mistral_away = complete(203) && !complete(308);
+            if (!opening || mistral_away) {
+                for (int group = imoq::kMailBankStart; group < imoq::kMailBankEnd && eventMng->enablePhase >= 0; group++) {
+                    if (!mistral_away || group < 407 || group >= 411) {
+                        eventSub(group);
                     }
                 }
             }
@@ -7756,10 +7697,7 @@ static void eventSub(int grp)
     ccEvTbl* tbl;
     signed short* eot;
     int ev;
-    if (ccEventWordValue(grp) & 0x4000000000000000L) {
-        return;
-    }
-    if (ccEventWordValue(grp) & 0x8000000000000000L) {
+    if (ccEventWordValue(grp) & (imoq::kEventCompleteBit | imoq::kEventLockedBit)) {
         return;
     }
     tbl = FindEvent(grp);
@@ -7915,10 +7853,7 @@ void ccEventFlagSet(int grp)
     ccEvTbl* tbl;
     signed short* eot;
     int ev;
-    if (ccEventWordValue(grp) & 0x4000000000000000L) {
-        return;
-    }
-    if (ccEventWordValue(grp) & 0x8000000000000000L) {
+    if (ccEventWordValue(grp) & (imoq::kEventCompleteBit | imoq::kEventLockedBit)) {
         return;
     }
     tbl = FindEvent(grp);

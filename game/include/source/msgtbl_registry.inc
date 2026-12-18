@@ -10,7 +10,7 @@ static const PcTextField pcTextFields_ccEvMsgData[] = {
 static PcTextTypeRegistrar pcTextType_ccEvMsgData("ccEvMsgData", sizeof(ccEvMsgData), pcTextFields_ccEvMsgData, 3);
 
 static const short pcTextLengths_weaponMsg_01[] = { -1, 36, -1, 60, -1, 79 };
-static const short pcTextLengths_fairyMsg_01[] = { -1, 43, -1, 50, -1, 39, -1, 55 };
+static const short pcTextLengths_fairyMsg_01[] = { -1, 43, -1, 51, -1, 39, -1, 55 };
 static const short pcTextLengths_itemMsg_01[] = { -1, 71, -1, 61, -1, 90 };
 static const short pcTextLengths_magicMsg_01[] = { -1, 52, -1, 55, -1, 54 };
 static const short pcTextLengths_recordMsg_01[] = { -1, 43, -1, 75 };
