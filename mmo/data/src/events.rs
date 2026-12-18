@@ -227,6 +227,29 @@ enum Entry {
 #[derive(Debug, Default)]
 pub struct Problems(pub Vec<String>);
 
+// Bring Quarantine's scripts in line with the four-volume evtbl.cpp.
+fn update_volume_events(script: &mut Script) {
+    let volume = match script.table.as_str() {
+        "eventTblS216" | "eventTblS217" | "eventTblS218" | "eventTblS219" => 2,
+        "eventTblS316" => 3,
+        "eventTblM305" => {
+            for action in script.steps.iter_mut().flat_map(|step| &mut step.actions) {
+                if action.tag == 0x68 && matches!(action.args.as_slice(), [13, 11..=14]) {
+                    action.args[0] = 4;
+                }
+            }
+            return;
+        }
+        _ => return,
+    };
+    // SIGN quests stay available in later volumes.
+    for condition in script.header.iter_mut().chain(script.steps.iter_mut().flat_map(|step| &mut step.conditions)) {
+        if condition.tag == 39 && condition.args == [volume, 0] {
+            condition.args[1] = 1;
+        }
+    }
+}
+
 impl Events {
     /// The scripts from the last folder holding `TEXT/evtbl.json`; scripts that don't parse are
     /// left out and named in the problems.
@@ -256,7 +279,8 @@ impl Events {
                     }
                 };
                 match parse(group, row.str.as_deref().unwrap_or(""), table, words) {
-                    Ok(s) => {
+                    Ok(mut s) => {
+                        update_volume_events(&mut s);
                         ev.scripts.insert(group, s);
                     }
                     Err(e) => problems.0.push(e.to_string()),
@@ -270,6 +294,20 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_scripts_keep_sign_open_and_post_replies_to_the_right_thread() {
+        let mut sign = parse(165, "", "eventTblS216", &[39, 2, 0, 0, -1]).unwrap();
+        update_volume_events(&mut sign);
+        assert_eq!(sign.header[0].args, [2, 1]);
+        let mut sign = parse(265, "", "eventTblS316", &[0, 39, 3, 0, 0, 0, -1]).unwrap();
+        update_volume_events(&mut sign);
+        assert_eq!(sign.steps[0].conditions[0].args, [3, 1]);
+        let mut bbs = parse(204, "", "eventTblM305", &[0, 0, 104, 13, 11, 104, 13, 15, 0, -1]).unwrap();
+        update_volume_events(&mut bbs);
+        assert_eq!(bbs.steps[0].actions[0].args, [4, 11]);
+        assert_eq!(bbs.steps[0].actions[1].args, [13, 15]);
+    }
 
     #[test]
     fn a_script_parses_into_steps() {
