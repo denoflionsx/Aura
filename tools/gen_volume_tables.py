@@ -10,8 +10,8 @@ copied: that volume uses the main one. Lookups (arrays of tables) get per-volume
 point at the right ones, and each table the game reads gets TABLEVol(), the current volume's
 (volumeNum), declared in game/include/source/voltables.h.
 
-A volume without a table (Vol. 1 has no spcTradeLimitList), or with fewer rows (Vol. 1 has 48
-NPCs' and 17 party members' trades, not 54 and 20), takes the missing ones from the next volume.
+Missing rows come from the next volume. The pinned Super-ROM supplies the updated companion
+stock, starter gear and Bane scrolls while the volume-specific tables stay editable by mods.
 
     python3 tools/gen_volume_tables.py        (then tools/gen_text_registry.py)
 """
@@ -23,7 +23,7 @@ root = Path(__file__).resolve().parent.parent
 game = root / 'game'
 decomp = root / 'IMOQ_Decomp'
 # The matched decompilations' final commits: Infection, Mutation, Outbreak, Quarantine.
-COMMITS = {1: '53663e4ff', 2: 'd4ec56441', 3: '77f37f3be', 4: 'ec4929373'}
+COMMITS = {1: '53663e4ff', 2: '16ae2f99c', 3: '34ca5148d', 4: '731b1e5cd'}
 # unit: tables the game reads through TABLEVol()
 UNITS = {
     'tradelst': ['npcDefTradeList', 'spcDefTradeList', 'tpcTradeList', 'spcTradeLimitList'],
@@ -98,7 +98,7 @@ class Table:
 
 def tables(text):
     out = {}
-    for m in re.finditer(r'^(static\s+)?([A-Za-z_][\w:]*\*?)\s+(\w+)\s*((?:\[[^\]]*\])+)\s*=\s*\{', text, flags=re.M):
+    for m in re.finditer(r'^(static\s+)?(?:const\s+)?([A-Za-z_][\w:]*\*?)\s+(\w+)\s*((?:\[[^\]]*\])+)\s*=\s*\{', text, flags=re.M):
         i = m.end() - 1
         depth = 0
         for j in range(i, len(text)):
@@ -122,8 +122,12 @@ def generate(unit):
     if BEGIN in text:
         text = text[:text.index(BEGIN)].rstrip() + '\n\n' + text[text.index(END) + len(END):].lstrip('\n')
     include = lambda p: (game / 'include' / p).read_text(encoding='utf-8') if (game / 'include' / p).exists() else None
-    current = tables(expand(strip(text), include))
+    marker = '#include "pc_text.h"'
+    current = tables(expand(strip(text.partition(marker)[0]), include))
     vols = {v: volume_tables(unit, v) for v in COMMITS}
+    if unit in ('shoplist', 'tradelst'):
+        source = git_show('HEAD', f'src/source/{unit}.cpp')
+        imoq = tables(expand(strip(source), lambda _: None))
     lookups = {n for n, t in current.items() if any(w in current for w in t.names())}
     copies = {1: {}, 2: {}, 3: {}}  # vol -> name -> Table (the copy, as written)
     lines = [BEGIN, 'extern int volumeNum;', '']
@@ -136,6 +140,12 @@ def generate(unit):
                 continue  # as Vol. 4's (or its first rows, a party or NPC count ago): the main table
             if mine is None:
                 continue  # (TABLEVol() takes the next volume's)
+            if name == 'spcDefTradeList':
+                mine.body = imoq[name].rows()[vol - 1]
+            elif name == 'equipShopItemList_01':
+                mine = imoq[name]
+            elif name == 'magicShopItemList_03':
+                mine = imoq['magicShopItemList_03BeforeOutbreak']
             rows = mine.rows()
             want = len(cur.rows())
             if len(rows) < want and '{' in cur.body[1:]:  # fewer rows: the next volume's
@@ -193,7 +203,6 @@ def generate(unit):
         lines.append('')
         decls.append(f'{ret} {name}Vol();')
     lines.append(END)
-    marker = '#include "pc_text.h"'
     block = '\n'.join(lines) + '\n\n'
     at = text.index(marker) if marker in text else len(text)
     text = text[:at] + block + text[at:]

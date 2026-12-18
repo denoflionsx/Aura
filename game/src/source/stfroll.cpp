@@ -311,7 +311,10 @@ static inline const char* CcsName()
 
 static inline ccSRDataGrp* ActiveSrDataGrp()
 {
-    return (volumeNum == 1) ? g_srDataGrpVol1 : g_srDataGrp;
+    if (volumeNum == 1) {
+        return g_srDataGrpVol1;
+    }
+    return volumeNum == 2 ? g_srDataGrpVol2 : g_srDataGrp;
 }
 
 ccThStaffRollCtrl::ccThStaffRollCtrl()

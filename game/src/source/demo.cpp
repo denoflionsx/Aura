@@ -2,7 +2,7 @@
 #include "source/namemsg.h"
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
-#include "source/evmng.h"
+#include "source/mpeg.h"
 #include "source/filelib.h"
 #include "source/mother.h"
 #include "source/opening.h"
@@ -41,6 +41,7 @@ void ccThDemo(void* data)
     int cnt;
     ccTscb* tsm;
     int flg = 0, ExitFlg = 0;
+    bool start_volume = false;
     ccOpening_Control* open;
     tsm = (ccTscb*)data;
     tsm->name = "DEMO";
@@ -114,14 +115,9 @@ void ccThDemo(void* data)
             break;
 
         case 3:
-            saveData->LoadGame();
-            ccTestApplyBootOptions();
-            ExitFlg = 1;
-            break;
-
         case 4:
-            ccStartEventConvert();
-            saveData->ConvGame();
+            start_volume = saveData->LoadGame();
+            ccTestApplyBootOptions();
             ExitFlg = 1;
             break;
 
@@ -142,6 +138,12 @@ void ccThDemo(void* data)
     saveSys->EndReq();
 
     tsm->Breath(2);
+    if (start_volume && !saveData->parodyFlag) {
+        dtMenu->SetDispFlag(0);
+        ccAllSoundOff();
+        Play_Volume_Opening(volumeNum);
+        tsm->Breath(1);
+    }
 
     game->ChangeRequest(3, 7);
     for (;;) {
