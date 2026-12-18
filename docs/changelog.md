@@ -9,6 +9,7 @@ can't be shown (it starts the game's colour codes).
 ## 2026-12-18
 - Ctrl+F1 to Ctrl+F3 choose a heal target. F2 still opens graphics settings.
 - The default picture is 4:3. Choose Widescreen for 16:9.
+- Online: the tutorial's Goblin no longer fights back during Orca's battle lesson. In the original game it stands still however often you strike it while Orca holds it, but the server let it swing back each time it was hit, which wore new characters down to 1 HP. A server update is enough for this; updated games also tell the server when a hold is a scene's.
 - MMO server: losing a story fight (the party's wipe gates everyone out to town) no longer counts it as won. The fight plays again when you go back, as after a dropped connection.
 - Save anywhere writes a whole save again, as the save screen does: the party block from Mutation on and the save's extra file came along only with the save screen's saves.
 - The save converter (saves.html) brings in saves from all four original games, PCSX2 cards or .psu exports, next to Aura's own: pick which of the 12 files each goes in. Clear saves start the next volume, as the next disc would have. Infection saves need this version.

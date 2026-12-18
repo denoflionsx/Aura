@@ -2729,3 +2729,50 @@ fn nobody_is_downed_in_the_tutorial_field() {
         }
     }
 }
+
+#[test]
+fn the_lessons_goblin_never_swings_however_long_its_struck() {
+    // Orca's lesson holds the tutorial's Goblin each frame (evmng.cpp: ccThEvHold) in a puppet
+    // show, where the game's thinks keep a held enemy still (enemy.cpp: mycon->hold &&
+    // eventMng->puppetShow): struck for a whole minute it never swings. The hold says so
+    // (proto::HOLD_SCENE); in the tutorial's field any hold does (games from before it). A skill's
+    // hold elsewhere lets one struck hit back, as in the game.
+    let t = tables();
+    for (tutorial, p1, swings_back) in [(true, 0, false), (false, proto::HOLD_SCENE, false), (true, proto::HOLD_SCENE, false), (false, 0, true)] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.zone.no_death = tutorial;
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 30, 10, Element::default(), Gear::default());
+        p.hp = 1_000_000;
+        p.max_hp = 1_000_000;
+        f.enter(p);
+        for _ in 0..field::ENTRY_FRAMES {
+            f.step();
+        }
+        let id = f.zone.spawn(0, [80.0, 0.0, 0.0], 0.0).unwrap();
+        f.zone.enemies[0].max_hp = 1_000_000;
+        f.zone.enemies[0].hp = 1_000_000;
+        let (mut swung, mut struck) = (0, 0);
+        for step in 0..(60 * 30) {
+            let out = f.take_affect(1, &Affect { id: field::wire_id(id), t: 5, p: [0, p1, 0] });
+            assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused"))), "{out:?}");
+            if step % 10 == 0 {
+                f.take_affect(1, &Affect { id: field::wire_id(id), t: proto::T_HIT, p: [10, 1, 0] });
+            }
+            f.step();
+            let e = &mut f.zone.enemies[0];
+            if e.hp < e.max_hp {
+                struck += 1;
+                e.hp = e.max_hp; // (struck, never killed)
+            }
+            if e.act == 6 {
+                swung += 1;
+            }
+        }
+        assert!(struck > 30, "its hits landed ({struck})");
+        if swings_back {
+            assert!(swung > 0, "a skill's hold outside a scene: it hits back");
+        } else {
+            assert_eq!(swung, 0, "the lesson's hold (tutorial field {tutorial}, p1 {p1}): it never swings");
+        }
+    }
+}

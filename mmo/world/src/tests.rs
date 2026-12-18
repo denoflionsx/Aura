@@ -1833,6 +1833,47 @@ fn event_boxes_hold_their_own_items() {
     assert_eq!(crate::dungeon::room_item_code(0x45 << 16 | 123), u32::from_be_bytes(*b"E123"));
 }
 
+/// Struck again and again while held, beside the player: the enemy's swings at them.
+fn swings_when_struck_while_held(scene: bool) -> usize {
+    let t = tables();
+    let mut z = Zone::new(t.clone(), 3);
+    z.add_player(player(&t, [80.0, 0.0, 0.0]));
+    let e = z.spawn(0, [0.0, 0.0, 0.0], 0.0).unwrap();
+    z.enemies[0].max_hp = 1_000_000;
+    z.enemies[0].hp = 1_000_000;
+    z.players[0].hp = 1_000_000;
+    z.players[0].max_hp = 1_000_000;
+    z.take_events();
+    let (mut swings, mut landed) = (0, 0);
+    for f in 0..(60 * FRAMES_PER_SECOND) {
+        assert!(z.player_hold(7, e, scene), "scene {scene}: hold refused at frame {f}");
+        if f % 20 == 0 {
+            z.player_hit(7, e, 1);
+        }
+        z.step();
+        let max = z.enemies[0].max_hp;
+        z.enemies[0].hp = max; // (struck, never killed)
+        for ev in z.take_events() {
+            match ev {
+                Event::Hit { by: Who::Enemy(_), .. } => swings += 1,
+                Event::Hit { by: Who::Player(_), dmg, .. } if dmg > 0 => landed += 1,
+                _ => {}
+            }
+        }
+    }
+    assert!(landed > 20, "the player's hits landed ({landed})");
+    swings
+}
+
+#[test]
+fn a_scene_held_enemy_never_hits_back() {
+    // Orca's lesson (the tutorial's Goblin): the game's thinks keep a held enemy still in a puppet
+    // show (enemy.cpp: mycon->hold && eventMng->puppetShow), however often it's struck; a
+    // skill's hold outside one lets it hit back.
+    assert_eq!(swings_when_struck_while_held(true), 0, "a scene's hold: no swing back");
+    assert!(swings_when_struck_while_held(false) > 0, "a skill's hold: it hits back, as in the game");
+}
+
 #[test]
 fn a_held_enemy_neither_moves_nor_hits() {
     // (gap 3, G3: Orca's lesson holds the tutorial's Goblin, EntryAffect 5 each frame)
@@ -1844,7 +1885,7 @@ fn a_held_enemy_neither_moves_nor_hits() {
     let start = z.enemies[0].pos;
     let mut hits = 0;
     for _ in 0..(10 * FRAMES_PER_SECOND) {
-        assert!(z.player_hold(7, e));
+        assert!(z.player_hold(7, e, true));
         z.step();
         hits += z.take_events().iter().filter(|ev| matches!(ev, Event::Hit { by: Who::Enemy(_), .. })).count();
     }
@@ -1858,5 +1899,5 @@ fn a_held_enemy_neither_moves_nor_hits() {
     assert!(hits > 0);
     // far beyond any skill's reach: refused
     z.players[0].pos = [90000.0, 0.0, 0.0];
-    assert!(!z.player_hold(7, e));
+    assert!(!z.player_hold(7, e, true));
 }

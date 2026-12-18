@@ -133,6 +133,10 @@ pub const T_SHOW_ONLY: i32 = 1000;
 pub const T_KILLED: i32 = 2000;
 /// A player's Data Drain on an enemy.
 pub const T_DRAIN: i32 = 13;
+/// A hold (type 5)'s p1 when a scene plays in the holder's game (net_enemies.cpp: the event's
+/// hold, evmng.cpp ccThEvHold): the enemy stays still, as the game's thinks keep a held one in a
+/// puppet show (Enemy::hold).
+pub const HOLD_SCENE: i32 = 1;
 /// Protection a player's hit wore (their game's count: the server wears its own).
 pub const T_PROTECT: i32 = 3000;
 /// The story's boss (net_enemies.cpp, milestone 6d): its HP, most HP and 1 while it's there;

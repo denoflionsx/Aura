@@ -259,6 +259,8 @@ pub struct Enemy {
     /// Ticks still held by a player's skill (`hold`: the game's hold each frame, which reaches
     /// the server in batches)
     pub hold_ticks: u8,
+    /// That hold is a scene's (a puppet show in the holder's game: `Enemy::hold`).
+    pub scene_hold: bool,
     /// `ccCheckDrainEnemy`: a race's first kind (no protection, no Data Drain).
     pub drained_kind: bool,
 }
@@ -436,6 +438,7 @@ impl Enemy {
             dead: 0,
             drain_cnt: 0,
             hold_ticks: 0,
+            scene_hold: false,
             drained_kind: tables.drained_kind(kind),
             table,
         };
@@ -559,8 +562,20 @@ impl Enemy {
     /// Held in place (`condition.hold`: a player's skill, `EntryAffect` 5, which the game sets
     /// each frame and clears after each tick): for the next `HOLD_TICKS`, as its messages come in
     /// batches over the network.
-    pub fn hold(&mut self) {
+    ///
+    /// `scene`: the holder's game plays a scene (its event's hold, `ccThEvHold`: Orca's lesson on
+    /// the tutorial's Goblin). The game's thinks keep a held enemy still only in a puppet show
+    /// (`mycon->hold && eventMng->puppetShow`), and otherwise let one struck while held hit back:
+    /// the server has no show of its own, so the hold says (`stilled`).
+    pub fn hold(&mut self, scene: bool) {
         self.hold_ticks = HOLD_TICKS;
+        self.scene_hold = scene;
+    }
+
+    /// `mycon->paralysis || mycon->sleep || (mycon->hold && eventMng->puppetShow)`: still, with a
+    /// scene's hold standing for the puppet show (`hold`).
+    pub(crate) fn stilled(&self) -> bool {
+        self.ct.still() || (self.ct.hold != 0 && self.scene_hold && self.hold_ticks > 0)
     }
 
     /// One frame: the tick, the step and the animation.
@@ -578,10 +593,13 @@ impl Enemy {
             return Vec::new();
         }
         if self.hold_ticks > 0 {
-            self.hold_ticks -= 1;
             self.ct.hold = 1;
         }
         self.tick(view, rng);
+        if self.hold_ticks > 0 {
+            self.hold_ticks -= 1;
+            self.scene_hold &= self.hold_ticks > 0;
+        }
         self.step_move(world, rng);
         self.animate(view)
     }
@@ -1050,7 +1068,7 @@ impl Enemy {
         match self.act {
             0 => {
                 self.act_cnt = short(self.act_cnt + 1);
-                if self.ct.still() {
+                if self.stilled() {
                     return;
                 }
                 if self.ct.hold != 0 {
@@ -1160,7 +1178,7 @@ impl Enemy {
                 self.act_cnt = short(self.act_cnt + 1);
                 self.damage_cnt = short(self.damage_cnt + 1);
                 if self.action_flag {
-                    if self.ct.still() {
+                    if self.stilled() {
                         self.set_plain(0);
                     } else if t.atk_range_a != 0.0 {
                         if self.race_id == 0 || self.life_rate < 0.5 || e_rand(rng) & 3 == 0 {
@@ -1220,7 +1238,7 @@ impl Enemy {
         if self.ct.hold != 0 || self.ct.still() {
             self.speed = 0.0;
         }
-        if (self.ct.still()) && !(6..=9).contains(&self.act) {
+        if self.stilled() && !(6..=9).contains(&self.act) {
             self.clear_target();
             self.set_plain(0);
         }
