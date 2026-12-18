@@ -776,9 +776,13 @@ void draw_menu()
     if (ImGui::BeginMenu("Debug")) {
         ImGui::MenuItem("Performance", nullptr, &g_visible);
         ImGui::MenuItem("Party members", nullptr, &g_party_visible);
+#if IMOQ_TEST_SWITCHES // (testing tools: not in shipped builds)
         ImGui::MenuItem("Warp", nullptr, &g_warp_visible);
         ImGui::Separator();
         if (ImGui::MenuItem("Save anywhere (slot 12)")) ps2::request_debug_save();
+#else
+        ImGui::Separator();
+#endif
         if (ImGui::MenuItem("GS capture")) { gs::request_capture(); ps2::vu::request_capture(); }
         ImGui::EndMenu();
     }

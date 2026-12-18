@@ -2,6 +2,15 @@ cmake_minimum_required(VERSION 3.24)
 project(Aura LANGUAGES C CXX)
 
 option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
+# Testing switches: the IMOQ_TEST_* variables, the debug options (--debug-strong, --debug-mode,
+# --test-hook, --warp-to ...) and the Debug menu's Warp and Save anywhere. On for development and
+# for smoke tests. tools/package.py turns it off for distribution (docs/testing.md).
+option(IMOQ_TEST_SWITCHES "Testing switches (IMOQ_TEST_* and the debug options); off in shipped builds" ON)
+if(IMOQ_TEST_SWITCHES)
+    add_compile_definitions(IMOQ_TEST_SWITCHES=1)
+else()
+    add_compile_definitions(IMOQ_TEST_SWITCHES=0)
+endif()
 set(IMOQ_HOST "sdl" CACHE STRING "Platform backend: sdl, headless or web (the browser build, docs/web.md)")
 set_property(CACHE IMOQ_HOST PROPERTY STRINGS sdl headless web)
 option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)

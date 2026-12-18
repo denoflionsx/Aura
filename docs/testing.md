@@ -4,6 +4,10 @@ Keep each run in its own directory. Copy any memory card you need and set `IMOQ_
 
 ## Builds and self-tests
 
+Development builds enable `IMOQ_TEST_SWITCHES` by default. The packager disables test variables,
+debug options, Warp and Save anywhere. For a test package, pass `--test-switches` with a separate
+`--build-dir`. Use `--drain-anything` to skip Protect Break or `--debug-items` for condition cards and Banes.
+
 Use a fresh build directory for each [preset](building.md#native-builds). The runtime tests run with `IMOQ_BUILD_GAME=OFF`. They need no game data.
 
 ```sh

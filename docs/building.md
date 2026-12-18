@@ -118,6 +118,8 @@ done
 python3 -I tools/package.py all --out dist
 ```
 
+The packager configures `-DIMOQ_TEST_SWITCHES=OFF`. For a test build, see [testing](testing.md).
+
 The archives include the SDL game, Aura Studio and third-party licenses. Use a single target such as
 `linux-arm64` in place of `all` to package only that build. Build the [browser player](web.md) separately.
 Game data stays on your machine.

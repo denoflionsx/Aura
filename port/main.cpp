@@ -106,6 +106,15 @@ struct Args {
     host::Options host;
 };
 
+void set_env(const char* name, const char* value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    setenv(name, value, 1);
+#endif
+}
+
 void usage(const char* exe)
 {
     std::fprintf(stderr,
@@ -159,6 +168,8 @@ void usage(const char* exe)
         "                 Sand), floor F of its dungeon, room R there; or the Warp window, ` menu ($IMOQ_WARP)\n"
         "  --story-to G   debugging: once in a town, the main story before script group G is done\n"
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
+        "  --drain-anything  debugging: Data Drain without a protect break first ($IMOQ_DRAIN_ANY)\n"
+        "  --debug-items     debugging: Kite carries the condition cards and Banes ($IMOQ_DEBUG_ITEMS)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
         "  --test-hook [PORT]  testing: serve the test hook to tools/runner/port_test.py over PINE\n"
@@ -188,7 +199,7 @@ struct ConfigKey {
 };
 const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
-    { "coop", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
+    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
     { "replay-input", true }, { "frames", true },
     { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "dump-textures", true },
     { "assets", true },
@@ -519,6 +530,12 @@ bool parse(int argc, char** argv, Args& args)
             setenv("IMOQ_STORY_TO", v, 1);
 #endif
         }
+        else if (a == "--drain-anything") {
+            set_env("IMOQ_DRAIN_ANY", "1");
+        }
+        else if (a == "--debug-items") {
+            set_env("IMOQ_DEBUG_ITEMS", "1");
+        }
         else if (a == "--debug-strong") {
             // Read by port/game/debug_tools.cpp.
 #ifdef _WIN32
@@ -716,6 +733,41 @@ int dump_all_textures(const std::filesystem::path& dir)
 
 } // namespace
 
+#if !IMOQ_TEST_SWITCHES
+#ifdef _WIN32
+#define IMOQ_ENVIRON _environ
+#else
+extern char** environ;
+#define IMOQ_ENVIRON environ
+#endif
+// Clear testing switches after parsing command-line and config options.
+void drop_test_switches()
+{
+    static const char* const kNames[] = { "IMOQ_DEBUG_STRONG", "IMOQ_DEBUG_MODE", "IMOQ_DEBUG_ITEMS", "IMOQ_DRAIN_ANY", "IMOQ_AUTO_TEXT",
+        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
+        "IMOQ_DEBUG_SAVE_AT", "IMOQ_DEBUG_SAVE_SLOT", "IMOQ_FAST" };
+    std::vector<std::string> drop;
+    for (char** e = IMOQ_ENVIRON; e && *e; e++) {
+        std::string name(*e, std::strcspn(*e, "="));
+        bool test = name.rfind("IMOQ_TEST_", 0) == 0;
+        for (const char* n : kNames) {
+            test = test || name == n;
+        }
+        if (test) {
+            drop.push_back(name);
+        }
+    }
+    for (const std::string& name : drop) {
+#ifdef _WIN32
+        _putenv_s(name.c_str(), "");
+#else
+        unsetenv(name.c_str());
+#endif
+        std::fprintf(stderr, "%s: a testing switch, not in this build (ignored)\n", name.c_str());
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
 #ifdef IMOQ_UI_MODS
@@ -765,6 +817,9 @@ int main(int argc, char** argv)
             return 2;
         }
     }
+#if !IMOQ_TEST_SWITCHES
+    drop_test_switches();
+#endif
     if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
         if (!pine::start(std::atoi(hook))) {
             std::fprintf(stderr, "the test hook can't listen on port %s\n", hook);

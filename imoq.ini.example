@@ -28,5 +28,7 @@
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World
 # debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)
+# drain-anything = false      ; Data Drain without Protect Break
+# debug-items = false         ; carry condition cards and Banes
 # record-input = input.rec
 # replay-input = input.rec

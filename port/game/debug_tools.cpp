@@ -25,6 +25,7 @@
 #include "source/event.h"
 #include "source/gamectrl.h"
 #include "source/party.h"
+#include "source/entctrl.h"
 #include "source/spcchar.h"
 #include "source/spc.h"
 #include "source/menu.h"
@@ -49,7 +50,7 @@ void PC_HeadsFrame();                          // heads.cpp: the party's heads f
 namespace {
 
 int g_area = -1, g_floor = -1, g_room = -1;
-int g_step; // 0 not parsed, 1 to the field, 2 into the dungeon, 3 to the floor, 4 to the room, 5 done
+int g_step; // 0 not parsed, 1 field, 2 dungeon, 3 floor, 4 room, 5 done, 6 special room
 int g_wait; // frames Kite has been free where he is (a scene settles first)
 bool g_listed;
 
@@ -172,7 +173,7 @@ void game_warp_to(int area, int floor, int room) // the game's hook (game_hooks.
 int game_warp_info(int* here, int* points, int max, int* busy)
 {
     here[0] = here[1] = here[2] = here[3] = -1;
-    *busy = g_step > 0 && g_step < 5;
+    *busy = g_step > 0 && g_step != 5;
     if (!saveData || !game || !worldman || !eventMng) {
         return 0;
     }
@@ -192,14 +193,13 @@ int game_warp_info(int* here, int* points, int max, int* busy)
     return n;
 }
 
-// IMOQ_TEST_GATE=A,B,C (testing): once Kite is free in a town, the Chaos Gate to keywords A, B, C
-// (word ids, as WORLD_MAN::SetGenerateCode takes them): an ordinary keyword field.
+// IMOQ_TEST_GATE=A,B,C[,S] gates to keyword ids A,B,C from town S (0-4, default here).
 void test_gate()
 {
-    static int state = -1, w[3], wait;
+    static int state = -1, w[3], server = -1, wait;
     if (state < 0) {
         const char* e = getenv("IMOQ_TEST_GATE");
-        state = e && sscanf(e, "%d,%d,%d", &w[0], &w[1], &w[2]) == 3 ? 1 : 0;
+        state = e && sscanf(e, "%d,%d,%d,%d", &w[0], &w[1], &w[2], &server) >= 3 ? 1 : 0;
     }
     if (state != 1 || !saveData || !game || !worldman || game->area != 0 || !free_to_move()) {
         wait = 0;
@@ -226,6 +226,12 @@ void test_gate()
         }
     }
     if (add && ccTestWorld && ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
+        return;
+    }
+    if (server >= 0 && server < 5 && server != game->GetServer()) {
+        ps2_log("[warp] IMOQ_TEST_GATE: to server %d's town first (this is %d's)", server, game->GetServer());
+        wait = 0;
+        game->ChangeArea(0, server);
         return;
     }
     state = 2; // (first: the scene change may not come back here)
@@ -273,6 +279,23 @@ void PC_DebugWarpFrame()
         saveData->AddItem(0, g_give_item[0], g_give_item[1], g_give_item[2]);
         ps2_log("[warp] Kite is given %d of item %d (category %d)", g_give_item[2], g_give_item[1], g_give_item[0]);
     }
+    // IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to.
+    static const char* warps = getenv("IMOQ_TEST_WARPS");
+    if (warps && *warps && g_step == 5 && !g_asked && g_area > 0 && game && worldman && game->area == 2) {
+        static int free_for;
+        if (game->request[0] || game->inBattle || !game->enableReset) {
+            free_for = 0;
+        }
+        else if (++free_for > 300) {
+            free_for = 0;
+            g_ask[0] = g_area;
+            g_ask[1] = atoi(warps);
+            g_ask[2] = -1;
+            g_asked = 1;
+            const char* comma = strchr(warps, ',');
+            warps = comma ? comma + 1 : "";
+        }
+    }
     if (g_asked && saveData && game && worldman) {
         g_asked = 0;
         g_area = g_ask[0];
@@ -285,6 +308,40 @@ void PC_DebugWarpFrame()
     if (g_step == 4 && game && worldman && game->area == 2 && game->GetBlock() == g_room && !game->request[0]) {
         ps2_log("[warp] in room %d", g_room); // there: whatever happens in it (a fight, a scene)
         g_step = 5;
+        const char* sp = getenv("IMOQ_WARP_SPECIAL");
+        if (sp && *sp && *sp != '0') { // then on through its special room, as the door does (world_man.cpp: -255)
+            g_step = 6;
+        }
+        return;
+    }
+    if (g_step == 6 && free_to_move()) {
+        g_step = 5;
+        int a = worldman->eventAreaNumber;
+        ps2_log("[warp] through event area %d's special room", a);
+        switch (a) {
+        case 27:
+            game->ChangeArea(1, 1);
+            game->ChangeArea(1, 2); // (retail falls through)
+            break;
+        case 46:
+            game->ChangeArea(1, 2);
+            break;
+        case 73:
+            game->ChangeArea(1, 4);
+            break;
+        case 47:
+            game->ChangeArea(1, 10);
+            break;
+        case 108:
+            game->ChangeArea(1, 9);
+            break;
+        case 66:
+            game->ChangeArea(1, 67);
+            break;
+        default:
+            ps2_log("[warp] event area %d has no special room", a);
+            break;
+        }
         return;
     }
     if (g_step >= 5 || !free_to_move()) {
@@ -408,6 +465,53 @@ int PC_DebugAutoText()
     return on && ++frames % 20 == 0;
 }
 
+// IMOQ_STORY_MAP=G logs scenes and boss registrations without running the events.
+extern ccEvTbl* eventTbl[10];
+void story_map()
+{
+    static int grp = -2;
+    if (grp == -2) {
+        const char* e = getenv("IMOQ_STORY_MAP");
+        grp = e && *e ? atoi(e) : -1;
+    }
+    if (grp < 0 || grp >= 10 * imoq::kEventBankSize || !eventMng) {
+        return;
+    }
+    int g = grp;
+    grp = -1;
+    signed short* start = eventTbl[g / imoq::kEventBankSize][g % imoq::kEventBankSize].tbl;
+    signed short* eot = start;
+    if (!eot) {
+        return;
+    }
+    ccEvCurrentOpen keep = eventMng->currentOpen;
+    eventMng->CheckOpen(eot, g, -1, 0);
+    eventMng->ClearCurrentOpen();
+    for (int ev = 0; ev < 62 && *eot != -1; ev++) {
+        while (*eot == -2) {
+            eot = eventMng->SetCurrentOpen(eot);
+        }
+        signed short* at = eot;
+        eventMng->CheckOpen(eot, g, ev, 0);
+        eventMng->Execute(eot, g, ev, 0);
+        int boss = -1;
+        for (signed short* q = at; eot - q >= 3; q++) {
+            if (q[0] == 11 && q[1] == 7) {
+                boss = q[2];
+            }
+        }
+        ccEvScene& sc = eventMng->currentOpen.scene;
+        ps2_log(
+            "[story] map %d.%d: table %td-%td, area %d town %d field %d dungeon %d floor %d block %d, phase %d%s",
+            g, ev, at - start, eot - start, sc.area, sc.town, sc.field, sc.dungeon, sc.floor, sc.block, eventMng->currentOpen.phase.phase, boss >= 0 ? " BOSS" : ""
+        );
+        if (boss >= 0) {
+            ps2_log("[story] map %d.%d registers boss %d", g, ev, boss);
+        }
+    }
+    eventMng->currentOpen = keep;
+}
+
 // --story-to G (IMOQ_STORY_TO): once in a town, the main story before script group G is done,
 // flags only, as the game does for a later volume (evmng.cpp: ccStartEvent).
 // evmng.cpp (the event thread, each frame): --story-to G, once, in a town: the main story's groups
@@ -416,10 +520,24 @@ int PC_DebugAutoText()
 // 62, what the next group waits for), so G can start at once.
 void PC_StoryJump()
 {
+    story_map();
     static int target = -2;
     if (target == -2) {
         const char* e = getenv("IMOQ_STORY_TO");
         target = e && *e ? atoi(e) : -1;
+    }
+    // IMOQ_STORY_UNDO=G reopens groups G through 49 on arrival in town.
+    static int undo = -2;
+    if (undo == -2) {
+        const char* e = getenv("IMOQ_STORY_UNDO");
+        undo = e && *e ? atoi(e) : -1;
+    }
+    if (undo > 0 && saveData && game && worldman && game->area == 0) {
+        for (int grp = undo; grp < 50; grp++) {
+            saveData->eventFlag[grp] = 0;
+        }
+        ps2_log("[story] IMOQ_STORY_UNDO=%d: groups %d to 49 not done", undo, undo);
+        undo = -1;
     }
     if (target <= 0 || !saveData || !game || !worldman || game->area != 0) {
         return;
@@ -592,6 +710,181 @@ void test_rooms_frame()
     }
 }
 
+static bool sSpringOpen;
+
+// IMOQ_TEST_SPRING=1 visits the spring. Use 2 for its next copy across the field boundary.
+void test_spring_frame()
+{
+    static int wait;
+    static const int mode = getenv("IMOQ_TEST_SPRING") ? atoi(getenv("IMOQ_TEST_SPRING")) : 0;
+    if (mode <= 0 || sSpringOpen || !game || game->area != 1 || game->request[0] || !game->enableReset || !plw.pw || !ccMenu || !g_entCtrl) {
+        return;
+    }
+    if (++wait < 240) {
+        return;
+    }
+    ccEntryObj* o = g_entCtrl->gimHead;
+    for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
+        if (o->entParam.id != 20) {
+            continue;
+        }
+        if (wait == 240) {
+            // (2: in the field's next copy over, past its edges: player.cpp W2MPos)
+            float wx = mode == 2 && worldman ? worldman->maxx - worldman->minx : 0.0f;
+            float wy = mode == 2 && worldman ? worldman->maxy - worldman->miny : 0.0f;
+            plw.pw->pos[0] = o->pos[0] + 350.0f - wx;
+            plw.pw->pos[1] = o->pos[1] - wy;
+            ps2_log(
+                "[debug] IMOQ_TEST_SPRING: beside the spring at %.0f %.0f, width %.0f (Kite at %.0f %.0f, width %.0f)",
+                o->pos[0], o->pos[1], o->GetBaseParam() ? o->GetBaseParam()->width : -1.0f, plw.pw->pos[0], plw.pw->pos[1], plw.pw->GetBaseParam()->width
+            );
+        }
+        else if (wait >= 360) {
+            sSpringOpen = true;
+            ccChangeCmndTarget(o);
+            ccMenu->openReqNum = kMenuFountain;
+            ccMenu->mode = 0;
+            ccMenu->firstTime = 1;
+            plw.pw->pauseSW = 1;
+            ps2_log("[debug] IMOQ_TEST_SPRING: its menu");
+        }
+        return;
+    }
+    if (wait == 240) {
+        ps2_log("[debug] IMOQ_TEST_SPRING: no spring here");
+    }
+}
+
+// IMOQ_TEST_TRAP=1 opens a Risky Treasure. Use 2 to place an exploding box first.
+void test_trap_frame()
+{
+    static int wait, after = -1, hp = -1;
+    static const int mode = getenv("IMOQ_TEST_TRAP") ? atoi(getenv("IMOQ_TEST_TRAP")) : 0;
+    if (mode <= 0 || after >= 600 || !game || (game->area != 1 && game->area != 2) || !plw.pw || !ccMenu || !g_entCtrl) {
+        return;
+    }
+    if (after >= 0) {
+        if (plw.pw->HP != hp) {
+            ps2_log("[debug] IMOQ_TEST_TRAP: %d frames on, Kite's HP %d -> %d", after, hp, plw.pw->HP);
+            hp = plw.pw->HP;
+        }
+        if (++after == 600) {
+            ps2_log("[debug] IMOQ_TEST_TRAP: 600 frames on, Kite's HP %d", plw.pw->HP);
+        }
+        return;
+    }
+    if (game->request[0] || !game->enableReset || ++wait < 300) {
+        return;
+    }
+    static bool made;
+    if (!made && mode == 2) {
+        made = true;
+        ccEntryParam ep;
+        ep.type = 1;
+        ep.id = 1; // (a Risky Treasure)
+        ep.area = g_entCtrl->area;
+        ep.areaNum = g_entCtrl->areaNum;
+        ep.floor = g_entCtrl->floor;
+        ep.block = g_entCtrl->block;
+        ep.entRoot = 1;
+        ep.pos[0] = plw.pw->pos[0];
+        ep.pos[1] = plw.pw->pos[1] - 300.0f;
+        ep.pos[2] = plw.pw->pos[2];
+        ep.param[2] = 0; // (its trap: the explosion)
+        g_entCtrl->entryObject(&ep);
+        ps2_log("[debug] IMOQ_TEST_TRAP: a Risky Treasure left in front of Kite");
+        return;
+    }
+    ccEntryObj* o = g_entCtrl->gimHead;
+    for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
+        if (!o->base || !(o->base->type & 0x8000)) {
+            continue;
+        }
+        plw.pw->pos[0] = o->pos[0] + 150.0f;
+        plw.pw->pos[1] = o->pos[1];
+        ccChangeCmndTarget(o);
+        ccMenu->openReqNum = kMenuOpenNoWindow | kMenuTrapBox;
+        ccMenu->mode = 1;
+        ccMenu->firstTime = 1;
+        plw.pw->pauseSW = 1;
+        hp = plw.pw->HP;
+        after = 0;
+        ps2_log(
+            "[debug] IMOQ_TEST_TRAP: a Risky Treasure at %.0f %.0f (skill %d, trap %d) opened; Kite's HP %d",
+            o->pos[0], o->pos[1], o->skillID, o->entParam.param[2], hp
+        );
+        return;
+    }
+    if (wait == 300) {
+        ps2_log("[debug] IMOQ_TEST_TRAP: no Risky Treasure here yet");
+        wait = 240;
+    }
+}
+
+// Menus pause the game thread. Confirm the spring selection from the pad thread.
+unsigned int PC_TestSpringPad()
+{
+    static int frames, menu = -1, step = -1;
+    if (!sSpringOpen || !ccMenu || !saveData) {
+        return 0;
+    }
+    if (ccMenu->menu != menu || ccMenu->proccess != step) {
+        menu = ccMenu->menu;
+        step = ccMenu->proccess;
+        ps2_log("[debug] IMOQ_TEST_SPRING: menu %d, step %d", menu, step);
+    }
+    return ccMenu->CheckMenuType() >= 0 && ++frames % 120 < 3 ? saveData->assignPADok : 0;
+}
+
+// IMOQ_TEST_ORDER=N issues an order in the first fight and logs skill usage in later fights.
+// IMOQ_TEST_ORDER_ADD=a,b adds those cast members in town first.
+void test_order_frame()
+{
+    static int order = -2, frames, added;
+    if (order == -2) {
+        const char* e = getenv("IMOQ_TEST_ORDER");
+        order = e && *e ? atoi(e) : -1;
+    }
+    if (order < 0 || !game || game->request[0] || !game->enableReset || !plw.pw) {
+        return;
+    }
+    if (game->area == 0) {
+        const char* a = getenv("IMOQ_TEST_ORDER_ADD");
+        if (!added && a && *a) {
+            added = 1;
+            for (const char* p = a; *p;) {
+                int id = atoi(p);
+                if (id > 0 && id < imoq::kTotalCharacterCount && ccPartyManager.CheckMemberID(id) < 0) {
+                    ps2_log("[debug] IMOQ_TEST_ORDER: cast %d joins: %d", id, ccPartyManager.AddMember(id));
+                }
+                p = strchr(p, ',');
+                p = p ? p + 1 : "";
+            }
+        }
+        return;
+    }
+    frames++;
+    for (int i = 1; i < 3; i++) {
+        ccSpcChar* m = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
+        if (!m || !m->ai) {
+            continue;
+        }
+        static int told[3];
+        if (!told[i] && game->inBattle == 1) { // (the game takes Skill Usage orders only in a fight)
+            told[i] = 1;
+            m->RequestChatCmd(order, 0, 0);
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d told order %d", frames, i, order);
+        }
+        static int was[3] = { -1, -1, -1 };
+        if (game->inBattle != was[i]) {
+            was[i] = game->inBattle;
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d battle %d skill use %d", frames, i, game->inBattle, m->ai->skillMask);
+        }
+        if (frames % 600 == 0) {
+            ps2_log("[debug] IMOQ_TEST_ORDER: frame %d member %d skill use %d (battle %d)", frames, i, m->ai->skillMask, game->inBattle);
+        }
+    }
+}
 
 extern "C" void PC_TestHoldStick(int ly); // port/ps2/libpad.cpp
 extern "C" void PC_TestShots(int n);       // port/host/host_sdl.cpp (other hosts: none)
@@ -738,8 +1031,11 @@ void test_door_frame()
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
+    test_order_frame();
     test_rooms_frame();
     test_door_frame();
+    test_spring_frame();
+    test_trap_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;
