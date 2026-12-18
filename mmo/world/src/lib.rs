@@ -67,6 +67,11 @@ pub struct Player {
     /// Off the target list: an event holding the scene took Kite off it (their game says,
     /// milestone 7e2): enemies don't choose them and portals don't open for them.
     pub unlisted: bool,
+    /// Their game has gone quiet here (no state for a while: the server says, `Field::quiet`):
+    /// off the target list as with `unlisted`. Their position here is stale, so enemies would
+    /// fight a still copy of them while their game, unheard, fought on (players saw enemies they
+    /// couldn't hurt down them).
+    pub quiet: bool,
     pub id: PlayerId,
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -113,6 +118,7 @@ impl Player {
             cond_last: cond::Note::default(),
             effects: [0; 5],
             unlisted: false,
+            quiet: false,
             ai_of: None,
         };
         p.restat(tables);
@@ -126,6 +132,11 @@ impl Player {
 
     pub fn alive(&self) -> bool {
         self.hp > 0
+    }
+
+    /// Off the target list: an event's scene holds them (`unlisted`) or their game went quiet.
+    pub fn off_list(&self) -> bool {
+        self.unlisted || self.quiet
     }
 
     /// As an enemy sees them, from `at` (its copy of the field).
@@ -369,7 +380,7 @@ impl Zone {
         let room = self.rooms.as_ref().map(|_| self.room_of(at));
         let seen = |pos: [f32; 3]| room.is_none_or(|r| r.is_some() && self.room_of(pos) == r);
         // (an AI party member is off the list with its player: a scene holds the whole party)
-        let unlisted = |p: &Player| p.unlisted || p.ai_of.is_some_and(|o| self.players.iter().any(|q| q.id == o && q.unlisted));
+        let unlisted = |p: &Player| p.off_list() || p.ai_of.is_some_and(|o| self.players.iter().any(|q| q.id == o && q.off_list()));
         let pcs = self.players.iter().filter(|p| seen(p.pos)).map(|p| p.as_pc(self.wrap, at, mags, unlisted(p))).collect();
         let allies = self
             .enemies
