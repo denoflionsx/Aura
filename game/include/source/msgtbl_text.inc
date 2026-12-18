@@ -12,7 +12,7 @@ ccEvMsgData* weaponMsg[imoq::kServerCount] = {
 
 ccEvMsgData fairyMsg_01[4] = {
     { 0x100, 0, "Welcome. You can store unused\0items here.\0" },
-    { 0x1, 0, "Up to 99 different types of items\0can be stored.\0" },
+    { 0x1, 0, "You can store up to 198 different\0types of items.\0" },
     { 0x1, 0, "Up to 99 of each item can be stored.\0\0" },
     { 0, 0, "You can withdraw the stored items\0at any Elf's Haven.\0" },
 };
