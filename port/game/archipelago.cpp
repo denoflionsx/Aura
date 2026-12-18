@@ -28,7 +28,9 @@
 #include "source/menu.h"
 #include "source/mother.h"
 #include "source/savext.h"
+#include "source/player.h"
 #include "source/sdmng.h"
+#include "source/skill.h"
 #include "source/spcchar.h"
 #include "source/world_man.h"
 #include <algorithm>
@@ -48,12 +50,21 @@ extern "C" long long imoq_ap_item(int i, char* text, int size);
 extern "C" int imoq_ap_location_text(long long id, char* out, int size);
 extern "C" int imoq_ap_locations(long long* out, int max);
 extern "C" void imoq_ap_toast(const char* text);
+extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 
 namespace {
 
 constexpr int kVol1Ending = 31;
 constexpr int kKeywords = 16;               // the keywords' item and location category
 constexpr int kMembers = 17;                // the member addresses' item and location category
+constexpr int kAbilities = 18;              // items: Data Drain (0), Progressive Sprint (1)
+constexpr int kTraps = 19;                  // items: the traps, as kTrapSkills
+// The traps' conditions, as a monster's spell gives them (skill.cpp _ccSkillModifyCondition):
+// poison, paralysis, slow, sleep, confusion, curse.
+const int kTrapSkills[] = { 0x9C, 0x9D, 0x9E, 0xA0, 0xA1, 0xA2 };
+// Sprint's speed by level: the Speed Charm's 1.75 at the top (skill.cpp, its 0xB1).
+const float kSprintSpeed[] = { 1.0f, 1.3f, 1.75f };
+constexpr unsigned kPadL3 = 0x0002;         // (the game uses L3 for nothing: F on the keyboard)
 constexpr unsigned kStatueBase = 30000000;
 constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 // Milestones: the base of their location ids (+ the count reached since the save joined the
@@ -74,6 +85,8 @@ const Milestone kMilestoneKinds[] = {
 static_assert(std::size(kMilestoneKinds) == decltype(saveExt.archipelago)::kBases);
 
 unsigned g_session;    // the connection's session the finds were last sent in
+std::vector<int> g_traps; // traps received, waiting for Kite in a field
+bool g_sprinting;      // Sprint is on (L3 toggles it)
 bool g_said_other;     // told that this save is another room's
 
 bool in_world()
@@ -134,6 +147,7 @@ bool attach()
         return false;
     }
     auto& ap = saveExt.archipelago;
+    ap.drainShuffled = imoq_ap_slot_int("data_drain", 0) ? 1 : 0;
     for (int i = 0; i < ap.kBases; i++) { // (the milestones count from here)
         if (ap.bases[i] == ap.kUnset) {
             ap.bases[i] = static_cast<unsigned>(std::max(0, kMilestoneKinds[i].count()));
@@ -386,9 +400,75 @@ void milestones()
     }
 }
 
+// Sprint (the Progressive Sprint items): L3 turns it on and off; on, Kite runs at its speed
+// while nothing slows him. It works without the room, in a save bound to one.
+static void sprint_frame()
+{
+    auto& ap = saveExt.archipelago;
+    if (!bound() || !ap.sprint) {
+        g_sprinting = false;
+        return;
+    }
+    if (!plw.pw) { // (between areas: it stays on)
+        return;
+    }
+    static int test = getenv("IMOQ_TEST_SPRINT") ? 1 : 0; // (docs/testing.md: sprinting from the start)
+    bool toggle = (ccSys->pad[0].push & kPadL3) && calm();
+    if (test == 1) {
+        test = 2;
+        toggle = !g_sprinting;
+    }
+    if (toggle) {
+        g_sprinting = !g_sprinting;
+        imoq_ap_toast(g_sprinting ? "Sprint on" : "Sprint off");
+        ps2_log("[archipelago] sprint %s (level %u)", g_sprinting ? "on" : "off", ap.sprint);
+    }
+    ccCondition& c = plw.pw->condition;
+    float speed = kSprintSpeed[std::min(ap.sprint, 2u)];
+    static int logWait;
+    if (test && g_sprinting && ++logWait % 600 == 0) {
+        ps2_log("[archipelago] sprinting: area %d, speed x%.2f (%d)", game ? game->area : -1, c.speedValue, c.speed);
+    }
+    if (g_sprinting) {
+        if (c.speedValue >= 1.0f) { // (a slow spell wins)
+            c.speed = std::max<short>(c.speed, 8); // (runs out a few steps after it stops being set)
+            c.speedValue = std::max(c.speedValue, speed);
+        }
+    }
+    else if (c.speedValue == speed && c.speed > 0 && c.speed <= 8) {
+        c.speed = 0; // (ours, not a Speed Charm's: off at once, also where conditions don't run out)
+        c.speedValue = 1.0f;
+    }
+}
+
+// The traps received: one at a time, a second apart, once Kite is in a field and free.
+static void traps_frame()
+{
+    static int wait;
+    if (g_traps.empty() || wait-- > 0) {
+        return;
+    }
+    if (!plw.pw || !game || (game->area != 1 && game->area != 2) || game->request[0] || !calm()
+        || plw.pw->condition.dead) {
+        return;
+    }
+    int id = g_traps.front();
+    g_traps.erase(g_traps.begin());
+    _ccSkillModifyCondition(plw.pw, plw.pw, kTrapSkills[id]);
+    const ccCondition& c = plw.pw->condition;
+    ps2_log("[archipelago] trap %d sprung (condition skill 0x%x): area %d, poison %d paralysis %d speed %d x%.2f "
+            "sleep %d confusion %d curse %d", id, kTrapSkills[id], game->area, c.poison, c.paralysis, c.speed,
+            c.speedValue, c.sleep, c.confusion, c.curse);
+    wait = 60;
+}
+
 // Game thread, each buffer swap (port/ps2/libgraph.cpp, through the hook).
 void game_archipelago_poll()
 {
+    if (in_world()) {
+        sprint_frame();
+        traps_frame();
+    }
     if (imoq_ap_state() == 0 || !in_world() || !attach()) { // (the first call starts the connection)
         return;
     }
@@ -412,6 +492,21 @@ void game_archipelago_poll()
         else if (category == kMembers) {
             give_member(id);
         }
+        else if (category == kAbilities && id == 0) {
+            saveData->AddSkill(0, 2); // (Data Drain: G11's bracelet gives it otherwise)
+            ps2_log("[archipelago] Data Drain learned");
+        }
+        else if (category == kAbilities && id == 1) {
+            ap.sprint = std::min(ap.sprint + 1, 2u);
+            if (ap.sprint == 1) {
+                imoq_ap_toast("Sprint: press L3 (F) to run");
+            }
+        }
+        else if (category == kTraps) {
+            if (id >= 0 && id < static_cast<int>(std::size(kTrapSkills))) {
+                g_traps.push_back(id);
+            }
+        }
         else {
             saveData->AddItem(0, category, id, 1);
         }
@@ -419,4 +514,15 @@ void game_archipelago_poll()
         snprintf(line, sizeof line, "Received %s", text);
         imoq_ap_toast(line);
     }
+}
+
+// G11's bracelet (event op 0x7e): whether its Data Drain is held back (the room shuffles it).
+int PC_ApDrainHeld()
+{
+    attach();
+    if (!bound() || !saveExt.archipelago.drainShuffled) {
+        return 0;
+    }
+    ps2_log("[archipelago] the bracelet's Data Drain is held back (the room sends it)");
+    return 1;
 }

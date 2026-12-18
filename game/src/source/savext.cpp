@@ -210,6 +210,8 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
         for (unsigned int base : archipelago.bases) { // (later fields: a reader stops where its section ends)
             w.U32(base);
         }
+        w.U32(archipelago.drainShuffled);
+        w.U32(archipelago.sprint);
     }
     return w.Size();
 }
@@ -279,6 +281,12 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
                 break;
             }
             base = reader.U32();
+        }
+        for (unsigned int* field : { &archipelago.drainShuffled, &archipelago.sprint }) {
+            if (!reader.Ok() || !reader.More()) {
+                break;
+            }
+            *field = reader.U32();
         }
     }
     if (!reader.Ok()) {

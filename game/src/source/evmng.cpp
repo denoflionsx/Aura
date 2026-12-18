@@ -78,6 +78,7 @@ int PC_StoryPlayersTargetable(); // net_story.cpp: whether the story has Kite on
 void PC_StoryKiteReset(); // ... a new scene put him back
 void PC_StoryKiteListed(int on); // the event put Kite on the target list (1) or took him off (MenuBan, MenuClr, 0x42)
 int PC_ApGift(int grp, int category, int id); // port/game/archipelago.cpp: an Archipelago location (found, not given): 1
+int PC_ApDrainHeld(); // port/game/archipelago.cpp: the room shuffles Data Drain (the bracelet gives no skill): 1
 int PC_ApKeyword(int grp, int code, int shown); // port/game/archipelago.cpp: an area keyword the Archipelago room holds (not given): 1
 int PC_ApMember(int grp, int code); // port/game/archipelago.cpp: a member address the Archipelago room holds (not given): 1
 void PC_ApEnding(int grp); // ... an ending was reached (0x94)
@@ -5416,7 +5417,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
     case 0x7e: {
         if (lv >= 1) {
             SetPlayerColor(saveData, 1);
-            saveData->AddSkill(0, 2);
+            if (!PC_ApDrainHeld()) { // (an Archipelago room's Data Drain comes as an item)
+                saveData->AddSkill(0, 2);
+            }
         }
         break;
     }

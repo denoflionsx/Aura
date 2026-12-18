@@ -9,6 +9,28 @@ GOAL_NEEDS = ['Keyword: Boundless Corrupted Fort Walls', 'Keyword: Buried Pagan 
 KEYWORD_CODES = [15, 16, 17, 18, 19, 21, 24, 25, 28, 29, 30, 31, 32, 35, 39, 40, 41]
 # the members whose addresses are items
 MEMBER_CODES = [4, 8, 11, 13, 15, 16]
+# the event that gives Data Drain, and the events after it
+DRAIN_EVENT = 11
+DRAIN_GROUPS = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 50, 51, 52, 53, 54, 55, 58, 59, 60, 61, 62]
+# filler: name: (id, weight)
+FILLERS = {
+    'Health Drink': (10001, 30),
+    'Healing Potion': (10002, 14),
+    'Healing Elixir': (10003, 3),
+    'Antidote': (10004, 6),
+    'Restorative': (10005, 6),
+    'Resurrect': (10006, 8),
+    "Mage's Soul": (10019, 8),
+    "Artisan's Soul": (10020, 2),
+    'Raining Rocks': (11001, 2),
+    'Ice Storm': (11007, 2),
+    'Fire Tempest': (11013, 2),
+    'Green Gale': (11019, 2),
+    'Lightning Bolt': (11025, 2),
+    'Nightblight': (11031, 2),
+    'Health Charm': (11055, 2),
+    'Speed Charm': (11057, 4),
+}
 
 # name: id, (category, id) in the save, how many the pool holds, classification
 ITEMS = {

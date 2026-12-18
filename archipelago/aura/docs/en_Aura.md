@@ -17,6 +17,15 @@ keyword you receive opens its area at the Chaos Gate. A member address you recei
 you invite that member; until it arrives, a story step that needs them in your party
 waits.
 
+With the Shuffle Data Drain option (on by default), the bracelet Aura's book gives Kite
+in MG0150 comes without Data Drain: the "Data Drain" item teaches it, and the story
+after MG0150 expects it. With Progressive Sprint (on), two Progressive Sprint items let
+you run: press L3 (F on the keyboard) to turn it on or off, 1.3 times as fast with one
+and 1.75 times, the Speed Charm's speed, with both. Trap Percentage (10) turns some of
+the filler into traps: poison, paralysis, slow, sleep, confusion or curse on Kite, once
+he's next in a field. The rest of the filler is a mix of recovery items, scrolls and
+charms.
+
 ## What is the goal?
 
 Finish Vol. 1: reach its ending.
@@ -29,7 +38,8 @@ tutorial's), the member addresses of BlackRose, Mistral, Piros, Sanjuro, Gardeni
 Natsume, the fixed treasure of their Gott Statues, and the fixed items of their
 dungeons' chests. The remedies in Putrid Hot-blooded Scaffold's chests stay there
 (the story needs them in that area). Chests in ordinary areas, the statues' random
-items and Data Drain drops are not shuffled in this version.
+items and Data Drain drops are not shuffled in this version. With the options on, so
+are Data Drain itself, Progressive Sprint and traps.
 
 ## What does another world's item look like in Aura?
 
