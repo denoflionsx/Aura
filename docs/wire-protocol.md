@@ -262,7 +262,8 @@ everything; the filter is only a bandwidth saving.
 
 ### 1.8 The lobby (optional)
 
-Separate magic `0x4C514D49` ("IMQL"), lobby protocol **3** (the only one; anything else is
+Separate magic `0x4C514D49` ("IMQL"), lobby protocol **4** (the lobby still takes **3**, the
+same without the flags bytes, and answers a protocol 3 LIST in its own form; anything else is
 ignored), UDP 47268 (`lobby.h:30-32`). Served by the Rust
 `imoq_mmo_lobby` (`mmo/net/src/lobby.rs`); it also takes browsers over a WebSocket: TCP
 on the lobby's port, path `/lobby`, one binary WebSocket message per lobby datagram (as the game
@@ -275,12 +276,12 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
 
 | Packet | Body |
 | --- | --- |
-| REGISTER (host → lobby) | `protocol u16 = 3`, `build u32`, `name str8`, `players u16`, `max u16`, `lan_ip u32`, `lan_port u16`, `content u32` (first 8 hex digits of the fingerprint as a number, `net.cpp:1160-1163`), `mods str8` (≤ 32), `ws str8` |
+| REGISTER (host → lobby) | `protocol u16 = 4`, `build u32`, `name str8`, `players u16`, `max u16`, `lan_ip u32`, `lan_port u16`, `content u32` (first 8 hex digits of the fingerprint as a number, `net.cpp:1160-1163`), `mods str8` (≤ 32), `ws str8`, `flags u8` (bit 0 SERVER: a dedicated server, `imoq_mmo`; a game hosting sends 0) |
 | REGISTERED (lobby → host) | `session_id u32` |
 | UNREGISTER (host → lobby) | — (sent 3 times on stop, `net.cpp:956-958`) |
-| LIST | `protocol u16 = 3`, `build u32`, `from u16` |
-| LISTING | `total u16`, `from u16`, `count u8`, then per session `id u32, name str8, players u16, max u16, content u32, mods str8, ws str8` |
-| JOIN (guest → lobby, from its game socket) | `protocol u16 = 3`, `session_id u32` |
+| LIST | `protocol u16 = 4`, `build u32`, `from u16` |
+| LISTING | `total u16`, `from u16`, `count u8`, then per session `id u32, name str8, players u16, max u16, content u32, mods str8, ws str8, flags u8` (bit 0 SERVER, bit 1 OFFICIAL; no `flags` in answer to a protocol 3 LIST) |
+| JOIN (guest → lobby, from its game socket) | `protocol u16 = 4` (or 3), `session_id u32` |
 | JOININFO (lobby → guest) | `session_id u32`, `ip u32` (host byte order; 0 = "the lobby's own address"), `port u16` |
 | NOSESSION | `session_id u32` |
 | PUNCH (lobby → host) | `ip u32`, `port u16`: the host then sends two PUNCH game packets there (`net.cpp:593-601`) |
@@ -292,7 +293,11 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
 - `from`: the first listing wanted (0 for the start). The lobby answers with as many as fit in
   1100 bytes from there; `total` is how many it has, so a client asks again from `from + count`
   until it has them all (an empty page also ends it).
-- LIST answers only listings of the same `build`, sessions with room first, then by name.
+- LIST answers only listings of the same `build`: official servers first, then other servers,
+  then players' games; in each, sessions with room first, then by name.
+- OFFICIAL: a SERVER registering from an address the lobby was started with
+  (`imoq_mmo_lobby --official IP`, repeatable), the operator's own server. Nothing a host sends
+  makes it official, so a game can't pass itself off as the official server.
 - A browser shows every session, greys out those with an empty `ws` ("can't be joined from a
   browser"), and joins the others at `ws` directly, with no JOIN/PUNCH.
 
@@ -1276,8 +1281,8 @@ cache per 7.4).
 
 ### 7.9 The lobby
 
-Lobby protocol 3, [1.8](#18-the-lobby-optional): u16 player counts (200 of 500), a paged LISTING,
-and each session's `ws` address for browsers, which list over the Rust lobby's WebSocket
+Lobby protocol 4, [1.8](#18-the-lobby-optional): u16 player counts (200 of 500), a paged LISTING,
+flags for dedicated and official servers, and each session's `ws` address for browsers, which list over the Rust lobby's WebSocket
 (`/lobby`) and join at `ws` with no JOIN/PUNCH.
 
 ### 7.10 For the client side (checklist)

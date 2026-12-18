@@ -325,11 +325,13 @@ fn the_host_registers_on_a_lobby_punches_and_unregisters() {
             let mut r = Reader::new(&buf[..n]);
             if r.u32() == LOBBY_MAGIC && r.u8() == LOBBY_REGISTER {
                 let (proto, build, name) = (r.u16(), r.u32(), r.str());
-                let (players, max) = if proto == 3 { (r.u16() as u8, r.u16() as u8) } else { (r.u8(), r.u8()) };
+                let (players, max) = if proto >= 3 { (r.u16() as u8, r.u16() as u8) } else { (r.u8(), r.u8()) };
                 let (_lan, lport, content, mods) = (r.u32(), r.u16(), r.u32(), r.str());
-                let ws = if proto == 3 { r.str() } else { String::new() };
+                let ws = if proto >= 3 { r.str() } else { String::new() };
+                let flags = if proto >= 4 { r.u8() } else { 0 };
                 assert!(r.ok);
                 assert_eq!(ws, "wss://example.org/imoq");
+                assert_eq!(flags, LOBBY_FLAG_SERVER, "imoq_mmo registers as a server");
                 if players == 1 {
                     reg = Some((proto, build, name, max, lport, content, mods, from));
                     break;
@@ -338,7 +340,7 @@ fn the_host_registers_on_a_lobby_punches_and_unregisters() {
         }
     }
     let (proto, build, name, max, lport, content, mods, from) = reg.expect("registered with its guest counted");
-    assert_eq!((proto, build, name.as_str(), max, lport, content, mods.as_str()), (3, 6, "My Server", 15, port, 0x5a915210, "none"));
+    assert_eq!((proto, build, name.as_str(), max, lport, content, mods.as_str()), (LOBBY_PROTOCOL, 6, "My Server", 15, port, 0x5a915210, "none"));
     assert_eq!(from.port(), port, "from the session's own socket");
 
     // REGISTERED: the listing's id
@@ -677,6 +679,85 @@ fn the_lobby_lists_pages_and_joins() {
     }))
     .unwrap();
     assert_eq!(r[4], 8, "NOSESSION");
+}
+
+#[test]
+fn the_lobby_lists_the_official_server_first_and_still_answers_protocol_3() {
+    let mut l = lobby::LobbyServer::bind("127.0.0.1:0").unwrap();
+    l.set_official(vec!["127.0.0.1".parse().unwrap()]);
+    let reg = |proto: u16, name: &str, flags: u8| {
+        lobby_packet(1, |w| {
+            w.u16(proto);
+            w.u32(6);
+            w.str(name);
+            w.u16(1);
+            w.u16(8);
+            w.u32(0x7F000001);
+            w.u16(4000);
+            w.u32(0xABCD);
+            w.str("");
+            w.str("");
+            if proto >= 4 {
+                w.u8(flags);
+            }
+        })
+    };
+    // a player's game (protocol 3), another (4: no flags), a server: all from the official
+    // address, but only a server can be the official one
+    let mut hosts = Vec::new(); // (kept: the lobby keys a listing by its address, and a port again would be the same one)
+    for (proto, name, flags) in [(3, "A game", 0), (4, "B game", 0), (4, "Z server", LOBBY_FLAG_SERVER)] {
+        let h = UdpSocket::bind("127.0.0.1:0").unwrap();
+        h.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+        assert_eq!(ask(&mut l, &h, &reg(proto, name, flags)).expect("REGISTERED")[4], 2);
+        hosts.push(h);
+    }
+    let me = UdpSocket::bind("127.0.0.1:0").unwrap();
+    me.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    let list = |l: &mut lobby::LobbyServer, proto: u16| {
+        let r = ask(l, &me, &lobby_packet(4, |w| {
+            w.u16(proto);
+            w.u32(6);
+            w.u16(0);
+        }))
+        .unwrap();
+        let mut rd = Reader::new(&r);
+        let (_, _, total, _, count) = (rd.u32(), rd.u8(), rd.u16(), rd.u16(), rd.u8());
+        assert_eq!((total, count), (3, 3));
+        let mut got = Vec::new();
+        for _ in 0..count {
+            let (_id, name, _p, _m, _c, _mods, _ws) = (rd.u32(), rd.str(), rd.u16(), rd.u16(), rd.u32(), rd.str(), rd.str());
+            let flags = if proto >= 4 { rd.u8() } else { 0 };
+            got.push((name, flags));
+        }
+        assert!(rd.ok && rd.p.is_empty(), "nothing left over");
+        got
+    };
+    assert_eq!(
+        list(&mut l, 4),
+        vec![("Z server".to_string(), LOBBY_FLAG_SERVER | LOBBY_FLAG_OFFICIAL), ("A game".to_string(), 0), ("B game".to_string(), 0)]
+    );
+    // a protocol 3 game sees the same order, without flags
+    assert_eq!(list(&mut l, 3), vec![("Z server".to_string(), 0), ("A game".to_string(), 0), ("B game".to_string(), 0)]);
+    // without --official, a server is only a server
+    let mut plain = lobby::LobbyServer::bind("127.0.0.1:0").unwrap();
+    let h = UdpSocket::bind("127.0.0.1:0").unwrap();
+    h.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+    ask(&mut plain, &h, &reg(4, "Z server", LOBBY_FLAG_SERVER)).unwrap();
+    assert_eq!(list_one(&mut plain, &me), LOBBY_FLAG_SERVER);
+}
+
+fn list_one(l: &mut lobby::LobbyServer, me: &UdpSocket) -> u8 {
+    let r = ask(l, me, &lobby_packet(4, |w| {
+        w.u16(4);
+        w.u32(6);
+        w.u16(0);
+    }))
+    .unwrap();
+    let mut rd = Reader::new(&r);
+    let (_, _, _, _, count) = (rd.u32(), rd.u8(), rd.u16(), rd.u16(), rd.u8());
+    assert_eq!(count, 1);
+    let (_id, _name, _p, _m, _c, _mods, _ws) = (rd.u32(), rd.str(), rd.u16(), rd.u16(), rd.u32(), rd.str(), rd.str());
+    rd.u8()
 }
 
 #[test]
