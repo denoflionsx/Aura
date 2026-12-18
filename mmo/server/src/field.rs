@@ -520,8 +520,10 @@ impl Field {
         self.players.contains(&peer)
     }
 
-    pub fn enter(&mut self, p: Player) {
+    /// A player arrives; how many cleared spots came back for them (`refresh_spawners`).
+    pub fn enter(&mut self, p: Player) -> usize {
         let peer = p.id as Peer;
+        let refreshed = if self.players.is_empty() { self.refresh_spawners() } else { 0 };
         if !self.players.contains(&peer) {
             self.players.push(peer);
         }
@@ -529,6 +531,26 @@ impl Field {
         self.empty_frames = 0;
         let frame = self.zone.frame;
         self.hp.entry(peer).or_default().entered = frame;
+        refreshed
+    }
+
+    /// Nobody here: what was cleared comes back for whoever arrives next, as a field the game
+    /// makes anew on each visit has it. An empty field stays open a while (FIELD_CLOSE_FRAMES)
+    /// with its spawners waiting out `respawn_frames`: a player downed there and back at once
+    /// found the portals they'd cleared gone and nothing coming (2026-12-18). Event portals and
+    /// dungeon rooms (once each) and an unopened box's portal stay as they are.
+    fn refresh_spawners(&mut self) -> usize {
+        let frame = self.zone.frame;
+        let mut n = 0;
+        for (i, s) in self.spawners.iter_mut().enumerate() {
+            let waiting = s.members.is_empty() && s.opens_at.is_none() && (frame < s.due || !s.again);
+            if waiting && s.fixed.is_none() && s.room.is_none() && !self.drops.iter().any(|d| d.spawner == Some(i)) {
+                s.due = frame;
+                s.again = true;
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Whether a player's game's own HP counts still (just arrived).
