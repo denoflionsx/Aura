@@ -1,5 +1,6 @@
 // Archipelago multiworld client, the runtime's side (archipelago.h). One thread holds a WebSocket
-// (RFC 6455, client frames masked, text only; TLS for wss://: net/tls.cpp) to the room's server and speaks its protocol
+// (RFC 6455, client frames masked, text only; TLS for wss://: net/tls.cpp; permessage-deflate, RFC 7692,
+// with miniz) to the room's server and speaks its protocol
 // (docs/network protocol.md in ArchipelagoMW/Archipelago): RoomInfo -> GetDataPackage ->
 // Connect -> Connected, then ReceivedItems, LocationInfo (all the slot's locations scouted once,
 // for "Sword for Friend"), PrintJSON and so on. The game thread only reads what the thread keeps
@@ -13,6 +14,10 @@
 #include "host/overlay_online.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+
+#if IMOQ_HAVE_MINIZ
+#include <miniz.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -133,6 +138,11 @@ class Socket {
 public:
     ~Socket()
     {
+#if IMOQ_HAVE_MINIZ
+        if (m_deflate_in) {
+            mz_inflateEnd(&m_inflate);
+        }
+#endif
         m_tls.reset();
         if (m_s != kNoSocket) {
             close_socket(m_s);
@@ -174,7 +184,18 @@ public:
         return handshake(host, port, why);
     }
 
-    bool send_text(const std::string& text) { return send_frame(0x1, text); }
+    bool send_text(const std::string& text)
+    {
+#if IMOQ_HAVE_MINIZ
+        std::string packed;
+        if (m_deflate_out && text.size() >= kCompressFrom && deflate_message(text, &packed)) {
+            return send_frame(0x1, packed, true);
+        }
+#endif
+        return send_frame(0x1, text);
+    }
+
+    bool compressed() const { return m_deflate_in; }
 
     // Waits up to ms for data; a whole text message, if one came. False when the connection ended.
     bool poll(int ms, std::string* message, bool* got)
@@ -250,7 +271,12 @@ private:
             k = static_cast<unsigned char>(rd());
         }
         std::string req = "GET / HTTP/1.1\r\nHost: " + host + ":" + port + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-            "Sec-WebSocket-Key: " + base64(key, sizeof key) + "\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            "Sec-WebSocket-Key: " + base64(key, sizeof key) + "\r\nSec-WebSocket-Version: 13\r\n"
+#if IMOQ_HAVE_MINIZ
+            // permessage-deflate (RFC 7692); each of ours compressed on its own
+            "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n"
+#endif
+            "\r\n";
         if (!send_all(req)) {
             *why = "the connection dropped";
             return false;
@@ -271,13 +297,89 @@ private:
             *why = "the server refused the WebSocket: " + head.substr(0, head.find("\r\n"));
             return false;
         }
+#if IMOQ_HAVE_MINIZ
+        // The extension the server took (header names any case), and its terms.
+        std::string lower;
+        for (char c : head) {
+            lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        size_t ext = lower.find("\r\nsec-websocket-extensions:");
+        if (ext != std::string::npos) {
+            std::string line = lower.substr(ext + 2, lower.find("\r\n", ext + 2) - (ext + 2));
+            if (line.find("permessage-deflate") != std::string::npos) {
+                m_deflate_in = mz_inflateInit2(&m_inflate, -MZ_DEFAULT_WINDOW_BITS) == MZ_OK;
+                m_inflate_reset = line.find("server_no_context_takeover") != std::string::npos;
+                // (miniz's window is 32 KB: a smaller one asked of us, ours go uncompressed)
+                size_t bits = line.find("client_max_window_bits=");
+                m_deflate_out = m_deflate_in && (bits == std::string::npos || std::atoi(line.c_str() + bits + 23) >= 15);
+            }
+        }
+#endif
         return true;
     }
 
-    bool send_frame(int opcode, const std::string& payload)
+#if IMOQ_HAVE_MINIZ
+    static constexpr size_t kCompressFrom = 128; // (shorter ones aren't worth it: they go as they are)
+
+    // A whole message, raw deflate with a sync flush and its last four bytes (00 00 ff ff) cut.
+    static bool deflate_message(const std::string& text, std::string* out)
+    {
+        mz_stream z {};
+        if (mz_deflateInit2(&z, MZ_DEFAULT_LEVEL, MZ_DEFLATED, -MZ_DEFAULT_WINDOW_BITS, 9, MZ_DEFAULT_STRATEGY) != MZ_OK) {
+            return false;
+        }
+        out->resize(mz_deflateBound(&z, static_cast<mz_ulong>(text.size())) + 16);
+        z.next_in = reinterpret_cast<const unsigned char*>(text.data());
+        z.avail_in = static_cast<unsigned>(text.size());
+        z.next_out = reinterpret_cast<unsigned char*>(out->data());
+        z.avail_out = static_cast<unsigned>(out->size());
+        int st = mz_deflate(&z, MZ_SYNC_FLUSH);
+        size_t n = out->size() - z.avail_out;
+        mz_deflateEnd(&z);
+        if (st != MZ_OK || z.avail_in != 0 || n < 4 || out->compare(n - 4, 4, std::string("\0\0\xff\xff", 4)) != 0) {
+            return false;
+        }
+        out->resize(n - 4);
+        return true;
+    }
+
+    // A compressed message's payload: the server's stream goes on from message to message
+    // unless it said server_no_context_takeover.
+    bool inflate_message(std::string* data)
+    {
+        data->append("\0\0\xff\xff", 4);
+        std::string out;
+        m_inflate.next_in = reinterpret_cast<const unsigned char*>(data->data());
+        m_inflate.avail_in = static_cast<unsigned>(data->size());
+        unsigned char buf[65536];
+        for (;;) {
+            m_inflate.next_out = buf;
+            m_inflate.avail_out = sizeof buf;
+            int st = mz_inflate(&m_inflate, MZ_SYNC_FLUSH);
+            out.append(reinterpret_cast<const char*>(buf), sizeof buf - m_inflate.avail_out);
+            if (st != MZ_OK && st != MZ_BUF_ERROR && st != MZ_STREAM_END) {
+                return false;
+            }
+            if (m_inflate.avail_in == 0 && m_inflate.avail_out != 0) {
+                break;
+            }
+            if (st == MZ_BUF_ERROR && m_inflate.avail_out != 0) {
+                return false; // (no progress, input left)
+            }
+        }
+        if (m_inflate_reset) {
+            mz_inflateReset(&m_inflate);
+        }
+        data->swap(out);
+        return true;
+    }
+#endif
+
+    // compressed: the payload is deflated (permessage-deflate's RSV1 bit)
+    bool send_frame(int opcode, const std::string& payload, bool compressed = false)
     {
         std::string f;
-        f += static_cast<char>(0x80 | opcode);
+        f += static_cast<char>(0x80 | (compressed ? 0x40 : 0) | opcode);
         size_t n = payload.size();
         if (n < 126) {
             f += static_cast<char>(0x80 | n);
@@ -314,6 +416,7 @@ private:
         }
         const unsigned char* p = reinterpret_cast<const unsigned char*>(m_in.data());
         bool fin = p[0] & 0x80;
+        bool rsv1 = p[0] & 0x40;
         int op = p[0] & 0x0f;
         bool masked = p[1] & 0x80;
         unsigned long long n = p[1] & 0x7f;
@@ -354,8 +457,22 @@ private:
             send_frame(0xA, payload);
         }
         else if (op == 0x1 || op == 0x2 || op == 0x0) {
+            if (op != 0x0) {
+                m_message_compressed = rsv1; // (RSV1 on a message's first frame)
+            }
             m_message += payload;
             if (fin) {
+                if (m_message_compressed) {
+#if IMOQ_HAVE_MINIZ
+                    if (!m_deflate_in || !inflate_message(&m_message)) {
+                        m_closed = true; // (a message that doesn't inflate: the stream is lost)
+                        return false;
+                    }
+#else
+                    m_closed = true;
+                    return false;
+#endif
+                }
                 *message = std::move(m_message);
                 m_message.clear();
                 *got = true;
@@ -368,6 +485,11 @@ private:
     std::unique_ptr<tls::Session> m_tls; // (wss://; destroyed before the socket closes)
     std::string m_in, m_message;
     bool m_closed = false;
+    bool m_message_compressed = false;
+    bool m_deflate_in = false, m_deflate_out = false, m_inflate_reset = false;
+#if IMOQ_HAVE_MINIZ
+    mz_stream m_inflate {};
+#endif
     std::mt19937 m_rng { std::random_device {}() };
 };
 
@@ -659,7 +781,7 @@ void run()
             std::this_thread::sleep_for(std::chrono::seconds(10));
             continue;
         }
-        say(std::string("connected to ") + (secure ? "wss://" : "ws://") + host + ":" + port);
+        say(std::string("connected to ") + (secure ? "wss://" : "ws://") + host + ":" + port + (s->compressed() ? " (compressed)" : ""));
         up = true;
         while (up) {
             std::string text;
