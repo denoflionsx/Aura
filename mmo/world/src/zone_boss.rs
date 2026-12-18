@@ -87,7 +87,7 @@ impl Zone {
     fn boss_pcs(&self) -> Vec<boss::Pc> {
         // (AI party members aren't the server's bosses' to choose yet: their games' hits on them
         // and their scenes aren't sent)
-        self.players.iter().filter(|p| !p.unlisted && p.ai_of.is_none()).map(|p| boss::Pc {
+        self.players.iter().filter(|p| !p.off_list() && p.ai_of.is_none()).map(|p| boss::Pc {
                 id: p.id,
                 pos: p.pos,
                 dead: !p.alive(),
@@ -243,7 +243,7 @@ impl Zone {
         let mut hit: Vec<(PlayerId, bool)> = Vec::new();
         match aim {
             Aim::Player(p) if range == 0.0 => hit.push((p, false)),
-            _ if range < 0.0 => hit.extend(self.players.iter().filter(|p| p.alive() && !p.unlisted && p.ai_of.is_none()).map(|p| (p.id, false))),
+            _ if range < 0.0 => hit.extend(self.players.iter().filter(|p| p.alive() && !p.off_list() && p.ai_of.is_none()).map(|p| (p.id, false))),
             _ if range > 0.0 => {
                 let centre = match aim {
                     _ if sk.ty & 0x2000 != 0 => bpos,
@@ -251,7 +251,7 @@ impl Zone {
                     Aim::Player(p) => self.players.iter().find(|q| q.id == p).map_or(bpos, |q| q.pos),
                 };
                 let main = if let Aim::Player(p) = aim { Some(p) } else { None };
-                for p in self.players.iter().filter(|p| p.alive() && !p.unlisted && p.ai_of.is_none()) {
+                for p in self.players.iter().filter(|p| p.alive() && !p.off_list() && p.ai_of.is_none()) {
                     // (DistXY: on the ground, less their width)
                     if dist2d(p.pos, centre) - motion::PLAYER_BODY_RADIUS <= range {
                         hit.push((p.id, half && main != Some(p.id)));

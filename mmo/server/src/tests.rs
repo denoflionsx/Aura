@@ -2612,6 +2612,35 @@ fn an_ai_party_members_hit_is_its_own() {
 }
 
 #[test]
+fn enemies_leave_a_quiet_player_alone() {
+    // A game that stopped sending its state left a still copy of its player here, which enemies
+    // went on fighting until it was down, while the player, unheard, fought on (enemies they
+    // couldn't hurt downed them). A quiet player (and their AI members) is off the target list.
+    let t = tables();
+    let hits = |quiet: bool| {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 500, 10, Element::default(), Gear::default());
+        p.quiet = quiet;
+        f.enter(p);
+        f.take_ai(1, &proto::parse_ai(&ai_report(&[(1, 300, [100.0, 0.0, 0.0])])).unwrap());
+        f.zone.spawn(0, [300.0, 0.0, 0.0], 0.0).unwrap();
+        let mut n = 0;
+        for _ in 0..1500 {
+            for o in f.step() {
+                if let Out::To { peer: 1, data, .. } = o {
+                    if matches!(Affect::parse(&data), Some(a) if a.t == proto::T_HIT || a.t == proto::T_ON_AI + proto::T_HIT) {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    };
+    assert!(hits(false) > 0, "heard: the enemy fights them");
+    assert_eq!(hits(true), 0, "quiet: nobody of theirs is hit");
+}
+
+#[test]
 fn nobody_is_downed_in_the_tutorial_field() {
     // The tutorial's Goblin, held by Orca's lesson, still hits back when struck, for as long as
     // the player takes: a weak character went down there with no way on. In its field (event area
