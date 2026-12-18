@@ -56,6 +56,11 @@ See [the environment reference](environment.md) for more switches.
 |---|---|
 | `--quick-start [N]` | Load save N (default 1) and enter The World. |
 | `--warp-to A[:F[:R]]` | From town, warp to event area A and optionally a dungeon floor and room. |
+| `IMOQ_TEST_CLICK=X,Y,START,GAP,N` | Click the overlay at window pixel X,Y on frame START and repeat GAP frames apart for N clicks. GAP must exceed 20. |
+| `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
+| `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
+| `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
+| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |

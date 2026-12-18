@@ -1246,6 +1246,31 @@ std::string g_autosave_notice;
 bool g_autosave_ok = false;
 uint64_t g_autosave_until = 0;
 
+#if IMOQ_TEST_SWITCHES
+// IMOQ_TEST_CLICK=X,Y,START,GAP,N (testing): N left clicks on the overlay at X, Y (the window's pixels),
+// the first START frames in, then every GAP: what a UI mod only does on the player's click, in a
+// scripted run whose window nobody has in front.
+static void test_click()
+{
+    static int x, y, start, gap, n = -1, frame;
+    if (n < 0) {
+        const char* e = std::getenv("IMOQ_TEST_CLICK");
+        n = e && std::sscanf(e, "%d,%d,%d,%d,%d", &x, &y, &start, &gap, &n) == 5 && gap > 20 && n > 0 ? n : 0;
+    }
+    if (!n || ++frame < start || frame >= start + gap * n) {
+        return;
+    }
+    int at = (frame - start) % gap;
+    ImGuiIO& io = ImGui::GetIO();
+    if (at < 12) { // (the real pointer's events may come between: put back every frame of the click)
+        io.AddMousePosEvent(static_cast<float>(x), static_cast<float>(y));
+    }
+    if (at == 4 || at == 8) {
+        io.AddMouseButtonEvent(0, at == 4);
+    }
+}
+#endif
+
 void frame()
 {
     if (!g_ready) return;
@@ -1329,6 +1354,9 @@ void frame()
     SDL_Gamepad* controller = input::Navigation_Pad();
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &controller, controller ? 1 : 0);
     ImGui_ImplSDL3_NewFrame();
+#if IMOQ_TEST_SWITCHES
+    test_click();
+#endif
     // ImGui handles Back inside a popup, a child window or an active widget first.
     ImGuiContext& context = *ImGui::GetCurrentContext();
     const bool back = sControllerMenu && !context.ActiveId && context.OpenPopupStack.empty()
