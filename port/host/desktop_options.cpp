@@ -625,7 +625,7 @@ extern "C" int imoq_dt_page_available(int page)
 {
 #if defined(__EMSCRIPTEN__)
     // (a browser: no folders or disc image; Data and Mods when the page was given a mods folder)
-    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS // (no Archipelago: no sockets)
+    return page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_SETTINGS || page == PC_DT_PAGE_ARCHIPELAGO
         || ((page == PC_DT_PAGE_DATA || page == PC_DT_PAGE_MODS) && !assets::mods_folder().empty());
 #elif defined(IMOQ_DT_ONLINE)
     return page >= 0 && page < PC_DT_PAGES;

@@ -40,4 +40,13 @@ void imoq_ap_toast(const char* text);
 
 #ifdef __cplusplus
 }
+
+#include <string>
+#include <vector>
+
+namespace archipelago {
+// The lines to show as toasts since the last call (the overlay takes them each frame: a host
+// without one, headless, just leaves them, the last few kept).
+std::vector<std::string> take_toasts();
+} // namespace archipelago
 #endif

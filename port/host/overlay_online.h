@@ -19,7 +19,6 @@ extern bool g_chat_refocus;   // a mod's line went with keep_open: its box takes
 
 void load_look();
 void draw_look();
-void text_toast(const std::string& text);
 bool chat_showing();
 void open_chat();
 void close_chat();

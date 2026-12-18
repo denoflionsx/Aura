@@ -10,8 +10,10 @@ The game's client:
   speaks the protocol in a thread of its own. `wss://` goes through `port/net/tls.cpp`:
   the system's TLS (SChannel on Windows, `libssl.so.3` loaded at run time elsewhere),
   certificates checked. Messages are compressed (permessage-deflate, with the bundled
-  miniz) when the server agrees, as Archipelago's server asks. Nothing in the browser
-  build.
+  miniz) when the server agrees, as Archipelago's server asks. In the browser build the
+  socket is the browser's WebSocket (`Socket` under `__EMSCRIPTEN__`: its TLS, compression
+  and certificate checks; events on the runtime's main thread, queued for the connection
+  thread); a page served over https can open only `wss://` rooms.
 - `port/game/archipelago.cpp` (the game) binds a save to the room, catches event
   gifts that are locations (`evmng.cpp` 0x5d, 0x5e), gives received items at a calm
   moment and reports the ending (0x94). Its state is a section at the end of the
