@@ -27,5 +27,6 @@ choose Kite or a party member for heals from a mod's hotbar.
 
 ## The World
 
-Choose **The World** from the desktop to reach the game's login and load a save. Back up the whole
+Choose **The World** to play offline, host a game or join one. See [online play](online.md).
+Use **Updates** to check for a release. Back up the whole
 `memcard` folder, including the save extension files.

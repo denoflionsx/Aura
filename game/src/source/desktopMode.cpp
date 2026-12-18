@@ -29,6 +29,9 @@
 #include "source/dtmenu.h"
 #include "pc_input.h"
 #include "pc_desktop.h" // (The World's sign-in)
+int PC_QuickWorldTake(); // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
+void PC_QuickEnterWorld(); // ... and goes on into its town
+static int pc_quick_world; // (The World opened for it)
 
 // The desktop with the mouse: its six icons (measured as drawn, DrawBack). Pointing at one moves
 // the selection to it a step at a time, as the pad does (each step waits for the page's slide); a
@@ -155,6 +158,14 @@ void Desktop_control::PlayOpening()
 
 void Desktop_control::SelectMode()
 {
+    // A quick start that came here for The World's sign-in: The World opens by itself once the
+    // desktop is ready.
+    if (App == -1 && check == 1 && StartFlg && PC_QuickWorldTake()) {
+        pc_quick_world = 1;
+        game->enableReset = 0;
+        App = 0;
+        return;
+    }
     int pc_step = 0; // -1: a step left, 1: right (the pointer's, as the pad's)
     {
         float sx, sy;
@@ -254,6 +265,23 @@ void Desktop_control::ChooseMode()
     int No;
     switch (App) {
     case 0:
+        // The World's sign-in (docs/desktop.md): alone, hosting, joining an address or a lobby's
+        // session, in the desktop's own menu window; not while a session runs, nor again once the
+        // player went in alone (the story brings them back to the desktop often). Cancel: back to
+        // the desktop.
+        if (dtMenu && !imoq_dt_world_skip()) {
+            imoq_dt_world_begin();
+            dtMenu->openReqNum = 17;
+            do {
+                DrawBack();
+                ccBreathThread(1);
+            } while (dtMenu->openReqNum >= 0 || dtMenu->CheckMenuType() != -1);
+            if (!imoq_dt_world_result()) {
+                pc_quick_world = 0; // (cancelled: the desktop, as it is)
+                game->SetEnableResetFlag(1);
+                goto redraw;
+            }
+        }
         game->enableReset = 0;
         ccSeOn(8);
         fn = FadeScreen(20, 0, 0x80000000);
@@ -264,6 +292,11 @@ void Desktop_control::ChooseMode()
             ccBreathThread(1);
         }
 
+        if (pc_quick_world) {
+            pc_quick_world = 0;
+            PC_QuickEnterWorld(); // (the quick start: straight into the town, as it goes without a sign-in)
+            break;
+        }
         game->ChangeRequest(4, 7);
         break;
     case 1:
@@ -752,7 +785,12 @@ void Desktop_control::DrawBack()
     }
     // The start button under the mouse: lit, as the game's menus light a choice (the plain texel of
     // the menu window, as the panels' bars are drawn), over the taskbar.
-    if (pc_start_hover && DrawFlg != 1 && App == -1 && dtMenu && dtMenu->CheckMenuType() == -1 && pc_back.Shown(0)) {
+    // ... and pulsing while an update waits (the Options menu's Updates page).
+    int pc_pulse = imoq_dt_update_waiting() ? (int)(ccSys->count & 0x3F) : -1;
+    if (pc_pulse > 0x1F) {
+        pc_pulse = 0x3F - pc_pulse;
+    }
+    if ((pc_start_hover || pc_pulse >= 0) && DrawFlg != 1 && App == -1 && dtMenu && dtMenu->CheckMenuType() == -1 && pc_back.Shown(0)) {
         const float* b = pc_back.box[0];
         float x0 = (b[0] + pc_start_box[0] * (b[2] - b[0])) * 512.0f, x1 = (b[0] + pc_start_box[2] * (b[2] - b[0])) * 512.0f;
         float y0 = (b[1] + pc_start_box[1] * (b[3] - b[1])) * 448.0f, y1 = (b[1] + pc_start_box[3] * (b[3] - b[1])) * 448.0f;
@@ -762,7 +800,7 @@ void Desktop_control::DrawBack()
         w->SetDrawSize(x1 - x0, y1 - y0);
         w->SetPos(x0, y0);
         w->SetColor((ulong)0x80C0A060);
-        w->SetAlpha(40);
+        w->SetAlpha(pc_start_hover ? 40 : 8 + pc_pulse * 2);
         w->MakePacket(0, 1);
     }
 

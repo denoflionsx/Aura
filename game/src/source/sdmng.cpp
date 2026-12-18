@@ -225,6 +225,7 @@ static bool ReadSaveExtension(int port, int fileNum, ccSaveExtension& out)
     return size >= 0 && out.Read(buf.data(), size) == ccSaveExtension::ReadResult::Ok;
 }
 
+void PC_SaveLoaded(); // port/game/body.cpp: Kite's body follows the loaded save
 void ccSaveSys::InitInfo()
 {
     for (int i = 0; i < imoq::kSaveSlotCount; i++) {
@@ -904,6 +905,7 @@ int ccSaveSys::ReadSlot(int vol)
                 imoq_savedata_loaded(mods, n);
                 ccFree(mods);
             }
+            PC_SaveLoaded(); // Kite's body is chosen afresh from this save's character
 #ifdef IMOQ_DEBUG_BUILD
             if (IMOQ_DEBUG_ON()) {
                 ccDebugRefill(saveData);
@@ -920,8 +922,13 @@ int ccSaveSys::ReadSlot(int vol)
 // Writes saveData, saveDataEx and the save extension to slot fileNum on port, then the slot table.
 // Returns the result code (0x101C on success, 0x201D write error). The extension is serialized
 // first, so one too large for its file fails before anything is written.
+void PC_SaveOwnStory(int on); // port/game/net_story.cpp: online, a borrowed story stays out of the save
 int ccSaveSys::WriteSlot()
 {
+    struct OwnStory {
+        OwnStory() { PC_SaveOwnStory(1); }
+        ~OwnStory() { PC_SaveOwnStory(0); }
+    } ownStory;
     std::vector<unsigned char> ext(kSaveExtensionMaxBytes);
     ccSyncExtensionToSave();
     const int extSize = saveExt.Write(ext.data(), ext.size());

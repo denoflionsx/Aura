@@ -1,0 +1,231 @@
+// Players' board posts (docs/online.md, milestone 6), on the desktop's own board.
+//
+// Posts written in the overlay (F8) go to everyone in the session, and a newcomer is caught up;
+// each game keeps them in imoq_bbs.txt (port/net/online.cpp). The board (bbs.cpp:
+// ccThBBSCtrl::_CreateReadTable) lists the players' threads after the game's: the posts with the
+// same thread title, oldest first, as entries of the board table's kind (a title, the author, the
+// text in lines of up to 38 characters, the newest date the game's posts show). Nothing of theirs
+// goes in the save: their new and read marks are kept in imoq_bbs.txt, and their thread numbers
+// (from kFirstThread, far past any board's in the save, which holds 128 threads) live only while
+// the board is open, so later games of the series sharing the save keep all its board marks.
+//
+// First among them, online or not: the online changelog (port/ps2/changelog.h), one post a
+// section, new again after each update (its marks: imoq_changelog.txt).
+#include "portability.h"
+#include "source/bbsmsg.h"
+#include "source/ccSaveData.h"
+#include "string.h"
+#include "stdio.h"
+#include "../net/presence.h"
+#include "../ps2/changelog.h"
+
+namespace {
+
+const int kFirstThread = 0x40000000; // the game's threads come first (bbs.cpp numbers ours the same)
+const int kThreads = 64;      // players' threads shown (the board lists 128)
+const int kPostsPerThread = 64;
+const int kPosts = 256;       // the newest shown
+const int kWidth = 38;        // characters a board line holds
+const int kLines = 24;
+
+const char* kChangelogThread = "IMOQ Online changelog";
+
+struct Post {
+    bool news;                // the changelog's (index: its post), else a player's
+    int index;                // in imoq_bbs.txt's order (its read mark)
+    char title[32], author[32];
+    char text[kLines * (kWidth + 1) + 1];
+};
+Post g_post[kPosts];
+ccBBSMsgList g_msg[kThreads][kPostsPerThread];
+ccBBSThreadList g_thread[kThreads];
+char g_thread_title[kThreads][32];
+int g_post_of[kThreads][kPostsPerThread]; // index into g_post
+int g_thread_n;
+bool g_read[kPosts];
+
+// body (lines split at '\n') as the board table's text: NUL-terminated lines, long ones wrapped
+// at a space where there is one; the line count.
+int lay_out(const char* body, char* out)
+{
+    int lines = 0;
+    char* o = out;
+    const char* p = body;
+    while (*p && lines < kLines) {
+        const char* end = strchr(p, '\n');
+        int len = end ? (int)(end - p) : (int)strlen(p);
+        do {
+            int take = len;
+            if (take > kWidth) {
+                take = kWidth;
+                for (int k = kWidth; k > kWidth / 2; k--) {
+                    if (p[k] == ' ') {
+                        take = k;
+                        break;
+                    }
+                }
+            }
+            for (int k = 0; k < take; k++) {
+                *o++ = p[k] == '#' ? '-' : p[k]; // # starts the game's colour codes
+            }
+            *o++ = 0;
+            lines++;
+            p += take;
+            len -= take;
+            if (len > 0 && *p == ' ') {
+                p++;
+                len--;
+            }
+        } while (len > 0 && lines < kLines);
+        if (!end) {
+            break;
+        }
+        p = end + 1;
+    }
+    if (!lines) {
+        *o++ = 0;
+        lines = 1;
+    }
+    return lines;
+}
+
+// The newest date the game's posts show (bbs.cpp draws a post's date from a picture strip).
+int newest_date()
+{
+    static int date = -1;
+    if (date < 0) {
+        date = 0;
+        for (int t = 0; t < 63; t++) {
+            for (int m = 0; m < bbsThreadTbl[t].msgNum; m++) {
+                date = bbsThreadTbl[t].msgList[m].dateindex > date ? bbsThreadTbl[t].msgList[m].dateindex : date;
+            }
+        }
+    }
+    return date;
+}
+
+// The players' threads from the posts, as the board's tables; the changelog's first.
+void build()
+{
+    g_thread_n = 0;
+    int news = imoq_changelog_count();
+    int total = imoq_online_active() ? imoq_bbs_count() : 0;
+    int first = total > kPosts - news ? total - (kPosts - news) : 0;
+    static char thread[64], body[1024];
+    for (int i = -news, n = 0; i < total && n < kPosts; i++, n++) {
+        if (i >= 0 && i < first) {
+            i = first;
+        }
+        Post& p = g_post[n];
+        int read = 0;
+        p.news = i < 0;
+        if (p.news) {
+            p.index = i + news;
+            if (!imoq_changelog_get(p.index, p.title, sizeof p.title, body, sizeof body, &read)) {
+                break;
+            }
+            snprintf(thread, sizeof thread, "%s", kChangelogThread);
+            snprintf(p.author, sizeof p.author, "IMOQ");
+        }
+        else if (!imoq_bbs_get(i, thread, sizeof thread, p.title, sizeof p.title, p.author, sizeof p.author, body, sizeof body, &read)) {
+            break;
+        }
+        else {
+            p.index = i;
+        }
+        g_read[n] = read != 0;
+        int t = 0;
+        while (t < g_thread_n && strcmp(g_thread_title[t], thread) != 0) {
+            t++;
+        }
+        if (t == g_thread_n) {
+            if (g_thread_n >= kThreads) {
+                continue;
+            }
+            snprintf(g_thread_title[t], sizeof g_thread_title[t], "%s", thread);
+            g_thread[t].title = g_thread_title[t];
+            g_thread[t].msgList = g_msg[t];
+            g_thread[t].msgNum = 0;
+            g_thread_n++;
+        }
+        if (g_thread[t].msgNum >= kPostsPerThread) {
+            continue;
+        }
+        int k = g_thread[t].msgNum++;
+        ccBBSMsgList& m = g_msg[t][k];
+        m.dateindex = newest_date();
+        m.title = p.title;
+        m.transname = p.author;
+        m.maxLines = lay_out(body, p.text);
+        m.message = p.text;
+        g_post_of[t][k] = n;
+    }
+}
+
+} // namespace
+
+// bbs.cpp (_CreateReadTable): the k-th players' thread (its number kFirstThread + k), or 0 after
+// the last.
+ccBBSThreadList* PC_PlayerThread(int k)
+{
+    if (k == 0) {
+        build();
+    }
+    return k >= 0 && k < g_thread_n ? &g_thread[k] : 0;
+}
+
+// bbs.cpp (BbsFlag, SetBbsFlag): a post's mark, as the save keeps the game's (0 not shown,
+// 1 new, 3 read).
+int PC_BbsFlag(int th, int msg)
+{
+    if (th < kFirstThread) {
+        return saveData->bbsList[th][msg];
+    }
+    int t = th - kFirstThread;
+    if (t >= g_thread_n || msg < 0 || msg >= g_thread[t].msgNum) {
+        return 0;
+    }
+    return g_read[g_post_of[t][msg]] ? 3 : 1;
+}
+
+void PC_SetBbsFlag(int th, int msg, int v)
+{
+    if (th < kFirstThread) {
+        saveData->bbsList[th][msg] = (char)v;
+        return;
+    }
+    int t = th - kFirstThread;
+    if (t < g_thread_n && msg >= 0 && msg < g_thread[t].msgNum && v == 3) {
+        int n = g_post_of[t][msg];
+        if (!g_read[n]) {
+            g_read[n] = true;
+            if (g_post[n].news) {
+                imoq_changelog_read(g_post[n].index);
+            }
+            else {
+                imoq_bbs_read(g_post[n].index);
+            }
+        }
+    }
+}
+
+// bbs.cpp (CheckNewMessage): whether a player's post, or the changelog's, is new (the desktop
+// marks the board then).
+int PC_BbsNew()
+{
+    static char thread[64], title[32], author[32], body[8];
+    for (int i = 0, n = imoq_changelog_count(); i < n; i++) {
+        int read = 1;
+        if (imoq_changelog_get(i, title, sizeof title, body, sizeof body, &read) && !read) {
+            return 1;
+        }
+    }
+    int total = imoq_online_active() ? imoq_bbs_count() : 0;
+    for (int i = 0; i < total; i++) {
+        int read = 1;
+        if (imoq_bbs_get(i, thread, sizeof thread, title, sizeof title, author, sizeof author, body, sizeof body, &read) && !read) {
+            return 1;
+        }
+    }
+    return 0;
+}

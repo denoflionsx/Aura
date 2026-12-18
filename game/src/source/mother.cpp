@@ -54,6 +54,7 @@ static bool sWorldLoaded;
 extern "C" void PC_OverlayLoaded(bool world);
 const imoq::TestWorldHooks* PC_TestWorldHooks();
 void PC_RefreshLayerScreens();
+void PC_LeaveWorld();
 
 static void ccThMotherDelete(void* data);
 static void ccSetupDemo();
@@ -422,6 +423,7 @@ static inline int PadConnected(ccPad* p)
 }
 
 int PC_QuickStart(); // port/game/quickstart.cpp
+int PC_QuickSignInFirst();
 void PC_QuickEnterWorld();
 void ccThMother(void* data)
 {
@@ -483,7 +485,12 @@ restart:
 
     ccStartEvent(volumeNum, 0);
     if (PC_QuickStart()) {
-        PC_QuickEnterWorld();
+        if (PC_QuickSignInFirst()) {
+            game->ChangeRequest(3, 7);
+        }
+        else {
+            PC_QuickEnterWorld();
+        }
     }
     else {
         game->ChangeRequest(2, 7);
@@ -576,6 +583,9 @@ void ccLoadOverlay(GameOverlay overlay)
     bool world = overlay == GameOverlay::World;
     PC_OverlayLoaded(world);
     PC_RefreshLayerScreens();
+    if (overlay == GameOverlay::Title || overlay == GameOverlay::Desktop) {
+        PC_LeaveWorld();
+    }
 
     ccTestWorld = nullptr;
     if (sWorldLoaded) {
@@ -781,6 +791,8 @@ static void ccSetupNewGame()
     cameraInit(0);
 }
 
+void PC_SceneTeardown(); // port/game/body.cpp: a mid-game change of Kite's body: the scene is entered afresh
+void PC_SceneSetup(); // ... and the new body takes effect
 extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
 
 // The scene change's fades, out and in, in ticks: the game's 10, or with PC Settings' Room changes
@@ -805,6 +817,8 @@ static void ccSetupGameCtrl()
     ccTscb* tscb = nullptr;
     int fn, area;
     EVENTAREA_INFO* info;
+
+    PC_SceneTeardown();
     if (game->CheckSceneReplace()) {
         ccSoundFadeOut();
     }
@@ -841,6 +855,7 @@ static void ccSetupGameCtrl()
     ccBreathThread(1);
     PC_RoomTime("two frames waited");
     ClearBattle(game);
+    PC_SceneSetup();
 
     font = fontDef;
     font->SetAlpha(0x80);

@@ -21,6 +21,9 @@
 #include "source/effect2.h"
 #include "source/menuwin.h"
 #include "source/personal.h"
+void PC_NetSkillRequest(ccChar* cp, ccChar* tp, int id, int type); // port/game/net_actions.cpp: Kite's, for the party
+int PC_NetSkillReplayed(ccChar* creator);                           // ... another player's replayed here: no conditions
+
 void PC_UiHealSkill(ccChar* target, int skill); // port/game/ui_state.cpp: on("damage") names a heal's skill
 
 #include "system/libccs.h"
@@ -344,6 +347,7 @@ ccSkill* _ccSkillRequest(ccChar* cp, ccChar* tp, int id, int type)
     int adef;
     ccBattleAbility* tbt;
     ccBattleAbility* tbtElm;
+    PC_NetSkillRequest(cp, tp, id, type);
     if (type == 0 || type == 2) {
         sp = SkillEntryTop;
         while (sp) {
@@ -1939,6 +1943,9 @@ void _ccSkillModifyCondition(ccChar* creator, ccChar* target, int ID)
     ccCharParamElement* baTime = nullptr;
     int charType;
 
+    if (PC_NetSkillReplayed(creator)) { // the real one comes from that player's game
+        return;
+    }
     cp = target->GetCondition();
 
     if (cp->dead == 0) {

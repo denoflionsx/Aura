@@ -396,6 +396,7 @@ void open_api(lua_State* L)
     open_input(L);
     open_hotkeys(L);
     open_menu(L);
+    open_chat(L);
     static const luaL_Reg hud[] = { { "hide", l_hud_hide }, { "show", l_hud_show }, { "hidden", l_hud_hidden }, { "parts", l_hud_parts },
         { "hide_effect", l_hud_hide_effect }, { "show_effect", l_hud_show_effect }, { "effect_hidden", l_hud_effect_hidden }, { "effect_kinds", l_hud_effect_kinds }, { nullptr, nullptr } };
     luaL_newlib(L, hud);
@@ -1079,7 +1080,7 @@ void frame()
     int damages = g_test_damage ? g_test_damage_n : ps2::ui_state_damage_take(damage, 512);
     const imoq_ui_damage* dmg = g_test_damage ? g_test_damage : damage;
     g_test_damage = nullptr;
-
+    std::vector<ChatEvent> chat_lines = chat_new_lines(); // (the chat's new lines: on("chat"))
     std::vector<MenuActResult> acts = menu_act_new_results(); // (the game's results of menu.act)
     std::vector<std::pair<std::string, std::string>> hotkeys = hotkeys_pressed(); // (on("hotkey"): the player's presses)
     static imoq_ui_pickup pickups[64]; // (on("pickup"): what Kite picked up since the last frame)
@@ -1127,6 +1128,9 @@ void frame()
             if (mod == m->name) {
                 emit_hotkey(*m, id);
             }
+        }
+        for (const ChatEvent& c : chat_lines) {
+            emit(*m, "chat", [](lua_State* L, const void* p) { push_chat_line(L, *static_cast<const ChatEvent*>(p)); return 1; }, &c);
         }
         if (battle_changed) {
             emit(*m, "battle", [](lua_State* L, const void* a) { lua_pushboolean(L, *static_cast<const int*>(a) != 0); return 1; }, &st.in_battle);
@@ -2386,7 +2390,7 @@ end)
         sources = saved_sources;
     }
 
-    // Input text and focus.
+    // Issue #2, section 16: input_text's options (enter, focus, hint) and chat (the online branch's).
     {
         Source typer { "typer", { { "ui/t.lua", "local text, n = '', 0\n"
                                                 "on('frame', function()\n"
@@ -2410,7 +2414,11 @@ end)
         run_frames(1);
         io.AddKeyEvent(ImGuiKey_Enter, false);
         run_frames(1);
-        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered");
+#if __has_include("net/online.h")
+        check(logged("typer: entered\thi\tfalse") && logged("typer: chat\ttrue\tfalse"), "input_text: Enter returns entered; chat.say needs a session");
+#else
+        check(logged("typer: entered\thi\tnil") && logged("typer: chat\tfalse\tnil"), "input_text: Enter returns entered (chat is the online branch's)");
+#endif
         sources = {};
         request_reload();
         run_frames(1);

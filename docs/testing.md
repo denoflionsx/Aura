@@ -305,6 +305,36 @@ that mods folder (delete the mod's `.cache` to import again) and look at the bod
 `log()` what it sees (`[ui:<folder>]` lines in `imoq.log`) and draw something you can find in a
 screenshot. Click its widgets with `uiclick=x/y`.
 
+### Online
+
+Two instances on this machine:
+
+```bash
+# the host, in its own folder, in the background
+imoq --base ... --no-mods --quick-start 1 --host --port 47432 --name Host --frames 7000 &
+# the guest, in another folder
+imoq --base ... --no-mods --quick-start 1 --join 127.0.0.1:47432 --name Guest --frames 4000
+```
+
+Each needs its own working folder, memory card copy and port (pick one no other test uses).
+`IMOQ_TEST_PARTY=1` on both makes a party: the host invites the first player once both are in The
+World, and the invitation is accepted (`IMOQ_TEST_PARTY=invite` on the guest: not accepted for it, the game asks the
+question in the party menu as for a player). With saves at different story points in one volume (the story
+runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` with the info file
+renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
+on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
+opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
+while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
+on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. The
+lobby server is `imoq_lobby` (`--lobby host:port` on both). Check both logs: `[online]` lines say
+who joined and who left.
+
+Shared looks: give the host a mod (`--mods DIR`) and the guest an empty mods folder. For a new
+body, the mod's `bodies.json` body and `IMOQ_TEST_BODY=18` on the host. The host's log says
+`[looks] we offer our body look: ...` (or why it can't), the guest's `[looks] player 0's body look in
+use (...)` and `[presence] ... appears in the town as n1<body>`. Seeing it takes the Windows build
+(the guest's own Kite stands in front of the camera: walk the host aside).
+
 ### First run
 
 Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.

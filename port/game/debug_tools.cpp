@@ -6,6 +6,9 @@
 // there (--warp-to A[:F[:R]], IMOQ_WARP, or the overlay's Warp window, the ` menu: game_warp_to). With
 // --quick-start (into a town) and --story-to (the story up to it), a run can reach a story scene
 // from boot.
+// Online, a party's leader takes the party: the gate goes to the members (PC_PartyGateOut, as the
+// Chaos Gate's), who follow into the dungeon and down its stairs as they do; a member can only warp
+// to a room of the floor it is on (rooms aren't followed, and a member gating alone leaves).
 //
 // A is an event area's number (world_man.cpp: eventAreaInfo, 17 = Expansive Haunted Sea of Sand),
 // F a floor of its dungeon, R a room on that floor. Each step waits until Kite is free (no scene
@@ -43,8 +46,13 @@
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
-void PC_ActionsFrame();        // actions.cpp
+#include "../net/presence.h"
+void PC_PartyGateOut(int w0, int w1, int w2); // net_presence.cpp: a party follows
+void PC_NetStoryJump();                        // net_story.cpp: progress for invitations, catch-ups
+void PC_BodyFrame();                           // body.cpp
 void PC_MouseCameraResetFrame();               // mouse_camera.cpp: the middle button's camera reset
+void PC_NetFrame();                            // net_presence.cpp
+void PC_ActionsFrame();                        // actions.cpp
 void PC_HeadsFrame();                          // heads.cpp: the party's heads for UI mods' portraits
 
 namespace {
@@ -128,7 +136,15 @@ int g_ask[3];
 // field, 3 or 4 from its dungeon; 5 there already or not from here.
 int first_step(int area, int floor, int room)
 {
+    bool member = imoq_online_active() && imoq_party_in() && !imoq_party_leading();
     bool in_area = game->area != 0 && game->GetField() == area;
+    if (member) {
+        if (game->area == 2 && in_area && floor == game->GetFloor() && room >= 0) {
+            return 4;
+        }
+        ps2_log("[warp] a party member follows the leader: only to a room of this floor");
+        return 5;
+    }
     if (game->area == 0) {
         return 1;
     }
@@ -347,6 +363,12 @@ void PC_DebugWarpFrame()
     if (g_step >= 5 || !free_to_move()) {
         return;
     }
+    // With IMOQ_TEST_PARTY (the party test, docs/testing.md), the host's warp waits for the party:
+    // the members follow its gate only once they're in it.
+    static const char* test_party = getenv("IMOQ_TEST_PARTY");
+    if (g_step == 1 && test_party && *test_party && imoq_online_active() && !imoq_party_in()) {
+        return;
+    }
     g_wait = 0;
     if (g_step == 1) {
         if (game->area != 0) {
@@ -378,6 +400,7 @@ void PC_DebugWarpFrame()
         }
         ps2_log("[warp] gating to %s %s %s", info->wordA, info->wordB, info->wordC);
         ccSpcManager.DeleteNoPartyMember();
+        PC_PartyGateOut(a->ID, b->ID, c->ID);
         g_step = g_floor >= 0 ? 2 : 5; // first: the scene change ends this thread (no return)
         worldman->SetGenerateCode(a->ID, b->ID, c->ID);
         return;
@@ -539,6 +562,7 @@ void PC_StoryJump()
         ps2_log("[story] IMOQ_STORY_UNDO=%d: groups %d to 49 not done", undo, undo);
         undo = -1;
     }
+    PC_NetStoryJump();
     if (target <= 0 || !saveData || !game || !worldman || game->area != 0) {
         return;
     }
@@ -1071,8 +1095,10 @@ void PC_GameCtrlFrame()
         ccMenu->firstTime = 1;
         plw.pw->pauseSW = 1;
     }
-    PC_ActionsFrame();
+    PC_BodyFrame();
     PC_MouseCameraResetFrame();
+    PC_NetFrame();
+    PC_ActionsFrame();
     PC_HeadsFrame();
     PC_DebugWarpFrame();
 }

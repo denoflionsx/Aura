@@ -1,0 +1,1092 @@
+// The party's story is the leader's (docs/online.md: story).
+//
+// Every game runs its own events (evmng.cpp: eventSub, each frame, every script group), against its
+// own save. In a field or dungeon a party is the leader's: the leader's game plays the story there,
+// and each member's plays the same events after it, from its own copy of the scripts, so everyone
+// sees the scenes and every save takes the same flags, member addresses, keywords and items (an
+// event marks itself done in the save as it ends: Execute).
+//
+// The leader sends an event when it plays in full: one that opens at a phase of a scene's load (0 to
+// 4: it runs once per load) as it starts; another when its scene starts (MenuBan) or its realtime
+// cutscene does (a stream: ccEventStream), or as it ends if it set its done flag (a one-off without
+// a scene). Events that set nothing and show nothing are each game's own state, run every frame
+// while their conditions hold (which gates are open, what Kite can examine: they follow each game's
+// own party), and never travel. Where the leader is goes first (a door into a new block: members
+// follow it, net_presence.cpp).
+//
+// A member following its leader there runs none of its own script groups and plays the leader's
+// events in order instead, from where the leader played them, keeping each event's phase of the
+// scene's load as the leader's did (a stream at phase 0 frees the field's files before anything draws
+// from them). The leader tells each phase it reaches, and a member's load waits at each step (the
+// event thread moves it on: evmng.cpp) until the leader's has gone past it, so a phase's events play
+// at that phase on both. Questions answer themselves with the leader's answer. In towns every
+// player keeps their own story. What a member misses (not in the party then, or there too late) it
+// takes flags only (catch_up).
+//
+// --story-to G (debugging): once in a town, the main story before script group G is done, flags
+// only, as the game does for a later volume (evmng.cpp: ccStartEvent).
+//
+// Joining a party (net_party.cpp): the invitation carries the leader's progress (PC_StoryProgress:
+// the volume and the main story). The same as this save's: the story is shared for good, as above.
+// Not: the member borrows the leader's story while in the party (below: A borrowed story), unless
+// it is behind in the same volume and chooses to catch up for good first (PC_StoryCatchUpTo: the
+// groups before the leader's done as --story-to does them, and the events of the leader's current
+// group the leader has, flags only, without their scenes). Another volume's is borrowed too.
+#include "portability.h"
+#include "source/mother.h"
+#include "source/ccSaveData.h"
+#include "source/world_man.h"
+#include "source/event.h"
+#include "source/message.h"
+#include "source/menu.h"
+#include "stdlib.h"
+#include "string.h"
+#include "stdio.h"
+#include "../net/presence.h"
+
+extern "C" void ps2_log(const char* fmt, ...);
+void ccEventFlagSet(int grp); // evmng.cpp
+int PC_EventGroupExists(int grp); // evmng.cpp: whether a script group has a script
+void PC_NetLeadFloors();     // net_presence.cpp
+void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
+bool PC_StoryStateNote(int peer, int kind, const void* data, int size); // below: a borrowed story's notes
+static void borrow_frame();                                              // ... and its frame
+
+namespace {
+
+const int kStory = 8;        // an event the leader played: StoryNote (party notes, net_actions.cpp)
+const int kStoryAnswer = 9;  // the leader's answer to a question: AnswerNote
+const int kStoryPhase = 10;  // the leader's scene load has reached a phase: PhaseNote
+const int kStoryAsk = 11;    // a member asks the leader for the events it played (it may have missed some)
+const int kStoryLog = 12;    // ... the leader's answer: (group, event) pairs, as many as fit
+const int kStoryNotice = 13; // a line for the party's chat windows (a solo area's message)
+
+struct StoryNote {
+    short grp, ev;
+    short area, field, dungeon;
+    short part; // a dungeon's room (floor * 256 + block), or a field's block (0 outside: its special area's door, world_man.cpp)
+};
+
+struct AnswerNote {
+    short grp, msg, select;
+};
+
+struct PhaseNote {
+    short area, field, dungeon, part;
+    short phase;
+};
+
+// The leader's scene load, as last told (a member's side), and how long this member's has held.
+PhaseNote g_lead = { -9, -9, -9, -9, -9 };
+int g_held;
+
+// The leader's side: the event playing in full now, and whether it has gone to the party.
+int g_cur_grp = -1, g_cur_ev = -1;
+bool g_sent;
+bool g_cur_in_field; // it began in a field or dungeon (a chapter's last event ends in a town)
+
+// A member's side: the leader's events still to play here, and answers to their questions.
+const int kQueue = 16;
+StoryNote g_queue[kQueue];
+int g_queued;
+const int kAnswers = 8;
+AnswerNote g_answers[kAnswers];
+int g_answered;
+bool g_replaying;
+// Where this member is (area, field, dungeon, part), and whether its scene there has started. A
+// move (a door, stairs) changes Kite's place at once, while the old scene is still ending; the
+// new one starts loading at phase 0 (evmng.cpp: enablePhase). Nothing plays in between.
+int g_at[4] = { -9, -9, -9, -9 };
+bool g_arrived;
+
+bool in_field()
+{
+    return game && worldman && (game->area == 1 || game->area == 2);
+}
+
+short part() // a dungeon's room (floor and block: each is a scene), or a field's block (0 outside)
+{
+    return (short)(game->area == 2 ? game->GetFloor() * 256 + (game->GetBlock() & 0xFF) : (game->GetBlock() > 0 ? game->GetBlock() : 0));
+}
+
+bool leading_in_field()
+{
+    return imoq_online_active() && imoq_party_in() && imoq_party_leading() && in_field();
+}
+
+StoryNote g_cur_at; // where the event playing in full began
+
+StoryNote where_now(int grp, int ev)
+{
+    StoryNote n = { (short)grp, (short)ev, (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part() };
+    return n;
+}
+
+void send(int grp, int ev)
+{
+    PC_NetLeadFloors(); // where the leader is, first (a door's new block, as a scene starts there)
+    StoryNote n = g_cur_at.grp == grp && g_cur_at.ev == ev ? g_cur_at : where_now(grp, ev); // where it began
+    imoq_member_send(kStory, &n, sizeof n);
+    g_sent = true;
+    ps2_log("[story] the party plays event %d.%d after the leader", grp, ev);
+}
+
+bool here(const StoryNote& n)
+{
+    return game->area == n.area && game->GetField() == n.field && (n.area != 2 || game->GetDungeon() == n.dungeon) && part() == n.part;
+}
+
+// Catch-up: the leader's events this game missed (it wasn't in the party then, or got there after
+// the moment an event needed), taken flags only (evmng.cpp: eventCatchUp) once it is free, so its
+// save keeps up with the party's story; events it already has (their done flag) are skipped. The
+// leader keeps the events it played to their end this session (g_log), sent to a member on asking:
+// as it joins the party.
+const int kLog = 512;
+short g_log[kLog][2];
+int g_logged;
+short g_catch[kLog][2];
+int g_caught;
+
+void catch_up(int grp, int ev)
+{
+    for (int i = 0; i < g_caught; i++) {
+        if (g_catch[i][0] == grp && g_catch[i][1] == ev) {
+            return;
+        }
+    }
+    if (g_caught < kLog) {
+        g_catch[g_caught][0] = (short)grp;
+        g_catch[g_caught][1] = (short)ev;
+        g_caught++;
+    }
+}
+
+void forget()
+{
+    for (int i = 0; i < g_queued; i++) { // what was still to play goes flags only
+        catch_up(g_queue[i].grp, g_queue[i].ev);
+    }
+    g_queued = 0;
+    g_answered = 0;
+}
+
+} // namespace
+
+// evmng.cpp (eventSub): an event plays in full here. once: it opens at one phase of the scene's
+// load (0 to 4), so it runs once per load: it goes to the party at once (the member holds that phase
+// for it, PC_StoryHold), whatever it shows.
+void PC_StoryEventStart(int grp, int ev, int once)
+{
+    g_cur_grp = grp;
+    g_cur_ev = ev;
+    g_sent = false;
+    g_cur_in_field = in_field();
+    if (game) {
+        g_cur_at = where_now(grp, ev);
+    }
+    if (once && leading_in_field()) {
+        send(grp, ev);
+    }
+}
+
+// ... and has ended; done: it set its flag (a one-off).
+void PC_StoryEventEnd(int grp, int ev, int done)
+{
+    if (done && !g_sent && grp == g_cur_grp && ev == g_cur_ev && g_cur_in_field && imoq_online_active() && imoq_party_in()
+        && imoq_party_leading()) { // (where it began: it may have ended by leaving)
+        send(grp, ev);
+    }
+    if (done && grp == g_cur_grp && ev == g_cur_ev && g_cur_in_field && g_logged < kLog) {
+        g_log[g_logged][0] = (short)grp; // for a member who wasn't there (kStoryAsk)
+        g_log[g_logged][1] = (short)ev;
+        g_logged++;
+    }
+    g_cur_grp = g_cur_ev = -1;
+}
+
+// evmng.cpp (MenuBan, and a stream's start): a scene starts; the party plays it too, starting now.
+void PC_StoryScene()
+{
+    if (g_replaying || g_sent) {
+        return;
+    }
+    if (g_cur_grp >= 0 && leading_in_field()) {
+        send(g_cur_grp, g_cur_ev);
+    }
+}
+
+// evmng.cpp (the event thread, each frame): 1 when this game follows its leader's story here, not
+// its own.
+int PC_StoryFollowing()
+{
+    static bool asked;
+    if (imoq_online_active() && imoq_party_in() && !imoq_party_leading()) {
+        PC_NetStoryPump(); // the game control thread may not run now (a scene loading)
+        if (!asked) { // joined a party: what the leader has played that this game may have missed
+            asked = true;
+            char none = 0;
+            imoq_member_send(kStoryAsk, &none, 1);
+        }
+    }
+    else {
+        asked = false;
+    }
+    if (leading_in_field()) { // the leader: each phase of its scene's load, as it reaches it
+        static PhaseNote last = { -9, -9, -9, -9, -9 };
+        PhaseNote n = { (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part(),
+            (short)eventMng->GetEnablePhase() };
+        if (memcmp(&n, &last, sizeof n) != 0) {
+            last = n;
+            PC_NetLeadFloors(); // where, first
+            imoq_member_send(kStoryPhase, &n, sizeof n);
+        }
+    }
+    if (!imoq_online_active() || !imoq_party_in() || imoq_party_leading()) {
+        forget();
+        g_at[0] = -9;
+        return 0;
+    }
+    if (!in_field()) {
+        return 0; // the leader's events wait (PC_StoryNext) while this game is on its way
+    }
+    int at[4] = { game->area, game->GetField(), game->area == 2 ? game->GetDungeon() : -1, part() };
+    int phase = eventMng->GetEnablePhase();
+    if (g_at[0] == -9) {
+        g_arrived = true; // following from here: the scene is this one
+    }
+    else if (memcmp(at, g_at, sizeof at) != 0) {
+        g_arrived = phase <= 1; // moved: seen as the new scene loads, or still in the old one
+        if (!g_arrived && g_queued) {
+            ps2_log("[story] moved (phase %d): the leader's events wait for the scene here to start", phase);
+        }
+    }
+    else if (!g_arrived && phase <= 1) {
+        g_arrived = true;
+        if (g_queued) {
+            ps2_log("[story] the scene here has started (phase %d)", phase);
+        }
+    }
+    memcpy(g_at, at, sizeof at);
+    return 1;
+}
+
+// ... the next of the leader's events to play, once this game is where the leader played it (it
+// stays first until PC_StoryTaken: the event may wait for its phase of the scene's start).
+int PC_StoryNext(int* grp, int* ev)
+{
+    // Not while a scene change waits: Kite's place has changed, but the old scene still runs and
+    // would go from under the event (its menus with it).
+    if (!g_queued || !here(g_queue[0]) || !g_arrived) {
+        return 0;
+    }
+    if (game->request[0]) {
+        static int held_grp = -1, held_ev = -1;
+        if (held_grp != g_queue[0].grp || held_ev != g_queue[0].ev) {
+            held_grp = g_queue[0].grp;
+            held_ev = g_queue[0].ev;
+            ps2_log("[story] the leader's event %d.%d waits: a scene change is pending (phase %d)", held_grp, held_ev, eventMng->GetEnablePhase());
+        }
+        return 0;
+    }
+    *grp = g_queue[0].grp;
+    *ev = g_queue[0].ev;
+    static int tried_grp = -1, tried_ev = -1, tried_phase = -9;
+    int phase = eventMng->GetEnablePhase();
+    if (*grp != tried_grp || *ev != tried_ev || phase != tried_phase) {
+        tried_grp = *grp;
+        tried_ev = *ev;
+        tried_phase = phase;
+        ps2_log("[story] the leader's event %d.%d, at phase %d here", *grp, *ev, phase);
+    }
+    return 1;
+}
+
+// ... it has played (or this save had it already), or can't any more (a phase of the scene's start
+// it needed has passed).
+void PC_StoryTaken(int played)
+{
+    if (!g_queued) {
+        return;
+    }
+    ps2_log(played ? "[story] played the leader's event %d.%d" : "[story] the leader's event %d.%d can't play here (its moment has passed): flags only",
+        g_queue[0].grp, g_queue[0].ev);
+    if (!played) {
+        catch_up(g_queue[0].grp, g_queue[0].ev);
+    }
+    g_queued--;
+    memmove(g_queue, g_queue + 1, g_queued * sizeof g_queue[0]);
+}
+
+// evmng.cpp (the event thread, following, after the leader's events for this phase): 1 to hold this
+// scene's load where it is (it goes on from phases 0, 2 and 4: the event thread's switch) until the
+// leader's has gone past it here, so the leader's events at a phase play here at that phase. Not
+// for ever: the leader may be slow to arrive or gone on (seconds of nothing from it).
+int PC_StoryHold()
+{
+    int phase = eventMng->GetEnablePhase();
+    if (!g_arrived || (phase != 0 && phase != 2 && phase != 4)) {
+        g_held = 0;
+        return 0;
+    }
+    bool same = g_lead.area == game->area && g_lead.field == game->GetField() && g_lead.dungeon == (game->area == 2 ? game->GetDungeon() : -1)
+        && g_lead.part == part();
+    if ((same && g_lead.phase > phase) || (!same && game->area == 2)) {
+        g_held = 0; // past it; or a dungeon's room the leader isn't in (members walk its rooms freely)
+        return 0;
+    }
+    int limit = same ? 60 * 60 : 60 * 5; // the leader here and behind (its scenes take time), or not here yet
+    if (g_held == 0) {
+        ps2_log("[story] holding phase %d for the leader (%s)", phase, same ? "here, behind" : "not here yet");
+    }
+    if (++g_held > limit) {
+        ps2_log("[story] the leader hasn't come past phase %d here: going on", phase);
+        g_held = 0;
+        g_lead.phase = 99; // until it says otherwise
+        return 0;
+    }
+    return 1;
+}
+
+int PC_StoryReplaying()
+{
+    return g_replaying ? 1 : 0;
+}
+
+void PC_StoryReplay(int on)
+{
+    g_replaying = on != 0;
+    if (!on) {
+        g_answered = 0; // the event's questions are over
+    }
+}
+
+// evmng.cpp (a question, in the field): the leader's answer goes to the party.
+void PC_StoryAnswered(int grp, int msg, int select)
+{
+    if (!g_replaying && leading_in_field()) {
+        AnswerNote n = { (short)grp, (short)msg, (short)select };
+        imoq_member_send(kStoryAnswer, &n, sizeof n);
+    }
+}
+
+// ... a question waits for its answer on a member playing the leader's event: the leader's, as if
+// chosen here (message.cpp: Check closes the box with select + 1, as confirming does).
+void PC_StoryAnswerWait(ccMessage* box, int grp, int msg)
+{
+    if (!g_replaying || box->waitCloseCnt) {
+        return;
+    }
+    for (int i = 0; i < g_answered; i++) {
+        if (g_answers[i].grp == grp && g_answers[i].msg == msg) {
+            box->select = (short)(g_answers[i].select - 1);
+            box->cursol = 4;
+            box->waitCloseCnt = 2;
+            ps2_log("[story] the leader answered %d", g_answers[i].select);
+            g_answered--;
+            g_answers[i] = g_answers[g_answered];
+            return;
+        }
+    }
+}
+
+// net_actions.cpp: a story note from the party (only the leader's count, but a member's asking).
+void PC_NetStoryNote(int peer, int kind, const void* data, int size)
+{
+    if (PC_StoryStateNote(peer, kind, data, size)) {
+        return;
+    }
+    if (kind == kStoryAsk) {
+        if (imoq_party_leading()) { // all it played: the party takes what it lacks (their done flags)
+            ps2_log("[story] a member asks for the story so far: %d event(s)", g_logged);
+            for (int i = 0; i < g_logged; i += 60) {
+                int n = g_logged - i < 60 ? g_logged - i : 60;
+                imoq_member_send(kStoryLog, g_log[i], n * 4);
+            }
+        }
+        return;
+    }
+    if (peer != imoq_party_leader() || imoq_party_leading()) {
+        return;
+    }
+    if (kind == kStoryNotice && size > 0 && size <= 80 && ((const char*)data)[size - 1] == 0) {
+        imoq_party_notice((const char*)data);
+        return;
+    }
+    if (kind == kStoryLog && size % 4 == 0) {
+        const short* pairs = (const short*)data;
+        for (int i = 0; i < size / 4; i++) {
+            if (pairs[i * 2] >= 0 && pairs[i * 2] < 450 && pairs[i * 2 + 1] >= 0 && pairs[i * 2 + 1] < 62
+                && saveData && !(saveData->eventFlag[pairs[i * 2]] & ((slong)1 << pairs[i * 2 + 1]))) {
+                catch_up(pairs[i * 2], pairs[i * 2 + 1]);
+            }
+        }
+        return;
+    }
+    if (kind == kStory && size == (int)sizeof(StoryNote)) {
+        StoryNote n;
+        memcpy(&n, data, sizeof n);
+        if (g_queued && (g_queue[g_queued - 1].area != n.area || g_queue[g_queued - 1].field != n.field
+                            || g_queue[g_queued - 1].dungeon != n.dungeon || g_queue[g_queued - 1].part != n.part)) {
+            ps2_log("[story] the leader has moved on: %d event(s) of where they were taken flags only", g_queued);
+            for (int i = 0; i < g_queued; i++) { // the leader is elsewhere now: what they played where this game never got
+                catch_up(g_queue[i].grp, g_queue[i].ev);
+            }
+            g_queued = 0;
+        }
+        if (g_queued < kQueue) {
+            g_queue[g_queued++] = n;
+        }
+    }
+    else if (kind == kStoryPhase && size == (int)sizeof(PhaseNote)) {
+        memcpy(&g_lead, data, sizeof g_lead);
+    }
+    else if (kind == kStoryAnswer && size == (int)sizeof(AnswerNote)) {
+        if (g_answered == kAnswers) {
+            g_answered--;
+            memmove(g_answers, g_answers + 1, g_answered * sizeof g_answers[0]);
+        }
+        memcpy(&g_answers[g_answered++], data, sizeof(AnswerNote));
+    }
+}
+
+// Solo areas: the story closes some to a party (ML0110's "come alone", the Gob brothers', MG0520's
+// Elk "only with you"), blocking their keywords at the gate while the party is too big (evmng.cpp:
+// an area code blocked by an event whose conditions are the party's size). Players count as
+// members, so a party of players is turned away there; the game says so in Kite's words, and the
+// party is told it's a solo area: leave the party and go in alone (or with that member only).
+namespace {
+const int kSolo = 32;
+int g_solo[kSolo][2]; // area code, the one member who may come (-1: none)
+int g_solos;
+
+const char* const kCastName[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
+    "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
+
+void notice(const char* text) // here, and in the party's chat windows
+{
+    imoq_party_notice(text);
+    imoq_member_send(kStoryNotice, text, (int)strlen(text) + 1);
+}
+} // namespace
+
+// evmng.cpp (an area code blocked, lv 2): area code is closed to a party of this size.
+void PC_StorySoloArea(int code, int member)
+{
+    for (int i = 0; i < g_solos; i++) {
+        if (g_solo[i][0] == code) {
+            g_solo[i][1] = member;
+            return;
+        }
+    }
+    if (g_solos < kSolo) {
+        g_solo[g_solos][0] = code;
+        g_solo[g_solos][1] = member;
+        g_solos++;
+        ps2_log("[story] area %d is a solo area (%s)", code, member < 0 ? "alone" : "with one member");
+    }
+}
+
+// menu.cpp (the Chaos Gate), keywords w0 w1 w2 turned away (ccEvent::CheckAreaCode): if they are a
+// solo area's and the party has other players, why.
+void PC_GateRefused(int w0, int w1, int w2)
+{
+    if (!imoq_online_active() || !imoq_party_in() || !game || !worldman) {
+        return;
+    }
+    for (int i = 0; i < g_solos; i++) {
+        int code = g_solo[i][0];
+        EVENTAREA_INFO* info = worldman->GetEventAreaInfo(code);
+        WORDPARAM* a = worldman->GetWordParamFromEvCode(code, 0);
+        WORDPARAM* b = worldman->GetWordParamFromEvCode(code, 1);
+        WORDPARAM* c = worldman->GetWordParamFromEvCode(code, 2);
+        if (!info || !a || !b || !c || a->ID != w0 || b->ID != w1 || c->ID != w2) {
+            continue;
+        }
+        char line[80];
+        snprintf(line, sizeof line, "Solo area: %s %s %s.", info->wordA, info->wordB, info->wordC);
+        notice(line);
+        int m = g_solo[i][1];
+        if (m < 0) {
+            notice("Leave the party: each player goes in alone.");
+        }
+        else {
+            snprintf(line, sizeof line, "Only Kite and %s may go: leave the party.", m < 18 ? kCastName[m] : "one member");
+            notice(line);
+            snprintf(line, sizeof line, "(A player in %s's body may stay with you.)", m < 18 ? kCastName[m] : "that member");
+            notice(line);
+        }
+        return;
+    }
+}
+
+// evmng.cpp (the event thread, each frame): the next event to catch up on (flags only), once this
+// game is free: no scene playing, no scene change waiting, none of the leader's events playing.
+int PC_StoryCatchUpNext(int* grp, int* ev)
+{
+    if (!g_caught || !saveData || !game || !eventMng || eventMng->puppetShow || game->request[0] || g_replaying) {
+        return 0;
+    }
+    while (g_caught) {
+        int g = g_catch[0][0], e = g_catch[0][1];
+        g_caught--;
+        memmove(g_catch, g_catch + 1, g_caught * sizeof g_catch[0]);
+        if (!(saveData->eventFlag[g] & ((slong)1 << e))) {
+            ps2_log("[story] catching up on the leader's event %d.%d (flags only)", g, e);
+            *grp = g;
+            *ev = e;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+namespace {
+const slong kGroupEnd = (slong)1 << 63, kGroupDone = (slong)1 << 62;
+int g_catch_to = -1; // PC_StoryCatchUpTo, for the event thread
+unsigned long long g_catch_mask;
+
+// The main story's script groups in this volume: Vol. 1's 1 to 49, a later volume's 100 to 149,
+// 200 to 249 or 300 to 349 (its sidequests follow, from 50 on).
+int main_first()
+{
+    return volumeNum <= 1 ? 1 : (volumeNum - 1) * 100;
+}
+int main_end()
+{
+    return (volumeNum <= 1 ? 0 : (volumeNum - 1) * 100) + 50;
+}
+
+// The main story's groups before to done, flags only (ccEventFlagSet: every event at level 1, which
+// sets the group's end, bit 63), and that end taken as the game takes it when the event thread
+// starts (ccStartThEvent: bit 62, what the next group waits for), so group to can start at once.
+int jump_to(int to)
+{
+    int n = 0;
+    for (int grp = main_first(); grp < to && grp < main_end(); grp++) {
+        if (!PC_EventGroupExists(grp)) {
+            continue;
+        }
+        if (!(saveData->eventFlag[grp] & (kGroupEnd | kGroupDone))) {
+            ccEventFlagSet(grp);
+            n++;
+        }
+        if (saveData->eventFlag[grp] & kGroupEnd) {
+            saveData->eventFlag[grp] |= kGroupDone;
+        }
+    }
+    return n;
+}
+} // namespace
+
+// The main story's progress: the volume times 1000 plus the group after the last of its main
+// script groups done (main_end: all; main_first: none), and which of that group's events are
+// (eventFlag's bits 0 to 61). Two saves agree when both are the same.
+int PC_StoryProgress(unsigned long long* mask)
+{
+    *mask = 0;
+    if (!saveData) {
+        return -1;
+    }
+    int next = main_first();
+    for (int grp = main_first(); grp < main_end(); grp++) {
+        if (saveData->eventFlag[grp] & (kGroupEnd | kGroupDone)) {
+            next = grp + 1;
+        }
+    }
+    if (next < main_end()) {
+        *mask = (unsigned long long)saveData->eventFlag[next] & (((unsigned long long)1 << 62) - 1);
+    }
+    return volumeNum * 1000 + next;
+}
+
+// ... its volume
+int PC_StoryVolume(int progress)
+{
+    return progress / 1000;
+}
+
+// Whether a's progress (PC_StoryProgress) is behind b's.
+int PC_StoryBehind(int a, unsigned long long amask, int b, unsigned long long bmask)
+{
+    return a < b || (a == b && (bmask & ~amask) != 0);
+}
+
+// net_party.cpp, joining a party further on: catch up to its leader's progress (flags only), on
+// the event thread once in a town.
+void PC_StoryCatchUpTo(int grp, unsigned long long mask)
+{
+    g_catch_to = grp;
+    g_catch_mask = mask;
+}
+
+// debug_tools.cpp (PC_StoryJump, from the event thread each frame): our progress for invitations;
+// then, once in a town, a catch-up to a leader's.
+void PC_NetStoryJump()
+{
+    borrow_frame();
+    if (saveData && imoq_online_active()) {
+        unsigned long long mask;
+        int grp = PC_StoryProgress(&mask);
+        imoq_story_progress(grp, mask);
+    }
+    if (!saveData || !game || !worldman || game->area != 0) {
+        return;
+    }
+    if (g_catch_to > 0 && g_catch_to / 1000 != volumeNum) {
+        ps2_log("[story] no catching up to a leader in another volume");
+        g_catch_to = -1;
+    }
+    if (g_catch_to > 0) {
+        int to = g_catch_to % 1000 < main_end() ? g_catch_to % 1000 : main_end();
+        g_catch_to = -1;
+        int n = jump_to(to), events = 0;
+        if (to < main_end()) { // the leader's current group: the events it has (in order, as they played)
+            for (int ev = 0; ev < 62; ev++) {
+                if ((g_catch_mask >> ev & 1) && !(saveData->eventFlag[to] & ((slong)1 << ev))) {
+                    catch_up(to, ev);
+                    events++;
+                }
+            }
+        }
+        ps2_log("[story] caught up to the leader's story: %d script group(s) done, %d event(s) of group %d to take (flags only)", n, events, to);
+    }
+}
+
+// A borrowed story (docs/online.md: A borrowed story). A member whose story doesn't agree with the
+// leader's (another point in the main story) plays the leader's for as long as it is in the party:
+// its own story is stashed, the leader's copied in, and its own comes back in a town once the party
+// is over. A save written meanwhile (by hand or the autosave: sdmng.cpp, WriteSlot) holds the
+// stashed story, so nothing borrowed ever reaches the memory card.
+//
+// The story is what the events read and write: the event flags and status counters (the save
+// extension's too), keywords, key items, mail, web news and BBS states, the desktop's unlocks, the
+// gate lists, who has joined the party and their addresses, the towns open, closed areas, the
+// erosion and the volume. Everything else is the
+// player's own (levels, items, money, equipment, growth, play time).
+#include "source/savext.h"
+#include "source/spcchar.h"
+#include <cstddef>
+#include <vector>
+
+namespace {
+
+const int kStoryStateAsk = 15; // a member borrowing asks the leader for its story
+const int kStoryState = 16;    // ... a piece of it: StatePiece, then the bytes
+
+struct Region {
+    size_t at, size;
+};
+#define STORY_REGION(f) { offsetof(ccSaveData, f), sizeof(((ccSaveData*)0)->f) }
+const Region kRegions[] = {
+    STORY_REGION(impItemList),
+    // partyMemberFlag (who has joined), the addresses (partyMemberCall, its store), partyMemberExp,
+    // partyMemberSave, townMoveFlag (the towns open): one run, each set by events (evmng.cpp)
+    { offsetof(ccSaveData, partyMemberFlag), offsetof(ccSaveData, townMoveFlag) + sizeof(((ccSaveData*)0)->townMoveFlag) - offsetof(ccSaveData, partyMemberFlag) },
+    STORY_REGION(dtWallpaperList),
+    STORY_REGION(dtBgmList),
+    STORY_REGION(dtStrList),
+    // mailList, mailOrderList, webnewsList, bbsList, eventEntry, the gate lists, wordList,
+    // eventFlag, eventStatus, areaBan, protectArea: one run in the save
+    { offsetof(ccSaveData, mailList), offsetof(ccSaveData, protectArea) + sizeof(((ccSaveData*)0)->protectArea) - offsetof(ccSaveData, mailList) },
+    STORY_REGION(erosion),
+    STORY_REGION(clearFlag), // (the volume: clearFlag + 1, mother.cpp)
+};
+#undef STORY_REGION
+
+using Bytes = std::vector<unsigned char>;
+
+void put(Bytes& b, const void* p, size_t n)
+{
+    b.insert(b.end(), (const unsigned char*)p, (const unsigned char*)p + n);
+}
+template <class T> void put_v(Bytes& b, T v)
+{
+    put(b, &v, sizeof v);
+}
+
+struct Reader {
+    const Bytes& b;
+    size_t at = 0;
+    bool ok = true;
+    void get(void* p, size_t n)
+    {
+        if (!ok || at + n > b.size()) {
+            ok = false;
+            memset(p, 0, n);
+            return;
+        }
+        memcpy(p, b.data() + at, n);
+        at += n;
+    }
+    template <class T> T v()
+    {
+        T x;
+        get(&x, sizeof x);
+        return x;
+    }
+};
+
+const unsigned kMagic = 0x31425453; // "STB1"
+
+// This game's story now, serialized.
+Bytes capture()
+{
+    Bytes b;
+    ccSyncExtensionToSave(); // (the key items' runtime list into the save)
+    put_v(b, kMagic);
+    for (const Region& r : kRegions) {
+        put(b, (const unsigned char*)saveData + r.at, r.size);
+    }
+    const ccSaveExtension& x = saveExt;
+    put_v(b, (int)x.keywordBits.size());
+    for (unsigned w : x.keywordBits) {
+        put_v(b, w);
+    }
+    put_v(b, (int)x.eventSteps.size());
+    for (const auto& s : x.eventSteps) {
+        put_v(b, s.grp);
+        put_v(b, (int)s.bits.size());
+        for (unsigned w : s.bits) {
+            put_v(b, w);
+        }
+    }
+    put_v(b, (int)x.eventWords.size());
+    for (const auto& w : x.eventWords) {
+        put_v(b, w.grp);
+        put_v(b, w.word);
+    }
+    put_v(b, (int)x.keyItems.size());
+    for (signed char k : x.keyItems) {
+        put_v(b, k);
+    }
+    int tables = 0;
+    for (const auto& t : x.tableValues) {
+        tables += t.table != (int)SaveTable::Trade;
+    }
+    put_v(b, tables);
+    for (const auto& t : x.tableValues) {
+        if (t.table != (int)SaveTable::Trade) { // (trade counts are the player's)
+            put_v(b, t.table);
+            put_v(b, t.id);
+            put_v(b, t.sub);
+            put_v(b, t.value);
+        }
+    }
+    put_v(b, (int)x.eventStatus.size());
+    for (signed char s : x.eventStatus) {
+        put_v(b, s);
+    }
+    return b;
+}
+
+// ... and a story taken in (one capture made); false, and nothing changed, if it doesn't read.
+// The volume follows the story's (play: not for the moment a save is written).
+bool take_story(const Bytes& story, bool play = true)
+{
+    Reader r{ story };
+    if (r.v<unsigned>() != kMagic) {
+        return false;
+    }
+    size_t fixed = 0;
+    for (const Region& g : kRegions) {
+        fixed += g.size;
+    }
+    if (story.size() < 4 + fixed) {
+        return false;
+    }
+    // Read it all first, then change the save
+    std::vector<Bytes> parts;
+    for (const Region& g : kRegions) {
+        Bytes p(g.size);
+        r.get(p.data(), g.size);
+        parts.push_back(std::move(p));
+    }
+    ccSaveExtension x;
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        x.keywordBits.push_back(r.v<unsigned>());
+    }
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        ccSaveExtension::EventSteps s;
+        s.grp = r.v<int>();
+        for (int m = r.v<int>(); r.ok && m > 0 && m < 1 << 20; m--) {
+            s.bits.push_back(r.v<unsigned>());
+        }
+        x.eventSteps.push_back(s);
+    }
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        ccSaveExtension::EventWord w;
+        w.grp = r.v<int>();
+        w.word = r.v<slong>();
+        x.eventWords.push_back(w);
+    }
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        x.keyItems.push_back(r.v<signed char>());
+    }
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        ccSaveExtension::TableValue t;
+        t.table = r.v<int>();
+        t.id = r.v<int>();
+        t.sub = r.v<int>();
+        t.value = r.v<int>();
+        x.tableValues.push_back(t);
+    }
+    for (int n = r.v<int>(); r.ok && n > 0 && n < 1 << 20; n--) {
+        x.eventStatus.push_back(r.v<signed char>());
+    }
+    if (!r.ok || r.at != story.size()) {
+        return false;
+    }
+    ccSyncExtensionToSave(); // (what isn't story, as it is now, into the save first)
+    for (size_t i = 0; i < std::size(kRegions); i++) {
+        memcpy((unsigned char*)saveData + kRegions[i].at, parts[i].data(), kRegions[i].size);
+    }
+    saveExt.keywordBits = x.keywordBits;
+    saveExt.eventSteps = x.eventSteps;
+    saveExt.eventWords = x.eventWords;
+    saveExt.keyItems = x.keyItems;
+    for (const auto& t : saveExt.tableValues) {
+        if (t.table == (int)SaveTable::Trade) {
+            x.tableValues.push_back(t);
+        }
+    }
+    saveExt.tableValues = x.tableValues;
+    saveExt.eventStatus = x.eventStatus;
+    ccSyncExtensionFromSave(); // (the runtime lists from the save again: key items, storage)
+    if (play) {
+        volumeNum = ccGetVolumeFromClearFlag(saveData->clearFlag);
+    }
+    return true;
+}
+
+// After a story was taken in or given back in a town: another volume, or a town the story hasn't
+// opened (townMoveFlag), loads the town again (the first one open, if this one isn't), so what it
+// shows is the story's.
+void settle_town(int was_volume)
+{
+    if (!game || !worldman || game->area != 0) {
+        return;
+    }
+    int town = game->town;
+    bool open = town >= 0 && town < 16 && (saveData->townMoveFlag & (1 << town));
+    if (volumeNum == was_volume && open) {
+        return;
+    }
+    if (!open) {
+        town = 0;
+        for (int t = 0; t < 16; t++) {
+            if (saveData->townMoveFlag & (1 << t)) {
+                town = t;
+                break;
+            }
+        }
+    }
+    ps2_log("[story] Vol. %d now (was %d): into town %d again", volumeNum, was_volume, town);
+    ccSpcManager.DeleteNoPartyMember();
+    game->ChangeArea(0, town);
+}
+
+// A member's side
+bool g_borrow_want;  // joined to borrow: ask for the leader's story once in the party
+int g_borrow_asked;  // frames since asking (asked again after a while)
+Bytes g_incoming;    // the leader's story as its pieces come
+std::vector<bool> g_pieces;
+Bytes g_lent;        // ... complete, to take in at the next safe moment
+bool g_borrowing;    // the leader's story is in this game now
+Bytes g_stash;       // this game's own story meanwhile
+char g_lender[32];
+
+#pragma pack(push, 1)
+struct StatePiece {
+    int total; // the story's bytes
+    short index, count;
+};
+#pragma pack(pop)
+const int kPieceBytes = 240 - (int)sizeof(StatePiece);
+
+void give_back(const char* why, bool in_town = true)
+{
+    if (!g_borrowing) {
+        return;
+    }
+    int was_volume = volumeNum;
+    bool ok = take_story(g_stash);
+    ps2_log("[story] %s: this save's own story is back%s", why, ok ? "" : " (it didn't read: kept the leader's)");
+    if (ok) {
+        g_borrowing = false;
+        g_stash.clear();
+        imoq_party_notice("Your own story is back.");
+        if (in_town) {
+            settle_town(was_volume);
+        }
+    }
+}
+} // namespace
+
+// net_party.cpp: joined a party whose story this save doesn't share: borrow it (lender: the leader).
+void PC_StoryBorrow(const char* lender)
+{
+    g_borrow_want = true;
+    g_borrow_asked = -1;
+    g_lent.clear();
+    g_incoming.clear();
+    g_pieces.clear();
+    snprintf(g_lender, sizeof g_lender, "%s", lender ? lender : "the leader");
+}
+
+int PC_StoryBorrowing()
+{
+    return g_borrowing ? 1 : 0;
+}
+
+// sdmng.cpp (WriteSlot): about to write the save (on: 1) and done (0): while borrowing, the save
+// holds this game's own story, not the leader's.
+void PC_SaveOwnStory(int on)
+{
+    static Bytes live;
+    static bool swapped;
+    if (on && g_borrowing && !swapped) {
+        live = capture();
+        swapped = take_story(g_stash, false);
+        if (swapped) {
+            ps2_log("[story] saving: the save takes this game's own story, not the borrowed one");
+        }
+    }
+    else if (!on && swapped) {
+        take_story(live, false);
+        live.clear();
+        swapped = false;
+    }
+}
+
+// The party notes (PC_NetStoryNote): the leader sends its story to a member who asks.
+bool PC_StoryStateNote(int peer, int kind, const void* data, int size)
+{
+    if (kind == kStoryStateAsk) {
+        if (imoq_party_leading() && saveData) {
+            Bytes story = capture();
+            int count = ((int)story.size() + kPieceBytes - 1) / kPieceBytes;
+            ps2_log("[story] a member borrows this game's story: %d bytes in %d pieces", (int)story.size(), count);
+            for (int i = 0; i < count; i++) {
+                unsigned char buf[240];
+                StatePiece h = { (int)story.size(), (short)i, (short)count };
+                int n = (int)story.size() - i * kPieceBytes < kPieceBytes ? (int)story.size() - i * kPieceBytes : kPieceBytes;
+                memcpy(buf, &h, sizeof h);
+                memcpy(buf + sizeof h, story.data() + i * kPieceBytes, n);
+                imoq_member_send(kStoryState, buf, (int)sizeof h + n);
+            }
+        }
+        return true;
+    }
+    if (kind != kStoryState) {
+        return false;
+    }
+    if (!g_borrow_want || peer != imoq_party_leader() || size < (int)sizeof(StatePiece)) {
+        return true;
+    }
+    StatePiece h;
+    memcpy(&h, data, sizeof h);
+    if (h.total <= 0 || h.total > (1 << 20) || h.count != (h.total + kPieceBytes - 1) / kPieceBytes || h.index < 0 || h.index >= h.count) {
+        return true;
+    }
+    if ((int)g_incoming.size() != h.total) {
+        g_incoming.assign(h.total, 0);
+        g_pieces.assign(h.count, false);
+    }
+    int n = size - (int)sizeof h;
+    if (h.index * kPieceBytes + n > h.total) {
+        return true;
+    }
+    memcpy(g_incoming.data() + h.index * kPieceBytes, (const char*)data + sizeof h, n);
+    g_pieces[h.index] = true;
+    for (bool have : g_pieces) {
+        if (!have) {
+            return true;
+        }
+    }
+    g_lent.swap(g_incoming);
+    g_incoming.clear();
+    g_pieces.clear();
+    g_borrow_want = false;
+    ps2_log("[story] the leader's story came (%d bytes)", (int)g_lent.size());
+    return true;
+}
+
+// The event thread, each frame (PC_NetStoryJump): ask for the leader's story, take it in once in a
+// town between events, and give it back there once the party is over.
+static void borrow_frame()
+{
+    bool in_party = imoq_online_active() && imoq_party_in();
+    // Just joined as a member: whether this save's story agrees with the leader's (its invitation
+    // told its progress). Not: borrowed, unless this game catches up to it for good (the invitation's
+    // choice: PC_StoryCatchUpTo), which is only within a volume.
+    static bool was_member;
+    bool member = in_party && !imoq_party_leading();
+    if (member && !was_member && saveData) {
+        unsigned long long lead_mask, own_mask;
+        int lead = imoq_party_lead_story(&lead_mask);
+        int own = PC_StoryProgress(&own_mask);
+        ps2_log("[story] joined a party: the leader's story %d (%llx), this save's %d (%llx)", lead, lead_mask, own, own_mask);
+        if (lead > 0 && own > 0 && !(lead == own && lead_mask == own_mask)) {
+            if (g_catch_to > 0 && lead / 1000 == own / 1000) {
+                ps2_log("[story] catching up to the leader's story for good: nothing borrowed");
+            }
+            else {
+                char name[32] = "the leader";
+                imoq_player_name(imoq_party_leader(), name, sizeof name);
+                ps2_log("[story] this save's story (%d) isn't the leader's (%d): borrowing it", own, lead);
+                PC_StoryBorrow(name);
+            }
+        }
+    }
+    was_member = member;
+    if (g_borrow_want && in_party && !imoq_party_leading()) {
+        if (g_borrow_asked < 0 || ++g_borrow_asked > 600) { // (asked again after 20 s without it)
+            imoq_member_send(kStoryStateAsk, "", 0);
+            g_borrow_asked = 0;
+        }
+    }
+    if (!in_party) {
+        g_borrow_want = false;
+        g_lent.clear();
+    }
+    bool town = saveData && game && worldman && game->area == 0;
+    if (!town) {
+        return;
+    }
+    if (!g_lent.empty() && in_party && !g_borrowing) {
+        Bytes own = capture();
+        int was_volume = volumeNum;
+        if (take_story(g_lent)) {
+            g_stash.swap(own);
+            g_borrowing = true;
+            settle_town(was_volume);
+            ps2_log("[story] playing %s's story while in the party (this save's own is put aside: %d bytes)", g_lender, (int)g_stash.size());
+            char line[96];
+            snprintf(line, sizeof line, "You play %s's story now. Yours comes back when you leave the party.", g_lender);
+            imoq_party_notice(line);
+        }
+        else {
+            ps2_log("[story] the leader's story didn't read: playing on with this save's own");
+        }
+        g_lent.clear();
+    }
+    // IMOQ_TEST_BORROW_LEAVE (testing): 300 frames into borrowing the party is left, and the story
+    // must come back
+    static const bool test_leave = getenv("IMOQ_TEST_BORROW_LEAVE") != nullptr;
+    static int test_ticks;
+    if (test_leave && g_borrowing && in_party && ++test_ticks == 300) {
+        ps2_log("[story] test: leaving the party");
+        imoq_party_leave();
+    }
+    if (g_borrowing && !in_party) {
+        give_back("the party is over");
+    }
+}
+
+// Leaving The World (net_presence.cpp, an overlay change): a borrowed story goes back at once.
+void PC_StoryLeavingWorld()
+{
+    g_borrow_want = false;
+    g_lent.clear();
+    give_back("left The World", false);
+}

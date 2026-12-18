@@ -104,6 +104,8 @@ See [testing.md](testing.md) for scripted runs and [web.md](web.md) for the brow
 
 ## Packages
 
+Online packages include the lobby and the retiring launcher. Use `--no-launcher` to omit the latter.
+
 Use Linux or WSL with the submodules, Clang, LLD, Slang, Rust via rustup, Python 3.12+ and readelf.
 Fetch both sysroots and llvm-mingw for the full build matrix.
 

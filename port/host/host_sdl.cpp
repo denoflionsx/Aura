@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include "host/input.h"
 #include "host/settings.h"
+#include "net/online.h"
 #include "ps2/audio.h"
 #ifndef _WIN32
 #include "host/aura_icon.inc" // (tools/make_aura_icon.py: the Aura mark)
@@ -75,9 +76,24 @@ float g_display_hz = 60.0f;
 std::chrono::steady_clock::time_point g_next_present;
 std::chrono::nanoseconds g_present_dur { std::chrono::milliseconds(1) };
 
+// The window title, when it changes; online, it says who leads a party (the labels only say who
+// started the session).
 void update_title()
 {
-    if (g_title != g_title_shown && g_window) { g_title_shown = g_title; SDL_SetWindowTitle(g_window, g_title.c_str()); }
+    if (!g_window) {
+        return;
+    }
+    std::string t = g_title;
+    if (online::started()) {
+        online::Party p = online::party();
+        if (p.in) {
+            t += p.leading ? " - party leader" : " - party member";
+        }
+    }
+    if (t != g_title_shown) {
+        g_title_shown = t;
+        SDL_SetWindowTitle(g_window, t.c_str());
+    }
 }
 
 void update_window_aspect()

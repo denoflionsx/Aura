@@ -103,6 +103,10 @@ int menuClrWait;
 // The port's local co-op (port/game/coop.cpp).
 int PC_CoopMenuRequest();
 int PC_CoopMemberIndex();
+int PC_NetMemberIs(ccChar* c); // port/game/net_members.cpp: another player's party member
+int PC_LootMenuRequest(); // port/game/net_enemies.cpp: an item won in a loot roll (menu 29)
+int PC_TradeMenuRequest(); // ... its menu (48) once their list has come
+int PC_InviteMenuRequest(); // port/game/net_party.cpp: the party menu for another player's invitation
 static int ccCheckTargetRange(ccChar* cmnd);
 static int Int2StrFF(char* str, int r, int k);
 
@@ -426,7 +430,9 @@ void ccThGameCtrl(ccTscb* tsm)
                         cmndTargetFix = 1;
                         OpenMenu(ccMenu, drainMenu, 0);
                     }
-                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1)
+                             && ((coopMenu = PC_CoopMenuRequest()) != 0 || (coopMenu = PC_InviteMenuRequest()) != 0 || (coopMenu = PC_LootMenuRequest()) != 0
+                                 || (coopMenu = PC_TradeMenuRequest()) != 0)) {
                         // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
                         cmndNum = 2;
                         cmndTargetFix = 1;
@@ -519,7 +525,11 @@ void ccThGameCtrl(ccTscb* tsm)
                                 break;
                             }
                             fn = cmndTarget->base->type;
-
+                            if ((fn & 0x6) && PC_NetMemberIs(cmndTarget)) { // another player: no orders (trades: the Party menu)
+                                cmndNum = 0;
+                                pl->pauseSW = 0;
+                                break;
+                            }
                             if (fn & 0x6) {
                                 if (game->area == 0) {
                                     OpenMenu(ccMenu, kMenuSpc, 1);
@@ -1477,8 +1487,8 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     return ret;
 }
 
-extern "C" float PC_Widescreen2DScale(void);
 // Tag screen position; returns 0 behind the camera
+extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
     int ret;

@@ -9,6 +9,7 @@
 // what goes on the party. A locked enemy (Tab: targeting.cpp) is the only one attacks go to, and
 // heals go to the member chosen with Ctrl+F1-F3 (or the frame under the mouse: input.hover_target).
 #include "portability.h"
+#include "../net/presence.h"
 #include "source/mother.h"
 #include "source/common.h"
 #include "source/skill.h"
@@ -51,6 +52,7 @@ void say(const char* text)
 {
     imoq_actions_say(text);
     if (text && text[0]) {
+        imoq_party_notice(text);
         ps2_log("[actions] %s", text);
     }
 }

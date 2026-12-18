@@ -1,0 +1,5 @@
+# Windows builds cross-compile with llvm-mingw (tools/fetch_toolchain.sh); tools/build_launcher.sh
+# puts its bin folder on PATH.
+[target.x86_64-pc-windows-gnullvm]
+linker = "x86_64-w64-mingw32-clang"
+ar = "llvm-ar"

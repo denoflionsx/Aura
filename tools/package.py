@@ -102,11 +102,13 @@ def read_manifest(path):
     return data
 
 
-def manifest(out, platform, path, commit, built):
-    dest = out / "downloads.json"
+def manifest(out, platform, path, commit, built, filename="downloads.json"):
+    dest = out / filename
     data = json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {}
     if data.get("commit") != commit:
         data = {"commit": commit, "built": built}
+    if filename != "downloads.json" and os.environ.get("IMOQ_UPDATE_NOTES"):
+        data["notes"] = os.environ["IMOQ_UPDATE_NOTES"]
     data[platform] = {"url": path.name, "size": path.stat().st_size, "sha256": checksum(path)}
     temp = dest.with_suffix(".tmp")
     temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -144,7 +146,12 @@ def package(platform, args, version, commit, built):
         subprocess.run(command, cwd=ROOT, check=True)
         subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
         subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
+        if not args.no_launcher:
+            subprocess.run(["sh", "tools/build_launcher.sh", platform], cwd=ROOT, check=True)
     binaries = game_files(build, "imoq" + suffix)
+    binaries.append(build / ("imoq_lobby" + suffix))
+    if not args.no_launcher:
+        binaries.append(ROOT / "launcher/target" / target / "release" / ("altimit" + suffix))
     binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
     name = f"Aura-{version}-{platform}"
     if windows and (build / "imoq.debug").is_file():
@@ -171,6 +178,7 @@ def package(platform, args, version, commit, built):
         archive.replace(dest)
         shutil.copytree(stage / "licenses", out / "licenses", dirs_exist_ok=True)
     manifest(out, platform, dest, commit, built)
+    manifest(out, platform, dest, commit, built, "update.json")
     print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
 
 
@@ -178,6 +186,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=[*TARGETS, "windows", "linux", "all"], nargs="?", default="windows")
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--no-launcher", action="store_true")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--symbols", type=Path)
     parser.add_argument("--build-dir", type=Path)

@@ -142,7 +142,22 @@ void draw_link_confirm();
 void links_test(std::vector<std::string>* out);
 
 void menu_act_test_result(const imoq_ui_action& a);
+// Online chat (ui_mods_chat.cpp; the online branch's): the global `chat`; its new lines as
+// on("chat") events, each frame.
+void open_chat(lua_State* L);
+struct ChatEvent {
+    unsigned seq = 0;
+    std::string name, text;
+    bool self = false;
+    bool tell = false; // a private line: from name to us, or from us (self) to `to`
+    std::string to;
+    std::string channel = "all"; // "all", "party", "tell" (request 42)
+    long long when = 0; // when it came in, the computer's clock (seconds since 1970; 0: not known)
+};
+// The computer's local time of `when` (seconds since 1970): ui.clock, chat lines' time (request 57).
 bool local_time(long long when, std::tm* out);
+std::vector<ChatEvent> chat_new_lines(); // since the last call (none off the online branch)
+void push_chat_line(lua_State* L, const ChatEvent& e);
 void input_set_state(const imoq_ui_state* s);
 void input_clicked(lua_State* L);
 void input_test_presses(std::vector<unsigned>* presses); // (tests: presses go here, not to the pad)

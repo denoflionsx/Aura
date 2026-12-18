@@ -59,7 +59,7 @@ In the steady state no new textures or meshes are uploaded.
 
 ### N1. Send rates follow the frame rate
 
-**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: sending only to peers in the same place. Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
+**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). In `423cff0` the host sends players' state at full rate only to those in the same place and once a second to the rest (tested: three players, one warped to a dungeon, got one a second from each in town; those in town still had each other's at full rate). Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
 
 Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 

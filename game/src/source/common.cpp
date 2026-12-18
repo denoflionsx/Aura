@@ -160,6 +160,8 @@ void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int ef
 } // namespace
 #endif
 
+int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2); // port/game/net_enemies.cpp: hits in a party
+int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
 void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 {
 #ifdef IMOQ_DEBUG_BUILD
@@ -167,6 +169,9 @@ void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
         p0 = DebugAffectAmount(this, ch, t, p0);
     }
 #endif
+    if (PC_NetAffect(this, ch, t, p0, p1, p2)) {
+        return;
+    }
     if (ccCheckTarget(this) != 0) {
         if (!(base->type & 0xE0) || affectType != 13) {
             if (t == 5) {
@@ -963,6 +968,9 @@ void ccStoreSpcConditionOne(ccChar* ch)
 
     param = (ccSpcParam*)ch->GetPersonality();
     i = ch->base->id;
+    if (i < 0 || i >= imoq::kTotalCharacterCount) { // online, another player's member (an alias id): its state is the player's
+        return;
+    }
     con[i].condition = ch->condition;
     con[i].temp = param->temp;
     con[i].time = param->time;
@@ -979,6 +987,11 @@ void ccRestoreSpcCondition(ccChar* ch)
     int i;
     ccStoreCondition* con;
     ccSpcParam* param;
+    // Online, another player's member (an alias id, past the cast's 21): its state is the player's,
+    // and nothing was stored for it (a scene's end, MenuClr, restores every registered character).
+    if (ch->base->id < 0 || ch->base->id >= imoq::kTotalCharacterCount) {
+        return;
+    }
 
     if (game->area == 1 && game->GetField() == 13 && saveData->eventStatus[39] == 1) {
         ch->HP = ch->maxHP;
@@ -1035,6 +1048,7 @@ void ccClearSpcCondition()
     }
 }
 
+ccLevelUpTbl* PC_LevelUpTbl(int id); // port/game/body.cpp: a character's growth (a created Kite's: his class's)
 int ccChar::CheckLevelUp()
 {
     int c;
@@ -1042,7 +1056,7 @@ int ccChar::CheckLevelUp()
     ccSpcParam* p;
     ccCharParamElement* elm;
     c = 0;
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
@@ -1105,7 +1119,7 @@ void ccChar::LevelDown()
         return;
     }
 
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
     p = (ccSpcParam*)personality;
     elm = &p->elm;
 
@@ -1154,7 +1168,6 @@ void ccChar::LevelDown()
         SP = p->maxSP;
     }
 }
-int PC_DebugDamage(ccChar* by, ccChar* target, int dmg); // port/game/debug_tools.cpp: --debug-strong
 void PC_UiCritical(ccChar* t); // port/game/ui_state.cpp
 
 int ccChar::CalcBattleDamage(ccChar* t, int s, float mag, int h)
@@ -2654,8 +2667,17 @@ void ccSetBeffToCondition(ccCondition* d, ccBattleEffect* s)
     }
 }
 
+ccSpcParam* PC_NetCharParam(int id); // port/game/net_party.cpp: another player's record
+ccSpcParam* PC_NetMemberParam(int id); // port/game/net_members.cpp: a cast id another player's party member is using
 ccSpcParam* ccGetCharParam(int i)
 {
+    if (i >= 100) { // another player in the game's party menus
+        return PC_NetCharParam(i);
+    }
+    ccSpcParam* p = PC_NetMemberParam(i);
+    if (p) {
+        return p;
+    }
     return saveData->GetSpcParam(i);
 }
 
@@ -2921,7 +2943,7 @@ void ccSetLevelParam(ccSpcParam* p, int lvs)
     ccTolerance tol;
     base = &p->base;
     elm = &p->elm;
-    tbl = &LevelUpParamTbl[base->id];
+    tbl = PC_LevelUpTbl(base->id); // (the online branch's growth by class: port/game/body.cpp)
 
     lv = lvs - base->level;
 

@@ -1,0 +1,211 @@
+# IMOQ Online changelog
+
+The game shows this file on the desktop's board, as the thread "IMOQ Online changelog": each `##`
+section is a post (a long one continues in the next), newest first. Its posts show as new again
+after every update. Keep lines short and plain: the board shows 38 characters a line, and `#`
+can't be shown (it starts the game's colour codes).
+
+## Latest
+- Fixed: a crash when a skill missed after the enemy that used it had died.
+- PC Settings: Room changes (Game page) shortens the fade between rooms in a dungeon, through doors and on the stairs. Original keeps the game's fades, Quick shortens them, Instant all but skips them. Entering and leaving a dungeon fade as before.
+- Online: a party member no longer crashes now and then when following the leader into a dungeon or another area while the leader's enemies are dying.
+- Imported models: a texture larger than the game holds (a body's is 512 pixels at most) is now drawn at its full size, up to 8 times that, by the Vulkan renderer. Look colours still recolour it. Other players without the mod see the smaller copy.
+- UI mods: loot rolls as data. game.loot lists the open rolls (the item, the seconds left, each player's choice as it comes in, then the rolls and who won), game.loot_choose answers, and hud.hide("loot_roll") hides the game's window. Obsidian draws the rolls in its own window, with the item's icon and tooltip.
+- UI mods: game.players lists the other players online with their level, class, HP and SP, and whether they're in your party; player name plates in game.npcs carry the same. The party invite (and trade offer) and the return-to-title question are now menus a mod can read (menu.options gives the question and who asked) and answer with menu.choose. Obsidian shows a level and HP bar on player plates, who's online by the chat, and these questions as a window with buttons.
+- Online: when the party's leader takes the stairs, the others now arrive at the stairs of the new floor. They were often put elsewhere on the floor, or outside its rooms.
+- A character playing another class's moves (Natsume as a Blademaster, say) no longer floats or sinks into the ground in attacks and skills: the hips follow the move, at the character's own leg length.
+- UI mods: a chat window can stay open after a line is sent (chat.say and chat.tell with keep_open), so the next line can be typed at once. Obsidian's chat works this way: an empty Enter or Esc closes it.
+- Online: a new body (one added by a mod, such as a character imported in IMOQ Studio as a new body) is now shared like other custom looks, so other players see it instead of the cast member it stands in for. They don't need the mod. Models imported with their own proportions or a motion kit are shared too, moves included.
+- IMOQ Studio: importing a character with the model's proportions onto a short-necked body (most of them, CTU2BODY among them) no longer flips the shoulders and collar up around the face.
+- Autosave pauses the game for less time: it no longer waits between its steps.
+- A UI mod's data kept with a save (savedata) is no longer damaged when the save is rewritten with less in it, and numbered slots load back as numbers.
+- UI mods: hiding people's name plates now hides Monsieur's at the Springs of Myst too, and the spring is listed among the people nearby.
+- Shared looks use less memory in long sessions: a look is built once for everyone who wears it, and dropped a few minutes after the last of them leaves. A host used to keep every look until it closed, and in time refused new ones. Looks also no longer hold up play while they transfer.
+- On a dedicated server, the hub gives your area its server as soon as you head there; you used to wait up to half a second more on the loading screen. Idle area servers use less CPU.
+- On a dedicated server you now see every other player there, up to 15. Only 8 used to show, and a server's helpers took player places.
+- The first start sets up the game data from the four discs about three times as fast, and uses less memory while it does.
+- A host sends much less in a busy session: where each player is goes out 20 times a second only to those in the same place, and once a second to the rest.
+- The game now draws at most 240 frames a second. With v-sync off and no frame limit it used to run at thousands, using two cores and much of the graphics card for nothing.
+- Starting with mods that everyone must share is faster: their files are checked again only when they change.
+- Smoother loading with texture packs and zipped mods, and less work each frame for UI mods that show the 2D faces.
+- Mods use less memory: the models, voice lines, cutscenes and sound banks they change are read as the game plays them. A large zipped file no longer stalls the game while it unpacks, and UI mod pictures load in one go.
+- Online play sends where you are 20 times a second, whatever your frame rate. A fast screen (144 Hz, or no frame cap) used to send several times as much to everyone.
+- Linux: the game now runs on Debian 13 and other distributions with glibc 2.41 or newer. It used to need the newest (2.43).
+- IMOQ Studio: motion kits. Import a character has a **Motions** choice: the body's own, or a kit, whose clips become how the new body stands, walks and runs. One is built in, Universal (a relaxed stand, a walk and a sprint from Quaternius's Universal Animation Library, CC0). The preview can show the model standing, walking or running. Your own kits are folders in the game's studio/kits (clips as .glb and a kit.json table: docs/modernization.md, "Motion kits").
+- IMOQ Studio: import a character. In Models, a body made editable in Blender has **Import a character...**: choose any rigged model (an Ocarina of Time player model, .zobj, or a .gltf / .glb from Blender, Mixamo or elsewhere), check how its bones are matched to the body's and how it looks fitted on the body, and write it over that body, or add it as a new body with its own name (it moves as the body it came from, and shows after the cast in character creation and the F7 list). The game uses it the next time it starts; **Put the original body back** undoes a replacement. An unrigged .obj works too: it gets a skeleton from its shape (a character standing upright, arms out or down; capes, hoods and long coats are fine, and a model split into pieces is read piece by piece), a model of many triangles is brought down to 8000, and the body takes the model's own arm, leg and trunk lengths so a stocky or long-limbed character isn't stretched to the body's build (untick **Keep the model's proportions** to stretch it instead). The bone table's **Tilt** tips a part forward or back: a few degrees on the head lifts a face that looks at the ground.
+- Fixed: a model from Blender with a very large mesh on one material (over about 33,000 vertices) crashed the game while loading. Bodies of any size load now (bigger ones cost frame rate); shared looks still take up to 16,384 vertices a part.
+- Mods: faces that change. A body from Blender with a material named FACE_EYES_4 (an image of four eye pictures side by side) blinks now and then, and one named FACE_MOUTH_4 moves its mouth while the character talks (any chat bubble over them). Any count from 2 to 16 works.
+- Fixed: a texture from Blender wider than it was tall could lose its colours or not show at all, and textures from Blender with more than 8 colours had some colours swapped.
+- Mods: bones added in Blender are kept: they join the body's skeleton, moving as the body's own motions in the glTF move them, else holding their place on their parent. Such a body isn't shared online yet.
+- Mods: textures from Blender can be bigger (up to 512 pixels a side) and full colour (more than 256 colours), as much as fits in the room a body's textures have. Shared looks carry them too.
+- Fixed: a new texture from Blender could be placed over the game's effect and font textures.
+- Mods: models from Blender keep up to four bones on each vertex (it was two), so imported characters bend more smoothly.
+- Shared looks: a mod's whole new model of your character (a new mesh with its own textures, from Blender) is shared too, not only edits of the game's. Others need this update to see it.
+- Fixed: your colours from character creation turned a mod's own textures on your body dark. They keep their colours now.
+- Mods can add new bodies: a bodies.json in the mod names each body file it brings, the cast member it stands in for (voice, face, story) and its class. They show in character creation and the F7 list. A body needs no moves of its own: the ones it lacks come from its stand-in and its class, fitted to it.
+- Fixed: joining a host that isn't up let you log in to The World as if it were. The World's sign-in now waits for the host to accept (its Join row says Joining...), then goes on by itself, or says why the join failed.
+- Fixed: typing an address to join (or another text row on the desktop) with the keyboard, there was no way out of the box. Return keeps what you typed, Esc leaves it as it was.
+- Fixed: a character whose class isn't its body's (a Natsume Blademaster) used the body's attacks, spells and skills, so skills ran on long after their effect (issue 16). They use the class's own moves now, fitted to the body.
+- Fixed: a save's body wasn't loaded: you were Kite again after loading.
+- Fixed (UI mods): a model portrait could turn to the side and snap back as you ran, or slide off the face while SP refilled.
+- Fixed (UI mods): a mod's HUD showed through Aura's chase in the tutorial dungeon and the cathedral's scenes with BlackRose. Recorded scenes and movies count as cutscenes now.
+- UI mods: effects on characters can be hidden one kind at a time (the next kind shows instead), and the tint a condition gives can be hidden too. Obsidian has both under Parts.
+- UI mods: the Springs of Myst's whole list of equipment, Monsieur's scene as a cutscene, and the people near with their names (game.npcs). Obsidian has a spring window and names over people.
+- Fixed: with many save files on the card, an autosave or the save screen could stall the game for good (issue 17).
+- Fixed: with a UI mod drawing the tutorial (Obsidian), Cancel closed Orca's lesson, so the tutorial could go on without him in the party.
+- Obsidian: skills drag onto the action bar from the Character window (icon or name); the bar shows while that window or the bags are open, in towns too.
+- Fixed (UI mods): after the window size or UI scale changed, a mod's window placed in Layout mode could stick out past the picture. Obsidian's data bar lost its buttons that way; it also shows Restart and Quit now.
+- UI mods: tools (Fortune Wire, Sprite Ocarina, Fairy's Orb) can go on a mod's hotbar: game.actions lists them, greyed as the item menu greys them, and input.use_item uses them.
+- UI mods: ui.clock gives your computer's time, and each chat line has the time it came in. Obsidian shows the clock and stamps its chat.
+- Fixed (Windows): building the four volumes' game data failed and started again for ever. It builds now, and a build that fails says why and waits.
+- Fixed: right after an update, the game could start on the old game data and fill imoq.log until the disk was full.
+- The port's own hotbar is retired: keys 1-0, the bar over the party panels, the F10 window and imoq_hotbar.txt are gone. A UI mod gives you a hotbar now (Aero and Obsidian have one, keys 1-0), its slots kept with your save. Fixes the bar forgetting its slots (issue 15).
+- UI mods: savedata (kept with the save), game.actions, input.use_skill and input.use_item. input.use_hotbar, input.set_hotbar and game.hotbar are gone: a mod's hotbar keeps its own slots.
+- New: a party member whose story is at another point than the leader's (even in another volume) plays the leader's story while in the party, and gets their own back when they leave. Saving meanwhile keeps your own story.
+- New: all four volumes in one game (Infection, Mutation, Outbreak and Quarantine). The first start after this update builds the game data again, from your disc images of all four volumes.
+- Fixed: a missed attack could show garbage after MISS.
+- Fixed: in crowded scenes the town's ground, buildings and sky could vanish behind the characters (the game ran out of room for its draws).
+- Fixed: a gate hack that worked never took the party to the protected area (Mia's lesson and every hacked area after it), and backing out of one could freeze the game.
+- Fixed (UI mods): with the effects on characters hidden, the poison or paralysis tint stayed after it ended.
+- UI mods: the tutorial dungeon's scene after the trapped box counts as a scene between its lines too.
+- Fixed: with a large texture pack, the game could freeze for good at a scene change after a long session (it ran out of open files).
+- Autosave waits until the opening is over: none while Orca is in the party.
+- UI mods: stat raises and lowerings (Ap Vorma, Pure Water...) with their time left, and the effects on characters can be hidden. Obsidian shows them in its frames.
+- UI mods: the tutorial's scripted scenes count as scenes, so a mod's HUD stays off while the game's is.
+- UI mods: portraits can show each party member's head from their 3D model, in their own colours (yours from the setup, other players' too). Obsidian uses them.
+- UI mods: skill lists and the chat lesson's list come whole (every page, with its type), and mods can read the keys and buttons your controls use and what you play with.
+- New: Restart and Quit in the overlay's Game menu (asked first). Restart starts the game again from its logos.
+- New: the middle mouse button resets the camera, and the tutorial's camera lesson takes it.
+- Fixed: the servers' symbols (Delta, Lambda...) showed as ? in UI mods' text.
+- UI mods: a replaced tutorial's row steps take OK, the skills lesson lists its skills, and "Add Orca" names the right row.
+- UI mods that replace the tutorial's menus still take OK and Action from the pad or keys; Obsidian's tutorial panel now stands in for them.
+- Fixed (Linux): holding the right button to turn the camera let the pointer leave the window. It now stays put during the hold.
+- Fixed: after loading a character, a new game's (or another save's) Mailer and News kept old read marks: new mail had no mark, and opening it didn't clear "new".
+- Fixed: in the tutorial's camera lesson the mouse and wheel didn't move the camera, so the lesson couldn't be passed with them. They now turn and zoom it, and count.
+- UI mods can show Kite's thoughts over black their own way; Obsidian shows them as centred lines.
+- Fixed: on a new game, the keyboard couldn't finish the user registration: Return now finishes each name (Tab goes on, Shift+Tab goes back).
+- Fixed: the character setup screen after registration flickered on displays faster than 60 Hz.
+- Fixed: above 60 fps the character setup missed left and right presses (body, colours); at high frame rates nothing changed.
+- Fixed: in the character setup, bodies other than the first showed the wrong textures.
+- UI mods can show the new game's registration their own way; Obsidian has its own registration window.
+- New: autosave (PC Settings, Game; off by default). The game saves by itself when you leave a town, come back to one, or both, to the memory card's last files in turn (never over a save of your own), with a short "Autosaved" notice.
+- New: party chat. Type /p text to talk to your party only (they see the bubble, no one else does); /s text or plain text goes to everyone. Lines are marked [Party] or [All].
+- New: private messages. In the chat, type /tell name text (or /t) to send a line only that player sees. UI mods can send them too, copy lines and open links (the game asks you first for each site).
+- Fixed: closing a shop or a storage keeper's menu with a UI mod's menu left the camera on the keeper.
+- UI mods can trade and give presents, feed the Grunty, give the party's orders from the chat menu, and take the tutorial's steps. Obsidian has a window for each.
+- Fixed: inviting a party member from a UI mod with no menu open left the field frozen and black.
+- UI mods can show speech bubbles their own way (who said it, the line, where); Obsidian draws its own and keeps the lines in its combat log's Said tab. Online players' lines too.
+- UI mods can change their own hotkeys from their settings ("press the new key"); Obsidian's settings have a Hotkeys section.
+- UI mods can show the game's message window their own way: what it says, who's speaking, a question's choices, and go on with a click. Obsidian has its own dialog box (in event scenes too).
+- UI mods can use storage (put items in, take them out), save at a save point, and choose what to throw away when Kite's items are full at a box. Obsidian has a window for each.
+- UI mods can change the options with no menu open; Obsidian's Options button opens its own window.
+- UI mods can hide the game's CRITICAL text; Obsidian's combat text shows its own.
+- UI mods can Gate Out and Log Out, and show the Area Info page (keywords, level, element). Obsidian's Character window has an Area tab and both buttons. Your party follows a Gate Out.
+- Classes grow differently: each levels up as its class does in the story (Wavemasters more magic and SP, Heavy Axemen more HP and attack). Your body is only a look. Characters you've made are put on their class's growth once, keeping what items gave them.
+- Fixed: a crash using the Fortune Wire on a Risky Treasure with a UI mod on.
+- UI mods can open the chat (a chat window's click-to-chat box).
+- UI mods can read the mouse wheel (zoom a minimap, scroll their own windows).
+- UI mods can hide the game's LEVEL UP text, to show their own.
+- UI mods know when a hit is an Elemental Hit, and its element, and can hide the game's popup.
+- UI mods can have hotkeys. Change or clear them in the Mods window, under each mod.
+- UI mods can list your key items and use them, and read and change the game's options.
+- UI mods can use items and skills and change equipment without the game's menu open, and add or remove party members.
+- New: Quick pickup (PC Settings, Game). Treasure, broken objects and Grunty's food go straight into your items with a short line on screen, no box to confirm and no halt. Off by default.
+- Obsidian's Chaos Gate shows the STATUS of the words, as the game's own gate does (which word decides each part of the area).
+- Fixed: the game stopped after a UI mod used the Fortune Wire.
+- Fixed: a crash opening PC Settings after coming back to the desktop from The World.
+- Fixed: a crash logging back into The World after a game over, with a UI mod on.
+- UI mods: heals now say which skill they came from (a Health Drink shows as Repth).
+- UI mods can use the Fortune Wire on a nearby treasure and the Sprite Ocarina, and are told why not when they can't.
+- UI mods can now go through any menu's choices (party, merchants' Talk, the gate), and know when a cutscene or the message window is up.
+- New: IMOQ Studio (imoq_studio beside the game). Edit items, shops, enemies, dialogue, mail, textures, fonts, voices and sounds as a mod, in plain words, and test it in the game.
+- Mods can now replace voice lines and the English font, and choose what an NPC says.
+- UI mods: Obsidian, a whole HUD in one mod (examples/ui-mods/obsidian): frames, map, hotbar, bags, a character window, combat text, a meter, and its own Chaos Gate menu.
+- UI mods can now warp at the Chaos Gate: by keyword, or to another server's town.
+- Fixed: texture packs made the world see-through and slow with the Vulkan renderer.
+- UI mods: Lua scripts in a mod's ui folder can draw your own HUD (frames, bars, an action bar). They are yours alone: others in a session don't need them. A sample is in examples/ui-mods.
+- New renderer: Vulkan, now the default. gs-backend = parallel (or builtin) in imoq.ini, or the launcher, for the old ones.
+- Graphics & Display settings in the ` menu (F2): resolution, aspect, filtering, shadows, frame rate, and a HUD layout you can drag.
+- Character creation works with the mouse: click or scroll a row to change it, drag your character to turn it.
+- Character creation shows your character in 3D, turning, in the colours you pick.
+- The mouse in the game's menus: the title, DATALOAD, OPTION, the desktop and its apps, The World's menu and board, and the field menu's lists. Point to move the cursor, click to choose, right-click to go back. Click a volume bar to set it.
+- The mouse wheel scrolls mail, the board, news and menu lists.
+- Name entry: type your names on the keyboard. Backspace takes a letter off, Return goes to OK.
+- Widescreen is on by default (Accessory, or widescreen = false, for 4:3).
+- GPU renderer: its resolution follows your window or screen (Auto), and the ` menu's windows grow with it (Menu size in Accessory).
+- GPU renderer: sharper. 2x resolution by default, and the PS2's anti-flicker blur is off (Accessory or anti-flicker = true brings it back).
+- GPU renderer: no more memory climbing into gigabytes during play.
+- Testers: gs-backend = gpu with gpu-report = true in imoq.ini logs what the new renderer still does the old way. Send imoq.log.
+- More memory for the game: 128 MB instead of the PS2's 32, so bigger mods and busier servers fit.
+- The game runs from its own data now: the first launch builds base.zip from your disc image, then the image isn't needed.
+- That folder must be one the game can write to.
+- Mods: folders or zips in mods/, over the game's data, in load_order.txt's order. The ` menu (Game) lists them.
+- Much faster loading: the disc's speed isn't imitated any more.
+- New renderer option: --gs-backend gpu, with --gpu-scale for a sharper picture.
+- Old saves are converted to the PS2's layout once, the first time; the originals go to memcard-backup.
+- Controls: any key, mouse button, wheel or pad input for each control, up to four each (` menu, Game, Controller).
+- Frame interpolation (GPU renderer): fixed holes and dark patches on bodies, and frames between showing up in the frames after.
+- The launcher can turn on frame interpolation (Accessory, with the GPU renderer).
+- Fixed: the tools menu listed every item twice.
+- Online with mods: players must share the mods that change the game (world, story, enemies, items...). Mods that only change looks, sound or wording can differ.
+- The lobby shows each session's mods; joining with different ones says which.
+- Shared looks: others see your mods' look of your character (its body's model, textures and colours, and its voice), and you see theirs.
+- A look is rebuilt from each game's own data and checked first: only models, textures, palettes and voice lines change. Nothing that runs.
+- --looks on, send, receive or off. The Online window (F4) shows each player's look.
+- The launcher never installs a build older than yours, whatever the update source offers.
+- Texture packs (GPU renderer): higher-resolution textures from a mod's textures/ folder or zip. Recolours still work.
+- --dump-all-textures writes every texture in the game data, named for packs.
+- The F3 report's Copy button says where you were, your party, the options and mods.
+
+## 2026-11-19
+- Fixed: crashes after the title screen sat for a while (and after a game over).
+- Losing to a story boss is a game over again, as in the game, not a trip to town.
+- Fixed: a crash at the end of the last chapter's dungeon (the bracelet's light).
+- Fixed: a crash in the last chapter's ending cutscene.
+- A party member who fell behind follows the leader all the way down a dungeon's stairs.
+- Fixed: the loot window, the hotbar window and menus sometimes ignored clicks for a few seconds after opening.
+- Fixed: in a maximized window the overlay's windows (chat, menus) were cut off at the edges.
+- Data Drain can go on the hotbar: it drains the locked (or nearest) enemy whose protection is broken.
+- Fixed: using an item on another player from the item menu could crash the game.
+- Loot: several rolls can be open at once, each with its own buttons and timer.
+- HUD size in the ` menu (Game): the map and panels resize at once.
+- Antidote and Restorative cure the other player, not just their copy on your screen.
+- Fixed: a level-1 falling spell (Rue Zot and others) crashed every player's game.
+- VU1 work about a fifth faster: smoother towns and cutscenes on slower machines.
+- A Sprite Ocarina takes the whole party out of the dungeon, whoever plays it.
+- Party members follow between the two dungeons of an area that has no field.
+- Tab locks an enemy, Shift+Tab goes back, Esc lets go. The hotbar attacks only the locked one.
+- F1-F3 choose who the hotbar's heals go to.
+- The ` key opens a tools menu with every window.
+- Trades start from the Party menu's Trade row, and the player asked can turn one down.
+- Joining a party further in the story warns you, and offers to catch up first.
+- The mouse camera tilts up and down too.
+- The launcher can update the game.
+- This changelog, on the board.
+
+## 2026-11-17
+- Lobby joins work when the host is behind a router.
+- A player's new body shows to the party.
+- Members catch up on the leader's story they missed.
+- Solo areas tell the party why the gate turns it away.
+- The party's story is the leader's, played in step on every game.
+- Players stand in for the story's characters.
+- A hotbar: keys 1-0 use skills and items without a menu.
+- Other players' attacks, skills, items and conditions show on their party members.
+- The leader's NPC party members show in members' games.
+- Trades, mail and board posts between players.
+- A lobby server lists sessions.
+- The ALTIMIT launcher.
+- Mouse look, wheel zoom and a walk key.
+- HUD scale option.
+- Linux: the name entry no longer crashes.
+
+## 2026-11-16
+- Field combat: a party fights the leader's enemies, with experience, drops and loot rolls.
+- Knocked-out players, revivals, and no game over online.
+- Data Drain on a shared enemy.
+- Parties: invitations, gating out together, following the leader between floors.
+- Other players as the game's own party members, in their colours and with their weapons.
+- Town presence and chat bubbles.
+- Character creation, body colours and portraits.
+- Widescreen fixes.

@@ -11,7 +11,7 @@ No game data is included.
 
 - Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux.
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
-- The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
+- The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online guide](docs/online.md).
 - Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
 - [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) provide alternative interfaces.
 

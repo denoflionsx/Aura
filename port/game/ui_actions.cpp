@@ -40,6 +40,7 @@
 #include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
+
 #include <chrono>
 
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
@@ -53,6 +54,10 @@ const char* PC_UiPartyDisband();
 void PC_UiPartyPoll();
 const char* PC_UiGateOutCheck(int log_out); // menu.cpp: the Personal menu's Gate Out and Log Out, confirmed
 void PC_UiGateOutGo(int log_out);
+#if __has_include("../net/online.h") // (the online branch: party places can be other players')
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp
+#define IMOQ_UI_NET_MEMBERS 1
+#endif
 
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
@@ -318,6 +323,12 @@ void equip(imoq_ui_action* a)
         fail(a, "not in the party");
         return;
     }
+#ifdef IMOQ_UI_NET_MEMBERS
+    if (PC_NetMemberSlot(slot)) { // (the menus list only the cast's members: menu.cpp)
+        fail(a, "another player's");
+        return;
+    }
+#endif
     // The class's weapon category and the level of equipment it may wear (EquipmentMenu).
     static const int kLevel[6] = { 2, 3, 3, 3, 2, 1 };
     int job = saveData->GetSpcParam(spcNum)->job;

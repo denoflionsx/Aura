@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 # Import a character "as a new body" (charimp/newbody.rs): a copy of the body listed in the mod's
 # bodies.json, which only the online branches' game reads. The online branches turn it on.
-default = []
+default = ["new-bodies"]
 new-bodies = []
 
 [dependencies]

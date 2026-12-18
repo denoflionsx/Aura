@@ -1828,7 +1828,7 @@ void ccDtMenu::PortMenu()
             key = saveData->assignPADcancel;
         }
 
-        if (key == saveData->assignPADcancel) {
+        if (key == saveData->assignPADcancel || (page == PC_DT_PAGE_WORLD && imoq_dt_world_result())) {
             menuWindow->InitCursol(1);
             menuNext = menuListDt[menu].prev;
             menuStatus = 3;
