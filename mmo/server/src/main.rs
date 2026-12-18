@@ -43,6 +43,10 @@ const FRAMES_PER_STEP: u64 = (FRAMES_PER_SECOND / imoq_world::FRAMES_PER_SECOND)
 /// (both whole numbers of steps: places are only looked at then).
 const SNAPSHOT_FRAMES: u64 = 2 * FRAMES_PER_STEP;
 const SERVE_FRAMES: u64 = 2 * FRAMES_PER_SECOND as u64;
+/// A game that sends no state for this long in a field the server runs is quiet (`Conn::heard`):
+/// enemies don't choose its player (`Player::quiet`) until it's heard again. (Its player's place
+/// here is stale: enemies downed a still copy of a player whose game, unheard, fought on.)
+const QUIET_FRAMES: u64 = 5 * FRAMES_PER_SECOND as u64;
 /// A field nobody has been in for a minute closes (its enemies with it).
 const FIELD_CLOSE_FRAMES: u32 = 60 * imoq_world::FRAMES_PER_SECOND; // (its own steps)
 /// How long the story waits at a step that brings a boss in for the owner's party to reach the
@@ -457,6 +461,12 @@ struct Conn {
     /// The place the server last put them in (its field's key), whether or not it runs it.
     place_key: Option<Key>,
     state: Option<State>,
+    /// The frame their last state was taken (`QUIET_FRAMES`), and since when they've been quiet.
+    heard: u64,
+    quiet_since: Option<u64>,
+    /// Quiet spells and states arriving out of order, logged so far.
+    quiet_logged: u32,
+    stale_states: u32,
     /// The field or dungeon floor they are in, if this server owns it.
     field: Option<Key>,
     /// Their character's key in the store, once they chose one.
@@ -1014,9 +1024,15 @@ impl Server {
             }
             proto::K_STATE => {
                 if let (Some(s), Some(c)) = (State::parse(&data), self.conns.get_mut(&peer)) {
-                    if c.state.is_some_and(|old| (s.time_ms.wrapping_sub(old.time_ms) as i32) <= 0) {
-                        return; // (an older one, arriving late)
+                    if let Some(old) = c.state.filter(|old| (s.time_ms.wrapping_sub(old.time_ms) as i32) <= 0) {
+                        // (an older one, arriving late)
+                        c.stale_states += 1;
+                        if c.stale_states <= 20 || c.stale_states % 500 == 0 {
+                            log(&format!("player {peer}'s state dropped: older than the last ({} ms, was {} ms; {} so far)", s.time_ms, old.time_ms, c.stale_states));
+                        }
+                        return;
                     }
+                    c.heard = self.frame;
                     if c.state.map_or(true, |old| old.area == 0) && s.area != 0 {
                         c.left_town = Some(self.frame); // (mother.cpp: gameCnt[2] from a town)
                     }
@@ -2034,9 +2050,40 @@ impl Server {
         if self.frame % FRAMES_PER_STEP != 0 {
             return;
         }
+        self.quiet_check();
         let keys: Vec<Key> = self.fields.keys().copied().collect();
         for key in keys {
             self.guarded_field_step(key);
+        }
+    }
+
+    /// Players whose games went quiet in a field the server runs (`QUIET_FRAMES`): off its
+    /// enemies' target list until heard again; both logged.
+    fn quiet_check(&mut self) {
+        let frame = self.frame;
+        for (&peer, c) in self.conns.iter_mut() {
+            let Some(f) = c.field.and_then(|k| self.fields.get_mut(&k)) else {
+                c.quiet_since = None;
+                continue;
+            };
+            let name = f.name();
+            let Some(p) = f.zone.players.iter_mut().find(|p| p.id == peer as PlayerId) else { continue };
+            let quiet = frame >= c.heard + QUIET_FRAMES;
+            if quiet == p.quiet {
+                continue;
+            }
+            p.quiet = quiet;
+            if quiet {
+                c.quiet_since = Some(c.heard);
+                c.quiet_logged += 1;
+                if c.quiet_logged <= 20 || c.quiet_logged % 100 == 0 {
+                    log(&format!("{}: player {peer}'s game went quiet (no state for {} s, last at {:.0},{:.0} hp {}): off the target list", name, (frame - c.heard) / FRAMES_PER_SECOND as u64, p.pos[0], p.pos[1], p.hp));
+                }
+            } else if let Some(since) = c.quiet_since.take() {
+                if c.quiet_logged <= 20 || c.quiet_logged % 100 == 0 {
+                    log(&format!("{}: player {peer}'s game heard again after {:.1} s: back on the target list", name, (frame - since) as f32 / FRAMES_PER_SECOND as f32));
+                }
+            }
         }
     }
 
