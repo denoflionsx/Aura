@@ -2641,6 +2641,28 @@ fn enemies_leave_a_quiet_player_alone() {
 }
 
 #[test]
+fn grunty_foods_side_by_side_each_count_once() {
+    // Issue #26: foods 146-190 apart, picked one after another, were taken as the first one
+    // again (a 200 radius) and every gain after the first was taken back. Each counts now; the
+    // same food (its game sends the food's own place) still doesn't count twice.
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
+    let mut pick = |f: &mut Field, x: f32| {
+        f.zone.player_mut(1).unwrap().pos = [x, 0.0, 0.0];
+        let out = f.take_loot(1, proto::Loot::Food { item: (15 << 16) | 0x23, pos: [x, 20.0, 0.0] });
+        out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")))
+    };
+    let mut x = 0.0;
+    for gap in [0.0, 146.0, 190.0, 160.0] {
+        x += gap;
+        assert!(pick(&mut f, x), "the food at {x} counts");
+    }
+    assert!(!pick(&mut f, x), "the same food again doesn't");
+    assert!(!pick(&mut f, 146.0), "nor an earlier one");
+}
+
+#[test]
 fn nobody_is_downed_in_the_tutorial_field() {
     // The tutorial's Goblin, held by Orca's lesson, still hits back when struck, for as long as
     // the player takes: a weak character went down there with no way on. In its field (event area
