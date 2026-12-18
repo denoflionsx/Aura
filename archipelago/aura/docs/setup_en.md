@@ -2,9 +2,14 @@
 
 ## Required software
 
-- Aura (the game build with Archipelago support), set up with your own disc.
-- Archipelago, from the [Archipelago releases page](https://github.com/ArchipelagoMW/Archipelago/releases).
-- `aura.apworld`, which comes with Aura.
+- Aura built with Archipelago support. No release has it yet: it's on the
+  `archipelago` branch of [Aura's repository](https://github.com/denoflionsx/Aura/tree/archipelago),
+  built as [docs/building.md](https://github.com/denoflionsx/Aura/blob/archipelago/docs/building.md)
+  says (with `-DIMOQ_BUILD_GAME=ON`). Like any Aura build, it needs your own US disc images,
+  from which it builds its `base.zip`; no game data comes with it.
+- Archipelago 0.6 or later, from the [Archipelago releases page](https://github.com/ArchipelagoMW/Archipelago/releases).
+- `aura.apworld`, built from the same branch: `python3 archipelago/build_apworld.py`
+  writes `archipelago/build/aura.apworld`.
 
 ## Installing the world
 
@@ -18,8 +23,13 @@ Options", or write one by hand:
 ```yaml
 name: YourName
 game: Aura
-Aura: {}
+Aura:
+  shuffle_data_drain: true    # Data Drain is an item; the story after MG0150 needs it
+  progressive_sprint: true    # two Progressive Sprint items: L3 (F) toggles a run
+  trap_percentage: 10         # how much of the filler is traps (0-100)
 ```
+
+`Aura: {}` takes these defaults.
 
 ## Connecting
 
