@@ -252,7 +252,7 @@
         <label>
             Online server (optional)
             <input type="text" id="server" spellcheck="false" autocomplete="off" placeholder="wss://server.example/imoq">
-            <span class="hint">Enter a server address or leave this blank to play solo. You can also join from The World in the game.</span>
+            <span class="hint">The official server is filled in. Enter another address, or clear it to play solo. You can also join from The World in the game.</span>
         </label>
         <div class="row">
             <label class="row"><input type="checkbox" id="quick"> Load save 1</label>
@@ -341,9 +341,10 @@ function serverUrl(text) {
     return (location.protocol === 'https:' ? 'wss://' : 'ws://') + t.replace(/\/+$/, '') + '/imoq';
 }
 {
-    let last = '';
-    try { last = localStorage.getItem('aura-server') || ''; } catch (e) { }
-    $('server').value = params.get('server') || last;
+    // The official server unless the player chose another, or none (kept as ''), before.
+    let last = null;
+    try { last = localStorage.getItem('aura-server'); } catch (e) { }
+    $('server').value = params.get('server') || (last !== null ? last : 'wss://dothack.online/imoq');
     $('server').placeholder = location.protocol === 'https:' ? `wss://${location.host}/imoq` : 'ws://localhost:47267/imoq';
 }
 if (baseUrl) {
@@ -896,7 +897,7 @@ $('start').addEventListener('click', async () => {
         args.push('--join', server);
         try { localStorage.setItem('aura-server', $('server').value.trim()); } catch (e) { }
     } else {
-        try { localStorage.removeItem('aura-server'); } catch (e) { }
+        try { localStorage.setItem('aura-server', ''); } catch (e) { } // (solo: kept, so the official server isn't filled in again)
     }
     $('setup').style.display = 'none';
     $('screen-wrap').style.display = 'block';
