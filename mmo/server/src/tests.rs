@@ -2504,6 +2504,9 @@ fn cleared_portals_told_to_arriving_players() {
     let t = tables();
     let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 300, 1);
     let portal = |pos: [f32; 3], due: u64, again: bool| field::Spawner { pos, kind: field::SpotKind::Portal, members: Vec::new(), due, opens_at: None, filled: true, again, room: None, fixed: None };
+    // (someone already there, who cleared it: a field nobody is in has it back for whoever
+    // arrives, a_field_nobody_was_in_has_its_cleared_portals_back)
+    f.enter(Player::new(&t, 2, [-50_000.0, -50_000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
     f.spawners.push(portal([1000.0, 0.0, 0.0], u64::MAX / 2, false)); // cleared
     f.spawners.push(portal([9000.0, 0.0, 0.0], 0, true)); // ready
     f.kinds = vec![(0, 0x7FF)]; // (spawners are only looked at with the field's kinds)
@@ -2773,6 +2776,66 @@ fn the_lessons_goblin_never_swings_however_long_its_struck() {
             assert!(swung > 0, "a skill's hold outside a scene: it hits back");
         } else {
             assert_eq!(swung, 0, "the lesson's hold (tutorial field {tutorial}, p1 {p1}): it never swings");
+        }
+    }
+}
+
+#[test]
+fn a_field_nobody_was_in_has_its_cleared_portals_back() {
+    // Downed in a field and back at once (the wipe's gate out, the gate again): the field is still
+    // open (FIELD_CLOSE_FRAMES) but nobody was in it, so what they cleared comes back for them,
+    // as the game makes a field anew each visit. With someone still there it waits its respawn.
+    use imoq_data::world::{FieldObjects, WordParam};
+    let mut t = (*tables()).clone();
+    t.enemies[0].entry.esize = 3;
+    let w = |id: i32| WordParam { word: Some(format!("W{id}")), id, pri: 900, field_type: 7, dungeon_size: 0, weather: 0, ground: 0, object: 0xFF, area_level: 1, enemy_ofs: -10, item_ofs: 0xFF, circle_ofs: 1 };
+    t.world.words = vec![(0, vec![w(1)]), (1, vec![w(2)]), (2, vec![w(3)])];
+    t.world.enemy_lists = vec![vec![vec![0, 0, 0]]];
+    t.world.objects = vec![FieldObjects { covers: 7, ..Default::default() }; 11];
+    let t = Arc::new(t);
+    for someone_stays in [false, true] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1_002_003, floor: -1, block: -1, story: -1 }, 0, 16, 3, 300, 1);
+        f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+        f.take_kinds(1, &[(0, 0x7FF)], Default::default());
+        if someone_stays {
+            f.enter(Player::new(&t, 2, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+        }
+        let l = f.layout.clone().expect("laid out");
+        f.zone.move_player(1, l.start, 0.0);
+        f.step();
+        // a portal opened, its enemies beaten (as step leaves a cleared one: 300 s to wait)
+        let p = f.spawners.iter().position(|s| s.kind == field::SpotKind::Portal).unwrap();
+        let at = f.spawners[p].pos;
+        f.zone.move_player(1, [at[0] + 500.0, at[1], at[2]], 0.0);
+        f.step();
+        for _ in 0..field::PORTAL_FRAMES + 2 {
+            f.step();
+        }
+        let members = f.spawners[p].members.clone();
+        f.zone.enemies.retain(|e| !members.contains(&e.id));
+        f.drops.retain(|d| d.spawner != Some(p)); // (a box it may have left: taken)
+        f.step();
+        {
+            let s = &mut f.spawners[p];
+            s.members.clear();
+            s.due = f.zone.frame + 300 * 30;
+            s.again = false;
+        }
+        // downed: gated out to town, and back at once
+        f.leave(1);
+        for _ in 0..90 {
+            f.step();
+        }
+        let back = f.enter(Player::new(&t, 1, [at[0] + 500.0, at[1], at[2]], 5, 500, 50, Element::default(), Gear::default()));
+        f.zone.move_player(1, [at[0] + 500.0, at[1], at[2]], 0.0);
+        let out = f.step();
+        let opened = out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::circle(at)));
+        if someone_stays {
+            assert_eq!(back, 0, "someone was there: the field's state is shared");
+            assert!(!opened, "it waits its respawn");
+        } else {
+            assert!(back >= 1, "the cleared portal came back");
+            assert!(opened, "the portal they cleared opens for them again");
         }
     }
 }
