@@ -1074,6 +1074,17 @@ void game_look_set(const int* look) // the game's hook (game_hooks.cpp registers
     imoq_char_set_look(look); // the save's character keeps it
 }
 
+// Kite's gone (player.cpp: ~ccPlayer): his palettes go with his place's stream, so his slots are
+// forgotten. (They were kept until the next Kite was made: a look or body change in between, as
+// at character creation on the desktop, recoloured from freed chunks and crashed.)
+void PC_PlayerAppearanceGone()
+{
+    for (int i = 0; i < kMaxSlots; i++) {
+        g_slots[i].orig = 0;
+    }
+    g_used = 0;
+}
+
 // The body changed (port/game/body.cpp): recolour at the next swap (the menu portrait).
 extern "C" void imoq_appearance_dirty()
 {
