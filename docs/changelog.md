@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-18
+- The World's top page no longer shows NEW on BOARD for good. The changelog has grown past the 64 posts a board thread holds, and its oldest posts, which the board can't show, counted as unread forever. NEW now counts only the posts the board lists.
 - Ctrl+F1 to Ctrl+F3 choose a heal target. F2 still opens graphics settings.
 - The default picture is 4:3. Choose Widescreen for 16:9.
 - MMO server: going back to a field right after being downed there brings its enemies back. The server kept the field open for a minute with everything you'd cleared still cleared, so its magic portals were gone and nothing came for five minutes (the dungeon, always a new floor, had enemies). A field nobody is in now has its portals and groups ready again for whoever arrives, as the game makes a field anew each visit.
