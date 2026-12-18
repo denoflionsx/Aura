@@ -197,6 +197,15 @@ void set_title(const std::string&)
 {
 }
 
+bool fullscreen()
+{
+    return false;
+}
+
+void set_fullscreen(bool)
+{
+}
+
 bool present_display()
 {
 #ifdef IMOQ_VULKAN

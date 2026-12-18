@@ -488,6 +488,15 @@ void set_title(const std::string&)
 {
 }
 
+bool fullscreen()
+{
+    return false;
+}
+
+void set_fullscreen(bool)
+{
+}
+
 bool present_display()
 {
     if (!g_gpu.load(std::memory_order_relaxed)) {

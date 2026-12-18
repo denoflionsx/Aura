@@ -38,6 +38,12 @@ bool present_deterministic();
 // interpolated frames are drawn for a display faster than 60 Hz (milestone 4); else just waits.
 void present_until(std::chrono::steady_clock::time_point deadline);
 
+// Full screen: Alt+Enter and PC Settings' Display page switch it now, and imoq.ini keeps it
+// (fullscreen) for the next start. The window changes on the main thread's next pump_events.
+// (A browser's page has its own Full screen button: these do nothing there.)
+bool fullscreen();
+void set_fullscreen(bool on);
+
 // The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
 void set_title(const std::string& title);
 

@@ -5,7 +5,7 @@
 # Display
 # iso = game.iso              ; read once, by the first start, to build base.zip
 # scale = 2
-# fullscreen = false
+# fullscreen = false           ; Alt+Enter also changes this
 # widescreen = false           ; set true for 16:9
 # hud-scale = 1                ; the field's map and the party's panels smaller: 0.4 to 1
 # ui-scale = 1.5               ; the ` menu's windows: default from the window's size and the screen's scaling

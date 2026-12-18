@@ -47,6 +47,10 @@ namespace host {
 namespace {
 
 SDL_Window* g_window = nullptr;
+// Full screen as asked (Alt+Enter, the Display page), and whether pump_events still has to switch
+// the window to it (SDL's window calls belong on the main thread; the desktop's rows run elsewhere).
+std::atomic<bool> g_fullscreen { false };
+std::atomic<bool> g_fullscreen_due { false };
 
 // The first start's setup screen (ask_disc_image): the path being chosen, one the file dialog or a
 // drop gave (taken by the screen's next frame), and how it ended.
@@ -237,6 +241,7 @@ bool init(const Options& options)
     int win_h = (sc > 2) ? (448 * sc) : (ps2::widescreen() ? 720 : 448 * sc);
 
     g_title = g_title_shown = options.title;
+    g_fullscreen = options.fullscreen;
     g_window = SDL_CreateWindow(options.title.c_str(), win_w, win_h, flags);
     if (!g_window) { SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError()); return false; }
 #ifndef _WIN32
@@ -302,10 +307,31 @@ void shutdown()
     SDL_Quit();
 }
 
+bool fullscreen()
+{
+    return g_fullscreen.load();
+}
+
+void set_fullscreen(bool on)
+{
+    g_fullscreen = on;
+    g_fullscreen_due = true;
+    config::set("fullscreen", on ? "true" : ""); // (the next start too)
+}
+
 bool pump_events()
 {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        // Alt+Enter: full screen or back. Taken here, before the overlay and the pad: Enter alone is
+        // the pad's Start.
+        if (e.type == SDL_EVENT_KEY_DOWN && (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)
+            && (e.key.mod & SDL_KMOD_ALT) && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) {
+            if (!e.key.repeat) {
+                set_fullscreen(!g_fullscreen.load());
+            }
+            continue;
+        }
         if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || e.type == SDL_EVENT_WINDOW_RESIZED) {
             update_window_aspect();
 #ifdef IMOQ_VULKAN
@@ -321,6 +347,12 @@ bool pump_events()
         overlay::event(e);
         input::event(e);
         if (e.type == SDL_EVENT_QUIT) return false;
+    }
+    if (g_fullscreen_due.exchange(false) && g_window) {
+        const bool on = g_fullscreen.load();
+        if (!SDL_SetWindowFullscreen(g_window, on)) {
+            ps2_log("[host] full screen %s failed: %s", on ? "on" : "off", SDL_GetError());
+        }
     }
     if (config::restart_requested()) return false; // (the desktop's Restart now: main starts the game again)
     if (config::quit_requested()) return false; // (Game > Quit: as the window's close)

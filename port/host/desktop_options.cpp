@@ -1,6 +1,7 @@
 #include "include/pc_desktop.h"
 
 #include "host/config_file.h"
+#include "host/host.h"
 #include "host/settings.h"
 
 #ifdef IMOQ_HAVE_ASSETS
@@ -76,6 +77,9 @@ const Row kDisplay[] = {
         } },
     { "Picture shape", [] { return list({ "Fill the window", "16:9", "4:3" }); }, [](const RenderSettings& s) { return static_cast<int>(s.aspect_mode); },
         [](RenderSettings& s, int c) { s.aspect_mode = static_cast<AspectMode>(c); } },
+    // (the window, not a render setting: switched now and kept in imoq.ini, as Alt+Enter does)
+    { "Fullscreen", [] { return list({ "Off", "On" }); }, [](const RenderSettings&) { return host::fullscreen() ? 1 : 0; },
+        [](RenderSettings&, int c) { host::set_fullscreen(c != 0); } },
     { "Resolution",
         [] {
             std::vector<std::string> v { "The window's" };
@@ -206,7 +210,6 @@ const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
         { "Widescreen", "widescreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { "Fullscreen", "fullscreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
         { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
         { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
         { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },
@@ -562,7 +565,7 @@ const Row* rows_of(int page, int* n)
                         [](const RenderSettings& s) { return s.msaa_samples >= 2 ? 1 : 0; },
                         [](RenderSettings& s, int c) { s.msaa_samples = c ? 4 : 1; } });
                 }
-                else if (l != "Picture shape" && l != "Smooth motion" && l != "V-sync") {
+                else if (l != "Picture shape" && l != "Fullscreen" && l != "Smooth motion" && l != "V-sync") {
                     v.push_back(r);
                 }
             }
