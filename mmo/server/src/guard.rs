@@ -50,6 +50,7 @@ impl Server {
         match caught(|| {
             self.frame();
             self.ops_frame();
+            self.panel_frame();
         }) {
             Ok(()) => {
                 self.guard.frames_failing = 0;
