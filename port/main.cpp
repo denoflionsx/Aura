@@ -259,7 +259,7 @@ void restart_self(int argc, char** argv)
     std::wstring cmd = GetCommandLineW();
     STARTUPINFOW si = { sizeof si };
     PROCESS_INFORMATION pi = {};
-    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, GetConsoleWindow() ? 0 : DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) { // (no console here: none there)
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
