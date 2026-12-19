@@ -635,7 +635,6 @@ bool Step(int page, int index, int direction)
     return save();
 }
 
-
 } // namespace
 } // namespace host::settings
 
