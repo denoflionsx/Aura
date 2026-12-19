@@ -1939,7 +1939,7 @@ void start_roll(int item, const float* pos, const char* name, int opener)
     if (test_wrap > 0 && g_next_roll > test_wrap) {
         g_next_roll = 1;
     }
-    ps2_log("[loot] %s found: %d player(s) roll for it", name, count);
+    ps2_log("[loot] %s found, for %d player(s)", name, count);
     imoq_loot_start(id, item, pos, name, players, count);
 }
 
@@ -2176,8 +2176,8 @@ void take_loot()
             if (e.item == 3) {
                 circle_back(e.pos);
             }
-            else if (e.item == 4) { // a field's box another party opened: no roll here
-                ps2_log("[loot] another party opened the box at %.0f %.0f", e.pos[0], e.pos[1]);
+            else if (e.item == 4) { // a box opened without asking here: another party's, or ours with nobody to roll against
+                ps2_log("[loot] the box at %.0f %.0f opens, no roll to choose in", e.pos[0], e.pos[1]);
                 open_copy(e.pos);
             }
             else {
@@ -2208,7 +2208,7 @@ void take_loot()
                     choice = e.choices[i];
                 }
             }
-            if (who) {
+            if (who && e.n > 1) { // (nobody to roll against: just the item)
                 char line[72];
                 snprintf(line, sizeof line, "%s! (%s %d)", e.name, choice == 1 ? "need" : "greed", roll);
                 PC_NetBubble(who, line);
@@ -2937,6 +2937,55 @@ struct AiNote {
 #pragma pack(pop)
 static_assert(sizeof(AiNote) == 68, "kAi's member");
 
+void test_openbox(int frame)
+{
+    // IMOQ_TEST_OPENBOX=1 (testing): a box within reach is opened as the item menu opens one
+    // (menu.cpp: ItemBoxMenu, PC_NetLootBox and PC_NetLootOpened), with a Spiral Edge in it.
+    // =2: the game's own way instead (the box made Kite's target, then Action), a few tries each;
+    // a dungeon's statue too.
+    static int openbox = -1;
+    if (openbox < 0) {
+        const char* e = getenv("IMOQ_TEST_OPENBOX");
+        openbox = e && *e && *e != '0' ? (*e == '2' ? 2 : 1) : 0;
+    }
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (openbox && kite && frame % 60 == 0) {
+        ccGimmick* box = box_at(kite->pos);
+        static ccGimmick* opened;
+        if (!box) {
+            ccEntryObj* obj = g_entCtrl->gimHead;
+            for (int i = 0; i < g_entCtrl->gimNum && obj && !box; i++, obj = obj->next) {
+                float dx = obj->pos[0] - kite->pos[0], dy = obj->pos[1] - kite->pos[1];
+                wrap_delta(&dx, &dy);
+                float r = openbox == 2 ? 1500.0f : 600.0f;
+                // (=2 also a dungeon's statue, its menu the game's: mmo-server 6d)
+                if (dx * dx + dy * dy < r * r && (obj->base->type & (kBoxTypes | (openbox == 2 ? 0x100000 | 0x200000 : 0))) && ccCheckTarget(obj)) {
+                    box = (ccGimmick*)obj;
+                }
+            }
+        }
+        static int tries, fixed;
+        if (openbox == 2 && box && (box != opened || tries < 5) && ccMenu && ccMenu->CheckMenuType() == -1) {
+            tries = box != opened ? 1 : tries + 1;
+            opened = box;
+            ps2_log("[loot] IMOQ_TEST_OPENBOX=2: Action at the box at %.0f %.0f (try %d)", box->pos[0], box->pos[1], tries);
+            cmndTargetFix = 1; // (the game's own choice of target would replace it before the press)
+            ccChangeCmndTarget(box);
+            PC_PadPress(saveData->assignPADaction);
+            fixed = 1; // (looked at again next second)
+        }
+        else if (openbox == 2 && fixed && --fixed == 0 && ccMenu && ccMenu->CheckMenuType() == -1) {
+            cmndTargetFix = 0; // (no menu came of it: the target is the game's again)
+        }
+        else if (openbox == 1 && box && box != opened) {
+            opened = box;
+            ps2_log("[loot] IMOQ_TEST_OPENBOX: opening the box at %.0f %.0f", box->pos[0], box->pos[1]);
+            PC_NetLootBox(box);
+            PC_NetLootOpened((0 << 16) | 60);
+        }
+    }
+}
+
 void send_ai()
 {
     static int tick;
@@ -3011,9 +3060,9 @@ void PC_NetEnemiesFrame()
         }
         send_boss(frame);
         // Tests: IMOQ_TEST_LOOT=N, a roll for a Health Drink (category 10, id 0) every N frames
-        // while a member is here, as if Kite opened a box (docs/testing.md).
+        // in a field, as if Kite opened a box (docs/testing.md).
         static const int test_loot = getenv("IMOQ_TEST_LOOT") ? atoi(getenv("IMOQ_TEST_LOOT")) : 0;
-        if (test_loot > 0 && frame % test_loot == 0 && member_here(0, 0)) {
+        if (test_loot > 0 && frame % test_loot == 0) {
             ccChar* kite = ccPartyManager.GetMemberChar(0);
             const char* name = ccGetItemName(10, 0);
             if (kite) {
@@ -3023,6 +3072,7 @@ void PC_NetEnemiesFrame()
         take_affects();
         take_loot();
         take_field_uses();
+        test_openbox(frame);
         return;
     }
     take_circles();
@@ -3036,51 +3086,7 @@ void PC_NetEnemiesFrame()
     take_loot();
     open_used();
     take_field_uses();
-    // IMOQ_TEST_OPENBOX=1 (testing): a box within reach is opened as the item menu opens one
-    // (menu.cpp: ItemBoxMenu, PC_NetLootBox and PC_NetLootOpened), with a Spiral Edge in it.
-    // =2: the game's own way instead (the box made Kite's target, then Action), a few tries each;
-    // a dungeon's statue too.
-    static int openbox = -1;
-    if (openbox < 0) {
-        const char* e = getenv("IMOQ_TEST_OPENBOX");
-        openbox = e && *e && *e != '0' ? (*e == '2' ? 2 : 1) : 0;
-    }
-    ccChar* kite = ccPartyManager.GetMemberChar(0);
-    if (openbox && kite && frame % 60 == 0) {
-        ccGimmick* box = box_at(kite->pos);
-        static ccGimmick* opened;
-        if (!box) {
-            ccEntryObj* obj = g_entCtrl->gimHead;
-            for (int i = 0; i < g_entCtrl->gimNum && obj && !box; i++, obj = obj->next) {
-                float dx = obj->pos[0] - kite->pos[0], dy = obj->pos[1] - kite->pos[1];
-                wrap_delta(&dx, &dy);
-                float r = openbox == 2 ? 1500.0f : 600.0f;
-                // (=2 also a dungeon's statue, its menu the game's: mmo-server 6d)
-                if (dx * dx + dy * dy < r * r && (obj->base->type & (kBoxTypes | (openbox == 2 ? 0x100000 | 0x200000 : 0))) && ccCheckTarget(obj)) {
-                    box = (ccGimmick*)obj;
-                }
-            }
-        }
-        static int tries, fixed;
-        if (openbox == 2 && box && (box != opened || tries < 5) && ccMenu && ccMenu->CheckMenuType() == -1) {
-            tries = box != opened ? 1 : tries + 1;
-            opened = box;
-            ps2_log("[loot] IMOQ_TEST_OPENBOX=2: Action at the box at %.0f %.0f (try %d)", box->pos[0], box->pos[1], tries);
-            cmndTargetFix = 1; // (the game's own choice of target would replace it before the press)
-            ccChangeCmndTarget(box);
-            PC_PadPress(saveData->assignPADaction);
-            fixed = 1; // (looked at again next second)
-        }
-        else if (openbox == 2 && fixed && --fixed == 0 && ccMenu && ccMenu->CheckMenuType() == -1) {
-            cmndTargetFix = 0; // (no menu came of it: the target is the game's again)
-        }
-        else if (openbox == 1 && box && box != opened) {
-            opened = box;
-            ps2_log("[loot] IMOQ_TEST_OPENBOX: opening the box at %.0f %.0f", box->pos[0], box->pos[1]);
-            PC_NetLootBox(box);
-            PC_NetLootOpened((0 << 16) | 60);
-        }
-    }
+    test_openbox(frame);
     imoq_drop d;
     while (imoq_drop_take(&d)) {
         if (!g_mirror) {

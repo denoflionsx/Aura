@@ -927,6 +927,7 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
 - kind 1, C → owner: `item i32 (category<<16 | id), pos f32[3], name str8` (a player opened a box;
   ≥ 21 bytes).
 - kind 2, owner → players: same layout, an offer (the clients open their copies of the box).
+  Not sent when only one player could roll: they get kind 6 with `what` 4, then kind 4.
 - kind 3, C → owner: `choice u8` (1 need, 2 greed, 3 pass), 5 bytes.
 - kind 4, owner → players: `item i32, winner i8, n u8, (player u8, choice u8, roll u8)×n, name str8`.
 - kind 5, owner → players: `n u8, (player u8, choice u8)×n` (who rolls and what each chose so far).

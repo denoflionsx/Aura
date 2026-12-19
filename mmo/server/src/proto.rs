@@ -888,8 +888,9 @@ pub fn loot_offer(id: u16, item: i32, pos: [f32; 3], name: &str) -> Vec<u8> {
 }
 
 /// kLoot 6: the box (`what` 0) or statue (1) at `pos` is opened or used already, or a field's
-/// portal there is cleared (2) or back (3), or a box in a field was just opened by another
-/// party (4: the receiver's copy opens once, nothing kept).
+/// portal there is cleared (2) or back (3), or a box was just opened that the receiver isn't asked
+/// about, by another party or by them with nobody to roll against (4: their copy opens once,
+/// nothing kept).
 pub fn loot_gone(what: i32, pos: [f32; 3]) -> Vec<u8> {
     let mut d = loot_head(LOOT_GONE, 0, what);
     for v in pos {

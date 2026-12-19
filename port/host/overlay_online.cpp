@@ -25,6 +25,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -454,6 +455,126 @@ void draw_bbs()
     }
 }
 
+// The loot window's pad state (loot_pad), shared by the input update and the drawing.
+std::mutex g_roll_mutex;
+std::vector<int> g_roll_open;      // the rolls to choose in, as last drawn
+Clock::time_point g_roll_drawn;    // when (a UI mod's window, or none, in its place: no pad here)
+bool g_roll_pad = false;           // the window has the pad
+int g_roll_id = -1, g_roll_col = 0; // the choice picked: the roll, 0 need, 1 greed, 2 pass
+uint16_t g_roll_last = 0;          // the buttons as they were
+uint16_t g_roll_held = 0;          // pressed here: kept from the game until let go
+
+// The game's OK and Cancel (its controls can swap them).
+void roll_buttons(uint16_t* ok, uint16_t* cancel)
+{
+    *ok = ps2::PAD_CROSS;
+    *cancel = ps2::PAD_CIRCLE;
+    auto p = ps2::ui_state_latest();
+    if (p && p->valid) {
+        auto bits = [&](int i) {
+            unsigned a = p->pad_assign[i]; // (its two bytes swapped)
+            return (uint16_t)(((a & 0xff) << 8) | ((a >> 8) & 0xff));
+        };
+        if (bits(5) && bits(6)) {
+            *ok = bits(5);
+            *cancel = bits(6);
+        }
+    }
+}
+
+uint16_t loot_pad(uint16_t buttons)
+{
+    std::lock_guard<std::mutex> lock(g_roll_mutex);
+    const uint16_t pressed = buttons & ~g_roll_last;
+    g_roll_last = buttons;
+    g_roll_held &= buttons;
+    const bool shown = !g_roll_open.empty() && Clock::now() - g_roll_drawn < std::chrono::milliseconds(500);
+    if (!shown) {
+        g_roll_pad = false;
+    }
+    else if ((pressed & ps2::PAD_R3) && !(buttons & (ps2::PAD_L1 | ps2::PAD_L3))) { // (L1 + R3 is auto-attack's, L3 + R3 the toolbar's)
+        g_roll_pad = !g_roll_pad;
+        g_roll_held |= ps2::PAD_R3;
+        g_roll_id = g_roll_open[0];
+        g_roll_col = 0;
+    }
+    else if (g_roll_pad) {
+        uint16_t ok, cancel;
+        roll_buttons(&ok, &cancel);
+        const uint16_t mine = ps2::PAD_UP | ps2::PAD_DOWN | ps2::PAD_LEFT | ps2::PAD_RIGHT | ok | cancel;
+        g_roll_held |= pressed & mine;
+        size_t at = std::find(g_roll_open.begin(), g_roll_open.end(), g_roll_id) - g_roll_open.begin();
+        if (at >= g_roll_open.size()) { // (its time ran out: the first of the rest, nothing chosen by a press meant for it)
+            g_roll_id = g_roll_open[0];
+            g_roll_col = 0;
+        }
+        else if (pressed & cancel) {
+            g_roll_pad = false;
+        }
+        else if (pressed & ok) {
+            online::loot_choose(g_roll_id, g_roll_col + 1);
+            g_roll_open.erase(g_roll_open.begin() + at);
+            if (g_roll_open.empty()) {
+                g_roll_pad = false; // (the last one: the pad is the game's again)
+            }
+            else {
+                g_roll_id = g_roll_open[std::min(at, g_roll_open.size() - 1)];
+                g_roll_col = 0;
+            }
+        }
+        else if (pressed & ps2::PAD_LEFT) {
+            g_roll_col = std::max(0, g_roll_col - 1);
+        }
+        else if (pressed & ps2::PAD_RIGHT) {
+            g_roll_col = std::min(2, g_roll_col + 1);
+        }
+        else if ((pressed & ps2::PAD_UP) && at > 0) {
+            g_roll_id = g_roll_open[at - 1];
+        }
+        else if ((pressed & ps2::PAD_DOWN) && at + 1 < g_roll_open.size()) {
+            g_roll_id = g_roll_open[at + 1];
+        }
+        if (g_roll_pad) {
+            g_roll_held |= buttons & mine; // (held since before R3 too: Kite doesn't walk on)
+        }
+    }
+    return buttons & ~g_roll_held;
+}
+
+// What a pad control is called on what the player uses: the pad's own name for it, or the key.
+std::string control_name(const char* control, const char* fallback)
+{
+    input::ControlBindings b;
+    if (!input::bindings_of(control, &b)) {
+        return fallback;
+    }
+    if (input::last_device() != "pad") {
+        return b.keys.empty() ? fallback : b.keys[0];
+    }
+    if (b.pad.empty()) {
+        return fallback;
+    }
+    const std::string type = input::pad_type();
+    static const char* const kFace[4][4] = { { "a", "A", "Cross", "B" }, { "b", "B", "Circle", "A" }, { "x", "X", "Square", "Y" }, { "y", "Y", "Triangle", "X" } };
+    for (const auto& f : kFace) {
+        if (b.pad[0] == f[0]) {
+            return type == "playstation" ? f[2] : type == "nintendo" ? f[3] : f[1];
+        }
+    }
+    return b.pad[0] == "rightstick" ? "R3" : b.pad[0] == "leftstick" ? "L3" : b.pad[0];
+}
+
+const char* button_control(uint16_t bit)
+{
+    switch (bit) {
+    case ps2::PAD_CROSS: return "cross";
+    case ps2::PAD_CIRCLE: return "circle";
+    case ps2::PAD_SQUARE: return "square";
+    case ps2::PAD_TRIANGLE: return "triangle";
+    default: return "";
+    }
+}
+
 // Loot rolls: the items someone in the party found, each need, greed or pass on its own, then
 // who won. Drops come back to back, so every open roll is listed, oldest first.
 void draw_loot(const std::vector<online::LootOffer>& offers)
@@ -461,17 +582,53 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(60.0f)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(px(340.0f), px(0.0f)), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(io.DisplaySize.x, io.DisplaySize.y * 0.6f)); // (a long list scrolls)
     ImGui::SetNextWindowBgAlpha(0.85f);
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse
         | ImGuiWindowFlags_NoFocusOnAppearing;
-    int open = 0;
-    for (const online::LootOffer& lo : offers) {
-        open += !lo.decided && !lo.chosen;
+    static int shown = -1; // the roll last scrolled to
+    int open = 0, picked = -1, col = 0;
+    bool pad;
+    {
+        std::lock_guard<std::mutex> lock(g_roll_mutex);
+        g_roll_open.clear();
+        for (const online::LootOffer& lo : offers) {
+            if (!lo.decided && !lo.chosen) {
+                open++;
+                g_roll_open.push_back(lo.id);
+            }
+        }
+        g_roll_drawn = Clock::now();
+        pad = g_roll_pad && open > 0;
+        if (pad) {
+            picked = g_roll_id;
+            col = g_roll_col;
+        }
+    }
+    if (open) {
+        ps2::ui_state_want(); // (which buttons are the game's OK and Cancel: roll_buttons)
+    }
+    if (pad) {
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 0.85f, 0.3f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, px(2.0f));
     }
     char title[48];
     std::snprintf(title, sizeof title, open > 1 ? "Loot: %d to choose###roll" : "Loot###roll", open);
     if (ImGui::Begin(title, nullptr, fl)) {
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("Need beats greed; otherwise the higher roll (1-100) wins.");
+        ImGui::PopTextWrapPos();
+        if (open) {
+            if (pad) {
+                uint16_t ok, cancel;
+                roll_buttons(&ok, &cancel);
+                ImGui::Text("%s: pick   %s: choose   %s: back", input::last_device() == "pad" ? "D-pad" : "Arrows",
+                    control_name(button_control(ok), "OK").c_str(), control_name(button_control(cancel), "Cancel").c_str());
+            }
+            else {
+                ImGui::Text("Press %s to choose", control_name("r3", "R3").c_str());
+            }
+        }
         static const char* kChoice[4] = { "", "Need", "Greed", "Pass" };
         for (size_t i = 0; i < offers.size(); i++) {
             const online::LootOffer& lo = offers[i];
@@ -493,15 +650,31 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
                     if (c > 1) {
                         ImGui::SameLine();
                     }
+                    const bool here = lo.id == picked && c == col + 1;
+                    if (here) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.0f, 0.8f, 0.25f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+                    }
                     if (ImGui::Button(kChoice[c], ImVec2(px(96.0f), 0))) {
                         online::loot_choose(lo.id, c);
+                    }
+                    if (here) {
+                        ImGui::PopStyleColor(2);
+                        if (shown != picked) {
+                            ImGui::SetScrollHereY(0.5f);
+                        }
                     }
                 }
             }
             ImGui::PopID();
         }
+        shown = picked;
     }
     ImGui::End();
+    if (pad) {
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
 }
 
 // With a lobby (--lobby) and no session running: its sessions, to join, or host one.
