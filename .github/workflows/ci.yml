@@ -87,5 +87,9 @@ jobs:
             studio/target
           key: studio-${{ runner.os }}-${{ hashFiles('studio/Cargo.lock') }}
           restore-keys: studio-${{ runner.os }}-
+      - name: ALSA (Studio's sound preview)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev
       - name: Test
         run: cargo test --manifest-path studio/Cargo.toml --workspace --locked
