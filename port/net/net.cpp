@@ -1333,6 +1333,21 @@ bool Session::connected() const
     return m_impl->running && m_impl->connected;
 }
 
+int Session::quiet_ms() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    if (!m_impl->running || !m_impl->connected || m_impl->cfg.host || !m_impl->links[0].active) {
+        return 0;
+    }
+    return static_cast<int>(now_ms() - m_impl->links[0].last_recv_ms);
+}
+
+int Session::timeout_ms() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->cfg.timeout_ms;
+}
+
 uint8_t Session::self() const
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);

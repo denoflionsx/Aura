@@ -7,8 +7,12 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-18
+- Online: party orders such as First Aid! or Everyone gather! no longer show in everyone's chat. The players in your party get them as party chat; with none, they stay over your own character, as in the original game.
+- Online: losing the server is hard to miss now. When it goes quiet for 2 seconds, a banner at the top counts down while the game waits for it. If the connection ends, a panel in the middle says why, and after you close it an Offline badge stays in the corner until you join again. Before, the only sign was one line in the party log.
+- The World's top page no longer shows NEW on BOARD for good. The changelog has grown past the 64 posts a board thread holds, and its oldest posts, which the board can't show, counted as unread forever. NEW now counts only the posts the board lists.
 - Ctrl+F1 to Ctrl+F3 choose a heal target. F2 still opens graphics settings.
 - The default picture is 4:3. Choose Widescreen for 16:9.
+- MMO server: going back to a field right after being downed there brings its enemies back. The server kept the field open for a minute with everything you'd cleared still cleared, so its magic portals were gone and nothing came for five minutes (the dungeon, always a new floor, had enemies). A field nobody is in now has its portals and groups ready again for whoever arrives, as the game makes a field anew each visit.
 - Online: the tutorial's Goblin no longer fights back during Orca's battle lesson. In the original game it stands still however often you strike it while Orca holds it, but the server let it swing back each time it was hit, which wore new characters down to 1 HP. A server update is enough for this; updated games also tell the server when a hold is a scene's.
 - MMO server: losing a story fight (the party's wipe gates everyone out to town) no longer counts it as won. The fight plays again when you go back, as after a dropped connection.
 - Save anywhere writes a whole save again, as the save screen does: the party block from Mutation on and the save's extra file came along only with the save screen's saves.

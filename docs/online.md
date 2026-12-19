@@ -66,6 +66,12 @@ simple, a persona can't also be invited as an AI party member in the same game.
 - **Pauses:** each game keeps running when its owner opens a menu. Only the local player's
   game pauses, which differs from single-player, where menus freeze the world. A party
   member's menu doesn't pause the leader's field.
+- **Lost connections:** a host sends at least every 100 ms, so a joined game that hears nothing
+  for 2 s shows a banner at the top of the picture counting down to the session's timeout (10 s).
+  When a joined session ends, a panel gives the reason until OK, Enter, Esc or 30 s, then an
+  `Offline: disconnected` badge stays in the top right until a session starts again
+  (`overlay_online.cpp` `connection_notice_update`, native and browser overlays; the log says
+  `[online] connection notice: ...`). Test: join a local `imoq_mmo`, then stop it.
 - **Discovery:** direct connection (`--host`, `--join address`), or a lobby server
   (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). The game
   uses the official lobby, `dothack.online`, unless `--lobby ADDRESS` (or `lobby =` in
@@ -227,7 +233,8 @@ once they're back in a town (they join again), as a change of body does.
    the game's own chat display.
    *Built and tested with two players.* T opens a chat box (overlay); Enter sends the line
    reliably on channel 1. It shows as the game's chat bubble over the speaker and in a short
-   log under the box; lines Kite says through the game's chat menu are sent too. Lines are
+   log under the box. Orders from the game's chat menu ("First Aid!") go to the players in Kite's
+   party, as party chat, and to nobody else (`PC_ChatOpened`, `imoq_chat_order`). Lines are
    printable ASCII, at most 70 characters (the bubble's size).
 4. **Parties.** Invite a nearby real player and gate out together. The leader sends the
    keywords, members load the same field, and each player appears to the others as a party

@@ -333,6 +333,15 @@ void test_gate()
         const char* e = getenv("IMOQ_TEST_GATE");
         state = e && sscanf(e, "%d,%d,%d,%d", &w[0], &w[1], &w[2], &server) >= 3 ? 1 : 0;
     }
+    // IMOQ_TEST_GATE_AGAIN=N: back in a town (a wipe's gate out), the same gate again, up to N
+    // times (the field as it was left: mmo-server, a wipe's return)
+    static int again = getenv("IMOQ_TEST_GATE_AGAIN") ? atoi(getenv("IMOQ_TEST_GATE_AGAIN")) : 0;
+    if (state == 2 && again > 0 && saveData && game && game->area == 0 && free_to_move()) {
+        again--;
+        state = 1;
+        wait = 0;
+        ps2_log("[warp] IMOQ_TEST_GATE_AGAIN: back in town; the same gate again");
+    }
     if (state != 1 || !saveData || !game || !worldman || game->area != 0 || !free_to_move()) {
         wait = 0;
         return;

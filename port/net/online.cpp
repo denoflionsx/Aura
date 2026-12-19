@@ -2397,6 +2397,8 @@ Status status()
         st.connected = g_session->connected();
         st.peers = g_session->peers();
         st.lobby = g_session->lobby_status();
+        st.quiet_ms = g_session->quiet_ms();
+        st.timeout_ms = g_session->timeout_ms();
     }
     return st;
 }
@@ -2925,7 +2927,7 @@ void say(const std::string& raw, bool bubble)
     }
 }
 
-const char* say_party(const std::string& raw)
+const char* say_party(const std::string& raw, bool bubble)
 {
     ps2::HostAllocScope host;
     std::string text = clean(raw);
@@ -2948,6 +2950,9 @@ const char* say_party(const std::string& raw)
         }
     }
     log_line(shown_self(g_config.name), text, true, false, "", "party", g_self_staff);
+    if (!bubble) {
+        return nullptr;
+    }
     g_bubbles.emplace_back(-1, text); // (over our own Kite: the members see it on theirs)
     while (g_bubbles.size() > 16) {
         g_bubbles.pop_front();
@@ -4576,6 +4581,12 @@ extern "C" int imoq_presence_remotes(imoq_remote* out, int max)
 extern "C" void imoq_chat_say(const char* text)
 {
     online::say(text, false);
+}
+
+extern "C" void imoq_chat_order(const char* text)
+{
+    const char* why = online::say_party(text ? text : "", false);
+    ps2_log("[chat] party order \"%s\": %s%s", text ? text : "", why ? "not sent: " : "to the party", why ? why : "");
 }
 
 // The game (port/game/net_story.cpp): a line for the chat window from the game itself, as the

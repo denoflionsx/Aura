@@ -74,6 +74,8 @@ struct Status {
     unsigned port = 0;      // 0 through the lobby
     std::string name;
     std::string failed;     // why the session ended, if it did
+    int quiet_ms = 0;       // guest, joined: since the host was last heard (it sends every 100 ms)
+    int timeout_ms = 0;     // guest: the silence that ends the session
     std::string lobby;      // host: whether the lobby lists us (empty without a lobby)
     std::vector<net::PeerInfo> peers;
 };
@@ -162,7 +164,7 @@ const char* tell(const std::string& name, const std::string& text);
 void note(const std::string& text); // a line of our own in the log (from "*"), not sent
 // A line to Kite's party only (each member; bubble over our own Kite for them): nullptr when sent,
 // else why not ("offline", "not in a party", "nothing to say").
-const char* say_party(const std::string& text);
+const char* say_party(const std::string& text, bool bubble = true); // bubble: false when the game shows its own
 const char* staff_tag(int staff); // "[GM] " and the like, "" for 0
 std::vector<ChatLine> chat_log();               // the last lines, oldest first
 // The next line to show as a bubble: peer, or -1 for our own Kite. False when there is none.
