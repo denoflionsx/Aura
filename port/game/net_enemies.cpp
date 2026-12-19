@@ -1786,9 +1786,9 @@ void take_affects()
                 ccChar* mark = who ? who : kite; // (a server's: Kite's own hit, unless it says whose)
                 ccChar* src = mark;
                 if (imoq_owner_is_server() && p1 > 0) {
-                    // An mmo server's number says who hit (p1: their peer + 1; p2: an AI party member
+                    // An mmo server's number says who hit (p1: 0x100 and their id here; p2: an AI party member
                     // of theirs): Kite, his AI member, or another player's member here (else none).
-                    int hitter = p1 - 1;
+                    int hitter = p1 & 0xFF;
                     ccChar* ai = g_ai_by[p - g_pup];
                     src = hitter != imoq_self_id() ? PC_NetMemberCharOf(hitter)
                         : p2 && ai && ccCheckTarget(ai) ? ai
