@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
+- Windows: opening the game from Explorer no longer opens an empty console window beside it. Started from a terminal, it still prints there.
 - Online: the loot window works with a controller, and with the keyboard. Press R3 (H on the keyboard) while it asks, pick Need, Greed or Pass with the D-pad and press your OK button. Cancel or R3 goes back to the game. You can keep moving with the stick meanwhile. Before, it needed the mouse.
 - Online: no Need, Greed or Pass when there is nobody to roll against. Alone, or with only AI party members, you just get the item from the box.
 - MMO server: server scripts can change a player's class, and read their class and level. Your weapon, and armour the new class can't wear, go into your bag. The game checks for room first, and nothing changes if it doesn't all fit. A ready-made class change character for servers is in examples/server-content.
