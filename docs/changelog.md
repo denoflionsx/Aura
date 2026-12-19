@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
+- The game can be in French, German, Italian or Spanish: the story, menus, mail, news and the pictures with words. The words come from your own European discs. Put their disc images beside the game, choose PC Settings, Game, Language, and restart. Quarantine's disc is needed; each other volume's adds its own story. Aura's own menus are still English. Players with different languages can play together.
 - MMO servers: damage meters work again for everyone. They only counted for whoever joined first after the server started; for anyone else, hits on enemies came without saying who made them. A story boss's target and spells also show on the right player now.
 - Windows: opening the game from Explorer no longer opens an empty console window beside it. Started from a terminal, it still prints there.
 - Online: the loot window works with a controller, and with the keyboard. Press R3 (H on the keyboard) while it asks, pick Need, Greed or Pass with the D-pad and press your OK button. Cancel or R3 goes back to the game. You can keep moving with the stick meanwhile. Before, it needed the mouse.

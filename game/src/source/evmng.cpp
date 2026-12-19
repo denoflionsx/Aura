@@ -1,6 +1,7 @@
 #include <cstdint>
 #include "source/itemtbl.h"
 #include "source/constants.h"
+#include "pc_language.h"
 #include "source/savext.h"
 #include "source/testhook.h"
 #include "source/evmng.h"
@@ -4883,8 +4884,18 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
                 imoq::CopyText(str0, "#Y");
                 const char* str1 = ccKanjiStrSeparate(getItemMenuStr, 0);
-                imoq::AppendText(str0, saveData->GetSpcParam(eos->code)->base.name);
-                imoq::AppendText(str0, ccKanjiStrSeparate(getItemMenuStr, 6));
+                if (PC_Language() == 0) {
+                    imoq::AppendText(str0, saveData->GetSpcParam(eos->code)->base.name);
+                    imoq::AppendText(str0, ccKanjiStrSeparate(getItemMenuStr, 6));
+                }
+                else { // (the name last)
+                    imoq::AppendText(str0, ccKanjiStrSeparate(getItemMenuStr, 6));
+                    imoq::AppendText(str0, saveData->GetSpcParam(eos->code)->base.name);
+                }
+                if (const char* sentence = PC_Language() == 4 ? PC_Text("Execute/0") : nullptr) {
+                    str1 = sentence;
+                    imoq::AppendText(str0, "!");
+                }
                 DispInfo(str1, str0, 0);
             }
 

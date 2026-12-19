@@ -1,4 +1,6 @@
 #include "source/voltables.h"
+#include "pc_language.h"
+#include <string>
 #include <vector>
 #include "source/testhook.h"
 #include "source/menu.h"
@@ -297,9 +299,38 @@ static inline void ChangeEvMsg(ccEvMsgData* m, const char* name, int grp, int ms
     ccMsg->Change(m, name, grp, msgnum);
 }
 
+// How far "slot 1" is from "MEMORY CARD" before it (the field: the last of recordMenuStr's)
+float PC_CardNameWidth()
+{
+    if (!PC_Language()) {
+        return 96.0f;
+    }
+    char field[17] = {};
+    strncpy(field, recordMenuStr + 64, 16);
+    const bool full = field[15] != ' '; // (the words run on into the next field)
+    for (int i = 15; i >= 0 && field[i] == ' '; i--) {
+        field[i] = 0;
+    }
+    return ccKanjiStrWidth(field, 0) + (full ? 0.0f : 8.0f);
+}
+
 static inline void OpenInfo1(const char* m0)
 {
     ccMsg->OpenInfo(m0, 0, 0, 0, -1, -1);
+}
+
+// A text of the game's with each of its lines: `lines` in English, what it has in another language
+// (theirs often take one more).
+static inline void OpenInfoStr(const char* str, int lines, int grp = -1, int msgnum = -1)
+{
+    lines = PC_TextLines(str, lines);
+    ccMsg->OpenInfo(ccKanjiStrSeparate(str, 0), lines > 1 ? ccKanjiStrSeparate(str, 1) : 0, lines > 2 ? ccKanjiStrSeparate(str, 2) : 0, 0, grp, msgnum);
+}
+
+static inline void ChangeInfoStr(const char* str, int lines, int grp = -1, int msgnum = -1)
+{
+    lines = PC_TextLines(str, lines);
+    ccMsg->ChangeInfo(ccKanjiStrSeparate(str, 0), lines > 1 ? ccKanjiStrSeparate(str, 1) : 0, lines > 2 ? ccKanjiStrSeparate(str, 2) : 0, 0, grp, msgnum);
 }
 
 static inline void OpenInfo2(const char* m0, const char* m1)
@@ -2835,11 +2866,11 @@ void ccMenuCtrl::Disp()
                                 hvE[1] = 336;
                             }
 
-                            font->SetDrawPos(hvE[0] - 25, hvE[1]);
-                            font->MakePacketStr((char*)"ENEMY", 0);
+                            font->SetDrawPos(hvE[0] - PC_Loc(25, 22, 25, 22, 22), hvE[1]);
+                            font->MakePacketStr((char*)PC_Tr("ENEMY"), 0);
                             eneLife->SetTexPos(0x9A, 0x80, 1);
                             eneLife->SetTexelSize(24, 24);
-                            SetScale(eneLife, 68.0f, 24.0f);
+                            SetScale(eneLife, PC_Loc(68.0f, 80.0f, 68.0f, 80.0f, 90.0f), 24.0f);
                             eneLife->SetDrawPos(hvE[0] - 33, hvE[1] - 6);
                             SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
                             eneLife->SetAlpha(80);
@@ -2959,15 +2990,17 @@ void ccMenuCtrl::Disp()
                             }
 
                             eneLife->SetAlpha(n1);
+                            // (BATTLE MODE, then ON or OFF; the Spanish words are of different lengths)
+                            const bool off = i != 0;
                             eneLife->SetTexPos(0, 0xA0, 1);
-                            eneLife->SetSize(144, 32);
+                            eneLife->SetSize(PC_LocPicture(144, 144, 144, 96, off ? 87 : 96), 32);
                             eneLife->SetCenter(-92.0f, -8.0f);
                             ScaleXY(eneLife, 1.8f, 2.0f);
                             SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
                             eneLife->MakePacket(0, 1);
-                            eneLife->SetTexPos(0x90, 0xA0, 2);
-                            eneLife->SetSize(48, 32);
-                            eneLife->SetCenter(52.0f, -8.0f);
+                            eneLife->SetTexPos(PC_LocPicture(0x90, 0x90, 0x90, 96, 96), 0xA0, 2);
+                            eneLife->SetSize(PC_LocPicture(48, 48, 48, 80, off ? 80 : 96), 32);
+                            eneLife->SetCenter(PC_LocPicture(52.0f, 52.0f, 52.0f, 15.0f, off ? -7.0f : 4.0f), -8.0f);
                             ScaleXY(eneLife, 1.8f, 2.0f);
                             SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
                             eneLife->MakePacket(i, 1);
@@ -2979,8 +3012,8 @@ void ccMenuCtrl::Disp()
                         SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
                         eneLife->SetAlpha(bc);
                         eneLife->SetTexPos(0, 0xA0, 1);
-                        eneLife->SetSize(192, 32);
-                        eneLife->SetCenter(-92.0f, -16.0f);
+                        eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
+                        eneLife->SetCenter(PC_LocPicture(-92.0f, -92.0f, -92.0f, -108.0f, -92.0f), -16.0f);
                         eneLife->Scale(1.0f);
                         SetSpritePosF(SpriteOf(eneLife), 128.0f - 256.0f * battleCnt / 48.0f, 16.0f);
                         eneLife->MakePacket(0, 1);
@@ -3520,7 +3553,7 @@ void ccMenuCtrl::Disp()
 
             if (wf) {
                 menuWindow->SetPos(x, y);
-                menuWindow->DispSquare(11, 3, 0);
+                menuWindow->DispSquare(PC_Loc(11, 11, 11, 11, 12), 3, 0);
             }
 
             x += 10.0f;
@@ -3561,7 +3594,7 @@ void ccMenuCtrl::Disp()
                 }
             }
             font->MakeNum(0, clm, b->gold);
-            font->MakePacketStr((char*)"GP", 0);
+            font->MakePacketStr((char*)PC_Tr("GP"), 0);
 
             y += 17.0f;
             settingKanji[0]->SetPos(x, y);
@@ -5511,7 +5544,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 2:
                 if (!menuStatus) {
-                    OpenInfo1(deadInfo);
+                    OpenInfoStr(deadInfo, 1);
                     proccess++;
                 }
                 break;
@@ -5608,7 +5641,7 @@ void ccMenuCtrl::Disp()
         {
             ccMenuList* ml;
             int i;
-            char str[64];
+            char str[177];
             ccSpcChar* cmnd;
             ml = &menuList[menu];
 
@@ -5622,7 +5655,7 @@ void ccMenuCtrl::Disp()
                 if ((ml->y = ccPartyManager.GetNum() - PC_NetMemberCount()) < 2) { // the cast's members only
                     menuStatus = 3;
                     ml->disp = 4;
-                    OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
+                    OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 50;
                 }
                 else {
@@ -5630,7 +5663,7 @@ void ccMenuCtrl::Disp()
                         menuStatus = 1;
                         ml->disp = 9;
                         ml->pageNum = 2;
-                        ml->x = 12;
+                        ml->x = PC_Loc(12, 12, 12, 12, 13);
                         ml->y = 2;
                         ml->my = 2;
                         ClampMenuIndex(ml->select, ml->my);
@@ -6436,10 +6469,10 @@ void ccMenuCtrl::Disp()
             case 10:
                 if (menuStatus == 0) {
                     if (waitCount == 0) {
-                        ccMsg->OpenInfo(ccKanjiStrSeparate(deadInfo, 0), 0, 0, 0, -1, -1);
+                        OpenInfoStr(deadInfo, 1);
                     }
                     else {
-                        OpenInfo2(ccKanjiStrSeparate(chatMenuWarn[waitCount], 0), ccKanjiStrSeparate(chatMenuWarn[waitCount], 1));
+                        OpenInfoStr(chatMenuWarn[waitCount], 2);
                     }
                     proccess++;
                 }
@@ -6497,7 +6530,7 @@ void ccMenuCtrl::Disp()
                     }
                 }
                 if (y <= 0) {
-                    OpenInfo1(chatMenuWarn[0]);
+                    OpenInfoStr(chatMenuWarn[0], 1);
                     proccess = 11;
                     break;
                 }
@@ -6568,7 +6601,7 @@ void ccMenuCtrl::Disp()
             case 10:
 
                 if (!menuStatus) {
-                    ccMsg->OpenInfo(ccKanjiStrSeparate(skillMenuHelp[waitCount], 0), 0, 0, 0, -1, -1);
+                    OpenInfoStr(skillMenuHelp[waitCount], 1);
                     proccess++;
                 }
                 break;
@@ -6674,7 +6707,7 @@ void ccMenuCtrl::Disp()
                 ml->my = 0;
                 ml->y = 0;
                 ml->disp = 4;
-                OpenInfo1(targetMenuWarn);
+                OpenInfoStr(targetMenuWarn, 1);
                 proccess = 10;
                 return;
             }
@@ -6918,10 +6951,10 @@ void ccMenuCtrl::Disp()
             case 2:
                 if (!menuStatus) {
                     if (waitCount == 2) {
-                        OpenInfo2(ccKanjiStrSeparate(skillMenuHelp[waitCount], 0), ccKanjiStrSeparate(skillMenuHelp[waitCount], 1));
+                        OpenInfoStr(skillMenuHelp[waitCount], 2);
                     }
                     else {
-                        ccMsg->OpenInfo(ccKanjiStrSeparate(skillMenuHelp[waitCount], 0), 0, 0, 0, -1, -1);
+                        OpenInfoStr(skillMenuHelp[waitCount], 1);
                     }
 
                     proccess++;
@@ -7236,7 +7269,7 @@ void ccMenuCtrl::Disp()
                 if (!menuStatus) {
                     strT = ccKanjiStrSeparate(itemMenuHelp[waitCount], 1);
                     if (strT[0] == 0) {
-                        ccMsg->OpenInfo(ccKanjiStrSeparate(itemMenuHelp[waitCount], 0), 0, 0, 0, -1, -1);
+                        OpenInfoStr(itemMenuHelp[waitCount], 1);
                     }
                     else {
                         ccMsg->OpenInfo(ccKanjiStrSeparate(itemMenuHelp[waitCount], 0), strT, 0, 0, -1, -1);
@@ -7262,7 +7295,7 @@ void ccMenuCtrl::Disp()
             case 10:
 
                 if (!menuStatus) {
-                    ccMsg->OpenInfo(ccKanjiStrSeparate(itemMenuHelp[9], 0), 0, 0, 0, -1, -1);
+                    OpenInfoStr(itemMenuHelp[9], 1);
                     exceptionDisp = 0;
                     reverseHead = 0;
                     menuStatus = 1;
@@ -7594,7 +7627,7 @@ void ccMenuCtrl::Disp()
                             x = 187;
                             font->SetPos(x, y);
                             font->MakeNum(0, 7, ccGetItemPrice(il->category, il->id) / 2);
-                            font->MakePacketStr((char*)"GP", 0);
+                            font->MakePacketStr((char*)PC_Tr("GP"), 0);
                         }
                         else {
                             x = 235;
@@ -7789,7 +7822,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 20:
                 if (!menuStatus) {
-                    char str[64];
+                    char str[177];
                     int kind;
                     int pn;
                     int n;
@@ -7806,7 +7839,7 @@ void ccMenuCtrl::Disp()
                     }
 
                     if (n <= 0) {
-                        OpenInfo2(ccKanjiStrSeparate(puccigusoCallWarnStr, 0), ccKanjiStrSeparate(puccigusoCallWarnStr, 1));
+                        OpenInfoStr(puccigusoCallWarnStr, 2);
                         waitCount = 0;
                         proccess++;
                         break;
@@ -7913,7 +7946,7 @@ void ccMenuCtrl::Disp()
 
                     strT = ccKanjiStrSeparate(itemMenuHelp[waitCount], 1);
                     if (strT[0] == 0) {
-                        ccMsg->OpenInfo(ccKanjiStrSeparate(itemMenuHelp[waitCount], 0), 0, 0, 0, -1, -1);
+                        OpenInfoStr(itemMenuHelp[waitCount], 1);
                     }
                     else {
                         ccMsg->OpenInfo(ccKanjiStrSeparate(itemMenuHelp[waitCount], 0), strT, 0, 0, -1, -1);
@@ -8076,7 +8109,7 @@ void ccMenuCtrl::Disp()
             int x;
             int i;
             int mn;
-            char str[41];
+            char str[177];
             char strN[33];
             ml = &menuList[menu];
 
@@ -8225,6 +8258,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, " #G");
                     imoq::AppendText(str, ccGetItemName(il->category, il->id));
                     imoq::AppendText(str, "#W.");
+                    if (const char* sentence = PC_Text("ThrowItemMenu/0")) {
+                        PC_Fill(str, sentence, strN, ccGetItemName(il->category, il->id));
+                    }
 
                     ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
 
@@ -8233,7 +8269,7 @@ void ccMenuCtrl::Disp()
                     ml->disp = 11;
                     ml->sx = ml->x;
                     ml->sy = ml->y;
-                    ml->x = 6;
+                    ml->x = PC_Loc(6, 6, 6, 8, 7);
                     ml->y = 2;
                     ml->index = ml->select;
                     ml->select = 0;
@@ -8464,10 +8500,10 @@ void ccMenuCtrl::Disp()
                 if (tt != -1 && menuTargets.empty()) {
                     ml->disp = 4;
                     if ((sid == 2 || sid == 3 || sid == 4 || sid == 5)) {
-                        OpenInfo2(ccKanjiStrSeparate(targetMenuDrainWarn, 0), ccKanjiStrSeparate(targetMenuDrainWarn, 1));
+                        OpenInfoStr(targetMenuDrainWarn, 2);
                     }
                     else {
-                        OpenInfo1(targetMenuWarn);
+                        OpenInfoStr(targetMenuWarn, 1);
                     }
 
                     proccess++;
@@ -9480,7 +9516,7 @@ void ccMenuCtrl::Disp()
                     break;
                 }
                 if (waitCount++ > 60) {
-                    char str[145];
+                    char str[177];
 
                     menuNoiz->SetNoiz(0, 0, 0);
                     Disp();
@@ -9622,7 +9658,7 @@ void ccMenuCtrl::Disp()
 
                 if (dn) {
                     str = dataDrainEvolutionStr[dn - 1][0];
-                    ChangeInfo2(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
+                    ChangeInfoStr(str, 2);
                     ccSeOn(74);
                     for (int i = 1; i < 5; i++) {
                         int pcPage = 0; // (a server's field: each page goes by itself after two seconds)
@@ -9641,7 +9677,7 @@ void ccMenuCtrl::Disp()
                         else {
                             str = statusBeffStr[0];
                         }
-                        ChangeInfo2(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
+                        ChangeInfoStr(str, 2);
                     }
 
                     ccMsg->Close();
@@ -11740,7 +11776,7 @@ void ccMenuCtrl::Disp()
             case 0:
                 if (game->area) { // Town only
                     ml->disp = 4;
-                    OpenInfo1(partyMenuWarn[0]);
+                    OpenInfoStr(partyMenuWarn[0], 1);
                     proccess = 10;
                 }
                 else {
@@ -11996,7 +12032,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::PartyInMenu()
         {
             ccMenuList* ml;
-            char str[145];
+            char str[177];
             int i;
             int y;
 
@@ -12019,7 +12055,7 @@ void ccMenuCtrl::Disp()
 
                 ml->my += PC_NetInviteCount(); // other players in town (port/game/net_party.cpp)
                 if (ml->my == 0) {
-                    OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[3], 0), ccKanjiStrSeparate(partyMenuWarn[3], 1));
+                    OpenInfoStr(partyMenuWarn[3], 2);
                     proccess = 10;
                     break;
                 }
@@ -12096,6 +12132,9 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 0));
                 imoq::AppendText(str, ccGetCharParam(faceNum)->base.name); // another player's too
                 imoq::AppendText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 1));
+                if (const char* sentence = PC_Text("PartyInMenu/0")) {
+                    PC_Fill(str, sentence, ccGetCharParam(faceNum)->base.name);
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
                 menuWindowPr->InitCursol(1);
@@ -12179,7 +12218,7 @@ void ccMenuCtrl::Disp()
                 if (!menuStatus) {
                     ml->x = 9;
                     waitCount = 0;
-                    OpenInfo2(ccKanjiStrSeparate(partyInMenuInfo[1], 0), ccKanjiStrSeparate(partyInMenuInfo[1], 1));
+                    OpenInfoStr(partyInMenuInfo[1], 2);
                     proccess++;
                 }
                 break;
@@ -12211,7 +12250,7 @@ void ccMenuCtrl::Disp()
                         temp[0] = -1;
                     }
 
-                    OpenInfo2(ccKanjiStrSeparate(partyInMenuInfo[1], 0), ccKanjiStrSeparate(partyInMenuInfo[1], 1));
+                    OpenInfoStr(partyInMenuInfo[1], 2);
                     waitCount = 0;
                     tscb = ccStartThread(ccThPartyAdd, 0x22, 0x1000);
                     if (tscb) {
@@ -12374,7 +12413,7 @@ void ccMenuCtrl::Disp()
             case 0:
                 ml->disp = 4;
                 if (ccPartyManager.num - PC_NetMemberCount() < 2 && !PC_NetRemovableCount()) { // other players can be removed too (listed apart)
-                    OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
+                    OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }
                 else {
@@ -12451,15 +12490,21 @@ void ccMenuCtrl::Disp()
                 SetKanji(menuKanji, dialogDefault);
 
                 imoq::CopyText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 0));
-                if (ml->page >= 100) {
+                {
                     char nm[32];
-
-                    PC_NetRemovableName(ml->page - 100, nm);
-                    imoq::AppendText(str, nm);
+                    const char* leaving = nm;
+                    if (ml->page >= 100) {
+                        PC_NetRemovableName(ml->page - 100, nm);
+                    }
+                    else {
+                        leaving = CharBaseName(ccPartyManager.memberChar[ml->page]);
+                    }
+                    imoq::AppendText(str, leaving);
+                    imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
+                    if (const char* sentence = PC_Text("PartyOutMenu/0")) {
+                        PC_Fill(str, sentence, leaving);
+                    }
                 }
-                else
-                    imoq::AppendText(str, CharBaseName(ccPartyManager.memberChar[ml->page]));
-                imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
@@ -12598,13 +12643,13 @@ void ccMenuCtrl::Disp()
             case 0:
                 ml->disp = 4;
                 if (ccPartyManager.num < 2 && !PC_NetInParty()) { // a party with other players counts
-                    OpenInfo2(ccKanjiStrSeparate(partyMenuWarn[1], 0), ccKanjiStrSeparate(partyMenuWarn[1], 1));
+                    OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }
                 else {
                     panelStatus = 1;
                     ml->disp = 11;
-                    OpenInfo1(ccKanjiStrSeparate(partyOutMenuInfo[1], 0));
+                    OpenInfoStr(partyOutMenuInfo[1], 1);
                     SetKanji(menuKanji, dialogDefault);
                     ml->select = 0;
                     waitCount = 0;
@@ -12743,12 +12788,12 @@ void ccMenuCtrl::Disp()
             case 0:
                 if (game->inBattle) {
                     ml->disp = 4;
-                    OpenInfo1(inBattleMenuWarn);
+                    OpenInfoStr(inBattleMenuWarn, 1);
                     proccess = 10;
                 }
                 else {
                     ml->disp = 11;
-                    OpenInfo1(gateoutMenuInfo);
+                    OpenInfoStr(gateoutMenuInfo, 1);
                     SetKanji(menuKanji, dialogDefault);
                     ml->select = 1;
                     waitCount = 0;
@@ -12807,7 +12852,7 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 ml->disp = 11;
-                OpenInfo1(logoutMenuInfo);
+                OpenInfoStr(logoutMenuInfo, 1);
                 SetKanji(menuKanji, dialogDefault);
                 ml->select = 1;
                 waitCount = 0;
@@ -12879,7 +12924,7 @@ void ccMenuCtrl::Disp()
                 exceptionDisp = 1;
 
                 str = ctrlMenuHelp[ml->index];
-                ChangeInfo2(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
+                ChangeInfoStr(str, 2);
                 ccMsg->SetDispPos(39.0f, 444.0f);
 
                 proccess++;
@@ -12900,7 +12945,7 @@ void ccMenuCtrl::Disp()
                     setCameraCtrlType(ml->select);
 
                     str = ctrlMenuHelp[ml->index];
-                    ChangeInfo2(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
+                    ChangeInfoStr(str, 2);
                     ccMsg->SetDispPos(39.0f, 444.0f);
                 }
                 break;
@@ -13682,7 +13727,7 @@ void ccMenuCtrl::Disp()
                 SetKanji(menuKanji, dialogDefault);
                 ml->select = 1;
                 waitCount = 0;
-                OpenInfo1(resetMenuInfo[0]);
+                OpenInfoStr(resetMenuInfo[0], 1);
                 proccess++;
                 break;
 
@@ -13708,7 +13753,7 @@ void ccMenuCtrl::Disp()
             case 2:
                 if (menuStatus == 0) {
                     menuStatus = 1;
-                    OpenInfo2(ccKanjiStrSeparate(resetMenuInfo[1], 0), ccKanjiStrSeparate(resetMenuInfo[1], 1));
+                    OpenInfoStr(resetMenuInfo[1], 2);
                     ml->select = 1;
                     waitCount = 0;
                     proccess++;
@@ -13753,7 +13798,7 @@ void ccMenuCtrl::Disp()
                 if (!saveData->drainDemo) {
                     r = 1;
                 }
-                OpenInfo1(ccKanjiStrSeparate(datadrainDemoMenuInfo[r], 0));
+                OpenInfoStr(datadrainDemoMenuInfo[r], 1);
 
                 exceptionDisp = 1;
                 proccess++;
@@ -13778,7 +13823,7 @@ void ccMenuCtrl::Disp()
                         saveData->drainDemo = 0;
                         r = 1;
                     }
-                    ChangeInfo2(ccKanjiStrSeparate(datadrainDemoMenuInfo[r], 0), 0);
+                    ChangeInfoStr(datadrainDemoMenuInfo[r], 1);
 
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
@@ -14546,7 +14591,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::GetItemMenu()
         {
             ccMenuList* ml;
-            char str[2][51];
+            char str[2][129];
             char* imp;
             int num;
 
@@ -14560,7 +14605,7 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str[0], ccKanjiStrSeparate(getItemMenuStr, 0));
                 imoq::AppendText(str[0], "#G");
                 imoq::AppendText(str[0], ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
-                imoq::AppendText(str[0], "#W!");
+                imoq::AppendText(str[0], PC_Language() == 1 ? "#W !" : "#W!");
 
                 if ((itemNum >> 16) != 15) {
                     ccMsg->OpenInfo(str[0], 0, 0, 0, -1, -1);
@@ -14652,6 +14697,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str[0], "#G");
                     imoq::AppendText(str[0], ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                     imoq::AppendText(str[0], "#W.");
+                    if (const char* sentence = PC_Text("GetItemMenu/0")) {
+                        PC_Fill(str[0], sentence, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                    }
 
                     ccMsg->ChangeInfo(str[0], 0, 0, 0, -1, -1);
                     waitCount = 0;
@@ -14722,6 +14770,9 @@ void ccMenuCtrl::Disp()
                 imoq::AppendText(str[0], "#G");
                 imoq::AppendText(str[0], ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                 imoq::AppendText(str[0], "#W.");
+                if (const char* sentence = PC_Text("GetItemMenu/0")) {
+                    PC_Fill(str[0], sentence, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                }
 
                 ccMsg->ChangeInfo(str[0], 0, 0, 0, -1, -1);
                 waitCount = 0;
@@ -14818,7 +14869,7 @@ void ccMenuCtrl::Disp()
             ccMenuList* mlPrev;
             ccItemList itlist[40];
             ccItemList* il;
-            char str[2][51];
+            char str[2][129];
             int i;
             int x;
             ccMsgData m;
@@ -14901,6 +14952,12 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str[1], "#G");
                     imoq::AppendText(str[1], ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
                     imoq::AppendText(str[1], "#W?");
+                    if (const char* sentence = PC_Text("ReplaceItemMenu/0")) {
+                        PC_Fill(str[0], sentence, ccGetItemName(il->category, il->id));
+                    }
+                        if (const char* sentence = PC_Text("ReplaceItemMenu/1")) {
+                            PC_Fill(str[1], sentence, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
+                        }
 
                     ccMsg->OpenInfo(str[0], str[1], 0, 0, -1, -1);
                     menuWindow->InitCursol(0);
@@ -14957,7 +15014,13 @@ void ccMenuCtrl::Disp()
                     imoq::CopyText(str[1], ccKanjiStrSeparate(getItemMenuStr, 9));
                     imoq::AppendText(str[1], "#G");
                     imoq::AppendText(str[1], ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
-                    imoq::AppendText(str[1], "#W!");
+                    imoq::AppendText(str[1], PC_Language() == 1 ? "#W !" : "#W!");
+                    if (const char* sentence = PC_Text("ReplaceItemMenu/2")) {
+                        PC_Fill(str[0], sentence, ccGetItemName(il->category, il->id));
+                    }
+                        if (const char* sentence = PC_Text("ReplaceItemMenu/3")) {
+                            PC_Fill(str[1], sentence, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
+                        }
 
                     ccMsg->OpenInfo(str[0], str[1], 0, 0, -1, -1);
                     waitCount = 0;
@@ -15015,6 +15078,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str[0], "#G");
                     imoq::AppendText(str[0], ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
                     imoq::AppendText(str[0], "#W?");
+                    if (const char* sentence = PC_Text("ReplaceItemMenu/4")) {
+                        PC_Fill(str[0], sentence, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
+                    }
 
                     ccMsg->OpenInfo(str[0], 0, 0, 0, -1, -1);
                     menuWindow->InitCursol(0);
@@ -15065,6 +15131,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str[0], "#G");
                     imoq::AppendText(str[0], ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
                     imoq::AppendText(str[0], "#W.");
+                    if (const char* sentence = PC_Text("ReplaceItemMenu/5")) {
+                        PC_Fill(str[0], sentence, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
+                    }
 
                     ccMsg->ChangeInfo(str[0], 0, 0, 0, -1, -1);
                     waitCount = 0;
@@ -15368,7 +15437,7 @@ void ccMenuCtrl::Disp()
         // Reports the skill effect the symbol grants
         void ccMenuCtrl::SymbolMenu()
         {
-            char str[39];
+            char str[177];
             ccSkillParam* sk;
             switch (proccess) {
             case 0:
@@ -15400,6 +15469,9 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str, getSkillMenuStr);
                 imoq::AppendText(str, sk->name);
                 imoq::AppendText(str, "#W!");
+                if (const char* sentence = PC_Text("SymbolMenu/0")) {
+                    PC_Fill(str, sentence, sk->name);
+                }
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 waitCount = 0;
@@ -15698,7 +15770,7 @@ void ccMenuCtrl::Disp()
             int ro;
             int r;
             int i;
-            char str[3][64];
+            char str[3][129];
             ccMsgData m;
             switch (proccess) {
             case 0:
@@ -15906,7 +15978,7 @@ void ccMenuCtrl::Disp()
                     proccess += 2;
                 }
                 else {
-                    ccMsg->OpenInfo(ccKanjiStrSeparate(fountainMenuHelp[1], 0), 0, 0, 0, -1, -1);
+                    OpenInfoStr(fountainMenuHelp[1], 1);
                     proccess++;
                 }
                 break;
@@ -15960,7 +16032,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::FountainMenu3()
         {
             ccMenuList* ml;
-            char str[145];
+            char str[177];
             int i;
 
             ml = &menuList[menu];
@@ -15972,6 +16044,11 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str, ccKanjiStrSeparate(fountainMenuHelp[2], 0));
                 imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                 imoq::AppendText(str, "#W?");
+                if (PC_Language() == 2) { // (German: the piece first)
+                    imoq::CopyText(str, "#G");
+                    imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                    imoq::AppendText(str, ccKanjiStrSeparate(fountainMenuHelp[2], 0));
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 proccess++;
                 break;
@@ -16029,6 +16106,10 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str, "#G");
                 imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                 imoq::AppendText(str, ccKanjiStrSeparate(fountainMenuHelp[3], 0));
+                if (PC_Language() == 4) { // (Spanish: the piece last)
+                    imoq::CopyText(str, ccKanjiStrSeparate(fountainMenuHelp[3], 0));
+                    imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 proccess++;
                 break;
@@ -16459,7 +16540,7 @@ void ccMenuCtrl::Disp()
         {
             int elv;
             const char* strN;
-            char str[32];
+            char str[177];
             if (imoq_hud_hidden(PC_HUD_NPC_NAMES)) { // (Monsieur's name plate: a UI mod draws its own, request 56)
                 return;
             }
@@ -16789,7 +16870,7 @@ void ccMenuCtrl::Disp()
             case 10:
 
                 if (!menuStatus) {
-                    ccMsg->OpenInfo(ccKanjiStrSeparate(breedingMenuHelp[0], 0), 0, 0, 0, -1, -1);
+                    OpenInfoStr(breedingMenuHelp[0], 1);
                     proccess++;
                 }
                 break;
@@ -16839,7 +16920,7 @@ void ccMenuCtrl::Disp()
             GROWTH_PARAM* g;
 
             menuWindow->SetPos(336.0f, 36.0f);
-            menuWindow->DispSquare(9, 6, "STATUS");
+            menuWindow->DispSquare(9, 6, PC_Tr("STATUS"));
 
             settingKanji[0]->SetColor(7);
             settingKanji[0]->SetAlpha(alpha);
@@ -16872,7 +16953,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::BreedingMenu()
         {
             ccMenuList* ml;
-            char str[145];
+            char str[177];
             int i;
             int my;
             ccPGuso* pg;
@@ -17031,6 +17112,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, " #G");
                     imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                     imoq::AppendText(str, "#W.");
+                    if (const char* sentence = PC_Text("BreedingMenu/0")) {
+                        PC_Fill(str, sentence, strn, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                    }
 
                     ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
 
@@ -17169,7 +17253,7 @@ void ccMenuCtrl::Disp()
                     imoq::CopyText(str, ccKanjiStrSeparate(getItemMenuStr, 0));
                     imoq::AppendText(str, "#G");
                     imoq::AppendText(str, ccGetItemName(15, 49));
-                    imoq::AppendText(str, "#W!");
+                    imoq::AppendText(str, PC_Language() == 1 ? "#W !" : "#W!");
 
                     ccMsg->OpenInfo(str, ccKanjiStrSeparate(getItemMenuStr, 8), 0, 0, -1, -1);
                     saveData->AddItem(0, 15, 49, 1);
@@ -17325,7 +17409,7 @@ void ccMenuCtrl::Disp()
             menuWindow->SetColor(7);
             menuWindow->SetAlpha(alpha);
             menuWindow->SetPos(336.0f, 36.0f);
-            menuWindow->DispSquare(9, 6, "STATUS");
+            menuWindow->DispSquare(9, 6, PC_Tr("STATUS"));
 
             settingKanji[0]->SetColor(7);
             settingKanji[0]->SetAlpha(alpha);
@@ -17459,7 +17543,7 @@ void ccMenuCtrl::Disp()
             int tf;
             int i;
             ccItemList* il;
-            char str[3][62];
+            char str[3][129];
             char strN[33];
             int ln;
             int mn;
@@ -17999,7 +18083,7 @@ void ccMenuCtrl::Disp()
                     drainItem[1] = -1;
                     drainItem[2] = -1;
                     drainItem[3] = -1;
-                    OpenInfo2(ccKanjiStrSeparate(tradeMenuHelp[0], 0), ccKanjiStrSeparate(tradeMenuHelp[0], 1));
+                    OpenInfoStr(tradeMenuHelp[0], 2);
                 }
 
                 bgStatus = 1;
@@ -18129,7 +18213,7 @@ void ccMenuCtrl::Disp()
                     StillOn();
                 }
 
-                ccMsg->OpenInfo(ccKanjiStrSeparate(tradeMenuHelp[3], 0), 0, 0, 0, -1, -1);
+                OpenInfoStr(tradeMenuHelp[3], 1);
                 proccess++;
                 break;
             case 21:
@@ -18145,7 +18229,7 @@ void ccMenuCtrl::Disp()
                     StillOn();
                 }
 
-                ccMsg->OpenInfo(ccKanjiStrSeparate(tradeMenuHelp[3], 0), 0, 0, 0, -1, -1);
+                OpenInfoStr(tradeMenuHelp[3], 1);
                 proccess++;
                 break;
             case 31:
@@ -18161,7 +18245,7 @@ void ccMenuCtrl::Disp()
                     StillOn();
                 }
 
-                OpenInfo2(ccKanjiStrSeparate(tradeMenuHelp[4], 0), ccKanjiStrSeparate(tradeMenuHelp[4], 1));
+                OpenInfoStr(tradeMenuHelp[4], 2);
                 proccess++;
                 break;
             case 41:
@@ -18618,7 +18702,7 @@ void ccMenuCtrl::Disp()
                     SetKanji(menuKanji, dialogDefault);
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
-                    OpenInfo1(ccKanjiStrSeparate(tradeMenuHelp[2], 0));
+                    OpenInfoStr(tradeMenuHelp[2], 1);
                     proccess++;
                 }
                 break;
@@ -18705,7 +18789,7 @@ void ccMenuCtrl::Disp()
                     cmndTargetPrev->EntryAffect(plw.pw, 0, 0, 0, 0);
                     {
                         ccCharBaseParam* base;
-                        char str[39];
+                        char str[177];
 
                         base = BaseOf(cmndTargetPrev);
                         if (base->type & 4) {
@@ -18723,7 +18807,7 @@ void ccMenuCtrl::Disp()
                         imoq::CopyText(str, ccKanjiStrSeparate(getItemMenuStr, 0));
                         imoq::AppendText(str, "#G");
                         imoq::AppendText(str, ccGetItemName(drainItem[0] >> 16, drainItem[0] & 0xFFFF));
-                        imoq::AppendText(str, "#W!");
+                        imoq::AppendText(str, PC_Language() == 1 ? "#W !" : "#W!");
                         ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                     }
 
@@ -18754,7 +18838,7 @@ void ccMenuCtrl::Disp()
                 for (int i = 1; i <= 3; i++) {
                     int ca;
                     int in;
-                    char str[64];
+                    char str[177];
 
                     if (drainItem[i] >= 0) {
                         ca = drainItem[i] >> 16;
@@ -18766,7 +18850,22 @@ void ccMenuCtrl::Disp()
                             imoq::AppendText(str, "#G");
                             imoq::AppendText(str, ccGetItemName(drainItem[i] >> 16, drainItem[i] & 0xFFFF));
                             imoq::AppendText(str, "#W.");
-                            ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                            if (PC_Language()) { // (the thing on a line of its own; German ends with the verb)
+                                char str2[129];
+                                imoq::CopyText(str, CharBaseName(cmndTargetPrev));
+                                imoq::AppendText(str, ccKanjiStrSeparate(presentMenuHelp[5], 0));
+                                imoq::CopyText(str2, "#G");
+                                imoq::AppendText(str2, ccGetItemName(drainItem[i] >> 16, drainItem[i] & 0xFFFF));
+                                imoq::AppendText(str2, PC_Language() == 3 ? "#W" : "#W.");
+                                if (PC_Language() == 2) {
+                                    str2[strlen(str2) - 1] = 0;
+                                    imoq::AppendText(str2, ccKanjiStrSeparate(presentMenuHelp[5], 1));
+                                }
+                                ccMsg->OpenInfo(str, str2, 0, 0, -1, -1);
+                            }
+                            else {
+                                ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                            }
                             ccSeOn(92);
                             drainItem[i] = -1;
                             proccess++;
@@ -18811,14 +18910,29 @@ void ccMenuCtrl::Disp()
 
                 if (ix) {
                     if (AddSpcItem(cmndTargetPrev, drainItem[ix] >> 16, drainItem[ix] & 0xFFFF, temp[ix], 1) == 1) {
-                        char str[64];
+                        char str[177];
 
                         imoq::CopyText(str, CharBaseName(cmndTargetPrev));
                         imoq::AppendText(str, ccKanjiStrSeparate(presentMenuHelp[4], 0));
                         imoq::AppendText(str, "#G");
                         imoq::AppendText(str, ccGetItemName(drainItem[ix] >> 16, drainItem[ix] & 0xFFFF));
                         imoq::AppendText(str, "#W.");
-                        ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                        if (PC_Language()) { // (the thing on a line of its own; German ends with the verb)
+                            char str2[129];
+                            imoq::CopyText(str, CharBaseName(cmndTargetPrev));
+                            imoq::AppendText(str, ccKanjiStrSeparate(presentMenuHelp[4], 0));
+                            imoq::CopyText(str2, "#G");
+                            imoq::AppendText(str2, ccGetItemName(drainItem[ix] >> 16, drainItem[ix] & 0xFFFF));
+                            imoq::AppendText(str2, PC_Language() == 3 ? "#W" : "#W.");
+                            if (PC_Language() == 2) {
+                                str2[strlen(str2) - 1] = 0;
+                                imoq::AppendText(str2, ccKanjiStrSeparate(presentMenuHelp[4], 1));
+                            }
+                            ccMsg->OpenInfo(str, str2, 0, 0, -1, -1);
+                        }
+                        else {
+                            ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                        }
                         drainItem[ix] = -1;
                         proccess++;
                     }
@@ -18864,7 +18978,7 @@ void ccMenuCtrl::Disp()
                     StillOn();
                 }
 
-                ccMsg->OpenInfo(ccKanjiStrSeparate(tradeMenuHelp[3], 0), 0, 0, 0, -1, -1);
+                OpenInfoStr(tradeMenuHelp[3], 1);
                 proccess++;
                 break;
             case 21:
@@ -18880,7 +18994,7 @@ void ccMenuCtrl::Disp()
                     StillOn();
                 }
 
-                ccMsg->OpenInfo(ccKanjiStrSeparate(tradeMenuHelp[3], 0), 0, 0, 0, -1, -1);
+                OpenInfoStr(tradeMenuHelp[3], 1);
                 proccess++;
                 break;
             case 31:
@@ -18901,7 +19015,7 @@ void ccMenuCtrl::Disp()
 
                     strw = tradeMenuHelp[waitCount];
                     if (*ccKanjiStrSeparate(strw, 2) == 0) {
-                        OpenInfo2(ccKanjiStrSeparate(strw, 0), ccKanjiStrSeparate(strw, 1));
+                        OpenInfoStr(strw, 2);
                     }
                     else {
                         OpenInfo3(ccKanjiStrSeparate(strw, 0), ccKanjiStrSeparate(strw, 1), ccKanjiStrSeparate(strw, 2), -1, -1);
@@ -19729,7 +19843,7 @@ void ccMenuCtrl::Disp()
             case 3:
 
                 if (menuStatus == 0) {
-                    char str[41];
+                    char str[177];
                     char strN[33];
                     SetItemList(0, ml->page, itlist, 0);
                     il = &itlist[ml->select];
@@ -19740,6 +19854,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, " #G");
                     imoq::AppendText(str, ccGetItemName(il->category, il->id));
                     imoq::AppendText(str, "#W.");
+if (const char* sentence = PC_Text("PresentMenu/0")) {
+    PC_Fill(str, sentence, strN, ccGetItemName(il->category, il->id));
+}
 
                     ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
 
@@ -20013,7 +20130,7 @@ void ccMenuCtrl::Disp()
             case 8:
 
                 if (PC_MenuWait(waitCount) > 8) {
-                    char str[64];
+                    char str[177];
 
                     // The gift is handed over once the reply has closed
                     SetItemList(0, ml->page, itlist, 0);
@@ -20028,7 +20145,22 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, "#G");
                     imoq::AppendText(str, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
                     imoq::AppendText(str, "#W.");
-                    ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                    if (PC_Language()) { // (the thing on a line of its own; German ends with the verb)
+                        char str2[129];
+                        imoq::CopyText(str, CharBaseName(cmndTargetPrev));
+                        imoq::AppendText(str, ccKanjiStrSeparate(presentMenuHelp[3 + trapNum], 0));
+                        imoq::CopyText(str2, "#G");
+                        imoq::AppendText(str2, ccGetItemName(itemNum >> 16, itemNum & 0xFFFF));
+                        imoq::AppendText(str2, PC_Language() == 3 ? "#W" : "#W.");
+                        if (PC_Language() == 2) {
+                            str2[strlen(str2) - 1] = 0;
+                            imoq::AppendText(str2, ccKanjiStrSeparate(presentMenuHelp[3 + trapNum], 1));
+                        }
+                        ccMsg->OpenInfo(str, str2, 0, 0, -1, -1);
+                    }
+                    else {
+                        ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                    }
 
                     if (trapNum == 2) {
                         ccSeOn(92);
@@ -20069,7 +20201,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 20:
 
-                ccMsg->OpenInfo(ccKanjiStrSeparate(presentMenuHelp[2], 0), 0, 0, 0, -1, -1);
+                OpenInfoStr(presentMenuHelp[2], 1);
                 waitCount = 0;
                 proccess++;
                 break;
@@ -20129,7 +20261,7 @@ void ccMenuCtrl::Disp()
             int x;
             int i;
             int mn;
-            char str[65];
+            char str[177];
             char strN[33];
 
             ml = &menuList[menu];
@@ -20382,7 +20514,7 @@ void ccMenuCtrl::Disp()
             font->SetAlpha(alpha);
             font->SetPos(107, 298);
             font->MakeNum(0, 7, plw.pw->base->gold);
-            font->MakePacketStr((char*)"GP", 0);
+            font->MakePacketStr((char*)PC_Tr("GP"), 0);
 
             if (exceptionDisp == 2) {
                 n0 = ml->x * 14 + 87;
@@ -20399,7 +20531,7 @@ void ccMenuCtrl::Disp()
                     pr = imoq::kMaxGold;
                 }
                 font->MakeNum(0, 7, pr);
-                font->MakePacketStr((char*)"GP", 0);
+                font->MakePacketStr((char*)PC_Tr("GP"), 0);
 
                 font->SetPos(n0 + 134, n1);
                 font->MakeNum(0, 2, waitCount);
@@ -20534,7 +20666,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 2:
                 int mn;
-                char str[65];
+                char str[177];
                 char strN[33];
                 int gold;
 
@@ -20881,7 +21013,7 @@ void ccMenuCtrl::Disp()
                     font->SetAlpha(alpha);
                     font->SetPos(187, i * 20 + 112);
                     font->MakeNum(0, 7, ccGetItemPrice(il[n0] >> 16, il[n0] & 0xFFFF));
-                    font->MakePacketStr((char*)"GP", 0);
+                    font->MakePacketStr((char*)PC_Tr("GP"), 0);
                     itemIcon->SetAlpha(alpha);
                     itemIcon->SetPos(51.0f, i * 20 + 110);
                     itemIcon->MakePacket(ccGetItemIcon(il[n0] >> 16, il[n0] & 0xFFFF), 1);
@@ -20907,7 +21039,7 @@ void ccMenuCtrl::Disp()
             font->SetAlpha(alpha);
             font->SetPos(107, 298);
             font->MakeNum(0, 7, plw.pw->base->gold);
-            font->MakePacketStr((char*)"GP", 0);
+            font->MakePacketStr((char*)PC_Tr("GP"), 0);
             if (exceptionDisp == 2) {
                 n0 = ml->x * 14 + 87;
                 n1 = (ml->select - ml->dy) * 20 + 112;
@@ -20929,7 +21061,7 @@ void ccMenuCtrl::Disp()
                 font->SetAlpha(alpha);
                 font->SetPos(n0 + 8, n1);
                 font->MakeNum(0, 7, i);
-                font->MakePacketStr((char*)"GP", 0);
+                font->MakePacketStr((char*)PC_Tr("GP"), 0);
                 font->SetPos(n0 + 134, n1);
                 font->MakeNum(0, 2, waitCount);
                 menuWindow->SetPos(n0, n1 + 32);
@@ -21294,15 +21426,15 @@ void ccMenuCtrl::Disp()
                 menuWindow->SetColor(7);
                 menuWindow->SetAlpha(alpha);
                 menuWindow->SetPos(39.0f, 96.0f);
-                menuWindow->DispSquare(ml->x, ml->y, 0);
+                menuWindow->DispSquare(PC_Loc(ml->x, 14, 13, 12, 13), ml->y, 0);
 
                 for (i = 0; i < ml->y; i++) {
                     if (ml->index == i) {
-                        menuWindow->DispSelectCursol(39.0f, i * 20 + 112, 11, ml->index, alpha, 3);
+                        menuWindow->DispSelectCursol(39.0f, i * 20 + 112, PC_Loc(11, 14, 13, 12, 13), ml->index, alpha, 3);
                     }
                     menuKanji->SetPos(53.0f, i * 20 + 112);
                     menuKanji->MakePacket(4, 1);
-                    menuKanji->SetPos(149.0f, i * 20 + 112);
+                    menuKanji->SetPos(53.0f + PC_CardNameWidth(), i * 20 + 112);
                     menuKanji->MakePacket(i, 1);
                 }
                 break;
@@ -21352,7 +21484,7 @@ void ccMenuCtrl::Disp()
 
                     menuKanji->SetPos(n0 + 14, i * 20 + 80);
                     menuKanji->MakePacket(3, 1);
-                    font->SetPos(n0 + 56, i * 20 + 80);
+                    font->SetPos(n0 + PC_Loc(56, 74, 56, 56, 56), i * 20 + PC_Loc(80, 82, 82, 82, 82));
                     if (i < 9) {
                         font->MakeNum(0, 1, 0);
                         font->MakeNum(0, 1, i + 1);
@@ -21363,10 +21495,10 @@ void ccMenuCtrl::Disp()
                     font->MakePacketStr((char*)":", 0);
                     if (info->status) {
                         ccKanjiStrcat(str, info->name, 16);
-                        settingKanji[sk]->SetPos(n0 + 95, i * 20 + 80);
+                        settingKanji[sk]->SetPos(n0 + PC_Loc(95, 113, 95, 95, 95), i * 20 + 80);
                         settingKanji[sk]->MakePacket(n1, 1);
                         font->SetPos(n0 + 220, i * 20 + 80);
-                        font->MakePacketStr((char*)"Lv.", 0);
+                        font->MakePacketStr((char*)PC_Tr("Lv."), 0);
                         font->SetPos(n0 + 250, i * 20 + 80);
                         if (info->level < 10) {
                             font->MakeNum(0, 1, 0);
@@ -21403,7 +21535,7 @@ void ccMenuCtrl::Disp()
                     else {
                         ccKanjiStrcat(str, recordMenuStr + 32, 16);
 
-                        settingKanji[sk]->SetPos(n0 + 95, i * 20 + 80);
+                        settingKanji[sk]->SetPos(n0 + PC_Loc(95, 113, 95, 95, 95), i * 20 + 80);
                         settingKanji[sk]->MakePacket(n1, 1);
                     }
                     if (n1 == 7) {
@@ -21596,7 +21728,7 @@ void ccMenuCtrl::Disp()
             case 3:
 
                 if (!menuStatus) {
-                    char str[41];
+                    char str[177];
                     char strN[33];
                     SetItemList(0, ml->page, itlist, 0);
                     il = &itlist[ml->select];
@@ -21607,6 +21739,9 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, " #G");
                     imoq::AppendText(str, ccGetItemName(il->category, il->id));
                     imoq::AppendText(str, "#W.");
+                    if (const char* sentence = PC_Text("ItemDepositMenu/0")) {
+                        PC_Fill(str, sentence, strN, ccGetItemName(il->category, il->id));
+                    }
                     ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
 
                     exceptionDisp = 0;
@@ -21674,7 +21809,7 @@ void ccMenuCtrl::Disp()
                     const char* strw;
                     strw = itemDepositMenuHelp[waitCount];
 
-                    OpenInfo2(ccKanjiStrSeparate(strw, 0), ccKanjiStrSeparate(strw, 1));
+                    OpenInfoStr(strw, 2);
 
                     proccess++;
                 }
@@ -21929,7 +22064,7 @@ void ccMenuCtrl::Disp()
             case 3:
 
                 if (!menuStatus) {
-                    char str[41];
+                    char str[177];
                     char strN[33];
                     SetPlItemList(ml->page, itlist, 0);
                     il = &itlist[ml->select];
@@ -21940,7 +22075,10 @@ void ccMenuCtrl::Disp()
                     imoq::AppendText(str, " #G");
                     imoq::AppendText(str, ccGetItemName(il->category, il->id));
                     imoq::AppendText(str, "#W.");
-                    ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
+                    if (const char* sentence = PC_Text("ItemDrawMenu/0")) {
+                        PC_Fill(str, sentence, strN, ccGetItemName(il->category, il->id));
+                    }
+                    ccMsg->OpenInfo(str, PC_Text("ItemDrawMenu/1"), 0, 0, -1, -1); // (German: a second line)
 
                     exceptionDisp = 0;
                     menuStatus = 1;
@@ -22736,7 +22874,7 @@ void ccMenuCtrl::Disp()
                 [[fallthrough]];
             case 1:
                 strI = gtNewInfo[0];
-                ChangeInfo2(ccKanjiStrSeparate(strI, 0), ccKanjiStrSeparate(strI, 1));
+                ChangeInfoStr(strI, 2);
                 ccMsg->SetDispPos(39.0f, 444.0f);
                 menuStatus = 1;
                 exceptionDisp = 1;
@@ -22794,7 +22932,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 3:
                 strI = gtNewInfo[1];
-                ChangeInfo2(ccKanjiStrSeparate(strI, 0), ccKanjiStrSeparate(strI, 1));
+                ChangeInfoStr(strI, 2);
                 ccMsg->SetDispPos(39.0f, 444.0f);
                 menuStatus = 1;
                 exceptionDisp = 2;
@@ -22851,7 +22989,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 5:
                 strI = gtNewInfo[2];
-                ChangeInfo2(ccKanjiStrSeparate(strI, 0), ccKanjiStrSeparate(strI, 1));
+                ChangeInfoStr(strI, 2);
                 ccMsg->SetDispPos(39.0f, 444.0f);
                 menuStatus = 1;
                 exceptionDisp = 3;
@@ -23145,10 +23283,10 @@ void ccMenuCtrl::Disp()
                 y = yb + 112;
                 menuWindow->SetPos(39.0f, y);
                 if (ml->my > ml->y) {
-                    menuWindow->DispSquareSB(8, 8, ml->dy, ml->my, 0, (char*)menuWordTitleStr);
+                    menuWindow->DispSquareSB(8, 8, ml->dy, ml->my, 0, PC_Tr(menuWordTitleStr));
                 }
                 else {
-                    menuWindow->DispSquare(8, 8, (char*)menuWordTitleStr);
+                    menuWindow->DispSquare(8, 8, PC_Tr(menuWordTitleStr));
                 }
 
                 menuKanji->SetClm(16, 0, 0, 1);
@@ -23192,7 +23330,7 @@ void ccMenuCtrl::Disp()
                 imoq::AppendText(str, ccKanjiStrSeparate(gtNewStr0, 2));
                 imoq::AppendText(str, ccKanjiStrSeparate(gtNewStr0, 3));
                 imoq::AppendText(str, ccKanjiStrSeparate(gtNewStr0, worldman->GetFieldAttrb() + 4));
-                ccKanjiStrcat(str, "Area Information", 16);
+                ccKanjiStrcat(str, PC_Tr("Area Information"), 16);
                 menuKanji->SetClm(16, 0, 0, 1);
                 menuKanji->Extract(str);
                 y = yb + 112;
@@ -23239,7 +23377,7 @@ void ccMenuCtrl::Disp()
                 font->SetColor(7);
                 font->SetAlpha(kanjiAlpha);
                 font->ccSprite::SetPos(95, y + 36);
-                font->MakePacketStr((char*)"Lv.", 0);
+                font->MakePacketStr((char*)PC_Tr("Lv."), 0);
                 ltp = game->areaLevel;
                 if (ltp <= 0 || game->area == 0) {
                     wpm = worldman->wordparam;
@@ -23278,7 +23416,7 @@ void ccMenuCtrl::Disp()
 
             y = yb + 112;
             menuWindow->SetPos(206.0f, y);
-            menuWindow->DispSquare(17, 9, "STATUS");
+            menuWindow->DispSquare(17, 9, PC_Tr("STATUS"));
             str[0] = 0;
             for (i = 0; i < 8; i++) {
                 ccKanjiStrcat(str, gtNewStr1[i], 16);
@@ -23683,7 +23821,7 @@ void ccMenuCtrl::Disp()
                 bgStatus = 1;
                 ml->disp = 4;
                 if (ml->my == 0) {
-                    OpenInfo1(gtListMenuWarn);
+                    OpenInfoStr(gtListMenuWarn, 1);
                     proccess = 10;
                     break;
                 }
@@ -23924,10 +24062,10 @@ void ccMenuCtrl::Disp()
 
             menuWindow->SetPos(39.0f, 96.0f);
             if (ml->my > ml->y) {
-                menuWindow->DispSquareSB(ml->x, ml->y, ml->dy, ml->my, 0, (char*)menuWordTitleStr);
+                menuWindow->DispSquareSB(ml->x, ml->y, ml->dy, ml->my, 0, PC_Tr(menuWordTitleStr));
             }
             else {
-                menuWindow->DispSquare(ml->x, ml->y, (char*)menuWordTitleStr);
+                menuWindow->DispSquare(ml->x, ml->y, PC_Tr(menuWordTitleStr));
             }
             for (i = 0; i < my; i++) {
                 if (i >= ml->dy) {
@@ -23994,7 +24132,7 @@ void ccMenuCtrl::Disp()
                 }
 
                 if (ml->my == 0) {
-                    OpenInfo1(gtListMenuWarn);
+                    OpenInfoStr(gtListMenuWarn, 1);
                     proccess = 10;
                     break;
                 }
@@ -24231,10 +24369,10 @@ void ccMenuCtrl::Disp()
 
             menuWindow->SetPos(39.0f, 96.0f);
             if (ml->my > ml->y) {
-                menuWindow->DispSquareSB(ml->x, ml->y, ml->dy, ml->my, 0, (char*)menuWordTitleStr);
+                menuWindow->DispSquareSB(ml->x, ml->y, ml->dy, ml->my, 0, PC_Tr(menuWordTitleStr));
             }
             else {
-                menuWindow->DispSquare(ml->x, ml->y, (char*)menuWordTitleStr);
+                menuWindow->DispSquare(ml->x, ml->y, PC_Tr(menuWordTitleStr));
             }
 
             y = 0;
@@ -24337,7 +24475,7 @@ void ccMenuCtrl::Disp()
                 }
 
                 if (ml->y == 0) {
-                    OpenInfo1(gtTownMenuWarn);
+                    OpenInfoStr(gtTownMenuWarn, 1);
                     proccess = 1;
                     break;
                 }
@@ -25423,7 +25561,7 @@ void ccMenuCtrl::Disp()
         {
             ccMenuList* ml;
             ccEvMsgData* em;
-            char str[145];
+            char str[177];
             ml = &menuList[menu];
 
             if (saveData->parodyFlag) {
@@ -25496,6 +25634,9 @@ void ccMenuCtrl::Disp()
                 imoq::CopyText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 0));
                 imoq::AppendText(str, saveData->GetSpcParam(faceNum)->base.name);
                 imoq::AppendText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 1));
+                if (const char* sentence = PC_Text("PartyInMenuT/0")) {
+                    PC_Fill(str, sentence, saveData->GetSpcParam(faceNum)->base.name);
+                }
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
@@ -25521,7 +25662,7 @@ void ccMenuCtrl::Disp()
 
                 if (!menuStatus) {
                     ml->x = 9;
-                    OpenInfo2(ccKanjiStrSeparate(partyInMenuInfo[1], 0), ccKanjiStrSeparate(partyInMenuInfo[1], 1));
+                    OpenInfoStr(partyInMenuInfo[1], 2);
                     waitCount = 0;
 
                     tscb = ccStartThread(ccThPartyAdd, 0x22, 0x1000);
@@ -26469,7 +26610,7 @@ void ccMenuCtrl::Disp()
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
                     SetKanji(menuKanji, dialogDefault);
-                    OpenInfo1(ccKanjiStrSeparate(raceMenuHelp[0], 0));
+                    OpenInfoStr(raceMenuHelp[0], 1);
                     proccess++;
                 }
                 break;
@@ -26578,7 +26719,7 @@ void ccMenuCtrl::Disp()
                     menuStatus = 1;
                     exceptionDisp = 0;
                     SetKanji(menuKanji, dialogDefault);
-                    OpenInfo1(ccKanjiStrSeparate(raceMenuHelp[4], 0));
+                    OpenInfoStr(raceMenuHelp[4], 1);
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
                     proccess++;
@@ -26637,7 +26778,7 @@ void ccMenuCtrl::Disp()
                 ml->y = 2;
                 ml->my = ml->y;
                 SetKanji(menuKanji, dialogContinue);
-                OpenInfo1(ccKanjiStrSeparate(raceMenuHelp[5], 0));
+                OpenInfoStr(raceMenuHelp[5], 1);
                 menuWindow->InitCursol(1);
                 menuWindowPr->InitCursol(1);
                 proccess++;
@@ -26675,7 +26816,7 @@ void ccMenuCtrl::Disp()
                     ml->my = ml->y;
                     ml->select = 1;
                     SetKanji(menuKanji, dialogDefault);
-                    OpenInfo1(ccKanjiStrSeparate(raceMenuHelp[6], 0));
+                    OpenInfoStr(raceMenuHelp[6], 1);
                     menuWindow->InitCursol(1);
                     menuWindowPr->InitCursol(1);
                     proccess++;
@@ -26719,7 +26860,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 30: {
-                char str[48];
+                char str[177];
                 char num[8];
                 int t;
                 int n;
@@ -26833,7 +26974,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 50: {
-                char str[64];
+                char str[177];
                 char num[8];
 
                 ccSleepAllThread();
@@ -26889,7 +27030,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 55:
                 if (PC_MenuWait(waitCount) > 6) {
-                    char str[56];
+                    char str[177];
                     char num[8];
 
                     ccSleepAllThread();
@@ -26932,7 +27073,7 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::GusoRaceMenuDisp()
         {
             ccMenuList* ml;
-            char str[160];
+            char str[177];
             int x;
             ccGusoRaceRival* rv;
             int i;
@@ -26957,7 +27098,7 @@ void ccMenuCtrl::Disp()
                 settingKanji[0]->MakePacket(2, 1);
                 settingKanji[0]->SetPos(x + 150, 160.0f);
                 settingKanji[0]->MakePacket(3, 1);
-                settingKanji[0]->SetPos(x + 204, 160.0f);
+                settingKanji[0]->SetPos(x + PC_Loc(204, 212, 224, 204, 204), 160.0f);
                 settingKanji[0]->MakePacket(4, 1);
                 settingKanji[0]->SetPos(x + 300, 160.0f);
                 settingKanji[0]->MakePacket(5, 1);
@@ -27041,7 +27182,7 @@ void ccMenuCtrl::Disp()
             int y;
             int n;
             ccGusoRaceRank* rec;
-            char str[64];
+            char str[177];
             ccGusoRaceRecord* def;
             int t;
             int k;
@@ -27237,9 +27378,10 @@ void ccMenuCtrl::Disp()
             ccEquipment* eq;
             int id;
             int type;
-            char str[2][80];
+            char str[2][129];
             ccMsgData m;
             char num[8];
+            char last[129];
 
             ml = &menuList[menu];
             switch (proccess) {
@@ -27317,7 +27459,7 @@ void ccMenuCtrl::Disp()
                         break;
                     }
 
-                    OpenInfo2(ccKanjiStrSeparate(registMenuHelp[0], 0), ccKanjiStrSeparate(registMenuHelp[0], 1));
+                    OpenInfoStr(registMenuHelp[0], 2);
                     proccess++;
                     break;
                 }
@@ -27341,7 +27483,14 @@ void ccMenuCtrl::Disp()
                     dec2sjis(itemNum, num, 2, 0);
                     imoq::CopyText(str[0], num);
                     imoq::AppendText(str[0], ccKanjiStrSeparate(registMenuHelp[1], 0));
-                    OpenInfo2(str[0], ccKanjiStrSeparate(registMenuHelp[1], 1));
+                    if (PC_Language() >= 3 && PC_Text("RegistMenu/0") && PC_Text("RegistMenu/1")) { // (Italian, Spanish: sentences of their own)
+                        PC_Fill(str[0], PC_Text("RegistMenu/0"), std::to_string(itemNum).c_str());
+                        PC_Fill(str[1], PC_Text("RegistMenu/1"), std::to_string(itemNum).c_str());
+                        OpenInfo2(str[0], str[1]);
+                    }
+                    else {
+                        OpenInfo2(str[0], ccKanjiStrSeparate(registMenuHelp[1], 1));
+                    }
                     proccess++;
                     break;
                 }
@@ -27365,7 +27514,14 @@ void ccMenuCtrl::Disp()
                     dec2sjis(trapNum, num, 2, 0);
                     imoq::CopyText(str[0], num);
                     imoq::AppendText(str[0], ccKanjiStrSeparate(registMenuHelp[2], 0));
-                    OpenInfo2(str[0], ccKanjiStrSeparate(registMenuHelp[2], 1));
+                    if (PC_Language() >= 3 && PC_Text("RegistMenu/2") && PC_Text("RegistMenu/3")) { // (Italian, Spanish: sentences of their own)
+                        PC_Fill(str[0], PC_Text("RegistMenu/2"), std::to_string(trapNum).c_str());
+                        PC_Fill(str[1], PC_Text("RegistMenu/3"), std::to_string(trapNum).c_str());
+                        OpenInfo2(str[0], str[1]);
+                    }
+                    else {
+                        OpenInfo2(str[0], ccKanjiStrSeparate(registMenuHelp[2], 1));
+                    }
                     proccess++;
                     break;
                 }
@@ -27539,6 +27695,16 @@ void ccMenuCtrl::Disp()
                 m.str[1] = str[0];
                 m.str[2] = str[1];
                 m.str[3] = ccKanjiStrSeparate(registMenuHelp[3], 2);
+                {
+                    const int own = PC_Language() == 2 ? 0 : 4; // (German, Italian, Spanish: sentences of their own)
+                    const char* lines[3] = { PC_Text(own ? "RegistMenu/4" : "RegistMenu/0"), PC_Text(own ? "RegistMenu/5" : "RegistMenu/1"), PC_Text(own ? "RegistMenu/6" : "RegistMenu/2") };
+                    if (PC_Language() >= 2 && lines[0] && lines[1] && lines[2]) {
+                        PC_Fill(str[0], lines[0], std::to_string(temp[0]).c_str());
+                        PC_Fill(str[1], lines[1], std::to_string(temp[1] - temp[0]).c_str());
+                        PC_Fill(last, lines[2], std::to_string(temp[1] - temp[0]).c_str());
+                        m.str[3] = last;
+                    }
+                }
                 ccMsg->DispMsg(&m, 0);
                 break;
             case 42:

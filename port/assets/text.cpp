@@ -1664,6 +1664,8 @@ int unpack_text(const fs::path& out)
 
 // ---- Patching the game's tables from an edited TEXT/<unit>.json (the asset overlay) ----
 
+#include "assets/language.h"
+#include "pc_language.h"
 #include "pc_text.h"
 
 namespace assets {
@@ -1756,6 +1758,11 @@ std::string encode(const std::string& utf8)
             cp = cp << 6 | (static_cast<uint8_t>(utf8[i + k]) & 0x3F);
         }
         auto it = cp932_reverse().find(cp);
+        if (it == cp932_reverse().end() && language_on() && PC_AccentByte(cp)) {
+            out += static_cast<char>(PC_AccentByte(cp)); // (a letter of the language's font)
+            i += n;
+            continue;
+        }
         if (it == cp932_reverse().end()) {
             throw std::runtime_error("a character Shift-JIS can't hold: " + utf8.substr(i, n));
         }
@@ -3370,6 +3377,25 @@ int patch_text_native(const std::string& unit, const Json& tables)
 } // namespace assets
 
 namespace assets {
+const std::vector<PcTextField>& text_fields(const std::string& type)
+{
+    return types()[type].fields;
+}
+
+size_t text_type_size(const std::string& type)
+{
+    return types()[type].size;
+}
+
+void text_tables(const std::function<void(const std::string& unit, const PcTextTable&)>& visit)
+{
+    for (const auto& [unit, tables] : registry().units) {
+        for (const auto& [name, t] : tables) {
+            visit(unit, t);
+        }
+    }
+}
+
 std::vector<RegisteredTable> registered_tables_of_type(const std::string& type)
 {
     std::vector<RegisteredTable> out;

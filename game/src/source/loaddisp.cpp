@@ -1,4 +1,5 @@
 #include "string.h"
+#include "pc_language.h"
 #include "source/loaddisp.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
@@ -223,7 +224,7 @@ void ccLoadDisp::serverSetup()
     }
     imoq::CopyText(svname1, serverNameTbl[game->server]);
 
-    imoq::CopyText(svname2, "Server");
+    imoq::CopyText(svname2, PC_Language() ? PC_Tr("server") : "Server");
     sx = 364.0f;
     sy = 40.0f;
 }
@@ -365,10 +366,10 @@ void ccLoadDisp::serverDisp()
         break;
     }
     kanji[3]->SetAlpha(alpha);
-    kanji[3]->SetPos(sx, sy);
+    kanji[3]->SetPos(PC_Loc(0.0f, 84.0f, 0.0f, 72.0f, 84.0f) + sx, sy); // (some put the word for it first)
     kanji[3]->Disp(svname1, -1, 1.0f, 1.0f);
     kanji[4]->SetAlpha(alpha);
-    kanji[4]->SetPos(24.0f + sx, sy);
+    kanji[4]->SetPos(PC_Loc(24.0f, 0.0f, 24.0f, 0.0f, 0.0f) + sx, sy);
     kanji[4]->Disp(svname2, -1, 1.0f, 1.0f);
 }
 

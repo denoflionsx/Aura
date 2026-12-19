@@ -83,7 +83,10 @@ void ccThGameOver(ccTscb* tscb)
     OverLay = new ccLayer(0x81, 0);
 
     over = new ccAnm;
-    over->SetAnm(ccsc, "ANM_xdggame0", 0);
+    // (the European discs' translated file calls it xdgover0)
+    ccChunkSearchResult found;
+    ccsc->GetChunkAdrs("ANM_xdgover0", &found);
+    over->SetAnm(ccsc, found.entries.empty() ? "ANM_xdggame0" : "ANM_xdgover0", 0);
     over->SetFogSw(0);
     ccLayer::active = OverLay;
 

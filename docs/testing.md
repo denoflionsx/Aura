@@ -256,6 +256,27 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### The other languages
+
+`--language french` (german, italian, spanish) reads the text from the European discs, looked for
+beside the exe, in its `isos` folder and beside `--iso`, and keeps it in `languages/NAME.zip`; later
+runs need no disc. The log says how many texts it found, and names any table it left in English.
+
+- The pictures with words come from Vol. 4's disc into the same pack (`DATA/...`, about 20 MB) and are mounted
+  over the base, under the mods. A pack without them is completed when the disc is there; until
+  then the pictures stay English. Check the title's fade-in, a news article, BATTLE MODE, a dungeon's map
+  (UP, DOWN), the login page, the game over screen, and the Epitaph in a new game's first scene.
+- A pack isn't rebuilt by itself: delete `languages/` after changing what `port/assets/language.cpp` reads.
+- Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 10 status, 28 the gate, 53 save),
+  screenshot at 700. Some menus (32, 36) need a shopkeeper and crash this way in every build.
+- Desktop: `to_desktop.txt` with `--deterministic`. Name entry: `1900:start,2000:up,2100:cross,
+  2500:start,2700:start,3200:cross,3600:cross,3900:cross,4200:cross`, the grid up at 4300.
+- Party chat: `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 --debug-auto-text`.
+- English must not change: the same runs without `--language`, pictures compared with an older build's.
+
+`tools/gen_language_tables.py` regenerates `port/assets/language_tables.inc`, which says where on the
+discs each text is. Run it after a text table is added, renamed or gains rows.
+
 ### Room changes: timing and walking
 
 `IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door

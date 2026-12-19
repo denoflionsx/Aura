@@ -217,6 +217,7 @@ const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
         { "Widescreen", "widescreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { "Language", "language", { { "English", "" }, { "French", "french" }, { "German", "german" }, { "Italian", "italian" }, { "Spanish", "spanish" } }, true, PC_DT_CHOICE, nullptr }, // (port/assets/language.cpp)
         { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
         { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
         { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },

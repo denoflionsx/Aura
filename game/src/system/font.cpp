@@ -10,6 +10,7 @@
 #include "system/oakdebug.h"
 #include "imoq/text.h"
 #include "pc_exec_assets.h"
+#include "pc_language.h"
 
 namespace {
 
@@ -318,6 +319,15 @@ static unsigned short ccGetExtendedCode(unsigned short code)
     return code;
 }
 
+// The spacing of a letter past ASCII of the language in use (pc_language.h)
+static inline int PC_AccentOfs(const char* m, int kt)
+{
+    const ExecutableAssets& a = PC_Executable_Assets();
+    return (kt == 0 || kt == 1 ? a.AccentsOfsS : a.AccentsOfsL)[(unsigned char)*m - 0x80];
+}
+
+constexpr int kAccentCode = 0x100; // (Extract's codes from here on are Accents12x20/8x16 cells)
+
 static short englishFontOfsL[128] = {
     3, 6, 2, 1, 1, 1, 0, 5, 4, 4, 0, 0, 5, 0, 5, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 7, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 5, 0, 4, 4, 0, 0, 1, 0, 1, 1, 0, 2, 1, 1, 7, 1, 1, 6, 1, 1, 0, 0, 1, 2, 1, 2, 1,
@@ -329,6 +339,12 @@ static short englishFontOfsS[128] = {
     0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 5, 0, 0, 4, 0, 0, 0, 0, 0, 1, 0, 0, 0,
     0, 0, 0, 1, 2, 1, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
+
+// The letters' spacing, large (12x20) and small (8x16), for a language's accented ones (port/main.cpp)
+const short* PC_FontSpacing(int small)
+{
+    return small ? englishFontOfsS : englishFontOfsL;
+}
 
 #include "pc_text.h"
 // The English fonts' spacing, for a mod's FONT/spacing.json (port/assets/fonts.cpp).
@@ -377,6 +393,7 @@ void ccKanji::Extract(const char* str)
         }
         s->hi = str[0] & 0xFF;
         s->lo = str[1] & 0xFF;
+        const bool accent = PC_IsAccent(str);
 
         s->hi = ccGetExtendedCode((s->hi << 8) | s->lo);
         s->lo = (unsigned char)s->hi;
@@ -409,6 +426,10 @@ void ccKanji::Extract(const char* str)
             s->code = s->hi - 0x20;
             str++;
         }
+        else if (accent) {
+            s->code = kAccentCode + s->hi - 0x80;
+            str++;
+        }
         else {
             s->code = 0x3F;
             str++;
@@ -416,9 +437,15 @@ void ccKanji::Extract(const char* str)
         if (kt == 0 || kt == 1) {
             img = PC_Executable_Assets().Font8x16;
 
-            s->im = img + ((s->code >> 4) << 10) + ((s->code & 0xF) << 2);
-
-            s->afi = englishFontOfsS[s->code];
+            if (accent) {
+                int cell = (int)s->code - kAccentCode;
+                s->im = PC_Executable_Assets().Accents8x16 + ((cell >> 4) << 10) + ((cell & 0xF) << 2);
+                s->afi = PC_Executable_Assets().AccentsOfsS[cell];
+            }
+            else {
+                s->im = img + ((s->code >> 4) << 10) + ((s->code & 0xF) << 2);
+                s->afi = englishFontOfsS[s->code];
+            }
 
             if (kt == 0) {
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 4 - s->aflp / 2) + s->tw * ((s->line - s->l) * 16) - s->tw;
@@ -464,9 +491,15 @@ void ccKanji::Extract(const char* str)
         else {
             img = PC_Executable_Assets().Font12x20;
 
-            s->im = img + (s->code >> 4) * 0x780 + (s->code & 0xF) * 6;
-
-            s->afi = englishFontOfsL[s->code];
+            if (accent) {
+                int cell = (int)s->code - kAccentCode;
+                s->im = PC_Executable_Assets().Accents12x20 + (cell >> 4) * 0x780 + (cell & 0xF) * 6;
+                s->afi = PC_Executable_Assets().AccentsOfsL[cell];
+            }
+            else {
+                s->im = img + (s->code >> 4) * 0x780 + (s->code & 0xF) * 6;
+                s->afi = englishFontOfsL[s->code];
+            }
 
             if (kt == 2) {
                 s->tx = (unsigned char*)texAdrs[texAdrsIndex] + (s->c * 6 - s->aflp / 2) + s->tw * 8 + s->tw * ((s->line - s->l) * 20) - s->tw;
@@ -596,11 +629,11 @@ void ccKanji::Disp(const char* str, int c, float, float)
     if (c) {
         ix = 0;
         ixn = 0;
-        while (str[ix]) {
+        while (str[ix] && ixn + 2 < (int)sizeof strn) { // (a translated line may be longer than the English)
             if (str[ix] == '#' && str[ix + 1] == '0') {
                 const char* name;
                 name = PlName();
-                while (*name) {
+                while (*name && ixn + 2 < (int)sizeof strn) {
                     strn[ixn] = *name++;
                     ixn++;
                 }
@@ -609,7 +642,7 @@ void ccKanji::Disp(const char* str, int c, float, float)
             else if (str[ix] == '#' && str[ix + 1] == '1') {
                 const char* name;
                 name = PlRealName();
-                while (*name) {
+                while (*name && ixn + 2 < (int)sizeof strn) {
                     strn[ixn] = *name++;
                     ixn++;
                 }
@@ -621,7 +654,7 @@ void ccKanji::Disp(const char* str, int c, float, float)
                 ix += 2;
                 ixn += 2;
             }
-            else if (str[ix] >= 0x20) {
+            else if (str[ix] >= 0x20 || PC_IsAccent(str + ix)) {
                 strn[ixn] = str[ix];
                 ix++;
                 ixn++;
@@ -744,7 +777,8 @@ void ccKanji::Disp(const char* str, int c, float, float)
                     f |= 1;
                 }
             }
-            else if (*str >= 0x20) {
+            else if (*str >= 0x20 || PC_IsAccent(str)) {
+                const bool accent = *str < 0x20;
                 cn++;
                 cm++;
                 if (cs + cm >= x) {
@@ -752,10 +786,10 @@ void ccKanji::Disp(const char* str, int c, float, float)
                 }
                 afi += u;
                 if (kt == 2) {
-                    afi -= englishFontOfsL[*str - 0x20];
+                    afi -= accent ? PC_AccentOfs(str, kt) : englishFontOfsL[*str - 0x20];
                 }
                 else if (kt == 0) {
-                    afi -= englishFontOfsS[*str - 0x20];
+                    afi -= accent ? PC_AccentOfs(str, kt) : englishFontOfsS[*str - 0x20];
                 }
                 str++;
             }
@@ -938,7 +972,7 @@ void ccKanjiStrcat(const char* s0, const char* s1, int m)
             s1 += 2;
             i++;
         }
-        else if (s1[0] >= 0x20) {
+        else if (s1[0] >= 0x20 || PC_IsAccent(s1)) {
             *s2 = *s1;
             s2++;
             s1++;
@@ -1000,7 +1034,7 @@ int ccKanjiStrlen(const char* m)
                 i++;
             }
         }
-        else if ((unsigned char)*m >= 0x20 && (unsigned char)*m < 0x80) {
+        else if (((unsigned char)*m >= 0x20 && (unsigned char)*m < 0x80) || PC_IsAccent(m)) {
             m++;
             i++;
         }
@@ -1076,6 +1110,10 @@ int ccKanjiStrWidth(const char* m, int kt)
             }
             m += 2;
         }
+        else if (PC_IsAccent(m)) {
+            i += (kt == 0 || kt == 1 ? 8 : 12) - (kt == 0 || kt == 2 ? PC_AccentOfs(m, kt) : 0);
+            m++;
+        }
         else if ((unsigned char)*m >= 0x20 && (unsigned char)*m < 0x80) {
             if (kt == 1) {
                 i += 8;
@@ -1148,7 +1186,7 @@ const char* ccKanjiStrSeparate(const char* m, int n)
                 m++;
                 break;
             }
-            else if (*m >= 0x20) {
+            else if (*m >= 0x20 || PC_IsAccent(m)) {
                 m++;
             }
             else {

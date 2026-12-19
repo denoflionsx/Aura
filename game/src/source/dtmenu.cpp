@@ -1,4 +1,5 @@
 #include "imoq/text.h"
+#include "pc_language.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
 #include "source/constants.h"
@@ -126,6 +127,8 @@ static void ccThDtMenuDeleteInstant(void* p)
 static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 
 // scePadGetState's result; 0 is a disconnected pad
+float PC_CardNameWidth(); // (menu.cpp)
+
 static inline int PadConnected(ccPad* pad)
 {
     int ret = pad->status == 0 ? 0 : 1;
@@ -294,7 +297,7 @@ void ccDtMenu::Disp()
             y = 0x108;
             w = ml->x;
             menuWindow->SetPos(200.0f, 248.0f);
-            menuWindow->DispSquare(ml->x, ml->y, 0);
+            menuWindow->DispSquare(PC_Loc(ml->x, 14, 13, 12, 13), ml->y, 0);
             break;
         }
 
@@ -2567,14 +2570,14 @@ void ccDtMenu::SaveMenuDisp()
         menuWindow->DispSquare(ml->x, ml->y, 0);
         for (i = 0; i < ml->y; i++) {
             if (ml->index == i) {
-                menuWindow->DispSelectCursol(179.0f, i * 20 + 152, 11, ml->index, alpha, 3);
+                menuWindow->DispSelectCursol(179.0f, i * 20 + 152, PC_Loc(11, 14, 13, 12, 13), ml->index, alpha, 3);
             }
 
             menuKanji->SetColor(7);
             menuKanji->SetAlpha(alpha);
             menuKanji->SetPos(193.0f, i * 20 + 152);
             menuKanji->MakePacket(4, 1);
-            menuKanji->SetPos(289.0f, i * 20 + 152);
+            menuKanji->SetPos(193.0f + PC_CardNameWidth(), i * 20 + 152);
             menuKanji->MakePacket(i, 1);
         }
         break;

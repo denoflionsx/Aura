@@ -46,6 +46,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "assets/iso.h"
 #include "assets/looks.h"
 #include "net/looks.h"
+#include "assets/language.h"
 #include "ps2/tex_dump.h"
 #endif
 #include "host/config_file.h"
@@ -80,6 +81,10 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 // or the built-in self test when the game isn't compiled in.
 #include "ps2/game_hooks.h"
 
+#ifdef IMOQ_BUILD_GAME
+const short* PC_FontSpacing(int small); // (font.cpp)
+#endif
+
 namespace {
 
 #ifdef IMOQ_BUILD_GAME
@@ -104,6 +109,8 @@ struct Args {
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
+    std::string language;    // the game's text: french, german, italian or spanish, from the European discs (--language)
+    std::string unpack_text; // the game's text tables alone, as --unpack writes them (--unpack-text)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
     std::string blender; // CCS folders exported to glTF for Blender (--blender PATH)
@@ -150,6 +157,9 @@ void usage(const char* exe)
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
         "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
+        "  --language NAME     the game's text in french, german, italian or spanish, read once from your European disc images\n"
+        "                      (beside the game or your other disc images) into languages/NAME.zip; default english\n"
+        "  --unpack-text DIR   the game's text and tables alone (DIR/TEXT/<unit>.json; no game data needed) and exit\n"
         "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
         "  --blender PATH      a CCS folder of an unpacked tree (or every one under PATH) exported to <folder>/blender/ as glTF and exit;\n"
         "                      or a file of the game data (spc/CTU1BODY.CCS), a category (spc) or all, unpacked from the base archive\n"
@@ -228,7 +238,7 @@ const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
     { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
     { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
-    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
+    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
     { "assets", true },
 };
 
@@ -428,6 +438,20 @@ bool parse(int argc, char** argv, Args& args)
             }
             args.blender = v;
             args.blender_import = a == "--blender-import";
+        }
+        else if (a == "--language") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.language = v;
+        }
+        else if (a == "--unpack-text") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.unpack_text = v;
         }
         else if (a == "--unpack") {
             const char* v = value();
@@ -998,6 +1022,11 @@ int main(int argc, char** argv)
         host::shutdown();
         return n > 0 ? 0 : 1;
     }
+    if (!args.unpack_text.empty()) { // (no disc: the tables are the game's own)
+        int n = assets::unpack_text(std::filesystem::u8path(args.unpack_text));
+        ps2_log("[host] unpacked %d text units", n);
+        return n > 0 ? 0 : 1;
+    }
     if (!args.unpack_ccs.empty()) { // (no disc)
         int ok = 1;
         try {
@@ -1276,6 +1305,29 @@ int main(int argc, char** argv)
         }
     }
     ps2::cdvd_mark_base(); // (what's mounted so far is the base: shared looks are made from it)
+#ifdef IMOQ_BUILD_GAME
+    // The text in another language: read before the mods change the tables, put in after them.
+    if (disc && !args.language.empty() && args.language != "english" && args.unpack.empty()) {
+        std::string why;
+        bool ok = busy("Reading the game's text", [&] {
+            std::error_code ec;
+            const std::filesystem::path here = std::filesystem::u8path(ps2::exe_dir());
+            std::vector<std::filesystem::path> folders = { here, here / "isos" };
+            for (std::string p : args.isos.empty() ? std::vector<std::string> { args.iso } : args.isos) {
+                std::filesystem::path folder = std::filesystem::absolute(std::filesystem::u8path(p), ec).parent_path();
+                if (!ec && !folder.empty()) {
+                    folders.push_back(folder);
+                }
+            }
+            return assets::language_load(args.language, here / "languages" / std::filesystem::u8path(args.language + ".zip"), folders, &why) ? 1 : 0;
+        });
+        if (!ok) {
+            ps2_log("[language] %s", why.c_str());
+            host::show_error("Aura", why + "\n\nThe game starts in English.");
+            host::config::set("language", "");
+        }
+    }
+#endif
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
@@ -1370,6 +1422,7 @@ int main(int argc, char** argv)
     }
 #endif
 #ifdef IMOQ_BUILD_GAME
+    assets::language_apply();
     if (disc && !args.unpack.empty()) {
         int n = busy("Unpacking the game data", [&] {
             int n = PC_AssetsUnpack(args.unpack.c_str());
@@ -1422,6 +1475,8 @@ int main(int argc, char** argv)
     }
     else if (disc) {
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
+        assets::language_fonts(PC_FontSpacing(0), PC_FontSpacing(1));
+        assets::language_japanese_scenes();
     }
 #endif
     host::set_title(port::window_title(ps2::cdvd_boot_file()) + copy); // "Aura - " and the game on the disc

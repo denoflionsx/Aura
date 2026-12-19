@@ -1,4 +1,5 @@
 #include "source/boss.h"
+#include "pc_language.h"
 #include "source/ccSaveData.h"
 #include "source/effect.h"
 #include "source/menuwin.h"
@@ -3566,7 +3567,7 @@ static void Func_str0710(ccTscb* tscb)
                     break;
                 case 700:
                     do {
-                        msg->SetMes(saveData->parodyFlag == 0 ? (char*)str0710ClosingLine1 : (char*)str0710ClosingParody1);
+                        msg->SetMes(saveData->parodyFlag == 0 ? (char*)PC_Tr(str0710ClosingLine1) : (char*)str0710ClosingParody1);
                     } while (0);
                     msg->CenterX(256);
                     msg->CenterY(175);
@@ -3577,7 +3578,7 @@ static void Func_str0710(ccTscb* tscb)
                     break;
                 case 710:
                     do {
-                        msg1->SetMes(saveData->parodyFlag == 0 ? (char*)str0710ClosingLine2 : (char*)str0710ClosingParody2);
+                        msg1->SetMes(saveData->parodyFlag == 0 ? (char*)PC_Tr(str0710ClosingLine2) : (char*)str0710ClosingParody2);
                     } while (0);
                     msg1->CenterX(256);
                     msg1->CenterY(175);
