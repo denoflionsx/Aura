@@ -293,7 +293,7 @@ pub struct Field {
     /// Who last hit each enemy (for `kills`).
     last_hit: std::collections::BTreeMap<EnemyId, Peer>,
     /// Who sent each enemy's latest hit and whether an AI party member of theirs made it
-    /// (`AI_MEMBER`): the shown number says so (`T_SHOW_ONLY` p1 = peer + 1, p2 = 1 for an AI member),
+    /// (`AI_MEMBER`): the shown number says so (`T_SHOW_ONLY` p1 `SHOWN_BY` and their id, p2 = 1 for an AI member),
     /// for UI mods' damage source on every game.
     hit_from: std::collections::BTreeMap<EnemyId, (Peer, bool)>,
     /// Game frames since the last player left (it closes after a while).
@@ -404,6 +404,12 @@ pub fn affect_for(p: PlayerId, id: u16, t: i32, mut a: [i32; 3]) -> (Peer, Vec<u
         }
         None => (p as Peer, Affect { id, t, p: a }.encode()),
     }
+}
+
+/// The player a kAffect's p1 names (`Out::Naming`); an AI party member has no id of its own there
+/// and stays 0xFE (nobody the receiver sees).
+fn named_player(p: Option<PlayerId>) -> Vec<(usize, Peer)> {
+    p.filter(|&p| imoq_world::ai_parts(p).is_none()).map(|p| (proto::AFFECT_P1, p as Peer)).into_iter().collect()
 }
 
 pub fn wire_id(id: EnemyId) -> u16 {
@@ -1729,12 +1735,16 @@ impl Field {
         for ev in self.zone.take_events() {
             match ev {
                 Event::Hit { by, to: Who::Enemy(e), dmg, .. } => {
-                    let mut from = [0, 0]; // (p1, p2 of the shown number: who hit it)
+                    // (p1, p2 of the shown number: who hit it; p1's low byte is written as the
+                    // hitter's id in each receiver's game, which numbers players its own way)
+                    let mut from = [0, 0];
+                    let mut ids = Vec::new();
                     if let Who::Player(p) = by {
                         let p = imoq_world::ai_parts(p).map_or(p, |(owner, _)| owner); // (an AI member's: its player's)
                         self.last_hit.insert(e, p as Peer);
                         let ai = self.hit_from.get(&e).is_some_and(|&(q, ai)| q == p as Peer && ai);
-                        from = [p as i32 + 1, ai as i32];
+                        from = [proto::SHOWN_BY | 0xFE, ai as i32];
+                        ids.push((proto::AFFECT_P1, p as Peer));
                     }
                     if let Some(en) = self.zone.enemies.iter().find(|x| x.id == e) {
                         self.struck.entry(en.kind).or_default()[if dmg > 0 {
@@ -1748,7 +1758,7 @@ impl Field {
                     // everyone here sees the server's number, the hitter too
                     let show = Affect { id: wire_id(e), t: proto::T_SHOW_ONLY + proto::T_HIT, p: [dmg, from[0], from[1]] }.encode();
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: show.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: show.clone(), ids: ids.clone() });
                     }
                 }
                 Event::Hit { by: Who::Enemy(e), to: Who::Player(p), dmg, skill, .. } => {
@@ -1803,9 +1813,10 @@ impl Field {
                     }
                 }
                 Event::BossSkill { on, id, by } => {
-                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_SKILL, p: [id, on.map_or(-1, |p| p as i32), by] }.encode();
+                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_SKILL, p: [id, on.map_or(-1, |_| 0xFE), by] }.encode();
+                    let ids = named_player(on);
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: m.clone(), ids: ids.clone() });
                     }
                 }
                 Event::BossSp { player, lost } => {
@@ -1822,9 +1833,12 @@ impl Field {
                     out.push(Out::To { peer: player as Peer, data: m, reliable: true });
                 }
                 Event::BossHint { kind, a } => {
-                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_HINT, p: [kind, a, 0] }.encode();
+                    // (the one it targets: a player, named in each receiver's game's own way)
+                    let who = (kind == imoq_world::boss::hint::TARGET && a >= 0).then_some(a as PlayerId);
+                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_HINT, p: [kind, who.map_or(a, |_| 0xFE), 0] }.encode();
+                    let ids = named_player(who);
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: m.clone(), ids: ids.clone() });
                     }
                     if std::env::var_os("IMOQ_LOG_BOSS").is_some() {
                         out.push(Out::Log(format!("{}: boss hint {kind}: {a}", self.name())));
