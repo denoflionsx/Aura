@@ -925,6 +925,7 @@ impl Server {
         // to one of the fields
         if let Some(key) = self.fields.iter().find(|(_, f)| f.peer == to).map(|(k, _)| *k) {
             let place = key.place();
+            let party = if data[0] == proto::K_LOOT { self.party_in(peer) } else { Vec::new() }; // (who rolls with them)
             let f = self.fields.get_mut(&key).unwrap();
             let outs = match data[0] {
                 proto::K_AFFECT => Affect::parse(&data).map(|a| f.take_affect(peer, &a)).unwrap_or_default(),
@@ -962,7 +963,7 @@ impl Server {
                         else {
                             f.spring_spent.remove(&peer);
                         }
-                        let outs = f.take_loot(peer, l);
+                        let outs = f.take_loot(peer, &party, l);
                         if f.spring_gave(peer) && store::add_spring(&mut c.springs, spring) && self.args.keep {
                             if let Some(k) = c.key.clone() {
                                 let mut account = self.store.load(&k).unwrap_or(store::Account { key: k.clone(), ..Default::default() });
@@ -974,7 +975,7 @@ impl Server {
                         }
                         outs
                     }
-                    Some(l) => f.take_loot(peer, l),
+                    Some(l) => f.take_loot(peer, &party, l),
                     None => Vec::new(),
                 },
                 proto::K_COND_UP => proto::parse_cond_up(&data).map(|(c, n)| f.take_cond_up(peer, c, &n)).unwrap_or_default(),

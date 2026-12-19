@@ -454,7 +454,7 @@ fn boxes_hold_what_the_server_rolls() {
     let (code, name) = f.drops[0].item.clone().unwrap();
     assert!(out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::drop(0, 1, f.drops[0].num, [-1, code, -1, -1], [500.0, 0.0, 0.0], 0.0))));
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not the server's"))), "{out:?}");
     assert_eq!(f.rolls[0].item, code);
     assert_eq!(f.rolls[0].name, name);
@@ -611,19 +611,62 @@ fn data_drain_boxes_and_rolls() {
     assert!(out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == drop)), "{out:?}");
     assert_eq!(f.drops.len(), 1);
     // opened where the server left none: refused
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [2000.0, 0.0, 0.0], name: "Herb".into() });
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [2000.0, 0.0, 0.0], name: "Herb".into() });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused"))));
     // opened there (the player near): offered, chosen, won
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
     let offer = out.iter().find_map(|o| if let Out::To { peer: 1, data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| data.clone()) } else { None }).expect("an offer");
     assert!(f.drops.is_empty());
     let rid = u16::from_le_bytes([offer[2], offer[3]]);
-    let out = f.take_loot(1, proto::Loot::Choice { id: rid, choice: 1 });
+    let out = f.take_loot(1, &[], proto::Loot::Choice { id: rid, choice: 1 });
     let (result, ids) = out.iter().find_map(|o| if let Out::Naming { peer: 1, data, ids } = o { (data[1] == proto::LOOT_RESULT).then(|| (data.clone(), ids.clone())) } else { None }).expect("a result");
     assert_eq!(i32::from_le_bytes([result[4], result[5], result[6], result[7]]), 60);
     assert_eq!(ids.first(), Some(&(8, 1)), "the player won (byte 8, written per receiver)");
     assert!(f.rolls.is_empty());
+}
+
+#[test]
+fn a_field_box_is_rolled_for_by_the_openers_party_alone() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    // 1 and 2 are a party (with 9, who is elsewhere); 3 plays alone in the same field
+    for id in 1..=3 {
+        f.enter(Player::new(&t, id, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+    }
+    for _ in 0..field::ENTRY_FRAMES {
+        f.step();
+    }
+    let to = |out: &[Out], peer: Peer, kind: u8| out.iter().filter(|o| matches!(o, Out::To { peer: p, data, .. } if *p == peer && data[0] == proto::K_LOOT && data[1] == kind)).count();
+    let results = |out: &[Out], peer: Peer| out.iter().filter(|o| matches!(o, Out::Naming { peer: p, data, .. } if *p == peer && data[1] == proto::LOOT_RESULT)).count();
+    let drop_box = |f: &mut Field| {
+        f.zone.events.push(imoq_world::Event::Dropped { enemy: 1, gimmick: 0, pos: [300.0, 0.0, 0.0], dir: 0.0 });
+        f.step();
+        assert_eq!(f.drops.last().unwrap().told.len(), 3, "all three games have the box");
+    };
+    let open = || proto::Loot::Opened { item: 60, pos: [300.0, 0.0, 0.0], name: "Herb".into() };
+
+    // a party member opens it: both members are offered it, the third only sees it open
+    drop_box(&mut f);
+    let out = f.take_loot(2, &[1, 9], open());
+    assert_eq!([1, 2, 3, 9].map(|p| to(&out, p, proto::LOOT_OFFER)), [1, 1, 0, 0]);
+    assert_eq!([1, 2, 3, 9].map(|p| to(&out, p, proto::LOOT_GONE)), [0, 0, 1, 0]);
+    assert!(out.iter().any(|o| matches!(o, Out::To { peer: 3, data, .. } if data[1] == proto::LOOT_GONE && data[4] == 4)));
+    let id = f.rolls[0].id;
+    assert_eq!(f.rolls[0].players, vec![2, 1]);
+    // the third's choice doesn't count, and the result is the party's
+    f.take_loot(3, &[], proto::Loot::Choice { id, choice: 1 });
+    f.take_loot(1, &[2, 9], proto::Loot::Choice { id, choice: 2 });
+    let out = f.take_loot(2, &[1, 9], proto::Loot::Choice { id, choice: 1 });
+    assert!(f.rolls.is_empty());
+    assert_eq!([1, 2, 3].map(|p| results(&out, p)), [1, 1, 0]);
+
+    // the one alone opens the next: theirs alone, the party sees it open
+    drop_box(&mut f);
+    let out = f.take_loot(3, &[], open());
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_OFFER)), [0, 0, 1]);
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_GONE)), [1, 1, 0]);
+    assert_eq!(f.rolls[0].players, vec![3]);
 }
 
 #[test]
@@ -948,24 +991,24 @@ fn a_floor_box_opens_once_for_the_party_and_the_statue_is_used_once() {
     let to = |out: &[Out], peer: Peer, kind: u8| out.iter().filter(|o| matches!(o, Out::To { peer: p, data, .. } if *p == peer && data[0] == proto::K_LOOT && data[1] == kind)).count();
     let opened = |item: i32, pos: [f32; 3]| proto::Loot::Opened { item, pos, name: "Potion".into() };
     // player 1 opens the box: everyone hears it is open, and the room's players roll
-    let out = f.take_loot(1, opened(0x60, [1010.0, 990.0, 80.0]));
+    let out = f.take_loot(1, &[], opened(0x60, [1010.0, 990.0, 80.0]));
     assert_eq!(f.used.boxes.iter().copied().collect::<Vec<_>>(), vec![1]);
     assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (1, 1));
     assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 2, proto::LOOT_OFFER)), (1, 0), "only room 0 rolls");
     // again (its copy in another game, or a replay): open already, no roll
-    let out = f.take_loot(1, opened(0x60, box_at));
+    let out = f.take_loot(1, &[], opened(0x60, box_at));
     assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 1, proto::LOOT_GONE)), (0, 1));
     // where the floor has no box: refused
-    let out = f.take_loot(1, opened(0x60, [700.0, 700.0, 0.0]));
+    let out = f.take_loot(1, &[], opened(0x60, [700.0, 700.0, 0.0]));
     assert_eq!(to(&out, 1, proto::LOOT_OFFER) + to(&out, 1, proto::LOOT_GONE), 0);
     // the statue from another room, far off: refused
-    f.take_loot(1, proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
+    f.take_loot(1, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
     assert!(!f.used.statue);
     // by player 2, in its room though their last position is 1000 away (a warp): used for everyone, once
-    let out = f.take_loot(2, proto::Loot::Statue { pos: statue_at, items: vec![0x60, 0x61, 0x10001] });
+    let out = f.take_loot(2, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60, 0x61, 0x10001] });
     assert!(f.used.statue);
     assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (1, 1));
-    let out = f.take_loot(2, proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
+    let out = f.take_loot(2, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("again"))));
     // a player arriving later hears both, once their game has the floor
     f.enter(player(3, [0.0; 3]));
@@ -1011,13 +1054,13 @@ fn breakables_count_once_a_visit_and_the_zeit_statue_judges_its_prizes() {
     }
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let broke = |item: i32| proto::Loot::Broke { item, pos: [2003.0, 998.0, 0.0] };
-    assert!(counted(&f.take_loot(1, broke(0x2_000C))), "a breakable's item");
-    assert!(!counted(&f.take_loot(1, broke(0x2_000C))), "the same one again before leaving the room");
+    assert!(counted(&f.take_loot(1, &[], broke(0x2_000C))), "a breakable's item");
+    assert!(!counted(&f.take_loot(1, &[], broke(0x2_000C))), "the same one again before leaving the room");
     f.room_changed(1);
-    assert!(!counted(&f.take_loot(1, broke(0x2_0040))), "an item it doesn't give");
+    assert!(!counted(&f.take_loot(1, &[], broke(0x2_0040))), "an item it doesn't give");
     f.room_changed(1);
-    assert!(counted(&f.take_loot(1, broke(0x2_000F))), "back in the room: its breakables are back");
-    assert!(!counted(&f.take_loot(1, proto::Loot::Broke { item: 0x2_000C, pos: [500.0, 500.0, 0.0] })), "where there is none");
+    assert!(counted(&f.take_loot(1, &[], broke(0x2_000F))), "back in the room: its breakables are back");
+    assert!(!counted(&f.take_loot(1, &[], proto::Loot::Broke { item: 0x2_000C, pos: [500.0, 500.0, 0.0] })), "where there is none");
 
     // the Zeit Statue: 3:30 after leaving town by both counts, with a list of 2:00 ... 6:00
     let mut ranks = imoq_mmo_store_ranks();
@@ -1537,7 +1580,7 @@ fn an_event_box_gives_its_own_item_and_a_key_item_isnt_rolled_for() {
     };
     let open = || proto::Loot::Opened { item: 15 << 16 | 54, pos: [1000.0, 1000.0, 250.0], name: "Remedy".into() };
     let mut f = field(-31, 1);
-    let out = f.take_loot(1, open());
+    let out = f.take_loot(1, &[], open());
     let kinds: Vec<u8> = out.iter().filter_map(|o| match o { Out::To { peer: 1, data, .. } | Out::Naming { peer: 1, data, .. } if data[0] == proto::K_LOOT => Some(data[1]), _ => None }).collect();
     assert!(kinds.contains(&proto::LOOT_RESULT) && !kinds.contains(&proto::LOOT_OFFER), "{kinds:?}");
     assert!(f.rolls.is_empty());
@@ -1546,7 +1589,7 @@ fn an_event_box_gives_its_own_item_and_a_key_item_isnt_rolled_for() {
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not the server's"))), "{out:?}");
     // field 31 in Vol. 2: rolled from the floor's list (made-up tables: none), not the remedy
     let mut f = field(-31, 2);
-    let out = f.take_loot(1, open());
+    let out = f.take_loot(1, &[], open());
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("Key 54"))), "{out:?}");
 }
 
@@ -2054,7 +2097,7 @@ fn real_fields_boxes_and_speeds() {
                     f.zone.events.push(imoq_world::Event::Dropped { enemy: 0, gimmick: 1, pos: at, dir: 0.0 });
                     let out = f.step();
                     assert!(out.iter().any(|o| matches!(o, Out::To { data, .. } if data[0] == proto::K_DROP && data[13..17] == (-1i32).to_le_bytes())), "its game rolls by the trap");
-                    let out = f.take_loot(1, proto::Loot::Opened { item: claim, pos: at, name: "x".into() });
+                    let out = f.take_loot(1, &[], proto::Loot::Opened { item: claim, pos: at, name: "x".into() });
                     let got = out.iter().find_map(|o| if let Out::To { data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| i32::from_le_bytes([data[4], data[5], data[6], data[7]])) } else { None }).expect("an offer");
                     assert!(from.contains(&got), "{got:x} of {from:x?}");
                 }
@@ -2443,30 +2486,30 @@ fn grunty_food_and_the_spring_are_sources() {
     f.step();
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let food = |item: i32, x: f32| proto::Loot::Food { item, pos: [x, 0.0, 0.0] };
-    assert!(counted(&f.take_loot(1, food(0xF_001A, 100.0))), "a food near them");
-    assert!(!counted(&f.take_loot(1, food(0xF_001B, 120.0))), "the same place again");
-    assert!(counted(&f.take_loot(1, food(0xF_0029, 400.0))), "another food");
-    assert!(!counted(&f.take_loot(1, food(0xF_0050, 600.0))), "not a food's item");
-    assert!(!counted(&f.take_loot(1, food(0xF_001C, 5000.0))), "far from them");
+    assert!(counted(&f.take_loot(1, &[], food(0xF_001A, 100.0))), "a food near them");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_001B, 120.0))), "the same place again");
+    assert!(counted(&f.take_loot(1, &[], food(0xF_0029, 400.0))), "another food");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_0050, 600.0))), "not a food's item");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_001C, 5000.0))), "far from them");
     let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
-    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0x1_0002))), "another kind of equipment");
-    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0xF_0002))), "not equipment");
-    assert!(counted(&f.take_loot(1, spring(0x0_0001, 0x0_0002))), "the next rank");
-    assert!(!counted(&f.take_loot(1, spring(0x0_0002, 0x0_0003))), "one of the kind a field");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0001, 0x1_0002))), "another kind of equipment");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0001, 0xF_0002))), "not equipment");
+    assert!(counted(&f.take_loot(1, &[], spring(0x0_0001, 0x0_0002))), "the next rank");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0002, 0x0_0003))), "one of the kind a field");
     // honest with one it can't change: it back and both axes (a report: all three were taken back)
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x9_0029))), "the thrown one back");
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the gold axe");
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "the silver axe");
-    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "not an axe twice");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_0029))), "the thrown one back");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003C))), "the gold axe");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003D))), "the silver axe");
+    assert!(!counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003D))), "not an axe twice");
     // used from the edge of its reach (gamectrl.cpp: its width 500 + 300 + the player's 45), and
     // from far off
     let at = |thrown: i32, item: i32, x: f32| proto::Loot::Spring { item, thrown, pos: [x, 0.0, 0.0] };
     f.enter(Player::new(&t, 3, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
     f.enter(Player::new(&t, 4, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
     f.step();
-    assert!(counted(&f.take_loot(3, at(0x2_0002, 0x2_0004, 845.0))), "at the edge of its reach");
-    assert!(!counted(&f.take_loot(4, at(0x2_0002, 0x2_0004, 5000.0))), "far from them");
-    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x9_002A))), "three at most");
+    assert!(counted(&f.take_loot(3, &[], at(0x2_0002, 0x2_0004, 845.0))), "at the edge of its reach");
+    assert!(!counted(&f.take_loot(4, &[], at(0x2_0002, 0x2_0004, 5000.0))), "far from them");
+    assert!(!counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_002A))), "three at most");
 }
 
 // A spring the character used on an earlier visit (the server's record: Account::springs) gives
@@ -2481,16 +2524,16 @@ fn a_spring_used_before_gives_nothing() {
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
     f.spring_spent.insert(1);
-    let out = f.take_loot(1, spring(0x0_0001, 0x0_0002));
+    let out = f.take_loot(1, &[], spring(0x0_0001, 0x0_0002));
     assert!(!counted(&out), "used on an earlier visit");
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("used on an earlier visit"))));
     assert!(!f.spring_gave(1));
     // player 2 hasn't used it: their first gift counts, and the rest of that use's three too
     // (the record has it from the first: main.rs marks them spent for the next ones)
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x9_0029))));
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_0029))));
     assert!(f.spring_gave(2));
     f.spring_spent.insert(2);
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the same visit's gold axe");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003C))), "the same visit's gold axe");
 }
 
 
@@ -2689,7 +2732,7 @@ fn grunty_foods_side_by_side_each_count_once() {
     f.enter(Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
     let mut pick = |f: &mut Field, x: f32| {
         f.zone.player_mut(1).unwrap().pos = [x, 0.0, 0.0];
-        let out = f.take_loot(1, proto::Loot::Food { item: (15 << 16) | 0x23, pos: [x, 20.0, 0.0] });
+        let out = f.take_loot(1, &[], proto::Loot::Food { item: (15 << 16) | 0x23, pos: [x, 20.0, 0.0] });
         out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")))
     };
     let mut x = 0.0;

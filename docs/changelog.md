@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-18
+- MMO server: only your party rolls for a box you open. Everyone in the same field used to get the roll, strangers too. For players outside the party the box now just opens, and the result shows to the party alone.
 - Online: party orders such as First Aid! or Everyone gather! no longer show in everyone's chat. The players in your party get them as party chat; with none, they stay over your own character, as in the original game.
 - Online: losing the server is hard to miss now. When it goes quiet for 2 seconds, a banner at the top counts down while the game waits for it. If the connection ends, a panel in the middle says why, and after you close it an Offline badge stays in the corner until you join again. Before, the only sign was one line in the party log.
 - The World's top page no longer shows NEW on BOARD for good. The changelog has grown past the 64 posts a board thread holds, and its oldest posts, which the board can't show, counted as unread forever. NEW now counts only the posts the board lists.
