@@ -189,14 +189,21 @@ pub struct FloorState {
     pub statue: bool,
 }
 
-/// A roll for a box's item among the players here (online.cpp: LootRoll).
+/// A roll for a box's item among its opener's party here (online.cpp: LootRoll).
 pub struct Roll {
     pub id: u16,
     pub item: i32,
     pub name: String,
     pub players: Vec<Peer>,
+    /// Who hears the result: the opener and their party, as the box was opened.
+    pub party: Vec<Peer>,
     pub choices: std::collections::BTreeMap<Peer, u8>,
     pub started: u64,
+}
+
+/// A player and the others in their party, the player first.
+fn with_party(peer: Peer, party: &[Peer]) -> Vec<Peer> {
+    std::iter::once(peer).chain(party.iter().copied().filter(|&p| p != peer)).collect()
 }
 
 /// What a spawner is.
@@ -2006,9 +2013,10 @@ impl Field {
         }
     }
 
-    /// A player's kLoot: a box opened (the server's own, near them: the players here roll for
-    /// what their game found in it), or a choice in a roll.
-    pub fn take_loot(&mut self, peer: Peer, loot: proto::Loot) -> Vec<Out> {
+    /// A player's kLoot: a box opened (the server's own, near them: they and their party here
+    /// roll for what it holds; for anyone else here it opens, without a roll), or a choice in a
+    /// roll. `party`: the others in the player's party, wherever they are.
+    pub fn take_loot(&mut self, peer: Peer, party: &[Peer], loot: proto::Loot) -> Vec<Out> {
         if !self.has(peer) {
             return Vec::new();
         }
@@ -2021,7 +2029,7 @@ impl Field {
                 // (item: category << 16 | id)
                 let category = item >> 16;
                 if found.is_none() && self.is_floor() && (0..16).contains(&category) && (item & 0xFFFF) < 0x1000 {
-                    self.open_floor_box(peer, item, at, me, &name, &mut out);
+                    self.open_floor_box(peer, party, item, at, me, &name, &mut out);
                     return out;
                 }
                 let Some(i) = found.filter(|_| (0..16).contains(&category) && (item & 0xFFFF) < 0x1000) else {
@@ -2042,10 +2050,14 @@ impl Field {
                     }
                     None => (item, name),
                 };
-                // only players whose games have the box roll (and see it open)
-                let players: Vec<Peer> = self.players.iter().copied().filter(|p| d.told.contains(p)).take(4).collect();
+                // only players whose games have the box see it open, and only the opener's party rolls
+                let with = with_party(peer, party);
+                let players: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && d.told.contains(p)).take(4).collect();
+                for p in self.players.iter().copied().filter(|p| d.told.contains(p) && !players.contains(p)) {
+                    out.push(Out::To { peer: p, data: proto::loot_gone(4, self.for_game(p, d.pos)), reliable: true });
+                }
                 out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}): {} player(s) roll", self.name(), d.num, players.len())));
-                self.start_roll(item, name, d.pos, players, &mut out);
+                self.start_roll(item, name, d.pos, players, with, &mut out);
             }
             proto::Loot::Statue { pos, items } => self.use_statue(peer, pos, &items, &mut out),
             proto::Loot::Broke { item, pos } => self.break_object(peer, item, pos, &mut out),
@@ -2070,8 +2082,8 @@ impl Field {
     }
 
     /// A roll for `item` (found at `pos`) among `players`: each is offered it (their game's copy
-    /// of the box opens) and chooses.
-    fn start_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, out: &mut Vec<Out>) {
+    /// of the box opens) and chooses. `party` hears how it went.
+    fn start_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, party: Vec<Peer>, out: &mut Vec<Out>) {
         let id = self.next_roll;
         self.next_roll = (self.next_roll + 1) & 0x7FFF;
         self.next_roll = self.next_roll.max(1);
@@ -2079,18 +2091,18 @@ impl Field {
             let ppos = self.for_game(p, pos);
             out.push(Out::To { peer: p, data: proto::loot_offer(id, item, ppos, &name), reliable: true });
         }
-        let r = Roll { id, item, name, players, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
+        let r = Roll { id, item, name, players, party, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
         self.send_picks(&r, out);
         self.rolls.push(r);
     }
 
     /// A dungeon floor's own box (a layout's box place), opened by a player near it: once for
     /// the party. What it holds is the server's roll (`ItemBoxList`, on this floor), and the
-    /// players in its room roll for it; everyone on the floor hears it is open (kLoot 6). Their
+    /// party's players in its room roll for it; everyone on the floor hears it is open (kLoot 6). Their
     /// games laid the floor out alike (`fieldrand`), so each has the box there; whether a place
     /// held a box or food in theirs (`SetItemBox`'s draw after the rooms' own) the server
     /// doesn't follow, and takes a box at any box place.
-    fn open_floor_box(&mut self, peer: Peer, item: i32, at: [f32; 3], me: [f32; 3], name: &str, out: &mut Vec<Out>) {
+    fn open_floor_box(&mut self, peer: Peer, party: &[Peer], item: i32, at: [f32; 3], me: [f32; 3], name: &str, out: &mut Vec<Out>) {
         let f = self.place.floor as usize;
         let here = self.rooms.get(&peer).copied();
         let found = self.dungeon.as_ref().and_then(|d| {
@@ -2121,7 +2133,8 @@ impl Field {
             }
             None => (item, name.to_string()),
         };
-        let players: Vec<Peer> = self.players.iter().copied().filter(|p| self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
+        let with = with_party(peer, party);
+        let players: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
         out.push(Out::Log(format!("{}: player {peer} opened box {i} in room {room} ({name}): {} player(s) roll", self.name(), players.len())));
         for &p in &self.players {
             out.push(Out::To { peer: p, data: proto::loot_gone(0, pos), reliable: true });
@@ -2129,13 +2142,13 @@ impl Field {
         if item >> 16 == 15 {
             // a key item (an event's: G22's remedies) is the opener's, not rolled for: passed
             // on or missed, it would be gone and the story stuck
-            let mut r = Roll { id: self.next_roll, item, name, players: vec![peer], choices: std::collections::BTreeMap::new(), started: self.zone.frame };
+            let mut r = Roll { id: self.next_roll, item, name, players: vec![peer], party: with, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
             self.next_roll = ((self.next_roll + 1) & 0x7FFF).max(1);
             r.choices.insert(peer, 1);
             self.decide(r, out);
             return;
         }
-        self.start_roll(item, name, pos, players, out);
+        self.start_roll(item, name, pos, players, with, out);
     }
 
     /// A player used the floor's statue (`ItemIdolMenu`): once for the party. Its items are their
@@ -2517,7 +2530,7 @@ impl Field {
             }
         }
         let (m, ids) = proto::loot_result(r.id, r.item, winner, &rolls, &r.name);
-        for &p in &self.players {
+        for &p in self.players.iter().filter(|p| r.party.contains(p)) {
             out.push(Out::Naming { peer: p, data: m.clone(), ids: ids.clone() });
         }
         out.push(Out::Log(format!("{}: roll {} for {}: {}", self.name(), r.id, r.name, if let Some(winner) = winner { format!("player {winner} wins") } else { "nobody wanted it".into() })));

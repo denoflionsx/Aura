@@ -729,7 +729,9 @@ game's own: the server echoes theirs.
   keeps at most 64 per field.
 - **Rolls (`kLoot`):** a player's game reports a box it opened and what it found in it. The server
   takes it only for a box it left, within 80 of the reported spot and 800 of the player. That box
-  is then gone, and the players whose games have it roll for the item, as the C++ owner ran rolls
+  is then gone, and the opener and their party members whose games have it roll for the item (in
+  everyone else's game there it opens without a roll: kLoot 6, `what` 4; until 2026-12-18 the whole
+  field rolled), as the C++ owner ran rolls
   (`online.cpp`: offer, who chose what, need beats greed, the best choice's highest d100 wins with
   ties rolling again, closed after 30 s with silence as a pass). The item is still the opener's
   game's word (only its category and id range are checked). `AreaItem` moves to the server with
