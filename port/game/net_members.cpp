@@ -173,16 +173,17 @@ bool free_to_change()
     return game && saveData && !game->request[0] && game->enableReset;
 }
 
+// Whether a player (or the leader's NPC) in state s is where Kite is, by the numbers players send
+// (net_presence.cpp: where): an event area goes by its own number, not its keywords. Comparing
+// keywords here hid every member of a party in the story's fields and dungeons.
 bool same_place(const imoq_avatar_state& s)
 {
-    if (!game || s.area != game->area) {
+    if (!game || !worldman) {
         return false;
     }
-    if (game->area == 0) {
-        return s.town == game->town;
-    }
-    int zone = (int)(worldman->A * 1000000 + worldman->B * 1000 + worldman->C);
-    return s.zone == zone && (game->area != 2 || (s.floor == game->floor && s.block == game->block));
+    imoq_avatar_state here;
+    PC_NetWhere(&here);
+    return s.area == here.area && s.town == here.town && s.zone == here.zone && s.floor == here.floor && s.block == here.block;
 }
 
 // The player's name, level and HP over the cast member's record.
@@ -558,6 +559,9 @@ int PC_NetMemberControl(ccAI* ai)
         }
         ccDeleteCmnd(bp); // nothing to target or bump into where it waits
         bp->bodyHit.HitDisable();
+        if (!m->hidden) {
+            ps2_log("[party] %s is out of sight (area %d, place %d; Kite in area %d)", m->name, m->r.state.area, m->r.state.zone, game->area);
+        }
         m->hidden = true;
         return 1;
     }
@@ -566,6 +570,7 @@ int PC_NetMemberControl(ccAI* ai)
     }
     bp->dispSW = 1;
     if (m->hidden) {
+        ps2_log("[party] %s is in sight (area %d, place %d)", m->name, m->r.state.area, m->r.state.zone);
         m->hidden = false;
         if (bp->actNum != 13 && !bp->condition.dead) { // gating in, it becomes solid as it lands (fellow.cpp)
             bp->bodyHit.HitEnable();

@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
+- Party members see each other in the story's fields and dungeons again, and can heal, help and target each other there. The leader's own party members show there too.
 - Aura's own menus, notices and online windows are in French, German, Italian and Spanish too, when the game is in that language. Corrections from native speakers are welcome (docs/translations.md).
 - Mods: Aura's own text can be translated: PC Settings, The World's sign-in, online play's menus, notices and windows. A mod's LANG/game.json and LANG/ui.json hold the translations, by string id (docs/translations.md).
 - The title screen shows Aura's own logo, made by sabrielkytori. To have the original back: PC Settings, Display, Title logo, then Restart now.
