@@ -6,8 +6,10 @@ mod build_base;
 mod content;
 mod field;
 mod guard;
+mod logins;
 mod looks;
 mod moves;
+mod panel;
 mod proto;
 mod roles;
 mod saves;
@@ -193,6 +195,9 @@ struct Args {
     check_start: bool,
     /// The staff's commands by role (`--moderator-commands` and its kin).
     permits: roles::Permits,
+    /// The admin panel's TCP port (None: no panel) and address (panel.rs).
+    panel_port: Option<u16>,
+    panel_bind: std::net::Ipv4Addr,
 }
 
 fn usage() -> ! {
@@ -205,6 +210,7 @@ fn usage() -> ! {
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
+         \x20               [--panel-port N] [--panel-bind IPv4]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
     );
@@ -218,7 +224,7 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
-    "moderator-commands", "gm-commands", "admin-commands",
+    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
 
@@ -286,6 +292,8 @@ impl Default for Args {
             update_auto: false,
             check_start: false,
             permits: roles::Permits::default(),
+            panel_port: None,
+            panel_bind: std::net::Ipv4Addr::LOCALHOST,
         }
     }
 }
@@ -343,6 +351,8 @@ fn args() -> Args {
             "--moderator-commands" => permits.push((roles::Role::Moderator, v())),
             "--gm-commands" => permits.push((roles::Role::GameMaster, v())),
             "--admin-commands" => permits.push((roles::Role::Admin, v())),
+            "--panel-port" => a.panel_port = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
+            "--panel-bind" => a.panel_bind = v().parse().unwrap_or_else(|_| usage()),
             "--check-start" => a.check_start = true,
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
@@ -546,6 +556,8 @@ struct Server {
     looks: looks::Looks,
     /// Its own updates.
     updates: updates::Updates,
+    /// The admin panel, when there is one.
+    panel: Option<panel::Panel>,
     /// Which role each staff command needs, and who is muted (roles.rs).
     permits: roles::Permits,
     muted: roles::Muted,
@@ -2591,6 +2603,7 @@ fn main() {
     s.updates.at_start();
     s.load_bbs();
     s.start_scripts();
+    s.start_panel();
     log("console: help lists its commands; Ctrl-C stops cleanly");
     s.run();
     if s.updates.restart {
@@ -2704,6 +2717,7 @@ impl Server {
             guard: guard::Guard::default(),
             looks: looks::Looks::default(),
             updates,
+            panel: None,
             permits,
             muted,
         })
