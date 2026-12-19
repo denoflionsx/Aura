@@ -700,6 +700,11 @@ impl Server {
         for (p, id) in fields {
             h.player_field(p, id);
         }
+        for (&p, c) in &self.conns {
+            if let Some(i) = &c.info {
+                h.player_class(p, i.job, i.level);
+            }
+        }
         for (id, kind, by, at) in kills {
             h.kill(id, kind, by, at);
         }
@@ -1215,6 +1220,11 @@ impl Server {
             proto::K_DIALOG_ANSWER if data.len() == 4 => {
                 if let Some(h) = &mut self.scripts {
                     h.answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3]);
+                }
+            }
+            proto::K_CLASS if data.len() == 5 => {
+                if let Some(h) = &mut self.scripts {
+                    h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
                 }
             }
             proto::K_INVENTORY => {

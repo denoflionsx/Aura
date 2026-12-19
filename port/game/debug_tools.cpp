@@ -945,6 +945,31 @@ void test_talk_frame()
     }
 }
 
+// IMOQ_TEST_WEAR=head,body,arm,leg (testing): Kite wears these once he's in a town as a class that
+// wears anything (1 to 3), from nowhere (for the class changes that must take them off).
+void test_wear_frame()
+{
+    static int at = -1, id[4];
+    if (at < 0) {
+        const char* e = getenv("IMOQ_TEST_WEAR");
+        at = e && sscanf(e, "%d,%d,%d,%d", &id[0], &id[1], &id[2], &id[3]) == 4;
+    }
+    if (at != 1 || !game || !saveData || game->area != 0 || game->request[0] || !plw.pw) {
+        return;
+    }
+    int job = saveData->spcParam[0].job;
+    if (job < 1 || job > 3) {
+        return;
+    }
+    at = 0;
+    for (int k = 0; k < 4; k++) {
+        if (ccGetEquipParam(6 + k, id[k])) {
+            saveData->ChangeEquipment(0, 6 + k, id[k]);
+        }
+    }
+    ps2_log("[debug] IMOQ_TEST_WEAR: wearing %d %d %d %d", id[0], id[1], id[2], id[3]);
+}
+
 static bool sSpringOpen;
 
 // IMOQ_TEST_SPRING=1 visits the spring. Use 2 for its next copy across the field boundary.
@@ -1349,6 +1374,7 @@ void PC_GameCtrlFrame()
         ccMenu->firstTime = 1;
         plw.pw->pauseSW = 1;
     }
+    test_wear_frame();
     PC_BodyFrame();
     PC_MouseCameraResetFrame();
     PC_OracleFrame(); // (before the network's frame: its test hits read the test conditions)

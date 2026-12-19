@@ -64,6 +64,7 @@ pub const K_SERVER: u8 = 20;
 /// A player's items as their game has them (with what Kite wears: mmo-server 5e), and the server
 /// taking some back.
 pub const K_TALK: u8 = 31;
+pub const K_CLASS: u8 = 61;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;

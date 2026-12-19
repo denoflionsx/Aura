@@ -203,6 +203,10 @@ struct ItemOrder {
     int server, category, id, count; // count < 0: take
 };
 std::deque<ItemOrder> g_item_orders;  // a player: items the server gives or takes
+struct ClassOrder {
+    int server, cls, ticket;
+};
+std::deque<ClassOrder> g_class_orders; // a player: the class changes the server's scripts ask for
 struct ShopOrder {
     int server = -1;
     uint16_t npc = 0;
@@ -331,6 +335,10 @@ constexpr uint8_t kSpDelta = 45;
 // choose them too: [60, n, n of 68 bytes] (net_enemies.cpp: send_ai lays them out;
 // mmo/server/src/proto.rs parse_ai reads them).
 constexpr uint8_t kAi = 60;
+// kClass (an mmo server's scripts, player:set_class): [61, class u8, ticket u16], change to that
+// class; the player's game answers once it has or can't (body.cpp: PC_BodyFrame): [61, ticket u16,
+// result u8 (IMOQ_CLASS_*), how many more bag slots it needs u8].
+constexpr uint8_t kClass = 61;
 // kStoryFacts, kStoryDone, kStoryInput (the mmo-server branch, milestone 7d), a player to the
 // server running its story: [46, section, ...] (evmng.cpp: PC_StoryFactsSend lays the sections
 // out; mmo/server/src/proto.rs reads them), [47, group i16, step i16, played u8], [48, kind u8 (0
@@ -1507,6 +1515,11 @@ void on_message(const net::Event& e)
             g_item_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8, e.data[0] == kGiveItem ? count : -count });
         }
         return;
+    case kClass:
+        if (is_server_locked(e.peer) && e.data.size() == 4 && e.data[1] <= 5 && g_class_orders.size() < 4) {
+            g_class_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8 });
+        }
+        return;
     case kShop:
         if (is_server_locked(e.peer) && e.data.size() >= 5 && e.data.size() == 5 + (size_t)e.data[4] * 3 && e.data[4] <= 24
             && g_shop_orders.size() < 4) {
@@ -2483,6 +2496,30 @@ bool take_item_order(int* category, int* id, int* count)
     *count = g_item_orders.front().count;
     g_item_orders.pop_front();
     return true;
+}
+
+bool take_class_order(int* server, int* cls, int* ticket)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_class_orders.empty()) {
+        return false;
+    }
+    ClassOrder o = g_class_orders.front();
+    g_class_orders.pop_front();
+    *server = o.server;
+    *cls = o.cls;
+    *ticket = o.ticket;
+    return true;
+}
+
+void class_answer(int server, int ticket, int result, int need)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session && is_server_locked(server)) {
+        uint8_t m[5] = { kClass, (uint8_t)ticket, (uint8_t)(ticket >> 8), (uint8_t)result, (uint8_t)std::clamp(need, 0, 255) };
+        g_session->send((uint8_t)server, kPresenceChannel, m, sizeof m, true);
+    }
 }
 
 bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items)
@@ -4391,6 +4428,16 @@ extern "C" void imoq_presence_state(const imoq_avatar_state* s)
 extern "C" int imoq_item_order(int* category, int* id, int* count)
 {
     return online::take_item_order(category, id, count) ? 1 : 0;
+}
+
+extern "C" int imoq_class_order(int* server, int* cls, int* ticket)
+{
+    return online::take_class_order(server, cls, ticket) ? 1 : 0;
+}
+
+extern "C" void imoq_class_answer(int server, int ticket, int result, int need)
+{
+    online::class_answer(server, ticket, result, need);
 }
 
 extern "C" void imoq_inventory(const int* triples, int n)
