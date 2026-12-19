@@ -1,6 +1,7 @@
 // See looks.h.
 #include "net/looks.h"
 #include "net/online.h"
+#include "include/pc_loc.h"
 
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -293,9 +294,18 @@ Bytes offer_message()
     return m;
 }
 
-const char* kind_word(uint8_t k)
+PC_LocText kind_word(uint8_t k) // (.text in the log; PC_LocUiText where it's shown)
 {
-    return k == 1 ? "body" : k == 2 ? "Japanese voice" : k == 3 ? "English voice" : "NPC";
+    switch (k) {
+    case 1:
+        return TRN("looks.body", "body");
+    case 2:
+        return TRN("looks.japanese_voice", "Japanese voice");
+    case 3:
+        return TRN("looks.english_voice", "English voice");
+    default:
+        return TRN("looks.npc", "NPC");
+    }
 }
 
 size_t peer_bytes(const Peer& p)
@@ -369,7 +379,7 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         bool own_colours = false;
         bool ok = sha_of(*blob) == item.sha;
         if (!ok) {
-            why = "it didn't arrive whole";
+            why = TR("looks.it_didnt_arrive_whole", "it didn't arrive whole");
         }
         int serial = ++g_serial;
         Kind kind = static_cast<Kind>(item.kind);
@@ -378,7 +388,7 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         const Bytes* use_blob = blob.get();
         if (ok && item.kind == kNpcLook) { // (an NPC's: a body look on the body its first byte names)
             ok = blob->size() > 1 && (*blob)[0] < assets::looks::kBodies;
-            why = ok ? "" : "not a body's look";
+            why = ok ? "" : TR("looks.not_a_bodys_look", "not a body's look");
             if (ok) {
                 kind = assets::looks::kBody;
                 key = (*blob)[0];
@@ -415,12 +425,12 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         }
         if (ok && g_held + built.size() > kHeldBytes) {
             ok = false;
-            why = "this game holds as many looks as it keeps for now";
+            why = TR("looks.this_game_holds_as_many_looks", "this game holds as many looks as it keeps for now");
         }
         if (!ok) {
             g.state = Fetch::Refused;
             g.why = why;
-            ps2_log("[looks] player %d's %s look refused: %s", peer, kind_word(item.kind), why.c_str());
+            ps2_log("[looks] player %d's %s look refused: %s", peer, kind_word(item.kind).text, why.c_str());
             return;
         }
         // Kept while a player uses it and a while after (g_built): a scene may hold (and later load
@@ -434,7 +444,7 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         g_held += built.size();
         ps2::cdvd_session_put(b.path, std::make_shared<Bytes>(std::move(built)));
         hold(g, g_built.emplace(built_key(item), b).first->second);
-        ps2_log("[looks] player %d's %s look in use (%s): %s", peer, kind_word(item.kind), what.c_str(), g.use.c_str());
+        ps2_log("[looks] player %d's %s look in use (%s): %s", peer, kind_word(item.kind).text, what.c_str(), g.use.c_str());
 #else
         (void)peer;
         (void)slot;
@@ -464,8 +474,8 @@ void compute_offer(int body)
             o.sha = sha_of(it.blob);
             g_own.push_back(o);
             g_own_blobs[o.sha] = it.blob;
-            g_own_what.push_back(std::string(kind_word(it.kind)) + ": " + it.what + " (" + std::to_string((it.blob.size() + 1023) / 1024) + " KB)");
-            ps2_log("[looks] we offer our %s look: %s, %zu KB", kind_word(it.kind), it.what.c_str(), (it.blob.size() + 1023) / 1024);
+            g_own_what.push_back(PC_LocFormat(TR("looks.kb", "{0}: {1} ({2} KB)"), { PC_LocUiText(kind_word(it.kind)), it.what, std::to_string((it.blob.size() + 1023) / 1024) }));
+            ps2_log("[looks] we offer our %s look: %s, %zu KB", kind_word(it.kind).text, it.what.c_str(), (it.blob.size() + 1023) / 1024);
         }
         g_notes = notes;
         for (const std::string& n : notes) {
@@ -686,7 +696,7 @@ void tick(net::Session* s)
                 Fetch& g = p.fetch[slot];
                 g.item = *it;
                 hold(g, built->second);
-                ps2_log("[looks] player %d's %s look in use (built before): %s", peer, kind_word(kind), g.use.c_str());
+                ps2_log("[looks] player %d's %s look in use (built before): %s", peer, kind_word(kind).text, g.use.c_str());
                 continue;
             }
             if (f == p.fetch.end()) {
@@ -704,14 +714,14 @@ void tick(net::Session* s)
                     g.item = *it;
                     g.item.size = 0;
                     g.state = Fetch::Refused;
-                    g.why = "this player's looks are larger than a player's may be here";
+                    g.why = TR("looks.this_players_looks_are_larger_than", "this player's looks are larger than a player's may be here");
                     continue;
                 }
                 Fetch& g = p.fetch[slot];
                 g.item = *it;
                 g.data.assign(it->size, 0);
                 g.have.assign((it->size + kChunk - 1) / kChunk, 0);
-                ps2_log("[looks] fetching player %d's %s look (%u KB)", peer, kind_word(kind), (it->size + 1023) / 1024);
+                ps2_log("[looks] fetching player %d's %s look (%u KB)", peer, kind_word(kind).text, (it->size + 1023) / 1024);
                 f = p.fetch.find(slot);
             }
             if (f->second.state == Fetch::Fetching) {
@@ -854,16 +864,16 @@ View view()
             std::string s;
             switch (f.state) {
             case Fetch::Fetching:
-                s = "fetching " + std::to_string(f.have.empty() ? 0 : f.have_n * 100 / f.have.size()) + "%";
+                s = PC_LocFormat(TR("looks.fetching", "fetching {0}"), { std::to_string(f.have.empty() ? 0 : f.have_n * 100 / f.have.size()) + "%" });
                 break;
             case Fetch::Building:
-                s = "checking";
+                s = TR("looks.checking", "checking");
                 break;
             case Fetch::Ready:
-                s = (f.what.empty() ? std::string("in use") : f.what + ": in use");
+                s = f.what.empty() ? std::string(TR("looks.in_use", "in use")) : PC_LocFormat(TR("looks.in_use_what", "{0}: in use"), { f.what });
                 break;
             case Fetch::Refused:
-                s = "not used: " + f.why;
+                s = PC_LocFormat(TR("looks.not_used", "not used: {0}"), { f.why });
                 break;
             }
             if (slot / 32 == 1 && slot % 32 == p.body) {

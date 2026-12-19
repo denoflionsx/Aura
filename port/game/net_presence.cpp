@@ -9,6 +9,7 @@
 // is a network avatar (PC_NetAvatarMain: placed from the network instead of its own AI).
 #include "portability.h"
 #include "pc_hud.h"
+#include "pc_loc.h"
 #include "source/mother.h"
 #include "source/party.h"
 #include "source/spcchar.h"
@@ -765,7 +766,7 @@ void server_items()
         char line[96];
         if (count > 0) {
             saveData->AddItem(0, ca, iid, count);
-            snprintf(line, sizeof(line), "Received %s x%d.", name ? name : "an item", count);
+            snprintf(line, sizeof(line), TR("presence.received_x", "Received %s x%d."), name ? name : TR("presence.an_item", "an item"), count);
         }
         else {
             int have = saveData->GetItemNum(0, ca, iid);
@@ -774,7 +775,7 @@ void server_items()
                 continue;
             }
             saveData->DelItem(0, ca, iid, n);
-            snprintf(line, sizeof(line), "Handed over %s x%d.", name ? name : "an item", n);
+            snprintf(line, sizeof(line), TR("presence.handed_over_x", "Handed over %s x%d."), name ? name : TR("presence.an_item", "an item"), n);
         }
         imoq_party_notice(line);
     }
@@ -1204,7 +1205,7 @@ void take_party_out()
         char name[32];
         imoq_player_name(g_party_ocarina, name, sizeof name);
         char line[80];
-        snprintf(line, sizeof line, "%s played a Sprite Ocarina: the party leaves the dungeon.", name[0] ? name : "A member");
+        snprintf(line, sizeof line, TR("presence.played_a_sprite_ocarina_the_party", "%s played a Sprite Ocarina: the party leaves the dungeon."), name[0] ? name : TR("presence.a_member", "A member"));
         imoq_party_notice(line);
         ps2_log("[party] %s", line);
         ccSeOn(0x60); // the Ocarina's (useitem.cpp)
