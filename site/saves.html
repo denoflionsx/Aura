@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Save converter · Aura</title>
+<meta name="description" content="Bring your .hack saves into Aura from PCSX2 memory cards, all four original volumes included, and take Aura saves back to PCSX2. In your browser.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#3a1d06">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding-left: 0; }
+  .desk { max-width: 920px; }
+  .drop {
+    display: grid; place-items: center; gap: 8px; text-align: center; cursor: pointer;
+    min-height: 150px; padding: 24px; margin: 8px 0 18px;
+    background: var(--panel); border: 2px dashed var(--tertiary); color: var(--comp);
+  }
+  .drop:hover, .drop.over { border-color: var(--active); background: rgba(255, 153, 0, 0.12); color: var(--hover); }
+  .drop strong { font-size: 19px; }
+  .drop span { color: var(--muted); font-size: 14px; }
+  .drop input { display: none; }
+  .status { min-height: 1.6em; white-space: pre-line; }
+  .status.bad { border-left-color: #ff5533; color: #ffc2b0; }
+  .table-wrap { overflow-x: auto; margin: 14px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: left; color: var(--tertiary); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--tertiary); }
+  td { padding: 7px 8px; border-bottom: 1px solid rgba(204, 153, 102, 0.25); vertical-align: middle; }
+  tr.off td { color: var(--muted); }
+  tr.bad td { color: #ffc2b0; }
+  td.from { color: var(--muted); font-size: 13.5px; }
+  select { background: #1c0d04; color: var(--comp); border: 1px solid var(--tertiary); padding: 4px 6px; font: inherit; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; padding: 0 6px; margin-left: 6px; background: var(--passive); color: var(--comp); }
+  .cta button { border: 0; cursor: pointer; font-family: inherit; }
+  .cta button[disabled] { background: var(--panel); color: var(--muted); cursor: default; }
+  .quiet-btn { background: none; border: 0; color: var(--active); cursor: pointer; font: inherit; text-decoration: underline; padding: 0; }
+  .back { display: inline-block; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<main class="desk">
+
+<a class="back" href="./">← Aura</a>
+
+<section class="window splash" aria-labelledby="conv-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">Save converter</span>
+    <span class="tb-addr">aura://saves/convert</span>
+  </header>
+  <div class="body">
+    <p class="eyebrow">Memory card <span aria-hidden="true">//</span> PCSX2 ↔ Aura</p>
+    <h2 id="conv-h">Bring your saves into Aura</h2>
+    <p class="lede">Choose PCSX2 memory cards, <code>.psu</code> exports or a saves ZIP from Aura.
+      Saves from all four original games come across, alongside Aura’s own.
+      Everything happens in this page: your files aren’t uploaded anywhere.</p>
+
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".ps2,.mcd,.mc2,.bin,.psu,.zip" multiple>
+      <strong>Drop files here, or click to choose them</strong>
+      <span>PCSX2 cards (<code>Mcd001.ps2</code>) · <code>.psu</code> exports · Aura saves <code>.zip</code> · several at once</span>
+    </label>
+
+    <p class="note status" id="status" role="status">No files chosen yet.</p>
+    <div class="table-wrap" id="list" hidden>
+      <table>
+        <thead><tr><th>Aura file</th><th>Name</th><th>Level</th><th>Progress</th><th>Play time</th><th>From</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <div class="cta">
+      <button class="btn primary" id="get-zip" disabled>Download saves ZIP for Aura</button>
+      <button class="btn" id="get-psu" disabled>Download .psu for PCSX2</button>
+      <button class="quiet-btn" id="clear" hidden>Start over</button>
+    </div>
+  </div>
+</section>
+
+<section class="window" aria-labelledby="how-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span><span class="tb-name">How to use it</span>
+  </header>
+  <div class="body">
+    <h3 id="how-h">From PCSX2 to Aura</h3>
+    <ol class="steps">
+      <li>PCSX2 keeps its cards in <code>Documents\PCSX2\memcards</code>. Choose the cards you played on, usually <code>Mcd001.ps2</code>.
+        Saves from <em>Infection</em>, <em>Mutation</em>, <em>Outbreak</em> and <em>Quarantine</em> are all found.</li>
+      <li>To keep the saves you already have in Aura, add them too: on PC, zip your <code>memcard</code> folder; in the browser player, use the Saves button.</li>
+      <li>Aura has 12 save files. Pick which save goes in which file, or leave a save out.</li>
+      <li>Download the saves ZIP. <b>On PC:</b> close Aura, back up your <code>memcard</code> folder, then unzip it next to <code>imoq.exe</code> so its <code>memcard</code> folder replaces Aura’s.
+        <b>In the browser player:</b> choose the ZIP under “Memory card ZIP”.</li>
+    </ol>
+    <h3>From Aura to PCSX2</h3>
+    <ol class="steps">
+      <li>Choose a saves ZIP from Aura.</li>
+      <li>Download the <code>.psu</code> and import it into a card with a memory card tool, such as PCSX2’s memory card manager where your version has one.
+        With a PCSX2 folder card, you can instead copy the <code>BASLUS-20564DOTHACK</code> folder from the ZIP into it.
+        PCSX2 plays it with an Aura Super-ROM disc.</li>
+    </ol>
+    <h3>What happens to an original game’s save</h3>
+    <ul class="list compact">
+      <li>It plays on in the volume it was saved in. A save made after the ending (a “clear save”) starts the next volume, carrying your level, items and party over, as the next disc would have.</li>
+      <li>Its file is copied as it is. <em>Infection</em> saves need Aura from 18 December 2026 or later.</li>
+      <li>US discs only: <code>BASLUS-20267</code>, <code>20562</code>, <code>20563</code> and <code>20564</code>.</li>
+      <li>An Aura ZIP’s <code>server-keys.txt</code> isn’t copied; it stays where it is on your PC or in your browser.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<script>
+'use strict';
+const AURA_DIR = 'BASLUS-20564DOTHACK';
+const VOLUME_DIRS = { 'BASLUS-20267DOTHACK': 1, 'BASLUS-20562DOTHACK': 2, 'BASLUS-20563DOTHACK': 3, 'BASLUS-20564DOTHACK': 4 };
+const GAME_NAMES = ['', 'Infection', 'Mutation', 'Outbreak', 'Quarantine'];
+const SAVE_SIZE = 0x8530, SAVE_EX_SIZE = 0x8530 + 0x854; // Infection's save; Mutation on (and Aura): its block for members 18-20 after it
+const INFO_SIZE = 0x1c, SLOTS = 12;
+const ENTRY = 512, M_EXISTS = 0x8000, M_DIR = 0x20, M_FILE = 0x10;
+const $ = id => document.getElementById(id);
+
+const u16 = (b, o) => b[o] | b[o + 1] << 8;
+const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+const latin1 = b => new TextDecoder('latin1').decode(b);
+function entryAt(b, o) {
+  const raw = b.subarray(o + 0x40, o + 0x60);
+  const end = raw.indexOf(0);
+  return { mode: u16(b, o), length: u32(b, o + 4), cluster: u32(b, o + 0x10), name: latin1(end < 0 ? raw : raw.subarray(0, end)) };
+}
+const fail = msg => { throw new Error(msg); };
+
+// ---- A PS2 memory card image (PCSX2's .ps2: 512-byte pages, each with 16 bytes of ECC): its folders ----
+function cardFolders(img) {
+  if (latin1(img.subarray(0, 28)) !== 'Sony PS2 Memory Card Format ') fail('This isn’t a PS2 memory card image.');
+  const page = u16(img, 0x28), ppc = u16(img, 0x2A), clusters = u32(img, 0x30);
+  const allocOff = u32(img, 0x34), root = u32(img, 0x3C);
+  const ifc = Array.from({ length: 32 }, (_, i) => u32(img, 0x50 + 4 * i));
+  if (!page || !ppc || page > 4096) fail('The card’s superblock is damaged.');
+  const plain = clusters * ppc * page;
+  const rawPage = img.length >= plain + plain / 32 ? page + page / 32 : page;
+  const cbytes = page * ppc, per = cbytes / 4;
+  const cluster = c => {
+    const out = new Uint8Array(cbytes);
+    for (let p = 0; p < ppc; p++) {
+      const at = (c * ppc + p) * rawPage;
+      if (at + page > img.length) return null;
+      out.set(img.subarray(at, at + page), p * page);
+    }
+    return out;
+  };
+  const fat = c => {
+    const fc = Math.floor(c / per), ic = Math.floor(fc / per);
+    if (ic >= 32) return null;
+    const ind = cluster(ifc[ic]); if (!ind) return null;
+    const tab = cluster(u32(ind, (fc % per) * 4)); if (!tab) return null;
+    return u32(tab, (c % per) * 4);
+  };
+  const chain = (first, bytes) => {
+    const out = new Uint8Array(bytes);
+    let c = first, got = 0, guard = img.length / cbytes + 1;
+    while (got < bytes) {
+      const buf = guard-- > 0 ? cluster(allocOff + c) : null;
+      if (!buf) fail('A file on the card runs past its end: the card may be damaged.');
+      const take = Math.min(cbytes, bytes - got);
+      out.set(buf.subarray(0, take), got); got += take;
+      if (got >= bytes) break;
+      const next = fat(c);
+      if (next === null || !(next & 0x80000000) || (next & 0x7FFFFFFF) === 0x7FFFFFFF) fail('A file on the card ends early: the card may be damaged.');
+      c = next & 0x7FFFFFFF;
+    }
+    return out;
+  };
+  const directory = (first, count) => {
+    if (!count) count = entryAt(chain(first, ENTRY), 0).length;
+    if (!count || count > 4096) fail('A folder on the card is damaged.');
+    const data = chain(first, count * ENTRY);
+    return Array.from({ length: count }, (_, i) => entryAt(data, i * ENTRY));
+  };
+  const folders = new Map(), seen = [];
+  for (const e of directory(root, 0)) {
+    if (!(e.mode & M_EXISTS) || !(e.mode & M_DIR) || e.name === '.' || e.name === '..') continue;
+    seen.push(e.name);
+    if (!(e.name in VOLUME_DIRS)) continue;
+    const files = new Map();
+    for (const f of directory(e.cluster, e.length)) {
+      if ((f.mode & M_EXISTS) && (f.mode & M_FILE)) files.set(f.name, chain(f.cluster, f.length));
+    }
+    folders.set(e.name, files);
+  }
+  return { folders, seen };
+}
+
+// ---- A .psu (one folder: its entry, ".", "..", then each file padded to 1 KB) ----
+function psuFolders(img) {
+  if (img.length < 3 * ENTRY) fail('This file is too short to be a .psu.');
+  const dir = entryAt(img, 0);
+  if (!(dir.mode & M_DIR) || dir.length < 2) fail('This isn’t a .psu.');
+  const files = new Map();
+  let at = ENTRY;
+  for (let i = 0; i < dir.length; i++) {
+    if (at + ENTRY > img.length) fail('The .psu ends early.');
+    const e = entryAt(img, at); at += ENTRY;
+    if (!(e.mode & M_FILE)) continue;
+    if (at + e.length > img.length) fail(`The .psu ends inside ${e.name}.`);
+    files.set(e.name, img.slice(at, at + e.length));
+    at += Math.ceil(e.length / 1024) * 1024;
+  }
+  return { folders: dir.name in VOLUME_DIRS ? new Map([[dir.name, files]]) : new Map(), seen: [dir.name] };
+}
+function psuBytes(map) {
+  const now = new Date();
+  const time = b => { b[1] = now.getSeconds(); b[2] = now.getMinutes(); b[3] = now.getHours(); b[4] = now.getDate();
+                      b[5] = now.getMonth() + 1; b[6] = now.getFullYear() & 255; b[7] = now.getFullYear() >> 8; };
+  const entry = (mode, length, name) => {
+    const e = new Uint8Array(ENTRY);
+    e[0] = mode & 255; e[1] = mode >> 8;
+    new DataView(e.buffer).setUint32(4, length, true);
+    time(e.subarray(0x08)); time(e.subarray(0x18));
+    for (let i = 0; i < Math.min(name.length, 31); i++) e[0x40 + i] = name.charCodeAt(i);
+    return e;
+  };
+  const parts = [entry(0x8427, map.size + 2, AURA_DIR), entry(0x8427, 0, '.'), entry(0x8427, 0, '..')];
+  for (const [name, data] of [...map].sort(([a], [b]) => a < b ? -1 : 1)) {
+    parts.push(entry(0x8497, data.length, name), data);
+    const pad = (1024 - data.length % 1024) % 1024;
+    if (pad) parts.push(new Uint8Array(pad).fill(0xFF));
+  }
+  return new Blob(parts);
+}
+
+// ---- ZIP: read (stored or deflated), write (stored) ----
+async function zipEntries(buf) {
+  const b = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) fail('This isn’t a ZIP file.');
+  const count = dv.getUint16(eocd + 10, true);
+  let at = dv.getUint32(eocd + 16, true);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(at, true) !== 0x02014b50) fail('The ZIP is damaged.');
+    const method = dv.getUint16(at + 10, true), csize = dv.getUint32(at + 20, true);
+    const nlen = dv.getUint16(at + 28, true), xlen = dv.getUint16(at + 30, true), clen = dv.getUint16(at + 32, true);
+    const local = dv.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + nlen));
+    at += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    let data = b.subarray(start, start + csize);
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) fail(`The ZIP uses a compression this page can’t read (${name}).`);
+    out.push({ name, data });
+  }
+  return out;
+}
+function zipFolders(entries) {
+  const folders = new Map(), seen = new Set();
+  for (const { name, data } of entries) {
+    const parts = name.split(/[\\/]/).filter(Boolean);
+    if (parts.length < 2) continue;
+    const dir = parts[parts.length - 2];
+    seen.add(dir);
+    if (!(dir in VOLUME_DIRS)) continue;
+    if (!folders.has(dir)) folders.set(dir, new Map());
+    folders.get(dir).set(parts[parts.length - 1], data);
+  }
+  return { folders, seen: [...seen] };
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ c >>> 1 : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ c >>> 8; return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipBytes(map) {
+  const parts = [], central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+  const dosDate = (now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate();
+  for (const [file, data] of map) {
+    const name = new TextEncoder().encode(`memcard/${AURA_DIR}/${file}`), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    parts.push(h, name, data); central.push(c, name);
+    offset += 30 + name.length + data.length;
+  }
+  const size = central.reduce((n, p) => n + p.byteLength, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, map.size, true); e.setUint16(10, map.size, true);
+  e.setUint32(12, size, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, e]);
+}
+
+// ---- The saves in a folder (its system file holds 12 entries: status, level, clear flag, parody
+// flag, the name, the checksum of the save's bytes, the play time in 60ths of a second) ----
+const sjis = (() => { try { return new TextDecoder('shift_jis'); } catch { return null; } })();
+const sum16 = d => { let s = 0; for (let i = 0; i < d.length; i++) s = s + d[i] & 0xFFFF; return s; };
+const pad2 = n => String(n).padStart(2, '0');
+// Aura's own folder: its icon.sys has the combined game's title (".hack IMOQ") or a save has Aura's extension files
+function isAura(files) {
+  const icon = files.get('icon.sys');
+  if ([...files.keys()].some(n => /^dh(ext|mod)\d\d$/.test(n))) return true;
+  return !!icon && icon.length > 0xC0 && latin1(icon.subarray(0xC0, 0xD4)) === '\x81\x44\x82\x88\x82\x81\x82\x83\x82\x8B\x81\x40\x82\x68\x82\x6C\x82\x6E\x82\x70';
+}
+function folderSaves(dir, files, from) {
+  const vol = VOLUME_DIRS[dir], aura = vol === 4 && isAura(files);
+  const sys = files.get(dir);
+  const out = [];
+  if (!sys || sys.length < INFO_SIZE * SLOTS) return { out, problem: `${from}: ${dir} has no save list (its system file is missing or short)` };
+  for (let i = 0; i < SLOTS; i++) {
+    const info = sys.slice(i * INFO_SIZE, (i + 1) * INFO_SIZE);
+    if (info[0] !== 1) continue;
+    const name = `dhdata${pad2(i + 1)}`, data = files.get(name);
+    const nameBytes = info.subarray(4, 22), end = nameBytes.indexOf(0);
+    const s = {
+      from, dir, vol, aura, slot: i, info, data,
+      ext: aura ? files.get(`dhext${pad2(i + 1)}`) : undefined,
+      mod: aura ? files.get(`dhmod${pad2(i + 1)}`) : undefined,
+      name: (sjis ? sjis.decode(end < 0 ? nameBytes : nameBytes.subarray(0, end)) : '?').normalize('NFKC') || '(no name)',
+      level: info[1], clear: info[2], parody: info[3], sum: u16(info, 0x16), playtime: u32(info, 0x18),
+      problem: null, target: -1,
+    };
+    const want = vol === 1 ? [SAVE_SIZE] : vol === 4 ? [SAVE_EX_SIZE, SAVE_SIZE] : [SAVE_EX_SIZE]; // (Aura's folder may hold an Infection save copied over)
+    if (!data) s.problem = 'its file is missing';
+    else if (!want.includes(data.length)) s.problem = `its file is ${data.length} bytes, not ${want.join(' or ')}`;
+    else if (sum16(data) !== s.sum) s.problem = 'damaged (its checksum doesn’t match)';
+    out.push(s);
+  }
+  return { out };
+}
+
+// ---- The page ----
+let saves = [];       // every save found, in the order shown
+let auraExtras = null; // icon.sys and icons for the Aura folder, from an Aura or Quarantine folder
+
+function progress(s) {
+  const plays = Math.min(4, Math.max(1, s.clear + 1));
+  if (s.parody) return 'Parody mode';
+  if (s.clear >= 4) return 'Quarantine cleared';
+  if (s.clear >= s.vol && s.clear >= 1) return `${GAME_NAMES[s.clear]} cleared → starts ${GAME_NAMES[plays]}`;
+  return `In ${GAME_NAMES[plays]}`;
+}
+function playtime(t) {
+  const sec = Math.floor(t / 60);
+  return `${Math.floor(sec / 3600)}:${pad2(Math.floor(sec / 60) % 60)}:${pad2(sec % 60)}`;
+}
+function sourceLabel(s) {
+  return `${s.aura ? 'Aura' : GAME_NAMES[s.vol]} file ${s.slot + 1} · ${s.from}`;
+}
+
+function autoAssign() {
+  const used = new Set(saves.filter(s => s.target >= 0).map(s => s.target));
+  // Aura's saves keep their files where they can; the others fill what's free, in the list's order
+  for (const s of saves) {
+    if (s.problem || s.target >= 0 || s.placed) continue;
+    s.placed = true;
+    if (s.aura && !used.has(s.slot)) { s.target = s.slot; used.add(s.slot); }
+  }
+  for (const s of saves) {
+    if (s.problem || s.target >= 0 || s.auto) continue;
+    s.auto = true;
+    for (let i = 0; i < SLOTS; i++) if (!used.has(i)) { s.target = i; used.add(i); break; }
+  }
+}
+
+function render() {
+  const rows = $('rows');
+  rows.replaceChildren(...saves.map((s, k) => {
+    const tr = document.createElement('tr');
+    tr.className = s.problem ? 'bad' : s.target < 0 ? 'off' : '';
+    const td = (text, cls) => { const c = document.createElement('td'); c.textContent = text; if (cls) c.className = cls; tr.append(c); return c; };
+    const cell = td('');
+    if (s.problem) cell.textContent = 'Can’t copy';
+    else {
+      const sel = document.createElement('select');
+      sel.setAttribute('aria-label', `Aura file for ${s.name}`);
+      sel.append(new Option('Leave out', '-1'), ...Array.from({ length: SLOTS }, (_, i) => new Option(`File ${i + 1}`, String(i))));
+      sel.value = String(s.target);
+      sel.onchange = () => {
+        const t = Number(sel.value);
+        for (const o of saves) if (o !== s && o.target === t && t >= 0) o.target = -1; // (one save per file)
+        s.target = t;
+        render();
+      };
+      cell.append(sel);
+    }
+    const nameCell = td(s.name);
+    if (s.aura) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'AURA'; nameCell.append(tag); }
+    td(String(s.level));
+    td(s.problem ? s.problem : progress(s));
+    td(playtime(s.playtime));
+    td(sourceLabel(s), 'from');
+    return tr;
+  }));
+  $('list').hidden = !saves.length;
+  $('clear').hidden = !saves.length;
+  const chosen = saves.filter(s => s.target >= 0).length;
+  $('get-zip').disabled = $('get-psu').disabled = !chosen;
+}
+
+function auraFolder() {
+  const out = new Map();
+  const sys = new Uint8Array(INFO_SIZE * SLOTS); // empty entries are zeros, as the game writes them
+  for (const s of saves.filter(s => s.target >= 0).sort((a, b) => a.target - b.target)) {
+    sys.set(s.info, s.target * INFO_SIZE);
+    const n = pad2(s.target + 1);
+    out.set(`dhdata${n}`, s.data);
+    if (s.ext) out.set(`dhext${n}`, s.ext);
+    if (s.mod) out.set(`dhmod${n}`, s.mod);
+  }
+  out.set(AURA_DIR, sys);
+  if (auraExtras) for (const [k, v] of auraExtras) out.set(k, v);
+  return out;
+}
+
+function status(msg, bad) { const s = $('status'); s.textContent = msg; s.classList.toggle('bad', !!bad); }
+
+async function readFile(file) {
+  const buf = await file.arrayBuffer(), b = new Uint8Array(buf);
+  if (u32(b, 0) === 0x04034b50) return zipFolders(await zipEntries(buf));
+  if (latin1(b.subarray(0, 28)) === 'Sony PS2 Memory Card Format ') return cardFolders(b);
+  return psuFolders(b);
+}
+
+async function add(fileList) {
+  const notes = [];
+  let found = 0;
+  for (const file of fileList) {
+    try {
+      const { folders, seen } = await readFile(file);
+      if (!folders.size) {
+        notes.push(`${file.name}: no .hack saves (folders on it: ${seen.length ? seen.join(', ') : 'none'})`);
+        continue;
+      }
+      for (const [dir, files] of folders) {
+        const { out, problem } = folderSaves(dir, files, file.name);
+        if (problem) notes.push(problem);
+        for (const s of out) {
+          const twin = saves.find(o => o.vol === s.vol && o.aura === s.aura && o.slot === s.slot && o.sum === s.sum && o.name === s.name);
+          if (!twin) { saves.push(s); found++; }
+        }
+        if (VOLUME_DIRS[dir] === 4 && (!auraExtras || isAura(files))) {
+          const extras = new Map([...files].filter(([n]) => n === 'icon.sys' || /^icon4[0-2]\.icn$/.test(n)));
+          if (extras.size) auraExtras = extras;
+        }
+      }
+    } catch (e) {
+      notes.push(`${file.name}: ${e.message}`);
+    }
+  }
+  autoAssign();
+  render();
+  const chosen = saves.filter(s => s.target >= 0).length, left = saves.filter(s => !s.problem && s.target < 0).length;
+  let msg = saves.length
+    ? `${saves.length} save${saves.length === 1 ? '' : 's'} found (${found} new). ${chosen} go into Aura’s 12 files${left ? `; ${left} left out: pick a file for them to swap one in` : ''}.`
+    : 'No saves found yet.';
+  if (notes.length) msg += '\n' + notes.join('\n');
+  status(msg, !saves.length && notes.length);
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('get-zip').onclick = () => download(zipBytes(auraFolder()), 'aura-memcard.zip');
+$('get-psu').onclick = () => download(psuBytes(auraFolder()), `${AURA_DIR}.psu`);
+$('clear').onclick = () => { saves = []; auraExtras = null; render(); status('No files chosen yet.'); };
+$('file').onchange = e => { add([...e.target.files]); e.target.value = ''; };
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); add([...e.dataTransfer.files]); };
+</script>
+</body>
+</html>

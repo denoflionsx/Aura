@@ -24,7 +24,7 @@ public:
     int MakeDir(int portNum, int slot);
     int SaveSys(int portNum, int slot, void* buf, int size);
     int ReadSys(int portNum, int slot, void* buf, int size, int vol);
-    int CheckPort(int portNum, int slot);
+    int CheckPort(int portNum, int slot, bool check_space = true);
 
     // Files of a save slot: the base save (dhdataNN) and its extension (dhextNN). SlotRead returns
     // the byte count, kSlotMissing when the file does not exist, or kSlotError; SlotWrite (which

@@ -7,8 +7,10 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "ps2/actions.h"
+#include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
 #include "ps2/pointer.h"
 #include "ps2/text_input.h"
@@ -487,11 +489,11 @@ void load()
         g_bind.outer_deadzone = outer;
     }
     std::fclose(f);
-    // L2 and R2 were on 1 and 3 before the old hotbar took the number row: kept off them.
+    // Move the old trigger defaults together to free the number row for hotbars.
     bool moved = false;
     for (int c : { static_cast<int>(C_L2), static_cast<int>(C_R2) }) {
         for (Source& s : g_bind.src[c]) {
-            if (s.kind == Source::KEY && (s.index == SDL_SCANCODE_1 || s.index == SDL_SCANCODE_3)) {
+            if (s.kind == Source::KEY && s.index == (c == C_L2 ? SDL_SCANCODE_1 : SDL_SCANCODE_3)) {
                 s = key(c == C_L2 ? SDL_SCANCODE_PAGEUP : SDL_SCANCODE_PAGEDOWN);
                 moved = true;
             }
@@ -1134,19 +1136,43 @@ void update()
     }
     // Targeting (port/game/targeting.cpp), while skills and items work without a menu (a field, no
     // menu: port/ps2/actions.h): Tab locks the next enemy out (Shift: back), Esc lets the game pick
-    // again, F1-F3 choose who heals go to (Kite, the members).
+    // again, Ctrl+F1-F3 choose who heals go to (Kite, the members).
     int actions_on = 0;
     imoq_actions_entries(nullptr, 0, &actions_on);
-    bool bar = actions_on && !controller_menu && !g_keys_blocked && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+    bool bar = actions_on && !controller_menu && !g_keys_blocked && !g_text_mode && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
     static const SDL_Scancode target_keys[5] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3 };
     static bool target_was[5];
     for (int i = 0; i < 5; i++) {
-        bool down = bar && keys[target_keys[i]];
+        bool down = bar && keys[target_keys[i]] && (i < 2 || keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]);
         if (down && !target_was[i]) {
             bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
             imoq_target_request(i == 0 ? (shift ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT) : i == 1 ? IMOQ_TARGET_CLEAR : IMOQ_TARGET_ALLY + i - 2);
         }
         target_was[i] = down;
+    }
+    // Auto-attack (port/game/auto_attack.cpp), with the Game page's Auto-attack row on: R toggles it
+    // (unless the controls gave R to a pad button), and so does L1 + R3 on the gamepad (R3 is a
+    // button the game never reads).
+    {
+        static bool key_was, pad_was;
+        bool enabled = imoq_auto_attack_enabled() != 0;
+        bool r_bound = false;
+        for (int c = 0; c < C_COUNT && !r_bound; c++) {
+            for (const Source& s : g_bind.src[c]) {
+                r_bound = r_bound || (s.kind == Source::KEY && s.index == SDL_SCANCODE_R);
+            }
+        }
+        bool key_down = enabled && bar && !r_bound && keys[SDL_SCANCODE_R] && !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI));
+        if (key_down && !key_was) {
+            imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
+        }
+        key_was = key_down;
+        bool pad_down = enabled && actions_on && !controller_menu && controller && SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
+            && SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_RIGHT_STICK) && !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+        if (pad_down && !pad_was) {
+            imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
+        }
+        pad_was = pad_down;
     }
     SDL_Gamepad* p = controller;
     // Co-op: port 2 gets a gamepad other than port 1's; with only one, port 1 keeps the
@@ -1230,6 +1256,10 @@ void update()
         passing = 0;
     }
 #endif
+    static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through loot_pad instead: main.cpp)
+    if (!scripted) {
+        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
+    }
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
         ps2::PadState pad2;

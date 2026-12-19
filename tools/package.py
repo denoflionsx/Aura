@@ -146,14 +146,14 @@ def package(platform, args, version, commit, built):
         programs = ("imoq_mmo", "imoq_mmo_lobby", "imoq_mmo_bot")
         binaries = [ROOT / "mmo/target" / target / "release" / (name + suffix) for name in programs]
         docs = [ROOT / "docs/mmo-admins.md", ROOT / "mmo/imoq_mmo.ini.example"]
-        name = f"imoq_mmo-{version}-{platform}"
+        name = f"Aura-server-{version}-{platform}"
     else:
         preset = platform.removesuffix("-x64") + ("" if windows else "-release")
         build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
         if not args.no_build:
-            command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON"]
-            if windows:
-                command.append("-DIMOQ_ICON_ISO=" + os.environ.get("IMOQ_ICON_ISO", ""))
+            # (the testing switches only with --test-switches: the release's smoke test build)
+            switches = "ON" if args.test_switches else "OFF"
+            command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
             subprocess.run(command, cwd=ROOT, check=True)
             subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
             subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
@@ -197,10 +197,13 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--symbols", type=Path)
     parser.add_argument("--build-dir", type=Path)
+    parser.add_argument("--test-switches", action="store_true", help="keep the testing switches (IMOQ_TEST_*, the debug options): not for packages that ship")
     args = parser.parse_args()
     if args.build_dir:
         if args.server or args.platform == "all":
             parser.error("--build-dir expects one game target")
+    if args.test_switches and not args.build_dir:
+        parser.error("--test-switches needs its own --build-dir (the shipped builds' directories are built without them)")
         args.build_dir = args.build_dir.resolve()
     if args.platform in ("linux", "windows"):
         args.platform += "-x64"

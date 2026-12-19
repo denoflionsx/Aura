@@ -363,7 +363,7 @@ SQ_LOAD* ccGetStreamSequence(int code)
 struct PcSndTable {
     const char* name;
     const void* address;
-    unsigned long bytes;
+    size_t bytes; // (sound.cpp's is size_t: unsigned long is 4 bytes on Windows, and its reads went astray)
     int pointers;
 };
 

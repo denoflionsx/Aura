@@ -32,5 +32,5 @@ on("frame", function()
   local m = menu.current()
   if not m or (m.page ~= "invite" and m.page ~= "reset" and m.page ~= "loot_roll") then return end
   local o = menu.options()
-  if o and o.question and #o.items > 0 then question_window(m, o) end
+  if o and o.question and #o.items > 0 then question_window(m, o); O.menu_window(m.id, "full") end
 end)

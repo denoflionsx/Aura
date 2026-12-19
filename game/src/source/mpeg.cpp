@@ -3,6 +3,7 @@
 #include "source/testhook.h"
 #include <algorithm>
 #include "source/ccSaveData.h"
+#include "source/mpeg.h"
 #include "source/sndlib.h"
 
 #include "system/cdvd.h"
@@ -256,6 +257,18 @@ static inline void WaitVblankMode(ccSystem* s)
 extern "C" void PC_InterruptPoll(void); // port/ps2/kernel.cpp: posted interrupts delivered
 extern "C" int PC_MpegDecoderAvailable(void);
 
+void Play_Volume_Opening(int volume)
+{
+    static constexpr const char* files[] = { "opening.pss", "opening2.pss", "opening3.pss", "opening4.pss" };
+    const int index = volume >= 1 && volume <= std::ssize(files) ? volume - 1 : 0;
+    ccDecodeMpeg(files[index], 1);
+}
+
+static bool Movie_Skip_Requested()
+{
+    return ccTestSkipStreams() || (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | SCE_PADstart));
+}
+
 int ccDecodeMpeg(const char* name, unsigned int flag)
 {
     unsigned char argp[16];
@@ -263,8 +276,7 @@ int ccDecodeMpeg(const char* name, unsigned int flag)
     if (PC_MovieStart(name, flag & 1)) {
         retFlag = 0;
         while (!PC_MovieDone()) {
-            // Test boots skip movies as if the player pressed start (as readMpeg does below)
-            if (PC_MovieFrames() > 10 && (ccTestBootActive() || (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | 0x800)))) {
+            if (PC_MovieFrames() > 10 && Movie_Skip_Requested()) {
                 PC_MovieStop();
                 retFlag = -1;
             }
@@ -334,12 +346,9 @@ static int readMpeg(VideoDec* vd, ReadBuf* rb, StrFile* file)
     int isStarted = 0;
 
     while (writerest > 4 && videoDecGetState(vd) != 3) {
-        // Test boots skip movies as if the player pressed start
-        if ((ccSys->pad[0].push || ccTestBootActive()) && vd->mpeg.frameCount > 10) {
-            if (ccTestBootActive() || (ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel | SCE_PADstart))) {
-                videoDecAbort(videoDec);
-                retFlag = -1;
-            }
+        if (vd->mpeg.frameCount > 10 && Movie_Skip_Requested()) {
+            videoDecAbort(videoDec);
+            retFlag = -1;
         }
 
         putsize = readBufBeginPut(rb, &put_ptr);

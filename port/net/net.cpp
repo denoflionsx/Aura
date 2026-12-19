@@ -408,10 +408,14 @@ struct Session::Impl {
         {
             std::lock_guard<std::mutex> lock(s->ws_mutex);
             if (s->ws_why.empty()) {
-                s->ws_why = s->ws_open ? TRG("net.the_connection_to_the_server_closed", "the connection to the server closed") : TRG("net.cant_reach_the_server", "can't reach the server");
+                s->ws_why = s->ws_open ? TR("net.the_connection_to_the_server_closed", "the connection to the server closed") : TR("net.cant_reach_the_server", "can't reach the server");
+                // (the close code says who: 1006, no close frame: the network or a proxy dropped it;
+                // 1000/1001, closed cleanly; 1002/1009, the server refused a message)
+                s->ws_why += " (code " + std::to_string(e->code) + (e->wasClean ? "" : ", not clean");
                 if (e->reason[0]) {
-                    s->ws_why += std::string(" (") + e->reason + ")";
+                    s->ws_why += std::string(": ") + e->reason;
                 }
+                s->ws_why += ")";
             }
         }
         s->ws_closed = true;
@@ -1019,6 +1023,7 @@ struct Session::Impl {
             w.u32(content_short(cfg.content));
             w.str(cfg.content_mods.substr(0, kLobbyModsMax));
             w.str(""); // ws: a game host takes no browser players
+            w.u8(0);   // flags: a player's game, not a server
             raw_send(lobby_addr, w.b);
         }
         if (!cfg.host && !connected) {
@@ -1329,6 +1334,21 @@ bool Session::connected() const
     return m_impl->running && m_impl->connected;
 }
 
+int Session::quiet_ms() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    if (!m_impl->running || !m_impl->connected || m_impl->cfg.host || !m_impl->links[0].active) {
+        return 0;
+    }
+    return static_cast<int>(now_ms() - m_impl->links[0].last_recv_ms);
+}
+
+int Session::timeout_ms() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->cfg.timeout_ms;
+}
+
 uint8_t Session::self() const
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
@@ -1449,7 +1469,7 @@ uint32_t content_short(const std::string& fingerprint)
 #ifdef __EMSCRIPTEN__
 namespace {
 // The browser asks the lobby over its WebSocket (TCP on the lobby's port, /lobby; one binary
-// message per lobby datagram): lobby protocol 3's LIST, a page at a time until the LISTING's total.
+// message per lobby datagram): lobby protocol 4's LIST, a page at a time until the LISTING's total.
 struct LobbySocket {
     std::mutex m;
     std::condition_variable cv;
@@ -1593,6 +1613,9 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
                 e.content = r.u32();
                 e.mods = r.str();
                 e.ws = r.str();
+                const uint8_t flags = r.u8();
+                e.server = (flags & kLobbyFlagServer) != 0;
+                e.official = (flags & kLobbyFlagOfficial) != 0;
                 if (r.ok) {
                     out->push_back(e);
                 }
@@ -1668,6 +1691,9 @@ bool lobby_list(const std::string& lobby, uint32_t build, std::vector<LobbySessi
                 e.content = r.u32();
                 e.mods = r.str();
                 e.ws = r.str();
+                const uint8_t flags = r.u8();
+                e.server = (flags & kLobbyFlagServer) != 0;
+                e.official = (flags & kLobbyFlagOfficial) != 0;
                 if (r.ok) {
                     out->push_back(e);
                 }

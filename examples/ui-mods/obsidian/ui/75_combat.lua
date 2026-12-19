@@ -55,8 +55,11 @@ on("damage", function(ev)
   -- The log.
   local who = ev.source and (names[ev.source] or "?") or "-"
   local what = ev.skill or (ev.heal and "Heal" or "Attack")
+  if ev.skill_id and game.skill_info(ev.skill_id) and settings.combat_ids then what = what .. " #" .. ev.skill_id end -- (ids: skill_id, source_id, target_id)
+  if settings.combat_ids and ev.source_id then who = (names[ev.source] or "?") .. "#" .. ev.source_id end
+  local whom = (names[ev.target] or "?") .. (settings.combat_ids and ev.target_id and ("#" .. ev.target_id) or "")
   local line = string.format("%6.1f  %-12s %-14s %-12s %s%s%s", ui.time() - fight.start, who:sub(1, 12), what:sub(1, 14),
-    (names[ev.target] or "?"):sub(1, 12), ev.miss and "MISS" or (ev.heal and "+" or "") .. amount, ev.sp and " SP" or "", (ev.crit and " (crit)" or "") .. (ev.elemental and (" (" .. (ev.element or "elemental") .. ")") or ""))
+    whom:sub(1, 12), ev.miss and "MISS" or (ev.heal and "+" or "") .. amount, ev.sp and " SP" or "", (ev.crit and " (crit)" or "") .. (ev.elemental and (" (" .. (ev.element or "elemental") .. ")") or ""))
   table.insert(log_lines, { line, ev.heal and O.C.good or ev.miss and O.C.dim or O.is_party(ev.target) and O.C.bad or O.C.text })
   while #log_lines > 200 do table.remove(log_lines, 1) end
   -- The number over the victim.

@@ -16,8 +16,8 @@ using ccSkillList = std::span<short>;
 
 class ccTradeList {
 public:
-    /* 0x00 */ ccItemList lst;
-    /* 0x04 */ int sw;
+    /* 0x00 */ ccItemList lst { -1, -1, 0 };
+    /* 0x04 */ int sw = 0;
 }; /* size 0x8 */
 
 class GROWTH_PARAM {
@@ -146,6 +146,7 @@ public:
 
     void SetDefaultWord();
     void InitTradeItem();
+    void RepairTradeItemVolume();
     int GetEquipmentNum(int id, int type);
     void ChangeEquipment(int id, int type, int e);
     void AddSkill(int pid, int n);
@@ -184,7 +185,7 @@ public:
     void SetSpcItemTown();
     void SetTradeItemTown();
     void NewGame(int f);
-    void LoadGame();
+    bool LoadGame();
     void ConvGame();
 
     void CheckWriteBbs(int& th, int& msg);

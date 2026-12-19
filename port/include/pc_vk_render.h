@@ -87,6 +87,10 @@ void PC_VkExecPostFx(void* cmd);
 void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1, int curPage);
 void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba);
 void PC_VkEndFrame(void);
+// Holding the picture through a seamless room change (render::hold_picture, scene_capture.h): on at
+// the door, let go once the new room is drawn after its fade-in.
+void PC_VkHoldPicture(int on);
+void PC_VkHoldPictureUntilDrawn(void (*let_go)(int static_meshes));
 
 void PC_VkInvalidateMesh(const void* key);
 void PC_VkInvalidateTex(const void* key);

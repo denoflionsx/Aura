@@ -197,6 +197,15 @@ void set_title(const std::string&)
 {
 }
 
+bool fullscreen()
+{
+    return false;
+}
+
+void set_fullscreen(bool)
+{
+}
+
 bool present_display()
 {
 #ifdef IMOQ_VULKAN
@@ -249,6 +258,11 @@ void test_mouse(float, float, bool)
 {
 }
 
+uint16_t test_pad(uint16_t buttons)
+{
+    return buttons;
+}
+
 void test_key(const char*, bool)
 {
 }
@@ -273,3 +287,8 @@ const char* name()
 }
 
 } // namespace host
+
+// Tests (debug_tools.cpp IMOQ_TEST_DOOR_SHOTS): screenshots are the SDL host's.
+extern "C" void PC_TestShots(int)
+{
+}

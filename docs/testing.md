@@ -4,6 +4,10 @@ Keep each run in its own directory. Copy any memory card you need and set `IMOQ_
 
 ## Builds and self-tests
 
+Development builds enable `IMOQ_TEST_SWITCHES` by default. The packager disables test variables,
+debug options, Warp and Save anywhere. For a test package, pass `--test-switches` with a separate
+`--build-dir`. Use `--drain-anything` to skip Protect Break or `--debug-items` for condition cards and Banes.
+
 Use a fresh build directory for each [preset](building.md#native-builds). The runtime tests run with `IMOQ_BUILD_GAME=OFF`. They need no game data.
 
 ```sh
@@ -14,7 +18,7 @@ cargo test --manifest-path mmo/Cargo.toml --workspace --locked
 cargo test --manifest-path studio/Cargo.toml --workspace --locked
 ```
 
-Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
+GitHub Actions runs these on every push to main or online and on every pull request (`.github/workflows/ci.yml`: the runtime tests, a Linux game build without movies or paraLLEl-GS, and Studio's tests). On online, `mmo.yml` also runs the mmo server's tests. Nothing that needs game data runs there. Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
 
 ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` ([translations](translations.md)).
 
@@ -55,7 +59,7 @@ See [the environment reference](environment.md) for more switches.
 |---|---|
 | `--quick-start [N]` | Skips the title, loads memory card file N (1 by default) and logs into The World (a town). Without a session it stops at The World's sign-in on the desktop for someone to click through: an unattended run adds `--host --port <spare> --name <Test>` (or `--join`). |
 | `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
-| `IMOQ_TEST_MENU=N:T` | N frames into a town or field, opens the game's menu type T as an NPC's would (Kite held). Only for pages that need no NPC behind them: storage's Deposit (54) and Withdraw (55), the save screen (53). `N:T:S` makes party member S (1, 2) the menu's partner: a trade (48) or a present (50) with them (invite one first, e.g. a probe's `menu.act("party_add")` on a hotkey). The keepers' first pages close at once without their NPC. |
+| `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | N ticks into the first town or field, an autosave as if Kite had just changed place (both ways if the setting is off). The save needs the four-volume save folder on the card (`BASLUS-20564DOTHACK`). `IMOQ_AUTOSAVE_TRACE=1` logs each of its steps with the time since it began. |
 | `IMOQ_TEST_GATE=A,B,C[,S]` | Once Kite is free in a town, the Chaos Gate to keyword ids A, B, C: an ordinary keyword field (`0,13,26` is field 13026), where `--warp-to` goes to event areas. With S, on server S (0-4): Kite goes to that server's town first. |
 | (request 65: `trade_request`) | Two games on Windows: one hosting with `IMOQ_TEST_PARTY=lead`, a probe mod and `IMOQ_TEST_CLICK=200,200,2400,600,4`, the other joined with `IMOQ_TEST_PARTY=1`, both in town. The probe logs `menu.can("trade_request")` for the first player (`not in the party`, `not here` until their character comes, then true) and asks at each click: `asking player 1 for their list`, then the answer `accepted=true` and the menu `trade/main`; later clicks `busy`. |
@@ -65,9 +69,16 @@ See [the environment reference](environment.md) for more switches.
 | (request 66: `game.loot_auto`) | Two games on Windows in a party: the host with `IMOQ_TEST_PARTY=1 IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_LOOT=1200`, the guest joined with `IMOQ_TEST_PARTY=1` and a probe mod that calls `game.loot_auto("greed")` as it loads and never clicks. The guest's log: `loot roll 1 answered greed (game.loot_auto)`, then the roll decided. |
 | `IMOQ_TEST_CLICK=X,Y,START,GAP,N` | N left clicks on the overlay at X, Y (window pixels), from frame START, GAP frames apart: for what a UI mod only does on the player's click (`menu.act`), with no one at the window. A probe with one big `ui.invisible_button` there does the next step of its list at each click. |
 | `IMOQ_TEST_ORDER=N` | With `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_FIGHT=1` (a field with portals: the tutorial field 0,13,26 has none after the tutorial; add `--host --port P`): in the first fight each party member is given chat order N, as the chat menu gives it (0 Skills!, 13 Attack!, 14 Magic!: the game takes them only in a fight). Each fight's start and end is logged with each member's skill use (`skillMask`). `IMOQ_TEST_ORDER_ADD=1,2` first puts those cast members in the party in town (cast ids: 1 Mia, 2 Orca), for a card with Kite alone. With `party-orders = original` in imoq.ini later fights start at 0; by default they start at the order's (3 for Skills!). |
-| `IMOQ_TEST_SPRING=1` | With `IMOQ_TEST_GATE=0,13,28` (a desert with a Spring of Myst; add `--host --port P`, as any offline run): Kite is put beside the spring, its menu opened, and OK pressed every two seconds, so the first piece of his equipment goes in and Monsieur's whole scene plays (about 2,000 frames). Each step is logged. |
+| `IMOQ_TEST_SPRING=1` | With `IMOQ_TEST_GATE=0,13,28` (a desert with a Spring of Myst; add `--host --port P`, as any offline run): Kite is put beside the spring, its menu opened, and OK pressed every two seconds, so the first piece of his equipment goes in and Monsieur's whole scene plays (about 2,000 frames). Each step is logged. `=2`: Kite stands beside its copy past the field's edges (the server's wrapped distance). |
+| `IMOQ_TEST_TRAP=1` | In a field or dungeon, the first Risky Treasure there is opened beside Kite and his HP logged for 10 seconds; every box's hit on Kite logs `[combat] a box's trap on Kite: affect T, N`. On an mmo server, make the box with the console's `chest 1 explosion` (player 1). `=2`: offline, the game leaves an exploding one in front of Kite first. Both give 1 damage: the explosion is skill 1 (ATTACK, atk 0) from a box with no attack (common.cpp CalcBattleDamage). |
+| `IMOQ_TEST_CIRCLE_USED=1` | The first magic circle the game asks about is taken as cleared on an mmo server (kLoot 6, 2), so a run alone shows one go: the log says `IMOQ_TEST_CIRCLE_USED: the circle at X Y taken away`, once, and 600 frames on `... back` and `the server's portal at X Y is back: its circle made again` (kLoot 6, 3), the circle there again. The server side is `cargo test -p imoq_mmo` (`cleared_portals_told_to_arriving_players`: told as players arrive, and when it is back). |
 | (locked items) | `--ui-mods-selftest` checks `menu.protect` and `menu.can("discard")` on a locked item. Live: the spring run above with a mod that calls `menu.protect` on Kite's equipment: the log says `[menu] item ... is locked by a UI mod: refused` at each OK, and the item stays. |
 | (mmo-server: Protect Break, food, spring, AI skills) | `cargo test -p imoq_mmo` in mmo/ (`grunty_food_and_the_spring_are_sources`, the AI member hits in `the_server_keeps_sp_and_wants_skills_paid_for`). Live: a fresh `imoq_mmo` and a joined game with `IMOQ_TEST_GATE=0,13,26 IMOQ_TEST_AUTOHIT=1 IMOQ_TEST_DRAIN=1`: the game logs `the server broke enemy N's protection: shown` and the server takes each drain. With `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_SPRING=1` instead, the server logs `spring took ... counted`. |
+| `IMOQ_TEST_DOWN=1` | On an mmo server's field, the first time one of its enemies comes within 800 of Kite he takes a hit of all his HP, once, so his AI party members fight on alone. Server side: `cargo test -p imoq_mmo enemies_choose_ai_party_members_too`. Live: a fresh `imoq_mmo` and a joined game (quick-start 1) with `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 IMOQ_TEST_FIGHT=1 IMOQ_TEST_DOWN=1`: the server logs `player 1's AI party member (slot N, ...) is here` for each, then `player 1 is down`; the game logs `IMOQ_TEST_DOWN: ... Kite goes down`, then `the server's enemy N: affect 1 (...) on` an AI member, again and again. |
+| `IMOQ_TEST_BBS_READ=1` | When The World's top page checks the board for NEW, every post the board lists is read first, as opening each would, and the log says what's left: `[bbs] IMOQ_TEST_BBS_READ: 64 posts listed, 0 unread: NEW off (the changelog's N posts: M unread, ...)`. To reach the top page: `--quick-start 1 --host --port 47950` with a test mod (`IMOQ_UI_MOD`, `IMOQ_TEST_UI_CLICKS=1`) that calls `menu.act("log_out")` once in town. |
+| `IMOQ_TEST_GATE_AGAIN=N` | With `IMOQ_TEST_GATE`: back in a town (a wipe's gate out), the same gate again, up to N times. Downed and back at once on an mmo server: a fresh `imoq_mmo` and a joined game (quick-start 1) with `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_FIGHT=1 IMOQ_TEST_DOWN=1 IMOQ_TEST_GATE_AGAIN=1`: the server logs `player 1 is down`, then on the return `N cleared spot(s) ready again: nobody was here`, and no `portal(s) cleared` for them. Server side: `cargo test -p imoq_mmo a_field_nobody_was_in_has_its_cleared_portals_back`. |
+| `IMOQ_TEST_DOWN_MEMBER=1` | Once in a fight, party member 2 takes a hit of all his HP, so he goes down the game's own way (with `IMOQ_TEST_PARTY_ADD=1`: the quick-start save has no party). For revivals: a test mod (with `IMOQ_TEST_UI_CLICKS=1`) then calls `menu.act("use_item", { category = 10, id = 5 })` (Resurrect) with no target once the fight is over, and he's back. |
+| `IMOQ_TEST_UI_CLICKS=1` | A UI mod's menu actions (`menu.act`, `ui.set_clipboard`...) count as the player's click, so a test mod can act without one. |
 | `IMOQ_TEST_INTO_DUNGEON=1` | With `IMOQ_TEST_GATE`: once Kite is free in the keyword field, into its first dungeon. |
 | `IMOQ_TEST_DUNGEON_HOPS=F:R,...` | In a keyword dungeon, every 20 s to the next floor F, room R (R -1: as the stairs leave Kite). |
 | `IMOQ_TEST_DUNGEON_HOPS_S=N` | Seconds between those hops (default 20), for a room's fight to play out. |
@@ -89,6 +100,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_USE=ID,PLACE` | On a server's field, every five seconds Kite uses that item's skill (178: an Antidote's) on the party member in that place (0 himself). The other games' logs say on whom they show it: `[actions] player 2: skill 178 (type 1) on themself` for 0, `on Kite` in the game of the one it was used on, `on a target` in a third's. |
 | `IMOQ_TEST_UNPAID=S` | Auto-hit casts skill S without reporting its SP cost to the dedicated server. Check for "not paid for" in the server log. |
 | `IMOQ_TEST_BODY=N` | Kite uses body N whatever the save or the F7 choice says (online builds): 0-17 the cast's, 18 on a mod's (`bodies.json`, in load order). For tests of a body or its moves. |
+| `IMOQ_TEST_WEAR=head,body,arm,leg` | Kite wears these once he's in a town as a Blademaster, Heavy Blade or Heavy Axeman (42 is heavy in each), to test what a class change takes off. The change itself: an `imoq_mmo` with a script that calls `player:set_class` in turn from `every`; the game logs `[class] before:` and `after:` with the class, gear, stats and bag, and the server's script gets the answer. |
 | `IMOQ_TEST_WARPS=F,F,...` | After `--warp-to`, Kite goes to each of these floors of its area in turn, as the stairs take him, each once he has stood free for 300 frames. On a party leader, the members follow each floor change: their logs say where they arrive (`[party] arrived on floor`). |
 | `IMOQ_TEST_CLASS=N` | Kite's class is N whatever the save says (online builds): 0 Twin Blade, 1 Blademaster, 2 Heavy Blade, 3 Heavy Axeman, 4 Long Arm, 5 Wavemaster. With `IMOQ_TEST_BODY`, a class on another class's body, for tests of the moves it borrows. |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |
@@ -246,6 +258,27 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
+### The other languages
+
+`--language french` (german, italian, spanish) reads the text from the European discs, looked for
+beside the exe, in its `isos` folder and beside `--iso`, and keeps it in `languages/NAME.zip`; later
+runs need no disc. The log says how many texts it found, and names any table it left in English.
+
+- The pictures with words come from Vol. 4's disc into the same pack (`DATA/...`, about 20 MB) and are mounted
+  over the base, under the mods. A pack without them is completed when the disc is there; until
+  then the pictures stay English. Check the title's fade-in, a news article, BATTLE MODE, a dungeon's map
+  (UP, DOWN), the login page, the game over screen, and the Epitaph in a new game's first scene.
+- A pack isn't rebuilt by itself: delete `languages/` after changing what `port/assets/language.cpp` reads.
+- Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 10 status, 28 the gate, 53 save),
+  screenshot at 700. Some menus (32, 36) need a shopkeeper and crash this way in every build.
+- Desktop: `to_desktop.txt` with `--deterministic`. Name entry: `1900:start,2000:up,2100:cross,
+  2500:start,2700:start,3200:cross,3600:cross,3900:cross,4200:cross`, the grid up at 4300.
+- Party chat: `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 --debug-auto-text`.
+- English must not change: the same runs without `--language`, pictures compared with an older build's.
+
+`tools/gen_language_tables.py` regenerates `port/assets/language_tables.inc`, which says where on the
+discs each text is. Run it after a text table is added, renamed or gains rows.
+
 ### Room changes: timing and walking
 
 `IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door
@@ -261,6 +294,20 @@ Descend and Ascend refuse with 3. The walker then attacks it, or Data Drains it 
 (area 17's Headhunter in floor 0 room 2) has taken a few swings. Before this, the hook teleported
 past the shut doors and the next room freed the enemy's model: back in its room, the game halted
 in `ccStream::GetChunkAdrsF`.
+
+`IMOQ_TEST_DOOR=N` walks Kite through a real door N times: he is stood a cell before one of his
+room's doors, lined up with its opening, turned to it with the camera behind him, and the stick is
+held forward until he is through and has run on a second. Every frame from the hold to 150 frames
+after the change is logged as `[door]`: Kite's place, facing, act and animation frame, the camera,
+and each party member's place relative to Kite (`ahead`, `right`). The tutorial field (Aqua Field,
+area 14) after G4 has doors with no fights on either side: copy `build/story-saves/vol1_g04` to the
+card's `BASLUS-20564DOTHACK` folder, renaming its `BASLUS-20564IMOQTEST` header file to match, and
+run `--quick-start 1 --warp-to 14:0`. For a party, `IMOQ_TEST_GATE=A,B,C` gates from town to those
+keywords, `IMOQ_TEST_PARTY_ADD=1` first invites up to two members Kite holds addresses for, and
+`IMOQ_TEST_INTO_DUNGEON=1` enters the field's dungeon (`IMOQ_TEST_GATE=0,13,28` with quick-start
+file 1's save). `IMOQ_TEST_DOOR_SHOTS=N` (SDL host) saves the first walk's next N rendered frames as
+`screenshotN.bmp` from a few frames before the door, to see the change itself; `IMOQ_ROOM_TIMING=1`
+logs each step of the change, ending with `picture let go` on Quick and Instant.
 
 ### After a game over: the desktop and The World again
 
@@ -356,8 +403,8 @@ runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` wi
 renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
 on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
 opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
-while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
-on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. `--warp-to`
+in a field or dungeon (with `--warp-to 17 --debug-strong` on the host the guest follows it there;
+while no member is in the same place the item is the host's at once, with no roll to choose in); `game.loot` and the `[loot]` lines show them. `--warp-to`
 goes by the area's own server's town first and the guest doesn't come along to it, so start both from a save
 whose last town is on that server (area 17: the first; the runner's `vol1_g12`), or the guest ends up
 alone in another server's field. A party fight that a player hosts: the runner hosts and leads

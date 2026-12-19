@@ -6,11 +6,13 @@
 #include "ps2/memory.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <vector>
 
 
 namespace ps2 {
@@ -398,6 +400,69 @@ int gate_preview_results(imoq_gate_preview* out, int max)
     return n;
 }
 } // namespace ps2
+
+namespace ps2 {
+// game.gate_find's scan (g_act_mutex): its server and columns, the next of their triples (in order:
+// column 1's slowest), the triples asked again (a preview that couldn't), and the answers not yet taken.
+int g_scan_server = -1;
+std::vector<int> g_scan_cols[3];
+size_t g_scan_next = 0, g_scan_total = 0, g_scan_answered = 0;
+std::vector<std::array<int, 3>> g_scan_again;
+std::vector<imoq_gate_preview> g_scan_done;
+
+void gate_scan_start(int server, const std::vector<int> (&columns)[3])
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    g_scan_server = server;
+    for (int c = 0; c < 3; c++) {
+        g_scan_cols[c] = columns[c];
+    }
+    g_scan_next = g_scan_answered = 0;
+    g_scan_total = columns[0].size() * columns[1].size() * columns[2].size();
+    g_scan_again.clear();
+    g_scan_done.clear();
+}
+
+size_t gate_scan_results(std::vector<imoq_gate_preview>& out)
+{
+    std::lock_guard<std::mutex> lock(g_act_mutex);
+    out.insert(out.end(), g_scan_done.begin(), g_scan_done.end());
+    g_scan_done.clear();
+    return g_scan_total - g_scan_answered;
+}
+} // namespace ps2
+
+extern "C" int imoq_gate_scan_take(int server, int ids[3])
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (server != ps2::g_scan_server) {
+        return 0;
+    }
+    if (!ps2::g_scan_again.empty()) {
+        std::copy(ps2::g_scan_again.back().begin(), ps2::g_scan_again.back().end(), ids);
+        ps2::g_scan_again.pop_back();
+        return 1;
+    }
+    if (ps2::g_scan_next >= ps2::g_scan_total) {
+        return 0;
+    }
+    size_t n = ps2::g_scan_next++, n2 = ps2::g_scan_cols[2].size(), n1 = ps2::g_scan_cols[1].size();
+    ids[0] = ps2::g_scan_cols[0][n / (n1 * n2)];
+    ids[1] = ps2::g_scan_cols[1][n / n2 % n1];
+    ids[2] = ps2::g_scan_cols[2][n % n2];
+    return 1;
+}
+
+extern "C" void imoq_gate_scan_done(const imoq_gate_preview* p)
+{
+    std::lock_guard<std::mutex> lock(ps2::g_act_mutex);
+    if (!p->ok) {
+        ps2::g_scan_again.push_back({ p->ids[0], p->ids[1], p->ids[2] });
+        return;
+    }
+    ps2::g_scan_answered++;
+    ps2::g_scan_done.push_back(*p);
+}
 
 extern "C" int imoq_gate_preview_take(int ids[3])
 {

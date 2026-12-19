@@ -45,6 +45,27 @@ pub struct Account {
     /// server runs the story itself, and from 7d writes it into the save it hands back.
     #[serde(default)]
     pub story: String,
+    /// The Springs of Myst the character has used, as the server keeps them: `[zone, game server]`,
+    /// the newest last, at most `SPRINGS_KEPT` (the game's `fountainRecord`, sdmng.cpp: the 101st
+    /// takes the oldest's place, and that spring is back). The game's save keeps its own.
+    #[serde(default)]
+    pub springs: Vec<[i32; 2]>,
+}
+
+/// How many used springs a character's record holds (`fountainRecord[100]`).
+pub const SPRINGS_KEPT: usize = 100;
+
+/// A used spring added to a character's record (`SetFountain`): kept once, the oldest dropped
+/// past `SPRINGS_KEPT`. Whether it was new.
+pub fn add_spring(springs: &mut Vec<[i32; 2]>, spring: [i32; 2]) -> bool {
+    if springs.contains(&spring) {
+        return false;
+    }
+    springs.push(spring);
+    if springs.len() > SPRINGS_KEPT {
+        springs.remove(0);
+    }
+    true
 }
 
 /// The Zeit Statue's five best times (`timeIdolRankStr`) and the player's own place in them
@@ -178,6 +199,7 @@ impl Store {
         db.execute_batch(SCHEMA).map_err(err)?;
         db.execute_batch(super::accounts::SCHEMA).map_err(err)?;
         db.execute_batch(super::roles::SCHEMA).map_err(err)?;
+        db.execute_batch(super::logins::SCHEMA).map_err(err)?;
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", []).map_err(err)?;
         let s = Store { db, path };
         if fresh {
@@ -271,6 +293,7 @@ impl Store {
                 "save" => a.save = v,
                 "time_ranks" => a.time_ranks = serde_json::from_str(&v).unwrap_or_default(),
                 "story" => a.story = v,
+                "springs" => a.springs = serde_json::from_str(&v).unwrap_or_default(),
                 _ => {}
             }
         }
@@ -278,12 +301,13 @@ impl Store {
     }
 
     /// An account's parts as their rows' text.
-    pub(super) fn part_values(account: &Account) -> std::io::Result<[(&'static str, String); 4]> {
+    pub(super) fn part_values(account: &Account) -> std::io::Result<[(&'static str, String); 5]> {
         Ok([
             ("characters", serde_json::to_string(&account.characters)?),
             ("save", account.save.clone()),
             ("time_ranks", serde_json::to_string(&account.time_ranks)?),
             ("story", account.story.clone()),
+            ("springs", serde_json::to_string(&account.springs)?),
         ])
     }
 
@@ -426,6 +450,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn used_springs_are_kept_as_the_game_does() {
+        let mut r = Vec::new();
+        assert!(add_spring(&mut r, [7, 0]));
+        assert!(!add_spring(&mut r, [7, 0]), "once");
+        assert!(add_spring(&mut r, [7, 1]), "the same words on another server: another spring");
+        for z in 0..SPRINGS_KEPT as i32 - 1 {
+            add_spring(&mut r, [100 + z, 0]);
+        }
+        assert_eq!(r.len(), SPRINGS_KEPT);
+        assert!(!r.contains(&[7, 0]), "the 101st takes the oldest's place");
+        assert!(r.contains(&[7, 1]));
+    }
+
+    #[test]
     fn saves_and_loads() {
         let dir = std::env::temp_dir().join(format!("imoq_store_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -433,6 +471,7 @@ mod tests {
         let mut a = Account { key: "abc-1".into(), characters: vec![Character { name: "Kite".into(), level: 5, ..Default::default() }], ..Default::default() };
         a.time_ranks = Some(TimeRanks { own: 2, entries: vec![("Kite".into(), 3600)] });
         a.story = "53544231".into();
+        a.springs = vec![[1_002_003, 0], [-5, 1]];
         s.save(&a).unwrap();
         assert_eq!(s.load("abc-1"), Some(a.clone()));
         assert_eq!(s.load("nobody"), None);

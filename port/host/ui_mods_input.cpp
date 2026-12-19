@@ -10,13 +10,11 @@
 #include "host/input.h"
 
 #include "include/pc_input.h"
+#include "ps2/auto_attack.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/targeting.h"
-#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu)
-#include "ps2/actions.h"
-#define IMOQ_UI_ACTIONS_INPUT 1
-#endif
 
+#include <cstdlib>
 #include <cstring>
 
 namespace host::ui_mods {
@@ -133,7 +131,6 @@ int l_target(lua_State* L)
     return 1;
 }
 
-#ifdef IMOQ_UI_ACTIONS_INPUT
 // input.use_skill(id [, key]) / input.use_item(category, id [, key]): Kite uses a skill or item he
 // has now, as the skill and item menus would but without one (port/game/actions.cpp), on the
 // character with that key when it may go there (as mouse-over casting), else the usual target. The
@@ -174,7 +171,6 @@ int l_use_item(lua_State* L)
     int id = static_cast<int>((luaL_checkinteger(L, 1) & 0xFFFF) << 16 | (luaL_checkinteger(L, 2) & 0xFFFF));
     return use_action(L, IMOQ_ACTION_ITEM, id, 3);
 }
-#endif
 
 // input.hover_target(key): the character whose frame is under the mouse this frame (call it each
 // frame it is). A skill or item the player then uses (input.use_skill, use_item) goes to it,
@@ -195,7 +191,28 @@ int l_hover_target(lua_State* L)
     return 0;
 }
 
-// input.allowed(): whether input.press would act now.
+// input.auto_attack(on): auto-attack on or off (port/game/auto_attack.cpp), whatever the Game
+// page's row says. Only on the player's click or a mod hotkey's press, as input.press; false when
+// it may not act. The game may still refuse (not in a field: it says so), and game.auto_attack says.
+int l_auto_attack(lua_State* L)
+{
+    Mod& m = mod_of(L);
+    bool on = lua_toboolean(L, 1) != 0;
+    if (!may_act(m)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    m.gesture = false; // (one action a click)
+    if (g_test_presses) {
+        g_test_presses->push_back(0x20000000u | (on ? 1u : 0u));
+    }
+    else {
+        imoq_auto_attack_request(on ? IMOQ_AUTO_ATTACK_ON : IMOQ_AUTO_ATTACK_OFF);
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 int l_allowed(lua_State* L)
 {
     lua_pushboolean(L, may_act(mod_of(L)));
@@ -298,10 +315,9 @@ void open_input(lua_State* L)
         { "actions", l_actions },
         { "target", l_target },
         { "hover_target", l_hover_target },
-#ifdef IMOQ_UI_ACTIONS_INPUT
+        { "auto_attack", l_auto_attack },
         { "use_skill", l_use_skill },
         { "use_item", l_use_item },
-#endif
         { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "input");
@@ -317,6 +333,12 @@ void input_set_state(const imoq_ui_state* s)
 
 bool may_act_menu(Mod& m)
 {
+#if IMOQ_TEST_SWITCHES
+    const char* test_clicks = std::getenv("IMOQ_TEST_UI_CLICKS");
+    if (test_clicks && *test_clicks && *test_clicks != '0' && !layout_mode()) {
+        return true;
+    }
+#endif
     if (!m.gesture || layout_mode()) {
         return false;
     }

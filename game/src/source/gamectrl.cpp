@@ -417,8 +417,7 @@ void ccThGameCtrl(ccTscb* tsm)
                         else {
                             f = 1;
                         }
-
-                        ccChar* lock = PC_TargetLock(); // a locked enemy (Tab: port/game/targeting.cpp)
+                        ccChar* lock = PC_TargetLock();
 
                         ccChangeCmndTarget(lock ? lock : ccSelectTarget(f));
                     }
@@ -707,15 +706,7 @@ void ccThGameCtrl(ccTscb* tsm)
                             }
 
                             else if (fn & 0xE0) {
-#ifdef PC_PORT
-                                // A Tab-locked enemy (port/game/targeting.cpp: held to 3000 away) beyond
-                                // the reach the game's own pick has (ccCheckTargetRange): no swing at the
-                                // air, as the original, which never targets one that far.
-                                if (cmndTarget == PC_TargetLock() && !PcLockInReach(cmnd, cmndTarget)) {
-                                }
-                                else
-#endif
-                                if (!ccSkillCheck(cmnd)) {
+                                if ((!cmndTarget || cmndTarget != PC_TargetLock() || PcLockInReach(cmnd, cmndTarget)) && !ccSkillCheck(cmnd)) {
                                     ccSkillRequest(cmnd, cmndTarget, 1);
                                     SetPlAttack(1, ccMenu);
                                     cmndTargetFix = 1;
@@ -1535,8 +1526,8 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     return ret;
 }
 
+extern "C" float PC_Widescreen2DScale(void);
 // Tag screen position; returns 0 behind the camera
-extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
     int ret;

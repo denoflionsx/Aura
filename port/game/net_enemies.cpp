@@ -37,10 +37,12 @@
 #include "source/common.h"
 #include "source/entctrl.h"
 #include "source/enemy.h"
+#include "source/event.h"
 #include "source/enetable.h"
 #include "source/player.h"
 #include "source/world.h"
 #include "source/world_man.h"
+#include <cstring>
 #include "source/gamectrl.h"
 #include "source/ccSaveData.h"
 #include "source/menu.h"
@@ -92,12 +94,14 @@ inline void wrap_delta(float* dx, float* dy)
     if (!game || !worldman || game->area == 0) {
         return;
     }
+    // (by as many field sizes as it takes: an mmo server's positions may be several away, as a
+    // player who walks one way across the seams counts on there)
     float w = worldman->maxx - worldman->minx, h = worldman->maxy - worldman->miny;
     if (w > 0.0f) {
-        *dx = *dx > w / 2.0f ? *dx - w : *dx < -w / 2.0f ? *dx + w : *dx;
+        *dx -= w * floorf(*dx / w + 0.5f);
     }
     if (h > 0.0f) {
-        *dy = *dy > h / 2.0f ? *dy - h : *dy < -h / 2.0f ? *dy + h : *dy;
+        *dy -= h * floorf(*dy / h + 0.5f);
     }
 }
 
@@ -123,6 +127,20 @@ bool in_field()
 bool shared()
 {
     return imoq_field_owner() >= 0;
+}
+
+// Kite's own AI party member in party slot 1 or 2 (BlackRose and the rest: not another player,
+// nor a copy of the party leader's NPC member), else null.
+ccChar* own_ai(int slot)
+{
+    if (slot < 1 || slot > 2) {
+        return nullptr;
+    }
+    ccChar* c = ccPartyManager.GetMemberChar(slot);
+    if (!c || c == ccPartyManager.GetMemberChar(0) || !c->personality || PC_NetMemberPeerOf(c) >= 0 || PC_NetNpcCopy(c)) {
+        return nullptr;
+    }
+    return c;
 }
 
 // Whether a player in state s is where Kite is.
@@ -377,6 +395,12 @@ bool make(Puppet& p, const imoq_enemy& t)
     for (int k = 0; k < 3; k++) {
         ep.pos[k] = t.pos[k];
     }
+    if (ccChar* kite = ccPartyManager.GetMemberChar(0)) { // (the copy nearest Kite)
+        float dx = t.pos[0] - kite->pos[0], dy = t.pos[1] - kite->pos[1];
+        wrap_delta(&dx, &dy);
+        ep.pos[0] = kite->pos[0] + dx;
+        ep.pos[1] = kite->pos[1] + dy;
+    }
     ep.pos[3] = 1.0f;
     ep.dirc[2] = t.dir;
     ep.param[0] = ep.param[1] = ep.param[2] = -1;
@@ -496,6 +520,36 @@ bool test_can_hit(ccChar* kite, ccChar* t)
 ccChar* boss_char();
 
 // IMOQ_TEST_AUTOHIT accepts 1 or a comma-separated list of skill IDs.
+void apply(ccChar* target, ccChar* by, int t, int p0, int p1, int p2); // (below)
+
+// IMOQ_TEST_DOWN=1 (testing): the first time a server's enemy comes within 800 of Kite, he
+// takes a hit of all his HP from it, once, so his AI party members fight on alone.
+void test_down()
+{
+    static int on = -1;
+    static bool done;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_TEST_DOWN");
+        on = e && *e && *e != '0' ? 1 : 0;
+    }
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    if (!on || done || !kite || kite->condition.dead || kite->HP <= 0 || !imoq_owner_is_server() || game->request[0]) {
+        return;
+    }
+    for (Puppet& p : g_pup) {
+        if (!p.e || !p.alive || p.target.dead) {
+            continue;
+        }
+        float dx = p.e->pos[0] - kite->pos[0], dy = p.e->pos[1] - kite->pos[1];
+        if (dx * dx + dy * dy < 800.0f * 800.0f) {
+            done = true;
+            ps2_log("[combat] IMOQ_TEST_DOWN: enemy %d is near: Kite goes down (HP %d)", p.id, kite->HP);
+            apply(kite, (ccChar*)p.e, 1, kite->HP, -1, 0);
+            return;
+        }
+    }
+}
+
 void test_hits()
 {
     static int autohit = -1;
@@ -956,6 +1010,7 @@ const int kKilled = 2000; // the leader's enemy id has died: experience and the 
 const int kProtect = 3000; // a member's hit wore enemy id's protection by p0 (p1: broke it)
 const int kOnNpc = 4000;   // + t: a member's hit (a heal, a revival) on the leader's NPC party member id
 const int kShield = 5000;  // the leader's enemy id shrugged a hit off: its shield (p0: 0 physical, 1 magic)
+const int kOnAi = 7000;    // + t: an mmo server's enemy id's affect t on Kite's AI party member in party slot p2
 
 // src: who UI mods' on("damage") says hit (by unless given; 0 none known), by: whom the hit mark faces.
 void show_hit(ccChar* target, ccChar* by, int t, int p0, ccChar* src = (ccChar*)-1)
@@ -1556,6 +1611,20 @@ void take_affects()
                 apply(npc, by ? by : npc, t - kOnNpc, p0, p1, p2);
             }
         }
+        else if (imoq_owner_is_server() && t >= kOnAi && t < kOnAi + 1000) {
+            // An mmo server's enemy chose Kite's AI party member (it has them as its game reports:
+            // send_ai) and its hit, condition or hold landed: taken here as the game's own would.
+            ccChar* m = own_ai(p2);
+            Puppet* p = id && id != kBossId ? puppet_id(id) : 0;
+            ccChar* by = p && ccCheckTarget((ccChar*)p->e) ? (ccChar*)p->e : nullptr;
+            if (m) {
+                static int logged;
+                if (logged++ < 20) {
+                    ps2_log("[combat] the server's enemy %d: affect %d (%d) on %s", id, t - kOnAi, p0, m->base && m->base->name ? m->base->name : "an AI member");
+                }
+                apply(m, by ? by : m, t - kOnAi, p0, p1, 0);
+            }
+        }
         else if (imoq_field_owning() && id == 0 && t < kShowOnly) { // a member's on Kite (a heal, a resurrection)
             ccChar* kite = ccPartyManager.GetMemberChar(0);
             ccChar* by = PC_NetMemberCharOf(peer);
@@ -1718,9 +1787,9 @@ void take_affects()
                 ccChar* mark = who ? who : kite; // (a server's: Kite's own hit, unless it says whose)
                 ccChar* src = mark;
                 if (imoq_owner_is_server() && p1 > 0) {
-                    // An mmo server's number says who hit (p1: their peer + 1; p2: an AI party member
+                    // An mmo server's number says who hit (p1: 0x100 and their id here; p2: an AI party member
                     // of theirs): Kite, his AI member, or another player's member here (else none).
-                    int hitter = p1 - 1;
+                    int hitter = p1 & 0xFF;
                     ccChar* ai = g_ai_by[p - g_pup];
                     src = hitter != imoq_self_id() ? PC_NetMemberCharOf(hitter)
                         : p2 && ai && ccCheckTarget(ai) ? ai
@@ -1871,7 +1940,7 @@ void start_roll(int item, const float* pos, const char* name, int opener)
     if (test_wrap > 0 && g_next_roll > test_wrap) {
         g_next_roll = 1;
     }
-    ps2_log("[loot] %s found: %d player(s) roll for it", name, count);
+    ps2_log("[loot] %s found, for %d player(s)", name, count);
     imoq_loot_start(id, item, pos, name, players, count);
 }
 
@@ -1929,11 +1998,19 @@ void take_field_uses()
 // menu, no item) whenever its room is here.
 struct UsedGim {
     float pos[3];
-    int what; // 0 a box, 1 the statue
+    int what; // 0 a box, 1 the statue, 2 a field's portal cleared (PC_NetCircleUsed)
 };
 UsedGim g_used[32];
 int g_used_n;
 int g_used_zone = -0x7FFFFFFF, g_used_floor = -2;
+
+// A field's circles as they went (cleared here, or taken away as the mmo server had them cleared:
+// PC_NetCircleGone), kept for this field so one the server says is back comes as it was.
+struct GoneCircle {
+    ccEntryParam ep;
+};
+GoneCircle g_gone_circles[16];
+int g_gone_circles_n;
 
 bool used_floor_here()
 {
@@ -1943,6 +2020,7 @@ bool used_floor_here()
         return true;
     }
     g_used_n = 0;
+    g_gone_circles_n = 0;
     g_used_zone = zone;
     g_used_floor = floor;
     return false;
@@ -1966,6 +2044,92 @@ void used_here(int what, const float* pos)
     }
 }
 
+void circle_gone(ccEntryObj* c)
+{
+    used_floor_here(); // (a new place: what was kept for the last one goes)
+    for (int i = 0; i < g_gone_circles_n; i++) {
+        float dx = g_gone_circles[i].ep.pos[0] - c->pos[0], dy = g_gone_circles[i].ep.pos[1] - c->pos[1];
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            return;
+        }
+    }
+    if (g_gone_circles_n < (int)(sizeof g_gone_circles / sizeof g_gone_circles[0])) {
+        g_gone_circles[g_gone_circles_n++].ep = c->entParam;
+    }
+}
+
+// kLoot 6, 3: the mmo server has a field's cleared portal back. It isn't cleared here any more
+// (PC_NetCircleUsed), and the circle comes again where it was, as the field made it, unless one
+// is there already.
+void circle_back(const float* pos)
+{
+    if (!g_entCtrl || !game || game->area != 1) {
+        return;
+    }
+    used_floor_here();
+    for (int i = 0; i < g_used_n;) {
+        float dx = g_used[i].pos[0] - pos[0], dy = g_used[i].pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (g_used[i].what == 2 && dx * dx + dy * dy < 200.0f * 200.0f) {
+            g_used[i] = g_used[--g_used_n];
+            continue;
+        }
+        i++;
+    }
+    ccEntryObj* mc = g_entCtrl->mcHead;
+    for (int i = 0; i < g_entCtrl->mcNum && mc; i++, mc = mc->next) {
+        float dx = mc->pos[0] - pos[0], dy = mc->pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            return; // (this game has it: never cleared here)
+        }
+    }
+    ccEntryParam ep;
+    bool kept = false;
+    for (int i = 0; i < g_gone_circles_n && !kept; i++) {
+        float dx = g_gone_circles[i].ep.pos[0] - pos[0], dy = g_gone_circles[i].ep.pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            ep = g_gone_circles[i].ep;
+            g_gone_circles[i] = g_gone_circles[--g_gone_circles_n];
+            kept = true;
+        }
+    }
+    if (!kept) { // (not seen here: a field's own circle, as its layout makes them)
+        ep.type = 1;
+        ep.id = 15;
+        ep.area = g_entCtrl->area;
+        ep.areaNum = g_entCtrl->areaNum;
+        ep.floor = g_entCtrl->floor;
+        ep.block = g_entCtrl->block;
+        ep.entRoot = 1;
+    }
+    for (int k = 0; k < 3; k++) {
+        ep.pos[k] = pos[k];
+    }
+    ep.pos[3] = 1.0f;
+    g_entCtrl->entryMagicCircle(&ep);
+    ps2_log("[combat] the server's portal at %.0f %.0f is back: its circle made again%s", pos[0], pos[1], kept ? "" : " (as a new one)");
+}
+
+// IMOQ_TEST_CIRCLE_USED (PC_NetCircleUsed): the circle it took away comes back.
+bool test_circle() // (read on first use: main drops testing switches in shipped builds before then)
+{
+    static const bool on = getenv("IMOQ_TEST_CIRCLE_USED") && atoi(getenv("IMOQ_TEST_CIRCLE_USED")) > 0;
+    return on;
+}
+float g_test_circle_pos[3];
+long g_test_circle_frame, g_test_circle_at = -1;
+
+void test_circle_back()
+{
+    g_test_circle_frame++;
+    if (test_circle() && g_test_circle_frame == g_test_circle_at) {
+        ps2_log("[debug] IMOQ_TEST_CIRCLE_USED: the circle at %.0f %.0f back", g_test_circle_pos[0], g_test_circle_pos[1]);
+        circle_back(g_test_circle_pos);
+    }
+}
+
 void open_used()
 {
     static int tick;
@@ -1975,6 +2139,9 @@ void open_used()
     ccChar* kite = ccPartyManager.GetMemberChar(0);
     for (int i = 0; i < g_used_n; i++) {
         const UsedGim& u = g_used[i];
+        if (u.what == 2) {
+            continue; // (a portal: gmcircle.cpp asks, PC_NetCircleUsed; its box may stand there)
+        }
         const int types = u.what == 1 ? 0x100000 | 0x200000 : kBoxTypes; // (a Zeit Statue's 0x200000)
         const float r = u.what == 1 ? 300.0f : 100.0f;
         ccEntryObj* obj = g_entCtrl->gimHead;
@@ -2006,8 +2173,17 @@ void take_loot()
                 start_roll(e.item, e.pos, e.name, e.from);
             }
             break;
-        case 6: // a served floor's box opened or statue used already
-            used_here(e.item, e.pos);
+        case 6: // a served floor's box opened or statue used already, or a field's portal cleared or back
+            if (e.item == 3) {
+                circle_back(e.pos);
+            }
+            else if (e.item == 4) { // a box opened without asking here: another party's, or ours with nobody to roll against
+                ps2_log("[loot] the box at %.0f %.0f opens, no roll to choose in", e.pos[0], e.pos[1]);
+                open_copy(e.pos);
+            }
+            else {
+                used_here(e.item, e.pos);
+            }
             break;
         case 2: // offered: every copy of the box opens, and Kite is asked (the party menu)
             open_copy(e.pos);
@@ -2033,7 +2209,7 @@ void take_loot()
                     choice = e.choices[i];
                 }
             }
-            if (who) {
+            if (who && e.n > 1) { // (nobody to roll against: just the item)
                 char line[72];
                 snprintf(line, sizeof line, TRG("enemies.roll_line", "%s! (%s %d)"), e.name, choice == 1 ? TRG("enemies.need", "need") : TRG("enemies.greed", "greed"), roll);
                 PC_NetBubble(who, line);
@@ -2116,9 +2292,10 @@ int PC_NetEnemyMain(ccEnemy* e)
                 ps2_log("[combat] the leader's enemy %d is %.0f away from where it shows: put there", p->id, sqrtf(dx * dx + dy * dy));
             }
         }
-        for (int k = 0; k < 3; k++) {
-            e->pos[k] = t.pos[k];
-        }
+        // (at the copy nearest where it shows: dx, dy are already folded)
+        e->pos[0] += dx;
+        e->pos[1] += dy;
+        e->pos[2] = t.pos[2];
         p->placed = true;
     }
     else { // toward the leader's, smoothing its updates (about every other frame)
@@ -2240,6 +2417,51 @@ int PC_NetCircleOpen(ccEntryObj* c, int near)
     return 0;
 }
 
+// gmcircle.cpp: a circle cleared here (its enemies beaten), kept for when the mmo server has it back.
+void PC_NetCircleGone(ccEntryObj* c)
+{
+    if (c && imoq_online_active() && in_field() && imoq_owner_is_server() && !imoq_field_owning()) {
+        circle_gone(c);
+    }
+}
+
+// gmcircle.cpp: whether this field's circle is one the mmo server has cleared (kLoot 6, 2: the
+// field it keeps has it used, waiting out its time; this game loaded the field fresh): it goes
+// at once, as a cleared one does, without counting as cleared again.
+int PC_NetCircleUsed(ccEntryObj* c)
+{
+    // IMOQ_TEST_CIRCLE_USED=1 (testing): the first circle asked about is taken as cleared, so a
+    // run alone shows one going as the server's would (docs/testing.md)
+    // (and 600 frames on it is back, as kLoot 6, 3 brings it: test_circle_back)
+    static ccEntryObj* test_one;
+    if (test_circle() && c && (!test_one || test_one == c)) {
+        test_one = c;
+        for (int k = 0; k < 3; k++) {
+            g_test_circle_pos[k] = c->pos[k];
+        }
+        g_test_circle_at = g_test_circle_frame + 600;
+        ps2_log("[debug] IMOQ_TEST_CIRCLE_USED: the circle at %.0f %.0f taken away", c->pos[0], c->pos[1]);
+        circle_gone(c);
+        return 1;
+    }
+    if (!c || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || imoq_field_owning() || !used_floor_here()) {
+        return 0;
+    }
+    for (int i = 0; i < g_used_n; i++) {
+        if (g_used[i].what != 2) {
+            continue;
+        }
+        float dx = g_used[i].pos[0] - c->pos[0], dy = g_used[i].pos[1] - c->pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < 200.0f * 200.0f) {
+            ps2_log("[combat] the circle at %.0f %.0f is cleared on the server: taken away", c->pos[0], c->pos[1]);
+            circle_gone(c);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // entctrl.cpp (ccEntryCtrl::entryEnemy): whether this game makes no enemies of its own now (a
 // member following the leader's fight), but for the leader's own as puppets.
 int PC_NetEnemyBlocked()
@@ -2273,6 +2495,9 @@ float PC_NetNearestPlayer(float* pos, float dist)
 // them, and only shows them land (the number and mark): its HP is the player's.
 int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
 {
+    if (by && target == ccPartyManager.GetMemberChar(0) && by->base && (by->base->type & kBoxTypes)) {
+        ps2_log("[combat] a box's trap on Kite: affect %d, %d", t, p0); // (a Risky Treasure's: gmbox.cpp invokeTrap)
+    }
     if (!g_applying) {
         note_claim(target, t, p0); // Kite's own heals and revivals (applied ones note theirs in apply)
     }
@@ -2346,7 +2571,15 @@ int PC_NetAffect(ccChar* target, ccChar* by, int t, int p0, int p1, int p2)
                 q2 |= 0x100; // (the server's AI_MEMBER)
                 g_ai_by[p - g_pup] = by; // (its number, when it comes, is the member's: show_hit)
             }
-            imoq_affect_send(-1, p->id, t, p0, p1, q2);
+            // A hold while a scene plays here (evmng.cpp: ccThEvHold, Orca's lesson holding the
+            // tutorial's Goblin) keeps the enemy still, not only in place: the game's thinks stop a
+            // held enemy only in a puppet show (enemy.cpp: mycon->hold && eventMng->puppetShow), and
+            // an mmo server has no show of its own (proto::HOLD_SCENE).
+            int q1 = p1;
+            if (t == 5 && imoq_owner_is_server() && eventMng && eventMng->puppetShow) {
+                q1 = 1;
+            }
+            imoq_affect_send(-1, p->id, t, p0, q1, q2);
             static int logged;
             if (logged++ < 20) {
                 ps2_log("[combat] a hit on the owner's enemy %d sent: type %d, %d", p->id, t, p0);
@@ -2539,11 +2772,37 @@ void PC_NetFoodPicked(ccChar* food, int item)
 
 void PC_NetSpringGift(ccChar* spring, int thrown, int gift)
 {
-    if (!spring || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || gift < 0) {
+    if (!imoq_online_active() || !in_field() || !imoq_owner_is_server() || gift < 0) {
         return;
     }
-    ps2_log("[loot] the spring at %.0f %.0f took %#x and gave %#x: told the server", spring->pos[0], spring->pos[1], thrown, gift);
-    imoq_spring_gift(spring->pos, thrown, gift);
+    // Where the spring is: the field's spring object (entctrl.cpp ccCheckFountain: entry id 20)
+    // nearest Kite, else Kite himself (its menu opens only beside it). The caller's object isn't
+    // read: by an honest gift's turn the spring's scene has removed it (gmetc.cpp: SetFountain,
+    // deleteCmnd), its memory freed, and 0,0 was sent from it: the server took the upgrade back
+    // as not near the spring (Expansive Haunted Sea of Sand, 2026-12-15).
+    ccChar* kite = ccPartyManager.GetMemberChar(0);
+    float* pos = 0;
+    float best = 1e30f;
+    ccEntryObj* obj = g_entCtrl ? g_entCtrl->gimHead : 0;
+    for (int i = 0; g_entCtrl && i < g_entCtrl->gimNum && obj; i++, obj = obj->next) {
+        if (obj->entParam.id != 20 || !kite) {
+            continue;
+        }
+        float dx = obj->pos[0] - kite->pos[0], dy = obj->pos[1] - kite->pos[1];
+        wrap_delta(&dx, &dy);
+        if (dx * dx + dy * dy < best) {
+            best = dx * dx + dy * dy;
+            pos = obj->pos;
+        }
+    }
+    if (!pos) {
+        pos = kite ? kite->pos : 0;
+    }
+    if (!pos) {
+        return;
+    }
+    ps2_log("[loot] the spring at %.0f %.0f took %#x and gave %#x: told the server", pos[0], pos[1], thrown, gift);
+    imoq_spring_gift(pos, thrown, gift);
 }
 
 // menu.cpp (TimeIdolMenu): the Zeit Statue's prizes, frames after leaving town (kLoot 9; its
@@ -2662,56 +2921,25 @@ int PC_NetCircleSpawns()
 }
 
 // net_presence.cpp (PC_NetFrame), each frame.
-void PC_NetEnemiesFrame()
+// An mmo server's field: Kite's AI party members, for its enemies to choose as the game's choose
+// any party member (without, they had nobody once every player was down). 10 a second; none
+// said once (mmo/server/src/proto.rs: parse_ai reads it).
+namespace {
+#pragma pack(push, 1)
+struct AiNote {
+    uint8_t slot;
+    int8_t job;
+    int16_t weapon, level, hp, maxhp, sp;
+    int16_t elm[16]; // ccSpcParam::elm: battle stats, attributes, tolerances
+    int16_t equip[4];
+    float pos[3];
+    float dir; // dirc[2]
+};
+#pragma pack(pop)
+static_assert(sizeof(AiNote) == 68, "kAi's member");
+
+void test_openbox(int frame)
 {
-    static int frame;
-    frame++;
-    boss_char(); // (logs a boss starting)
-    forget_all_on_move();
-    if (imoq_online_active() && in_field()) {
-        PC_HitDump(); // (IMOQ_TEST_HITDUMP)
-        test_hits(); // the testing switches (a player's game, an owner's, or one alone)
-    }
-    if (!imoq_online_active() || !in_field() || !shared()) {
-        g_member_n = 0;
-        if (g_mirror) {
-            g_mirror = false;
-            drop_all();
-        }
-        g_opened_n = 0;
-        return;
-    }
-    if (imoq_field_owning()) {
-        refresh_members();
-        if (member_here(0, 0) && imoq_net_pace(IMOQ_PACE_ENEMIES)) { // (20 a second by the clock)
-            lead();
-        }
-        send_boss(frame);
-        // Tests: IMOQ_TEST_LOOT=N, a roll for a Health Drink (category 10, id 0) every N frames
-        // while a member is here, as if Kite opened a box (docs/testing.md).
-        static const int test_loot = getenv("IMOQ_TEST_LOOT") ? atoi(getenv("IMOQ_TEST_LOOT")) : 0;
-        if (test_loot > 0 && frame % test_loot == 0 && member_here(0, 0)) {
-            ccChar* kite = ccPartyManager.GetMemberChar(0);
-            const char* name = ccGetItemName(10, 0);
-            if (kite) {
-                start_roll(10 << 16, kite->pos, name ? name : "?", imoq_self_id());
-            }
-        }
-        take_affects();
-        take_loot();
-        take_field_uses();
-        return;
-    }
-    take_circles();
-    follow();
-    take_affects();
-    follow_boss();
-    hp_authority();
-    sp_authority();
-    cond_authority();
-    take_loot();
-    open_used();
-    take_field_uses();
     // IMOQ_TEST_OPENBOX=1 (testing): a box within reach is opened as the item menu opens one
     // (menu.cpp: ItemBoxMenu, PC_NetLootBox and PC_NetLootOpened), with a Spiral Edge in it.
     // =2: the game's own way instead (the box made Kite's target, then Action), a few tries each;
@@ -2757,6 +2985,109 @@ void PC_NetEnemiesFrame()
             PC_NetLootOpened((0 << 16) | 60);
         }
     }
+}
+
+void send_ai()
+{
+    static int tick;
+    static int said = -1;
+    if (!imoq_owner_is_server() || game->request[0] || !imoq_net_pace(IMOQ_PACE_AI) || (++tick & 1)) {
+        return;
+    }
+    AiNote m[2];
+    int n = 0;
+    for (int slot = 1; slot <= 2; slot++) {
+        ccChar* c = own_ai(slot);
+        if (!c) {
+            continue;
+        }
+        ccSpcParam* sp = (ccSpcParam*)c->personality;
+        AiNote& a = m[n++];
+        std::memset(&a, 0, sizeof a);
+        a.slot = (uint8_t)slot;
+        a.job = (int8_t)sp->job;
+        a.weapon = (int16_t)sp->equipment.weapon;
+        a.level = (int16_t)sp->base.level;
+        a.hp = (int16_t)(c->HP < 0 ? 0 : c->HP);
+        a.maxhp = (int16_t)c->maxHP;
+        a.sp = (int16_t)(c->SP < 0 ? 0 : c->SP);
+        static_assert(sizeof sp->elm == sizeof a.elm, "ccSpcParam::elm");
+        std::memcpy(a.elm, &sp->elm, sizeof a.elm);
+        a.equip[0] = (int16_t)sp->equipment.head;
+        a.equip[1] = (int16_t)sp->equipment.body;
+        a.equip[2] = (int16_t)sp->equipment.arm;
+        a.equip[3] = (int16_t)sp->equipment.leg;
+        for (int k = 0; k < 3; k++) {
+            a.pos[k] = c->pos[k];
+        }
+        a.dir = c->dirc[2];
+    }
+    if (n == 0 && said == 0) {
+        return;
+    }
+    if (n != said) {
+        ps2_log("[combat] %d AI party member%s to the server", n, n == 1 ? "" : "s");
+    }
+    said = n;
+    imoq_ai_send(m, n, n * (int)sizeof(AiNote));
+}
+} // namespace
+
+void PC_NetEnemiesFrame()
+{
+    static int frame;
+    frame++;
+    boss_char(); // (logs a boss starting)
+    forget_all_on_move();
+    test_circle_back();
+    if (imoq_online_active() && in_field()) {
+        PC_HitDump(); // (IMOQ_TEST_HITDUMP)
+        test_hits(); // the testing switches (a player's game, an owner's, or one alone)
+        test_down();
+    }
+    if (!imoq_online_active() || !in_field() || !shared()) {
+        g_member_n = 0;
+        if (g_mirror) {
+            g_mirror = false;
+            drop_all();
+        }
+        g_opened_n = 0;
+        return;
+    }
+    if (imoq_field_owning()) {
+        refresh_members();
+        if (member_here(0, 0) && imoq_net_pace(IMOQ_PACE_ENEMIES)) { // (20 a second by the clock)
+            lead();
+        }
+        send_boss(frame);
+        // Tests: IMOQ_TEST_LOOT=N, a roll for a Health Drink (category 10, id 0) every N frames
+        // in a field, as if Kite opened a box (docs/testing.md).
+        static const int test_loot = getenv("IMOQ_TEST_LOOT") ? atoi(getenv("IMOQ_TEST_LOOT")) : 0;
+        if (test_loot > 0 && frame % test_loot == 0) {
+            ccChar* kite = ccPartyManager.GetMemberChar(0);
+            const char* name = ccGetItemName(10, 0);
+            if (kite) {
+                start_roll(10 << 16, kite->pos, name ? name : "?", imoq_self_id());
+            }
+        }
+        take_affects();
+        take_loot();
+        take_field_uses();
+        test_openbox(frame);
+        return;
+    }
+    take_circles();
+    follow();
+    send_ai();
+    take_affects();
+    follow_boss();
+    hp_authority();
+    sp_authority();
+    cond_authority();
+    take_loot();
+    open_used();
+    take_field_uses();
+    test_openbox(frame);
     imoq_drop d;
     while (imoq_drop_take(&d)) {
         if (!g_mirror) {

@@ -1,4 +1,5 @@
 #include <vector>
+#include "pc_language.h"
 #include "pc_room.h"
 #include "pc_hud.h"
 
@@ -7895,6 +7896,7 @@ offset:
         nxt[3] = -1.5707964f;
         break;
     }
+    PC_RoomDoorTaken(nxt); // (port: seamless door changes, pc_room.h)
 enter:
 
     SetRoom(level, next);
@@ -8097,12 +8099,12 @@ void DUNGEON::DrawMap()
         if (UpRoom[level] != NoRoom() && minimap[level][UpRoom[level]].flag == 1) {
             x = MapPixelX(this, startpos[level][0][0]);
             y = MapPixelY(startpos[level][0][1]);
-            map1->SetTexPos(233, 45, 1);
-            map1->SetTexelSize(14, 10);
-            map1->SetDrawSize(14.0f, 10.0f);
+            map1->SetTexPos(PC_LocPicture(233, 54, 104, 205, 147), PC_LocPicture(45, 245, 245, 245, 245), 1);
+            map1->SetTexelSize(PC_LocPicture(14, 35, 30, 20, 40), 10);
+            map1->SetDrawSize(PC_LocPicture(14.0f, 35.0f, 30.0f, 20.0f, 40.0f), 10.0f);
             map1->SetPos(x * 2 - sx, y * 2 - sy);
             map1->rot = 0.0f;
-            map1->SetCenter(-6.0f, -5.0f);
+            map1->SetCenter(PC_LocPicture(-6.0f, -17.0f, -15.0f, -10.0f, -20.0f), -5.0f);
             map1->SetAlpha(alpha);
             if (type != 8 && type != 9) {
                 map1->MakePacket(0, 1);
@@ -8115,12 +8117,12 @@ void DUNGEON::DrawMap()
         if (DownRoom[level] != NoRoom() && minimap[level][DownRoom[level]].flag == 1) {
             x = MapPixelX(this, startpos[level][1][0]);
             y = MapPixelY(startpos[level][1][1]);
-            map1->SetTexPos(225, 19, 1);
-            map1->SetTexelSize(29, 10);
-            map1->SetDrawSize(29.0f, 10.0f);
+            map1->SetTexPos(PC_LocPicture(225, 56, 113, 205, 151), PC_LocPicture(19, 229, 229, 227, 229), 1);
+            map1->SetTexelSize(PC_LocPicture(29, 30, 12, 20, 33), PC_LocPicture(10, 10, 10, 12, 10));
+            map1->SetDrawSize(PC_LocPicture(29.0f, 30.0f, 12.0f, 20.0f, 33.0f), PC_LocPicture(10.0f, 10.0f, 10.0f, 12.0f, 10.0f));
             map1->SetPos(x * 2 - sx, y * 2 - sy);
             map1->rot = 0.0f;
-            map1->SetCenter(-15.0f, -5.0f);
+            map1->SetCenter(PC_LocPicture(-15.0f, -15.0f, -6.0f, -10.0f, -16.0f), -5.0f);
             map1->SetAlpha(alpha);
             map1->MakePacket(0, 1);
             PC_UiMapIcon(4, x * 2 - sx, y * 2 - sy, 0, 0, startpos[level][1], 0); // (the way down)

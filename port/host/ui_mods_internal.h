@@ -3,6 +3,7 @@
 #pragma once
 
 #include <ctime>
+#include "ps2/actions.h"
 #include "ps2/ui_state.h"
 
 #include <imgui.h>
@@ -118,6 +119,7 @@ void open_menu(lua_State* L);
 void menu_set_state(const imoq_ui_state* s);
 void push_key_items_options(lua_State* L, const imoq_ui_state& s); // game.key_items, game.options (ui_mods_menu.cpp)
 int l_gate_status(lua_State* L); // game.gate_status (ui_mods_menu.cpp: it resolves words as menu.act("gate") does)
+int l_gate_find(lua_State* L);   // game.gate_find (ui_mods_menu.cpp)
 // Whether the open menu is one a mod that draws replaced (frame(): published to the game).
 bool menu_replaced_now(const std::vector<const Mod*>& drawing);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
@@ -194,12 +196,9 @@ void push_place(lua_State* L, const imoq_ui_state& s);
 // ui.world_to_screen (ui_mods_game.cpp) and the snapshot's camera it uses.
 int l_world_to_screen(lua_State* L);
 void world_set_state(const imoq_ui_state* s);
-#if __has_include("ps2/actions.h")
-#include "ps2/actions.h"
 // Tests: game.actions' list from these (null: the game's own).
 void set_test_actions(const imoq_action_entry* e, int n);
 bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_game.cpp)
-#endif
 
 // Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
 // (mod, id).

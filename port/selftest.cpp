@@ -316,6 +316,11 @@ extern "C" int imoq_ui_skill_info_get(int, imoq_ui_skill_info*)
     return 0;
 }
 
+extern "C" int imoq_ui_enemy_info_get(int, imoq_ui_enemy_info*)
+{
+    return 0;
+}
+
 extern "C" int imoq_ui_item_info_get(int, int, imoq_ui_item_info*)
 {
     return 0;

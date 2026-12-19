@@ -71,5 +71,20 @@ static const PcTextTable pcTextTables_itemlist[] = {
     { "idolSubItemList3", (void*)&idolSubItemList3, sizeof(idolSubItemList3), "i", 0, 0, 0 },
     { "idolSubItemList4", (void*)&idolSubItemList4, sizeof(idolSubItemList4), "i", 0, 0, 0 },
     { "idolSubItemList", (void*)&idolSubItemList, sizeof(idolSubItemList), "p", 0, 0, 0 },
+    { "vol1_idolItemList30", (void*)&vol1_idolItemList30, sizeof(vol1_idolItemList30), "i", 0, 0, 0 },
+    { "vol1_idolItemList31", (void*)&vol1_idolItemList31, sizeof(vol1_idolItemList31), "i", 0, 0, 0 },
+    { "vol1_idolItemList32", (void*)&vol1_idolItemList32, sizeof(vol1_idolItemList32), "i", 0, 0, 0 },
+    { "vol1_idolItemList33", (void*)&vol1_idolItemList33, sizeof(vol1_idolItemList33), "i", 0, 0, 0 },
+    { "vol1_idolItemList34", (void*)&vol1_idolItemList34, sizeof(vol1_idolItemList34), "i", 0, 0, 0 },
+    { "vol1_idolItemList35", (void*)&vol1_idolItemList35, sizeof(vol1_idolItemList35), "i", 0, 0, 0 },
+    { "vol1_idolItemList40", (void*)&vol1_idolItemList40, sizeof(vol1_idolItemList40), "i", 0, 0, 0 },
+    { "vol1_idolItemList41", (void*)&vol1_idolItemList41, sizeof(vol1_idolItemList41), "i", 0, 0, 0 },
+    { "vol1_idolItemList42", (void*)&vol1_idolItemList42, sizeof(vol1_idolItemList42), "i", 0, 0, 0 },
+    { "vol1_idolItemList43", (void*)&vol1_idolItemList43, sizeof(vol1_idolItemList43), "i", 0, 0, 0 },
+    { "vol1_idolItemList44", (void*)&vol1_idolItemList44, sizeof(vol1_idolItemList44), "i", 0, 0, 0 },
+    { "vol1_idolItemList45", (void*)&vol1_idolItemList45, sizeof(vol1_idolItemList45), "i", 0, 0, 0 },
+    { "vol1_idolSubItemList4", (void*)&vol1_idolSubItemList4, sizeof(vol1_idolSubItemList4), "i", 0, 0, 0 },
+    { "vol1_idolItemList", (void*)&vol1_idolItemList, sizeof(vol1_idolItemList), "p", 0, 0, 0 },
+    { "vol1_idolSubItemList", (void*)&vol1_idolSubItemList, sizeof(vol1_idolSubItemList), "p", 0, 0, 0 },
 };
-static PcTextRegistrar pcTextRegistrar_itemlist("itemlist", pcTextTables_itemlist, 68);
+static PcTextRegistrar pcTextRegistrar_itemlist("itemlist", pcTextTables_itemlist, 83);

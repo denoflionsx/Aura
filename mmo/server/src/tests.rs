@@ -116,6 +116,10 @@ const PICK_FIRST: [u8; 3] = [proto::K_SLOT_DO, proto::SLOT_PICK, 1];
 fn a_player_gets_a_field_its_enemies_and_their_experience() {
     let mut s = server("field");
     let addr = s.host.local_addr().unwrap();
+    // (someone joined before, so the server's id for the player isn't their own game's for
+    // themselves, 1: what names a player in a message must be told as the latter)
+    let mut first = Guest::connect(addr, "First", ONLINE_BUILD, "f").unwrap();
+    run(&mut s, &mut first, &mut Vec::new(), 30, |_, _| {}, |h| !h.is_empty());
     let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
     let mut heard = Vec::new();
     // joining: kServer from the host, keeping characters (its id follows)
@@ -140,6 +144,7 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
         },
         |h| h.iter().any(|(p, d)| *p != HOST && *d == serve)
     ));
+    assert!(s.host.peers().iter().any(|(p, n)| n == "Kite" && *p != g.id as Peer), "the server numbers the player otherwise");
     let owner = heard.iter().find(|(_, d)| *d == serve).unwrap().0;
     assert!(heard.iter().any(|(p, d)| *p == owner && d[0] == proto::K_SERVER), "the field's peer says it is a server");
 
@@ -220,8 +225,8 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
     assert!(dead_listed(&heard), "the dying enemy was listed dead, playing its death");
     assert!(heard.iter().any(|(p, d)| *p == owner && Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[0] != 0)), "the hitter is told the server's number");
     assert!(
-        heard.iter().any(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[1] == g.id as i32 + 1 && a.p[2] == 0)),
-        "the shown number says who hit (their peer + 1; not an AI member)"
+        heard.iter().any(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[1] == proto::SHOWN_BY | g.id as i32 && a.p[2] == 0)),
+        "the shown number says who hit (their own id in their game; not an AI member)"
     );
     run(&mut s, &mut g, &mut heard, 20, |_, _| {}, |_| false); // (a few snapshots more)
     let killed_at = heard.iter().position(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_KILLED && a.id == id)).unwrap();
@@ -454,10 +459,11 @@ fn boxes_hold_what_the_server_rolls() {
     let (code, name) = f.drops[0].item.clone().unwrap();
     assert!(out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::drop(0, 1, f.drops[0].num, [-1, code, -1, -1], [500.0, 0.0, 0.0], 0.0))));
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not the server's"))), "{out:?}");
-    assert_eq!(f.rolls[0].item, code);
-    assert_eq!(f.rolls[0].name, name);
+    let m = proto::loot_result(1, code, Some(1), &[(1, 1, 0)], &name).0;
+    let got = out.iter().find_map(|o| if let Out::Naming { peer: 1, data, .. } = o { (data[1] == proto::LOOT_RESULT).then(|| data.clone()) } else { None }).expect("a result");
+    assert_eq!((&got[4..8], &got[got.len() - name.len()..]), (&m[4..8], name.as_bytes()));
 }
 
 #[test]
@@ -611,19 +617,69 @@ fn data_drain_boxes_and_rolls() {
     assert!(out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == drop)), "{out:?}");
     assert_eq!(f.drops.len(), 1);
     // opened where the server left none: refused
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [2000.0, 0.0, 0.0], name: "Herb".into() });
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [2000.0, 0.0, 0.0], name: "Herb".into() });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused"))));
     // opened there (the player near): offered, chosen, won
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
-    let out = f.take_loot(1, proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
-    let offer = out.iter().find_map(|o| if let Out::To { peer: 1, data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| data.clone()) } else { None }).expect("an offer");
+    let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
+    // (nobody to roll against: their box opens and it's theirs, with no offer)
+    let loot: Vec<u8> = out.iter().filter_map(|o| if let Out::To { data, .. } = o { (data[0] == proto::K_LOOT).then(|| data[1]) } else { None }).collect();
+    assert_eq!(loot, vec![proto::LOOT_GONE], "{out:?}");
     assert!(f.drops.is_empty());
-    let rid = u16::from_le_bytes([offer[2], offer[3]]);
-    let out = f.take_loot(1, proto::Loot::Choice { id: rid, choice: 1 });
     let (result, ids) = out.iter().find_map(|o| if let Out::Naming { peer: 1, data, ids } = o { (data[1] == proto::LOOT_RESULT).then(|| (data.clone(), ids.clone())) } else { None }).expect("a result");
     assert_eq!(i32::from_le_bytes([result[4], result[5], result[6], result[7]]), 60);
     assert_eq!(ids.first(), Some(&(8, 1)), "the player won (byte 8, written per receiver)");
     assert!(f.rolls.is_empty());
+}
+
+#[test]
+fn a_field_box_is_rolled_for_by_the_openers_party_alone() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    // 1 and 2 are a party (with 9, who is elsewhere); 3 plays alone in the same field
+    for id in 1..=3 {
+        f.enter(Player::new(&t, id, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+    }
+    for _ in 0..field::ENTRY_FRAMES {
+        f.step();
+    }
+    let to = |out: &[Out], peer: Peer, kind: u8| out.iter().filter(|o| matches!(o, Out::To { peer: p, data, .. } if *p == peer && data[0] == proto::K_LOOT && data[1] == kind)).count();
+    let results = |out: &[Out], peer: Peer| out.iter().filter(|o| matches!(o, Out::Naming { peer: p, data, .. } if *p == peer && data[1] == proto::LOOT_RESULT)).count();
+    let drop_box = |f: &mut Field| {
+        f.zone.events.push(imoq_world::Event::Dropped { enemy: 1, gimmick: 0, pos: [300.0, 0.0, 0.0], dir: 0.0 });
+        f.step();
+        assert_eq!(f.drops.last().unwrap().told.len(), 3, "all three games have the box");
+    };
+    let open = || proto::Loot::Opened { item: 60, pos: [300.0, 0.0, 0.0], name: "Herb".into() };
+
+    // a party member opens it: both members are offered it, the third only sees it open
+    drop_box(&mut f);
+    let out = f.take_loot(2, &[1, 9], open());
+    assert_eq!([1, 2, 3, 9].map(|p| to(&out, p, proto::LOOT_OFFER)), [1, 1, 0, 0]);
+    assert_eq!([1, 2, 3, 9].map(|p| to(&out, p, proto::LOOT_GONE)), [0, 0, 1, 0]);
+    assert!(out.iter().any(|o| matches!(o, Out::To { peer: 3, data, .. } if data[1] == proto::LOOT_GONE && data[4] == 4)));
+    let id = f.rolls[0].id;
+    assert_eq!(f.rolls[0].players, vec![2, 1]);
+    // the third's choice doesn't count, and the result is the party's
+    f.take_loot(3, &[], proto::Loot::Choice { id, choice: 1 });
+    f.take_loot(1, &[2, 9], proto::Loot::Choice { id, choice: 2 });
+    let out = f.take_loot(2, &[1, 9], proto::Loot::Choice { id, choice: 1 });
+    assert!(f.rolls.is_empty());
+    assert_eq!([1, 2, 3].map(|p| results(&out, p)), [1, 1, 0]);
+
+    // the one alone opens the next: theirs alone, the party sees it open
+    drop_box(&mut f);
+    let out = f.take_loot(3, &[], open());
+    // (nobody to roll against: no offer, the item is theirs at once)
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_OFFER)), [0, 0, 0]);
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_GONE)), [1, 1, 1]);
+    assert_eq!([1, 2, 3].map(|p| results(&out, p)), [0, 0, 1]);
+    assert!(f.rolls.is_empty());
+
+    // a party whose other member isn't in the field: the same
+    drop_box(&mut f);
+    let out = f.take_loot(3, &[9], open());
+    assert_eq!((to(&out, 3, proto::LOOT_OFFER), results(&out, 3)), (0, 1));
 }
 
 #[test]
@@ -948,24 +1004,27 @@ fn a_floor_box_opens_once_for_the_party_and_the_statue_is_used_once() {
     let to = |out: &[Out], peer: Peer, kind: u8| out.iter().filter(|o| matches!(o, Out::To { peer: p, data, .. } if *p == peer && data[0] == proto::K_LOOT && data[1] == kind)).count();
     let opened = |item: i32, pos: [f32; 3]| proto::Loot::Opened { item, pos, name: "Potion".into() };
     // player 1 opens the box: everyone hears it is open, and the room's players roll
-    let out = f.take_loot(1, opened(0x60, [1010.0, 990.0, 80.0]));
+    let out = f.take_loot(1, &[], opened(0x60, [1010.0, 990.0, 80.0]));
     assert_eq!(f.used.boxes.iter().copied().collect::<Vec<_>>(), vec![1]);
-    assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (1, 1));
-    assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 2, proto::LOOT_OFFER)), (1, 0), "only room 0 rolls");
+    // (1 is alone in the room: the box opens for them, with no roll to choose in)
+    assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (2, 1));
+    assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 2, proto::LOOT_OFFER)), (0, 0));
+    assert!(out.iter().any(|o| matches!(o, Out::Naming { peer: 1, data, .. } if data[1] == proto::LOOT_RESULT)), "theirs");
+    assert!(!out.iter().any(|o| matches!(o, Out::Naming { peer: 2, .. })));
     // again (its copy in another game, or a replay): open already, no roll
-    let out = f.take_loot(1, opened(0x60, box_at));
+    let out = f.take_loot(1, &[], opened(0x60, box_at));
     assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 1, proto::LOOT_GONE)), (0, 1));
     // where the floor has no box: refused
-    let out = f.take_loot(1, opened(0x60, [700.0, 700.0, 0.0]));
+    let out = f.take_loot(1, &[], opened(0x60, [700.0, 700.0, 0.0]));
     assert_eq!(to(&out, 1, proto::LOOT_OFFER) + to(&out, 1, proto::LOOT_GONE), 0);
     // the statue from another room, far off: refused
-    f.take_loot(1, proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
+    f.take_loot(1, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
     assert!(!f.used.statue);
     // by player 2, in its room though their last position is 1000 away (a warp): used for everyone, once
-    let out = f.take_loot(2, proto::Loot::Statue { pos: statue_at, items: vec![0x60, 0x61, 0x10001] });
+    let out = f.take_loot(2, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60, 0x61, 0x10001] });
     assert!(f.used.statue);
     assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (1, 1));
-    let out = f.take_loot(2, proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
+    let out = f.take_loot(2, &[], proto::Loot::Statue { pos: statue_at, items: vec![0x60] });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("again"))));
     // a player arriving later hears both, once their game has the floor
     f.enter(player(3, [0.0; 3]));
@@ -1011,13 +1070,13 @@ fn breakables_count_once_a_visit_and_the_zeit_statue_judges_its_prizes() {
     }
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let broke = |item: i32| proto::Loot::Broke { item, pos: [2003.0, 998.0, 0.0] };
-    assert!(counted(&f.take_loot(1, broke(0x2_000C))), "a breakable's item");
-    assert!(!counted(&f.take_loot(1, broke(0x2_000C))), "the same one again before leaving the room");
+    assert!(counted(&f.take_loot(1, &[], broke(0x2_000C))), "a breakable's item");
+    assert!(!counted(&f.take_loot(1, &[], broke(0x2_000C))), "the same one again before leaving the room");
     f.room_changed(1);
-    assert!(!counted(&f.take_loot(1, broke(0x2_0040))), "an item it doesn't give");
+    assert!(!counted(&f.take_loot(1, &[], broke(0x2_0040))), "an item it doesn't give");
     f.room_changed(1);
-    assert!(counted(&f.take_loot(1, broke(0x2_000F))), "back in the room: its breakables are back");
-    assert!(!counted(&f.take_loot(1, proto::Loot::Broke { item: 0x2_000C, pos: [500.0, 500.0, 0.0] })), "where there is none");
+    assert!(counted(&f.take_loot(1, &[], broke(0x2_000F))), "back in the room: its breakables are back");
+    assert!(!counted(&f.take_loot(1, &[], proto::Loot::Broke { item: 0x2_000C, pos: [500.0, 500.0, 0.0] })), "where there is none");
 
     // the Zeit Statue: 3:30 after leaving town by both counts, with a list of 2:00 ... 6:00
     let mut ranks = imoq_mmo_store_ranks();
@@ -1088,9 +1147,9 @@ fn story_events() -> Events {
     e
 }
 
-#[test]
-fn a_players_story_runs_on_the_server() {
-    let mut s = server("story");
+/// A server running the story of a player who joined and saved their first character.
+fn story_server(name: &str) -> (Server, Guest, Vec<(Peer, Vec<u8>)>) {
+    let mut s = server(name);
     s.events = Some(Arc::new(story_events()));
     let addr = s.host.local_addr().unwrap();
     let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
@@ -1109,6 +1168,12 @@ fn a_players_story_runs_on_the_server() {
     }
     assert!(run(&mut s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_CHARACTER, proto::CHAR_SAVED])));
     assert!(heard.iter().any(|(_, d)| *d == vec![proto::K_STORY_ON, 1]), "the server runs their story from their first save");
+    (s, g, heard)
+}
+
+#[test]
+fn a_players_story_runs_on_the_server() {
+    let (mut s, mut g, mut heard) = story_server("story");
     let step = |grp: i16, ev: i16| move |d: &Vec<u8>| d.len() == 14 && d[0] == proto::K_MEMBER && d[1] == proto::NOTE_STEP && d[2..4] == grp.to_le_bytes() && d[4..6] == ev.to_le_bytes();
     let phase = |p: i16| move |d: &Vec<u8>| d.len() == 12 && d[0] == proto::K_MEMBER && d[1] == proto::NOTE_PHASE && d[10..12] == p.to_le_bytes();
     // the load's phase 0 in a field: step 0, then phase 1 for the players' loads
@@ -1133,6 +1198,53 @@ fn a_players_story_runs_on_the_server() {
     g.send(HOST, APP_CHANNEL, &[proto::K_STORY_INPUT, proto::INPUT_BBS, 3, 0, 0, 0, 3], true);
     run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
     assert_eq!(s.stories.values().next().unwrap().runner.story.bbs(3, 0), 0);
+    // dropped out mid-fight (a crash): the step whose enemy still lives is unplayed, so it plays
+    // again next time; one whose enemy died stays played
+    let peer = *s.conns.keys().next().unwrap();
+    let key = crate::Key::new(Place { area: 1, zone: -17, floor: -1, block: -1, story: -1 }, 0, peer);
+    let mut f = Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1);
+    f.zone.spawn(0, [0.0; 3], 0.0).unwrap();
+    let (t, code) = f.story_enemies()[0];
+    assert_ne!(t, 0, "a type bit");
+    let ty = t.trailing_zeros() as i32;
+    s.fields.insert(key, f);
+    s.conns.get_mut(&peer).unwrap().field = Some(key);
+    let o = s.stories.get_mut(&peer).unwrap();
+    o.fights = vec![(50, 2, ty, code), (50, 1, ty, code + 1)];
+    s.on_event(imoq_net::Event::Left { peer, why: "test".into() });
+    let story = imoq_data::story::Story::from_capture(&unhex(&s.store.load(&hex(&[8u8; 16])).unwrap().story).unwrap()).unwrap();
+    assert!(!story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
+    assert!(story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+/// Everyone down in a story fight: the game gates them out to town (net_presence.cpp), which
+/// leaves the field. The step whose enemy still lives plays again when they come back, as when
+/// they drop out; the scene's change seen first doesn't forget the fight.
+#[test]
+fn a_story_fight_lost_plays_again() {
+    let (mut s, mut g, mut heard) = story_server("fight_lost");
+    let peer = *s.conns.keys().next().unwrap();
+    let key = crate::Key::new(Place { area: 1, zone: -17, floor: -1, block: -1, story: -1 }, 0, peer);
+    let mut f = Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1);
+    f.zone.spawn(0, [0.0; 3], 0.0).unwrap();
+    let (t, code) = f.story_enemies()[0];
+    let ty = t.trailing_zeros() as i32;
+    s.fields.insert(key, f);
+    s.conns.get_mut(&peer).unwrap().field = Some(key);
+    let o = s.stories.get_mut(&peer).unwrap();
+    for step in [1, 2] {
+        o.runner.story.set_event_bit(50, imoq_world::story::step_bit(step), true);
+    }
+    o.fights = vec![(50, 2, ty, code), (50, 1, ty, code + 1)];
+    // the town's scene reported before the field is left
+    o.ev_place = [9; 4];
+    run(&mut s, &mut g, &mut heard, 5, |_, _| {}, |_| false);
+    s.leave_field(peer);
+    let o = &s.stories[&peer];
+    assert!(!o.runner.story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
+    assert!(o.runner.story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
+    assert!(o.fights.is_empty());
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
@@ -1484,7 +1596,7 @@ fn an_event_box_gives_its_own_item_and_a_key_item_isnt_rolled_for() {
     };
     let open = || proto::Loot::Opened { item: 15 << 16 | 54, pos: [1000.0, 1000.0, 250.0], name: "Remedy".into() };
     let mut f = field(-31, 1);
-    let out = f.take_loot(1, open());
+    let out = f.take_loot(1, &[], open());
     let kinds: Vec<u8> = out.iter().filter_map(|o| match o { Out::To { peer: 1, data, .. } | Out::Naming { peer: 1, data, .. } if data[0] == proto::K_LOOT => Some(data[1]), _ => None }).collect();
     assert!(kinds.contains(&proto::LOOT_RESULT) && !kinds.contains(&proto::LOOT_OFFER), "{kinds:?}");
     assert!(f.rolls.is_empty());
@@ -1493,7 +1605,7 @@ fn an_event_box_gives_its_own_item_and_a_key_item_isnt_rolled_for() {
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not the server's"))), "{out:?}");
     // field 31 in Vol. 2: rolled from the floor's list (made-up tables: none), not the remedy
     let mut f = field(-31, 2);
-    let out = f.take_loot(1, open());
+    let out = f.take_loot(1, &[], open());
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("Key 54"))), "{out:?}");
 }
 
@@ -2001,8 +2113,8 @@ fn real_fields_boxes_and_speeds() {
                     f.zone.events.push(imoq_world::Event::Dropped { enemy: 0, gimmick: 1, pos: at, dir: 0.0 });
                     let out = f.step();
                     assert!(out.iter().any(|o| matches!(o, Out::To { data, .. } if data[0] == proto::K_DROP && data[13..17] == (-1i32).to_le_bytes())), "its game rolls by the trap");
-                    let out = f.take_loot(1, proto::Loot::Opened { item: claim, pos: at, name: "x".into() });
-                    let got = out.iter().find_map(|o| if let Out::To { data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| i32::from_le_bytes([data[4], data[5], data[6], data[7]])) } else { None }).expect("an offer");
+                    let out = f.take_loot(1, &[], proto::Loot::Opened { item: claim, pos: at, name: "x".into() });
+                    let got = out.iter().find_map(|o| if let Out::Naming { data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_RESULT).then(|| i32::from_le_bytes([data[4], data[5], data[6], data[7]])) } else { None }).expect("a result");
                     assert!(from.contains(&got), "{got:x} of {from:x?}");
                 }
             }
@@ -2390,20 +2502,650 @@ fn grunty_food_and_the_spring_are_sources() {
     f.step();
     let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
     let food = |item: i32, x: f32| proto::Loot::Food { item, pos: [x, 0.0, 0.0] };
-    assert!(counted(&f.take_loot(1, food(0xF_001A, 100.0))), "a food near them");
-    assert!(!counted(&f.take_loot(1, food(0xF_001B, 120.0))), "the same place again");
-    assert!(counted(&f.take_loot(1, food(0xF_0029, 400.0))), "another food");
-    assert!(!counted(&f.take_loot(1, food(0xF_0050, 600.0))), "not a food's item");
-    assert!(!counted(&f.take_loot(1, food(0xF_001C, 5000.0))), "far from them");
+    assert!(counted(&f.take_loot(1, &[], food(0xF_001A, 100.0))), "a food near them");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_001B, 120.0))), "the same place again");
+    assert!(counted(&f.take_loot(1, &[], food(0xF_0029, 400.0))), "another food");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_0050, 600.0))), "not a food's item");
+    assert!(!counted(&f.take_loot(1, &[], food(0xF_001C, 5000.0))), "far from them");
     let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
-    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0x1_0002))), "another kind of equipment");
-    assert!(!counted(&f.take_loot(1, spring(0x0_0001, 0xF_0002))), "not equipment");
-    assert!(counted(&f.take_loot(1, spring(0x0_0001, 0x0_0002))), "the next rank");
-    assert!(!counted(&f.take_loot(1, spring(0x0_0002, 0x0_0003))), "one of the kind a field");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0001, 0x1_0002))), "another kind of equipment");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0001, 0xF_0002))), "not equipment");
+    assert!(counted(&f.take_loot(1, &[], spring(0x0_0001, 0x0_0002))), "the next rank");
+    assert!(!counted(&f.take_loot(1, &[], spring(0x0_0002, 0x0_0003))), "one of the kind a field");
     // honest with one it can't change: it back and both axes (a report: all three were taken back)
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x9_0029))), "the thrown one back");
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003C))), "the gold axe");
-    assert!(counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "the silver axe");
-    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x3_003D))), "not an axe twice");
-    assert!(!counted(&f.take_loot(2, spring(0x9_0029, 0x9_002A))), "three at most");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_0029))), "the thrown one back");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003C))), "the gold axe");
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003D))), "the silver axe");
+    assert!(!counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003D))), "not an axe twice");
+    // used from the edge of its reach (gamectrl.cpp: its width 500 + 300 + the player's 45), and
+    // from far off
+    let at = |thrown: i32, item: i32, x: f32| proto::Loot::Spring { item, thrown, pos: [x, 0.0, 0.0] };
+    f.enter(Player::new(&t, 3, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.enter(Player::new(&t, 4, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.step();
+    assert!(counted(&f.take_loot(3, &[], at(0x2_0002, 0x2_0004, 845.0))), "at the edge of its reach");
+    assert!(!counted(&f.take_loot(4, &[], at(0x2_0002, 0x2_0004, 5000.0))), "far from them");
+    assert!(!counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_002A))), "three at most");
+}
+
+// A spring the character used on an earlier visit (the server's record: Account::springs) gives
+// nothing; on the visit it's used, the honest answer's three still come.
+#[test]
+fn a_spring_used_before_gives_nothing() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.enter(Player::new(&t, 2, [0.0; 3], 5, 500, 60, Element::default(), Gear::default()));
+    f.step();
+    let counted = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")));
+    let spring = |thrown: i32, item: i32| proto::Loot::Spring { item, thrown, pos: [300.0, 0.0, 0.0] };
+    f.spring_spent.insert(1);
+    let out = f.take_loot(1, &[], spring(0x0_0001, 0x0_0002));
+    assert!(!counted(&out), "used on an earlier visit");
+    assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("used on an earlier visit"))));
+    assert!(!f.spring_gave(1));
+    // player 2 hasn't used it: their first gift counts, and the rest of that use's three too
+    // (the record has it from the first: main.rs marks them spent for the next ones)
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x9_0029))));
+    assert!(f.spring_gave(2));
+    f.spring_spent.insert(2);
+    assert!(counted(&f.take_loot(2, &[], spring(0x9_0029, 0x3_003C))), "the same visit's gold axe");
+}
+
+
+
+
+// A field's portal cleared, everyone gone to town, and back before the server closed the field:
+// the portal stays cleared, and the arriving player's game hears so (kLoot 6, 2), as its fresh
+// copy of the field would show it.
+#[test]
+fn cleared_portals_told_to_arriving_players() {
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 300, 1);
+    let portal = |pos: [f32; 3], due: u64, again: bool| field::Spawner { pos, kind: field::SpotKind::Portal, members: Vec::new(), due, opens_at: None, filled: true, again, room: None, fixed: None };
+    // (someone already there, who cleared it: a field nobody is in has it back for whoever
+    // arrives, a_field_nobody_was_in_has_its_cleared_portals_back)
+    f.enter(Player::new(&t, 2, [-50_000.0, -50_000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
+    f.spawners.push(portal([1000.0, 0.0, 0.0], u64::MAX / 2, false)); // cleared
+    f.spawners.push(portal([9000.0, 0.0, 0.0], 0, true)); // ready
+    f.kinds = vec![(0, 0x7FF)]; // (spawners are only looked at with the field's kinds)
+    f.enter(Player::new(&t, 1, [50_000.0, 50_000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
+    let told = |out: &[Out]| -> Vec<Vec<u8>> { out.iter().filter_map(|o| match o { Out::To { peer: 1, data, .. } if data[..2] == [proto::K_LOOT, proto::LOOT_GONE] => Some(data.clone()), _ => None }).collect() };
+    let mut got = Vec::new();
+    for _ in 0..(4 * field::ENTRY_FRAMES) {
+        got.extend(told(&f.step()));
+    }
+    assert_eq!(got, vec![proto::loot_gone(2, [1000.0, 0.0, 0.0])], "the cleared one, once");
+    // its time up (and nobody near): it's back, and everyone there hears so, once
+    let frame = f.zone.frame;
+    f.spawners[0].due = frame + 2;
+    let mut back = Vec::new();
+    for _ in 0..10 {
+        back.extend(told(&f.step()));
+    }
+    assert_eq!(back, vec![proto::loot_gone(3, [1000.0, 0.0, 0.0])], "back, once");
+}
+
+#[test]
+fn enemies_are_sent_where_the_players_game_has_them() {
+    // A player who walked one way across the seams: the server's copy of them is two field sizes
+    // out, their game's own position inside the field. An enemy beside them goes to their game in
+    // the game's copy (it folds back only one field size: the enemy showed a field away,
+    // untargetable, in Delta Sleepy Law's March and 131139150).
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.zone.wrap = [48000.0, 48000.0];
+    f.enter(Player::new(&t, 1, [1000.0, -95000.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
+    f.reported.insert(1, [1000.0, 1000.0, 0.0]);
+    f.zone.spawn(0, [1200.0, 1000.0, 0.0], 0.0).unwrap();
+    let snap = f.snapshot(1, 0).unwrap();
+    assert_eq!(snap[1], 1, "the enemy is within reach");
+    let at = |o: usize| f32::from_le_bytes([snap[o], snap[o + 1], snap[o + 2], snap[o + 3]]);
+    assert_eq!((at(12 + 14), at(12 + 18)), (1200.0, 1000.0), "in the game's copy");
+    assert_eq!(f.for_game(1, [1200.0, 1000.0 - 96000.0, 0.0]), [1200.0, 1000.0, 0.0]);
+    // gone: the server's copy again
+    f.leave(1);
+    assert!(f.reported.is_empty());
+}
+
+/// kAi bytes: each member's slot, HP (of 300) and position.
+fn ai_report(members: &[(u8, i32, [f32; 3])]) -> Vec<u8> {
+    let mut d = vec![proto::K_AI, members.len() as u8];
+    for &(slot, hp, pos) in members {
+        let mut m = vec![0u8; proto::AI_MEMBER_SIZE];
+        m[0] = slot;
+        m[4..6].copy_from_slice(&5i16.to_le_bytes()); // level
+        m[6..8].copy_from_slice(&(hp as i16).to_le_bytes());
+        m[8..10].copy_from_slice(&300i16.to_le_bytes());
+        m[10..12].copy_from_slice(&40i16.to_le_bytes());
+        for (k, v) in pos.iter().enumerate() {
+            m[52 + 4 * k..56 + 4 * k].copy_from_slice(&v.to_le_bytes());
+        }
+        d.extend(m);
+    }
+    d
+}
+
+#[test]
+fn enemies_choose_ai_party_members_too() {
+    // A player down with their AI party member up: the enemies went still, having nobody to
+    // choose (the server didn't know the member), and the party never fell to gate out. The
+    // member is now a target as the game's party members are, and the hits go to its player's
+    // game with its slot.
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default());
+    p.hp = 0;
+    f.enter(p);
+    let members = proto::parse_ai(&ai_report(&[(1, 300, [300.0, 0.0, 0.0])])).unwrap();
+    assert_eq!(members[0].slot, 1);
+    assert_eq!((members[0].hp, members[0].max_hp, members[0].level, members[0].pos), (300, 300, 5, [300.0, 0.0, 0.0]));
+    let out = f.take_ai(1, &members);
+    assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("AI party member"))));
+    let ai = imoq_world::ai_id(1, 1);
+    assert_eq!(imoq_world::ai_parts(ai), Some((1, 1)));
+    assert_eq!(imoq_world::ai_parts(1), None);
+    assert!(f.zone.players.iter().any(|p| p.id == ai && p.ai_of == Some(1)));
+    f.zone.spawn(0, [600.0, 0.0, 0.0], 0.0).unwrap();
+    let (mut on_ai, mut on_player) = (0, 0);
+    for _ in 0..600 {
+        for o in f.step() {
+            if let Out::To { peer: 1, data, .. } = o {
+                match Affect::parse(&data) {
+                    Some(a) if a.t == proto::T_ON_AI + proto::T_HIT && a.p[2] == 1 => on_ai += 1,
+                    Some(a) if a.t == proto::T_HIT => on_player += 1,
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(on_ai > 0, "the enemy goes for the AI member, its hits to the player's game");
+    assert_eq!(on_player, 0, "nothing on the player, who is down");
+    // gone from their game's report: gone here; and with the player
+    f.take_ai(1, &[]);
+    assert_eq!(f.zone.players.len(), 1);
+    f.take_ai(1, &members);
+    f.leave(1);
+    assert!(f.zone.players.is_empty());
+    // malformed reports
+    assert!(proto::parse_ai(&ai_report(&[(3, 300, [0.0; 3])])).is_none(), "slot 3");
+    assert!(proto::parse_ai(&ai_report(&[(1, 300, [0.0; 3]), (1, 300, [0.0; 3])])).is_none(), "one slot twice");
+    let mut short = ai_report(&[(1, 300, [0.0; 3])]);
+    short.pop();
+    assert!(proto::parse_ai(&short).is_none());
+    assert!(proto::parse_ai(&ai_report(&[(2, 300, [f32::NAN, 0.0, 0.0])])).is_none(), "not a position");
+}
+
+#[test]
+fn an_ai_party_members_hit_is_its_own() {
+    // An AI member's hit (AI_MEMBER) was worked out as its player's: from the player's place, so
+    // a member fighting beside an enemy the player stood back from was refused (out of reach), as
+    // with the player down (down). The enemy couldn't be hurt and went on hitting the party. It's
+    // the member's now (the player's nearest one to the enemy), credited to the player.
+    let t = tables();
+    for player_down in [false, true] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default());
+        if player_down {
+            p.hp = 0;
+        }
+        f.enter(p);
+        let members = proto::parse_ai(&ai_report(&[(1, 300, [3000.0, 0.0, 0.0]), (2, 300, [9000.0, 0.0, 0.0])])).unwrap();
+        f.take_ai(1, &members);
+        let e = f.zone.spawn(0, [3100.0, 0.0, 0.0], 0.0).unwrap();
+        let hit = |ai: bool| Affect { id: field::wire_id(e), t: proto::T_HIT, p: [0, 1, if ai { field::AI_MEMBER } else { 0 }] };
+        let refused = |out: &[Out]| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused")));
+        assert!(refused(&f.take_affect(1, &hit(false))), "the player's own hit, from 3000 away: refused");
+        f.zone.take_events();
+        let out = f.take_affect(1, &hit(true));
+        assert!(!refused(&out), "the member's, beside it: taken (player down: {player_down}): {out:?}");
+        let near = imoq_world::ai_id(1, 1);
+        assert!(f.zone.events.iter().any(|ev| matches!(ev, imoq_world::Event::Hit { by: imoq_world::Who::Player(b), to: imoq_world::Who::Enemy(x), .. } if *b == near && *x == e)), "the nearer member's hit");
+        // shown to the player's game as theirs, an AI member's
+        let shown = f.step().into_iter().any(|o| {
+            matches!(o, Out::Naming { peer: 1, ref data, ref ids } if *ids == [(proto::AFFECT_P1, 1)] && Affect::parse(data).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.p[1] & proto::SHOWN_BY != 0 && a.p[2] == 1))
+        });
+        assert!(shown, "shown as player 1's AI member's");
+    }
+}
+
+#[test]
+fn enemies_leave_a_quiet_player_alone() {
+    // A game that stopped sending its state left a still copy of its player here, which enemies
+    // went on fighting until it was down, while the player, unheard, fought on (enemies they
+    // couldn't hurt downed them). A quiet player (and their AI members) is off the target list.
+    let t = tables();
+    let hits = |quiet: bool| {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 500, 10, Element::default(), Gear::default());
+        p.quiet = quiet;
+        f.enter(p);
+        f.take_ai(1, &proto::parse_ai(&ai_report(&[(1, 300, [100.0, 0.0, 0.0])])).unwrap());
+        f.zone.spawn(0, [300.0, 0.0, 0.0], 0.0).unwrap();
+        let mut n = 0;
+        for _ in 0..1500 {
+            for o in f.step() {
+                if let Out::To { peer: 1, data, .. } = o {
+                    if matches!(Affect::parse(&data), Some(a) if a.t == proto::T_HIT || a.t == proto::T_ON_AI + proto::T_HIT) {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    };
+    assert!(hits(false) > 0, "heard: the enemy fights them");
+    assert_eq!(hits(true), 0, "quiet: nobody of theirs is hit");
+}
+
+#[test]
+fn grunty_foods_side_by_side_each_count_once() {
+    // Issue #26: foods 146-190 apart, picked one after another, were taken as the first one
+    // again (a 200 radius) and every gain after the first was taken back. Each counts now; the
+    // same food (its game sends the food's own place) still doesn't count twice.
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0, 0.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
+    let mut pick = |f: &mut Field, x: f32| {
+        f.zone.player_mut(1).unwrap().pos = [x, 0.0, 0.0];
+        let out = f.take_loot(1, &[], proto::Loot::Food { item: (15 << 16) | 0x23, pos: [x, 20.0, 0.0] });
+        out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("counted") && !l.contains("not counted")))
+    };
+    let mut x = 0.0;
+    for gap in [0.0, 146.0, 190.0, 160.0] {
+        x += gap;
+        assert!(pick(&mut f, x), "the food at {x} counts");
+    }
+    assert!(!pick(&mut f, x), "the same food again doesn't");
+    assert!(!pick(&mut f, 146.0), "nor an earlier one");
+}
+
+#[test]
+fn nobody_is_downed_in_the_tutorial_field() {
+    // The tutorial's Goblin, held by Orca's lesson, still hits back when struck, for as long as
+    // the player takes: a weak character went down there with no way on. In its field (event area
+    // 14: Zone::no_death) enemies' hits leave a player at 1 HP; elsewhere they down them.
+    let t = tables();
+    for no_death in [true, false] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.zone.no_death = no_death;
+        let p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 30, 10, Element::default(), Gear::default());
+        f.enter(p);
+        f.zone.spawn(0, [300.0, 0.0, 0.0], 0.0).unwrap();
+        let mut hits = 0;
+        for _ in 0..3000 {
+            for o in f.step() {
+                if let Out::To { peer: 1, data, .. } = o {
+                    if matches!(Affect::parse(&data), Some(a) if a.t == proto::T_HIT && a.p[0] > 0) {
+                        hits += 1;
+                    }
+                }
+            }
+        }
+        let hp = f.zone.players.iter().find(|p| p.id == 1).map(|p| p.hp).unwrap();
+        assert!(hits > 0, "the enemy hit them");
+        if no_death {
+            assert_eq!(hp, 1, "left at 1 HP");
+        } else {
+            assert_eq!(hp, 0, "downed");
+        }
+    }
+}
+
+#[test]
+fn the_lessons_goblin_never_swings_however_long_its_struck() {
+    // Orca's lesson holds the tutorial's Goblin each frame (evmng.cpp: ccThEvHold) in a puppet
+    // show, where the game's thinks keep a held enemy still (enemy.cpp: mycon->hold &&
+    // eventMng->puppetShow): struck for a whole minute it never swings. The hold says so
+    // (proto::HOLD_SCENE); in the tutorial's field any hold does (games from before it). A skill's
+    // hold elsewhere lets one struck hit back, as in the game.
+    let t = tables();
+    for (tutorial, p1, swings_back) in [(true, 0, false), (false, proto::HOLD_SCENE, false), (true, proto::HOLD_SCENE, false), (false, 0, true)] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.zone.no_death = tutorial;
+        let mut p = Player::new(&t, 1, [0.0, 0.0, 0.0], 1, 30, 10, Element::default(), Gear::default());
+        p.hp = 1_000_000;
+        p.max_hp = 1_000_000;
+        f.enter(p);
+        for _ in 0..field::ENTRY_FRAMES {
+            f.step();
+        }
+        let id = f.zone.spawn(0, [80.0, 0.0, 0.0], 0.0).unwrap();
+        f.zone.enemies[0].max_hp = 1_000_000;
+        f.zone.enemies[0].hp = 1_000_000;
+        let (mut swung, mut struck) = (0, 0);
+        for step in 0..(60 * 30) {
+            let out = f.take_affect(1, &Affect { id: field::wire_id(id), t: 5, p: [0, p1, 0] });
+            assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("refused"))), "{out:?}");
+            if step % 10 == 0 {
+                f.take_affect(1, &Affect { id: field::wire_id(id), t: proto::T_HIT, p: [10, 1, 0] });
+            }
+            f.step();
+            let e = &mut f.zone.enemies[0];
+            if e.hp < e.max_hp {
+                struck += 1;
+                e.hp = e.max_hp; // (struck, never killed)
+            }
+            if e.act == 6 {
+                swung += 1;
+            }
+        }
+        assert!(struck > 30, "its hits landed ({struck})");
+        if swings_back {
+            assert!(swung > 0, "a skill's hold outside a scene: it hits back");
+        } else {
+            assert_eq!(swung, 0, "the lesson's hold (tutorial field {tutorial}, p1 {p1}): it never swings");
+        }
+    }
+}
+
+#[test]
+fn a_field_nobody_was_in_has_its_cleared_portals_back() {
+    // Downed in a field and back at once (the wipe's gate out, the gate again): the field is still
+    // open (FIELD_CLOSE_FRAMES) but nobody was in it, so what they cleared comes back for them,
+    // as the game makes a field anew each visit. With someone still there it waits its respawn.
+    use imoq_data::world::{FieldObjects, WordParam};
+    let mut t = (*tables()).clone();
+    t.enemies[0].entry.esize = 3;
+    let w = |id: i32| WordParam { word: Some(format!("W{id}")), id, pri: 900, field_type: 7, dungeon_size: 0, weather: 0, ground: 0, object: 0xFF, area_level: 1, enemy_ofs: -10, item_ofs: 0xFF, circle_ofs: 1 };
+    t.world.words = vec![(0, vec![w(1)]), (1, vec![w(2)]), (2, vec![w(3)])];
+    t.world.enemy_lists = vec![vec![vec![0, 0, 0]]];
+    t.world.objects = vec![FieldObjects { covers: 7, ..Default::default() }; 11];
+    let t = Arc::new(t);
+    for someone_stays in [false, true] {
+        let mut f = Field::new(t.clone(), Place { area: 1, zone: 1_002_003, floor: -1, block: -1, story: -1 }, 0, 16, 3, 300, 1);
+        f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+        f.take_kinds(1, &[(0, 0x7FF)], Default::default());
+        if someone_stays {
+            f.enter(Player::new(&t, 2, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+        }
+        let l = f.layout.clone().expect("laid out");
+        f.zone.move_player(1, l.start, 0.0);
+        f.step();
+        // a portal opened, its enemies beaten (as step leaves a cleared one: 300 s to wait)
+        let p = f.spawners.iter().position(|s| s.kind == field::SpotKind::Portal).unwrap();
+        let at = f.spawners[p].pos;
+        f.zone.move_player(1, [at[0] + 500.0, at[1], at[2]], 0.0);
+        f.step();
+        for _ in 0..field::PORTAL_FRAMES + 2 {
+            f.step();
+        }
+        let members = f.spawners[p].members.clone();
+        f.zone.enemies.retain(|e| !members.contains(&e.id));
+        f.drops.retain(|d| d.spawner != Some(p)); // (a box it may have left: taken)
+        f.step();
+        {
+            let s = &mut f.spawners[p];
+            s.members.clear();
+            s.due = f.zone.frame + 300 * 30;
+            s.again = false;
+        }
+        // downed: gated out to town, and back at once
+        f.leave(1);
+        for _ in 0..90 {
+            f.step();
+        }
+        let back = f.enter(Player::new(&t, 1, [at[0] + 500.0, at[1], at[2]], 5, 500, 50, Element::default(), Gear::default()));
+        f.zone.move_player(1, [at[0] + 500.0, at[1], at[2]], 0.0);
+        let out = f.step();
+        let opened = out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::circle(at)));
+        if someone_stays {
+            assert_eq!(back, 0, "someone was there: the field's state is shared");
+            assert!(!opened, "it waits its respawn");
+        } else {
+            assert!(back >= 1, "the cleared portal came back");
+            assert!(opened, "the portal they cleared opens for them again");
+        }
+    }
+}
+
+/// The admin panel: nothing without its key, and what it shows and does with a player on.
+#[test]
+fn the_panel_shows_and_manages_accounts_and_places() {
+    use serde_json::{json, Value};
+    let mut s = server("panel");
+    s.args.panel_port = Some(0); // (any free one)
+    s.start_panel();
+    let at = s.panel.as_ref().unwrap().at;
+    // a request, the server running meanwhile
+    fn http(s: &mut Server, g: &mut Guest, at: std::net::SocketAddr, method: &str, path: &str, head: &str, body: &str) -> (u16, Option<String>, String) {
+        let (m, p, h, b) = (method.to_string(), path.to_string(), head.to_string(), body.to_string());
+        let t = std::thread::spawn(move || panel::tests::http(at, &m, &p, &h, &b));
+        while !t.is_finished() {
+            s.frame();
+            s.ops_frame();
+            s.panel_frame();
+            g.poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        t.join().unwrap()
+    }
+    let join = |s: &mut Server, key: u8, name: &str, heard: &mut Vec<(Peer, Vec<u8>)>| {
+        let mut g = Guest::connect(s.host.local_addr().unwrap(), name, ONLINE_BUILD, "c").unwrap();
+        assert!(run(s, &mut g, heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        g.send(BROADCAST, APP_CHANNEL, &info(name), true);
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[key; 16]].concat(), true);
+        assert!(run(s, &mut g, heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SLOTS)));
+        g.send(HOST, APP_CHANNEL, &[proto::K_SLOT_DO, proto::SLOT_PICK, 1], true);
+        assert!(run(s, &mut g, heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER)));
+        let f = saves::valid_save(name);
+        let parts = f.len().div_ceil(proto::CHAR_PART);
+        for (i, c) in f.chunks(proto::CHAR_PART).enumerate() {
+            g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_FIRST, i as u8, parts as u8][..], c].concat(), true);
+        }
+        assert!(run(s, &mut g, heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| *d == [proto::K_CHARACTER, proto::CHAR_SAVED])));
+        g
+    };
+    let mut heard = Vec::new();
+    let nasty = "<b>Mia";
+    let mut g = join(&mut s, 7, nasty, &mut heard);
+    let account = hex(&[7; 16]);
+
+    // no key, no session, or from another site's page: nothing
+    let page = http(&mut s, &mut g, at, "GET", "/", "", "");
+    assert!(page.0 == 200 && page.2.contains("panel.js"));
+    for p in ["/api/live", "/api/accounts", "/api/account?id=x", "/api/character?id=x&slot=1", "/api/deleted", "/api/record", "/api/items", "/api/nothing"] {
+        assert_eq!(http(&mut s, &mut g, at, "GET", p, "", "").0, 401, "{p}");
+        assert_eq!(http(&mut s, &mut g, at, "GET", p, "Cookie: aura_panel=00\r\n", "").0, 401, "{p}");
+    }
+    let mine = "X-Aura-Panel: 1\r\n";
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/do", mine, "{\"op\":\"backup\"}").0, 401);
+    let key = std::fs::read_to_string(s.args.data.join(panel::KEY_FILE)).unwrap();
+    let wrong = http(&mut s, &mut g, at, "POST", "/api/login", mine, "{\"key\":\"no\"}");
+    assert!(wrong.0 == 401 && wrong.1.is_none());
+    let (code, cookie, _) = http(&mut s, &mut g, at, "POST", "/api/login", mine, &json!({ "key": key.trim() }).to_string());
+    assert_eq!(code, 200);
+    let cookie = format!("Cookie: {}\r\n", cookie.unwrap());
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/do", &cookie, "{\"op\":\"backup\"}").0, 403, "no header of the page's own");
+
+    let get = |s: &mut Server, g: &mut Guest, path: &str| -> Value {
+        let (code, _, b) = http(s, g, at, "GET", path, &cookie, "");
+        assert_eq!(code, 200, "{path}: {b}");
+        assert!(!b.contains(&hex(&[7; 16])), "{path}: the account's whole id is never sent");
+        serde_json::from_str(&b).unwrap()
+    };
+    let act = |s: &mut Server, g: &mut Guest, v: Value| -> Result<Value, String> {
+        let (code, _, b) = http(s, g, at, "POST", "/api/do", &format!("{cookie}{mine}"), &v.to_string());
+        let b: Value = serde_json::from_str(&b).unwrap();
+        if code == 200 { Ok(b) } else { Err(b["error"].as_str().unwrap().to_string()) }
+    };
+    // the accounts, by name and by id
+    let l = get(&mut s, &mut g, "/api/accounts?find=%3Cb%3Emia");
+    assert_eq!((&l["total"], &l["accounts"][0]["characters"][0]["name"]), (&json!(1), &json!(nasty)));
+    let id = l["accounts"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?find=nobody")["total"], 0);
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=banned")["total"], 0);
+    let c = get(&mut s, &mut g, &format!("/api/character?id={id}&slot=1"));
+    assert_eq!(c["character"]["name"], nasty);
+    assert_eq!(http(&mut s, &mut g, at, "GET", &format!("/api/character?id={id}&slot=9"), &cookie, "").0, 400);
+
+    // a field they go to, with who and what is in it
+    for i in 0..200u32 {
+        if i % 10 == 0 {
+            g.send(BROADCAST, APP_CHANNEL, &state(1, 1, [100.0, 50.0, 0.0], (i + 1) * 50), true);
+        }
+        s.frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let l = get(&mut s, &mut g, "/api/live");
+    assert_eq!(l["players"][0]["name"], nasty);
+    let place = l["places"][0]["id"].as_str().expect("a field is open").to_string();
+    assert_eq!((&l["places"][0]["players"], &l["players"][0]["place_id"]), (&json!([nasty]), &json!(place)));
+    let l = get(&mut s, &mut g, &format!("/api/live?place={place}"));
+    assert_eq!(l["place"]["there"][0]["name"], nasty);
+    assert_eq!(l["place"]["monsters"].as_array().unwrap().len() as u64, l["place"]["enemies"].as_u64().unwrap());
+    assert!(get(&mut s, &mut g, "/api/live?place=gone")["place"].is_null());
+
+    // an item, to the one on
+    let items = get(&mut s, &mut g, "/api/items");
+    let item = &items["items"][0];
+    heard.clear();
+    act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": item["category"], "item": item["id"], "count": 2 })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": 3, "item": 9999, "count": 2 })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": item["category"], "item": item["id"], "count": 100 })).is_err());
+    // roles, mutes; being played, it's neither deleted nor rolled back
+    act(&mut s, &mut g, json!({ "op": "role", "id": id, "role": "gm" })).unwrap();
+    assert_eq!(s.store.role(&account), roles::Role::GameMaster);
+    act(&mut s, &mut g, json!({ "op": "mute", "id": id, "why": "7d of noise" })).unwrap();
+    let a = get(&mut s, &mut g, &format!("/api/account?id={id}"));
+    assert_eq!((&a["mute"]["why"], &a["role"]), (&json!("7d of noise"), &json!("gm")));
+    assert!(a["mute"]["lasts"].as_str().unwrap().contains("30 minutes"), "a reason's first word isn't the time: {}", a["mute"]);
+    act(&mut s, &mut g, json!({ "op": "unmute", "id": id })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "ban", "id": id, "time": "soon" })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "delete", "id": id, "slot": 1 })).unwrap_err().contains("being played"));
+    assert!(act(&mut s, &mut g, json!({ "op": "delete", "id": "0000", "slot": 1 })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "rename", "id": id, "slot": 1, "name": "Mia" })).unwrap_err().contains("being played"));
+    assert!(act(&mut s, &mut g, json!({ "op": "stop" })).is_err());
+    // a link code: told to the panel, not to the record
+    let code = act(&mut s, &mut g, json!({ "op": "code", "id": id })).unwrap()["code"].as_str().unwrap().to_string();
+    assert_eq!(s.codes.account(&code), Some(account.clone()));
+    // a backup, then a ban sends them away
+    act(&mut s, &mut g, json!({ "op": "backup" })).unwrap();
+    act(&mut s, &mut g, json!({ "op": "ban", "id": id, "time": "7d", "why": "cheating" })).unwrap();
+    for _ in 0..(FRAMES_PER_SECOND * 2) {
+        s.frame();
+        s.ops_frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(s.conns.is_empty());
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=banned")["total"], 1);
+    act(&mut s, &mut g, json!({ "op": "unban", "id": id })).unwrap();
+    let c = get(&mut s, &mut g, &format!("/api/character?id={id}&slot=1"));
+    let stamp = c["backups"][0].as_str().expect("the backup").to_string();
+    assert!(!s.args.data.join("backups").join(&stamp).join(panel::KEY_FILE).exists(), "the key isn't in it");
+    // rolled back, deleted, restored, its devices forgotten
+    assert!(act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": "../.." })).is_err());
+    act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": stamp })).unwrap();
+    act(&mut s, &mut g, json!({ "op": "delete", "id": id, "slot": 1 })).unwrap();
+    assert_eq!(s.store.slots(&account).iter().flatten().count(), 0);
+    let d = get(&mut s, &mut g, "/api/deleted");
+    assert_eq!(d["deleted"].as_array().unwrap().len(), 2);
+    act(&mut s, &mut g, json!({ "op": "restore", "number": d["deleted"][0]["number"] })).unwrap();
+    assert_eq!(s.store.slots(&account).iter().flatten().count(), 1);
+    act(&mut s, &mut g, json!({ "op": "forget", "id": id })).unwrap();
+    assert!(s.store.devices(&account) == 0 && s.codes.account(&code).is_none());
+    // the whole account: not with its player on, and all it had goes, its characters to the deleted
+    let mut g = join(&mut s, 8, "Elk", &mut Vec::new());
+    let elks = hex(&[8; 16]);
+    let id8 = panel::public_id(&elks);
+    act(&mut s, &mut g, json!({ "op": "role", "id": id8, "role": "gm" })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "delete-account", "id": id8 })).unwrap_err().contains("kick them first"));
+    act(&mut s, &mut g, json!({ "op": "kick", "id": id8 })).unwrap();
+    for _ in 0..(FRAMES_PER_SECOND * 2) {
+        s.frame();
+        s.ops_frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let code8 = act(&mut s, &mut g, json!({ "op": "code", "id": id8 })).unwrap()["code"].as_str().unwrap().to_string();
+    act(&mut s, &mut g, json!({ "op": "delete-account", "id": id8 })).unwrap();
+    assert!(s.store.slots(&elks).iter().flatten().count() == 0 && s.store.devices(&elks) == 0 && s.store.role(&elks) == roles::Role::Player);
+    assert!(s.codes.account(&code8).is_none() && s.store.slots(&account).iter().flatten().count() == 1, "the other account is as it was");
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=all&find=elk")["total"], 0);
+    let left = |s: &Server| s.store.deleted().iter().filter(|d| d.account == elks).count();
+    assert!(left(&s) == 0 && s.store.load(&elks).is_none() && s.store.name_of(&elks).is_none(), "for good");
+    // the device starts over; what was deleted before goes with an account too
+    let save = |s: &Server, slot: u8, name: &str| {
+        let key = accounts::slot_key(&elks, slot);
+        s.store.save(&crate::store::Account { key: key.clone(), save: hex(&saves::valid_save(name)), ..Default::default() }).unwrap();
+        s.store.claim_own_name(&key);
+    };
+    save(&s, 1, "Elk");
+    save(&s, 2, "Orca");
+    assert!(s.console_line("delete Orca") && left(&s) == 1);
+    // a new name, from here and from the console
+    act(&mut s, &mut g, json!({ "op": "rename", "id": id8, "slot": 1, "name": "Mistral" })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "rename", "id": id8, "slot": 1, "name": "50%" })).is_err());
+    assert!(s.console_line("rename Mistral Elk") && s.store.name_of(&elks).as_deref() == Some("Elk"));
+    // a banned one's device stays with the ban
+    roles::copy_log(true);
+    assert!(s.console_line("code Elk"));
+    let said = roles::copy_log(false).join("\n");
+    let file = std::fs::read_to_string(s.args.data.join(accounts::CODE_FILE)).unwrap();
+    let code = file.trim().rsplit(' ').next().unwrap();
+    assert!(s.codes.account(code).as_ref() == Some(&elks) && said.contains("link-code.txt") && !said.contains(code), "a file has the code, the log doesn't: {said}");
+    s.store.link(&hex(&[9; 16]), &elks, &[]).unwrap();
+    act(&mut s, &mut g, json!({ "op": "ban", "id": id8, "time": "forever" })).unwrap();
+    assert!(s.console_line("delete-account Elk"));
+    assert!(s.store.slots(&elks).iter().flatten().count() == 0 && left(&s) == 0 && s.store.ban(&elks).is_some());
+    assert_eq!(s.store.device_account(&hex(&[9; 16])).unwrap(), elks);
+    // all of it on record, the code nowhere; signed out is out
+    let r = get(&mut s, &mut g, "/api/record").to_string();
+    for w in ["give", "role", "mute", "unmute", "code", "backup", "ban", "unban", "rollback", "delete", "restore", "forget", "delete-account", "rename"] {
+        assert!(r.contains(&format!("the panel (console): {w}")), "{w}: {r}");
+    }
+    assert!(!r.contains(&code));
+    // an admin's own login: invited by the owner, used from afar through an https proxy, where the
+    // owner's key is nothing
+    let invite = act(&mut s, &mut g, json!({ "op": "invite", "name": "Natsume" })).unwrap()["code"].as_str().unwrap().to_string();
+    let afar = format!("{mine}Host: 127.0.0.1\r\nOrigin: https://aura.example\r\nX-Forwarded-For: 198.51.100.7, 203.0.113.9\r\n");
+    let post = |s: &mut Server, g: &mut Guest, head: &str, path: &str, v: Value| http(s, g, at, "POST", path, head, &v.to_string());
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/login", json!({ "key": key.trim() })).0, 401);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &format!("{cookie}X-Forwarded-For: 203.0.113.9\r\n"), "").0, 401, "nor is what it signed in");
+    assert!(post(&mut s, &mut g, &format!("{mine}Origin: http://aura.example\r\n"), "/api/invite", json!({ "invite": invite })).2.contains("https"));
+    let (code, _, b) = post(&mut s, &mut g, &afar, "/api/invite", json!({ "invite": invite }));
+    let b: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((code, &b["name"]), (200, &json!("Natsume")));
+    let secret: Vec<u8> = {
+        let l = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let bits: Vec<u8> = b["secret"].as_str().unwrap().bytes().flat_map(|c| { let n = l.iter().position(|x| *x == c).unwrap(); (0..5).rev().map(move |i| (n >> i & 1) as u8) }).collect();
+        bits.chunks(8).map(|c| c.iter().fold(0, |n, b| n << 1 | b)).collect()
+    };
+    let otp = |d: i64| logins::digits(&secret, crate::store::now() / 30 + d);
+    let up = post(&mut s, &mut g, &afar, "/api/setup", json!({ "invite": invite, "password": "correct horse battery", "code": otp(-1) }));
+    assert_eq!(up.0, 200, "{}", up.2);
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/invite", json!({ "invite": invite })).0, 401, "used");
+    let sign = json!({ "name": "natsume", "password": "correct horse battery", "code": otp(0) });
+    let (code, theirs, b) = post(&mut s, &mut g, &afar, "/api/login", sign.clone());
+    assert_eq!(code, 200, "{b}");
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/login", sign).0, 401, "the same code again");
+    let theirs = format!("Cookie: {}\r\n{afar}", theirs.unwrap());
+    let l: Value = serde_json::from_str(&http(&mut s, &mut g, at, "GET", "/api/live", &theirs, "").2).unwrap();
+    assert_eq!(l["me"], "Natsume");
+    // they manage the server, not who manages it, and it's on record by their name
+    assert_eq!(post(&mut s, &mut g, &theirs, "/api/do", json!({ "op": "unban", "id": id8 })).0, 200);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/logins", &theirs, "").0, 404);
+    for op in ["invite", "remove-login"] {
+        assert_eq!(post(&mut s, &mut g, &theirs, "/api/do", json!({ "op": op, "name": "Natsume" })).0, 400);
+    }
+    assert_eq!(get(&mut s, &mut g, "/api/logins")["logins"][0]["ready"], true);
+    let r = get(&mut s, &mut g, "/api/record").to_string();
+    assert!(r.contains("Natsume on the panel (console): unban") && r.contains("from 203.0.113.9") && !r.contains(&invite));
+    // taken away: out at once
+    assert!(s.console_line("panel-admins") && s.console_line("panel-remove natsume"));
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &theirs, "").0, 401);
+    // the console's invite is in a file of its own
+    assert!(s.console_line("panel-invite Mimiru") && std::fs::read_to_string(s.args.data.join(logins::INVITE_FILE)).unwrap().starts_with("Mimiru: "));
+    // guessing runs out
+    let tries: Vec<u16> = (0..12).map(|_| post(&mut s, &mut g, &afar, "/api/login", json!({ "name": "x", "password": "y", "code": "1" }))).map(|a| { assert_eq!(a.0, 401); a.2.contains("Wait 15") as u16 }).collect();
+    assert_eq!((tries[0], tries[11]), (0, 1));
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/logout", &format!("{cookie}{mine}"), "{}").0, 200);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &cookie, "").0, 401);
+    // the port is free once the server is gone
+    let data = s.args.data.clone();
+    drop(s);
+    drop(std::net::TcpListener::bind(at).expect("the panel let go of its port"));
+    let _ = std::fs::remove_dir_all(data);
 }

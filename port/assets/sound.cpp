@@ -705,7 +705,7 @@ constexpr uint32_t TABLES[2] = { 0x307420, 0x308DB0 };
 // snddtbl's tables by symbol: Infection's executable has them, or (a stripped executable such as
 // Quarantine's) the game itself as it was built (snddtbl.cpp, PC_SndTables), given made-up
 // addresses in the tables' range, its pointer tables as those 32-bit addresses.
-struct PcSndTable {
+struct PcSndTable { // (the same as snddtbl.cpp's, field for field: Windows read every entry after the first wrong)
     const char* name;
     const void* address;
     size_t bytes;

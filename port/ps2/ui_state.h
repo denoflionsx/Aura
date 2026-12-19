@@ -86,7 +86,16 @@ typedef struct imoq_ui_skill_info {
     char name[40];
     char description[3][80];
     int cost, type, target_type, level;
+    int element; /* its attribute (ccSkillAttributeCheck): 2 Earth ... 7 Darkness; -1 none */
 } imoq_ui_skill_info;
+
+/* An enemy as the tables have it (game.gate_status / gate_find's enemies). */
+typedef struct imoq_ui_enemy_info {
+    char name[40];
+    int level;
+    int element; /* its strongest attribute, 2 Earth ... 7 Darkness; -1 a tie (ccChar::CheckCharAttribute(0)) */
+    int weak_to; /* the attribute that hits it elementally (CheckCharAttribute(1): Earth-Wood, Water-Fire, Thunder-Darkness) */
+} imoq_ui_enemy_info;
 
 typedef struct imoq_ui_item_info {
     char name[40];
@@ -104,6 +113,8 @@ typedef struct imoq_ui_item_info {
 /* 1 when there's such a skill (id) or item (category, id). */
 int imoq_ui_skill_info_get(int id, imoq_ui_skill_info* out);
 int imoq_ui_item_info_get(int category, int id, imoq_ui_item_info* out);
+/* 1 when there's such an enemy (enemyTbl index). */
+int imoq_ui_enemy_info_get(int id, imoq_ui_enemy_info* out);
 
 #define IMOQ_UI_PAD_ACTIONS 11
 
@@ -212,10 +223,18 @@ typedef struct imoq_gate_preview {
     int ids[3];
     int ok;                          /* 0: it couldn't (the gate's first page isn't open) */
     int level, element, prot, story; /* Battle Level; Element (0 Earth ... 5 Darkness); the hack first; a story area */
+    short enemies[3];                /* the area's enemy group (enemyTbl indices; -1 none): what Battle Level is the highest of */
 } imoq_gate_preview;
 /* The game's menu thread: the words asked for (1) or none (0); then the answer. */
 int imoq_gate_preview_take(int ids[3]);
 void imoq_gate_preview_done(const imoq_gate_preview* p);
+
+/* game.gate_find: every three words of the gate's columns, worked out as game.gate_status's are, a
+   few hundred a frame. The game's menu thread takes the next words of the scan for its server (1),
+   or none (0: no scan, or it's done, or it's another server's); then gives the answer (a preview
+   that couldn't: ok 0, the words are asked again later). */
+int imoq_gate_scan_take(int server, int ids[3]);
+void imoq_gate_scan_done(const imoq_gate_preview* p);
 
 /* The game's menu thread: the next queued action (1) or none (0); then its result. */
 int imoq_ui_action_take(imoq_ui_action* out);
@@ -286,12 +305,14 @@ typedef struct imoq_ui_state {
     /* The people Kite can talk to here (game.npcs, request 56), nearest first: the cast not in the
        party, player characters, NPCs, merchants, the elf shop, the save keeper, the Grunty breeder,
        the Springs of Myst's Monsieur. kind: what Action on them opens (gamectrl.cpp's order, 0-7 as
-       ui_mods_game.cpp names them); height: the character's, as the game raises speech bubbles. */
+       ui_mods_game.cpp names them); height: the character's, as the game raises speech bubbles.
+       Online, other players' avatars too (kind 1), with their peer (-1 for the game's own). */
     short npc_count;
     struct {
         unsigned key;
         char name[40];
         int type;
+        int peer;
         short kind, targeted;
         float pos[3], height, distance;
     } npcs[IMOQ_UI_NPCS];

@@ -83,5 +83,5 @@ end)
 on("frame", function()
   if not O.in_world() then return end
   local m = menu.current()
-  if settings.save_window and m and m.id == "save" and m.page == "save" then save_window() else asking = nil end
+  if settings.save_window and m and m.id == "save" and m.page == "save" then save_window(); O.menu_window("save") else asking = nil end
 end)

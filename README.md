@@ -13,6 +13,7 @@ No game data is included.
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
 - Choose **The World** to play alone, host or join. Use matching game and server builds. See [online play](docs/online.md) and the [server guide](docs/mmo-admins.md).
 - Use Vulkan rendering, widescreen, local co-op and optional autosave. [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) add configurable interfaces and hotbars.
+- The game's text and pictures can be French, German, Italian or Spanish: put your own **European** disc images beside the game or with your US ones, then choose **PC Settings > Game > Language** and restart. Quarantine's disc is required; each other volume's adds its own story. Aura's own menus and the films are still English.
 
 ## Build
 

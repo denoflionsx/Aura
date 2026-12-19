@@ -25,7 +25,7 @@ Every text unit is listed by what it holds, and each table is named for what it 
 
 ## Pictures
 
-Every model file (named from the tables: enemies, weapons, characters, towns), every cutscene and the English fonts.
+Pictures lists every model file (named from the tables: enemies, weapons, characters, towns), every cutscene and the English fonts.
 
 - See a texture large, with its palette. Click a colour to change it, or try the texture's other colourings.
 - **Export** a texture to paint it in any image editor, and **Import** to put it back: fitted to its own colours, or with new ones. Mip levels are made for you.
@@ -34,15 +34,15 @@ Changes are written into the mod as you make them. For higher-resolution texture
 
 ## Sound
 
-Voice lines (named by the game's voice tables, the party's banks by character), sound banks (effects and music: samples and MIDI sequences) and cutscene audio.
+Sound lists voice lines (named by the game's voice tables, the party's banks by character), sound banks (effects and music: samples and MIDI sequences) and cutscene audio.
 
-- **Play**, **Export**, **Replace** with any WAV (converted to what its place holds), and put back.
+- **Play**, **Export**, or **Replace** with any WAV (converted to what its place holds), or put the original back.
 
 ## Models
 
 - **Open in Blender** makes a model file editable in Blender, through the game's own export (a glTF in the mod). The game imports what Blender saves when it next starts. See [[Models]].
 - **Import a character…** on a body turns another model into that body. It takes `.zobj`, `.gltf`, `.glb`, or an unrigged `.obj`, which is given a skeleton from its shape (a heavy one is brought down to 8000 triangles). See [[Models#importing-a-character|Importing a character]].
-- **Motions** plays the body's own stand, walk and run, or a motion kit's clips over them. See [[New_bodies#motion-kits|Motion kits]].
+- In **Import a character…**, the **Motions** choice keeps the body's own stand, walk and run, or plays a motion kit's clips over them. The preview can show the model standing, walking or running, and the kit is written into the body with the import. See [[New_bodies#motion-kits|Motion kits]].
 
 ## What it writes
 

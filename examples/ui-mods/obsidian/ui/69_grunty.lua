@@ -62,5 +62,5 @@ end
 
 on("frame", function()
   if not O.in_world() or not settings.grunty then return end
-  if game.grunty then grunty_window(game.grunty) else picked, asking = nil, false end
+  if game.grunty then grunty_window(game.grunty); O.menu_window("breeder") else picked, asking = nil, false end
 end)

@@ -37,10 +37,10 @@
 #include "system/system.h"
 #include "string.h"
 
+#include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
-#if __has_include("../ps2/actions.h")
-#include "../ps2/actions.h" // (online: input.use_item's tools)
-#endif
+
+#include <chrono>
 
 void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: the equipment menu's change on the model
 ccChar* PC_CoopItemUser(ccChar* kite);       // port/game/coop.cpp: who uses Kite's items
@@ -64,7 +64,7 @@ const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
 bool PC_UiWholeRow(int t, int i, int* page, int* row); // ui_state.cpp: a row of a list of several pages shown as one
 ccMenuList* PC_MenuListOf(int t); // menu.cpp
-int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story); // menu.cpp
+int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story, short enemies[3]); // menu.cpp
 
 namespace {
 
@@ -127,6 +127,19 @@ bool in_party(ccChar* c)
         }
     }
     return false;
+}
+
+// A revival (skill 180, a skill or an item's) with no target asked for: the first knocked-out party
+// member (else or: Kite, whom it won't list).
+ccChar* downed_member(ccChar* or_)
+{
+    for (int i = 0; i < 3; i++) {
+        ccChar* c = ccPartyManager.memberChar[i];
+        if (c && c->condition.dead != 0 && c->condition.dead != 5) {
+            return c;
+        }
+    }
+    return or_;
 }
 
 bool drain_skill(int sid)
@@ -253,6 +266,9 @@ void use_item(imoq_ui_action* a)
     }
     ccItemParam* ip = ccGetItemParam(code);
     ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!a->target && ip && ip->skillID == 180) { // (a revival with no target asked for: as below)
+        tp = downed_member(tp);
+    }
     if (!ip || !target_listed(tp, ip->skillID, ca, id)) {
         fail(a, "no target");
         return;
@@ -286,6 +302,9 @@ void use_skill(imoq_ui_action* a)
         return;
     }
     ccChar* tp = a->target ? character(a->target) : plw.pw;
+    if (!a->target && sid == 180) {
+        tp = downed_member(tp);
+    }
     if (!target_listed(tp, sid, -1, -1)) {
         fail(a, "no target");
         return;
@@ -751,8 +770,23 @@ void PC_UiActions()
         imoq_gate_preview p;
         memset(&p, 0, sizeof p);
         memcpy(p.ids, ids, sizeof p.ids);
-        p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story) == 0;
+        p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story, p.enemies) == 0;
         imoq_gate_preview_done(&p);
+    }
+    // game.gate_find's scan: as many words as fit in about 2 ms a frame, on the gate's first page
+    // (a few hundred: each generates the area's code and puts the world manager back).
+    if (ccMenu && ccMenu->CheckMenuType() == 28 && game) {
+        auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+        while (std::chrono::steady_clock::now() < until && imoq_gate_scan_take(game->server, ids)) {
+            imoq_gate_preview p;
+            memset(&p, 0, sizeof p);
+            memcpy(p.ids, ids, sizeof p.ids);
+            p.ok = PC_UiGatePreview(ids[0], ids[1], ids[2], &p.level, &p.element, &p.prot, &p.story, p.enemies) == 0;
+            imoq_gate_scan_done(&p);
+            if (!p.ok) {
+                break;
+            }
+        }
     }
     PC_UiPartyPoll(); // (a party Add's call: its thread, once done)
     // (kMenuIdle: one menu changing to another, CheckMenuType: not closed)
@@ -1060,11 +1094,9 @@ void PC_UiActions()
                 }
             }
         }
-#if __has_include("../ps2/actions.h")
         if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {
-            imoq_actions_say(a.reason); // (a tool from input.use_item, online: port/game/actions.cpp; no mod waits on it)
+            imoq_actions_say(a.reason); // input.use_item has no pending menu action.
         }
-#endif
         imoq_ui_action_done(&a);
     }
 }

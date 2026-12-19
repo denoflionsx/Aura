@@ -204,6 +204,10 @@ struct ItemOrder {
     int server, category, id, count; // count < 0: take
 };
 std::deque<ItemOrder> g_item_orders;  // a player: items the server gives or takes
+struct ClassOrder {
+    int server, cls, ticket;
+};
+std::deque<ClassOrder> g_class_orders; // a player: the class changes the server's scripts ask for
 struct ShopOrder {
     int server = -1;
     uint16_t npc = 0;
@@ -328,6 +332,14 @@ constexpr uint8_t kFieldKinds = 43;
 // game made, [45, amount i16, kind u8 (IMOQ_SP_*), skill i16].
 constexpr uint8_t kSp = 44;
 constexpr uint8_t kSpDelta = 45;
+// kAi (an mmo server's field): a player's AI party members, to the server, which has its enemies
+// choose them too: [60, n, n of 68 bytes] (net_enemies.cpp: send_ai lays them out;
+// mmo/server/src/proto.rs parse_ai reads them).
+constexpr uint8_t kAi = 60;
+// kClass (an mmo server's scripts, player:set_class): [61, class u8, ticket u16], change to that
+// class; the player's game answers once it has or can't (body.cpp: PC_BodyFrame): [61, ticket u16,
+// result u8 (IMOQ_CLASS_*), how many more bag slots it needs u8].
+constexpr uint8_t kClass = 61;
 // kStoryFacts, kStoryDone, kStoryInput (the mmo-server branch, milestone 7d), a player to the
 // server running its story: [46, section, ...] (evmng.cpp: PC_StoryFactsSend lays the sections
 // out; mmo/server/src/proto.rs reads them), [47, group i16, step i16, played u8], [48, kind u8 (0
@@ -1505,6 +1517,11 @@ void on_message(const net::Event& e)
             g_item_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8, e.data[0] == kGiveItem ? count : -count });
         }
         return;
+    case kClass:
+        if (is_server_locked(e.peer) && e.data.size() == 4 && e.data[1] <= 5 && g_class_orders.size() < 4) {
+            g_class_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8 });
+        }
+        return;
     case kShop:
         if (is_server_locked(e.peer) && e.data.size() >= 5 && e.data.size() == 5 + (size_t)e.data[4] * 3 && e.data[4] <= 24
             && g_shop_orders.size() < 4) {
@@ -2395,6 +2412,8 @@ Status status()
         st.connected = g_session->connected();
         st.peers = g_session->peers();
         st.lobby = g_session->lobby_status();
+        st.quiet_ms = g_session->quiet_ms();
+        st.timeout_ms = g_session->timeout_ms();
     }
     return st;
 }
@@ -2479,6 +2498,30 @@ bool take_item_order(int* category, int* id, int* count)
     *count = g_item_orders.front().count;
     g_item_orders.pop_front();
     return true;
+}
+
+bool take_class_order(int* server, int* cls, int* ticket)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_class_orders.empty()) {
+        return false;
+    }
+    ClassOrder o = g_class_orders.front();
+    g_class_orders.pop_front();
+    *server = o.server;
+    *cls = o.cls;
+    *ticket = o.ticket;
+    return true;
+}
+
+void class_answer(int server, int ticket, int result, int need)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session && is_server_locked(server)) {
+        uint8_t m[5] = { kClass, (uint8_t)ticket, (uint8_t)(ticket >> 8), (uint8_t)result, (uint8_t)std::clamp(need, 0, 255) };
+        g_session->send((uint8_t)server, kPresenceChannel, m, sizeof m, true);
+    }
 }
 
 bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items)
@@ -2923,7 +2966,7 @@ void say(const std::string& raw, bool bubble)
     }
 }
 
-const char* say_party(const std::string& raw)
+const char* say_party(const std::string& raw, bool bubble)
 {
     ps2::HostAllocScope host;
     std::string text = clean(raw);
@@ -2946,6 +2989,9 @@ const char* say_party(const std::string& raw)
         }
     }
     log_line(shown_self(g_config.name), text, true, false, "", "party", g_self_staff);
+    if (!bubble) {
+        return nullptr;
+    }
     g_bubbles.emplace_back(-1, text); // (over our own Kite: the members see it on theirs)
     while (g_bubbles.size() > 16) {
         g_bubbles.pop_front();
@@ -3527,6 +3573,24 @@ void send_sp_delta(int amount, int kind, int skill)
     send_to(owner, m);
 }
 
+// A player in a mmo server's field: their AI party members (kAi: n of them, laid out).
+void send_ai(const void* members, int n, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int owner = owner_locked();
+    if (!g_session || owner < 0 || !is_server_locked(owner) || n < 0 || size < 0 || size > 512) {
+        return;
+    }
+    std::vector<uint8_t> m(2 + (size_t)size);
+    m[0] = kAi;
+    m[1] = (uint8_t)n;
+    if (size) {
+        std::memcpy(m.data() + 2, members, (size_t)size);
+    }
+    send_to(owner, m);
+}
+
 // ... Kite's SP as the server keeps it, and how long ago that came (-1: it hasn't).
 int server_sp(int* sp, int* maxsp)
 {
@@ -3703,6 +3767,24 @@ void loot_start(int id, int item, const float* pos, const std::string& name, con
     r.name = clean(name).substr(0, 40);
     r.players.assign(players.begin(), players.begin() + std::min(players.size(), (size_t)kLootPlayers));
     r.start = std::chrono::steady_clock::now();
+    if (r.players.size() == 1) { // alone there, or with AI members only: nothing to ask, it's theirs
+        int one = r.players[0];
+        if (one == (int)g_session->self()) {
+            LootEvent ev;
+            ev.kind = 6;
+            ev.item = 4; // (their copy of the box opens)
+            std::memcpy(ev.pos, pos, 12);
+            g_loot_events.push_back(ev);
+        }
+        else {
+            std::vector<uint8_t> open = { kLoot, 6, 0, 0, 4, 0, 0, 0 };
+            open.insert(open.end(), (const uint8_t*)pos, (const uint8_t*)pos + 12);
+            send_to(one, open);
+        }
+        r.choices[one] = 1;
+        decide(r);
+        return;
+    }
     g_rolls.push_back(r);
     std::vector<uint8_t> m = { kLoot, 2, (uint8_t)(id & 0xFF), (uint8_t)(id >> 8) };
     int32_t i32 = item;
@@ -4314,8 +4396,8 @@ extern "C" int imoq_online_active(void)
 extern "C" int imoq_net_pace(int kind)
 {
     constexpr uint32_t kPeriodMs = 50; // 20 a second (others are drawn kDelayMs behind)
-    static uint32_t last[3];
-    if (kind < 0 || kind >= 3) {
+    static uint32_t last[4];
+    if (kind < 0 || kind >= 4) {
         return 1;
     }
     uint32_t t = online::now_ms();
@@ -4366,6 +4448,16 @@ extern "C" void imoq_presence_state(const imoq_avatar_state* s)
 extern "C" int imoq_item_order(int* category, int* id, int* count)
 {
     return online::take_item_order(category, id, count) ? 1 : 0;
+}
+
+extern "C" int imoq_class_order(int* server, int* cls, int* ticket)
+{
+    return online::take_class_order(server, cls, ticket) ? 1 : 0;
+}
+
+extern "C" void imoq_class_answer(int server, int ticket, int result, int need)
+{
+    online::class_answer(server, ticket, result, need);
 }
 
 extern "C" void imoq_inventory(const int* triples, int n)
@@ -4556,6 +4648,12 @@ extern "C" int imoq_presence_remotes(imoq_remote* out, int max)
 extern "C" void imoq_chat_say(const char* text)
 {
     online::say(text, false);
+}
+
+extern "C" void imoq_chat_order(const char* text)
+{
+    const char* why = online::say_party(text ? text : "", false);
+    ps2_log("[chat] party order \"%s\": %s%s", text ? text : "", why ? "not sent: " : "to the party", why ? why : "");
 }
 
 // The game (port/game/net_story.cpp): a line for the chat window from the game itself, as the
@@ -5080,6 +5178,11 @@ extern "C" void imoq_sp_delta_send(int amount, int kind, int skill)
 extern "C" int imoq_sp_server(int* sp, int* maxsp)
 {
     return online::server_sp(sp, maxsp);
+}
+
+extern "C" void imoq_ai_send(const void* members, int n, int size)
+{
+    online::send_ai(members, n, size);
 }
 
 extern "C" void imoq_cond_up_send(int claims, const void* note, int size)

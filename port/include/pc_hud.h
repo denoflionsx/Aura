@@ -30,7 +30,8 @@ enum {
     PC_HUD_LOOT_ROLL = 19, // the online branch's Need/Greed loot roll window (port/host/debug_overlay.cpp, draw_loot)
     PC_HUD_PLAYER_NAMES = 20, // the online branch's names over other players' heads, in the party or not
                               // (net_presence.cpp, draw_tag; request 63)
-    PC_HUD_PARTS = 21
+    PC_HUD_AUTO_ATTACK = 21,
+    PC_HUD_PARTS = 22
 };
 
 extern "C" int imoq_hud_hidden(int part);

@@ -161,6 +161,9 @@ void ccInitRegisterAll();
 void ccRegisterEnemyOne(int lid);
 void ccRegisterEnemyList(int lsv, int ltp, int lrk);
 int ccAnalyzeEnemyList(int lsv, int ltp, int lrk);
+// PC: the enemy group ccAnalyzeEnemyList reads (enemyTbl indices, -1 past the group's end), for UI
+// mods' game.gate_status and game.gate_find (menu.cpp PC_UiGatePreview).
+void PC_EnemyGroupIds(int server, int category, int rank, short out[3]);
 void ccRegisterGimmick(int lid);
 void ccThDrainEnemy(void* data);
 

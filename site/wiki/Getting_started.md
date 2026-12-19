@@ -24,20 +24,17 @@ mods/
 
 ## Turning mods on and off
 
-Open the **Mods** window, from either of these places:
+Mods load when the game starts, so a change takes effect at the next start. There are two places to change them.
 
-- the game's desktop: **PC Settings**, then **Data**, then **Mods**;
-- the tools menu: press `` ` `` (the key left of 1), then **Game**, then **Mods**.
+**On the game's desktop**, open **PC Settings**, then **Data**, then **Mods**. It lists every mod in load order as On or Off. Moving a mod up or down saves the new order at once, and "(on restart)" marks a change that waits for the next start. **Data** also has **Open the mods folder**.
 
-It lists every mod in the folder in load order, with:
+**In the tools menu**, press `` ` `` (the key left of 1), then **Game**, then **Mods**. The Mods window lists every mod in load order, with:
 
 - a checkbox to turn each one on or off;
 - arrows to move it up and down;
-- its kind (folder, zip of packed files, zip in a folder's layout);
-- what it changes (model files, text units, cutscene files, sound banks, other files);
-- whether this session loaded it.
+- its kind (folder, zip of packed files, zip in a folder's layout).
 
-**Save** writes the list. Mods load when the game starts, so a change takes effect at the next start. The window says when the saved list isn't the one that's loaded. **Open folder** shows the mods folder.
+**Save** writes the list, and **Refresh** reads it again from the folder.
 
 > **Tip** UI mods can be loaded again without a restart: Ctrl+F5, or **Load again** in the Mods window. See [[UI_mods]].
 

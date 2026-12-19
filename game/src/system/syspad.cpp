@@ -10,6 +10,7 @@ unsigned char ccPad::actuaterSw = 1;
 // Buttons ORed into each port's pad state every frame (same bit layout as ccPad::direct).
 // External tools (for example PCSX2's PINE interface) write here to drive the game.
 volatile unsigned int ccPadInject[2];
+unsigned int PC_TestSpringPad(); // port/game/debug_tools.cpp
 void PC_TestTalkPad(); // port/game/debug_tools.cpp
 static u_long128 dmaBuff0[16] __attribute__((aligned(64)));
 static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
@@ -461,6 +462,7 @@ void ccPad::Read()
             }
             if (port == 0) {
                 p0 |= ccTestTakePadTap();
+                p0 |= PC_TestSpringPad();
             }
             push = ~direct & p0;
             unpush = direct & ~p0;

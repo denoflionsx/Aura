@@ -233,27 +233,20 @@ static const short pcTextLengths_saveSysMsgMKDIR1[] = { 97 };
 static const short pcTextLengths_saveSysMsgMKDIR2[] = { 97 };
 static const short pcTextLengths_saveSysMsgMKDIREND[] = { 23 };
 static const short pcTextLengths_saveSysMsgMKDIRERR[] = { 26 };
-static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_10[] = { 120 };
+static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_10[] = { 68 };
 static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_11[] = { 81 };
-static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_20[] = { 119 };
+static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_20[] = { 67 };
 static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_21[] = { 80 };
-static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_30[] = { 119 };
+static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_30[] = { 67 };
 static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_31[] = { 80 };
 static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_40[] = { 69 };
 static const short pcTextLengths_saveSysMsgClrDataOVERWRITE_41[] = { 82 };
 static const short pcTextLengths_saveSysMsgNODIR[] = { 63 };
-static const short pcTextLengths_saveSysMsgNODIR_10[] = { 89 };
-static const short pcTextLengths_saveSysMsgNODIR_11[] = { 46 };
-static const short pcTextLengths_saveSysMsgNODIR_20[] = { 88 };
-static const short pcTextLengths_saveSysMsgNODIR_21[] = { 45 };
-static const short pcTextLengths_saveSysMsgNODIR_30[] = { 89 };
-static const short pcTextLengths_saveSysMsgNODIR_31[] = { 45 };
-static const short pcTextLengths_saveSysMsgNODIR_40[] = { 90 };
-static const short pcTextLengths_saveSysMsgNODIR_41[] = { 47 };
+static const short pcTextLengths_saveSysMsgMissing[] = { 74 };
+static const short pcTextLengths_saveSysMsgCreate[] = { 31 };
 static const short pcTextLengths_saveSysMsgNODIR_10_LD[] = { 44 };
 static const short pcTextLengths_saveSysMsgNODIR_20_LD[] = { 43 };
 static const short pcTextLengths_saveSysMsgNODIR_30_LD[] = { 43 };
-static const short pcTextLengths_saveSysMsgNODIR_40_LD[] = { 45 };
 static const short pcTextLengths_saveSysMsgDATA_BRK[] = { 23 };
 static const short pcTextLengths_saveSysMsgNOCARD_Boot[] = { 124 };
 static const short pcTextLengths_saveSysMsgMEMFULL_Boot[] = { 142 };
@@ -297,22 +290,15 @@ static const PcTextTable pcTextTables_sdmng[] = {
     { "saveSysMsgClrDataOVERWRITE_40", (void*)&saveSysMsgClrDataOVERWRITE_40, sizeof(saveSysMsgClrDataOVERWRITE_40), "s", 0, pcTextLengths_saveSysMsgClrDataOVERWRITE_40, 1 },
     { "saveSysMsgClrDataOVERWRITE_41", (void*)&saveSysMsgClrDataOVERWRITE_41, sizeof(saveSysMsgClrDataOVERWRITE_41), "s", 0, pcTextLengths_saveSysMsgClrDataOVERWRITE_41, 1 },
     { "saveSysMsgNODIR", (void*)&saveSysMsgNODIR, sizeof(saveSysMsgNODIR), "s", 0, pcTextLengths_saveSysMsgNODIR, 1 },
-    { "saveSysMsgNODIR_10", (void*)&saveSysMsgNODIR_10, sizeof(saveSysMsgNODIR_10), "s", 0, pcTextLengths_saveSysMsgNODIR_10, 1 },
-    { "saveSysMsgNODIR_11", (void*)&saveSysMsgNODIR_11, sizeof(saveSysMsgNODIR_11), "s", 0, pcTextLengths_saveSysMsgNODIR_11, 1 },
-    { "saveSysMsgNODIR_20", (void*)&saveSysMsgNODIR_20, sizeof(saveSysMsgNODIR_20), "s", 0, pcTextLengths_saveSysMsgNODIR_20, 1 },
-    { "saveSysMsgNODIR_21", (void*)&saveSysMsgNODIR_21, sizeof(saveSysMsgNODIR_21), "s", 0, pcTextLengths_saveSysMsgNODIR_21, 1 },
-    { "saveSysMsgNODIR_30", (void*)&saveSysMsgNODIR_30, sizeof(saveSysMsgNODIR_30), "s", 0, pcTextLengths_saveSysMsgNODIR_30, 1 },
-    { "saveSysMsgNODIR_31", (void*)&saveSysMsgNODIR_31, sizeof(saveSysMsgNODIR_31), "s", 0, pcTextLengths_saveSysMsgNODIR_31, 1 },
-    { "saveSysMsgNODIR_40", (void*)&saveSysMsgNODIR_40, sizeof(saveSysMsgNODIR_40), "s", 0, pcTextLengths_saveSysMsgNODIR_40, 1 },
-    { "saveSysMsgNODIR_41", (void*)&saveSysMsgNODIR_41, sizeof(saveSysMsgNODIR_41), "s", 0, pcTextLengths_saveSysMsgNODIR_41, 1 },
+    { "saveSysMsgMissing", (void*)&saveSysMsgMissing, sizeof(saveSysMsgMissing), "s", 0, pcTextLengths_saveSysMsgMissing, 1 },
+    { "saveSysMsgCreate", (void*)&saveSysMsgCreate, sizeof(saveSysMsgCreate), "s", 0, pcTextLengths_saveSysMsgCreate, 1 },
     { "saveSysMsgNODIR_10_LD", (void*)&saveSysMsgNODIR_10_LD, sizeof(saveSysMsgNODIR_10_LD), "s", 0, pcTextLengths_saveSysMsgNODIR_10_LD, 1 },
     { "saveSysMsgNODIR_20_LD", (void*)&saveSysMsgNODIR_20_LD, sizeof(saveSysMsgNODIR_20_LD), "s", 0, pcTextLengths_saveSysMsgNODIR_20_LD, 1 },
     { "saveSysMsgNODIR_30_LD", (void*)&saveSysMsgNODIR_30_LD, sizeof(saveSysMsgNODIR_30_LD), "s", 0, pcTextLengths_saveSysMsgNODIR_30_LD, 1 },
-    { "saveSysMsgNODIR_40_LD", (void*)&saveSysMsgNODIR_40_LD, sizeof(saveSysMsgNODIR_40_LD), "s", 0, pcTextLengths_saveSysMsgNODIR_40_LD, 1 },
     { "saveSysMsgDATA_BRK", (void*)&saveSysMsgDATA_BRK, sizeof(saveSysMsgDATA_BRK), "s", 0, pcTextLengths_saveSysMsgDATA_BRK, 1 },
     { "saveSysMsgNOCARD_Boot", (void*)&saveSysMsgNOCARD_Boot, sizeof(saveSysMsgNOCARD_Boot), "s", 0, pcTextLengths_saveSysMsgNOCARD_Boot, 1 },
     { "saveSysMsgMEMFULL_Boot", (void*)&saveSysMsgMEMFULL_Boot, sizeof(saveSysMsgMEMFULL_Boot), "s", 0, pcTextLengths_saveSysMsgMEMFULL_Boot, 1 },
     { "saveSysMsg", (void*)&saveSysMsg, sizeof(saveSysMsg), "s", 0, pcTextLengths_saveSysMsg, 64 },
     { "saveData", (void*)&saveData, sizeof(saveData), "P:ccSaveData", 0, 0, 0 },
 };
-static PcTextRegistrar pcTextRegistrar_sdmng("sdmng", pcTextTables_sdmng, 55);
+static PcTextRegistrar pcTextRegistrar_sdmng("sdmng", pcTextTables_sdmng, 48);

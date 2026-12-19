@@ -1,10 +1,12 @@
 # Translations
 
-The game's own text (its messages, menus, items, mail and board posts) is translated by a mod's
-`TEXT/<unit>.json` files, as any text edit is (docs/modernization.md, mods). This page is about the
-text the port adds on top: online play's menus, notices and refusals, the desktop's World and
-Updates pages, the chat and log windows, and the ImGui windows. That text is in English in the
-source, and a mod can translate it with two files.
+The game's own text (its messages, menus, items, mail and board posts) comes from the player's
+European discs in French, German, Italian and Spanish (PC Settings, Game, Language), or from a mod's
+`TEXT/<unit>.json` files (docs/modernization.md, mods). This page is about the text the port adds on
+top: PC Settings, The World's sign-in, online play's menus, notices and refusals, the chat and log
+windows, and the ImGui windows. That text is in English in the source, and a mod can translate it
+with two files. (Not translatable: the first start's setup window, shown before mods are read, and
+the testing windows under Debug.)
 
 ## The files
 

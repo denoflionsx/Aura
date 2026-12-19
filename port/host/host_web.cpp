@@ -1,6 +1,7 @@
 // Browser host. The worker draws WebGPU scenes or frames from shared memory.
 #include "host/config_file.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "host/settings.h"
 #include "ps2/audio.h"
@@ -414,6 +415,9 @@ bool pump_events()
         last1 = pad1.buttons;
         passing = 0;
     }
+    if (g_ui) {
+        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
+    }
 #endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
@@ -488,6 +492,15 @@ void set_title(const std::string&)
 {
 }
 
+bool fullscreen()
+{
+    return false;
+}
+
+void set_fullscreen(bool)
+{
+}
+
 bool present_display()
 {
     if (!g_gpu.load(std::memory_order_relaxed)) {
@@ -519,6 +532,11 @@ void test_mouse(float, float, bool)
 {
 }
 
+uint16_t test_pad(uint16_t buttons)
+{
+    return buttons;
+}
+
 void test_key(const char*, bool)
 {
 }
@@ -539,3 +557,8 @@ const char* name()
 }
 
 } // namespace host
+
+// Tests (debug_tools.cpp IMOQ_TEST_DOOR_SHOTS): screenshots are the SDL host's.
+extern "C" void PC_TestShots(int)
+{
+}

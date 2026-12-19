@@ -10,7 +10,7 @@
 namespace host {
 
 struct Options {
-    std::string title = "IMOQ"; // until set_title (main.cpp: the game's name, once the disc is read)
+    std::string title = "Aura"; // until set_title (main.cpp: "Aura - " and the game's name, once the disc is read)
     int scale = 2;
     bool fullscreen = false;
 };
@@ -37,6 +37,12 @@ bool present_deterministic();
 // Waits until `deadline` (the next field), presenting again at the display's refresh meanwhile when
 // interpolated frames are drawn for a display faster than 60 Hz (milestone 4); else just waits.
 void present_until(std::chrono::steady_clock::time_point deadline);
+
+// Full screen: Alt+Enter and PC Settings' Display page switch it now, and imoq.ini keeps it
+// (fullscreen) for the next start. The window changes on the main thread's next pump_events.
+// (A browser's page has its own Full screen button: these do nothing there.)
+bool fullscreen();
+void set_fullscreen(bool on);
 
 // The window's title (main.cpp: the game's name, port/games.cpp, and online which copy it is).
 void set_title(const std::string& title);
@@ -67,6 +73,7 @@ bool picture_window_rect(float* x, float* y, float* w, float* h);
 // picture (fractions), as SDL events, so the overlay's ImGui sees a click. Headless: nothing.
 void test_mouse(float x, float y, bool down);
 // ... and key=NAME: a key (as SDL names it: "P", "F7") down or up, as an SDL event. Headless: nothing.
+uint16_t test_pad(uint16_t buttons); // IMOQ_INPUT's pad buttons past the overlay: what's left for the game
 void test_key(const char* name, bool down);
 
 // Current display refresh rate in Hz (60.0f headless or unknown).

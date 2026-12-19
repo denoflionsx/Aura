@@ -14,6 +14,7 @@
 extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
 #endif
 #include "ps2/timestep.h"
+#include "render/scene_capture.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -47,6 +48,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "assets/iso.h"
 #include "assets/looks.h"
 #include "net/looks.h"
+#include "assets/language.h"
 #include "ps2/tex_dump.h"
 #endif
 #include "host/config_file.h"
@@ -81,6 +83,10 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 // or the built-in self test when the game isn't compiled in.
 #include "ps2/game_hooks.h"
 
+#ifdef IMOQ_BUILD_GAME
+const short* PC_FontSpacing(int small); // (font.cpp)
+#endif
+
 namespace {
 
 #ifdef IMOQ_BUILD_GAME
@@ -105,6 +111,8 @@ struct Args {
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
+    std::string language;    // the game's text: french, german, italian or spanish, from the European discs (--language)
+    std::string unpack_text; // the game's text tables alone, as --unpack writes them (--unpack-text)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
     std::string blender; // CCS folders exported to glTF for Blender (--blender PATH)
@@ -117,11 +125,8 @@ struct Args {
     bool online_on = false;
 };
 
-void set_env(const char* name, const char* value, bool overwrite)
+void set_env(const char* name, const char* value)
 {
-    if (!overwrite && std::getenv(name)) {
-        return;
-    }
 #ifdef _WIN32
     _putenv_s(name, value);
 #else
@@ -154,6 +159,9 @@ void usage(const char* exe)
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
         "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
+        "  --language NAME     the game's text in french, german, italian or spanish, read once from your European disc images\n"
+        "                      (beside the game or your other disc images) into languages/NAME.zip; default english\n"
+        "  --unpack-text DIR   the game's text and tables alone (DIR/TEXT/<unit>.json; no game data needed) and exit\n"
         "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
         "  --blender PATH      a CCS folder of an unpacked tree (or every one under PATH) exported to <folder>/blender/ as glTF and exit;\n"
         "                      or a file of the game data (spc/CTU1BODY.CCS), a category (spc) or all, unpacked from the base archive\n"
@@ -174,8 +182,7 @@ void usage(const char* exe)
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --no-dynamic-timestep  disable native dynamic timestep and run classic fixed-rate PS2 stepping ($IMOQ_DYNAMIC_TIMESTEP=0)\n"
         "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing (5..4000; $IMOQ_SIM_FPS)\n"
-        "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; on by default: --no-widescreen\n"
-        "                 or widescreen = false for 4:3; $IMOQ_WIDESCREEN)\n"
+        "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
         "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
@@ -214,9 +221,9 @@ void usage(const char* exe)
         "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
         "  --port N       the online session's UDP port\n"
         "  --name NAME    your name online (default Player)\n"
-        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268): --host lists the session\n"
-        "                 there; without --host or --join, find and join sessions in the Online\n"
-        "                 window (F4)\n"
+        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268; default dothack.online, the\n"
+        "                 official one, except with --host; none for no lobby): a hosted session is\n"
+        "                 listed there; The World's sign-in and the Online window (F4) list its sessions\n"
         "  --lobby-join ID  join session ID on the lobby (as The World's sign-in lists them; needs --lobby)\n"
         "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
         "                 (0: ask, even with --quick-start)\n"
@@ -233,7 +240,7 @@ const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
     { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
     { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
-    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
+    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
     { "assets", true },
 };
 
@@ -250,7 +257,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "room-changes" || key == "smooth-running" || key == "party-orders") {
+        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders" || key == "title-logo") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
@@ -273,7 +280,7 @@ std::vector<std::string> load_config(const std::string& path)
                 words.push_back("--" + key);
             }
             else if (key == "widescreen") {
-                words.push_back("--no-widescreen"); // (on by default: false turns it off)
+                words.push_back("--no-widescreen");
             }
             continue;
         }
@@ -291,7 +298,7 @@ void restart_self(int argc, char** argv)
     std::wstring cmd = GetCommandLineW();
     STARTUPINFOW si = { sizeof si };
     PROCESS_INFORMATION pi = {};
-    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, GetConsoleWindow() ? 0 : DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) { // (no console here: none there)
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
@@ -434,6 +441,20 @@ bool parse(int argc, char** argv, Args& args)
             args.blender = v;
             args.blender_import = a == "--blender-import";
         }
+        else if (a == "--language") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.language = v;
+        }
+        else if (a == "--unpack-text") {
+            const char* v = value();
+            if (!v) {
+                return false;
+            }
+            args.unpack_text = v;
+        }
         else if (a == "--unpack") {
             const char* v = value();
             if (!v) {
@@ -570,12 +591,7 @@ bool parse(int argc, char** argv, Args& args)
 #endif
         }
         else if (a == "--drain-anything") {
-            // Read by port/game/debug_drain.cpp.
-#ifdef _WIN32
-            _putenv_s("IMOQ_DRAIN_ANY", "1");
-#else
-            setenv("IMOQ_DRAIN_ANY", "1", 1);
-#endif
+            set_env("IMOQ_DRAIN_ANY", "1");
         }
         else if (a == "--warp-to") {
             const char* v = value();
@@ -655,12 +671,7 @@ bool parse(int argc, char** argv, Args& args)
 #endif
         }
         else if (a == "--debug-items") {
-            // Read by port/game/debug_items.cpp.
-#ifdef _WIN32
-            _putenv_s("IMOQ_DEBUG_ITEMS", "1");
-#else
-            setenv("IMOQ_DEBUG_ITEMS", "1", 1);
-#endif
+            set_env("IMOQ_DEBUG_ITEMS", "1");
         }
         else if (a == "--coop") {
             // Read by the host's input (port 2's pad) and the party AI hook (port/game/coop.cpp).
@@ -730,7 +741,7 @@ bool parse(int argc, char** argv, Args& args)
             if (!v) {
                 return false;
             }
-            set_env("IMOQ_SLOT", v, true);
+            set_env("IMOQ_SLOT", v);
         }
         else if (a == "--lobby-join") { // a session the lobby lists
             const char* v = value();
@@ -863,6 +874,41 @@ int dump_all_textures(const std::filesystem::path& dir)
 
 } // namespace
 
+#if !IMOQ_TEST_SWITCHES
+#ifdef _WIN32
+#define IMOQ_ENVIRON _environ
+#else
+extern char** environ;
+#define IMOQ_ENVIRON environ
+#endif
+// Clear testing switches after parsing command-line and config options.
+void drop_test_switches()
+{
+    static const char* const kNames[] = { "IMOQ_DEBUG_STRONG", "IMOQ_DEBUG_MODE", "IMOQ_DEBUG_ITEMS", "IMOQ_DRAIN_ANY", "IMOQ_AUTO_TEXT",
+        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_STORY_FLAGSET", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
+        "IMOQ_DEBUG_SAVE_AT", "IMOQ_DEBUG_SAVE_SLOT", "IMOQ_FAST" };
+    std::vector<std::string> drop;
+    for (char** e = IMOQ_ENVIRON; e && *e; e++) {
+        std::string name(*e, std::strcspn(*e, "="));
+        bool test = name.rfind("IMOQ_TEST_", 0) == 0;
+        for (const char* n : kNames) {
+            test = test || name == n;
+        }
+        if (test) {
+            drop.push_back(name);
+        }
+    }
+    for (const std::string& name : drop) {
+#ifdef _WIN32
+        _putenv_s(name.c_str(), "");
+#else
+        unsetenv(name.c_str());
+#endif
+        std::fprintf(stderr, "%s: a testing switch, not in this build (ignored)\n", name.c_str());
+    }
+}
+#endif
+
 int main(int argc, char** argv)
 {
 #ifdef IMOQ_UI_MODS
@@ -912,15 +958,18 @@ int main(int argc, char** argv)
             return 2;
         }
     }
-    // Widescreen is on unless asked otherwise (--no-widescreen, widescreen = false); not in a
-    // deterministic run (the harness's frames are 4:3).
-    if (!std::getenv("IMOQ_WIDESCREEN") && !std::getenv("IMOQ_DETERMINISTIC")) {
-#ifdef _WIN32
-        _putenv_s("IMOQ_WIDESCREEN", "1");
-#else
-        setenv("IMOQ_WIDESCREEN", "1", 1);
-#endif
+    // The lobby: the official one unless another is given, or none ("none", as The World's sign-in
+    // keeps a cleared one). Not for a game started with --host: scripts and tests host that way, and
+    // their games aren't for the public list (hosting from the sign-in is).
+    if (args.online.lobby == "none" || args.online.lobby == "off") {
+        args.online.lobby.clear();
     }
+    else if (args.online.lobby.empty() && !args.online.host) {
+        args.online.lobby = "dothack.online";
+    }
+#if !IMOQ_TEST_SWITCHES
+    drop_test_switches();
+#endif
     std::string copy; // online: which window is which, with two copies on one desktop
     if (args.online_on) {
         std::string role = args.online.host ? "Host" : "Guest", name = args.online.name;
@@ -973,6 +1022,11 @@ int main(int argc, char** argv)
             return n;
         });
         host::shutdown();
+        return n > 0 ? 0 : 1;
+    }
+    if (!args.unpack_text.empty()) { // (no disc: the tables are the game's own)
+        int n = assets::unpack_text(std::filesystem::u8path(args.unpack_text));
+        ps2_log("[host] unpacked %d text units", n);
         return n > 0 ? 0 : 1;
     }
     if (!args.unpack_ccs.empty()) { // (no disc)
@@ -1253,6 +1307,29 @@ int main(int argc, char** argv)
         }
     }
     ps2::cdvd_mark_base(); // (what's mounted so far is the base: shared looks are made from it)
+#ifdef IMOQ_BUILD_GAME
+    // The text in another language: read before the mods change the tables, put in after them.
+    if (disc && !args.language.empty() && args.language != "english" && args.unpack.empty()) {
+        std::string why;
+        bool ok = busy("Reading the game's text", [&] {
+            std::error_code ec;
+            const std::filesystem::path here = std::filesystem::u8path(ps2::exe_dir());
+            std::vector<std::filesystem::path> folders = { here, here / "isos" };
+            for (std::string p : args.isos.empty() ? std::vector<std::string> { args.iso } : args.isos) {
+                std::filesystem::path folder = std::filesystem::absolute(std::filesystem::u8path(p), ec).parent_path();
+                if (!ec && !folder.empty()) {
+                    folders.push_back(folder);
+                }
+            }
+            return assets::language_load(args.language, here / "languages" / std::filesystem::u8path(args.language + ".zip"), folders, &why) ? 1 : 0;
+        });
+        if (!ok) {
+            ps2_log("[language] %s", why.c_str());
+            host::show_error("Aura", why + "\n\nThe game starts in English.");
+            host::config::set("language", "");
+        }
+    }
+#endif
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
@@ -1348,6 +1425,7 @@ int main(int argc, char** argv)
     }
 #endif
 #ifdef IMOQ_BUILD_GAME
+    assets::language_apply();
     if (disc && !args.unpack.empty()) {
         int n = busy("Unpacking the game data", [&] {
             int n = PC_AssetsUnpack(args.unpack.c_str());
@@ -1388,7 +1466,7 @@ int main(int argc, char** argv)
             setup_error = "The disc image wasn't found at " + args.iso + ". Pass --iso PATH or set IMOQ_ISO.";
         }
         ps2_log("[host] %s", setup_error.c_str());
-        host::show_error("IMOQ", setup_error);
+        host::show_error("Aura", setup_error);
         host::shutdown();
         return 1;
 #endif
@@ -1400,9 +1478,11 @@ int main(int argc, char** argv)
     }
     else if (disc) {
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
+        assets::language_fonts(PC_FontSpacing(0), PC_FontSpacing(1));
+        assets::language_japanese_scenes();
     }
 #endif
-    host::set_title(port::game_name(ps2::cdvd_boot_file()) + copy); // the game on the disc
+    host::set_title(port::window_title(ps2::cdvd_boot_file()) + copy); // "Aura - " and the game on the disc
 
     if (args.online.name.empty()) {
         args.online.name = "Player";
@@ -1430,8 +1510,8 @@ int main(int argc, char** argv)
             ps2_log("[test] lobby %s: %s", args.online.lobby.c_str(), err.c_str());
         }
         for (const net::LobbySession& ls : v) {
-            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'", ls.id, ls.name.c_str(), ls.players, ls.max,
-                ls.content, ls.mods.c_str(), ls.ws.c_str());
+            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'%s", ls.id, ls.name.c_str(), ls.players, ls.max,
+                ls.content, ls.mods.c_str(), ls.ws.c_str(), ls.official ? " official server" : ls.server ? " server" : " player's game");
         }
         ps2_log("[test] lobby listed %zu session(s)", v.size());
         if (std::strcmp(t, "join") == 0 && !args.online_on) {
@@ -1684,6 +1764,7 @@ int main(int argc, char** argv)
                     std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, gSwapCount.load());
                 }
             }
+            pad.buttons = host::test_pad(pad.buttons); // (the windows that take the pad, as input.cpp's)
             ps2::pad_set_state(0, pad);
         }
         // IMOQ_PROFILE_SWAPS=1: IMOQ_PROFILE_FROM is a game frame (buffer swap) instead.
@@ -1821,7 +1902,11 @@ int main(int argc, char** argv)
         // heavy frame is shown a field late instead of slowing the game's vblank clock.
         // (Frame dumps for automated checks always wait.)
         static const bool exact_frames = (std::getenv("IMOQ_DUMP_FRAME") != nullptr && !std::getenv("IMOQ_DUMP_LIVE")) || ps2::deterministic();
-        auto display_deadline = exact_frames ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
+        // A rasterizer that is always behind (a slow CPU, such as a handheld's) would miss every
+        // deadline and never show the game: after 3 fields with nothing shown, wait for a picture.
+        static int unshown_fields = 0;
+        auto display_deadline = (exact_frames || unshown_fields >= 3)
+            ? std::chrono::steady_clock::time_point::max() : next + frame_time - std::chrono::milliseconds(2);
         static long late_presents = 0;
         static std::vector<uint32_t> movie_pixels;
         if (ps2::deterministic()) {
@@ -1829,15 +1914,21 @@ int main(int argc, char** argv)
         }
         else if (ps2::movie::frame(&movie_pixels, &w, &h)) {
             host::present(movie_pixels.data(), w, h); // (the port's movie player: its picture in place of the game's)
+            unshown_fields = 0;
         }
         else if (host::present_display()) {
             // (the GPU renderer's frame, from its texture: no pixels read)
+            unshown_fields = 0;
         }
         else if (gs::read_display(pixels, w, h, display_deadline)) {
             host::present(pixels.data(), w, h);
+            unshown_fields = 0;
         }
-        else if (std::chrono::steady_clock::now() >= display_deadline) {
-            late_presents++;
+        else {
+            unshown_fields++;
+            if (std::chrono::steady_clock::now() >= display_deadline) {
+                late_presents++;
+            }
         }
         // IMOQ_SCENE_REPORT_AT=N: the scene, as the overlay's report gives it, logged at host frame N
         // (scripted runs; port/game/scene_report.cpp).
@@ -1965,7 +2056,9 @@ int main(int argc, char** argv)
             auto wait_limit = std::chrono::steady_clock::now()
                 + (sim_fps > 0.0 ? std::chrono::seconds(2) : std::chrono::milliseconds(33));
             ps2::wait_for_frame_end(syncv_before, wait_limit);
-            if (sim_fps > 0.0) {
+            // A held picture (a seamless room change, render::hold_picture): nobody sees the game's
+            // frames meanwhile, so the next comes as soon as the game has finished this one.
+            if (sim_fps > 0.0 || render::picture_held()) {
                 next = std::chrono::steady_clock::now();
                 continue;
             }
@@ -2024,6 +2117,11 @@ int main(int argc, char** argv)
             while (ps2::syncv_count() == calls && std::chrono::steady_clock::now() < until) {
                 std::this_thread::sleep_for(std::chrono::microseconds(100));
             }
+            next = std::chrono::steady_clock::now();
+            continue;
+        }
+        if (render::picture_held()) { // (as with a dynamic timestep above: unseen frames come unpaced)
+            ps2::wait_for_frame_end(syncv_before, now + std::chrono::milliseconds(33));
             next = std::chrono::steady_clock::now();
             continue;
         }

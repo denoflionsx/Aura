@@ -47,7 +47,7 @@ impl SoundView {
                     continue;
                 }
                 let open = !f.is_empty() || self.open.is_some_and(|o| groups[o].kind == kind);
-                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).open(open.then_some(true)).show(ui, |ui| {
+                egui::CollapsingHeader::new(format!("{title}  ({})", idx.len())).id_salt(("sound", &title)).open(crate::editor::reveal(ui, ("sound", &title), open)).show(ui, |ui| {
                     for i in idx {
                         if ui.selectable_label(self.open == Some(i), &groups[i].title).on_hover_text(groups[i].rel.to_string_lossy()).clicked() {
                             self.open = Some(i);

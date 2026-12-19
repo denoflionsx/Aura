@@ -42,7 +42,7 @@ Sound banks (`DATA/SNDDATA/<bank>/`) hold the samples and MIDI sequences of the 
 
 ## Movies
 
-A modern video file named like the disc's movie (`PSS/<NAME>.mp4`, or another format the player reads) plays in its place. It can be in any folder mod. `imoq --extract-movies DIR` writes the disc's own as `DIR/PSS/<NAME>.mkv`, for a starting point.
+A modern video file named like the disc's movie (`PSS/<NAME>.mp4`, `.mkv`, `.webm` or `.mov`) plays in its place. It can be in any folder mod. `imoq --extract-movies DIR` writes the disc's own as `DIR/PSS/<NAME>.mkv`, for a starting point.
 
 ## Finding what to change
 

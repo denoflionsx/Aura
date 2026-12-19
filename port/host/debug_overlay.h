@@ -15,6 +15,11 @@ namespace vk { class Renderer; }
 
 namespace host::overlay {
 
+bool pickup_toasts_update();
+void draw_pickup_toasts();
+bool auto_attack_marker_wanted();
+void draw_auto_attack_marker();
+
 void init(SDL_Window* window, SDL_Renderer* renderer);
 #ifdef IMOQ_VULKAN
 void init_vulkan(SDL_Window* window, vk::Renderer* renderer);

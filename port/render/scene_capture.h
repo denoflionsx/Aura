@@ -18,6 +18,15 @@ bool map_wanted();
 // the last second.
 void want_heads();
 bool heads_wanted();
+// Holding the picture (seamless room changes, port/game/room_carry.cpp): while on, the renderer shows
+// the last picture it drew again instead of the game's frames (a door change's fade and setup); it
+// lets go by itself after 90 of the game's frames or 3 seconds. Only the Vulkan renderer holds one.
+void hold_picture(bool on);
+// Let go once the game draws a scene again (a frame with a room's meshes), not before.
+// let_go (or null) is told when it does, with the static meshes of the frame that let it go: the
+// runtime calls no game code itself (it builds without the game, IMOQ_BUILD_GAME off).
+void hold_picture_until_drawn(void (*let_go)(int static_meshes));
+bool picture_held();
 // (the capture's) the heads slot a camera is, between the heads layers' tags; -1 otherwise.
 int8_t head_slot_of(const void* camera_id);
 

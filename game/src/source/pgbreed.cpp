@@ -1,4 +1,5 @@
 #include "math.h"
+#include "pc_language.h"
 #include "portability.h"
 #include "stdlib.h"
 #include "source/calc.h"
@@ -729,7 +730,7 @@ unsigned char ccPGuso::main()
                 if (chatFlag) {
                     if (!chatcnt) {
                         if (msgNum >= 3) {
-                            OpenChat(this, pgChatTbl[(msgNum - 3) / 2]);
+                            OpenChat(this, (char*)PC_Tr(pgChatTbl[(msgNum - 3) / 2]));
                         }
                     }
 

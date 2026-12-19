@@ -1,4 +1,6 @@
+#include "pc_loc.h"
 #include "imoq/text.h"
+#include "pc_language.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
 #include "source/constants.h"
@@ -126,6 +128,8 @@ static void ccThDtMenuDeleteInstant(void* p)
 static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 
 // scePadGetState's result; 0 is a disconnected pad
+float PC_CardNameWidth(); // (menu.cpp)
+
 static inline int PadConnected(ccPad* pad)
 {
     int ret = pad->status == 0 ? 0 : 1;
@@ -219,6 +223,28 @@ ccDtMenu::~ccDtMenu()
 void ccDtMenu::InitMenuList()
 {
     int i;
+    // PC: the port's pages, translated (pc_loc.h). Untranslated: as they are, or as a mod's TEXT made them.
+    static const struct {
+        int at;
+        PC_LocText str, strT;
+    } kPages[] = {
+        { 13, TRGN("options.display", "Display"), TRGN("options.title_display", "DISPLAY") },
+        { 14, TRGN("options.game", "Game"), TRGN("options.title_game", "GAME") },
+        { 15, TRGN("options.data", "Data"), TRGN("options.title_data", "DATA") },
+        { 16, TRGN("options.mods", "Mods"), TRGN("options.title_mods", "MODS") },
+        { 17, TRGN("options.the_world", "The World"), TRGN("options.title_the_world", "THE WORLD") },
+        { 18, TRGN("options.updates", "Updates"), TRGN("options.title_updates", "UPDATES") },
+        { 19, TRGN("options.pc_settings", "PC Settings"), TRGN("options.title_pc_settings", "PC SETTINGS") },
+    };
+
+    for (const auto& p : kPages) {
+        if (const char* s = PC_LocGameText(p.str); s != p.str.text) {
+            dtMenuElementData[p.at].str = (char*)s;
+        }
+        if (const char* s = PC_LocGameText(p.strT); s != p.strT.text) {
+            dtMenuElementData[p.at].strT = (char*)s;
+        }
+    }
 
     for (i = 0; i < kDtMenuCount; i++) {
         INIT_MENU_LIST_ENTRY(menuListDt[i], dtMenuElementData[i]);
@@ -294,7 +320,7 @@ void ccDtMenu::Disp()
             y = 0x108;
             w = ml->x;
             menuWindow->SetPos(200.0f, 248.0f);
-            menuWindow->DispSquare(ml->x, ml->y, 0);
+            menuWindow->DispSquare(PC_Loc(ml->x, 14, 13, 12, 13), ml->y, 0);
             break;
         }
 
@@ -1736,6 +1762,9 @@ void ccDtMenu::PortMenu()
                 pc_dt_editing = -1;
             }
         }
+        if (int row = imoq_dt_cursor(page); row >= 0) { // (a long list went on a page)
+            ml->select = row;
+        }
         if (ml->select >= ml->y) {
             ml->select = ml->y - 1;
         }
@@ -2567,14 +2596,14 @@ void ccDtMenu::SaveMenuDisp()
         menuWindow->DispSquare(ml->x, ml->y, 0);
         for (i = 0; i < ml->y; i++) {
             if (ml->index == i) {
-                menuWindow->DispSelectCursol(179.0f, i * 20 + 152, 11, ml->index, alpha, 3);
+                menuWindow->DispSelectCursol(179.0f, i * 20 + 152, PC_Loc(11, 14, 13, 12, 13), ml->index, alpha, 3);
             }
 
             menuKanji->SetColor(7);
             menuKanji->SetAlpha(alpha);
             menuKanji->SetPos(193.0f, i * 20 + 152);
             menuKanji->MakePacket(4, 1);
-            menuKanji->SetPos(289.0f, i * 20 + 152);
+            menuKanji->SetPos(193.0f + PC_CardNameWidth(), i * 20 + 152);
             menuKanji->MakePacket(i, 1);
         }
         break;

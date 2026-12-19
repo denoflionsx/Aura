@@ -17,5 +17,6 @@ public:
 
 extern ccSRDataGrp g_srDataGrp[];
 extern ccSRDataGrp g_srDataGrpVol1[];
+extern ccSRDataGrp g_srDataGrpVol2[];
 
 #endif

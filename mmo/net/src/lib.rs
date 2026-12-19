@@ -102,10 +102,12 @@ const WIRE_ALL: u8 = 0xFF;
 pub const OUT_OF_VIEW: u8 = 0xFE;
 pub const MAX_MESSAGE: usize = 1024;
 pub const SYSTEM_CHANNEL: u8 = 0xFF;
-/// Peer ids from here up are the host's own virtual peers (`Host::add_virtual`): guests get 1..16.
-/// The host's virtual peers' ids (each guest numbers them itself).
+/// Peer ids from here up are the host's own virtual peers (`Host::add_virtual`: an mmo server's
+/// places, each field or dungeon floor it runs); guests' are below. Each guest numbers them
+/// itself, and sees only those its view holds (its own place), so their count doesn't take from
+/// the game's 31 peers. (16 was the most places at once: past them no field or floor opened.)
 pub const VIRTUAL_FIRST: Peer = 0xF000;
-pub const VIRTUAL_COUNT: Peer = 16;
+pub const VIRTUAL_COUNT: Peer = 256;
 const MAX_PACKET: usize = 1200;
 const KEEPALIVE_MS: i64 = 100;
 const CONNECT_RETRY_MS: i64 = 250;
@@ -120,7 +122,13 @@ const PUNCH: u8 = 6; // (to a guest the lobby introduced: opens the host's route
 
 /// Lobby protocol magic. See docs/wire-protocol.md.
 pub const LOBBY_MAGIC: u32 = 0x4C51_4D49; // "IMQL"
-pub const LOBBY_PROTOCOL: u16 = 3;
+/// Lobby protocol 4 adds a flags byte to REGISTER and to each LISTING entry (LOBBY_FLAG_*); the
+/// lobby still takes protocol 3 (no flags) from older games.
+pub const LOBBY_PROTOCOL: u16 = 4;
+/// REGISTER and LISTING: a dedicated server (imoq_mmo), not a player's game.
+pub const LOBBY_FLAG_SERVER: u8 = 1;
+/// LISTING: a server the lobby vouches for (imoq_mmo_lobby --official: registered from its address).
+pub const LOBBY_FLAG_OFFICIAL: u8 = 2;
 pub const LOBBY_PORT: u16 = 47268;
 const LOBBY_REGISTER_MS: i64 = 2000;
 const LOBBY_MODS_MAX: usize = 32;
@@ -699,6 +707,7 @@ impl Host {
         w.u32(l.listing.content);
         w.str(&l.listing.mods.chars().take(LOBBY_MODS_MAX).collect::<String>());
         w.str(&l.listing.ws);
+        w.u8(LOBBY_FLAG_SERVER); // (this Host is imoq_mmo's: a dedicated server)
         let _ = self.sock.udp.send_to(&w.0, l.addr);
     }
 
@@ -1011,9 +1020,12 @@ impl Host {
                 Err(_) => break,
             }
         }
-        for a in self.sock.take_closed() {
+        for (a, why) in self.sock.take_closed() {
             if let Some(id) = self.links.values().find(|l| l.addr == a).map(|l| l.id) {
                 self.drop_guest(id, "left"); // (its WebSocket closed)
+                if let (Some(Event::Left { why: w, .. }), false) = (self.events.back_mut(), why.is_empty()) {
+                    *w = format!("left: {why}"); // (the server's log: why the WebSocket closed; the others see "left")
+                }
             }
         }
         self.lobby_tick(t);

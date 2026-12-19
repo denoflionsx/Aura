@@ -9,12 +9,14 @@
 #endif
 
 #include "host/config_file.h"
+#include "host/host.h"
 #include "host/settings.h"
 
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +24,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace host::settings {
@@ -36,7 +39,7 @@ void copy(char* dst, int size, const std::string& s)
 
 // A row: its label, its choices' names, which one the settings hold now, and taking choice c.
 struct Row {
-    const char* label;
+    PC_LocText label;
     std::vector<std::string> (*names)();
     int (*now)(const RenderSettings& s);
     void (*take)(RenderSettings& s, int c);
@@ -61,7 +64,7 @@ bool same_as(const RenderSettings& a, const RenderSettings& b)
 }
 
 const Row kDisplay[] = {
-    { "Look", [] { return list({ "Modern PC", "Classic PS2", "Your own" }); },
+    { TRGN("options.look", "Look"), [] { return list({ TRG("options.modern_pc", "Modern PC"), TRG("options.classic_ps2", "Classic PS2"), TRG("options.your_own", "Your own") }); },
         [](const RenderSettings& s) { return same_as(s, make_modern_preset()) ? 0 : same_as(s, make_classic_preset()) ? 1 : 2; },
         [](RenderSettings& s, int c) {
             if (c == 2) {
@@ -81,13 +84,16 @@ const Row kDisplay[] = {
             p.fps_cap = s.fps_cap;
             s = p;
         } },
-    { "Picture shape", [] { return list({ "Fill the window", "16:9", "4:3" }); }, [](const RenderSettings& s) { return static_cast<int>(s.aspect_mode); },
+    { TRGN("options.picture_shape", "Picture shape"), [] { return list({ TRG("options.fill_the_window", "Fill the window"), "16:9", "4:3" }); }, [](const RenderSettings& s) { return static_cast<int>(s.aspect_mode); },
         [](RenderSettings& s, int c) { s.aspect_mode = static_cast<AspectMode>(c); } },
-    { "Resolution",
+    // (the window, not a render setting: switched now and kept in imoq.ini, as Alt+Enter does)
+    { TRGN("options.fullscreen", "Fullscreen"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings&) { return host::fullscreen() ? 1 : 0; },
+        [](RenderSettings&, int c) { host::set_fullscreen(c != 0); } },
+    { TRGN("options.resolution", "Resolution"),
         [] {
-            std::vector<std::string> v { "The window's" };
+            std::vector<std::string> v { TRG("options.the_windows", "The window's") };
             for (int p : kPercents) {
-                v.push_back("Window x" + std::to_string(p / 100) + "." + std::to_string(p % 100 / 10) + (p % 10 ? std::to_string(p % 10) : ""));
+                v.push_back(PC_LocFormat(TRG("options.window_x_0", "Window x{0}"), { std::to_string(p / 100) + "." + std::to_string(p % 100 / 10) + (p % 10 ? std::to_string(p % 10) : "") }));
             }
             for (int m = 1; m <= 4; m++) {
                 v.push_back("PS2 x" + std::to_string(m));
@@ -121,7 +127,7 @@ const Row kDisplay[] = {
                 s.ps2_scale = c - 6;
             }
         } },
-    { "Smooth edges", [] { return list({ "Off", "2x", "4x", "8x" }); },
+    { TRGN("options.smooth_edges", "Smooth edges"), [] { return list({ TRG("options.off", "Off"), "2x", "4x", "8x" }); },
         [](const RenderSettings& s) {
             for (int i = 0; i < 4; i++) {
                 if (kMsaa[i] == s.msaa_samples) {
@@ -131,34 +137,34 @@ const Row kDisplay[] = {
             return 0;
         },
         [](RenderSettings& s, int c) { s.msaa_samples = kMsaa[c]; } },
-    { "Textures", [] { return list({ "Sharp (16x)", "Trilinear", "Bilinear", "As on the PS2" }); },
+    { TRGN("options.textures", "Textures"), [] { return list({ TRG("options.sharp_16x", "Sharp (16x)"), TRG("options.trilinear", "Trilinear"), TRG("options.bilinear", "Bilinear"), TRG("options.as_on_the_ps2", "As on the PS2") }); },
         [](const RenderSettings& s) { return static_cast<int>(s.texture_filter); },
         [](RenderSettings& s, int c) { s.texture_filter = static_cast<TextureFilterMode>(c); } },
-    { "2D scaling", [] { return list({ "Sharp", "Smooth", "Pixelated" }); }, [](const RenderSettings& s) { return static_cast<int>(s.upscale_filter); },
+    { TRGN("options.2d_scaling", "2D scaling"), [] { return list({ TRG("options.sharp_scaling", "Sharp"), TRG("options.smooth", "Smooth"), TRG("options.pixelated", "Pixelated") }); }, [](const RenderSettings& s) { return static_cast<int>(s.upscale_filter); },
         [](RenderSettings& s, int c) { s.upscale_filter = static_cast<UpscaleFilter>(c); } },
-    { "Shadows", [] { return list({ "Soft", "Sharp", "As on the PS2", "Off" }); }, [](const RenderSettings& s) { return static_cast<int>(s.shadow_mode); },
+    { TRGN("options.shadows", "Shadows"), [] { return list({ TRG("options.soft", "Soft"), TRG("options.sharp_shadows", "Sharp"), TRG("options.as_on_the_ps2", "As on the PS2"), TRG("options.none_shadows", "Off") }); }, [](const RenderSettings& s) { return static_cast<int>(s.shadow_mode); },
         [](RenderSettings& s, int c) { s.shadow_mode = static_cast<ShadowMode>(c); } },
-    { "Depth of field", [] { return list({ "Modern", "As on the PS2", "Off" }); }, [](const RenderSettings& s) { return static_cast<int>(s.dof_mode); },
+    { TRGN("options.depth_of_field", "Depth of field"), [] { return list({ TRG("options.modern_depth_of_field", "Modern"), TRG("options.as_on_the_ps2", "As on the PS2"), TRG("options.none_depth_of_field", "Off") }); }, [](const RenderSettings& s) { return static_cast<int>(s.dof_mode); },
         [](RenderSettings& s, int c) { s.dof_mode = static_cast<DofMode>(c); } },
-    { "TV softening", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.ps2_anti_flicker ? 1 : 0; },
+    { TRGN("options.tv_softening", "TV softening"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings& s) { return s.ps2_anti_flicker ? 1 : 0; },
         [](RenderSettings& s, int c) { s.ps2_anti_flicker = c != 0; } },
-    { "Dynamic timestep", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.dynamic_timestep ? 1 : 0; },
+    { TRGN("options.dynamic_timestep", "Dynamic timestep"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings& s) { return s.dynamic_timestep ? 1 : 0; },
         [](RenderSettings& s, int c) {
             s.dynamic_timestep = c != 0;
             if (s.dynamic_timestep) {
                 s.interpolation = false;
             }
         } },
-    { "Smooth motion", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.interpolation ? 1 : 0; },
+    { TRGN("options.smooth_motion", "Smooth motion"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings& s) { return s.interpolation ? 1 : 0; },
         [](RenderSettings& s, int c) {
             s.interpolation = c != 0;
             if (s.interpolation) {
                 s.dynamic_timestep = false;
             }
         } },
-    { "V-sync", [] { return list({ "Off", "On" }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
-    { "Frame limit", [] {
-            auto names = list({ "Monitor refresh", "30", "60", "90", "120", "144", "240" });
+    { TRGN("options.v_sync", "V-sync"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings& s) { return s.vsync ? 1 : 0; }, [](RenderSettings& s, int c) { s.vsync = c != 0; } },
+    { TRGN("options.frame_limit", "Frame limit"), [] {
+            auto names = list({ TRG("options.monitor_refresh", "Monitor refresh"), "30", "60", "90", "120", "144", "240" });
             int cap = get().fps_cap;
             if (FPS_Cap_Index(cap) == static_cast<int>(names.size())) {
                 names.push_back(std::to_string(cap));
@@ -171,7 +177,7 @@ const Row kDisplay[] = {
                 s.fps_cap = kFpsCaps[c];
             }
         } },
-    { "HUD size",
+    { TRGN("options.hud_size", "HUD size"),
         [] {
             std::vector<std::string> v;
             for (int p = 50; p <= 200; p += 10) {
@@ -221,35 +227,44 @@ bool truthy(const std::string& v)
     return v == "true" || v == "yes" || v == "on" || v == "1";
 }
 
+// The Display page's own (its other rows: kDisplay).
+const std::vector<IniRow>& display_ini_rows()
+{
+    static const std::vector<IniRow> rows = {
+#ifndef __EMSCRIPTEN__ // (the browser page owns the window and the renderer)
+        { TRGN("options.widescreen", "Widescreen"), "widescreen", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.window_size", "Window size"), "scale", { { PC_LOC_AS_IS("x1"), "1" }, { PC_LOC_AS_IS("x2"), "" }, { PC_LOC_AS_IS("x3"), "3" }, { PC_LOC_AS_IS("x4"), "4" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.renderer", "Renderer"), "gs-backend", { { PC_LOC_AS_IS("Vulkan"), "" }, { PC_LOC_AS_IS("paraLLEl-GS"), "parallel" }, { TRGN("options.built_in", "Built-in"), "builtin" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.super_sampling", "Super-sampling"), "ss", { { PC_LOC_AS_IS("x1"), "1" }, { PC_LOC_AS_IS("x2"), "2" }, { PC_LOC_AS_IS("x4"), "" }, { PC_LOC_AS_IS("x8"), "8" }, { PC_LOC_AS_IS("x16"), "16" } }, true, PC_DT_CHOICE, nullptr },
+#endif
+        { TRGN("options.title_logo", "Title logo"), "title-logo", { { TRGN("options.aura", "Aura"), "" }, { TRGN("options.original_logo", "Original"), "original" } }, true, PC_DT_CHOICE, nullptr }, // (port/ps2/tex_replace.cpp)
+    };
+    return rows;
+}
+
 const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
-        { TRGN("options.widescreen", "Widescreen"), "widescreen", { { TRGN("options.on", "On"), "" }, { TRGN("options.off", "Off"), "false" } }, true, PC_DT_CHOICE, nullptr },
-        { "Fullscreen", "fullscreen", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { "Window size", "scale", { { "x1", "1" }, { "x2", "" }, { "x3", "3" }, { "x4", "4" } }, true, PC_DT_CHOICE, nullptr },
-        { "Renderer", "gs-backend", { { "Vulkan", "" }, { "paraLLEl-GS", "parallel" }, { "Built-in", "builtin" } }, true, PC_DT_CHOICE, nullptr },
-        { "Super-sampling", "ss", { { "x1", "1" }, { "x2", "2" }, { "x4", "" }, { "x8", "8" }, { "x16", "16" } }, true, PC_DT_CHOICE, nullptr },
-        { "Two players", "coop", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-        { "Start in The World", "quick-start", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
-#ifdef IMOQ_DT_ONLINE
+        { TRGN("options.language", "Language"), "language", { { PC_LOC_AS_IS("English"), "" }, { PC_LOC_AS_IS("French"), "french" }, { PC_LOC_AS_IS("German"), "german" }, { PC_LOC_AS_IS("Italian"), "italian" }, { PC_LOC_AS_IS("Spanish"), "spanish" } }, true, PC_DT_CHOICE, nullptr }, // (port/assets/language.cpp)
+        { TRGN("options.two_players", "Two players"), "coop", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.start_in_the_world", "Start in The World"), "quick-start", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
         { TRGN("options.quick_pickup", "Quick pickup"), "quick-pickup", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr }, // (issue #6: imoq_quick_pickup)
-#endif
-        { "Autosave", "autosave", { { "Off", "" }, { "Leaving town", "leave" }, { "Entering town", "enter" }, { "Both", "both" } }, false, PC_DT_CHOICE, nullptr },
-        { "Autosave files", "autosave-files", { { "2", "2" }, { "3", "" }, { "4", "4" } }, false, PC_DT_CHOICE, nullptr },
-        { "Smooth run cycles", "smooth-running", { { "Off", "" }, { "On", "true" } }, false, PC_DT_CHOICE, nullptr },
+        { TRGN("options.auto_attack", "Auto-attack"), "auto-attack", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr }, // (R, L1 + R3: imoq_auto_attack_enabled)
+        { TRGN("options.autosave", "Autosave"), "autosave", { { TRGN("options.off", "Off"), "" }, { TRGN("options.leaving_town", "Leaving town"), "leave" }, { TRGN("options.entering_town", "Entering town"), "enter" }, { TRGN("options.leaving_and_entering", "Both"), "both" } }, false, PC_DT_CHOICE, nullptr },
+        { TRGN("options.autosave_files", "Autosave files"), "autosave-files", { { PC_LOC_AS_IS("2"), "2" }, { PC_LOC_AS_IS("3"), "" }, { PC_LOC_AS_IS("4"), "4" } }, false, PC_DT_CHOICE, nullptr },
+        { TRGN("options.smooth_run_cycles", "Smooth run cycles"), "smooth-running", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr },
         { TRGN("options.party_orders", "Party orders"), "party-orders", { { TRGN("options.kept", "Kept"), "" }, { TRGN("options.original", "Original"), "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
-        { "Room changes", "room-changes", { { "Original", "" }, { "Quick", "quick" }, { "Instant", "instant" } }, false, PC_DT_CHOICE, nullptr },
-        { "Tester report", "gpu-report", { { "Off", "" }, { "On", "true" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.room_changes", "Room changes"), "room-changes", { { TRGN("options.original_rooms", "Original"), "" }, { TRGN("options.quick", "Quick"), "quick" }, { TRGN("options.instant", "Instant"), "instant" } }, false, PC_DT_CHOICE, nullptr },
+        { TRGN("options.tester_report", "Tester report"), "gpu-report", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
         { TRGN("options.name", "Name"), "name", {}, false, PC_DT_TEXT, "Player" },
     };
 #ifdef __EMSCRIPTEN__
-    // In a browser the window, the renderer and how it starts are the page's (docs/web.md): the rows
-    // that are about playing.
+    // The browser page owns window, renderer and startup options.
     static const std::vector<IniRow> web = [] {
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
             const std::string_view k = r.key;
-            if (k == "quick-pickup" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
+            if (k == "quick-pickup" || k == "auto-attack" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
                 v.push_back(r);
             }
         }
@@ -282,9 +297,6 @@ int choice_of(const IniRow& r, const std::string& stored)
     if (std::string(r.key) == "gs-backend" && (stored == "gpu" || stored == "vulkan")) {
         return 0;
     }
-    if (std::string(r.key) == "widescreen") {
-        return stored == "false" || stored == "no" || stored == "off" || stored == "0" ? 1 : 0;
-    }
     for (size_t c = 0; c < r.choices.size(); c++) {
         if (!*r.choices[c].value) {
             return static_cast<int>(c); // (something else: as the default)
@@ -293,34 +305,13 @@ int choice_of(const IniRow& r, const std::string& stored)
     return 0;
 }
 
-} // namespace
-} // namespace host::settings
-
-// The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
-// pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
-// to confirm and no halt. Read as each pickup comes, so a change takes at once.
-// Party orders (the Game page's row; game/src/source/personal.cpp: PcRestoreOrder): a member's
-// skill order stays between fights and areas ("" Kept, the default), or lapses as the game's
-// does ("original"). Read each frame, so a change takes at once.
-extern "C" int imoq_keep_party_orders(void)
-{
-    return host::config::get("party-orders") != "original";
-}
-
-extern "C" int imoq_quick_pickup(void)
-{
-    std::string v = host::config::get("quick-pickup");
-    return v == "true" || v == "yes" || v == "on" || v == "1";
-}
-
-namespace host::settings {
-namespace {
-
 bool ini_restart_pending()
 {
-    for (const IniRow& r : game_rows()) {
-        if (r.restart && choice_of(r, config::get(r.key)) != choice_of(r, config::at_start(r.key))) {
-            return true;
+    for (const auto* rows : { &game_rows(), &display_ini_rows() }) {
+        for (const IniRow& r : *rows) {
+            if (r.restart && choice_of(r, config::get(r.key)) != choice_of(r, config::at_start(r.key))) {
+                return true;
+            }
         }
     }
     return false;
@@ -444,16 +435,11 @@ bool g_confirm_rebuild = false; // ("press again")
 
 enum { kDataInfo, kDataDisc, kDataRebuild, kDataMods, kDataFolder, kDataModsFolder, kDataSaves, kDataRows };
 
-int game_count()
-{
-    return static_cast<int>(game_rows().size()) + (restart_pending() ? 1 : 0); // (then: Restart now)
-}
-
 // The row after a page's own: Restart now, when something waits for one.
 void restart_row(char* label, int label_size, char* value, int value_size)
 {
-    copy(label, label_size, "Restart now");
-    copy(value, value_size, "to apply the changes");
+    copy(label, label_size, TRG("options.restart_now", "Restart now"));
+    copy(value, value_size, TRG("options.to_apply_the_changes", "to apply the changes"));
 }
 
 std::string short_name(const std::string& p, size_t max)
@@ -462,8 +448,7 @@ std::string short_name(const std::string& p, size_t max)
     return n.size() > max ? n.substr(0, max - 2) + ".." : n;
 }
 
-// The Data page's rows as shown: in a browser only the game data and the mods (and Restart now),
-// so a shown row's number is mapped to its row here.
+// Browsers hide the disc and folder actions.
 int data_index(int i)
 {
 #ifdef __EMSCRIPTEN__
@@ -488,34 +473,34 @@ void data_row(int i, char* label, int label_size, char* value, int value_size)
     std::string iso = config::path("iso");
     switch (i) {
     case kDataInfo: {
-        copy(label, label_size, "Game data");
+        copy(label, label_size, TRG("options.game_data", "Game data"));
         if (rebuild_asked()) {
-            copy(value, value_size, "Built again on restart");
+            copy(value, value_size, TRG("options.built_again_on_restart", "Built again on restart"));
         }
         else if (facts().base) {
             double gb = static_cast<double>(facts().base_size) / 1e9;
             char v[48];
-            std::snprintf(v, sizeof v, "Ready (%.1f GB)", gb);
+            std::snprintf(v, sizeof v, TRG("options.ready_1f_gb", "Ready (%.1f GB)"), gb);
             copy(value, value_size, v);
         }
         else {
-            copy(value, value_size, "Built at the next start");
+            copy(value, value_size, TRG("options.built_at_the_next_start", "Built at the next start"));
         }
         return;
     }
     case kDataDisc: {
-        copy(label, label_size, "Disc image");
+        copy(label, label_size, TRG("options.disc_image", "Disc image"));
         std::string set = config::get("iso");
         std::string shown = set.empty() ? short_name(iso, 22) : short_name(set, 22);
-        copy(value, value_size, shown + (facts().iso_set ? " (here)" : " (not here)"));
+        copy(value, value_size, shown + (facts().iso_set ? TRG("options.here", " (here)") : TRG("options.not_here", " (not here)")));
         return;
     }
     case kDataRebuild:
-        copy(label, label_size, "Rebuild game data");
-        copy(value, value_size, rebuild_asked() ? "On restart" : !facts().iso ? "Needs the disc image" : g_confirm_rebuild ? "Press again to confirm" : "");
+        copy(label, label_size, TRG("options.rebuild_game_data", "Rebuild game data"));
+        copy(value, value_size, rebuild_asked() ? TRG("options.on_restart_rebuild", "On restart") : !facts().iso ? TRG("options.needs_the_disc_image", "Needs the disc image") : g_confirm_rebuild ? TRG("options.press_again_to_confirm", "Press again to confirm") : "");
         return;
     case kDataMods: {
-        copy(label, label_size, "Mods");
+        copy(label, label_size, TRG("options.mods", "Mods"));
         int on = 0, n = 0;
 #ifdef IMOQ_HAVE_ASSETS
         mods_refresh(false);
@@ -525,20 +510,20 @@ void data_row(int i, char* label, int label_size, char* value, int value_size)
         }
 #endif
         char v[48];
-        std::snprintf(v, sizeof v, n ? "%d of %d on" : "None", on, n);
+        std::snprintf(v, sizeof v, n ? TRG("options.d_of_d_on", "%d of %d on") : TRG("options.none", "None"), on, n);
         copy(value, value_size, v);
         return;
     }
     case kDataFolder:
-        copy(label, label_size, "Open the game's folder");
+        copy(label, label_size, TRG("options.open_the_games_folder", "Open the game's folder"));
         copy(value, value_size, "");
         return;
     case kDataModsFolder:
-        copy(label, label_size, "Open the mods folder");
+        copy(label, label_size, TRG("options.open_the_mods_folder", "Open the mods folder"));
         copy(value, value_size, "");
         return;
     case kDataSaves:
-        copy(label, label_size, "Open the saves folder");
+        copy(label, label_size, TRG("options.open_the_saves_folder", "Open the saves folder"));
         copy(value, value_size, "");
         return;
     }
@@ -593,7 +578,7 @@ void mods_row(int i, char* label, int label_size, char* value, int value_size)
         const assets::ModEntry& m = g_mods.list[static_cast<size_t>(i)];
         std::string name = m.name.size() > 22 ? m.name.substr(0, 20) + ".." : m.name;
         copy(label, label_size, std::to_string(i + 1) + " " + name);
-        copy(value, value_size, std::string(m.enabled ? "On" : "Off") + (m.enabled != m.loaded ? " (on restart)" : ""));
+        copy(value, value_size, std::string(m.enabled ? TRG("options.on", "On") : TRG("options.off", "Off")) + (m.enabled != m.loaded ? TRG("options.on_restart", " (on restart)") : ""));
         return;
     }
 #endif
@@ -604,18 +589,17 @@ const Row* rows_of(int page, int* n)
 {
     if (page == PC_DT_PAGE_DISPLAY) {
 #ifdef __EMSCRIPTEN__
-        // In a browser (docs/web.md): the page sets the picture's shape, the browser paces the
-        // frames, the WebGPU renderer has no interpolation, and its MSAA is 4x only (WebGPU's).
+        // The browser owns aspect ratio and pacing. WebGPU offers 4x MSAA.
         static const std::vector<Row> web = [] {
             std::vector<Row> v;
             for (const Row& r : kDisplay) {
-                const std::string l = r.label;
+                const std::string l = r.label.text;
                 if (l == "Smooth edges") {
-                    v.push_back({ r.label, [] { return list({ "Off", "4x" }); },
+                    v.push_back({ r.label, [] { return list({ TRG("options.off", "Off"), "4x" }); },
                         [](const RenderSettings& s) { return s.msaa_samples >= 2 ? 1 : 0; },
                         [](RenderSettings& s, int c) { s.msaa_samples = c ? 4 : 1; } });
                 }
-                else if (l != "Picture shape" && l != "Smooth motion" && l != "V-sync") {
+                else if (l != "Picture shape" && l != "Fullscreen" && l != "Smooth motion" && l != "V-sync") {
                     v.push_back(r);
                 }
             }
@@ -632,6 +616,97 @@ const Row* rows_of(int page, int* n)
     return nullptr;
 }
 
+// ---- Display and Game: a list too long for the window (16 rows) comes in pages, as the lobby's
+// games do: a last row, More, steps through them ----
+
+struct Item {
+    enum { kNone, kRow, kIni, kMore, kRestart } what = kNone;
+    const Row* row = nullptr;
+    const IniRow* ini = nullptr;
+};
+int g_list_page = 0;    // which of them shows (the open page's)
+int g_list_cursor = -1; // the row More went to on the page it opened (imoq_dt_cursor)
+
+const std::vector<Item>& list_of(int page)
+{
+    static const auto make = [](int p) {
+        std::vector<Item> v;
+        auto ini = [&](const std::vector<IniRow>& rows, const char* key) {
+            for (const IniRow& r : rows) {
+                if (!key || std::string_view(key) == r.key) {
+                    v.push_back({ Item::kIni, nullptr, &r });
+                }
+            }
+        };
+        if (p == PC_DT_PAGE_GAME) {
+            ini(game_rows(), nullptr);
+            return v;
+        }
+        // Display: the window and the picture first, then how it's drawn.
+        static const char* const order[] = { "Look", "Picture shape", "=widescreen", "Fullscreen", "=scale", "Resolution", "HUD size", "=gs-backend", "=ss", "=title-logo" };
+        int n = 0;
+        const Row* rows = rows_of(p, &n);
+        auto early = [&](const Row& r) {
+            return std::any_of(std::begin(order), std::end(order), [&](const char* o) { return std::string_view(o) == r.label.text; });
+        };
+        for (const char* o : order) {
+            if (*o == '=') {
+                ini(display_ini_rows(), o + 1);
+                continue;
+            }
+            for (int i = 0; i < n; i++) {
+                if (std::string_view(o) == rows[i].label.text) {
+                    v.push_back({ Item::kRow, &rows[i], nullptr });
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!early(rows[i])) {
+                v.push_back({ Item::kRow, &rows[i], nullptr });
+            }
+        }
+        return v;
+    };
+    static const std::vector<Item> display = make(PC_DT_PAGE_DISPLAY), game = make(PC_DT_PAGE_GAME);
+    return page == PC_DT_PAGE_GAME ? game : display;
+}
+
+// How a list is split: rows a page (evenly), leaving room for More and Restart now.
+struct Split {
+    int total, pages, per, first, shown;
+};
+
+Split split_of(int page)
+{
+    constexpr int kWindow = 16;
+    Split s {};
+    s.total = static_cast<int>(list_of(page).size());
+    s.pages = s.total < kWindow ? 1 : (s.total + kWindow - 3) / (kWindow - 2);
+    s.per = (s.total + s.pages - 1) / s.pages;
+    g_list_page = g_list_page < 0 || g_list_page >= s.pages ? 0 : g_list_page;
+    s.first = g_list_page * s.per;
+    s.shown = std::min(s.per, s.total - s.first);
+    return s;
+}
+
+int list_count(int page)
+{
+    Split s = split_of(page);
+    return s.shown + (s.pages > 1 ? 1 : 0) + (restart_pending() ? 1 : 0);
+}
+
+Item item_at(int page, int i)
+{
+    Split s = split_of(page);
+    if (i >= 0 && i < s.shown) {
+        return list_of(page)[static_cast<size_t>(s.first + i)];
+    }
+    i -= s.shown;
+    if (s.pages > 1 && i-- == 0) {
+        return { Item::kMore };
+    }
+    return { i == 0 && restart_pending() ? Item::kRestart : Item::kNone };
+}
 
 } // namespace
 } // namespace host::settings
@@ -639,6 +714,21 @@ const Row* rows_of(int page, int* n)
 using namespace host::settings;
 using host::RenderSettings;
 namespace config = host::config;
+
+extern "C" int imoq_keep_party_orders()
+{
+    return config::get("party-orders") != "original";
+}
+
+extern "C" int imoq_quick_pickup()
+{
+    return truthy(config::get("quick-pickup"));
+}
+
+extern "C" int imoq_auto_attack_enabled()
+{
+    return truthy(config::get("auto-attack"));
+}
 
 extern "C" int imoq_smooth_running()
 {
@@ -663,7 +753,7 @@ namespace {
 #ifdef __EMSCRIPTEN__
 #define GAME_PAGE_ABOUT TRG("options.autosave_room_changes", "autosave, room changes")
 #else
-#define GAME_PAGE_ABOUT TRG("options.the_window_renderer_name", "the window, renderer, name")
+#define GAME_PAGE_ABOUT TRG("options.play_name_autosave", "play, name, autosave")
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
@@ -729,8 +819,8 @@ extern "C" int imoq_dt_rows(int page)
     if (page == PC_DT_PAGE_WORLD) {
         return imoq_dt_world_rows();
     }
-    if (page == PC_DT_PAGE_GAME) {
-        return game_count();
+    if (page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_DISPLAY) {
+        return list_count(page);
     }
     if (page == PC_DT_PAGE_DATA) {
         return data_shown() + (restart_pending() ? 1 : 0);
@@ -738,9 +828,14 @@ extern "C" int imoq_dt_rows(int page)
     if (page == PC_DT_PAGE_MODS) {
         return mods_shown() + (restart_pending() ? 1 : 0);
     }
-    int n = 0;
-    rows_of(page, &n);
-    return n;
+    return 0;
+}
+
+extern "C" int imoq_dt_cursor(int)
+{
+    int row = g_list_cursor;
+    g_list_cursor = -1;
+    return row;
 }
 
 extern "C" int imoq_dt_opens(int page, int i)
@@ -792,11 +887,8 @@ extern "C" int imoq_dt_kind(int page, int i)
     if (page == PC_DT_PAGE_MODS) {
         return i < mods_shown() ? PC_DT_CHOICE : PC_DT_ACTION;
     }
-    if (page == PC_DT_PAGE_GAME) {
-        const auto& rows = game_rows();
-        return i >= 0 && i < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(i)].kind : PC_DT_ACTION;
-    }
-    return PC_DT_CHOICE;
+    const Item it = item_at(page, i);
+    return it.what == Item::kIni ? it.ini->kind : it.what == Item::kRestart ? PC_DT_ACTION : PC_DT_CHOICE;
 }
 
 extern "C" int imoq_dt_text_max(int page, int i)
@@ -815,12 +907,12 @@ extern "C" void imoq_dt_text(int page, int i, char* text, int size)
         copy(text, size, v.empty() ? config::path("iso") : v);
         return;
     }
-    const auto& rows = game_rows();
-    if (page != PC_DT_PAGE_GAME || i < 0 || i >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(i)].kind != PC_DT_TEXT) {
+    const Item it = page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_DISPLAY ? item_at(page, i) : Item {};
+    if (it.what != Item::kIni || it.ini->kind != PC_DT_TEXT) {
         copy(text, size, "");
         return;
     }
-    const IniRow& r = rows[static_cast<size_t>(i)];
+    const IniRow& r = *it.ini;
     std::string v = config::get(r.key);
     copy(text, size, v.empty() ? r.text_default : v);
 }
@@ -840,15 +932,15 @@ static void set_text_impl(int page, int i, const char* text)
         config::set_path("iso", t.empty() ? std::string("game.iso") : t);
         return;
     }
-    const auto& rows = game_rows();
-    if (page != PC_DT_PAGE_GAME || i < 0 || i >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(i)].kind != PC_DT_TEXT || !text) {
+    const Item it = page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_DISPLAY ? item_at(page, i) : Item {};
+    if (it.what != Item::kIni || it.ini->kind != PC_DT_TEXT || !text) {
         return;
     }
     std::string t = text;
     while (!t.empty() && t.back() == ' ') {
         t.pop_back();
     }
-    config::set(rows[static_cast<size_t>(i)].key, t);
+    config::set(it.ini->key, t);
 }
 
 extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
@@ -857,8 +949,8 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
         static const PC_LocText kNames[PC_DT_PAGES] = { TRGN("options.display", "Display"), TRGN("options.game", "Game"), TRGN("options.data", "Data"), TRGN("options.mods", "Mods"), TRGN("options.the_world", "The World"), TRGN("options.updates", "Updates"), PC_LOC_AS_IS("") };
         int p = settings_page(i);
         copy(label, label_size, p >= 0 ? PC_LocGameText(kNames[p]) : "");
-        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? TRG("options.a_new_version", "a new version") : p == PC_DT_PAGE_DISPLAY ? TRG("options.graphics", "graphics")
-                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? TRG("options.game_data_mods_folders", "game data, mods, folders") : "");
+        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? TRG("options.a_new_version", "a new version") : p == PC_DT_PAGE_DISPLAY ? TRG("options.window_and_picture", "window and picture")
+                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? TRG("options.game_data_and_mods", "game data and mods") : "");
         return;
     }
     if (page == PC_DT_PAGE_UPDATES) {
@@ -877,19 +969,18 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
         mods_row(i, label, label_size, value, value_size);
         return;
     }
-    if (page == PC_DT_PAGE_GAME) {
-        const auto& rows = game_rows();
-        if (i == static_cast<int>(rows.size())) {
-            copy(label, label_size, "Restart now");
-            copy(value, value_size, "to apply the changes");
-            return;
-        }
-        if (i < 0 || i > static_cast<int>(rows.size())) {
-            copy(label, label_size, "");
-            copy(value, value_size, "");
-            return;
-        }
-        const IniRow& r = rows[static_cast<size_t>(i)];
+    const Item it = item_at(page, i);
+    if (it.what == Item::kRestart) {
+        restart_row(label, label_size, value, value_size);
+        return;
+    }
+    if (it.what == Item::kMore) {
+        copy(label, label_size, TRG("options.more", "More"));
+        copy(value, value_size, PC_LocFormat(TRG("options.page_0_of_1", "page {0} of {1}"), { std::to_string(g_list_page + 1), std::to_string(split_of(page).pages) }));
+        return;
+    }
+    if (it.what == Item::kIni) {
+        const IniRow& r = *it.ini;
         copy(label, label_size, PC_LocGameText(r.label));
         if (r.kind == PC_DT_TEXT) {
             std::string v = config::get(r.key);
@@ -899,21 +990,19 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
         int now = choice_of(r, config::get(r.key));
         std::string v = PC_LocGameText(r.choices[static_cast<size_t>(now)].name);
         if (r.restart && now != choice_of(r, config::at_start(r.key))) {
-            v += " (on restart)";
+            v += TRG("options.on_restart", " (on restart)");
         }
         copy(value, value_size, v);
         return;
     }
-    int n = 0;
-    const Row* r = rows_of(page, &n);
-    if (!r || i < 0 || i >= n) {
+    if (it.what != Item::kRow) {
         copy(label, label_size, "");
         copy(value, value_size, "");
         return;
     }
-    std::vector<std::string> names = r[i].names();
-    int c = r[i].now(get());
-    copy(label, label_size, r[i].label);
+    std::vector<std::string> names = it.row->names();
+    int c = it.row->now(get());
+    copy(label, label_size, PC_LocGameText(it.row->label));
     copy(value, value_size, c >= 0 && c < static_cast<int>(names.size()) ? names[static_cast<size_t>(c)] : "?");
 }
 
@@ -943,33 +1032,38 @@ static int step_impl(int page, int i, int dir)
         }
         return 0;
     }
-    if (page == PC_DT_PAGE_GAME) {
-        const auto& rows = game_rows();
-        if (i == static_cast<int>(rows.size()) && restart_pending()) {
-            config::request_restart(); // (the host quits, and the game starts again: port/main.cpp)
-            return 1;
-        }
-        if (i < 0 || i >= static_cast<int>(rows.size()) || !dir || rows[static_cast<size_t>(i)].kind != PC_DT_CHOICE) {
-            return 0;
-        }
-        const IniRow& r = rows[static_cast<size_t>(i)];
-        int count = static_cast<int>(r.choices.size());
-        int next = ((choice_of(r, config::get(r.key)) + (dir > 0 ? 1 : -1)) % count + count) % count;
-        return config::set(r.key, r.choices[static_cast<size_t>(next)].value) ? 1 : 0;
+    const Item it = item_at(page, i);
+    if (it.what == Item::kRestart) {
+        config::request_restart(); // (the host quits, and the game starts again: port/main.cpp)
+        return 1;
     }
-    int n = 0;
-    const Row* r = rows_of(page, &n);
-    if (!r || i < 0 || i >= n || !dir) {
+    if (!dir) {
         return 0;
     }
-    int count = static_cast<int>(r[i].names().size());
+    const int way = dir > 0 ? 1 : -1;
+    if (it.what == Item::kMore) {
+        const int pages = split_of(page).pages;
+        g_list_page = (g_list_page + way + pages) % pages;
+        g_list_cursor = split_of(page).shown; // (the cursor stays on More: the last page may be shorter)
+        return 1;
+    }
+    if (it.what == Item::kIni && it.ini->kind == PC_DT_CHOICE) {
+        const IniRow& r = *it.ini;
+        int count = static_cast<int>(r.choices.size());
+        int next = (choice_of(r, config::get(r.key)) + way + count) % count;
+        return config::set(r.key, r.choices[static_cast<size_t>(next)].value) ? 1 : 0;
+    }
+    if (it.what != Item::kRow) {
+        return 0;
+    }
+    const Row& r = *it.row;
+    int count = static_cast<int>(r.names().size());
     RenderSettings s = get();
-    int c = r[i].now(s);
-    int next = ((c + (dir > 0 ? 1 : -1)) % count + count) % count; // (round the ends, as the game's own pages don't: a click steps on)
-    if (i == 0 && next == 2) {
+    int next = ((r.now(s) + way) % count + count) % count; // (round the ends, as the game's own pages don't: a click steps on)
+    if (std::string_view(r.label.text) == "Look" && next == 2) {
         next = dir > 0 ? 0 : 1; // ("your own" is what the rows below make, not a choice)
     }
-    r[i].take(s, next);
+    r.take(s, next);
     set(s);
     save();
     return 1;
@@ -998,5 +1092,7 @@ extern "C" int imoq_dt_move(int page, int i, int dir)
 
 extern "C" void imoq_dt_page_opened(int)
 {
+    g_list_page = 0;
+    g_list_cursor = -1;
     forget();
 }

@@ -220,7 +220,7 @@ ccItemParam itemTblE[] = {
     { "Epitaph 04", 'E046', -1, 0, "Read a fragment of Epitaph of\0Twilight.\0" },
     { "Epitaph ?", 'E047', -1, 0, "Read a fragment of Epitaph of\0Twilight.\0" },
     { "Harald's Note", 'E048', -1, 0, "Message from someone...?" },
-    { "Grunty Flute", 'E049', -1, 0, "Summon Grunty in the field." },
+    { "Grunty Flute", 'E049', -1, 0, "Summon a Grunty in the field.\0Press \x81\xA2 while riding to search.\0" },
     { "Imp's Pin", 'E050', -1, 0, "Looks like a cider badge popular\0among goblins.\0" },
     { "Imp's Praises", 'E051', -1, 0, "Praises you in a very sloppy\0handwriting." },
     { "Imp's Cross", 'E052', -1, 0, "Bones are made into a cross\0with a ribbon on it." },

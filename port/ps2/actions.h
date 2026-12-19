@@ -1,4 +1,4 @@
-/* Skills and items without a menu (online branch): a UI mod's hotbar uses them (input.use_skill,
+/* Skills and items without a menu: a UI mod's hotbar uses them (input.use_skill,
    input.use_item; game.actions lists them). port/game/actions.cpp runs them as the skill and item
    menus would; this is what it and the mods' runtime share: the game publishes what Kite can use,
    the runtime asks for one. Callable from any thread. */
@@ -35,7 +35,7 @@ int imoq_action_take(int* kind, int* id);
 
 /* Targeting's requests are port/ps2/targeting.h's; actions add heal targets. */
 enum {
-    IMOQ_TARGET_ALLY = 10 /* + k (F1-F3): party place k receives heals (0: Kite, the default) */
+    IMOQ_TARGET_ALLY = 10 /* + k (Ctrl+F1-F3): party place k receives heals (0: Kite, the default) */
 };
 
 /* Game: a line about the last use or targeting key (out of reach, no SP, ...; empty once one

@@ -437,7 +437,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll", "player_names" };
+    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll", "player_names", "auto_attack" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -1344,6 +1344,7 @@ int selftest()
         { "sandbox", { { "ui/s.lua", "log('io', io, 'os', os, 'require', require, 'dump', string.dump, 'debug', debug)\n"
                                      "local f, e = load(string.char(27) .. 'Lua')\n"
                                      "log('binary', f, e)\n"
+                                     "log('game at load', game.valid, type(game.skill_info))\n"
                                      "log('hud global', frames)\n" } } },
         { "loop", { { "ui/l.lua", "on('frame', function() while true do end end)\n" } } },
         { "hog", { { "ui/h.lua", "local t = {} for i = 1, 1e9 do t[i] = string.rep('x', 1000) .. i end\n" } } },
@@ -1361,6 +1362,7 @@ int selftest()
     check(logged("hud: b sees frames\t0"), "a mod's files share its state, in name order");
     check(logged("sandbox: io\tnil\tos\tnil\trequire\tnil\tdump\tnil\tdebug\tnil"), "io, os, require, string.dump and debug aren't there");
     check(logged("sandbox: binary\tnil\tbinary chunks aren't allowed"), "load refuses binary chunks");
+    check(logged("sandbox: game at load\tfalse\tfunction"), "game is available while scripts load");
     check(logged("sandbox: hud global\tnil"), "mods don't see each other's globals");
     check(logged("loop: on(\"frame\"): ") && logged("took too long"), "a loop without end is stopped by the budget");
     check(mod_named("loop") && mod_named("loop")->frame_stopped, "... and that mod's frame handlers stop");
@@ -1700,6 +1702,8 @@ on('frame', function()
     log('equip', #pl.equipment, pl.equipment[1].slot, pl.equipment[1].item ~= nil and pl.equipment[1].item.name ~= '', pl.equipment[2].item, #pl.skills, pl.skills[1].id, pl.skills[1].kind, pl.skills[1].usable)
     local si, ii = game.skill_info(2), game.item_info(10, 0)
     log('info', si.name ~= '', si.kind, ii.name ~= '', ii.price, ii.sell_price, ii.equip_slot, game.item_info(99, 0), game.item_info(10, 9999), game.skill_info(999))
+    for id = 1, 303 do local s = game.skill_info(id) if s and s.element then log('skill element', id, s.element) break end end
+    log('no element', game.skill_info(2).element)
     local w = game.item_info(0, 0)
     log('weapon', w.equip_slot, w.job, w.job_name, type(w.stats), type(w.skills))
     local mc = menu.current()
@@ -1733,6 +1737,17 @@ end)
         check(logged("reader: equip\t5\tWeapon\ttrue\tnil\t1\t2\tdata_drain\ttrue"), "equipment by slot, skills with usable");
         check(logged("reader: info\ttrue\tdata_drain\ttrue\t") && logged("\tnil\tnil\tnil\tnil"), "game.skill_info, game.item_info (nil for what isn't there)");
         check(logged("reader: weapon\tWeapon\t0\tTwin Blade\ttable\ttable"), "a weapon's slot, class, stats and skills");
+        { // (the first elemental skill in the table, as the game's own check names it)
+            static const char* const kEl[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+            std::string want;
+            imoq_ui_skill_info si;
+            for (int id = 1; id <= 303 && want.empty(); id++) {
+                if (imoq_ui_skill_info_get(id, &si) && si.element >= 2 && si.element <= 7) {
+                    want = "reader: skill element\t" + std::to_string(id) + "\t" + kEl[si.element - 2];
+                }
+            }
+            check(!want.empty() && logged(want.c_str()) && logged("reader: no element\tnil"), "game.skill_info: an elemental skill's element (nil without)");
+        }
         check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: shop\titems\t1\ttrue\tnil"), "game.shop while a shop is open (what isn't an item left out)");
         check(logged("reader: w2s\t640 360\ttrue\t1280.0"), "ui.world_to_screen: a point of the world on the picture, in front of the camera");
@@ -1808,8 +1823,7 @@ end)
         request_reload();
         run_frames(1);
         check(logged("gate: gate\tDelta\t3\tHidden\tHoly Ground\t1\tForbidden\t0\tnil"), "game.gate while the Chaos Gate is open: words by column, history, keywords");
-#if __has_include("ps2/actions.h")
-        // game.actions (the online branch's): what Kite can use without a menu.
+        // Actions available without a menu.
         imoq_action_entry ae[2] = {};
         ae[0].kind = IMOQ_ACTION_SKILL;
         ae[0].id = 0x10;
@@ -1830,9 +1844,6 @@ end)
         run_frames(1);
         check(logged("acts: actions\ttrue\t2\tskill\tGan Don\t12\ttrue\titem\t3\t1\t4\tfalse"), "game.actions: what Kite can use, with the game's name, cost, count and usable");
         set_test_actions(nullptr, 0);
-#else
-        check(true, "game.actions is the online branch's (here: nil)");
-#endif
         g_test_state = nullptr;
         sources = saved_sources;
     }
@@ -1840,7 +1851,7 @@ end)
     // Milestone 4: hiding the game's HUD parts.
     {
         Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap') hud.hide('level_up')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
-        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5])\non('frame', function() end)\n" } } };
+        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5], hud.parts()[21], hud.parts()[22])\non('frame', function() end)\n" } } };
         Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
         Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
         Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
@@ -1852,7 +1863,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 21\tdamage_numbers"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 22\tdamage_numbers\tplayer_names\tauto_attack"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -2041,7 +2052,6 @@ end)
         lua_pcall(mod_named("actor")->L, 1, 0, 0);
         lua_pop(mod_named("actor")->L, 1);
         check(presses.size() == 1 && presses[0] == (0x40000000u | 77), "input.hover_target: no click needed");
-#if __has_include("ps2/actions.h")
         {
             imoq_action_entry ae[2] = {};
             ae[0].kind = IMOQ_ACTION_SKILL;
@@ -2053,11 +2063,15 @@ end)
             lua_State* AL = mod_named("actor")->L;
             auto act = [&](bool click, const char* lua) {
                 mod_named("actor")->gesture = click;
-                luaL_dostring(AL, lua);
+                check(luaL_dostring(AL, lua) == LUA_OK && lua_isboolean(AL, -1), lua);
                 bool r = lua_toboolean(AL, -1);
                 lua_pop(AL, 1);
                 return r;
             };
+            presses.clear();
+            check(!act(false, "return input.auto_attack(true)") && presses.empty(), "auto-attack needs a click");
+            check(act(true, "return input.auto_attack(true)") && presses.size() == 1 && presses[0] == 0x20000001u, "auto-attack on");
+            check(act(true, "return input.auto_attack(false)") && presses.size() == 2 && presses[1] == 0x20000000u, "auto-attack off");
             bool refused = !act(false, "return input.use_skill(16)");
             presses.clear();
             bool used = act(true, "return input.use_skill(16, 77)");
@@ -2069,9 +2083,6 @@ end)
                     && use_presses[1] == (0x40000000u | 77),
                 "input.use_skill / use_item: what Kite can use now, on the player's click (on a character); not without a click, or what he hasn't or can't use now");
         }
-#else
-        check(true, "input.use_skill and use_item are the online branch's (here: nil)");
-#endif
         presses.clear();
         log.clear();
         layout_toggle();
@@ -2253,8 +2264,15 @@ end)
                                              "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
                                              "      if clicks == 10 then log('town', menu.act('gate_town', 1), #game.gate.towns, game.gate.towns[1].name)"
                                              " local st = game.gate_status('Hidden', 'Forbidden', 'Holy Ground')"
-                                             " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows, st.rows[1].gems[2], st.rows[1].gems[1], st.pending) end\n"
-                                             "      if clicks == 11 then local g2 = game.gate_status('Hidden', 'Forbidden', 'Holy Ground') log('area', g2.battle_level, g2.element, g2.protected, g2.pending) end\n"
+                                             " log('status', st.rows[1].label, st.rows[1].ranks[1], st.rows[1].ranks[2], st.rows[1].ranks[3], st.rows[6].ranks[3], #st.rows, st.rows[1].gems[2], st.rows[1].gems[1], st.pending)"
+                                             " local f = game.gate_find{} log('find', f.pending, f.scanned, f.total) end\n"
+                                             "      if clicks == 11 then local g2 = game.gate_status('Hidden', 'Forbidden', 'Holy Ground') log('area', g2.battle_level, g2.element, g2.protected, g2.pending)"
+                                             " log('area enemies', #g2.enemies, g2.enemies[1].kind, g2.enemies[1].name ~= '', g2.enemies[1].level) end\n"
+                                             "      if clicks == 11 then local f = game.gate_find{ max_level = 20 } log('found', f.pending, #f.results, f.results[1].words[3], f.results[1].battle_level,"
+                                             " f.results[1].element, #f.results[1].enemies, f.results[1].story)"
+                                             " local all = game.gate_find{} log('found all', #all.results, all.results[1].battle_level, all.results[2].battle_level, all.results[2].enemies[1].kind)"
+                                             " local e = game.gate_find{ elements = { 'Earth' } } log('found earth', #e.results, e.results[1].words[3])"
+                                             " log('found one', #game.gate_find{ limit = 1 }.results) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
                                              " menu.choose(2)) log('rows', o.items[1].category, o.items[3].category, o.items[3].id, o.items[3].count, #game.npcs, game.npcs[1].name, game.npcs[1].kind, game.npcs[1].pos.z)"
                                              " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
@@ -2346,6 +2364,10 @@ end)
         check(logged("acts: gate event\ttrue") && queued.size() == 4 && queued[3].words[0] == 101 && queued[3].words[2] == 303,
             "menu.act(\"gate\"): an event's keywords");
         ast.gate_towns = 2; // (Theta's root town)
+        ast.gate_word_count = 4; // (a second word in column 3, for game.gate_find: two areas)
+        ast.gate_words[3].id = 40;
+        ast.gate_words[3].column = 2;
+        std::snprintf(ast.gate_words[3].text, sizeof ast.gate_words[3].text, "%s", "Lost Ground");
         ast.gate_word_pri[10] = 5, ast.gate_word_marks[10] = 1; // (Field Type)
         ast.gate_word_pri[20] = 9, ast.gate_word_marks[20] = 1;
         ast.gate_word_pri[30] = 1, ast.gate_word_marks[30] = 1u << 5; // (Area Level)
@@ -2360,9 +2382,30 @@ end)
             std::memset(&p, 0, sizeof p);
             p.ids[0] = 10, p.ids[1] = 20, p.ids[2] = 30;
             p.ok = 1, p.level = 17, p.element = 1;
+            p.enemies[0] = 0, p.enemies[1] = p.enemies[2] = -1;
             int asked[3];
             check(imoq_gate_preview_take(asked) && asked[0] == 10 && asked[2] == 30, "game.gate_status: asks the game for the words' area");
             imoq_gate_preview_done(&p);
+        }
+        check(logged("acts: find\ttrue\t0\t2"), "game.gate_find: pending while the game works through the gate's words");
+        { // (the game's part: every three words once, one asked again after a preview that couldn't)
+            int a[3], b[3], again[3], none[3];
+            bool took = imoq_gate_scan_take(ast.gate_server, a) && imoq_gate_scan_take(ast.gate_server, b);
+            check(took && !imoq_gate_scan_take(ast.gate_server + 1, none) && a[0] == 10 && a[1] == 20 && a[2] == 30 && b[2] == 40,
+                "game.gate_find: the game takes every three words of the gate's columns, on its server");
+            imoq_gate_preview p;
+            std::memset(&p, 0, sizeof p);
+            std::memcpy(p.ids, b, sizeof p.ids);
+            imoq_gate_scan_done(&p); // (ok 0: asked again)
+            check(imoq_gate_scan_take(ast.gate_server, again) && again[2] == 40 && !imoq_gate_scan_take(ast.gate_server, none),
+                "game.gate_find: words a preview couldn't do are asked again, then the scan is done");
+            p.ok = 1, p.level = 30, p.element = 0; // (Earth)
+            p.enemies[0] = 0, p.enemies[1] = p.enemies[2] = -1;
+            imoq_gate_scan_done(&p);
+            std::memcpy(p.ids, a, sizeof p.ids);
+            p.level = 17, p.element = 2; // (Fire)
+            p.enemies[0] = p.enemies[1] = p.enemies[2] = -1;
+            imoq_gate_scan_done(&p);
         }
         // menu.options, menu.choose, menu.back, menu.can; game.mode, game.cutscene, game.dialog.
         ast.opt_count = 3;
@@ -2376,7 +2419,7 @@ end)
         ast.opt_item[2] = (3 << 16) | 7, ast.opt_item_count[2] = 4; // (an item row, as the Springs of Myst's list has: request 56)
         ast.npc_count = 1; // (game.npcs)
         std::snprintf(ast.npcs[0].name, sizeof ast.npcs[0].name, "Monsieur");
-        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99;
+        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99, ast.npcs[0].peer = -1;
         ast.status = 5;
         ast.cutscene = 1;
         ast.dialog_kind = 3;
@@ -2386,6 +2429,11 @@ end)
             "menu.options: the open list's choices; menu.choose refuses a greyed one");
         check(logged("acts: rows\tnil\t3\t7\t4\t1\tMonsieur\tspring\t12.5"), "menu.options: an item list's rows (category, id, count); game.npcs");
         check(logged("acts: area\t17\tWater\tfalse\tnil"), "game.gate_status: the area's Battle Level, Element, protection, once the game answers");
+        check(logged("acts: area enemies\t1\t0\ttrue\t"), "game.gate_status: the area's enemies, from the game's tables");
+        check(logged("acts: found\tnil\t1\tHoly Ground\t17\tFire\t0\tfalse"), "game.gate_find: the areas in a Battle Level range");
+        check(logged("acts: found all\t2\t17\t30\t0"), "game.gate_find: every area, by Battle Level, with its enemies");
+        check(logged("acts: found earth\t1\tLost Ground"), "game.gate_find: elements (the area's)");
+        check(logged("acts: found one\t1"), "game.gate_find: limit");
         check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
         check(logged("acts: mode\tworld\ttrue\tchoice\ttrue"), "game.mode, game.cutscene, game.dialog");
         click();

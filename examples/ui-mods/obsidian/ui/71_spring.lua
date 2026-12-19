@@ -46,5 +46,5 @@ on("frame", function()
   if not O.in_world() or not settings.spring then return end
   local m = menu.current()
   local o = m and m.id == "fountain" and menu.options()
-  if o and #o.items > 0 then spring_window(m, o) end
+  if o and #o.items > 0 then spring_window(m, o); O.menu_window("fountain", "full") end
 end)

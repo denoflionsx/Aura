@@ -21,6 +21,7 @@ namespace {
 
 std::mutex g_mutex;
 ps2::PadState g_pads[2];
+int g_test_ly = -1; // PC_TestHoldStick
 bool g_swapped; // imoq_pad_swap: the game's port 1 reads the host's port 2, and the reverse
 // Per game port: buttons held when the swap changed, reported released until they are let go.
 // The game finds presses by comparing each port with its last frame (syspad.cpp), so a button
@@ -196,7 +197,12 @@ int scePadRead(int port, int slot, unsigned char* rdata)
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     const int src = g_swapped ? 1 - port : port;
-    const ps2::PadState pad = src == 0 ? pad1(g_pads[0]) : g_pads[src];
+    ps2::PadState pad = src == 0 ? pad1(g_pads[0]) : g_pads[src];
+    if (port == 0 && g_test_ly >= 0) { // (PC_TestHoldStick: a test holds the left stick)
+        pad.connected = true;
+        pad.lx = 128;
+        pad.ly = static_cast<unsigned char>(g_test_ly);
+    }
     if (!pad.connected) {
         return 0;
     }
@@ -342,4 +348,12 @@ extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom)
     *pitch = g_mouse[1];
     *zoom = g_mouse[2];
     g_mouse[0] = g_mouse[1] = g_mouse[2] = 0.0f;
+}
+
+// Tests (debug_tools.cpp IMOQ_TEST_DOOR): pad 1's left stick held at ly (0: full up, the camera's
+// forward), whatever the host's; -1 lets go.
+extern "C" void PC_TestHoldStick(int ly)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_test_ly = ly;
 }

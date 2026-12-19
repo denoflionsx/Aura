@@ -7,6 +7,10 @@
 -- right click empties one.
 -- Elsewhere (no game.actions): Kite's first ten skills; a click casts through the Personal menu
 -- (menu.act "use_skill"), opening it first (input.press "personal") when it's closed.
+-- Auto-attack (online builds with game.auto_attack): a button at the bar's left end turns the
+-- game's auto-attack on and off (input.auto_attack, a click as input.press); lit while on, its
+-- border pulsing while Kite swings (game.auto_attack.swinging). With the bar on, the game's own
+-- marker goes (hud.hide "auto_attack"): the button shows it.
 
 local kinds = {}
 
@@ -116,6 +120,47 @@ if input.use_skill then -- (online builds)
   end)
 end
 
+-- Auto-attack's button: lit while on, the border pulsing while Kite swings; a click turns it over.
+local function auto_attack_button(size)
+  local aa = game.auto_attack
+  local s = O.s
+  local x, y = ui.cursor_screen_pos()
+  local clicked = ui.invisible_button("##auto_attack", size, size)
+  local hovered = ui.is_item_hovered()
+  local dl = ui.draw_list()
+  dl:image("icons/ui_slot.png", x, y, x + size, y + size)
+  local on = aa and aa.on
+  O.icon(dl, O.skill_icon("attack"), x + 3 * s, y + 3 * s, x + size - 3 * s, y + size - 3 * s,
+    on and 0xffffffff or 0xff707070)
+  dl:image("icons/ui_gloss.png", x, y, x + size, y + size)
+  O.text(dl, x + 4 * s, y + 2 * s, on and O.C.good or O.C.dim, "A", 11)
+  if on then
+    local a = aa.swinging and (0.55 + 0.45 * math.sin(ui.time() * 8)) or 1
+    dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, O.alpha(O.C.good, a), 0, 2 * s)
+  elseif hovered then
+    dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, settings.accent, 0, 2)
+  end
+  if hovered and ui.begin_tooltip() then
+    O.font(15)
+    ui.text_colored(settings.accent, "Auto-attack")
+    ui.pop_font()
+    if not on then
+      ui.text_disabled("Off")
+    elseif aa.swinging then
+      ui.text_colored(O.C.good, "On: swinging at " .. (game.target and game.target.name or "the target"))
+    else
+      ui.text_colored(O.C.good, "On: waiting for a target in reach")
+    end
+    ui.text_wrapped("Kite swings his weapon by himself while his target is in reach. Click to turn it "
+      .. (on and "off" or "on") .. ".")
+    ui.text_disabled("R or L1 + R3 too, with PC Settings > Game > Auto-attack on.")
+    ui.end_tooltip()
+  end
+  if clicked and not input.auto_attack(not on) then
+    O.toast("Auto-attack can't be turned " .. (on and "off" or "on") .. " now", O.C.bad)
+  end
+end
+
 -- What the bar's drag carries: "slot" (a slot's number), "skill" (an id) or "item" ("cat:id").
 local function drop_on(i)
   if not ui.begin_drop_target() then return end
@@ -145,6 +190,10 @@ local function hotbar_window()
     local s = O.s
     local size = 42 * s
     ui.push_style_var("item_spacing", 3 * s, 3 * s)
+    if game.auto_attack and input.auto_attack then
+      auto_attack_button(size)
+      ui.same_line(0, 9 * s)
+    end
     for i = 1, 10 do
       local e = entry(i)
       local clicked = slot(i, e, size, active)
@@ -210,7 +259,21 @@ local function skill_bar()
   O.finish()
 end
 
+-- Whether the game has the auto-attack marker (builds before it don't: hud.hide would refuse it).
+local aa_part
+local function has_aa_part()
+  if aa_part == nil then
+    aa_part = false
+    for _, p in ipairs(hud.parts()) do aa_part = aa_part or p == "auto_attack" end
+  end
+  return aa_part
+end
+
 on("frame", function()
+  -- The game's auto-attack marker goes while the bar (and its button) is on.
+  if has_aa_part() then
+    if settings.hotbar and game.actions then hud.hide("auto_attack") else hud.show("auto_attack") end
+  end
   if not settings.hotbar or not O.in_world() then return end
   -- Out of the way of the game's menus and conversations (they draw along the bottom too), but
   -- there in the Personal menu, whose skills the bar can cast.

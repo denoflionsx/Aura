@@ -11,11 +11,14 @@
 #include "include/pc_loc.h"
 #include "net/looks.h"
 #include "net/online.h"
+#include "ps2/auto_attack.h"
 #include "ps2/game_hooks.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 
 #include <imgui.h>
+
+extern "C" void ps2_log(const char* fmt, ...);
 
 #include <algorithm>
 #include <chrono>
@@ -23,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -164,14 +168,14 @@ void draw_look()
             imoq_body_change(g_body_choice);
         }
     }
-    ImGui::TextDisabled(TR("windows.only_the_look_changes_kite_keeps", "Only the look changes: Kite keeps his class and gear."));
+    ImGui::TextDisabled("%s", TR("windows.only_the_look_changes_kite_keeps", "Only the look changes: Kite keeps his class and gear."));
     ImGui::Separator();
     bool alt = look[LOOK_ALT] != 0;
     if (ImGui::Checkbox(TR("windows.start_from_the_games_other_kite", "Start from the game's other Kite palette"), &alt)) {
         look[LOOK_ALT] = alt;
         changed = true;
     }
-    ImGui::TextDisabled(TR("windows.changes_show_on_kite_straight_away", "Changes show on Kite straight away."));
+    ImGui::TextDisabled("%s", TR("windows.changes_show_on_kite_straight_away", "Changes show on Kite straight away."));
     if (changed) {
         imoq_look_set(look);
         save_look(look);
@@ -189,68 +193,6 @@ bool g_chat_refocus;  // a mod's line went with keep_open: its box takes the key
 char g_chat_text[online::kChatMax + 1];
 uint64_t g_chat_seen; // online::chat_seq when last drawn
 Clock::time_point g_chat_until;
-
-// Quick pickup's toasts (issue #6, the Game page's Quick pickup): each item a pickup put straight into
-// Kite's items (menu.cpp PcQuickTake) shows as a line just above where the message window comes,
-// newest at the bottom, for three seconds, fading out the last half second. They take no input.
-// A UI mod hides them with hud.hide("pickup_toast") (drawing its own from on("pickup")).
-struct PickupToast {
-    std::string text;
-    double t0;
-};
-std::vector<PickupToast> g_pickup_toasts;
-constexpr double kToastLife = 3.0;
-
-bool pickup_toasts_update()
-{
-    imoq_ui_pickup p[16];
-    int n = ps2::ui_state_pickup_toast_take(p, 16);
-    double now = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0.0;
-    for (int i = 0; i < n; i++) {
-        std::string t = p[i].count > 1 ? PC_LocFormat(TR("windows.obtained_x", "Obtained {0} x{1}!"), { p[i].name, std::to_string(p[i].count) }) : PC_LocFormat(TR("windows.obtained", "Obtained {0}!"), { p[i].name });
-        g_pickup_toasts.push_back({ t, -1.0 }); // (its clock starts when first drawn)
-    }
-    while (g_pickup_toasts.size() > 5) {
-        g_pickup_toasts.erase(g_pickup_toasts.begin());
-    }
-    g_pickup_toasts.erase(std::remove_if(g_pickup_toasts.begin(), g_pickup_toasts.end(), [&](const PickupToast& t) { return t.t0 >= 0.0 && now - t.t0 > kToastLife; }),
-        g_pickup_toasts.end());
-    return !g_pickup_toasts.empty();
-}
-
-void draw_pickup_toasts()
-{
-    double now = ImGui::GetTime();
-    for (PickupToast& t : g_pickup_toasts) {
-        if (t.t0 < 0.0) {
-            t.t0 = now;
-        }
-    }
-    if (imoq_hud_hidden(PC_HUD_PICKUP_TOAST)) {
-        return; // (a UI mod draws its own: they still run their course)
-    }
-    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
-    host::picture_window_rect(&rx, &ry, &rw, &rh);
-    float y = ry + rh * 0.70f;
-    for (int i = static_cast<int>(g_pickup_toasts.size()) - 1; i >= 0; i--) {
-        const PickupToast& t = g_pickup_toasts[static_cast<size_t>(i)];
-        float age = static_cast<float>(now - t.t0);
-        float a = age < kToastLife - 0.5 ? 1.0f : std::max(0.0f, static_cast<float>((kToastLife - age) / 0.5));
-        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
-        ImGui::SetNextWindowBgAlpha(0.6f * a);
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, a);
-        char id[32];
-        std::snprintf(id, sizeof id, "##pickup_toast%d", i);
-        ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
-            | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin(id, nullptr, f)) {
-            ImGui::TextColored(ImVec4(0.55f, 1.0f, 0.55f, 1.0f), "%s", t.text.c_str());
-            y -= ImGui::GetWindowHeight() + px(4);
-        }
-        ImGui::End();
-        ImGui::PopStyleVar();
-    }
-}
 
 bool chat_showing()
 {
@@ -422,7 +364,7 @@ void draw_mail()
     }
     ImGui::InputText(TR("windows.subject", "Subject"), g_mail_title, sizeof g_mail_title);
     ImGui::InputTextMultiline("##body", g_mail_body, sizeof g_mail_body, ImVec2(-1.0f, 160.0f));
-    ImGui::TextDisabled(TR("windows.lines_wrap_at_about_32_characters", "Lines wrap at about 32 characters in the mailbox."));
+    ImGui::TextDisabled("%s", TR("windows.lines_wrap_at_about_32_characters", "Lines wrap at about 32 characters in the mailbox."));
     bool ready = (g_mail_to >= 0 || g_mail_to == -2) && g_mail_title[0] && g_mail_body[0];
     ImGui::BeginDisabled(!ready);
     if (ImGui::Button(TR("windows.send", "Send"))) {
@@ -495,7 +437,7 @@ void draw_bbs()
     }
     ImGui::InputText(TR("windows.title", "Title"), g_bbs_title, sizeof g_bbs_title);
     ImGui::InputTextMultiline("##bbsbody", g_bbs_body, sizeof g_bbs_body, ImVec2(-1.0f, 160.0f));
-    ImGui::TextDisabled(TR("windows.lines_wrap_at_about_38_characters", "Lines wrap at about 38 characters on the board."));
+    ImGui::TextDisabled("%s", TR("windows.lines_wrap_at_about_38_characters", "Lines wrap at about 38 characters on the board."));
     std::string thread = g_bbs_thread < 0 ? std::string(g_bbs_new_thread) : threads[g_bbs_thread];
     bool ready = !thread.empty() && g_bbs_title[0] && g_bbs_body[0];
     ImGui::BeginDisabled(!ready);
@@ -515,6 +457,126 @@ void draw_bbs()
     }
 }
 
+// The loot window's pad state (loot_pad), shared by the input update and the drawing.
+std::mutex g_roll_mutex;
+std::vector<int> g_roll_open;      // the rolls to choose in, as last drawn
+Clock::time_point g_roll_drawn;    // when (a UI mod's window, or none, in its place: no pad here)
+bool g_roll_pad = false;           // the window has the pad
+int g_roll_id = -1, g_roll_col = 0; // the choice picked: the roll, 0 need, 1 greed, 2 pass
+uint16_t g_roll_last = 0;          // the buttons as they were
+uint16_t g_roll_held = 0;          // pressed here: kept from the game until let go
+
+// The game's OK and Cancel (its controls can swap them).
+void roll_buttons(uint16_t* ok, uint16_t* cancel)
+{
+    *ok = ps2::PAD_CROSS;
+    *cancel = ps2::PAD_CIRCLE;
+    auto p = ps2::ui_state_latest();
+    if (p && p->valid) {
+        auto bits = [&](int i) {
+            unsigned a = p->pad_assign[i]; // (its two bytes swapped)
+            return (uint16_t)(((a & 0xff) << 8) | ((a >> 8) & 0xff));
+        };
+        if (bits(5) && bits(6)) {
+            *ok = bits(5);
+            *cancel = bits(6);
+        }
+    }
+}
+
+uint16_t loot_pad(uint16_t buttons)
+{
+    std::lock_guard<std::mutex> lock(g_roll_mutex);
+    const uint16_t pressed = buttons & ~g_roll_last;
+    g_roll_last = buttons;
+    g_roll_held &= buttons;
+    const bool shown = !g_roll_open.empty() && Clock::now() - g_roll_drawn < std::chrono::milliseconds(500);
+    if (!shown) {
+        g_roll_pad = false;
+    }
+    else if ((pressed & ps2::PAD_R3) && !(buttons & (ps2::PAD_L1 | ps2::PAD_L3))) { // (L1 + R3 is auto-attack's, L3 + R3 the toolbar's)
+        g_roll_pad = !g_roll_pad;
+        g_roll_held |= ps2::PAD_R3;
+        g_roll_id = g_roll_open[0];
+        g_roll_col = 0;
+    }
+    else if (g_roll_pad) {
+        uint16_t ok, cancel;
+        roll_buttons(&ok, &cancel);
+        const uint16_t mine = ps2::PAD_UP | ps2::PAD_DOWN | ps2::PAD_LEFT | ps2::PAD_RIGHT | ok | cancel;
+        g_roll_held |= pressed & mine;
+        size_t at = std::find(g_roll_open.begin(), g_roll_open.end(), g_roll_id) - g_roll_open.begin();
+        if (at >= g_roll_open.size()) { // (its time ran out: the first of the rest, nothing chosen by a press meant for it)
+            g_roll_id = g_roll_open[0];
+            g_roll_col = 0;
+        }
+        else if (pressed & cancel) {
+            g_roll_pad = false;
+        }
+        else if (pressed & ok) {
+            online::loot_choose(g_roll_id, g_roll_col + 1);
+            g_roll_open.erase(g_roll_open.begin() + at);
+            if (g_roll_open.empty()) {
+                g_roll_pad = false; // (the last one: the pad is the game's again)
+            }
+            else {
+                g_roll_id = g_roll_open[std::min(at, g_roll_open.size() - 1)];
+                g_roll_col = 0;
+            }
+        }
+        else if (pressed & ps2::PAD_LEFT) {
+            g_roll_col = std::max(0, g_roll_col - 1);
+        }
+        else if (pressed & ps2::PAD_RIGHT) {
+            g_roll_col = std::min(2, g_roll_col + 1);
+        }
+        else if ((pressed & ps2::PAD_UP) && at > 0) {
+            g_roll_id = g_roll_open[at - 1];
+        }
+        else if ((pressed & ps2::PAD_DOWN) && at + 1 < g_roll_open.size()) {
+            g_roll_id = g_roll_open[at + 1];
+        }
+        if (g_roll_pad) {
+            g_roll_held |= buttons & mine; // (held since before R3 too: Kite doesn't walk on)
+        }
+    }
+    return buttons & ~g_roll_held;
+}
+
+// What a pad control is called on what the player uses: the pad's own name for it, or the key.
+std::string control_name(const char* control, const char* fallback)
+{
+    input::ControlBindings b;
+    if (!input::bindings_of(control, &b)) {
+        return fallback;
+    }
+    if (input::last_device() != "pad") {
+        return b.keys.empty() ? fallback : b.keys[0];
+    }
+    if (b.pad.empty()) {
+        return fallback;
+    }
+    const std::string type = input::pad_type();
+    static const char* const kFace[4][4] = { { "a", "A", "Cross", "B" }, { "b", "B", "Circle", "A" }, { "x", "X", "Square", "Y" }, { "y", "Y", "Triangle", "X" } };
+    for (const auto& f : kFace) {
+        if (b.pad[0] == f[0]) {
+            return type == "playstation" ? f[2] : type == "nintendo" ? f[3] : f[1];
+        }
+    }
+    return b.pad[0] == "rightstick" ? "R3" : b.pad[0] == "leftstick" ? "L3" : b.pad[0];
+}
+
+const char* button_control(uint16_t bit)
+{
+    switch (bit) {
+    case ps2::PAD_CROSS: return "cross";
+    case ps2::PAD_CIRCLE: return "circle";
+    case ps2::PAD_SQUARE: return "square";
+    case ps2::PAD_TRIANGLE: return "triangle";
+    default: return "";
+    }
+}
+
 // Loot rolls: the items someone in the party found, each need, greed or pass on its own, then
 // who won. Drops come back to back, so every open roll is listed, oldest first.
 void draw_loot(const std::vector<online::LootOffer>& offers)
@@ -522,17 +584,53 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, px(60.0f)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(px(340.0f), px(0.0f)), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(io.DisplaySize.x, io.DisplaySize.y * 0.6f)); // (a long list scrolls)
     ImGui::SetNextWindowBgAlpha(0.85f);
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse
         | ImGuiWindowFlags_NoFocusOnAppearing;
-    int open = 0;
-    for (const online::LootOffer& lo : offers) {
-        open += !lo.decided && !lo.chosen;
+    static int shown = -1; // the roll last scrolled to
+    int open = 0, picked = -1, col = 0;
+    bool pad;
+    {
+        std::lock_guard<std::mutex> lock(g_roll_mutex);
+        g_roll_open.clear();
+        for (const online::LootOffer& lo : offers) {
+            if (!lo.decided && !lo.chosen) {
+                open++;
+                g_roll_open.push_back(lo.id);
+            }
+        }
+        g_roll_drawn = Clock::now();
+        pad = g_roll_pad && open > 0;
+        if (pad) {
+            picked = g_roll_id;
+            col = g_roll_col;
+        }
+    }
+    if (open) {
+        ps2::ui_state_want(); // (which buttons are the game's OK and Cancel: roll_buttons)
+    }
+    if (pad) {
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 0.85f, 0.3f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, px(2.0f));
     }
     char title[48];
     std::snprintf(title, sizeof title, open > 1 ? TR("windows.loot_to_choose", "Loot: %d to choose###roll") : TR("windows.loot", "Loot###roll"), open);
     if (ImGui::Begin(title, nullptr, fl)) {
-        ImGui::TextDisabled(TR("windows.need_beats_greed_otherwise_the_higher", "Need beats greed; otherwise the higher roll (1-100) wins."));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", TR("windows.need_beats_greed_otherwise_the_higher", "Need beats greed; otherwise the higher roll (1-100) wins."));
+        ImGui::PopTextWrapPos();
+        if (open) {
+            if (pad) {
+                uint16_t ok, cancel;
+                roll_buttons(&ok, &cancel);
+                ImGui::Text(TR("windows.s_pick_s_choose_s_back", "%s: pick   %s: choose   %s: back"), input::last_device() == "pad" ? TR("windows.d_pad", "D-pad") : TR("windows.arrows", "Arrows"),
+                    control_name(button_control(ok), "OK").c_str(), control_name(button_control(cancel), "Cancel").c_str());
+            }
+            else {
+                ImGui::Text(TR("windows.press_s_to_choose", "Press %s to choose"), control_name("r3", "R3").c_str());
+            }
+        }
         static const PC_LocText kChoice[4] = { PC_LOC_AS_IS(""), TRN("windows.need", "Need"), TRN("windows.greed", "Greed"), TRN("windows.pass", "Pass") };
         for (size_t i = 0; i < offers.size(); i++) {
             const online::LootOffer& lo = offers[i];
@@ -554,15 +652,31 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
                     if (c > 1) {
                         ImGui::SameLine();
                     }
+                    const bool here = lo.id == picked && c == col + 1;
+                    if (here) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.0f, 0.8f, 0.25f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1.0f));
+                    }
                     if (ImGui::Button(PC_LocUiText(kChoice[c]), ImVec2(px(96.0f), 0))) {
                         online::loot_choose(lo.id, c);
+                    }
+                    if (here) {
+                        ImGui::PopStyleColor(2);
+                        if (shown != picked) {
+                            ImGui::SetScrollHereY(0.5f);
+                        }
                     }
                 }
             }
             ImGui::PopID();
         }
+        shown = picked;
     }
     ImGui::End();
+    if (pad) {
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
 }
 
 // With a lobby (--lobby) and no session running: its sessions, to join, or host one.
@@ -572,8 +686,8 @@ void draw_lobby(bool ended)
     net::Config d = online::defaults();
     if (d.lobby.empty()) {
         if (!ended) {
-            ImGui::TextWrapped("%s", TR("windows.offline_start_the_game_with_host", "Offline. Start the game with --host to host a session, --join ADDRESS to join one, or --lobby "
-                                     "ADDRESS to find sessions on a lobby server."));
+            ImGui::TextWrapped("%s", TR("windows.offline_with_no_lobby", "Offline, with no lobby to list games from. Choose The World on the desktop to join a server "
+                               "by its address or host a game, or set a lobby there (Game list from)."));
         }
         return;
     }
@@ -584,7 +698,7 @@ void draw_lobby(bool ended)
     if (ended) {
         ImGui::Separator();
     }
-    ImGui::Text(TR("windows.sessions_on_the_lobby", "Sessions on the lobby %s"), d.lobby.c_str());
+    ImGui::Text(TR("windows.online_now_from_the_lobby_s", "Online now, from the lobby %s"), d.lobby.c_str());
     online::LobbyView v = online::lobby_view();
     ImGui::BeginDisabled(v.busy);
     if (ImGui::Button(v.busy ? TR("windows.looking", "Looking...###refresh") : TR("windows.refresh", "Refresh###refresh"))) {
@@ -592,7 +706,7 @@ void draw_lobby(bool ended)
     }
 #ifndef __EMSCRIPTEN__ // (a browser can't host)
     ImGui::SameLine();
-    if (ImGui::Button(TR("windows.host_a_session", "Host a session"))) {
+    if (ImGui::Button(TR("windows.host_a_game", "Host a game"))) {
         online::host_session();
     }
 #endif
@@ -601,7 +715,7 @@ void draw_lobby(bool ended)
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", PC_LocGameToUi(v.error).c_str());
     }
     else if (v.fetched && v.sessions.empty()) {
-        ImGui::TextDisabled(TR("windows.no_one_is_hosting_right_now", "No one is hosting right now."));
+        ImGui::TextDisabled("%s", TR("windows.nothing_is_listed_right_now", "Nothing is listed right now."));
     }
     const uint32_t ours = net::content_short(online::defaults().content);
     for (const net::LobbySession& s : v.sessions) {
@@ -620,7 +734,7 @@ void draw_lobby(bool ended)
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::Text(TR("windows.s_session", "%s's session  (%d/%d)"), s.name.c_str(), s.players, s.max);
+        ImGui::Text(s.official ? TR("windows.s_official_server_d_d", "%s  (official server, %d/%d)") : s.server ? TR("windows.s_server_d_d", "%s  (server, %d/%d)") : TR("windows.ss_game_d_d", "%s's game  (%d/%d)"), s.name.c_str(), s.players, s.max);
         if (!s.mods.empty() || other) {
             ImGui::TextDisabled(TR("windows.mods_that_change_the_game", "    mods that change the game: %s%s"), s.mods.empty() ? TR("windows.none", "none") : s.mods.c_str(), other ? TR("windows.yours_differ", " (yours differ)") : "");
         }
@@ -680,7 +794,7 @@ void draw_online()
             }
             else {
                 ImGui::Text(TR("windows.online", "%d online"), ch.total);
-                ImGui::TextDisabled(TR("windows.town_channels_ch_n_in_chat", "Town channels: /ch N in chat picks the next town's."));
+                ImGui::TextDisabled("%s", TR("windows.town_channels_ch_n_in_chat", "Town channels: /ch N in chat picks the next town's."));
             }
             ImGui::Separator();
         }
@@ -792,7 +906,7 @@ void draw_online()
         // Ours: what our mods' look of our character gives the others, or why it can't.
         if (ImGui::CollapsingHeader(TR("windows.shared_looks", "Shared looks###sharedlooks"))) {
             if (!looks.send && !looks.receive) {
-                ImGui::TextDisabled(TR("windows.off_looks_off_everyone_looks_as", "Off (--looks off): everyone looks as each game's own files have them."));
+                ImGui::TextDisabled("%s", TR("windows.off_looks_off_everyone_looks_as", "Off (--looks off): everyone looks as each game's own files have them."));
             }
             else {
                 ImGui::TextWrapped("%s", !looks.send ? TR("windows.yours_arent_sent_looks_receive", "Yours aren't sent (--looks receive).")
@@ -802,7 +916,7 @@ void draw_online()
                     ImGui::TextWrapped("%s", n.c_str());
                 }
                 if (!looks.receive) {
-                    ImGui::TextDisabled(TR("windows.others_arent_used_looks_send", "Others' aren't used (--looks send)."));
+                    ImGui::TextDisabled("%s", TR("windows.others_arent_used_looks_send", "Others' aren't used (--looks send)."));
                 }
             }
         }
@@ -839,6 +953,117 @@ void open_chat()
     g_chat_open = true;
     g_chat_focus = true;
     input::block_keyboard(true);
+}
+
+// The connection, where a player sees it (2026-12-18: the party log's one line was easily
+// missed). A joined game hears the server at least every 100 ms (net.cpp kKeepaliveMs), so 2 s of
+// silence is a link in trouble: a banner counts down to the session's end (Config::timeout_ms).
+// When a session that was joined ends, a panel says why until OK or 30 s, then a badge stays in
+// the corner until a session starts again.
+namespace {
+constexpr int kQuietWarnMs = 2000;
+constexpr double kEndedPanelS = 30.0;
+enum class Conn { None, Quiet, Ended };
+Conn g_conn = Conn::None;
+online::Status g_conn_st;
+bool g_was_joined = false;   // this session was joined (an end is news, a failed join is on the desktop)
+bool g_ended_seen = false;   // the panel was shown for this end (OK or timed out): the badge now
+double g_ended_at = -1.0;
+} // namespace
+
+bool connection_notice_update()
+{
+    online::Status st = online::status();
+    bool guest = st.active && !st.host;
+    if (guest && st.connected && st.failed.empty()) {
+        g_was_joined = true;
+        g_ended_seen = false;
+        g_ended_at = -1.0;
+    }
+    Conn was = g_conn;
+    g_conn = Conn::None;
+    if (guest && st.connected && st.failed.empty() && st.quiet_ms >= kQuietWarnMs) {
+        g_conn = Conn::Quiet;
+    }
+    else if (guest && g_was_joined && !st.failed.empty()) {
+        g_conn = Conn::Ended;
+    }
+    else if (!st.active || st.host) {
+        g_was_joined = false;
+    }
+    if (g_conn != was) {
+        ps2_log("[online] connection notice: %s", g_conn == Conn::Quiet ? "the server is quiet" : g_conn == Conn::Ended ? "the session ended" : "none");
+    }
+    g_conn_st = st;
+    return g_conn != Conn::None;
+}
+
+void draw_connection_notice()
+{
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    host::picture_window_rect(&rx, &ry, &rw, &rh);
+    const ImVec4 amber(1.0f, 0.78f, 0.3f, 1.0f), red(1.0f, 0.42f, 0.35f, 1.0f);
+    const ImGuiWindowFlags still = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
+    if (g_conn == Conn::Quiet) {
+        int left = std::max(0, (g_conn_st.timeout_ms - g_conn_st.quiet_ms + 999) / 1000);
+        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.06f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.85f);
+        ImGui::PushStyleColor(ImGuiCol_Border, amber);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        if (ImGui::Begin("##conn_quiet", nullptr, still | ImGuiWindowFlags_NoInputs)) {
+            ImGui::TextColored(amber, "%s", TR("windows.connection_to_the_server_lost", "Connection to the server lost"));
+            ImGui::Text(TR("windows.waiting_for_it_to_answer_d", "Waiting for it to answer... (%d s)"), left);
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        return;
+    }
+    if (g_conn != Conn::Ended) {
+        return;
+    }
+    double now = ImGui::GetTime();
+    if (g_ended_at < 0.0) {
+        g_ended_at = now;
+    }
+    if (!g_ended_seen && now - g_ended_at > kEndedPanelS) {
+        g_ended_seen = true;
+    }
+    if (!g_ended_seen) {
+        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowBgAlpha(0.92f);
+        ImGui::PushStyleColor(ImGuiCol_Border, red);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+        if (ImGui::Begin("##conn_ended", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav)) {
+            ImGui::SetWindowFontScale(1.25f);
+            ImGui::TextColored(red, "%s", TR("windows.disconnected_from_the_server", "Disconnected from the server"));
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::Spacing();
+            std::string why = g_conn_st.failed;
+            if (!why.empty() && why[0] >= 'a' && why[0] <= 'z') {
+                why[0] = static_cast<char>(why[0] - 'a' + 'A');
+            }
+            ImGui::Text("%s.", why.c_str());
+            ImGui::TextDisabled("%s", TR("windows.you_are_no_longer_playing_online", "You are no longer playing online. Choose The World on the desktop to join again."));
+            ImGui::Spacing();
+            if (ImGui::Button("OK", ImVec2(px(90), 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                g_ended_seen = true;
+            }
+        }
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+        return;
+    }
+    // The badge: top right of the picture, for as long as the session stays ended
+    ImGui::SetNextWindowPos(ImVec2(rx + rw - px(8), ry + px(8)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    if (ImGui::Begin("##conn_badge", nullptr, still | ImGuiWindowFlags_NoInputs)) {
+        ImGui::TextColored(red, "%s", TR("windows.offline_disconnected", "Offline: disconnected"));
+    }
+    ImGui::End();
 }
 
 } // namespace host::overlay::online_ui

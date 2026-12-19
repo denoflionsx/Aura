@@ -1,4 +1,4 @@
-// Targeting (online branch), for the keyboard and UI mods: the game picks Kite's target itself
+// Targeting, for the keyboard and UI mods: the game picks Kite's target itself
 // each frame (gamectrl.cpp: ccSelectTarget, the nearest ahead), which a player can't steer.
 //
 // Tab locks an enemy: the nearest first, then each press the next one out (Shift+Tab back), in
@@ -7,7 +7,7 @@
 // it, and skills used without a menu (actions.cpp: a mod's hotbar) go to it alone. It lets go when
 // the enemy dies or leaves that list (3000 units, or another area), or on Esc.
 //
-// F1-F3 choose who heals used without a menu go to: Kite (the default), the first or second member.
+// Ctrl+F1-F3 choose who heals used without a menu go to: Kite (the default), the first or second member.
 //
 // The keys reach the game while skills and items work without a menu (port/ps2/actions.h): only
 // in a field, outside menus.
@@ -21,7 +21,7 @@
 #include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
-void PC_ActionsSay(const char* text); // actions.cpp: to the chat window and the log
+void PC_ActionsSay(const char* text); // actions.cpp: feedback for UI actions
 extern "C" void ps2_log(const char* fmt, ...);
 ccChar* PC_SortRoot(); // ui_state.cpp: the sorted target list, or null while out of date
 
@@ -122,6 +122,21 @@ ccChar* PC_TargetLock()
         g_lock = 0;
     }
     return g_lock;
+}
+
+// auto_attack.cpp, when the enemy it swung at goes down: locks the nearest live enemy in the game's
+// list that ok takes (within reach), as Tab would, and returns it (0: none, the lock unchanged).
+ccChar* PC_TargetLockNearest(bool (*ok)(ccChar*))
+{
+    for (ccChar* t = PC_SortRoot(); t; t = t->cmndSort) {
+        if (is_enemy(t) && ok(t)) {
+            g_lock = t;
+            say(TR("targeting.target", "Target: %s"), name_of(t));
+            ps2_log("[target] auto-attack locked %s", name_of(t));
+            return t;
+        }
+    }
+    return 0;
 }
 
 // actions.cpp: the party member heals go to, if one is chosen and there (else 0: as before).

@@ -6,7 +6,7 @@
 -- (menu.options), choosing one (menu.choose) and going back (menu.back).
 -- API: checkbox, slider, slider_int, drag, combo, color_edit, collapsing_header, tree_node,
 -- radio_button, tables, ui.fonts, ui.image (the logo), ui.clear_layout, ui.set_layout_mode,
--- hud.parts/hidden, input.actions/button/allowed, input.bind/hotkey/set_hotkey/capture_key, menu.list/options/choose/
+-- hud.parts/hidden/effect_hidden, input.actions/buttons/button/allowed, ui.game_image, input.bind/hotkey/set_hotkey/capture_key, menu.list/options/choose/
 -- back, game.dialog/paused/seq, ui.display_size, ui.push_item_width, ui.rgba,
 -- ui.set_window_font_scale.
 
@@ -23,7 +23,7 @@ local PARTS = {
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
   { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" }, { "spring", "The Springs of Myst" }, { "questions", "Party invitations and Reset's questions" }, { "loot", "Loot rolls (online)" }, { "status_glow", "The tint conditions give characters" },
-  { "register", "New game registration (replaced)" },
+  { "register", "New game registration (replaced)" }, { "replace_menus", "Every other game menu (replaced)" }, { "combat_ids", "Ids in the combat log" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").
@@ -98,12 +98,24 @@ function O.settings_ui()
     -- One kind at a time (hud.effect_kinds, hud.hide_effect: 10_units.lua), with the effects on.
     if settings.status_effects and ui.tree_node("Effects on characters, kind by kind") then
       ui.text_disabled("The game draws one at a time: a kind turned off gives way to the next one on.")
+      check("effects_enemies_only", "Only on enemies (none on the party)")
       if ui.begin_table("effects", 3, { sizing_fixed = true }) then
-        for i, kind in ipairs(hud.effect_kinds()) do
-          if i % 3 == 1 then ui.table_next_row() end
+        ui.table_setup_column("Kind")
+        ui.table_setup_column("Everyone")
+        ui.table_setup_column("Party")
+        ui.table_headers_row()
+        for _, kind in ipairs(hud.effect_kinds()) do
+          ui.table_next_row()
           ui.table_next_column()
-          local c, v = ui.checkbox(kind .. "##fx", not O.effect_hidden(kind))
+          -- hud.effect_hidden: hidden by any mod (another one's too), on everyone or on the party.
+          ui.text_colored(hud.effect_hidden(kind) and O.C.dim or O.C.text, kind)
+          if hud.effect_hidden(kind) and not O.effect_hidden(kind) then ui.tooltip("Another mod hides it") end
+          ui.table_next_column()
+          local c, v = ui.checkbox("##fx" .. kind, not O.effect_hidden(kind))
           if c then O.set_effect_hidden(kind, not v) end
+          ui.table_next_column()
+          c, v = ui.checkbox("##fxp" .. kind, not O.effect_hidden(kind .. "@party") and not hud.effect_hidden(kind, true))
+          if c then O.set_effect_hidden(kind .. "@party", not v) end
         end
         ui.end_table()
       end
@@ -206,6 +218,14 @@ function O.settings_ui()
         end
         ui.end_table()
       end
+      -- The pad's own buttons (input.buttons): where the controls put each one.
+      ui.text_disabled("Pad buttons:")
+      local pads = {}
+      for _, name in ipairs(input.buttons()) do
+        local b = input.bindings(name)
+        pads[#pads + 1] = name .. " " .. ((b and b.keys and b.keys[1]) or "-")
+      end
+      ui.text_wrapped(table.concat(pads, ",  "))
       ui.tree_pop()
     end
     if ui.tree_node("Menus") then
@@ -251,6 +271,8 @@ function O.settings_ui()
       if p then
         local tw, th = ui.game_image_size(p.file, p.texture)
         ui.text(string.format("Kite's portrait: %s %s, %d x %d%s", p.file, p.texture, tw, th, p.rendered and " (his model's head)" or ""))
+        -- The same picture as an ImGui item (ui.game_image; the frames use a draw list's :game_image).
+        ui.game_image(p.file, p.texture, 48, 48, nil, p.u0, p.v0, p.u1, p.v1)
       end
       ui.set_window_font_scale(1)
       ui.tree_pop()

@@ -6,6 +6,7 @@
 // Every map moves as one piece round Kite (the arrow), so a world position's place is Kite's plus
 // its offset from him times the map's scale: the drawing code gives Kite's place (the arrow's
 // position) and that scale (map units per world unit).
+#include "pc_language.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/enetable.h"
 #include "source/player.h"
@@ -77,12 +78,16 @@ void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const
     if (!name && kind == IMOQ_MAP_OBJECT && index >= 0 && index < 45) {
         name = gimmickTbl[index].param.base.name; // (the dungeon's objects: the game's own names)
     }
-    int i = 0;
-    for (; name && name[i] && i < (int)sizeof ic->name - 1; i++) {
+    int o = 0;
+    for (int i = 0; name && name[i] && o < (int)sizeof ic->name - 3; i++) {
         unsigned char c = (unsigned char)name[i];
-        ic->name[i] = c >= 0x20 && c < 0x7f ? (char)c : '?';
+        if (int n = PC_AccentUtf8(name + i, ic->name + o)) {
+            o += n;
+            continue;
+        }
+        ic->name[o++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
     }
-    ic->name[i] = 0;
+    ic->name[o] = 0;
 }
 
 // A dungeon room the map shows (explored), by its centre.

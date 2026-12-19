@@ -734,8 +734,8 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
             if (pal) texture_palette(tex0, texa, palette);
 
             bool pending = false;
-            if (gs::texrep::active() && pal) {
-                uint32_t bpp = (psm == PSMT4) ? 4u : 8u;
+            uint32_t bpp = (psm == PSMT4) ? 4u : 8u;
+            if (pal && gs::texrep::may_replace_size(w, h, bpp)) {
                 bool dim_match = (rs.texrep_w == w && rs.texrep_h == h && rs.texrep_bpp == bpp);
                 if (dim_match && rs.texrep_state == 2 && rs.texrep_rgba_dec) {
                     // Palette-independent RGBA replacement: no lock, palette hash or re-lookup.
@@ -837,8 +837,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
     dec->rgba.resize(static_cast<size_t>(w) * h * 4);
     decode_texture(tex0, texa, w, h, reinterpret_cast<uint32_t*>(dec->rgba.data()));
 
-    if (gs::texrep::active() && pal) {
-        uint32_t bpp = (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4u : 8u;
+    if (uint32_t bpp = (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4u : 8u; pal && gs::texrep::may_replace_size(w, h, bpp)) {
         thread_local std::vector<uint8_t> idx;
         idx.resize(static_cast<size_t>(w) * h);
         for (uint32_t y = 0; y < h; y++)
@@ -1082,6 +1081,45 @@ int8_t head_slot_of(const void* camera_id)
     return -1;
 }
 bool vk_active() { return g_vk_active.load(std::memory_order_acquire); }
+
+namespace {
+std::atomic<int64_t> g_hold_since_ms { -1 }; // hold_picture: when it began, or -1
+std::atomic<int> g_hold_frames { 0 };            // the game's frames finished since (PC_VkEndFrame)
+std::atomic<bool> g_hold_until_drawn { false }; // let go at the first frame that draws a scene
+int g_hold_frames_left;                          // (PC_VkEndFrame's: frames to wait for it at most)
+void (*g_hold_let_go)(int static_meshes);        // told when it lets go (the game's room timing)
+// A hold lets go by itself after this many of the game's frames (they run unpaced meanwhile: a
+// door change takes about 10) or this long, in case a change ends some other way.
+constexpr int kHoldMaxFrames = 90;
+constexpr int64_t kHoldMaxMs = 3000;
+constexpr size_t kSceneMeshes = 16; // a frame drawing this many static meshes draws a room
+constexpr int kHoldUntilDrawnFrames = 10;
+} // namespace
+
+void hold_picture(bool on)
+{
+    g_hold_until_drawn.store(false, std::memory_order_release);
+    if (on && !vk_active()) {
+        return; // (other renderers have no picture to hold: their fade as ever)
+    }
+    g_hold_frames.store(0, std::memory_order_relaxed);
+    g_hold_since_ms.store(on ? steady_ms() : -1, std::memory_order_release);
+}
+
+void hold_picture_until_drawn(void (*let_go)(int static_meshes))
+{
+    if (g_hold_since_ms.load(std::memory_order_acquire) >= 0) {
+        g_hold_let_go = let_go;
+        g_hold_frames_left = kHoldUntilDrawnFrames;
+        g_hold_until_drawn.store(true, std::memory_order_release);
+    }
+}
+bool picture_held()
+{
+    const int64_t since = g_hold_since_ms.load(std::memory_order_acquire);
+    return since >= 0 && g_hold_frames.load(std::memory_order_relaxed) < kHoldMaxFrames
+        && steady_ms() - since < kHoldMaxMs;
+}
 
 FramePair acquire_frame_pair()
 {
@@ -1450,6 +1488,16 @@ void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba)
     render::g_in_frame = true;
 }
 
+void PC_VkHoldPicture(int on)
+{
+    render::hold_picture(on != 0);
+}
+
+void PC_VkHoldPictureUntilDrawn(void (*let_go)(int static_meshes))
+{
+    render::hold_picture_until_drawn(let_go);
+}
+
 void PC_VkEndFrame(void)
 {
     ps2::HostAllocScope host_alloc;
@@ -1465,6 +1513,18 @@ void PC_VkEndFrame(void)
         finished->invalidated_meshes.swap(render::g_inv_meshes);
     }
     render::Retire_Meshes(*finished);
+    // A held picture let go once the game draws its scene again (hold_picture_until_drawn): a room
+    // comes a frame or two after the fade-in that ends its change, the first frames only Kite.
+    if (render::picture_held()) {
+        render::g_hold_frames++;
+    }
+    if (render::g_hold_until_drawn.load(std::memory_order_acquire)
+        && (finished->static_meshes.size() >= render::kSceneMeshes || --render::g_hold_frames_left <= 0)) {
+        render::hold_picture(false);
+        if (render::g_hold_let_go) {
+            render::g_hold_let_go(static_cast<int>(finished->static_meshes.size()));
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(render::g_pub_mutex);
         finished->frame_id = ++render::g_pub_seq;

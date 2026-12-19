@@ -262,7 +262,8 @@ everything; the filter is only a bandwidth saving.
 
 ### 1.8 The lobby (optional)
 
-Separate magic `0x4C514D49` ("IMQL"), lobby protocol **3** (the only one; anything else is
+Separate magic `0x4C514D49` ("IMQL"), lobby protocol **4** (the lobby still takes **3**, the
+same without the flags bytes, and answers a protocol 3 LIST in its own form; anything else is
 ignored), UDP 47268 (`lobby.h:30-32`). Served by the Rust
 `imoq_mmo_lobby` (`mmo/net/src/lobby.rs`); it also takes browsers over a WebSocket: TCP
 on the lobby's port, path `/lobby`, one binary WebSocket message per lobby datagram (as the game
@@ -275,12 +276,12 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
 
 | Packet | Body |
 | --- | --- |
-| REGISTER (host → lobby) | `protocol u16 = 3`, `build u32`, `name str8`, `players u16`, `max u16`, `lan_ip u32`, `lan_port u16`, `content u32` (first 8 hex digits of the fingerprint as a number, `net.cpp:1160-1163`), `mods str8` (≤ 32), `ws str8` |
+| REGISTER (host → lobby) | `protocol u16 = 4`, `build u32`, `name str8`, `players u16`, `max u16`, `lan_ip u32`, `lan_port u16`, `content u32` (first 8 hex digits of the fingerprint as a number, `net.cpp:1160-1163`), `mods str8` (≤ 32), `ws str8`, `flags u8` (bit 0 SERVER: a dedicated server, `imoq_mmo`; a game hosting sends 0) |
 | REGISTERED (lobby → host) | `session_id u32` |
 | UNREGISTER (host → lobby) | — (sent 3 times on stop, `net.cpp:956-958`) |
-| LIST | `protocol u16 = 3`, `build u32`, `from u16` |
-| LISTING | `total u16`, `from u16`, `count u8`, then per session `id u32, name str8, players u16, max u16, content u32, mods str8, ws str8` |
-| JOIN (guest → lobby, from its game socket) | `protocol u16 = 3`, `session_id u32` |
+| LIST | `protocol u16 = 4`, `build u32`, `from u16` |
+| LISTING | `total u16`, `from u16`, `count u8`, then per session `id u32, name str8, players u16, max u16, content u32, mods str8, ws str8, flags u8` (bit 0 SERVER, bit 1 OFFICIAL; no `flags` in answer to a protocol 3 LIST) |
+| JOIN (guest → lobby, from its game socket) | `protocol u16 = 4` (or 3), `session_id u32` |
 | JOININFO (lobby → guest) | `session_id u32`, `ip u32` (host byte order; 0 = "the lobby's own address"), `port u16` |
 | NOSESSION | `session_id u32` |
 | PUNCH (lobby → host) | `ip u32`, `port u16`: the host then sends two PUNCH game packets there (`net.cpp:593-601`) |
@@ -292,7 +293,11 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
 - `from`: the first listing wanted (0 for the start). The lobby answers with as many as fit in
   1100 bytes from there; `total` is how many it has, so a client asks again from `from + count`
   until it has them all (an empty page also ends it).
-- LIST answers only listings of the same `build`, sessions with room first, then by name.
+- LIST answers only listings of the same `build`: official servers first, then other servers,
+  then players' games; in each, sessions with room first, then by name.
+- OFFICIAL: a SERVER registering from an address the lobby was started with
+  (`imoq_mmo_lobby --official IP`, repeatable), the operator's own server. Nothing a host sends
+  makes it official, so a game can't pass itself off as the official server.
 - A browser shows every session, greys out those with an empty `ws` ("can't be joined from a
   browser"), and joins the others at `ws` directly, with no JOIN/PUNCH.
 
@@ -596,6 +601,7 @@ its own (`online.cpp:1594-1601`). Ignorable outside event areas.
 | kInventory (34) | `[34, n u8, (category u8, id u16, count u8)×n]` | C → every server peer, on a change (checked every 10 frames) and every 5 s; counts include what Kite wears (mmo-server 5e; `net_presence.cpp`) | dedicated; the mmo server judges gains in its fields (5e1) |
 | kGiveItem / kTakeItem (35/36) | `[t, category u8, id u16, count u8]` = 5 | S → C (`online.cpp:2742-2753`) | from a server (`online.cpp:1300-1306`) |
 | kShop (37) | `[37, npc u16, kind u8, n u8 ≤ 24, (category u8, id u16)×n]` | S → C (`online.cpp:2776-2790`) | from a server (`online.cpp:1307-1320`) |
+| kClass (61) | `[61, class u8, ticket u16]`; the answer `[61, ticket u16, result u8 (0 done, 1 no room in the bag, 2 already it, 3 not in a town, 4 busy), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
 | kAccount (38) | `[38, key u8[16]]` | C → `g_server_peer`, on a kServer with kServerKeeps (`online.cpp:1477-1487`) | dedicated keeping (`online.cpp:1321-1341`) |
 | kCharacter (39) | `[39, what u8, …]`: 0 new, 1 kept (`part u8, parts u8, ≤ 1000 bytes`), 2 saved, 3 refused (`text`) | S → C (`online.cpp:502-518`) | from `g_server_peer` (`online.cpp:1366-1406`) |
 | kCharacterUp (40) | `[40, what u8 (0 first, 1 save, 2 a save the game sends by itself), part u8, parts u8, ≤ 1000 bytes]` | C → S (`online.cpp:2997-3007`) | (`online.cpp:1342-1365`) |
@@ -855,7 +861,7 @@ affect types are from `ccChar::EntryAffect`, `common.cpp:171-211`):
 | 0x10 | a cure, p1 skill (178 Antidote, 179 Restorative) | |
 | 0x11 / 0x12 | a condition skill p1 took (a buff / an ailment) | owner → player, player → owner |
 | 20 | a revival (p0 HP given, p2 the most HP) | player ↔ player |
-| 1000 + t | `kShowOnly`: show a hit `t` (1, 3, 7, 9) with amount p0 on enemy `id`, don't apply | owner → other players |
+| 1000 + t | `kShowOnly`: show a hit `t` (1, 3, 7, 9) with amount p0 on enemy `id`, don't apply. An mmo server's says who hit: p1 is 0 (not said) or 0x100 + that player's id as the receiver's game numbers peers (0xFE: out of its view), p2 1 for an AI party member of theirs | owner → other players |
 | 2000 | `kKilled`: enemy `id` died; give experience | owner → each player there |
 | 3000 | `kProtect`: a player's hit wore enemy `id`'s protection by p0; p1 = 1 broke it | player → owner |
 | 4000 + t | `kOnNpc`: a hit on the leader's NPC party member `id` | player → party leader |
@@ -921,6 +927,7 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
 - kind 1, C → owner: `item i32 (category<<16 | id), pos f32[3], name str8` (a player opened a box;
   ≥ 21 bytes).
 - kind 2, owner → players: same layout, an offer (the clients open their copies of the box).
+  Not sent when only one player could roll: they get kind 6 with `what` 4, then kind 4.
 - kind 3, C → owner: `choice u8` (1 need, 2 greed, 3 pass), 5 bytes.
 - kind 4, owner → players: `item i32, winner i8, n u8, (player u8, choice u8, roll u8)×n, name str8`.
 - kind 5, owner → players: `n u8, (player u8, choice u8)×n` (who rolls and what each chose so far).
@@ -1276,8 +1283,8 @@ cache per 7.4).
 
 ### 7.9 The lobby
 
-Lobby protocol 3, [1.8](#18-the-lobby-optional): u16 player counts (200 of 500), a paged LISTING,
-and each session's `ws` address for browsers, which list over the Rust lobby's WebSocket
+Lobby protocol 4, [1.8](#18-the-lobby-optional): u16 player counts (200 of 500), a paged LISTING,
+flags for dedicated and official servers, and each session's `ws` address for browsers, which list over the Rust lobby's WebSocket
 (`/lobby`) and join at `ws` with no JOIN/PUNCH.
 
 ### 7.10 For the client side (checklist)

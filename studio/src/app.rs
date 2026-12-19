@@ -384,7 +384,7 @@ impl Studio {
                         }
                         let head = if u.modified() { RichText::new(format!("{utitle}  *")).color(editor::CHANGED) } else { RichText::new(&utitle) };
                         let open = !f.is_empty() || self.selected.as_ref().is_some_and(|(su, _)| *su == unit);
-                        egui::CollapsingHeader::new(head).id_salt(&unit).open(if open { Some(true) } else { None }).show(ui, |ui| {
+                        egui::CollapsingHeader::new(head).id_salt(&unit).open(editor::reveal(ui, &unit, open)).show(ui, |ui| {
                             for k in matching {
                                 let changed = u.base.get(k) != u.cur.get(k);
                                 let t = catalog::table_title(k);

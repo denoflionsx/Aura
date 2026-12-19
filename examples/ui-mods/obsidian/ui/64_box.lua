@@ -54,5 +54,5 @@ end
 
 on("frame", function()
   if not O.in_world() then return end
-  if settings.box_window and game.box then box_window() else asking = nil end
+  if settings.box_window and game.box then box_window(); O.menu_window("box") else asking = nil end
 end)

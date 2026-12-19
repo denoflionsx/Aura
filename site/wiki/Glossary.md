@@ -4,7 +4,7 @@ Words that come up across the wiki.
 
 | Word | Meaning |
 |---|---|
-| **base.zip** | The game's data, made from your own disc images the first time the game starts, beside the game. Mods are read over it; it's never changed. |
+| **base.zip** | The game's data, kept beside the game and built from your own disc images the first time it starts. Mods are read over it; it's never changed. |
 | **Body** | One of the player models a character can have: the cast's 18, and new ones from mods ([[New_bodies]]). |
 | **CCS** | The games' model file format (`.CCS`): meshes, skeletons, textures, palettes and animations together. |
 | **Category** | A folder of the main archive, such as `spc` (characters in the field), `pc`, `equip` (weapons and armour), `effect`, `menu`. |

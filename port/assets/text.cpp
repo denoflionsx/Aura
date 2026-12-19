@@ -1670,6 +1670,8 @@ int unpack_text(const fs::path& out)
 
 // ---- Patching the game's tables from an edited TEXT/<unit>.json (the asset overlay) ----
 
+#include "assets/language.h"
+#include "pc_language.h"
 #include "pc_text.h"
 
 namespace assets {
@@ -1762,6 +1764,11 @@ std::string encode(const std::string& utf8)
             cp = cp << 6 | (static_cast<uint8_t>(utf8[i + k]) & 0x3F);
         }
         auto it = cp932_reverse().find(cp);
+        if (it == cp932_reverse().end() && language_on() && PC_AccentByte(cp)) {
+            out += static_cast<char>(PC_AccentByte(cp)); // (a letter of the language's font)
+            i += n;
+            continue;
+        }
         if (it == cp932_reverse().end()) {
             throw std::runtime_error("a character Shift-JIS can't hold: " + utf8.substr(i, n));
         }
@@ -2260,13 +2267,13 @@ void patch_items(Patcher& pt, const Json& tables, const std::string& unit)
         // The kind: from the unit's declarations as item_tables.py names them.
         std::string kind;
         if (unit == "tradelst") {
-            kind = name.find("RateTbl") != std::string::npos ? "short" : name == "tpcTradeList" ? "stack" : "trade";
+            kind = name.find("RateTbl") != std::string::npos ? "short" : name.find("tpcTradeList") != std::string::npos ? "stack" : "trade";
         }
         else if (unit == "charitem") {
             kind = "stack";
         }
         else if (unit == "fetbl") {
-            kind = name == "feTbl" ? "lookup" : "equipment";
+            kind = name == "feTbl" || name == "vol1_feTbl" ? "lookup" : "equipment";
         }
         else if (unit == "enelist") {
             kind = name == "ccEnemyListInfo" ? "lookup" : "enemy";
@@ -2862,8 +2869,10 @@ const char* const ITEM_LETTERS = "123456HAGBRDUXTE";
 
 enum class LabelKind { None, Item, Equipment, Enemy, Stack, Trade };
 
-LabelKind label_kind(const std::string& table, int* category)
+LabelKind label_kind(const std::string& volume_table, int* category)
 {
+    // (a Vol. 1-3 copy, volN_NAME (tools/gen_volume_tables.py), as its main table)
+    const std::string table = volume_table.size() > 5 && volume_table.rfind("vol", 0) == 0 && volume_table[4] == '_' ? volume_table.substr(5) : volume_table;
     static const std::regex item("^(areaItemList|DangerItemBoxList|SukaItemBoxList|ItemBoxList|idolItemList|idolSubItemList|itemShopItemList_|equipShopItemList_|magicShopItemList_)[0-9]+$");
     static const std::regex enemy("^enemyList[0-9]+$");
     if (std::regex_match(table, item)) {
@@ -3387,6 +3396,25 @@ int patch_text_native(const std::string& unit, const Json& tables)
 } // namespace assets
 
 namespace assets {
+const std::vector<PcTextField>& text_fields(const std::string& type)
+{
+    return types()[type].fields;
+}
+
+size_t text_type_size(const std::string& type)
+{
+    return types()[type].size;
+}
+
+void text_tables(const std::function<void(const std::string& unit, const PcTextTable&)>& visit)
+{
+    for (const auto& [unit, tables] : registry().units) {
+        for (const auto& [name, t] : tables) {
+            visit(unit, t);
+        }
+    }
+}
+
 std::vector<RegisteredTable> registered_tables_of_type(const std::string& type)
 {
     std::vector<RegisteredTable> out;

@@ -68,6 +68,19 @@ static inline int pc_r5900_div(int a, int b)
 #define PS2_DIV(a, b) ((a) / (b))
 #endif
 
+// Signed integer remainder as the R5900 gives it (HI after div): the dividend itself for a
+// remainder by zero, which traps in a browser (WebAssembly) and is undefined on a PC. PS2_MOD(a, b)
+// is a % b.
+#ifdef PC_PORT
+static inline int pc_r5900_mod(int a, int b)
+{
+    return b == 0 ? a : (a == (int)0x80000000 && b == -1) ? 0 : a % b;
+}
+#define PS2_MOD(a, b) pc_r5900_mod((a), (b))
+#else
+#define PS2_MOD(a, b) ((a) % (b))
+#endif
+
 // EE and VU0 macro-mode idioms that the game writes as inline assembly.
 #ifdef PC_PORT
 // Float to unsigned as the game's compiler does it on the PS2: through libgcc's fptoui, which

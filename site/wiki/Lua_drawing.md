@@ -56,8 +56,8 @@ indexed (1–8 bits) with transparency.
 A PNG that doesn't decode is reported when the mod loads. A missing name draws an outline and
 reports an error.
 
-**The game's pictures:** any texture in the game's CCS files (mods' replacements included), by
-file and texture name, with its own palette, the right way up.
+**The game's pictures:** any texture in the game's CCS files (mods' replacements included), named
+by CCS file and texture name. It's drawn with its own palette and the right way up.
 
 | Function | |
 |---|---|
@@ -67,13 +67,14 @@ file and texture name, with its own palette, the right way up.
 Example: `ui.game_image("menu/XWIN_F00.CCS", "TEX_xwin_f00", 64, 64, nil, 0, 0, 0.68, 0.75)`
 draws Kite's menu portrait. Its face fills u 0–0.68, v 0–0.75 of the 128×128 texture.
 
-**Portraits from the models** (Vulkan renderer only): while a mod draws portraits (a face picture
-or `"@head"`), the game draws each party member's head from their 3D model into a picture of its
-own (four square slots side by side) each frame, and `character.portrait` hands that out (`file`
-`"@head"`, `texture` the slot, `u0..v1` its part). It shows the character as the world does,
-setup colours and other bodies included; the game's own face panels keep the game's pictures.
+**Portraits from the models** (the Vulkan renderer, and the browser player's WebGPU): while a mod
+draws portraits, the game renders each party member's head from their 3D model every frame, into a
+strip of four square slots. `character.portrait` ([[Lua_game]]) returns `file` `"@head"`, the
+slot as `texture`, and its part of the strip as `u0`, `v0`, `u1`, `v1`. The head looks as the
+character does in the world, with setup colours and other bodies. The game's own face panels keep
+the game's pictures.
 
-**The minimap's picture** (Vulkan renderer only): the game's minimap as the game draws it this
+**The minimap's picture** (the Vulkan renderer, and the browser player's WebGPU): the game's minimap as the game draws it this
 frame, alone (not the world behind it, nor the icons the game draws over it in another layer, such
 as a town's shop bubbles). It's a square picture of the map's rectangle on the screen. It keeps
 coming while `hud.hide("minimap")` keeps the game's own map off the screen, so a mod can draw the
@@ -84,7 +85,7 @@ map in its place, larger, cropped round Kite (texture coordinates) or tinted.
 | `ui.map_image(w, h [, tint, u0, v0, u1, v1])` → `bool` | `false` (an outlined space) when there's no picture: another renderer, or no minimap now (a battle, a scene without one). |
 | `:map_image(x1, y1, x2, y2 [, tint, u0, v0, u1, v1])` → `bool` | The same in a draw list. |
 
-`game.map` (below) gives where things are on the picture, with every renderer.
+`game.map` ([[Lua_game]]) gives where things are on the picture, with every renderer.
 
 The renderer draws the picture only while a mod asks for it (for a second after the last call), so
 a mod that doesn't draw it costs nothing.
@@ -104,7 +105,7 @@ characters its file has.
 | Function | |
 |---|---|
 | `ui.fonts()` | The mod's fonts' names, in name order. |
-| `ui.push_font(name [, size])` | Text is in that font, at `size` pixels (default: the current size), until `ui.pop_font()`: `ui.text`, widgets' labels, `ui.text_size`, draw lists' `:text`. Inside windows and outside them (text on the foreground and background draw lists). An unknown name is an error. |
+| `ui.push_font(name [, size])` | Text is in that font, at `size` pixels (default: the current size), until `ui.pop_font()`: `ui.text`, widgets' labels, `ui.text_size`, draw lists' `:text`. It works inside and outside windows (for text on the foreground and background draw lists). An unknown name is an error. |
 | `ui.pop_font()` | |
 
 `push_font` and `pop_font` pair like the other pushes: a pop that doesn't match the newest push is

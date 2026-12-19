@@ -2,6 +2,16 @@ cmake_minimum_required(VERSION 3.24)
 project(Aura LANGUAGES C CXX)
 
 option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
+# Testing switches: the IMOQ_TEST_* variables, the debug options (--debug-strong, --debug-mode,
+# --test-hook, --warp-to ...) and the Debug menu's Warp and Save anywhere. On for development and
+# for the release's smoke test; tools/package.py and the web release turn it off for the builds
+# that ship, where port/main.cpp drops them at start (docs/testing.md).
+option(IMOQ_TEST_SWITCHES "Testing switches (IMOQ_TEST_* and the debug options); off in shipped builds" ON)
+if(IMOQ_TEST_SWITCHES)
+    add_compile_definitions(IMOQ_TEST_SWITCHES=1)
+else()
+    add_compile_definitions(IMOQ_TEST_SWITCHES=0)
+endif()
 set(IMOQ_HOST "sdl" CACHE STRING "Platform backend: sdl, headless or web (the browser build, docs/web.md)")
 set_property(CACHE IMOQ_HOST PROPERTY STRINGS sdl headless web)
 option(IMOQ_FETCH_SDL "Download SDL3 if find_package(SDL3) fails" ON)
@@ -558,7 +568,7 @@ if(IMOQ_HOST STREQUAL "sdl")
         target_include_directories(imgui SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
     endif()
-    target_sources(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/overlay_online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
+    target_sources(imoq_host PRIVATE port/host/overlay_game.cpp "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/overlay_online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp")
     target_link_libraries(imoq_host PRIVATE imgui)
     if(WIN32)
         target_link_libraries(imoq_host PRIVATE psapi)
@@ -627,7 +637,7 @@ if(IMOQ_WEB)
                 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
                 target_compile_options(imgui PRIVATE --use-port=emdawnwebgpu -O2)
                 target_include_directories(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/sdl_shim")
-                target_sources(imoq_host PRIVATE port/web/web_overlay.cpp port/host/overlay_online.cpp)
+                target_sources(imoq_host PRIVATE port/host/overlay_game.cpp port/web/web_overlay.cpp port/host/overlay_online.cpp)
                 target_link_libraries(imoq_host PRIVATE imgui)
             endif()
         else()
@@ -667,20 +677,12 @@ if(MINGW AND CMAKE_OBJCOPY)
         VERBATIM)
 endif()
 
-set(IMOQ_ICON_ISO "" CACHE FILEPATH "Optional Quarantine disc image for the Windows icon")
-if(WIN32 AND IMOQ_ICON_ISO)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(icon "${CMAKE_CURRENT_BINARY_DIR}/imoq.ico")
-    add_custom_command(OUTPUT "${icon}"
-        COMMAND Python3::Interpreter -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py" "${IMOQ_ICON_ISO}" "${icon}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/ccs_extract.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_files.inc"
-            "${CMAKE_CURRENT_SOURCE_DIR}/game/include/source/datatbl_offsets.inc"
-        COMMENT "Making the executable's icon from ${IMOQ_ICON_ISO}")
-    # Icon 1 is also the window's (host_sdl.cpp: SDL_HINT_WINDOWS_INTRESOURCE_ICON).
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n")
-    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon}")
+if(WIN32)
+    # The Aura mark (tools/make_aura_icon.py). Icon 1 is also the window's (host_sdl.cpp:
+    # SDL_HINT_WINDOWS_INTRESOURCE_ICON); elsewhere the window's is port/host/aura_icon.inc.
+    set(icon "${CMAKE_CURRENT_SOURCE_DIR}/port/host/aura.ico")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest\"\n")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon};${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest")
     target_sources(imoq PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc")
 endif()
 

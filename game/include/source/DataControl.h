@@ -11,7 +11,7 @@ class ccSaveDataInfo;
 class Data_Control {
 public:
     /* 0x00 */ int m_tempPN;
-    /* 0x04 */ signed short m_PrevFlg;
+    /* 0x04 */ signed short m_ImportVolume;
     /* 0x06 */ signed short m_pri;
     /* 0x08 */ unsigned char m_LoadFlg;
     /* 0x0C */ int m_Mask;
@@ -49,6 +49,7 @@ public:
     /* 0x81 */ unsigned char m_ExFlg;
     /* 0x84 */ ccSaveDataInfo* m_infoState;
     /* 0x88: vtable pointer */
+    ccKanji* m_KanjiSlotNo = nullptr; // (port) the slot's number on its own line, not in English
 
     Data_Control();
     virtual ~Data_Control();

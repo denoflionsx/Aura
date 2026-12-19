@@ -577,8 +577,8 @@ impl Enemy {
                 self.act_escape_gold(lep, rng);
             }
             7 => {
-                // (puppetShow: never on the server)
-                if self.ct.still() {
+                // (puppetShow: a scene's hold, Enemy::stilled)
+                if self.stilled() {
                     set_dist(&mut self.speed, 0.0, 0.5);
                 } else {
                     match self.gold.volume {

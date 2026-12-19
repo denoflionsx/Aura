@@ -7,6 +7,15 @@ use crate::json::{Key, Value};
 use crate::refs::{self, Index, ItemRef};
 use egui::{Color32, RichText, Ui};
 
+/// For a tree's `CollapsingHeader::open`: `Some(true)` only on the frame `want` (holding the
+/// selection, or matching the search) becomes true, so the node opens then and the user can still
+/// close it. (Passing `Some(true)` every frame while it held the selection undid each close.)
+pub fn reveal(ui: &egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, want: bool) -> Option<bool> {
+    let id = ui.make_persistent_id(("reveal", salt));
+    let was = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<bool>(id), want));
+    (want && !was).then_some(true)
+}
+
 pub const CHANGED: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x50);
 
 /// What the editor knows of where it is: names for references, and the unit being edited.

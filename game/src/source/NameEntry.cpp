@@ -1,4 +1,5 @@
 #include "source/NameEntry.h"
+#include "pc_language.h"
 #include "source/NameCodeTbl.h"
 #include "string.h"
 #include "stdio.h"
@@ -1008,6 +1009,49 @@ void NameEntry_Control::DrawWindow()
     menuWin->Trans();
 }
 
+// The registration's messages are placed one by one for the English words: how far right another
+// language's line starts to have the same middle.
+static int PcInfoCentre(int message, int line)
+{
+    static const char* const english[] = {
+        "Registration process for\0\"The World\" is finished.\0",
+        "Reconfirming your name and\0character name.\0",
+        "User registration is approved.\0\0",
+        "To start the game, select\0\"The World\" from your desktop.\0",
+        "Please enjoy \"The World.\"\0\0",
+        "Registering your first name.\0\0",
+        "Registering character name.\0for use in the game.\0",
+    };
+    if (!PC_Language() || message < 0 || message >= 7) {
+        return 0;
+    }
+    return (ccKanjiStrWidth(ccKanjiStrSeparate(english[message], line), 2) - ccKanjiStrWidth(ccKanjiStrSeparate(InfoMsg(message), line), 2)) / 2;
+}
+
+// The grid's last row in another language: its words where the English ones start (the hand points
+// there), the chosen one green.
+static const char* PcEnterRow(char (&row)[96], int chosen)
+{
+    static const char* const words[3] = { "Default       ", "One Back       ", "Enter" };
+    static const int places[3] = { 0, 108, 226 };
+    int n = 0, x = 0;
+    for (int i = 0; i < 3; i++) {
+        char word[24] = {};
+        strncpy(word, PC_Tr(words[i]), sizeof word - 1);
+        for (int k = (int)strlen(word) - 1; k >= 0 && word[k] == ' '; k--) {
+            word[k] = 0;
+        }
+        const int space = ccKanjiStrWidth(" ", 0) > 0 ? ccKanjiStrWidth(" ", 0) : 8;
+        for (int first = i; n < 60 && (first || x + space / 2 < places[i]); first = 0) { // (one space at least)
+            row[n++] = ' ';
+            x += space;
+        }
+        n += snprintf(row + n, sizeof row - n, i + 1 == chosen ? "#G%s#W" : "%s", word);
+        x += ccKanjiStrWidth(word, 0);
+    }
+    return row;
+}
+
 void NameEntry_Control::KanjiDraw()
 {
     int n;
@@ -1284,14 +1328,14 @@ void NameEntry_Control::KanjiDraw()
         }
         break;
     case 13:
-        m_Info[0].SetDrawPos(m_InfoPos.X - 35, m_InfoPos.Y + 7);
-        m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
+        m_Info[0].SetDrawPos(m_InfoPos.X - 35 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y + 7);
+        m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
         break;
     case 15:
-        m_Info[0].SetDrawPos(m_InfoPos.X - 21, m_InfoPos.Y);
-        m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
-        m_Info[1].SetDrawPos(m_InfoPos.X - 21, m_InfoPos.Y + 20);
-        m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 1));
+        m_Info[0].SetDrawPos(m_InfoPos.X - 21 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y);
+        m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
+        m_Info[1].SetDrawPos(m_InfoPos.X - 21 + PcInfoCentre(m_InfoCount, 1), m_InfoPos.Y + 20);
+        m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 1));
         break;
     case 17:
         AffName = 1;
@@ -1312,30 +1356,30 @@ void NameEntry_Control::KanjiDraw()
     case 19:
         switch (m_InfoCount) {
         case 0:
-            m_Info[0].SetDrawPos(m_InfoPos.X + 18, m_InfoPos.Y);
-            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
-            m_Info[1].SetDrawPos(m_InfoPos.X + 26, m_InfoPos.Y + 20);
-            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 1));
+            m_Info[0].SetDrawPos(m_InfoPos.X + 18 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y);
+            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
+            m_Info[1].SetDrawPos(m_InfoPos.X + 26 + PcInfoCentre(m_InfoCount, 1), m_InfoPos.Y + 20);
+            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 1));
             break;
         case 1:
-            m_Info[0].SetDrawPos(m_InfoPos.X + 4, m_InfoPos.Y);
-            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
-            m_Info[1].SetDrawPos(m_InfoPos.X + 56, m_InfoPos.Y + 20);
-            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 1));
+            m_Info[0].SetDrawPos(m_InfoPos.X + 4 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y);
+            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
+            m_Info[1].SetDrawPos(m_InfoPos.X + 56 + PcInfoCentre(m_InfoCount, 1), m_InfoPos.Y + 20);
+            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 1));
             break;
         case 2:
-            m_Info[0].SetDrawPos(m_InfoPos.X - 10, m_InfoPos.Y + 10);
-            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
+            m_Info[0].SetDrawPos(m_InfoPos.X - 10 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y + 10);
+            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
             break;
         case 3:
-            m_Info[0].SetDrawPos(m_InfoPos.X + 12, m_InfoPos.Y);
-            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
-            m_Info[1].SetDrawPos(m_InfoPos.X - 18, m_InfoPos.Y + 20);
-            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 1));
+            m_Info[0].SetDrawPos(m_InfoPos.X + 12 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y);
+            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
+            m_Info[1].SetDrawPos(m_InfoPos.X - 18 + PcInfoCentre(m_InfoCount, 1), m_InfoPos.Y + 20);
+            m_Info[1].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 1));
             break;
         case 4:
-            m_Info[0].SetDrawPos(m_InfoPos.X + 10, m_InfoPos.Y + 10);
-            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg[m_InfoCount], 0));
+            m_Info[0].SetDrawPos(m_InfoPos.X + 10 + PcInfoCentre(m_InfoCount, 0), m_InfoPos.Y + 10);
+            m_Info[0].Disp(ccKanjiStrSeparate(InfoMsg(m_InfoCount), 0));
             break;
         }
         break;
@@ -1343,7 +1387,8 @@ void NameEntry_Control::KanjiDraw()
 
     if (EntEndFlg) {
         m_EnterEnd->SetDrawPos(m_EnterEndPos.X, m_EnterEndPos.Y);
-        m_EnterEnd->Disp(MenuBlockE[m_CurAct]);
+        char row[96];
+        m_EnterEnd->Disp(PC_Language() ? PcEnterRow(row, m_CurAct) : MenuBlockE[m_CurAct]);
         switch (m_CurAct) {
         case 1:
             m_DispCurPos.X = m_EnterEndPos.X - 26;
@@ -1366,14 +1411,14 @@ void NameEntry_Control::KanjiDraw()
             m_Info[1].SetDrawPos(m_MsgInfoPos.X + 7, m_MsgInfoPos.Y + 20);
             switch (m_Err) {
             case 1:
-                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg[3], 0));
+                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg(3), 0));
                 break;
             case 2:
-                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg[3], 1));
+                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg(3), 1));
                 break;
             case 3:
-                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg[3], 2));
-                m_Info[1].Disp(ccKanjiStrSeparate(StrMsg[3], 3));
+                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg(3), 2));
+                m_Info[1].Disp(ccKanjiStrSeparate(StrMsg(3), 3));
                 break;
             }
         }
@@ -1381,7 +1426,7 @@ void NameEntry_Control::KanjiDraw()
             switch (m_CurAct) {
             case 1:
                 m_Info[0].SetDrawPos(m_MsgInfoPos.X + 7, m_MsgInfoPos.Y);
-                m_Info[0].Disp(ResetMsg[m_NameAct]);
+                m_Info[0].Disp(ResetMsg(m_NameAct));
                 break;
             case 2:
                 m_Info[0].SetDrawPos(m_MsgInfoPos.X + 7, m_MsgInfoPos.Y);
@@ -1393,9 +1438,9 @@ void NameEntry_Control::KanjiDraw()
                 break;
             default:
                 m_Info[0].SetDrawPos(m_MsgInfoPos.X + 7, m_MsgInfoPos.Y);
-                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg[m_NameAct], 0));
+                m_Info[0].Disp(ccKanjiStrSeparate(StrMsg(m_NameAct), 0));
                 m_Info[1].SetDrawPos(m_MsgInfoPos.X + 7, m_MsgInfoPos.Y + 20);
-                m_Info[1].Disp(ccKanjiStrSeparate(StrMsg[m_NameAct], 1));
+                m_Info[1].Disp(ccKanjiStrSeparate(StrMsg(m_NameAct), 1));
                 break;
             }
         }
@@ -1417,9 +1462,9 @@ void NameEntry_Control::KanjiDraw()
 
     if (NameFlg) {
         m_NamePrev[1].SetDrawPos(m_NamePrevPos.X, m_NamePrevPos.Y);
-        m_NamePrev[1].Disp(ccKanjiStrSeparate(NameInfoBlock[m_NameAct], 1));
+        m_NamePrev[1].Disp(ccKanjiStrSeparate(NameInfoBlock(m_NameAct), 1));
         m_NamePrev[2].SetDrawPos(m_NamePrevPos.X, m_NamePrevPos.Y + 45);
-        m_NamePrev[2].Disp(ccKanjiStrSeparate(NameInfoBlock[m_NameAct], 2));
+        m_NamePrev[2].Disp(ccKanjiStrSeparate(NameInfoBlock(m_NameAct), 2));
         switch (m_NameAct) {
         case 0:
             m_NamePrev[4].SetDrawPos(m_NamePrevPos.X, m_NamePrevPos.Y + 20);
@@ -1620,7 +1665,7 @@ void NameEntry_Control::JudgmentProcess()
 int NameEntry_Control::CheckName(NameBuf* TmpName, int NameAct)
 {
     const char* List[24] = {
-        "mia",      "orca",          "marlo",     "sanjuro", "nukeusagimaru", "balmung", "moonstone",         "piros", "wiseman",  "elk", "natsume", "rachel",
+        "mia",      "orca",          "marlo",     "sanjuro", "nukeusagimaru", "balmung", "moonstone",         "piros", "wiseman",  "elk",     "natsume", "rachel",
         "gardenia", "terajimaryoko", "blackrose", "mistral", "helba",         "lios",    "bandai@uchiyamada", "linda", "tartarga", "tsukasa", "subaru",  "sora",
     };
     int n;
@@ -2637,8 +2682,8 @@ static void PcNameEntryFrame(NameEntry_Control* e)
     const char* lines[3] = { "", "", "" };
     int nl = 0;
     if (stage == 1) {
-        lines[nl++] = ccKanjiStrSeparate(InfoMsg[e->m_InfoCount], 0);
-        lines[nl++] = ccKanjiStrSeparate(InfoMsg[e->m_InfoCount], 1);
+        lines[nl++] = ccKanjiStrSeparate(InfoMsg(e->m_InfoCount), 0);
+        lines[nl++] = ccKanjiStrSeparate(InfoMsg(e->m_InfoCount), 1);
     }
     else if (stage == 3) {
         lines[nl++] = ccKanjiStrSeparate(STR_AFFIRMATION2, 0);
@@ -2646,13 +2691,13 @@ static void PcNameEntryFrame(NameEntry_Control* e)
     }
     else if (stage == 2) {
         if (e->m_Err) {
-            lines[nl++] = ccKanjiStrSeparate(StrMsg[3], e->m_Err == 1 ? 0 : e->m_Err == 2 ? 1 : 2);
+            lines[nl++] = ccKanjiStrSeparate(StrMsg(3), e->m_Err == 1 ? 0 : e->m_Err == 2 ? 1 : 2);
             if (e->m_Err == 3) {
-                lines[nl++] = ccKanjiStrSeparate(StrMsg[3], 3);
+                lines[nl++] = ccKanjiStrSeparate(StrMsg(3), 3);
             }
         }
         else if (e->m_CurAct == 1) {
-            lines[nl++] = ResetMsg[e->m_NameAct];
+            lines[nl++] = ResetMsg(e->m_NameAct);
         }
         else if (e->m_CurAct == 2) {
             lines[nl++] = STR_ALLNAME_RESET;
@@ -2661,8 +2706,8 @@ static void PcNameEntryFrame(NameEntry_Control* e)
             lines[nl++] = STR_ENTER2;
         }
         else {
-            lines[nl++] = ccKanjiStrSeparate(StrMsg[e->m_NameAct], 0);
-            lines[nl++] = ccKanjiStrSeparate(StrMsg[e->m_NameAct], 1);
+            lines[nl++] = ccKanjiStrSeparate(StrMsg(e->m_NameAct), 0);
+            lines[nl++] = ccKanjiStrSeparate(StrMsg(e->m_NameAct), 1);
         }
     }
     PC_UiNameEntryShown(

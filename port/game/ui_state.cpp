@@ -2,6 +2,7 @@
 // game's thread at a buffer swap, between its frames, from what the game itself shows: the party
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
+#include "pc_language.h"
 #include "pc_frames.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/constants.h"
@@ -48,6 +49,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "source/ccSaveData.h"
 
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
+int PC_NetAvatarList(ccChar** chars, int* peers, int max); // net_presence.cpp: other players' avatars (issue #25)
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
@@ -60,24 +62,29 @@ void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
 
 namespace {
 
-void copy_name(char* dst, const char* src)
+// The game's text: printable ASCII, and the language's own letters as UTF-8.
+void copy_name(char* dst, const char* src, int size)
 {
-    int i = 0;
-    for (; src && src[i] && i < 39; i++) {
+    int o = 0;
+    for (int i = 0; src && src[i] && o < size - 1; i++) {
         unsigned char c = (unsigned char)src[i];
-        dst[i] = c >= 0x20 && c < 0x7f ? (char)c : '?'; // (the game's text: printable ASCII here)
+        char u[3];
+        if (int n = PC_AccentUtf8(src + i, u)) {
+            if (o + n >= size) {
+                break;
+            }
+            memcpy(dst + o, u, n);
+            o += n;
+            continue;
+        }
+        dst[o++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
     }
-    dst[i] = 0;
+    dst[o] = 0;
 }
 
-void copy_name(char* dst, const char* src, int size) // (the same, for a longer text)
+void copy_name(char* dst, const char* src)
 {
-    int i = 0;
-    for (; src && src[i] && i < size - 1; i++) {
-        unsigned char c = (unsigned char)src[i];
-        dst[i] = c >= 0x20 && c < 0x7f ? (char)c : '?';
-    }
-    dst[i] = 0;
+    copy_name(dst, src, 40);
 }
 
 // Each condition's length as applied (for conditions_total): its time left when it came on or
@@ -771,6 +778,11 @@ void message_utf8(char* out, int cap, const char* m, int count)
             m++;
             i++;
         }
+        else if (PC_IsAccent(m)) {
+            put_cp(out, n, cap, PC_AccentCodepoint(c));
+            m++;
+            i++;
+        }
         else if (((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && m[1]) {
             unsigned cp = sjis_cp(c << 8 | (unsigned char)m[1]);
             put_cp(out, n, cap, cp ? cp : '?');
@@ -920,7 +932,7 @@ void list_row(const char* text, int row, char* out, int size)
             if (p[0] == '#' && p[1]) {
                 p += 2;
             }
-            else if ((unsigned char)p[0] < 0x80 && p[0] != '%') {
+            else if (((unsigned char)p[0] < 0x80 && p[0] != '%') || PC_IsAccent(p)) {
                 p++, col++;
             }
             else {
@@ -935,6 +947,10 @@ void list_row(const char* text, int row, char* out, int size)
         }
         else if ((unsigned char)p[0] >= 0x20 && (unsigned char)p[0] < 0x7f && p[0] != '%') {
             out[n++] = *p++, col++;
+        }
+        else if (PC_IsAccent(p) && n < size - 3) {
+            n += PC_AccentUtf8(p++, out + n);
+            col++;
         }
         else {
             out[n++] = '?';
@@ -1551,6 +1567,7 @@ void game_ui_state(imoq_ui_state* s)
     {
         static const int kKindBits[8] = { 0x6, 0x8, 0x10, 0xD00, 0x200, 0x1000, 0x8000000, 0x400000 };
         ccChar* found[64];
+        int found_peer[64]; // (another player's avatar: its peer; -1 the game's own)
         int nf = 0;
         ccChar* roots[2] = { cmndPcRoot, cmndObjRoot };
         for (ccChar* root : roots) {
@@ -1568,7 +1585,28 @@ void game_ui_state(imoq_ui_state* s)
                     person = person || (t & b);
                 }
                 if (!party && person && !(t & 0xE0)) {
+                    found_peer[nf] = -1;
                     found[nf++] = c;
+                }
+            }
+        }
+        // Online, other players' avatars (issue #25): the presence code takes them off the
+        // command lists above (Action doesn't reach them), so they come from it.
+        {
+            ccChar* av[IMOQ_UI_NPCS];
+            int av_peer[IMOQ_UI_NPCS];
+            int na = PC_NetAvatarList(av, av_peer, IMOQ_UI_NPCS);
+            for (int a = 0; a < na && nf < 64; a++) {
+                bool dup = av[a] == kite;
+                for (int j = 0; j < nf && !dup; j++) {
+                    dup = found[j] == av[a];
+                }
+                for (int i = 0; i < 3 && !dup; i++) {
+                    dup = ccPartyManager.GetMemberChar(i) == av[a];
+                }
+                if (!dup && av[a]->base && av[a]->base->name && av[a]->base->name[0]) {
+                    found_peer[nf] = av_peer[a];
+                    found[nf++] = av[a];
                 }
             }
         }
@@ -1579,19 +1617,27 @@ void game_ui_state(imoq_ui_state* s)
             float dx = c->pos[0] - kite->pos[0], dy = c->pos[1] - kite->pos[1], dz = c->pos[2] - kite->pos[2];
             return dx * dx + dy * dy + dz * dz;
         };
-        std::sort(found, found + nf, [&](ccChar* a, ccChar* b) { return dist2(a) < dist2(b); });
+        int order[64];
+        for (int i = 0; i < nf; i++) {
+            order[i] = i;
+        }
+        std::sort(order, order + nf, [&](int a, int b) { return dist2(found[a]) < dist2(found[b]); });
         for (int i = 0; i < nf && s->npc_count < IMOQ_UI_NPCS; i++) {
-            ccChar* c = found[i];
+            ccChar* c = found[order[i]];
             auto& o = s->npcs[s->npc_count++];
             o.key = imoq_ui_key(c);
             copy_name(o.name, c->base->name);
             o.type = c->base->type;
+            o.peer = found_peer[order[i]];
             o.kind = 0;
             for (int k = 0; k < 8; k++) {
                 if (o.type & kKindBits[k]) {
                     o.kind = (short)k;
                     break;
                 }
+            }
+            if (o.peer >= 0) {
+                o.kind = 1; // (a player: its avatar is built from an event NPC's entry)
             }
             o.targeted = c == cmndTarget;
             for (int k = 0; k < 3; k++) {

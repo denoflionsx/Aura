@@ -3,7 +3,7 @@
 -- character's) with Default, Back and Enter, and the Proceed? question with Yes and No. The
 -- keyboard is the window's while it's up (the game's own typing is off).
 -- API: game.name_entry (stage, message, waiting, field, user, character, max, selected),
--- menu.act("name_next"/"name_enter"/"name_default"/"name_back"/"name_confirm"), hud.hide("name_entry").
+-- menu.act("name_next"/"name_set"/"name_enter"/"name_default"/"name_back"/"name_confirm"), hud.hide("name_entry").
 
 local text, field_seen = "", nil
 
@@ -38,6 +38,9 @@ local function register_window(n)
       local _, entered
       _, text, entered = ui.input_text("##name", text, n.max[n.field], { enter = true, focus = true, hint = n.field == "user" and "Your user name" or "Your character's name" })
       if O.button("##default", "Default", 80 * s, 22 * s) then act("name_default"); field_seen = nil end
+      ui.same_line()
+      -- Set: the name into the game's own field (menu.act "name_set"), without going on.
+      if O.button("##set", "Set", 60 * s, 22 * s) and text ~= "" then act("name_set", n.field, text) end
       if n.field == "character" then
         ui.same_line()
         if O.button("##back", "Back", 70 * s, 22 * s) then act("name_back"); field_seen = nil end

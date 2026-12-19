@@ -35,7 +35,7 @@ fn shot(h: &mut Harness<'_, Studio>, name: &str) {
 fn screens() {
     let Some(base) = base() else { return };
     let m = scratch("mod-screens");
-    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses"), ("evmsg", "evMsgM101", "dialogue"), ("bbsmsg", "bbsMsgTbl", "board")] {
+    for (unit, table, name) in [("itemtbl", "itemTblR", "items"), ("enemytbl", "enemyTbl", "enemies"), ("mailtbl", "MailTbl", "mail"), ("shoplist", "itemShopItemList_01", "shop"), ("equiptbl", "equipmentWeapon1Tbl", "weapons"), ("skilltbl", "skillTbl", "skills"), ("tradelst", "npcDefTradeList", "trade"), ("enelist", "enemyList01", "enemylist"), ("bosstbl", "bossTbl", "bosses"), ("evmsg", "evMsgM101", "dialogue"), ("bbsmsg", "bbsMsgTbl", "board"), ("bbsmsgP", "bbsMsgTblP", "board_parody")] {
         let text = Text::load(&base, &m).unwrap();
         let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
         if !has_cjk() {
@@ -299,4 +299,34 @@ fn import_window() {
         h.run();
         h.render().expect("render").save(dir.join(format!("{name}.png"))).unwrap();
     }
+}
+
+#[test]
+fn a_selected_tables_node_closes() {
+    // A tree node holding the selected table was opened again every frame, so clicking it to
+    // close did nothing. It opens when it comes to hold the selection, and then closes on a click.
+    let Some(base) = base() else { return };
+    let m = scratch("mod-tree");
+    let text = Text::load(&base, &m).unwrap();
+    let Some(Value::Obj(tables)) = text.units.get("world_man").map(|u| u.cur.clone()) else { panic!("world_man") };
+    let first = tables.iter().next().map(|(k, _)| k.clone()).unwrap();
+    let row = imoq_studio::catalog::table_title(&first);
+    let mut b = Harness::builder().with_size([1280.0, 800.0]).wgpu();
+    if !has_cjk() {
+        b = b.allow_missing_glyphs();
+    }
+    let mut h = b.build_eframe(|cc| {
+        imoq_studio::fonts::install(&cc.egui_ctx);
+        Studio::with_tree(text, Some(("world_man", first.as_str())), Some(&base))
+    });
+    // (its name shows in the tree and as the editor's heading)
+    let shown = |h: &Harness<'_, Studio>| h.query_all_by_label(&row).count();
+    h.run();
+    let open = shown(&h);
+    h.get_by_label("Chaos Gate words and areas").click();
+    h.run();
+    assert_eq!(shown(&h), open - 1, "closed by a click");
+    h.get_by_label("Chaos Gate words and areas").click();
+    h.run();
+    assert_eq!(shown(&h), open, "and open again");
 }

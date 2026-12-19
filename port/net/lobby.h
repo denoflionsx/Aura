@@ -7,7 +7,9 @@
 namespace net {
 
 constexpr uint32_t kLobbyMagic = 0x4C514D49; // "IMQL"
-constexpr uint16_t kLobbyProtocol = 3;
+constexpr uint16_t kLobbyProtocol = 4; // 4: REGISTER and each LISTING entry end with flags (kLobbyFlag*)
+constexpr uint8_t kLobbyFlagServer = 1;   // a dedicated server (imoq_mmo), not a player's game
+constexpr uint8_t kLobbyFlagOfficial = 2; // a server the lobby vouches for (imoq_mmo_lobby --official)
 constexpr uint16_t kLobbyPort = 47268;
 constexpr int kLobbyRegisterMs = 2000; // a host's heartbeat
 constexpr int kLobbyExpireMs = 8000;   // a listing without one is dropped

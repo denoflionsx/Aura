@@ -226,6 +226,7 @@ private:
     VkRenderPass rp_post_1x_ = VK_NULL_HANDLE, rp_post_1x_blend_ = VK_NULL_HANDLE;
 
     uint32_t scene_w_ = 0, scene_h_ = 0;
+    bool scene_drawn_ = false; // the scene target holds a picture (render_scene: holding it)
     VkSampleCountFlagBits scene_samples_ = VK_SAMPLE_COUNT_1_BIT;
     RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, scene_depth_, scene_depth_1x_;
     // Feedback (SetReflex, fb_sample 3) reads the last game tick's picture: prev_scene_color_.

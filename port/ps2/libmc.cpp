@@ -6,6 +6,8 @@
 #include "ps2/memory.h"
 #include "ps2/game_hooks.h"
 #include "ps2/ps2_log.h"
+#include "ps2/ps2.h"
+#include "ps2/savedata.h"
 
 #include "eetypes.h" // the SDK headers expect its types first
 #include "libmc.h"
@@ -17,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -92,7 +95,7 @@ fs::path card_root()
 }
 
 // Resolves a card path ("/DIR/file", or relative to the current directory) into its
-// normalized absolute form on the card, e.g. "/BASLUS-20267DOTHACK/dhdata01".
+// normalized absolute form on the card, e.g. "/BASLUS-20564DOTHACK/dhdata01".
 std::string card_path(const char* name)
 {
     std::string in = name ? name : "";
@@ -223,6 +226,8 @@ void migrate_wide_saves()
 {
     constexpr size_t kFileSize = 0x8530;
     constexpr size_t kSumAt = 0x16; // ccSaveDataInfo.sum (status, level, clearFlag, parodyFlag, name[18])
+    // (Those builds saved in Infection's folder, before the Super-ROM's own: never this one, whose
+    // files are longer than 0x8530 by design.)
     const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
     const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
     ps2::HostAllocScope host_alloc;
@@ -400,32 +405,91 @@ void debug_save_poll()
         ps2_log("[mc] debug save: no save data yet (load or start a game first)");
         return;
     }
-    const fs::path dir = card_root() / "BASLUS-20267DOTHACK";
-    std::error_code ec;
-    if (!fs::is_directory(dir, ec)) {
-        ps2_log("[mc] debug save: %s does not exist; save once from the game's save screen first", dir.string().c_str());
+    const fs::path dir = card_root() / kSaveDir;
+    const int slot = debug_save_slot();
+    std::vector<uint8_t> sys(info.size() * 12);
+    std::ifstream table(dir / kSaveDir, std::ios::binary);
+    if (size < kSaveSlotFileSize || !table.read(reinterpret_cast<char*>(sys.data()), sys.size()) || table.peek() != EOF) {
+        ps2_log("[mc] debug save: incomplete save or missing slot table; save once from the game's save screen first");
         return;
     }
-    const fs::path sys_path = dir / "BASLUS-20267DOTHACK";
-    std::vector<uint8_t> sys(static_cast<size_t>(info_size) * 12, 0xff); // unused entries read as -1
-    if (std::FILE* f = std::fopen(sys_path.string().c_str(), "rb")) {
-        size_t n = std::fread(sys.data(), 1, sys.size(), f);
-        (void)n;
-        std::fclose(f);
+    table.close();
+    std::memcpy(&sys[info.size() * (slot - 1)], info.data(), info.size());
+    std::vector<uint8_t> mods(IMOQ_SAVEDATA_MAX);
+    const int mods_size = imoq_savedata_file(mods.data(), static_cast<int>(mods.size()));
+    const std::string suffix = (slot < 10 ? "0" : "") + std::to_string(slot);
+    struct Update {
+        std::string Name;
+        const uint8_t* Bytes;
+        size_t Count;
+        bool BackedUp = false;
+        bool Installed = false;
+    };
+    Update files[] = {
+        { "dhdata" + suffix, data.data(), kSaveSlotFileSize },
+        { "dhext" + suffix, data.data() + kSaveSlotFileSize, static_cast<size_t>(size - kSaveSlotFileSize) },
+        { "dhmod" + suffix, mods.data(), static_cast<size_t>(mods_size) },
+        { kSaveDir, sys.data(), sys.size() },
+    };
+    // Stage all files first. Keep the old slot until the new checksum is in place.
+    std::error_code ec;
+    const fs::path staged = dir / ".debug-save";
+    if (mods_size < 0 || !fs::create_directory(staged, ec)) {
+        ps2_log("[mc] debug save: can't prepare %s", staged.string().c_str());
+        return;
     }
-    std::memcpy(&sys[static_cast<size_t>(info_size) * (debug_save_slot() - 1)], info.data(), info.size());
-    char name[16];
-    std::snprintf(name, sizeof(name), "dhdata%02d", debug_save_slot());
-    bool ok = false;
-    if (std::FILE* f = std::fopen((dir / name).string().c_str(), "wb")) {
-        ok = std::fwrite(data.data(), 1, static_cast<size_t>(size), f) == static_cast<size_t>(size);
-        ok = std::fclose(f) == 0 && ok;
+    for (const auto& file : files) {
+        if (!file.Count) {
+            continue;
+        }
+        std::ofstream out(staged / file.Name, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(file.Bytes), file.Count);
+        out.close();
+        if (!out) {
+            ps2_log("[mc] debug save: can't write %s", file.Name.c_str());
+            fs::remove_all(staged, ec);
+            return;
+        }
     }
-    if (std::FILE* f = std::fopen(sys_path.string().c_str(), "wb")) {
-        ok = std::fwrite(sys.data(), 1, sys.size(), f) == sys.size() && ok;
-        ok = std::fclose(f) == 0 && ok;
+    for (auto& file : files) {
+        const fs::path path = dir / file.Name;
+        if (fs::exists(path, ec)) {
+            const auto status = fs::status(path, ec);
+            if (!fs::is_regular_file(status) || (status.permissions() & fs::perms::owner_write) == fs::perms::none) {
+                ec = std::make_error_code(std::errc::permission_denied);
+                break;
+            }
+            fs::rename(path, staged / (file.Name + ".old"), ec);
+            file.BackedUp = !ec;
+        }
+        if (!ec && file.Count) {
+            fs::rename(staged / file.Name, path, ec);
+            file.Installed = !ec;
+        }
+        if (ec) {
+            break;
+        }
     }
-    ps2_log("[mc] debug save to slot %d %s (game frame %d)", debug_save_slot(), ok ? "written" : "FAILED", gSwapCount.load());
+    const bool ok = !ec;
+    if (!ok) {
+        for (const auto& file : files) {
+            if (file.BackedUp) {
+                fs::rename(staged / (file.Name + ".old"), dir / file.Name, ec);
+            }
+            else if (file.Installed) {
+                fs::remove(dir / file.Name, ec);
+            }
+            else {
+                continue;
+            }
+            if (ec) {
+                ps2_log("[mc] debug save: restore failed; previous files kept in %s", staged.string().c_str());
+                return;
+            }
+        }
+    }
+    fs::remove_all(staged, ec);
+    ps2_log("[mc] debug save to slot %d %s (game frame %d)", slot, ok ? "written" : "FAILED", gSwapCount.load());
 }
 
 } // namespace ps2

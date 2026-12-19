@@ -190,6 +190,10 @@ void ccMessage::Disp()
                 window->SetPos(x, y);
                 window->DispSquareName(0x1D, 3);
             }
+            else if (msg.str[1] && msg.str[1][0] == '#' && msg.str[1][1] == 'L') { // (a wide one: German asks for it)
+                window->SetPos(-10.0f + x, 8.0f + (16.0f + y));
+                window->DispSquare(0x1F, 3, 0);
+            }
             else {
                 window->SetPos(x, 8.0f + (16.0f + y));
                 window->DispSquare(0x1D, 3, 0);
@@ -256,7 +260,8 @@ void ccMessage::Disp()
                             ofs = 14;
                         }
 
-                        if (!(msg.emode & 0x1000)) {
+                        const bool wide = msg.str[1] && msg.str[1][0] == '#' && msg.str[1][1] == 'L';
+                        if (!(msg.emode & 0x1000) && !wide) {
                             kanji[i]->SetPos(28.0f + x, ofs + (y + i * 21));
                         }
                         else {

@@ -22,5 +22,16 @@ static const PcTextTable pcTextTables_tradelst[] = {
     { "npcDefTradeList", (void*)&npcDefTradeList, sizeof(npcDefTradeList), "T:ccTradeList", sizeof(npcDefTradeList[0]), 0, 0 },
     { "tpcTradeList", (void*)&tpcTradeList, sizeof(tpcTradeList), "T:ccItemList", sizeof(tpcTradeList[0]), 0, 0 },
     { "spcTradeLimitList", (void*)&spcTradeLimitList, sizeof(spcTradeLimitList), "T:ccItemList", sizeof(spcTradeLimitList[0]), 0, 0 },
+    { "vol1_spcDefTradeList", (void*)&vol1_spcDefTradeList, sizeof(vol1_spcDefTradeList), "T:ccTradeList", sizeof(vol1_spcDefTradeList[0]), 0, 0 },
+    { "vol1_npcDefTradeList", (void*)&vol1_npcDefTradeList, sizeof(vol1_npcDefTradeList), "T:ccTradeList", sizeof(vol1_npcDefTradeList[0]), 0, 0 },
+    { "vol1_tpcTradeList", (void*)&vol1_tpcTradeList, sizeof(vol1_tpcTradeList), "T:ccItemList", sizeof(vol1_tpcTradeList[0]), 0, 0 },
+    { "vol2_spcDefTradeList", (void*)&vol2_spcDefTradeList, sizeof(vol2_spcDefTradeList), "T:ccTradeList", sizeof(vol2_spcDefTradeList[0]), 0, 0 },
+    { "vol2_npcDefTradeList", (void*)&vol2_npcDefTradeList, sizeof(vol2_npcDefTradeList), "T:ccTradeList", sizeof(vol2_npcDefTradeList[0]), 0, 0 },
+    { "vol2_tpcTradeList", (void*)&vol2_tpcTradeList, sizeof(vol2_tpcTradeList), "T:ccItemList", sizeof(vol2_tpcTradeList[0]), 0, 0 },
+    { "vol2_spcTradeLimitList", (void*)&vol2_spcTradeLimitList, sizeof(vol2_spcTradeLimitList), "T:ccItemList", sizeof(vol2_spcTradeLimitList[0]), 0, 0 },
+    { "vol3_spcDefTradeList", (void*)&vol3_spcDefTradeList, sizeof(vol3_spcDefTradeList), "T:ccTradeList", sizeof(vol3_spcDefTradeList[0]), 0, 0 },
+    { "vol3_npcDefTradeList", (void*)&vol3_npcDefTradeList, sizeof(vol3_npcDefTradeList), "T:ccTradeList", sizeof(vol3_npcDefTradeList[0]), 0, 0 },
+    { "vol3_tpcTradeList", (void*)&vol3_tpcTradeList, sizeof(vol3_tpcTradeList), "T:ccItemList", sizeof(vol3_tpcTradeList[0]), 0, 0 },
+    { "vol3_spcTradeLimitList", (void*)&vol3_spcTradeLimitList, sizeof(vol3_spcTradeLimitList), "T:ccItemList", sizeof(vol3_spcTradeLimitList[0]), 0, 0 },
 };
-static PcTextRegistrar pcTextRegistrar_tradelst("tradelst", pcTextTables_tradelst, 6);
+static PcTextRegistrar pcTextRegistrar_tradelst("tradelst", pcTextTables_tradelst, 17);

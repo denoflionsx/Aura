@@ -1,8 +1,4 @@
-// Skills and items without a menu (online branch), for UI mods' hotbars: a mod asks for one
-// (input.use_skill, input.use_item) and it's used as the skill and item menus would use it, but
-// without opening one (menus pause the game, which online is everyone's). The port's own hotbar (keys
-// 1-0, a bar over the party panels, a window to fill it) was retired: a hotbar is a mod's own now.
-//
+// Use skills and items from a UI mod without opening a menu.
 // Each frame the game control thread publishes what Kite can use (port/ps2/actions.h; game.actions
 // to the mods): his skills (the save's skill list, as the skill menu reads it; Data Drain's goes
 // through its own scene, see below) and his items of the kinds used in a fight (recovery, scrolls,
@@ -11,9 +7,7 @@
 // one Kite has (cmndTarget) when the skill or item can take it, else the nearest that can within
 // reach (the sorted target list, cmndSortRoot, as ccCheckSkillUseful looks), or Kite himself for
 // what goes on the party. A locked enemy (Tab: targeting.cpp) is the only one attacks go to, and
-// heals go to the member chosen with F1-F3 (or the frame under the mouse: input.hover_target).
-// Online, what Kite does goes to the others as ever (net_actions.cpp). What it says when one can't
-// be used goes to the chat window as a system line (say).
+// heals go to the member chosen with Ctrl+F1-F3 (or the frame under the mouse: input.hover_target).
 #include "portability.h"
 #include "source/mother.h"
 #include "source/common.h"
@@ -45,6 +39,7 @@ ccChar* PC_TargetLock(); // port/game/targeting.cpp
 ccChar* PC_TargetAlly();
 ccChar* PC_SortRoot(); // port/game/ui_state.cpp: the sorted target list, or null while out of date
 void PC_TargetFrame();
+void PC_AutoAttackFrame(); // port/game/auto_attack.cpp
 int PC_UiToolTargets(ccChar** out, int max); // port/game/ui_state.cpp: treasures in reach (the Fortune Wire's)
 const char* PC_UiOcarinaRefusal();          // ... why the Sprite Ocarina can't be used now, or null
 int PC_UiPersonalReady();                   // port/game/ui_actions.cpp: the Personal menu could open now
@@ -54,8 +49,6 @@ bool menu_act_queue(const imoq_ui_action& a); // port/ps2/ui_state.cpp: menu.act
 
 namespace {
 
-// A line about a use or a targeting key that didn't work (empty: one did): to the chat window as
-// a system line, and the log.
 void say(const char* text)
 {
     imoq_actions_say(text);
@@ -426,8 +419,9 @@ void PC_ActionsFrame()
     }
     imoq_actions_publish(active ? 1 : 0, g_entries, g_n);
     if (active) {
-        PC_TargetFrame(); // Tab, Esc, F1-F3 (port/game/targeting.cpp)
+        PC_TargetFrame(); // Tab, Esc, Ctrl+F1-F3 (port/game/targeting.cpp)
     }
+    PC_AutoAttackFrame(); // (its key, pad combo and mods' requests; it presses Action itself)
     int kind, id;
     while (imoq_action_take(&kind, &id)) {
         if (active) {

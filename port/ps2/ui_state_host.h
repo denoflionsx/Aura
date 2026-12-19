@@ -3,11 +3,10 @@
 // host takes the newest.
 #pragma once
 
-#include <vector>
-
 #include "ps2/ui_state.h"
 
 #include <memory>
+#include <vector>
 
 namespace ps2 {
 
@@ -45,6 +44,12 @@ int menu_act_results(imoq_ui_action* out, int max);
 // one not yet taken), and takes the answers it gave since (oldest first: how many).
 void gate_preview_ask(const int ids[3]);
 int gate_preview_results(imoq_gate_preview* out, int max);
+
+// game.gate_find: a scan of every three words of the gate's columns (word ids) on `server`, for the
+// game's menu thread to work through (imoq_gate_scan_take); a new one replaces the last. The answers
+// given since the last call are added to `out` (oldest first); how many of the scan's are left.
+void gate_scan_start(int server, const std::vector<int> (&columns)[3]);
+size_t gate_scan_results(std::vector<imoq_gate_preview>& out);
 
 // dialog.next (choice -1) / dialog.choose (0, 1): OK on the message window, or one of its question's
 // choices, for the game's message check to take (imoq_ui_dialog_take) within a second.

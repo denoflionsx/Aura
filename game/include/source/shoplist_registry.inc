@@ -21,5 +21,19 @@ static const PcTextTable pcTextTables_shoplist[] = {
     { "magicShopItemList_04", (void*)&magicShopItemList_04, sizeof(magicShopItemList_04), "i", 0, 0, 0 },
     { "magicShopItemList_05", (void*)&magicShopItemList_05, sizeof(magicShopItemList_05), "i", 0, 0, 0 },
     { "magicShopItemList", (void*)&magicShopItemList, sizeof(magicShopItemList), "p", 0, 0, 0 },
+    { "vol1_itemShopItemList_04", (void*)&vol1_itemShopItemList_04, sizeof(vol1_itemShopItemList_04), "i", 0, 0, 0 },
+    { "vol1_equipShopItemList_01", (void*)&vol1_equipShopItemList_01, sizeof(vol1_equipShopItemList_01), "i", 0, 0, 0 },
+    { "vol1_magicShopItemList_03", (void*)&vol1_magicShopItemList_03, sizeof(vol1_magicShopItemList_03), "i", 0, 0, 0 },
+    { "vol2_itemShopItemList_04", (void*)&vol2_itemShopItemList_04, sizeof(vol2_itemShopItemList_04), "i", 0, 0, 0 },
+    { "vol2_equipShopItemList_01", (void*)&vol2_equipShopItemList_01, sizeof(vol2_equipShopItemList_01), "i", 0, 0, 0 },
+    { "vol2_magicShopItemList_03", (void*)&vol2_magicShopItemList_03, sizeof(vol2_magicShopItemList_03), "i", 0, 0, 0 },
+    { "vol3_equipShopItemList_01", (void*)&vol3_equipShopItemList_01, sizeof(vol3_equipShopItemList_01), "i", 0, 0, 0 },
+    { "vol1_equipShopItemList", (void*)&vol1_equipShopItemList, sizeof(vol1_equipShopItemList), "p", 0, 0, 0 },
+    { "vol1_itemShopItemList", (void*)&vol1_itemShopItemList, sizeof(vol1_itemShopItemList), "p", 0, 0, 0 },
+    { "vol1_magicShopItemList", (void*)&vol1_magicShopItemList, sizeof(vol1_magicShopItemList), "p", 0, 0, 0 },
+    { "vol2_equipShopItemList", (void*)&vol2_equipShopItemList, sizeof(vol2_equipShopItemList), "p", 0, 0, 0 },
+    { "vol2_itemShopItemList", (void*)&vol2_itemShopItemList, sizeof(vol2_itemShopItemList), "p", 0, 0, 0 },
+    { "vol2_magicShopItemList", (void*)&vol2_magicShopItemList, sizeof(vol2_magicShopItemList), "p", 0, 0, 0 },
+    { "vol3_equipShopItemList", (void*)&vol3_equipShopItemList, sizeof(vol3_equipShopItemList), "p", 0, 0, 0 },
 };
-static PcTextRegistrar pcTextRegistrar_shoplist("shoplist", pcTextTables_shoplist, 18);
+static PcTextRegistrar pcTextRegistrar_shoplist("shoplist", pcTextTables_shoplist, 32);

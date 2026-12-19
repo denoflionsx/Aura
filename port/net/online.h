@@ -74,6 +74,8 @@ struct Status {
     unsigned port = 0;      // 0 through the lobby
     std::string name;
     std::string failed;     // why the session ended, if it did
+    int quiet_ms = 0;       // guest, joined: since the host was last heard (it sends every 100 ms)
+    int timeout_ms = 0;     // guest: the silence that ends the session
     std::string lobby;      // host: whether the lobby lists us (empty without a lobby)
     std::vector<net::PeerInfo> peers;
 };
@@ -162,7 +164,7 @@ const char* tell(const std::string& name, const std::string& text);
 void note(const std::string& text); // a line of our own in the log (from "*"), not sent
 // A line to Kite's party only (each member; bubble over our own Kite for them): nullptr when sent,
 // else why not ("offline", "not in a party", "nothing to say").
-const char* say_party(const std::string& text);
+const char* say_party(const std::string& text, bool bubble = true); // bubble: false when the game shows its own
 const char* staff_tag(int staff); // "[GM] " and the like, "" for 0
 std::vector<ChatLine> chat_log();               // the last lines, oldest first
 // The next line to show as a bubble: peer, or -1 for our own Kite. False when there is none.
@@ -220,6 +222,8 @@ void dialog_answer(int choice);
 
 void inventory_send(const std::vector<std::array<int, 3>>& items);
 bool take_item_order(int* category, int* id, int* count);
+bool take_class_order(int* server, int* cls, int* ticket);
+void class_answer(int server, int ticket, int result, int need);
 bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items);
 constexpr int kNpcPeerBase = 1 << 24;
 // A player, with a hub in the session (hub_flags: its kServer flags, -1 none): the place their game
@@ -242,6 +246,7 @@ void story_state(const void* data, int size);
 void send_hp_delta(int amount, int kind);
 int server_hp(int* hp, int* maxhp);
 void send_sp_delta(int amount, int kind, int skill); // mmo-server: kSpDelta, kSp
+void send_ai(const void* members, int n, int size); // mmo-server: kAi
 int server_sp(int* sp, int* maxsp);
 // Players' conditions kept by a server, the same way (notes: net_actions.cpp's ConditionNote).
 void send_cond_up(int claims, const void* note, size_t size);

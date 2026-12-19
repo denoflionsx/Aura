@@ -6,11 +6,8 @@
 #include "host/debug_overlay.h"
 #include "include/pc_loc.h"
 #include "host/host.h"
+#include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
-#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
-#include "ps2/actions.h"
-#define IMOQ_UI_ACTIONS 1
-#endif
 
 #if __has_include("net/online.h") // (the online branch: game.players, request 60)
 #include "net/online.h"
@@ -128,7 +125,8 @@ const char* skill_kind(int id, int type)
 
 } // namespace
 
-// game.skill_info(id): { id, name, description = { lines }, sp_cost, kind, target, level }, or nil.
+// game.skill_info(id): { id, name, description = { lines }, sp_cost, kind, target, level, element },
+// or nil; element (an elemental skill's: "Earth" ... "Darkness") is nil for one without.
 int l_skill_info(lua_State* L)
 {
     imoq_ui_skill_info si;
@@ -152,6 +150,10 @@ int l_skill_info(lua_State* L)
     set_str(L, "kind", skill_kind(id, si.type));
     set_str(L, "target", (si.target_type & 3) ? "party" : "enemy");
     set_int(L, "level", si.level);
+    if (si.element >= 2 && si.element <= 7) {
+        static const char* const kElements[6] = { "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" };
+        set_str(L, "element", kElements[si.element - 2]);
+    }
     return 1;
 }
 
@@ -444,7 +446,6 @@ void push_char(lua_State* L, const imoq_ui_char& c)
     }
 }
 
-#ifdef IMOQ_UI_ACTIONS
 // game.actions: what Kite can use now without a menu (port/game/actions.cpp publishes it each frame:
 // his skills and his items of the kinds used in a fight), for a mod's own hotbar. Test: a table.
 const imoq_action_entry* g_test_actions = nullptr;
@@ -490,11 +491,9 @@ void push_actions(lua_State* L)
     lua_setfield(L, -2, "list");
     lua_setfield(L, -2, "actions");
 }
-#endif
 
 } // namespace
 
-#ifdef IMOQ_UI_ACTIONS
 // input.use_skill / use_item: whether Kite can use (kind, id) now (game.actions lists it usable).
 bool action_usable(int kind, int id)
 {
@@ -514,7 +513,6 @@ void set_test_actions(const imoq_action_entry* e, int n)
     g_test_actions = e;
     g_test_actions_n = n;
 }
-#endif
 
 namespace {
 imoq_ui_state g_cam; // the snapshot's camera (world_set_state)
@@ -886,6 +884,15 @@ struct Players {
             party = online::party();
         }
     }
+    const imoq_remote* by_peer(int peer) const
+    {
+        for (int i = 0; i < n; i++) {
+            if (r[i].has_info && r[i].peer == peer) {
+                return &r[i];
+            }
+        }
+        return nullptr;
+    }
     const imoq_remote* by_name(const char* name) const
     {
         for (int i = 0; i < n; i++) {
@@ -1069,7 +1076,8 @@ void build_npcs(lua_State* L, const imoq_ui_state& s)
         lua_createtable(L, 0, 12);
 #ifdef IMOQ_UI_PLAYERS
         if (n.kind == 1) {
-            if (const imoq_remote* r = players.by_name(n.name)) {
+            // (another player's avatar by its peer; the town's own player characters by name)
+            if (const imoq_remote* r = n.peer >= 0 ? players.by_peer(n.peer) : players.by_name(n.name)) {
                 set_player_fields(L, players, *r);
             }
         }
@@ -1142,12 +1150,10 @@ void build_shop_gate(lua_State* L, const imoq_ui_state& s)
     push_shop_gate(L, s);
 }
 
-#ifdef IMOQ_UI_ACTIONS
 void build_actions(lua_State* L, const imoq_ui_state&)
 {
     push_actions(L);
 }
-#endif
 
 struct Section {
     const char* field;
@@ -1165,15 +1171,13 @@ const Section kSections[] = {
     { "members", build_members },
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
-#ifdef IMOQ_UI_ACTIONS
+    { "map", build_map },
     { "actions", build_actions },
-#endif
 #ifdef IMOQ_UI_PLAYERS
     { "players", build_players },
     { "loot", build_loot },
     { "channels", build_channels },
 #endif
-    { "map", build_map },
 };
 
 // __index of a game table: a list not built yet is built now, from the newest snapshot (a table
@@ -1227,6 +1231,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     lua_setfield(L, -2, "map_to_picture");
     lua_pushcfunction(L, l_gate_status);
     lua_setfield(L, -2, "gate_status");
+    lua_pushcfunction(L, l_gate_find);
+    lua_setfield(L, -2, "gate_find");
     lua_pushcfunction(L, l_restart);
     lua_setfield(L, -2, "restart");
     lua_pushcfunction(L, l_quit);
@@ -1325,6 +1331,14 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             }
             push_char(L, t);
             lua_setfield(L, -2, "target");
+        }
+        if (imoq_auto_attack_scene()) {
+            // game.auto_attack (port/game/auto_attack.cpp): whether it's on, and whether it swings
+            // this frame (a fight, Kite free, his target a live enemy in reach)
+            lua_createtable(L, 0, 2);
+            set_bool(L, "on", imoq_auto_attack_on() != 0);
+            set_bool(L, "swinging", imoq_auto_attack_swinging() != 0);
+            lua_setfield(L, -2, "auto_attack");
         }
         set_bool(L, "personal_ready", s->personal_ready != 0);
         if (s->storage_open) { // game.storage (request 36): while its menu is open

@@ -1,0 +1,101 @@
+-- The first-run setup. On the first load (settings.setup_done false)
+-- a short guide asks for a preset, a theme and a size, then shows where
+-- everything is. "Run the setup again" (General page, or the menu bar) brings
+-- it back.
+
+local STEPS = { "Welcome", "Layout", "Theme", "Size", "Buttons", "Done" }
+local step = 1
+local preset = 2   -- Minimal
+
+local function finish() settings.setup_done = true; step = 1 end
+
+local function welcome()
+  ui.text_wrapped("Aether replaces the game's HUD with frames, bars and windows you can move, size and colour as you like.")
+  ui.spacing()
+  ui.text_wrapped("This takes five short steps. Everything here can be changed later in the configuration window.")
+end
+
+local function layout()
+  ui.text("Which windows to start with?")
+  ui.spacing()
+  for i, p in ipairs(SUI.PRESETS) do
+    if ui.radio_button(p.name .. "##preset", preset == i) then preset = i end
+    ui.indent(); ui.text_disabled(p.about); ui.unindent()
+  end
+end
+
+local function theme()
+  ui.text("Pick a colour scheme:")
+  ui.spacing()
+  local _, h = ui.content_region_avail()
+  if ui.begin_child("themes", 0, h - 40 * ui.scale(), false) then
+    for i, t in ipairs(SUI.THEMES) do
+      ui.push_id(i)
+      if ui.selectable(t.name, settings.theme == i) then SUI.apply_theme(i) end
+      SUI.theme_swatches(t, 12 * ui.scale())
+      ui.pop_id()
+    end
+  end
+  ui.end_child()
+end
+
+local function size()
+  local g = settings.global
+  ui.text("How big should it be?")
+  ui.spacing()
+  local c, v = ui.slider("Overall size", g.scale, 0.5, 2.5, "%.2f"); if c then g.scale = v end
+  local c2, v2 = ui.slider("Text size", g.font_scale, 0.5, 2.0, "%.2f"); if c2 then g.font_scale = v2 end
+  ui.text_disabled("The windows behind this one change as you drag.")
+end
+
+local function buttons()
+  local g = settings.global
+  ui.text("Which buttons do you play with?")
+  ui.text_disabled("Menus and the tutorial show the buttons they ask for this way.")
+  ui.spacing()
+  for i, name in ipairs(SUI.GLYPH_STYLES) do
+    if ui.radio_button(name .. "##glyphs", (g.glyphs or 1) == i) then g.glyphs = i end
+  end
+  ui.spacing()
+  SUI.glyph_samples()
+end
+
+local function done()
+  ui.text("You're set. Where things are:")
+  ui.spacing()
+  ui.bullet_text("Ctrl+F6: move windows. Drag them; the mouse wheel over one sizes it.")
+  ui.bullet_text("The overlay's menu bar (the ` key): Aether's configuration.")
+  ui.bullet_text("Profiles: save setups, and switch them by town, field, dungeon or battle.")
+  ui.bullet_text("Ctrl+F5: reload Aether after changing its files.")
+end
+
+local BODY = { welcome, layout, theme, size, buttons, done }
+
+on("frame", function()
+  if settings.setup_done or not settings.global.enabled then return end
+  local u = ui.scale()
+  local dw, dh = ui.display_size()
+  ui.set_next_window_size(480 * u, 380 * u, "appearing")
+  ui.set_next_window_pos(dw / 2, dh / 2, "appearing", 0.5, 0.5)
+  if SUI.begin_free("Welcome to Aether", { no_collapse = true, no_saved = true }) then
+    ui.text_disabled(string.format("Step %d of %d: %s", step, #STEPS, STEPS[step]))
+    ui.separator()
+    local _, h = ui.content_region_avail()
+    if ui.begin_child("body", 0, h - 34 * u, false) then BODY[step]() end
+    ui.end_child()
+    ui.separator()
+    if step > 1 and ui.button("Back") then step = step - 1 end
+    if step > 1 then ui.same_line() end
+    if step < #STEPS then
+      if ui.button(step == 1 and "Start" or "Next") then
+        if step == 2 then SUI.apply_preset(preset) end
+        step = step + 1
+      end
+      ui.same_line()
+      if ui.button("Skip the setup") then finish() end
+    elseif ui.button("Finish") then
+      finish()
+    end
+  end
+  SUI.end_free()
+end)

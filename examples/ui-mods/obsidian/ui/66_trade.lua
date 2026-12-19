@@ -158,8 +158,8 @@ end
 on("frame", function()
   if not O.in_world() then return end
   local tr = game.trade
-  if settings.trade_window and tr then trade_window(tr) else asking = false end
+  if settings.trade_window and tr then trade_window(tr); O.menu_window("trade") else asking = false end
   if not tr then want = nil; give = {} end
   local m = menu.current()
-  if settings.trade_window and m and m.id == "trade" and m.page == "present" then present_window() end
+  if settings.trade_window and m and m.id == "trade" and m.page == "present" then present_window(); O.menu_window("trade") end
 end)

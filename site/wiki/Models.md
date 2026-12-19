@@ -22,7 +22,7 @@ What comes back from Blender:
 
 ## Full-size textures on imported models
 
-The game's files hold small textures: a body's share 512 KB of texture memory, so 512×512 at 256 colours at most. A larger image on an imported material is kept beside it at full size (`TEX_<name>.hd.png`, the game's size times a whole number up to 8). The game draws it in place of the small one, as a [[Texture_packs|texture pack]] would. Where the game recolours that texture, the image follows the new colours and keeps its detail.
+The game's files hold small textures: a body's textures share 512 KB of texture memory, so 512×512 at 256 colours at most. A larger image on an imported material is kept beside it at full size (`TEX_<name>.hd.png`, the game's size times a whole number up to 8). The game draws it in place of the small one, as a [[Texture_packs|texture pack]] would. Where the game recolours that texture, the image follows the new colours and keeps its detail.
 
 > **Note** The full-size image is drawn where texture packs are: by the Vulkan renderer and the browser player. The other native renderers, and other players online, see the game's small copy.
 
@@ -36,9 +36,9 @@ imoq --swap DONOR TARGET MOD
 
 This copies `DONOR` into `MOD/DATA/DATA.BIN/TARGET`, and renames the prefix its animations carry (`ANM_ctu2atc0`: `ctu2`) to the target's (`ctu1`, from the target file's name) in every file name and JSON file. It renames the file's own name too: the game finds a loaded file by it, and a mismatch crashes as the player loads.
 
-- `spc/CTU1BODY.CCS` is Kite in the field. `pc/CTH_K.CCS` is another file.
+- `spc/CTU1BODY.CCS` is Kite in the field.
 - `imoq --unpack-ccs FILE DIR` unpacks a single model file (as stored or gzipped) for a donor.
-- A character's file holds much more than its mesh (Kite's: 36 bones, 47 models, 22 animations), so a swap starts from the donor's whole file, and its glTF is for editing afterwards.
+- A character's file holds much more than its mesh (Kite's: 36 bones, 47 models, 22 animations), so a swap starts from the donor's whole file. The donor's Blender files aren't copied: export the swapped folder for Blender afterwards.
 
 ## Importing a character
 
@@ -59,7 +59,7 @@ A front and side preview shows the result. The original export is kept in `blend
 |---|---|
 | 64 bones | The game's skeleton format. |
 | 512 KB of textures for a body | The PS2's texture memory, which the game lays its textures out in. Full-size images beside them have no such limit. |
-| Shared looks online | Up to 2 MB compressed, 64 parts, 16,384 vertices a skinned part. A bigger body works on your own screen, but isn't shared. See [[Mods_online]]. |
+| Shared looks online | Up to 2 MB compressed, 64 parts, 65,536 vertices a skinned part. A bigger body works on your own screen, but isn't shared. See [[Mods_online]]. |
 
 There's no fixed limit on vertices otherwise. Very large meshes cost frame time, since skinning runs on the CPU.
 

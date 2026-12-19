@@ -5,8 +5,8 @@
 # Display
 # iso = game.iso              ; read once, by the first start, to build base.zip
 # scale = 2
-# fullscreen = false
-# widescreen = true            ; 16:9 (the default); false for the PS2's 4:3
+# fullscreen = false   (Alt+Enter and PC Settings > Display switch it, and write it here)
+# widescreen = false           ; set true for 16:9
 # hud-scale = 1                ; the field's map and the party's panels smaller: 0.4 to 1
 # ui-scale = 1.5               ; the ` menu's windows: default from the window's size and the screen's scaling
 # gs-backend = vulkan          ; vulkan (the default; gpu means the same), parallel (paraLLEl-GS) or builtin
@@ -14,6 +14,7 @@
 # gpu-scale = 2                ; the Vulkan renderer at 1 to 4 times the PS2's resolution
 # anti-flicker = false         ; Vulkan renderer: keep the game's anti-flicker filter (softer, as on a TV)
 # interp = false               ; Vulkan renderer: 30 fps scenes shown at the display's rate
+# title-logo = aura            ; original: each volume's own logo on the title screen
 # gpu-report = false           ; Vulkan renderer, for testers: logs what it still reads the old way (imoq.log)
 
 # Game data
@@ -30,7 +31,7 @@
 # host = false                 ; host a session
 # join = 127.0.0.1             ; or join one (address, optionally address:port)
 # port = 47267
-# lobby = lobby.example.net    ; list and join sessions through imoq_mmo_lobby
+# lobby = dothack.online   ; the lobby that lists sessions (the official one by default; none for no lobby)
 # loot-native = false          ; loot rolls in the game's own window, not the overlay's
 # looks = on                    ; online: your mods' look of your character shown to the others, and theirs to you (on, send, receive, off)
 

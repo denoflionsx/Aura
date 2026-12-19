@@ -41,6 +41,8 @@
 #include "source/enemy.h"
 #include "source/enetable.h"
 #include "source/testhook.h"
+#include "source/camera.h"
+#include "source/calc.h"
 #include "pc_room.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -58,7 +60,7 @@ void PC_HeadsFrame();                          // heads.cpp: the party's heads f
 namespace {
 
 int g_area = -1, g_floor = -1, g_room = -1;
-int g_step; // 0 not parsed, 1 to the field, 2 into the dungeon, 3 to the floor, 4 to the room, 5 done
+int g_step; // 0 not parsed, 1 field, 2 dungeon, 3 floor, 4 room, 5 done, 6 special room
 int g_wait; // frames Kite has been free where he is (a scene settles first)
 bool g_listed;
 
@@ -189,7 +191,7 @@ void game_warp_to(int area, int floor, int room) // the game's hook (game_hooks.
 int game_warp_info(int* here, int* points, int max, int* busy)
 {
     here[0] = here[1] = here[2] = here[3] = -1;
-    *busy = g_step > 0 && g_step < 5;
+    *busy = g_step > 0 && g_step != 5;
     if (!saveData || !game || !worldman || !eventMng) {
         return 0;
     }
@@ -209,16 +211,22 @@ int game_warp_info(int* here, int* points, int max, int* busy)
     return n;
 }
 
-// IMOQ_TEST_GATE=A,B,C[,S] (testing): once Kite is free in a town, the Chaos Gate to keywords A, B, C
-// (word ids, as WORLD_MAN::SetGenerateCode takes them): an ordinary keyword field, for tests that
-// need one rather than an event area (--warp-to). With S, on server S (0-4): to its town first.
-void PC_PartyGateOut(int w0, int w1, int w2); // net_presence.cpp
+// IMOQ_TEST_GATE=A,B,C[,S] gates to keyword ids A,B,C from town S (0-4, default here).
 void test_gate()
 {
     static int state = -1, w[3], server = -1, wait;
     if (state < 0) {
         const char* e = getenv("IMOQ_TEST_GATE");
         state = e && sscanf(e, "%d,%d,%d,%d", &w[0], &w[1], &w[2], &server) >= 3 ? 1 : 0;
+    }
+    // IMOQ_TEST_GATE_AGAIN=N: back in a town (a wipe's gate out), the same gate again, up to N
+    // times (the field as it was left: mmo-server, a wipe's return)
+    static int again = getenv("IMOQ_TEST_GATE_AGAIN") ? atoi(getenv("IMOQ_TEST_GATE_AGAIN")) : 0;
+    if (state == 2 && again > 0 && saveData && game && game->area == 0 && free_to_move()) {
+        again--;
+        state = 1;
+        wait = 0;
+        ps2_log("[warp] IMOQ_TEST_GATE_AGAIN: back in town; the same gate again");
     }
     if (state != 1 || !saveData || !game || !worldman || game->area != 0 || !free_to_move()) {
         wait = 0;
@@ -233,6 +241,26 @@ void test_gate()
     static int together;
     together = imoq_party_in() ? together + 1 : 0;
     if (test_party && *test_party && imoq_online_active() && together < 600) {
+        return;
+    }
+    // IMOQ_TEST_PARTY_ADD=1: first up to two members whose addresses Kite holds, as Member Address
+    // invites them (one at a time, each loaded before the next)
+    static const bool add = getenv("IMOQ_TEST_PARTY_ADD") && atoi(getenv("IMOQ_TEST_PARTY_ADD")) > 0;
+    if (add && ccTestWorld && ccPartyManager.GetNum() < 3) {
+        static int next_id = 1;
+        if (ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
+            return; // (the last one still loading: id 0 is refused, but asks)
+        }
+        for (; next_id < 32; next_id++) {
+            if ((saveData->partyMemberCall & (1 << next_id)) && ccPartyManager.CheckMemberID(next_id) == -1) {
+                const int r = ccTestWorld->command(imoq::TestCommand::AddMember, next_id);
+                ps2_log("[warp] IMOQ_TEST_PARTY_ADD: member %d: %d", next_id, r);
+                next_id++;
+                return;
+            }
+        }
+    }
+    if (add && ccTestWorld && ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
         return;
     }
     if (server >= 0 && server < 5 && server != game->GetServer()) {
@@ -250,8 +278,8 @@ void test_gate()
     worldman->SetGenerateCode(w[0], w[1], w[2]);
 }
 
-// IMOQ_TEST_INTO_DUNGEON=1 (testing, mmo-server 6b): once Kite is free in a keyword field (with
-// IMOQ_TEST_GATE), into its first dungeon, as its entrance would take him.
+// IMOQ_TEST_INTO_DUNGEON=1 (testing): once Kite is free in a keyword field (with IMOQ_TEST_GATE),
+// into its first dungeon, as its entrance would take him.
 void test_into_dungeon()
 {
     static int on = -1, wait;
@@ -432,9 +460,7 @@ void PC_DebugWarpFrame()
         saveData->AddItem(0, g_give_item[0], g_give_item[1], g_give_item[2]);
         ps2_log("[warp] Kite is given %d of item %d (category %d)", g_give_item[2], g_give_item[1], g_give_item[0]);
     }
-    // IMOQ_TEST_WARPS=F,F,... (docs/testing.md): after --warp-to, to each of these floors of its
-    // area in turn, each once Kite has stood free 300 frames where the last left him (a party
-    // leader's floor changes for the members to follow, again and again).
+    // IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to.
     static const char* warps = getenv("IMOQ_TEST_WARPS");
     if (warps && *warps && g_step == 5 && !g_asked && g_area > 0 && game && worldman && game->area == 2) {
         static int free_for;
@@ -628,15 +654,7 @@ int PC_DebugAutoText()
     return on && ++frames % 20 == 0;
 }
 
-// --story-to G (IMOQ_STORY_TO): once in a town, the main story before script group G is done,
-// flags only, as the game does for a later volume (evmng.cpp: ccStartEvent).
-// evmng.cpp (the event thread, each frame): --story-to G, once, in a town: the main story's groups
-// before G done, flags only (ccEventFlagSet: every event at level 1, which sets the group's end, bit
-// 63), and that end taken as the game takes it when the event thread starts (ccStartThEvent: bit
-// 62, what the next group waits for), so G can start at once.
-// IMOQ_STORY_MAP=G (testing): once, group G's events as its script lays them out: each one's place
-// (the scene it opens in), its phase and where it sits in the table, and which register a boss
-// (an entry of type 7), walked as the game walks done events (nothing runs).
+// IMOQ_STORY_MAP=G logs scenes and boss registrations without running the events.
 extern ccEvTbl* eventTbl[10];
 void story_map()
 {
@@ -645,12 +663,12 @@ void story_map()
         const char* e = getenv("IMOQ_STORY_MAP");
         grp = e && *e ? atoi(e) : -1;
     }
-    if (grp < 0 || grp >= 500 || !eventMng) {
+    if (grp < 0 || grp >= 10 * imoq::kEventBankSize || !eventMng) {
         return;
     }
     int g = grp;
     grp = -1;
-    signed short* start = eventTbl[g / 50][g % 50].tbl;
+    signed short* start = eventTbl[g / imoq::kEventBankSize][g % imoq::kEventBankSize].tbl;
     signed short* eot = start;
     if (!eot) {
         return;
@@ -666,14 +684,16 @@ void story_map()
         eventMng->CheckOpen(eot, g, ev, 0);
         eventMng->Execute(eot, g, ev, 0);
         int boss = -1;
-        for (signed short* q = at; q + 1 < eot; q++) {
+        for (signed short* q = at; eot - q >= 3; q++) {
             if (q[0] == 11 && q[1] == 7) {
                 boss = q[2];
             }
         }
         ccEvScene& sc = eventMng->currentOpen.scene;
-        ps2_log("[story] map %d.%d: table %d-%d, area %d town %d field %d dungeon %d floor %d block %d, phase %d%s", g, ev, (int)(at - start),
-            (int)(eot - start), sc.area, sc.town, sc.field, sc.dungeon, sc.floor, sc.block, eventMng->currentOpen.phase.phase, boss >= 0 ? " BOSS" : "");
+        ps2_log(
+            "[story] map %d.%d: table %td-%td, area %d town %d field %d dungeon %d floor %d block %d, phase %d%s",
+            g, ev, at - start, eot - start, sc.area, sc.town, sc.field, sc.dungeon, sc.floor, sc.block, eventMng->currentOpen.phase.phase, boss >= 0 ? " BOSS" : ""
+        );
         if (boss >= 0) {
             ps2_log("[story] map %d.%d registers boss %d", g, ev, boss);
         }
@@ -683,6 +703,12 @@ void story_map()
 
 void PC_StoryFlagSetDump(); // port/game/net_saves.cpp
 
+// --story-to G (IMOQ_STORY_TO): once in a town, the main story before script group G is done,
+// flags only, as the game does for a later volume (evmng.cpp: ccStartEvent).
+// evmng.cpp (the event thread, each frame): --story-to G, once, in a town: the main story's groups
+// before G done, flags only (ccEventFlagSet: every event at level 1, which sets the group's end, bit
+// 63), and that end taken as the game takes it when the event thread starts (ccStartThEvent: bit
+// 62, what the next group waits for), so G can start at once.
 void PC_StoryJump()
 {
     story_map();
@@ -691,9 +717,7 @@ void PC_StoryJump()
         const char* e = getenv("IMOQ_STORY_TO");
         target = e && *e ? atoi(e) : -1;
     }
-    PC_NetStoryJump();
-    // IMOQ_STORY_UNDO=G (testing): once in a town, the main story's groups from G on not done (their
-    // event flags cleared), so a save past them plays them again (the tutorial, group 3).
+    // IMOQ_STORY_UNDO=G reopens groups G through 49 on arrival in town.
     static int undo = -2;
     if (undo == -2) {
         const char* e = getenv("IMOQ_STORY_UNDO");
@@ -921,26 +945,39 @@ void test_talk_frame()
     }
 }
 
-// IMOQ_TEST_SPRING=1 (testing): in a keyword field with a Spring of Myst (IMOQ_TEST_GATE=0,13,28),
-// Kite is put beside it and Action pressed on it (gamectrl.cpp's: the fountain's menu); then OK is
-// pressed every two seconds, so the first piece of his equipment is thrown in and Monsieur's scene
-// plays through. Each step of it is logged.
-bool test_spring_on()
+// IMOQ_TEST_WEAR=head,body,arm,leg (testing): Kite wears these once he's in a town as a class that
+// wears anything (1 to 3), from nowhere (for the class changes that must take them off).
+void test_wear_frame()
 {
-    static int on = -1;
-    if (on < 0) {
-        const char* e = getenv("IMOQ_TEST_SPRING");
-        on = e && atoi(e) > 0 ? 1 : 0;
+    static int at = -1, id[4];
+    if (at < 0) {
+        const char* e = getenv("IMOQ_TEST_WEAR");
+        at = e && sscanf(e, "%d,%d,%d,%d", &id[0], &id[1], &id[2], &id[3]) == 4;
     }
-    return on == 1;
+    if (at != 1 || !game || !saveData || game->area != 0 || game->request[0] || !plw.pw) {
+        return;
+    }
+    int job = saveData->spcParam[0].job;
+    if (job < 1 || job > 3) {
+        return;
+    }
+    at = 0;
+    for (int k = 0; k < 4; k++) {
+        if (ccGetEquipParam(6 + k, id[k])) {
+            saveData->ChangeEquipment(0, 6 + k, id[k]);
+        }
+    }
+    ps2_log("[debug] IMOQ_TEST_WEAR: wearing %d %d %d %d", id[0], id[1], id[2], id[3]);
 }
 
-bool g_spring_open;
+static bool sSpringOpen;
 
+// IMOQ_TEST_SPRING=1 visits the spring. Use 2 for its next copy across the field boundary.
 void test_spring_frame()
 {
     static int wait;
-    if (!test_spring_on() || g_spring_open || !game || game->area != 1 || game->request[0] || !game->enableReset || !plw.pw || !ccMenu || !g_entCtrl) {
+    static const int mode = getenv("IMOQ_TEST_SPRING") ? atoi(getenv("IMOQ_TEST_SPRING")) : 0;
+    if (mode <= 0 || sSpringOpen || !game || game->area != 1 || game->request[0] || !game->enableReset || !plw.pw || !ccMenu || !g_entCtrl) {
         return;
     }
     if (++wait < 240) {
@@ -952,12 +989,18 @@ void test_spring_frame()
             continue;
         }
         if (wait == 240) {
-            plw.pw->pos[0] = o->pos[0] + 350.0f;
-            plw.pw->pos[1] = o->pos[1];
-            ps2_log("[debug] IMOQ_TEST_SPRING: beside the spring");
+            // (2: in the field's next copy over, past its edges: player.cpp W2MPos)
+            float wx = mode == 2 && worldman ? worldman->maxx - worldman->minx : 0.0f;
+            float wy = mode == 2 && worldman ? worldman->maxy - worldman->miny : 0.0f;
+            plw.pw->pos[0] = o->pos[0] + 350.0f - wx;
+            plw.pw->pos[1] = o->pos[1] - wy;
+            ps2_log(
+                "[debug] IMOQ_TEST_SPRING: beside the spring at %.0f %.0f, width %.0f (Kite at %.0f %.0f, width %.0f)",
+                o->pos[0], o->pos[1], o->GetBaseParam() ? o->GetBaseParam()->width : -1.0f, plw.pw->pos[0], plw.pw->pos[1], plw.pw->GetBaseParam()->width
+            );
         }
         else if (wait >= 360) {
-            g_spring_open = true;
+            sSpringOpen = true;
             ccChangeCmndTarget(o);
             ccMenu->openReqNum = kMenuFountain;
             ccMenu->mode = 0;
@@ -972,25 +1015,91 @@ void test_spring_frame()
     }
 }
 
-void test_spring_pad()
+// IMOQ_TEST_TRAP=1 opens a Risky Treasure. Use 2 to place an exploding box first.
+void test_trap_frame()
+{
+    static int wait, after = -1, hp = -1;
+    static const int mode = getenv("IMOQ_TEST_TRAP") ? atoi(getenv("IMOQ_TEST_TRAP")) : 0;
+    if (mode <= 0 || after >= 600 || !game || (game->area != 1 && game->area != 2) || !plw.pw || !ccMenu || !g_entCtrl) {
+        return;
+    }
+    if (after >= 0) {
+        if (plw.pw->HP != hp) {
+            ps2_log("[debug] IMOQ_TEST_TRAP: %d frames on, Kite's HP %d -> %d", after, hp, plw.pw->HP);
+            hp = plw.pw->HP;
+        }
+        if (++after == 600) {
+            ps2_log("[debug] IMOQ_TEST_TRAP: 600 frames on, Kite's HP %d", plw.pw->HP);
+        }
+        return;
+    }
+    if (game->request[0] || !game->enableReset || ++wait < 300) {
+        return;
+    }
+    static bool made;
+    if (!made && mode == 2) {
+        made = true;
+        ccEntryParam ep;
+        ep.type = 1;
+        ep.id = 1; // (a Risky Treasure)
+        ep.area = g_entCtrl->area;
+        ep.areaNum = g_entCtrl->areaNum;
+        ep.floor = g_entCtrl->floor;
+        ep.block = g_entCtrl->block;
+        ep.entRoot = 1;
+        ep.pos[0] = plw.pw->pos[0];
+        ep.pos[1] = plw.pw->pos[1] - 300.0f;
+        ep.pos[2] = plw.pw->pos[2];
+        ep.param[2] = 0; // (its trap: the explosion)
+        g_entCtrl->entryObject(&ep);
+        ps2_log("[debug] IMOQ_TEST_TRAP: a Risky Treasure left in front of Kite");
+        return;
+    }
+    ccEntryObj* o = g_entCtrl->gimHead;
+    for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
+        if (!o->base || !(o->base->type & 0x8000)) {
+            continue;
+        }
+        plw.pw->pos[0] = o->pos[0] + 150.0f;
+        plw.pw->pos[1] = o->pos[1];
+        ccChangeCmndTarget(o);
+        ccMenu->openReqNum = kMenuOpenNoWindow | kMenuTrapBox;
+        ccMenu->mode = 1;
+        ccMenu->firstTime = 1;
+        plw.pw->pauseSW = 1;
+        hp = plw.pw->HP;
+        after = 0;
+        ps2_log(
+            "[debug] IMOQ_TEST_TRAP: a Risky Treasure at %.0f %.0f (skill %d, trap %d) opened; Kite's HP %d",
+            o->pos[0], o->pos[1], o->skillID, o->entParam.param[2], hp
+        );
+        return;
+    }
+    if (wait == 300) {
+        ps2_log("[debug] IMOQ_TEST_TRAP: no Risky Treasure here yet");
+        wait = 240;
+    }
+}
+
+// Menus pause the game thread. Confirm the spring selection from the pad thread.
+unsigned int PC_TestSpringPad()
 {
     static int frames, menu = -1, step = -1;
-    if (!g_spring_open || !ccMenu || !saveData) {
-        return;
+    if (!sSpringOpen || !ccMenu || !saveData) {
+        return 0;
     }
     if (ccMenu->menu != menu || ccMenu->proccess != step) {
         menu = ccMenu->menu;
         step = ccMenu->proccess;
         ps2_log("[debug] IMOQ_TEST_SPRING: menu %d, step %d", menu, step);
     }
-    ccPadInject[0] = ccMenu->CheckMenuType() >= 0 && ++frames % 120 < 3 ? saveData->assignPADok : 0;
+    return ccMenu->CheckMenuType() >= 0 && ++frames % 120 < 3 ? saveData->assignPADok : 0;
 }
 
 // syspad.cpp, each frame before it reads pad 0 (it runs while a menu pauses the game, which
 // gamectrl's frame doesn't): IMOQ_TEST_TALK's answers, pressed into the party menu.
 void PC_TestTalkPad()
 {
-    test_spring_pad();
     static int on = -1, choice = 1, wait;
     if (on < 0) {
         const char* e = getenv("IMOQ_TEST_TALK");
@@ -1029,11 +1138,8 @@ void PC_TestTalkPad()
     }
 }
 
-// IMOQ_TEST_ORDER=N (testing): in the first fight in a field, each party member gets chat order N
-// (personal.cpp: RequestChatCmd; 0 Skills!, 13 Attack!, 14 Magic!), as the chat menu gives it;
-// then every 600 frames each member's skill use (skillMask) and whether a battle is on are logged,
-// to see an order kept or dropped between fights (Party orders). IMOQ_TEST_ORDER_ADD=a,b: in town
-// first, those cast members join (cast ids: 1 Mia, 2 Orca), for a card with Kite alone.
+// IMOQ_TEST_ORDER=N issues an order in the first fight and logs skill usage in later fights.
+// IMOQ_TEST_ORDER_ADD=a,b adds those cast members in town first.
 void test_order_frame()
 {
     static int order = -2, frames, added;
@@ -1050,7 +1156,7 @@ void test_order_frame()
             added = 1;
             for (const char* p = a; *p;) {
                 int id = atoi(p);
-                if (ccPartyManager.CheckMemberID(id) < 0) {
+                if (id > 0 && id < imoq::kTotalCharacterCount && ccPartyManager.CheckMemberID(id) < 0) {
                     ps2_log("[debug] IMOQ_TEST_ORDER: cast %d joins: %d", id, ccPartyManager.AddMember(id));
                 }
                 p = strchr(p, ',');
@@ -1061,7 +1167,7 @@ void test_order_frame()
     }
     frames++;
     for (int i = 1; i < 3; i++) {
-        ccSpcChar* m = (ccSpcChar*)ccPartyManager.GetMemberChar(i);
+        ccSpcChar* m = static_cast<ccSpcChar*>(ccPartyManager.GetMemberChar(i));
         if (!m || !m->ai) {
             continue;
         }
@@ -1082,13 +1188,157 @@ void test_order_frame()
     }
 }
 
+extern "C" void PC_TestHoldStick(int ly); // port/ps2/libpad.cpp
+extern "C" void PC_TestShots(int n);       // port/host/host_sdl.cpp (other hosts: none)
+
+// IMOQ_TEST_DOOR=N (testing, seamless room changes): in a dungeon, N times, Kite stood one cell before
+// one of his room's doors, he and the camera turned to it, and the stick held forward until he is
+// through and has run on a second; every frame from the hold until 150 after the change is logged
+// ("[door]"): Kite's place, facing and animation, the camera, and the party relative to Kite (ahead,
+// right of him).
+namespace {
+void door_log(int frame, int since)
+{
+    ccPlayer* k = plw.pw;
+    if (!k || !activeCamPtr) {
+        return;
+    }
+    const float r = k->dirc[2];
+    const float fx = sinf(r), fy = -cosf(r); // (his forward: ccPlayer::ControlMove's movePos)
+    char party[96] = "";
+    int n = 0;
+    for (int i = 1; i <= 2; i++) {
+        ccChar* m = ccPartyManager.GetMemberChar(i);
+        if (!m) {
+            continue;
+        }
+        const float dx = m->pos[0] - k->pos[0], dy = m->pos[1] - k->pos[1];
+        n += snprintf(party + n, sizeof party - n, " m%d ahead %.0f right %.0f", i, dx * fx + dy * fy, dx * -fy + dy * fx);
+    }
+    ps2_log("[door] %4d %+4d room %d  kite %.0f %.0f %.0f dir %.3f act %d anim %u move %d run %d  cam yaw %.3f view %.0f %.0f dist %.0f%s", frame, since,
+        game->GetBlock(), k->pos[0], k->pos[1], k->pos[2], r, k->actNum, k->anm ? k->anm->frameNow : 0u, k->moveFlag, k->runFlag, activeCamPtr->rot[2],
+        activeCamPtr->view[0], activeCamPtr->view[1], activeCamPtr->dist, party);
+}
+} // namespace
+
+void test_door_frame()
+{
+    static int times = -2, state, wait, frame, since, from, done;
+    if (times == -2) {
+        const char* e = getenv("IMOQ_TEST_DOOR");
+        times = e && *e ? atoi(e) : 0;
+    }
+    if (times <= 0 || done >= times || !game || !worldman || !plw.pw) {
+        return;
+    }
+    const bool busy = game->request[0] || !game->enableReset || !eventMng || eventMng->puppetShow || eventMng->GetEnablePhase() < 5;
+    if (state == 1 || state == 2) {
+        frame++;
+        if (!busy && game->area == 2) {
+            if (state == 1 && game->GetBlock() != from) {
+                state = 2;
+                since = 0;
+            }
+            door_log(frame, state == 2 ? since : -1);
+            // IMOQ_TEST_DOOR_SHOTS=N: the first walk's N rendered frames from a few before the door
+            static const int shots = getenv("IMOQ_TEST_DOOR_SHOTS") ? atoi(getenv("IMOQ_TEST_DOOR_SHOTS")) : 0;
+            if (shots > 0 && done == 0 && state == 1 && frame == 34) {
+                PC_TestShots(shots);
+            }
+            if (state == 2 && ++since == 30) {
+                PC_TestHoldStick(-1);
+            }
+            if (state == 2 && since >= 150) {
+                state = 0;
+                wait = 0;
+                done++;
+                ps2_log("[door] walk %d done", done);
+            }
+        }
+        if (state == 1 && frame > 600) {
+            PC_TestHoldStick(-1);
+            ps2_log("[door] no room change after 600 frames: stopped");
+            state = 0;
+            wait = 0;
+            done++;
+        }
+        return;
+    }
+    if (busy || game->area != 2 || ++wait < 200) {
+        return;
+    }
+    DUNGEON* d = worldman->Current_Dungeon();
+    if (!d) {
+        return;
+    }
+    const auto& map = d->realmap[d->level];
+    const int kx = (int)(plw.pw->pos[0] / DUNGEON::kCellUnits), ky = (int)(plw.pw->pos[1] / DUNGEON::kCellUnits);
+    if (!map.Contains(kx, ky)) {
+        return;
+    }
+    const int here = map[kx][ky].here;
+    // a door of this room into another, with a cell of this room behind it to start from
+    for (int x = 0; x < map.Width(); x++) {
+        for (int y = 0; y < map.Height(); y++) {
+            const MAP_INFO& c = map[x][y];
+            if (c.here != here || !c.d || c.next >= d->NoRoom()) {
+                continue;
+            }
+            int bx = x, by = y;
+            float rot;
+            switch (c.d) { // (as DUNGEON::GotoNextRoom's offsets: 1 toward -y, 2 +y, 8 +x, 4 -x)
+            case 1: by = y + 1; rot = 0.0f; break;
+            case 2: by = y - 1; rot = 3.1415927f; break;
+            case 8: bx = x - 1; rot = 1.5707964f; break;
+            case 4: bx = x + 1; rot = -1.5707964f; break;
+            default: continue;
+            }
+            if (!map.Contains(bx, by) || map[bx][by].here != here || map[bx][by].d) {
+                continue;
+            }
+            // lined up with the doorway itself (the room's door object nearest the door cell: the
+            // opening needn't be in the cell's middle), a cell back from it
+            sceVu0FVECTOR door = { (x + 0.5f) * DUNGEON::kCellUnits, (y + 0.5f) * DUNGEON::kCellUnits, 0.0f, 1.0f };
+            if (d->room[d->level][here]) {
+                sceVu0FVECTOR cell;
+                sceVu0CopyVector(cell, door);
+                d->GetNearDoorPosition(door, cell, d->level, here);
+            }
+            sceVu0FVECTOR to;
+            sceVu0CopyVector(to, plw.pw->pos);
+            to[0] = door[0] - sinf(rot) * DUNGEON::kCellUnits;
+            to[1] = door[1] + cosf(rot) * DUNGEON::kCellUnits;
+            sceVu0FVECTOR offset;
+            ccTransPosW2P(offset, to);
+            worldman->AddCenter(offset[0], offset[1]);
+            plw.pw->pos[0] += offset[0];
+            plw.pw->pos[1] += offset[1];
+            plw.pw->W2MPos(plw.pw->pos, plw.pw->pos);
+            ZERO_VECTOR(plw.pw->posP);
+            plw.pw->dirc[2] = rot;
+            activeCamPtr->deg[0] = RAD2DEG(rot);
+            activeCamPtr->rot[2] = rot;
+            from = here;
+            frame = 0;
+            state = 1;
+            PC_TestHoldStick(0);
+            ps2_log("[door] walk %d: room %d, from %.0f %.0f through the door at %.0f %.0f (cell %d,%d, dir %d) to room %d", done + 1, here, to[0], to[1], door[0], door[1], x, y, c.d, c.next);
+            return;
+        }
+    }
+    ps2_log("[door] room %d has no door to walk through", here);
+    done = times;
+}
+
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
     test_order_frame();
     test_rooms_frame();
+    test_door_frame();
     test_talk_frame();
     test_spring_frame();
+    test_trap_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the
     // game's own game over (as everyone falling: gamectrl.cpp, compulsionGameOver).
     static int gameover = -2, frames, in_boss;
@@ -1124,6 +1374,7 @@ void PC_GameCtrlFrame()
         ccMenu->firstTime = 1;
         plw.pw->pauseSW = 1;
     }
+    test_wear_frame();
     PC_BodyFrame();
     PC_MouseCameraResetFrame();
     PC_OracleFrame(); // (before the network's frame: its test hits read the test conditions)

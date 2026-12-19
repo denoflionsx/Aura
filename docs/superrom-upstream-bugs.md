@@ -90,3 +90,20 @@ merge mistakes of ours.
     go to 5. When the one looked for is gone (a member left with a message queued), they read past
     the end and can crash in `SendMessage` (Aura issue #21). An entry
     after the fifth is never found. Fix: loop to `std::ssize(entry)`.
+
+14. **Level 1 falling spells take a remainder by zero every frame** (skill.cpp
+    `ccSkill::FallSystem`: `(count - TC1) % fsDelay[level - 1]`, and `fsDelay[0]` is 0). Skills
+    0xC1, 0xE1, 0x101 and 0x111 (Raining Rocks and its kin) reach it. The PS2's divide doesn't
+    trap (the remainder is the dividend, so level 1 drops its one rock at `TC1`); a browser stops
+    ("remainder by zero", seen on the web build). Fix: `PS2_MOD` (portability.h), the R5900's
+    result.
+
+15. **Every volume trades, shops and finds items from Vol. 4's tables** (tradelst.cpp, shoplist.cpp,
+    itemlist.cpp, fetbl.cpp). The Super-ROM kept only Quarantine's copies, so a Vol. 1 game's
+    NPCs offer level 50-70 equipment from the first town (the average level of an NPC's equipment
+    offer is 9.5 in Vol. 1's tables, 64.4 in Vol. 4's), its party members trade Vol. 4 items, and
+    some of its shops and treasure lists are Vol. 4's. Every NPC and party member trade list
+    differs; shops differ in 5, 3 and 1 lists (Vol. 1, 2, 3), item boxes and idols in 13 (Vol. 1),
+    the fountain's ranks in 2 (Vol. 1). Fix (Aura): `tools/gen_volume_tables.py` puts back each
+    volume's tables from the matched decompilations, the game reads the current volume's, and a
+    save made with Vol. 4's offers gets its volume's on load (`ccSaveData::RepairTradeItemVolume`).

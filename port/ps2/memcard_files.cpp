@@ -1,7 +1,7 @@
 // The game's saves in and out of the formats PS2 tools use (--import-saves, --export-saves).
 //
 // The port keeps a save as plain files: the card is a folder (libmc.cpp: memcard/, or
-// $IMOQ_MEMCARD), the game's saves its folder BASLUS-20267DOTHACK (the system file of that name,
+// $IMOQ_MEMCARD), the game's saves its folder BASLUS-20564DOTHACK (ps2::kSaveDir; the system file of that name,
 // dhdata01-12, the icons). What comes in:
 //   - a PS2 memory card image (.ps2, PCSX2's and the raw dumps tools make: 8 MB of 512-byte pages,
 //     with or without each page's 16 bytes of ECC), its file system read for the game's folder;
@@ -22,6 +22,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <system_error>
@@ -35,9 +36,20 @@ fs::path memcard_root(); // libmc.cpp
 
 namespace {
 
-const char* const kGameDir = "BASLUS-20267DOTHACK";
+constexpr const char* kGameDir = ps2::kSaveDir;
+constexpr const char* kSaveFolders[] = { "BASLUS-20267DOTHACK", "BASLUS-20562DOTHACK", "BASLUS-20563DOTHACK", kGameDir };
 
 using Files = std::map<std::string, std::vector<uint8_t>>; // the game folder's files by name
+
+size_t Save_Volume(const std::string& name)
+{
+    for (size_t index = 0; index < std::size(kSaveFolders); index++) {
+        if (name == kSaveFolders[index]) {
+            return index + 1;
+        }
+    }
+    return 0;
+}
 
 uint16_t u16(const uint8_t* p)
 {
@@ -47,6 +59,43 @@ uint16_t u16(const uint8_t* p)
 uint32_t u32(const uint8_t* p)
 {
     return static_cast<uint32_t>(p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24);
+}
+
+// Retail slots already use Aura's layout. Only the system file takes the destination folder's name.
+bool Normalize_Saves(Files* files, const std::string& folder, std::string* err)
+{
+    constexpr int info_size = 0x1c; // ccSaveDataInfo
+    auto table = files->extract(folder);
+    if (table.empty() || table.mapped().size() != 12 * info_size || files->count(kGameDir)) {
+        *err = "missing or invalid system file in " + folder;
+        return false;
+    }
+    for (int index = 0; index < 12; index++) {
+        const uint8_t* info = table.mapped().data() + info_size * index;
+        if (info[0] == 0) {
+            continue;
+        }
+        char name[16];
+        std::snprintf(name, sizeof(name), "dhdata%02d", index + 1);
+        auto slot = files->find(name);
+        if (info[0] != 1 || slot == files->end()) {
+            *err = std::string("invalid slot or missing file: ") + name;
+            return false;
+        }
+        const auto& data = slot->second;
+        uint16_t sum = 0;
+        for (uint8_t byte : data) {
+            sum = static_cast<uint16_t>(sum + byte);
+        }
+        if ((data.size() != 0x8530 && data.size() != ps2::kSaveSlotFileSize) || sum != u16(info + 0x16)) {
+            *err = std::string("wrong size or checksum: ") + name;
+            return false;
+        }
+    }
+    table.key() = kGameDir;
+    files->insert(std::move(table));
+    ps2_log("[mc] import: using %s", folder.c_str());
+    return true;
 }
 
 bool read_all(const fs::path& path, std::vector<uint8_t>* out)
@@ -123,31 +172,34 @@ public:
             return false;
         }
         std::string seen;
+        Entry selected;
         for (const Entry& e : root) {
             if (!(e.mode & kModeExists) || !(e.mode & kModeDir) || e.name == "." || e.name == "..") {
                 continue;
             }
             seen += (seen.empty() ? "" : ", ") + e.name;
-            if (e.name != kGameDir) {
-                continue;
+            if (Save_Volume(e.name) > Save_Volume(selected.name)) {
+                selected = e;
             }
-            std::vector<Entry> files;
-            if (!directory(e.cluster, e.length, &files, err)) {
-                return false;
-            }
-            for (const Entry& f : files) {
-                if ((f.mode & kModeExists) && (f.mode & kModeFile)) {
-                    std::vector<uint8_t> data;
-                    if (!chain(f.cluster, f.length, &data, err)) {
-                        return false;
-                    }
-                    (*out)[f.name] = std::move(data);
-                }
-            }
-            return true;
         }
-        *err = std::string("the card has no ") + kGameDir + " folder (it has: " + (seen.empty() ? "nothing" : seen) + ")";
-        return false;
+        if (selected.name.empty()) {
+            *err = "the card has no .hack folder (it has: " + (seen.empty() ? "nothing" : seen) + ")";
+            return false;
+        }
+        std::vector<Entry> files;
+        if (!directory(selected.cluster, selected.length, &files, err)) {
+            return false;
+        }
+        for (const Entry& f : files) {
+            if ((f.mode & kModeExists) && (f.mode & kModeFile)) {
+                std::vector<uint8_t> data;
+                if (!chain(f.cluster, f.length, &data, err)) {
+                    return false;
+                }
+                (*out)[f.name] = std::move(data);
+            }
+        }
+        return Normalize_Saves(out, selected.name, err);
     }
 
 private:
@@ -256,8 +308,8 @@ bool psu_files(const std::vector<uint8_t>& img, Files* out, std::string* err)
         *err = "not a .psu (its first entry isn't a folder)";
         return false;
     }
-    if (dir.name != kGameDir) {
-        *err = "this .psu holds " + dir.name + ", not " + kGameDir;
+    if (!Save_Volume(dir.name)) {
+        *err = "this .psu holds " + dir.name + ", not a .hack folder";
         return false;
     }
     size_t at = kEntrySize;
@@ -278,31 +330,34 @@ bool psu_files(const std::vector<uint8_t>& img, Files* out, std::string* err)
         (*out)[e.name] = std::vector<uint8_t>(img.begin() + static_cast<std::ptrdiff_t>(at), img.begin() + static_cast<std::ptrdiff_t>(at + e.length));
         at += (e.length + 1023) / 1024 * 1024;
     }
-    return true;
+    return Normalize_Saves(out, dir.name, err);
 }
 
 // ---- A folder ----
 
-bool folder_files(const fs::path& path, Files* out, std::string* err)
+bool folder_files(const fs::path& path, Files* out, std::string* err, bool importing)
 {
     std::error_code ec;
     fs::path dir;
-    if (path.filename() == kGameDir) {
-        dir = path;
+    const fs::path source = path.has_filename() ? path : path.parent_path();
+    if (Save_Volume(source.filename().string())) {
+        dir = source;
     }
     else {
         for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-            if (it->is_directory(ec) && it->path().filename() == kGameDir) {
+            if (it->is_directory(ec) && Save_Volume(it->path().filename().string()) > Save_Volume(dir.filename().string())) {
                 dir = it->path();
-                break;
+                if (dir.filename() == kGameDir) {
+                    break;
+                }
             }
             if (it.depth() > 3) {
                 it.disable_recursion_pending();
             }
         }
     }
-    if (dir.empty()) {
-        *err = std::string("no ") + kGameDir + " folder in " + path.string();
+    if (dir.empty() || ec || !fs::is_directory(dir, ec)) {
+        *err = "can't find a .hack folder in " + path.string();
         return false;
     }
     for (const fs::directory_entry& e : fs::directory_iterator(dir, ec)) {
@@ -315,7 +370,11 @@ bool folder_files(const fs::path& path, Files* out, std::string* err)
             (*out)[e.path().filename().string()] = std::move(data);
         }
     }
-    return true;
+    if (ec) {
+        *err = "can't read " + dir.string();
+        return false;
+    }
+    return !importing || Normalize_Saves(out, dir.filename().string(), err);
 }
 
 std::string stamp()
@@ -379,7 +438,7 @@ int import_saves(const std::string& from)
     std::string err;
     bool ok;
     if (fs::is_directory(src, ec)) {
-        ok = folder_files(src, &files, &err);
+        ok = folder_files(src, &files, &err, true);
     }
     else {
         std::vector<uint8_t> img;
@@ -400,10 +459,6 @@ int import_saves(const std::string& from)
             ok = psu_files(img, &files, &err);
         }
     }
-    if (ok && !files.count(kGameDir)) {
-        ok = false;
-        err = std::string("the saves have no system file (") + kGameDir + ")";
-    }
     if (!ok) {
         ps2_log("[mc] import: %s: %s", from.c_str(), err.c_str());
         return 1;
@@ -420,28 +475,46 @@ int import_saves(const std::string& from)
             return 1;
         }
     }
-    fs::path root = memcard_root();
-    fs::path dest = root / kGameDir;
-    if (fs::exists(dest, ec)) {
-        fs::path backup = fs::absolute(root, ec).parent_path() / "memcard-backup" / stamp();
-        fs::create_directories(backup, ec);
-        fs::rename(dest, backup / kGameDir, ec);
-        if (ec) {
-            ps2_log("[mc] import: can't move the saves already there aside (%s): %s", dest.string().c_str(), ec.message().c_str());
-            return 1;
-        }
-        ps2_log("[mc] import: the saves that were there are now in %s", (backup / kGameDir).string().c_str());
+    const fs::path root = memcard_root();
+    const fs::path dest = root / kGameDir;
+    const std::string timestamp = stamp();
+    const fs::path staged = root / ("import-" + timestamp);
+    if (!fs::create_directories(staged, ec)) {
+        ps2_log("[mc] import: can't create %s", staged.string().c_str());
+        return 1;
     }
-    fs::create_directories(dest, ec);
     int saves = 0;
     for (const auto& [name, data] : files) {
-        std::ofstream f(dest / name, std::ios::binary);
+        std::ofstream f(staged / name, std::ios::binary);
         f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        f.close();
         if (!f) {
-            ps2_log("[mc] import: can't write %s", (dest / name).string().c_str());
+            ps2_log("[mc] import: can't write %s", (staged / name).string().c_str());
+            fs::remove_all(staged, ec);
             return 1;
         }
         saves += name.rfind("dhdata", 0) == 0;
+    }
+    fs::path backup;
+    if (fs::exists(dest, ec)) {
+        backup = fs::absolute(root, ec).parent_path() / "memcard-backup" / timestamp / kGameDir;
+        fs::create_directories(backup.parent_path(), ec);
+        fs::rename(dest, backup, ec);
+        if (ec) {
+            ps2_log("[mc] import: can't move the saves already there aside (%s): %s", dest.string().c_str(), ec.message().c_str());
+            fs::remove_all(staged, ec);
+            return 1;
+        }
+        ps2_log("[mc] import: the saves that were there are now in %s", backup.string().c_str());
+    }
+    fs::rename(staged, dest, ec);
+    if (ec) {
+        ps2_log("[mc] import: can't install %s: %s", dest.string().c_str(), ec.message().c_str());
+        if (!backup.empty()) {
+            fs::rename(backup, dest, ec);
+        }
+        fs::remove_all(staged, ec);
+        return 1;
     }
     ps2_log("[mc] import: %d files (%d saves) from %s into %s", static_cast<int>(files.size()), saves, from.c_str(), dest.string().c_str());
     return 0;
@@ -451,7 +524,7 @@ int export_saves(const std::string& to)
 {
     Files files;
     std::string err;
-    if (!folder_files(memcard_root() / kGameDir, &files, &err)) {
+    if (!folder_files(memcard_root() / kGameDir, &files, &err, false)) {
         ps2_log("[mc] export: %s", err.c_str());
         return 1;
     }
@@ -466,6 +539,7 @@ int export_saves(const std::string& to)
     }
     std::ofstream f(to, std::ios::binary);
     f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    f.close();
     if (!f) {
         ps2_log("[mc] export: can't write %s", to.c_str());
         return 1;

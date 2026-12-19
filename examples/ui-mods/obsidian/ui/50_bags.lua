@@ -10,7 +10,7 @@
 -- (savedata.locks), locked again whenever a save loads.
 -- API: game.items, game.key_items, game.item_info, input_text (hint), a window menu bar
 -- (begin_menu_bar, begin_menu, menu_item), tables, drag and drop, menu.current, menu.act,
--- menu.protect, menu.protected_items, savedata.
+-- menu.protect, menu.protected (a padlock for any mod's lock), menu.protected_items, savedata.
 
 local search = ""
 local infos = {}
@@ -63,6 +63,11 @@ local function locked(it)
   return locks()[it.category .. ":" .. it.id] == true
 end
 
+-- Locked by any loaded mod (menu.protected), not only this one: what the game will refuse.
+function O.locked(it)
+  return menu.protected(it)
+end
+
 local function toggle_lock(it)
   local k = it.category .. ":" .. it.id
   local on = not locked(it)
@@ -83,7 +88,7 @@ local function click_action()
   local m = menu.current()
   if not m then return game.personal_ready and "use" or nil end
   if m.id == "personal" then return "use" end
-  if m.id == "shop" and m.page == "sell" then return "sell" end
+  if m.id == "shop" and (m.page == "sell" or settings.replace_menus) then return "sell" end
   return nil
 end
 
@@ -93,8 +98,8 @@ local function act_on(it)
   if what == "use" then
     ok, why = menu.act("use_item", it)
   elseif what == "sell" then
-    if locked(it) then
-      O.toast(it.name .. " is locked (right click to unlock)", O.C.bad)
+    if O.locked(it) then
+      O.toast(it.name .. (locked(it) and " is locked (right click to unlock)" or " is locked by another mod"), O.C.bad)
       return
     end
     ok, why = menu.act("sell", it, 1)
@@ -131,7 +136,7 @@ local function grid(list)
     O.icon(dl, O.item_icon(it), x + 3 * s, y + 3 * s, x + size - 3 * s, y + size - 3 * s, it.usable == false and click_action() == "use" and 0xff808080 or nil)
     dl:image("icons/ui_gloss.png", x, y, x + size, y + size)
     if it.count and it.count > 1 then O.text(dl, x + size - 3 * s, y + size - 14 * s, O.C.text, tostring(it.count), 11, "right") end
-    if locked(it) then padlock(dl, x + 3 * s, y + 3 * s, s) end
+    if O.locked(it) then padlock(dl, x + 3 * s, y + 3 * s, s) end
     if rclick then toggle_lock(it) end
     if hovered then
       dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, settings.accent, 0, 2)
@@ -168,7 +173,7 @@ local function list_view(list)
       ui.table_next_column()
       O.icon_item(O.item_icon(it), 18 * s)
       ui.table_next_column()
-      if ui.selectable(it.name .. (locked(it) and "  (locked)" or "")) then act_on(it) end
+      if ui.selectable(it.name .. (O.locked(it) and "  (locked)" or "")) then act_on(it) end
       if ui.is_item_clicked(1) then toggle_lock(it) end
       if ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
       drag(it, 32 * s)
