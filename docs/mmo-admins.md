@@ -14,6 +14,7 @@ Contents:
 - [Browser players (WebSocket)](#browser-players-websocket)
 - [The console](#the-console)
 - [Staff: moderators, game masters, admins](#staff-moderators-game-masters-admins)
+- [The admin panel](#the-admin-panel)
 - [Characters, saves and backups](#characters-saves-and-backups)
 - [Metrics and logs](#metrics-and-logs)
 - [Scripts](#scripts)
@@ -82,6 +83,8 @@ unknown option stops the server with the file's line number.
 | `ws-bind IPv4` | `bind` | local address for the WebSocket listener |
 | `ws-port N` | `port` | TCP port for browser players |
 | `no-websocket` | false | take no browser players |
+| `panel-port N` | off | the [admin panel](#the-admin-panel)'s TCP port (47270 is a good one; 0: off) |
+| `panel-bind IPv4` | 127.0.0.1 | the address it listens on: this machine's alone |
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
 | `enemies N` | 6 | field enemies per field |
@@ -112,6 +115,9 @@ server-content/              your scripts (content), *.lua in name order
 mmo-data/                    written by the server (data): back it up
     mmo.db                   the database: accounts and kept characters, stories, the board,
                              the scripts' player data (SQLite)
+    panel-key.txt            the admin panel's key, when it's on (not in backups)
+    link-code.txt            the last link code the console made (not in backups)
+    panel-invite.txt         the last invite the console made for it (not in backups)
     server_id                this server's identity: keep it, or every player starts over
     metrics.json             the numbers now (metrics)
     backups/<time>/          backups (backup-hours, backups)
@@ -215,10 +221,13 @@ The server reads commands from its standard input (the terminal it runs in):
 | `lua CODE` | run a line of Lua in the scripts' state; an expression's value is logged |
 | `characters [NAME]` | the characters kept here (the 50 last saved, or those whose name or account starts so): `ACCOUNT/SLOT`, name, level, class, volume, last saved, the account's devices |
 | `delete WHO` | delete a character; it can be put back for 30 days. WHO is a character's name or its `ACCOUNT/SLOT` |
+| `rename WHO NEW NAME` | give a character another name: up to 14 of the characters the game's own name entry has, and nobody else's. Its player must be off. For a name with spaces, WHO is its `ACCOUNT/SLOT` |
+| `delete-account WHO` | delete the whole account of a character for good, at once: every character (those deleted before too), its devices, role and mute. Its player must be off. Only a backup has them after. A banned account keeps its ban and devices, so its player can't come back as someone new |
 | `deleted`, `restore NUMBER` | the deleted ones, and putting one back (in its slot, or the account's first free one) |
 | `rollback WHO [BACKUP]` | the character as a backup has it (the newest, or the one named); as it was goes to the deleted ones |
-| `code WHO` | a code that opens the character's account on one more device, for a day: for a player who lost their key |
+| `code WHO` | a code that opens the character's account on one more device, for a day: for a player who lost their key. It goes into `link-code.txt` in the data folder, not into the log |
 | `forget WHO` | no device opens that account any more (a stolen key): give its player a `code` after |
+| `panel-admins`, `panel-invite NAME`, `panel-remove NAME` | the [admin panel's logins](#admins-own-logins): list, add or start over, take away |
 | `help` | list these |
 
 Ctrl-C, closing the terminal, or a service manager's stop (SIGTERM) stops it cleanly too: it
@@ -271,7 +280,8 @@ role Orca player        (takes it away)
   someone set on it can still come back from another address.
 - What staff did is kept: `stafflog` at the console (the last 20,000 commands), and the log.
 
-`code`, `forget`, `delete`, `restore`, `rollback`, `reload` and `lua` are console-only.
+`code`, `forget`, `delete`, `delete-account`, `rename`, `restore`, `rollback`, `reload` and `lua`
+are console-only.
 `update` installs releases from the configured `update-url`. Omit `update` or `restart` from
 `admin-commands` to reserve it for the console.
 
@@ -286,6 +296,85 @@ gm-commands = say, item, give, chest, teleport, summon
 Roles need the server to keep characters (not `no-keep`). The role goes with the account's key:
 a GM should keep their `server-keys.txt` and link codes to themselves. If one gets out, take the role
 away, then `forget` the account.
+
+## The admin panel
+
+A web page for managing the server's accounts and characters and seeing its open fields and
+dungeons. It is off by default; add this to `imoq_mmo.ini` and restart the server:
+
+```ini
+panel-port = 47270
+```
+
+Then open `http://127.0.0.1:47270/` on the server's machine and sign in with the key in
+`panel-key.txt`, in the data folder. The server makes the key the first time. For a key of your own,
+put it in that file (16 characters or more) and restart; delete the file for a new one. The key works
+on the server's machine only, or through an SSH tunnel to it. Everyone else signs in with
+[a login of their own](#admins-own-logins). A sign-in lasts 12 hours, or until the server restarts.
+
+| Page | Shows | Can |
+| --- | --- | --- |
+| Players | who is online, where, in whose party, ping | kick |
+| Fields and dungeons | every open place: players, enemies, boxes, boss; a map of each; towns and channels | |
+| Accounts | accounts by character name or account, staff, banned, muted | change role, warn, kick, mute, ban, make a link code, forget devices, delete for good (offline) |
+| A character | level, class, GP, equipment, bag, key items, story | give an item (online); rename, roll back to a backup, delete (offline) |
+| Deleted characters | the last 30 days' | restore |
+| Staff record | what staff did, in chat and here | |
+| Admins (with the key only) | who has a login | invite, start over, remove |
+
+It can also message everyone and start a backup. What it does is the same as the
+[console's commands](#the-console) and goes in the staff record as "the panel", or as "NAME on the
+panel" for an admin's login. A character's page
+shows it as last saved, which can be a little behind while it's played. Lua, stopping, restarting and
+updating stay with the console.
+
+### Admins' own logins
+
+An admin signs in with a name, a password they choose and a 6-digit code from an authenticator app
+(Google Authenticator, Aegis, 1Password, any that does time-based codes). To add one:
+
+1. Sign in with the key and choose *Admins*, *Invite an admin*. Or type `panel-invite NAME` at the
+   console: the code goes into `panel-invite.txt` in the data folder, not into the log.
+2. Send them the code privately. It works once, for a day.
+3. They open the panel, choose *I have an invite code*, add the key it shows to their app, and set a
+   password of 12 characters or more.
+
+A login can do everything on the panel except manage logins. It has nothing to do with a player's
+role in the game. *Remove* (`panel-remove NAME`) signs them out at once. For a forgotten password or
+a lost phone, *Start over* (`panel-invite NAME` again) ends the old login and makes a new code.
+
+Each code of the app works once. After 10 wrong tries from one address, or 20 at one name, sign-ins
+from there or to that name are refused for 15 minutes; the key still works on the server's machine.
+Passwords are kept only as a salted hash (PBKDF2). Sign-ins and the addresses they came from are in the
+staff record, not in the log.
+
+### Opening it to the internet
+
+Leave `panel-bind` as it is and put a web server with HTTPS in front, on the same machine. In nginx,
+inside a `server` block that has a certificate:
+
+```nginx
+location /aura-admin/ {
+    proxy_pass http://127.0.0.1:47270/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+The panel is then at `https://your-site/aura-admin/`. `X-Forwarded-For` matters: without it the panel
+takes every visitor for one, and one person's wrong tries lock all out. Over plain `http` the page
+refuses sign-ins. Don't forward port 47270 itself in your router or firewall.
+
+To reach it without a web server, use an SSH tunnel and open `http://127.0.0.1:47270/` on your own
+machine; the key works there:
+
+```
+ssh -L 47270:127.0.0.1:47270 you@your-server
+```
+
+`panel-bind = 0.0.0.0` opens it to your own network over plain HTTP, for logins only; use it only on a
+network you trust.
 
 ## Characters, saves and backups
 
@@ -312,7 +401,7 @@ To play the same characters on another device, the player chooses *Link another 
 (a code, good once and for 10 minutes) and *Enter a link code* on the second; characters already
 started on the second move along into free slots, or nothing changes if they don't all fit. A
 player whose only device is lost can't get back by themselves: check that they are who they say,
-then give them `code WHO`. Whoever has a code or a key plays those characters.
+then give them a code from `code WHO` or the admin panel. Whoever has a code or a key plays those characters.
 
 Backups copy the data folder (the database by SQLite's own copy, safe while it runs) into
 `mmo-data/backups/<UTC time>/` every `backup-hours`, keeping `backups`. To restore one, stop the
@@ -403,6 +492,7 @@ first update manually if the current package predates `built.txt`.
   or set `port`.
 - **`WebSocket clients: can't listen on TCP port ...`** Check that `ws-bind` is a local address
   and `ws-port` is free. Set `no-websocket = true` to disable browser connections.
+- **`panel: none: can't listen on ...`**: something else has `panel-port`: choose another.
 - **Players are turned away with "different game data"**: they run other mods (or another game
   version's data) than the server. The message names both sides' mods.
 - **Players can't reach it.** Open UDP 47267 or list the game on a lobby. For browser

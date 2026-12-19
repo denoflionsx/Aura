@@ -20,6 +20,8 @@ pub const TRASH_DAYS: i64 = 30;
 /// How long a code a player asked for opens their account, and one from the console.
 const CODE_MINUTES: u64 = 10;
 const ADMIN_CODE_MINUTES: u64 = 24 * 60;
+/// The console's link codes go here, not into its log.
+pub const CODE_FILE: &str = "link-code.txt";
 /// Wrong codes a connection may try.
 const CODE_TRIES: u8 = 5;
 
@@ -104,6 +106,17 @@ fn drop_key(tx: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// A character's rows to a key no account reaches, its name free: its number among the deleted.
+fn trash_key(tx: &rusqlite::Connection, key: &str, name: &str) -> rusqlite::Result<i64> {
+    let (account, slot) = split_key(key);
+    tx.execute("INSERT INTO trash (account, slot, name, deleted) VALUES (?1, ?2, ?3, ?4)", params![account, slot, name, now()])?;
+    let id = tx.last_insert_rowid();
+    let to = format!("trash-{id}");
+    move_key(tx, key, &to)?;
+    tx.execute("DELETE FROM names WHERE key = ?1", [&to])?;
+    Ok(id)
+}
+
 impl Store {
     /// Accounts from before devices: each key its own account's device (once).
     pub(super) fn take_in_devices(&self) -> std::io::Result<()> {
@@ -185,15 +198,48 @@ impl Store {
 
     /// A character deleted: out of its slot, its name free, kept TRASH_DAYS.
     pub fn trash(&self, key: &str, name: &str) -> std::io::Result<i64> {
-        let (account, slot) = split_key(key);
         let tx = self.db.unchecked_transaction().map_err(err)?;
-        tx.execute("INSERT INTO trash (account, slot, name, deleted) VALUES (?1, ?2, ?3, ?4)", params![account, slot, name, now()]).map_err(err)?;
-        let id = tx.last_insert_rowid();
-        let to = format!("trash-{id}");
-        move_key(&tx, key, &to).map_err(err)?;
-        tx.execute("DELETE FROM names WHERE key = ?1", [&to]).map_err(err)?;
+        let id = trash_key(&tx, key, name).map_err(err)?;
         tx.commit().map_err(err)?;
         Ok(id)
+    }
+
+    /// A character by another name, which nobody else here may have.
+    pub fn rename(&self, key: &str, to: &str) -> Result<(), String> {
+        saves::name_allowed(to)?;
+        let holder: Option<String> = self.db.query_row("SELECT key FROM names WHERE lower = ?1", [to.to_lowercase()], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        if holder.is_some_and(|k| k != key) {
+            return Err(format!("another character is called {to}"));
+        }
+        let mut a = self.load(key).ok_or("no such character")?;
+        let file = unhex(&a.save).filter(|f| saves::who(f).is_some()).ok_or("its save doesn't read")?;
+        a.save = hex(&saves::renamed(&file, to));
+        self.save(&a).map_err(|e| e.to_string())?;
+        self.db.execute("DELETE FROM names WHERE key = ?1", [key]).map_err(|e| e.to_string())?;
+        self.claim_own_name(key);
+        Ok(())
+    }
+
+    /// An account deleted for good, all of it or nothing: its characters, those deleted before too,
+    /// its devices, role and mute. A banned one keeps its ban, and its devices with it: forgotten,
+    /// they'd open a new account the ban isn't on. How many characters it had.
+    pub fn delete_account(&self, account: &str) -> std::io::Result<usize> {
+        let had = self.slots(account).into_iter().flatten().count();
+        let trashed: Vec<i64> = self.deleted().into_iter().filter(|d| d.account == account).map(|d| d.id).collect();
+        let banned = self.ban(account).is_some();
+        let done = || -> rusqlite::Result<()> {
+            let tx = self.db.unchecked_transaction()?;
+            for key in (1..=SLOTS).map(|n| slot_key(account, n)).chain(trashed.iter().map(|id| format!("trash-{id}"))) {
+                drop_key(&tx, &key)?;
+            }
+            tx.execute("DELETE FROM trash WHERE account = ?1", [account])?;
+            for t in ["roles", "mutes"].into_iter().chain((!banned).then_some("devices")) {
+                tx.execute(&format!("DELETE FROM {t} WHERE account = ?1"), [account])?;
+            }
+            tx.commit()
+        };
+        done().map_err(err)?;
+        Ok(had)
     }
 
     /// The deleted characters still kept, the latest first.
@@ -286,6 +332,23 @@ impl Store {
     pub fn from_backup(db: &Path, key: &str) -> Option<Account> {
         let db = rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
         Store { db, path: PathBuf::new() }.load(key).filter(|a| !a.save.is_empty())
+    }
+}
+
+/// The backups with a database in them, oldest first.
+pub(super) fn backups(data: &Path) -> Vec<String> {
+    let mut all: Vec<String> = std::fs::read_dir(data.join("backups"))
+        .map(|d| d.flatten().filter(|e| e.path().join("mmo.db").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    all.sort();
+    all
+}
+
+/// A console command's end in the log.
+fn logged(done: Result<String, String>) {
+    match done {
+        Ok(text) => log(&text),
+        Err(why) => log(&format!("console: {why}")),
     }
 }
 
@@ -526,14 +589,53 @@ impl Server {
         None
     }
 
-    /// A character none is playing.
-    fn idle_character(&self, text: &str) -> Option<Summary> {
-        let s = self.one_character(text)?;
-        if self.busy_keys().contains(&s.key) {
-            log(&format!("console: {} is being played: kick them first", s.name));
-            return None;
+    /// Refuses a character someone is playing.
+    fn idle(&self, s: &Summary) -> Result<(), String> {
+        if self.busy_keys().contains(&s.key) { Err(format!("{} is being played: kick them first", s.name)) } else { Ok(()) }
+    }
+
+    pub(super) fn delete_character(&mut self, s: &Summary) -> Result<String, String> {
+        self.idle(s)?;
+        let id = self.store.trash(&s.key, &s.name).map_err(|e| format!("couldn't delete it: {e}"))?;
+        Ok(format!("deleted {} ({}/{}): restore {id} brings it back for {TRASH_DAYS} days", s.name, short(split_key(&s.key).0), s.slot))
+    }
+
+    pub(super) fn restore_character(&mut self, id: i64) -> Result<String, String> {
+        let (d, slot) = self.store.restore(id, &self.busy_keys())?;
+        Ok(format!("restored {} to {}/{slot}", d.name, short(&d.account)))
+    }
+
+    /// No device opens the account any more, nor a code made before; those on it are sent away.
+    pub(super) fn forget_account(&mut self, account: &str) -> Result<String, String> {
+        let n = self.store.forget_devices(account).map_err(|e| e.to_string())?;
+        self.codes.forget(account);
+        for p in self.peers_of(account) {
+            self.kick_peer(p, "this device no longer opens its account");
         }
-        Some(s)
+        Ok(format!("account {}: {n} device(s) forgotten", short(account)))
+    }
+
+    pub(super) fn rename_character(&mut self, s: &Summary, to: &str) -> Result<String, String> {
+        self.idle(s)?;
+        self.store.rename(&s.key, to)?;
+        Ok(format!("{} ({}/{}) is {to} now", s.name, short(split_key(&s.key).0), s.slot))
+    }
+
+    /// Deletes an account nobody is on from, for good.
+    pub(super) fn delete_account(&mut self, account: &str) -> Result<String, String> {
+        if !self.peers_of(account).is_empty() {
+            return Err(format!("someone is on from account {}: kick them first", short(account)));
+        }
+        let banned = self.store.ban(account).is_some();
+        let n = self.store.delete_account(account).map_err(|e| format!("couldn't delete it: {e}"))?;
+        self.codes.forget(account);
+        let kept = if banned { "; its ban and devices stay, so its player can't come back as someone new" } else { "" };
+        Ok(format!("account {} deleted for good, with {n} character(s){kept}", short(account)))
+    }
+
+    /// A code that opens the account on one more device, for a day.
+    pub(super) fn admin_code(&mut self, account: &str) -> String {
+        self.codes.make(account, ADMIN_CODE_MINUTES)
     }
 
     /// The console's character commands; false when `cmd` isn't one.
@@ -554,39 +656,41 @@ impl Server {
                 log(&format!("deleted: {} (each kept {TRASH_DAYS} days)", list.len()));
             }
             "delete" if !rest.is_empty() => {
-                if let Some(s) = self.idle_character(rest) {
-                    match self.store.trash(&s.key, &s.name) {
-                        Ok(id) => log(&format!("deleted {} ({}/{}): restore {id} brings it back for {TRASH_DAYS} days", s.name, short(split_key(&s.key).0), s.slot)),
-                        Err(e) => log(&format!("console: couldn't delete it: {e}")),
-                    }
+                if let Some(s) = self.one_character(rest) {
+                    logged(self.delete_character(&s));
                 }
             }
-            "restore" if !rest.is_empty() => match rest.parse::<i64>().map_err(|_| "restore NUMBER (deleted lists them)".to_string()).and_then(|id| self.store.restore(id, &self.busy_keys())) {
-                Ok((d, slot)) => log(&format!("restored {} to {}/{slot}", d.name, short(&d.account))),
-                Err(e) => log(&format!("console: {e}")),
-            },
+            "restore" if !rest.is_empty() => logged(rest.parse::<i64>().map_err(|_| "restore NUMBER (deleted lists them)".to_string()).and_then(|id| self.restore_character(id))),
             "rollback" if !rest.is_empty() => self.roll_back(rest),
             "code" if !rest.is_empty() => {
                 if let Some(s) = self.one_character(rest) {
                     let account = split_key(&s.key).0.to_string();
-                    let code = self.codes.make(&account, ADMIN_CODE_MINUTES);
-                    log(&format!("code {code} opens account {} ({}) on one more device, for a day or until the server stops: give it only to its player", short(&account), s.name));
+                    let code = self.admin_code(&account);
+                    // (the log may be public: whoever reads the code there plays the account's characters)
+                    let path = self.args.data.join(CODE_FILE);
+                    logged(panel::write_secret(&path, &format!("{} ({}): {code}\n", s.name, short(&account))).map(|_| {
+                        format!("a code that opens account {} ({}) on one more device, for a day or until the server stops, is in {}: give it only to its player", short(&account), s.name, path.display())
+                    }));
                 }
             }
             "forget" if !rest.is_empty() => {
                 if let Some(s) = self.one_character(rest) {
                     let account = split_key(&s.key).0.to_string();
-                    let there: Vec<Peer> = self.conns.iter().filter(|(_, c)| c.account.as_deref() == Some(&account)).map(|(&p, _)| p).collect();
-                    match self.store.forget_devices(&account) {
-                        Ok(n) => log(&format!("account {} ({}): {n} device(s) forgotten; code {}/{} lets its player back in", short(&account), s.name, short(&account), s.slot)),
-                        Err(e) => log(&format!("console: {e}")),
-                    }
-                    for p in there {
-                        self.kick_peer(p, "this device no longer opens its account");
-                    }
+                    logged(self.forget_account(&account).map(|done| format!("{done}; code {}/{} lets its player back in", short(&account), s.slot)));
                 }
             }
-            "delete" | "restore" | "rollback" | "code" | "forget" => log(&format!("console: {cmd} what? (help)")),
+            "rename" if rest.contains(' ') => {
+                let (who, to) = rest.split_once(' ').unwrap_or((rest, ""));
+                if let Some(s) = self.one_character(who) {
+                    logged(self.rename_character(&s, to.trim()));
+                }
+            }
+            "delete-account" if !rest.is_empty() => {
+                if let Some(s) = self.one_character(rest) {
+                    logged(self.delete_account(split_key(&s.key).0));
+                }
+            }
+            "delete" | "delete-account" | "rename" | "restore" | "rollback" | "code" | "forget" => log(&format!("console: {cmd} what? (help)")),
             _ => return false,
         }
         true
@@ -595,22 +699,24 @@ impl Server {
     /// `rollback CHARACTER [BACKUP]`: the character as a backup has it (the newest without one);
     /// as it was now goes to the deleted ones.
     fn roll_back(&mut self, rest: &str) {
-        let root = self.args.data.join("backups");
-        let mut all: Vec<String> = std::fs::read_dir(&root).map(|d| d.flatten().filter(|e| e.path().join("mmo.db").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
-        all.sort();
+        let all = backups(&self.args.data);
         let (who, stamp) = match rest.rsplit_once(' ') {
             Some((w, s)) if all.iter().any(|b| b == s) => (w.trim(), Some(s.to_string())),
             _ => (rest, all.last().cloned()),
         };
         let Some(stamp) = stamp else { return log("console: no backups (backup)") };
-        let Some(s) = self.idle_character(who) else { return };
-        let Some(old) = Store::from_backup(&root.join(&stamp).join("mmo.db"), &s.key) else {
-            return log(&format!("console: backup {stamp} doesn't have {} (backups: {})", s.name, all.join(", ")));
-        };
-        match self.store.roll_back(&s, &old) {
-            Ok(id) => log(&format!("{} is as backup {stamp} has it; as it was before: deleted character {id}", s.name)),
-            Err(e) => log(&format!("console: couldn't roll back: {e}")),
-        }
+        let Some(s) = self.one_character(who) else { return };
+        logged(self.roll_back_to(&s, &stamp));
+    }
+
+    /// A character as the backup `stamp` has it.
+    pub(super) fn roll_back_to(&mut self, s: &Summary, stamp: &str) -> Result<String, String> {
+        self.idle(s)?;
+        let all = backups(&self.args.data);
+        let old = all.iter().any(|b| b == stamp).then(|| Store::from_backup(&self.args.data.join("backups").join(stamp).join("mmo.db"), &s.key)).flatten();
+        let old = old.ok_or_else(|| format!("backup {stamp} doesn't have {} (backups: {})", s.name, all.join(", ")))?;
+        let id = self.store.roll_back(s, &old).map_err(|e| format!("couldn't roll back: {e}"))?;
+        Ok(format!("{} is as backup {stamp} has it; as it was before: deleted character {id}", s.name))
     }
 }
 
@@ -694,6 +800,29 @@ mod tests {
         assert_eq!(s.purge_trash(now() - 10), 0);
         assert_eq!(s.purge_trash(now() + 10), 1);
         assert!(s.restore(t, &[]).is_err() && s.load(&format!("trash-{t}")).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_character_takes_another_name() {
+        let (dir, s) = store("rename");
+        put(&s, "a", "Kite");
+        put(&s, "b", "Kite");
+        assert_eq!(s.name_of("b").as_deref(), Some("Kite#2"));
+        for bad in ["", "kite", " Mia", "Mia%", "Mi#a", "M\u{e9}a", "A name too long"] {
+            assert!(s.rename("b", bad).is_err(), "{bad:?}");
+        }
+        s.rename("b", "Mia & Elk").unwrap();
+        assert_eq!((s.summary("b").unwrap().name.as_str(), s.name_of("b").as_deref()), ("Mia & Elk", Some("Mia & Elk")));
+        // nothing else in the save changed, and the kept one is who the next upload must be
+        let (file, want) = (unhex(&s.load("b").unwrap().save).unwrap(), saves::valid_save("Mia & Elk"));
+        assert!(file == want && saves::check(&want, Some(&file)).is_ok() && saves::check(&saves::valid_save("Kite"), Some(&file)).is_err());
+        // its own name in other letters; a name left is free
+        s.rename("b", "MIA & elk").unwrap();
+        assert_eq!(s.name_of("b").as_deref(), Some("MIA & elk"));
+        s.rename("a", "Mia").unwrap();
+        s.rename("b", "Kite").unwrap();
+        assert_eq!(s.name_of("b").as_deref(), Some("Kite"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

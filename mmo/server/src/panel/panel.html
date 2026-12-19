@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Aura server panel</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<form id="login" hidden></form>
+<div id="app" hidden>
+  <header>
+    <h1 id="server-name">Aura</h1>
+    <p id="numbers"></p>
+    <div class="actions">
+      <button id="say">Message everyone</button>
+      <button id="backup">Back up now</button>
+      <button id="logout">Sign out</button>
+    </div>
+  </header>
+  <p id="lost" class="banner" role="alert" hidden></p>
+  <nav id="tabs" aria-label="Panel"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<datalist id="item-list"></datalist>
+<script src="panel.js"></script>
+</body>
+</html>
