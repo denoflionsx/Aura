@@ -601,6 +601,7 @@ its own (`online.cpp:1594-1601`). Ignorable outside event areas.
 | kInventory (34) | `[34, n u8, (category u8, id u16, count u8)×n]` | C → every server peer, on a change (checked every 10 frames) and every 5 s; counts include what Kite wears (mmo-server 5e; `net_presence.cpp`) | dedicated; the mmo server judges gains in its fields (5e1) |
 | kGiveItem / kTakeItem (35/36) | `[t, category u8, id u16, count u8]` = 5 | S → C (`online.cpp:2742-2753`) | from a server (`online.cpp:1300-1306`) |
 | kShop (37) | `[37, npc u16, kind u8, n u8 ≤ 24, (category u8, id u16)×n]` | S → C (`online.cpp:2776-2790`) | from a server (`online.cpp:1307-1320`) |
+| kClass (61) | `[61, class u8, ticket u16]`; the answer `[61, ticket u16, result u8 (0 done, 1 no room in the bag, 2 already it, 3 not in a town, 4 busy), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
 | kAccount (38) | `[38, key u8[16]]` | C → `g_server_peer`, on a kServer with kServerKeeps (`online.cpp:1477-1487`) | dedicated keeping (`online.cpp:1321-1341`) |
 | kCharacter (39) | `[39, what u8, …]`: 0 new, 1 kept (`part u8, parts u8, ≤ 1000 bytes`), 2 saved, 3 refused (`text`) | S → C (`online.cpp:502-518`) | from `g_server_peer` (`online.cpp:1366-1406`) |
 | kCharacterUp (40) | `[40, what u8 (0 first, 1 save, 2 a save the game sends by itself), part u8, parts u8, ≤ 1000 bytes]` | C → S (`online.cpp:2997-3007`) | (`online.cpp:1342-1365`) |

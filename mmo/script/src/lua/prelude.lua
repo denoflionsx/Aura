@@ -247,6 +247,45 @@ function Player.has_item(p, cat, id, n)
     return have ~= nil and have >= k
 end
 
+-- ---- Classes ----
+local CLASSES = { [0] = "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster" }
+local CLASS_WHY = { "bag", "same", "place", "busy" }
+local changes, next_change = {}, 1 -- peer -> { ticket =, fn = }: changes their games haven't answered
+
+-- player:class(): "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm" or
+-- "Wavemaster" (nil before their game has said); player:level().
+function Player.class(p)
+    local c = P.class_level(peer_of(p, "class"))
+    return c and CLASSES[c]
+end
+
+function Player.level(p)
+    local _, n = P.class_level(peer_of(p, "level"))
+    return n
+end
+
+-- player:set_class(class, fn(ok, why, slots, player)): their game changes their class, in a town.
+-- Their weapon, and armour the new class can't wear, go into their bag. fn runs once it's done
+-- (ok true) or refused, nothing changed: why "bag" (slots: how many more they must free), "same"
+-- (it's their class), "place" (not in a town), "busy" (a trade, or another change). It doesn't
+-- run if they leave first.
+function Player.set_class(p, class, fn)
+    local peer = peer_of(p, "set_class")
+    local n
+    for i = 0, 5 do
+        if class == i or type(class) == "string" and string.lower(class) == string.lower(CLASSES[i]) then n = i end
+    end
+    if not n then error("set_class: a class is a name (\"Wavemaster\")", 2) end
+    if fn ~= nil and type(fn) ~= "function" then error("set_class: fn(ok, why, slots, player) is a function", 2) end
+    if changes[peer] then
+        if fn then fn(false, "busy", 0, p) end
+        return
+    end
+    changes[peer] = { ticket = next_change, fn = fn }
+    P.set_class(peer, n, next_change)
+    next_change = next_change % 65535 + 1
+end
+
 local SHOPS = { item = 0, equipment = 1, magic = 2 }
 
 -- npc:open_shop(player, "item" | "equipment" | "magic", {{category, id}, ...}): the vendor menu
@@ -456,6 +495,9 @@ local function place_id(p, what)
     return id
 end
 
+-- server.time(): the time in seconds since 1970 (for waits that outlast a restart).
+function server.time() return P.time() end
+
 -- server.places(): the fields and floors this server runs now.
 function server.places()
     local t = {}
@@ -491,6 +533,7 @@ return {
         local h = player(peer, name)
         if left then
             players[peer] = nil
+            changes[peer] = nil
             for ask, a in pairs(asks) do
                 if a.peer == peer then asks[ask] = nil; ask_count = ask_count - 1 end
             end
@@ -517,6 +560,12 @@ return {
         asks[ask] = nil
         ask_count = ask_count - 1
         return a.fn(choice, players[peer] or a.player)
+    end,
+    class_answer = function(peer, ticket, result, need)
+        local c = changes[peer]
+        if not c or c.ticket ~= ticket then return end
+        changes[peer] = nil
+        if c.fn then return c.fn(result == 0, CLASS_WHY[result], need, players[peer]) end
     end,
     save = save,
     place_event = function(fn, id) local p = place_of(id) if p then return fn(p) end end,

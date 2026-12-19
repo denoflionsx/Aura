@@ -72,6 +72,11 @@ void imoq_dialog_answer(int choice);
    (its NPC's avatar peer, the kind: 0 items, 1 equipment, 2 magic; up to 24 items, category << 16 | id). */
 int imoq_item_order(int* category, int* id, int* count);
 void imoq_inventory(const int* triples, int n);
+/* The next class change a server's script asks for (0 none), and our answer once it's done or
+   refused (need: how many more bag slots the gear coming off needs). */
+enum { IMOQ_CLASS_DONE = 0, IMOQ_CLASS_BAG = 1, IMOQ_CLASS_SAME = 2, IMOQ_CLASS_PLACE = 3, IMOQ_CLASS_BUSY = 4 };
+int imoq_class_order(int* server, int* cls, int* ticket);
+void imoq_class_answer(int server, int ticket, int result, int need);
 int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
 /* Server-side saves (online::character_state and its kin): 0 not with a server that keeps
    characters, 1 waiting for it, 2 it has none of ours, 3 it sent the one it keeps (take: into out,
