@@ -233,7 +233,8 @@ once they're back in a town (they join again), as a change of body does.
    the game's own chat display.
    *Built and tested with two players.* T opens a chat box (overlay); Enter sends the line
    reliably on channel 1. It shows as the game's chat bubble over the speaker and in a short
-   log under the box; lines Kite says through the game's chat menu are sent too. Lines are
+   log under the box. Orders from the game's chat menu ("First Aid!") go to the players in Kite's
+   party, as party chat, and to nobody else (`PC_ChatOpened`, `imoq_chat_order`). Lines are
    printable ASCII, at most 70 characters (the bubble's size).
 4. **Parties.** Invite a nearby real player and gate out together. The leader sends the
    keywords, members load the same field, and each player appears to the others as a party

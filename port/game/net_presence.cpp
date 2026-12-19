@@ -654,13 +654,14 @@ void PC_FaceSay(ccChar* c, const char* m); // port/game/face.cpp
 int g_showing; // a line from the network is being shown (PC_ChatOpened: not to be sent back)
 
 // message.cpp (ccChatMsg::OpenChat): a line said over a character. Kite's, from the game's chat
-// menu, go to the other players too (only while a menu is open: Kite's own shouts, such as the
-// battle orders as a fight starts, stay his). Another player's party member only says what that player
+// menu, are orders to his party ("First Aid!", "Everyone, Standby!"): the players in it get them as
+// party chat, nobody else does (until 2026-12-18 they went to everyone on the server). Only while a
+// menu is open: Kite's own shouts, such as the battle orders as a fight starts, stay his. Another player's party member only says what that player
 // types: the cast member's own lines (arrivals, treasure, battle cries) are dropped (1).
 int PC_ChatOpened(ccChar* c, const char* m)
 {
     if (!g_showing && m && *m && c && c == ccPartyManager.GetMemberChar(0) && imoq_online_active() && ccMenu && ccMenu->menu != -1) {
-        imoq_chat_say(m);
+        imoq_chat_order(m);
     }
     int dropped = !g_showing && c && PC_NetMemberIs(c) ? 1 : 0;
     if (!dropped) {
