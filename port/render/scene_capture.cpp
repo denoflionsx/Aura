@@ -734,8 +734,8 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
             if (pal) texture_palette(tex0, texa, palette);
 
             bool pending = false;
-            if (gs::texrep::active() && pal) {
-                uint32_t bpp = (psm == PSMT4) ? 4u : 8u;
+            uint32_t bpp = (psm == PSMT4) ? 4u : 8u;
+            if (pal && gs::texrep::may_replace_size(w, h, bpp)) {
                 bool dim_match = (rs.texrep_w == w && rs.texrep_h == h && rs.texrep_bpp == bpp);
                 if (dim_match && rs.texrep_state == 2 && rs.texrep_rgba_dec) {
                     // Palette-independent RGBA replacement: no lock, palette hash or re-lookup.
@@ -837,8 +837,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
     dec->rgba.resize(static_cast<size_t>(w) * h * 4);
     decode_texture(tex0, texa, w, h, reinterpret_cast<uint32_t*>(dec->rgba.data()));
 
-    if (gs::texrep::active() && pal) {
-        uint32_t bpp = (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4u : 8u;
+    if (uint32_t bpp = (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4u : 8u; pal && gs::texrep::may_replace_size(w, h, bpp)) {
         thread_local std::vector<uint8_t> idx;
         idx.resize(static_cast<size_t>(w) * h);
         for (uint32_t y = 0; y < h; y++)

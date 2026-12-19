@@ -1731,6 +1731,9 @@ void ccDtMenu::PortMenu()
         if (ml->y > 16) {
             ml->y = 16;
         }
+        if (int row = imoq_dt_cursor(page); row >= 0) { // (a long list went on a page)
+            ml->select = row;
+        }
         if (ml->select >= ml->y) {
             ml->select = ml->y - 1;
         }

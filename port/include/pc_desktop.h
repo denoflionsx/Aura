@@ -25,6 +25,8 @@ void imoq_dt_page_opened(int page);
 /* How many rows page has; row i's label and value (printable ASCII). */
 int imoq_dt_rows(int page);
 void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size);
+/* The row the cursor goes to as page's rows change (a long list's More), once, or -1. */
+int imoq_dt_cursor(int page);
 /* Steps row i's value (dir -1 or 1), or runs an action row: 1 if something changed (saved at once). */
 int imoq_dt_step(int page, int i, int dir);
 int imoq_dt_kind(int page, int i);
