@@ -20,7 +20,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 
 namespace {
 
-const int kWidth = 30;   // characters a line (the info window's: three of them fit qstr[96])
+const int kWidth = 30;   // characters a line (the info window's: three of them fit qstr in menu.cpp)
 const int kLines = 3;
 const int kMaxLines = 24;
 
