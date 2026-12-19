@@ -2176,6 +2176,10 @@ void take_loot()
             if (e.item == 3) {
                 circle_back(e.pos);
             }
+            else if (e.item == 4) { // a field's box another party opened: no roll here
+                ps2_log("[loot] another party opened the box at %.0f %.0f", e.pos[0], e.pos[1]);
+                open_copy(e.pos);
+            }
             else {
                 used_here(e.item, e.pos);
             }
