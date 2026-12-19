@@ -1,0 +1,38 @@
+# The mmo server's tests on every push and pull request (online only: mmo/ isn't on main). They
+# need no game data: the tests that read a real base skip without IMOQ_MMO_BASE. main's ci.yml
+# checks the game, the runtime tests and Studio.
+name: MMO server
+
+on:
+  push:
+    branches: [online]
+  pull_request:
+    paths: ['mmo/**', 'third_party/lua', '.github/workflows/mmo.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mmo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: MMO server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lua (the script crate builds it)
+        run: git submodule update --init --depth 1 third_party/lua
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mmo/target
+          key: mmo-${{ runner.os }}-${{ hashFiles('mmo/Cargo.lock') }}
+          restore-keys: mmo-${{ runner.os }}-
+      - name: Test
+        run: cargo test --manifest-path mmo/Cargo.toml --workspace --locked
