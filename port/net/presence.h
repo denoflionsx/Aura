@@ -92,9 +92,11 @@ int imoq_character_reply(char* why, int size);
    guests); the size for imoq_presence_remotes' lists and the town avatars. */
 #define IMOQ_MAX_REMOTES 31
 
-/* Chat: a line Kite said (the game's chat menu) for the others; the next line to show as a
-   bubble (peer, or -1 for our own Kite), 0 when there is none. */
+/* Chat: a line for everyone; an order Kite gave in the game's chat menu, for the players in his
+   party (party chat), kept to this game without any; the next line to show as a bubble (peer, or
+   -1 for our own Kite), 0 when there is none. */
 void imoq_chat_say(const char* text);
+void imoq_chat_order(const char* text);
 void imoq_party_notice(const char* text); /* a system line in the chat window */
 int imoq_chat_take(int* peer, char* text, int size);
 
