@@ -121,7 +121,12 @@ done
 python3 -I tools/release.py --out dist/release --base /path/to/base.zip --server-base /path/to/server-base.zip
 ```
 
-The packager configures `-DIMOQ_TEST_SWITCHES=OFF`. For a test build, see [testing](testing.md).
+The smoke test uses the game's `base.zip` and a separate [server archive](mmo-admins.md#starting-it).
+Keep both private. It defaults to testing the Windows build on WSL. Pass `--smoke-platform linux-x64` or
+`--smoke-platform linux-arm64` to test the Linux build for your host architecture.
+The release includes the game and Studio, server tools, update manifests, licenses and a staged [website](../site/README.md).
+Use `--no-web` to omit the site or `--no-smoke` to package without game data. For a single development package, run
+`python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
 The archives include the SDL game, Aura Studio and third-party licenses. Use a single target such as
 `linux-arm64` in place of `all` to package only that build. Build the [browser player](web.md) separately.
@@ -175,7 +180,7 @@ F7 opens Kite's appearance settings (`imoq_look.txt`). In **Aura Settings → Ga
 
 **Aura Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area, Without the server or Without both to leave those out, or Off (`imoq.ini`: `discord = no-area`, `no-server`, `no-area-server` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter. Online it also shows how many players your party has, without naming them, and the server's name if the public lobby (`dothack.online`) lists it and you joined from the lobby's list. Otherwise it says only that you're online: never an address, or the name of a player's own game.
 
-**PC Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
+On such a server, and with the server shown, friends get Discord's **Join** button (until the party is full: Discord offers none then). It hands their game the server's name and its number in the lobby's list; their game looks it up there and joins as if they had picked it. A game that's in The World asks first, and joins once the player has logged out; one in another session asks before leaving it. So that Discord can start a game that isn't running, Aura registers `discord-APPLICATION://` for the current user when it first reaches the Discord app (Windows: `HKCU\Software\Classes`; Linux: `~/.local/share/applications` and `xdg-mime`), with `--folder` giving the folder it ran in. With `IMOQ_DISCORD_PIPE` set it registers nothing, unless `IMOQ_DISCORD_APP` gives a test's own ID.
 
 Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
 
@@ -217,7 +222,8 @@ ARM64 and WebAssembly run the portable VU interpreter. On x64, `IMOQ_VU_JIT=0` s
 | Build server tools and packages | `sh tools/build_mmo.sh package` |
 | Serve a local update | `python3 tools/update_server.py --dir dist/release` |
 | Look up items and weather | `tools/item_db.py`, `tools/field_weather.py` |
-| Extract textures | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py` |
+| Inspect textures and color masks | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py`, `tools/look_server.py` |
+| Regenerate appearance tables | `tools/look_tables.py` |
 | Extract animation clips | `tools/make_motion_kit.py` |
 | Remake the towns' holiday decorations (models in `port/holiday/`) | `tools/make_holiday_set.py` |
 | Redraw the game's icon (the Aura mark) | `tools/make_aura_icon.py` |

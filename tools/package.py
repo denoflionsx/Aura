@@ -176,21 +176,31 @@ def package(platform, args, version, commit, built):
     suffix = ".exe" if windows else ""
     target = TARGETS[platform]
     out = args.out.resolve()
-    preset = platform.removesuffix("-x64") + ("" if windows else "-release")
-    build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
-    if not args.no_build:
-        switches = "ON" if args.test_switches else "OFF"
-        command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
-        subprocess.run(command, cwd=ROOT, check=True)
-        subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
-        subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
-    binaries = game_files(build, "imoq" + suffix)
-    binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
-    name = f"Aura-{version}-{platform}"
-    if windows and (build / "imoq.debug").is_file():
-        symbols = (args.symbols or out) / (name + "-symbols") / "game"
-        symbols.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(build / "imoq.debug", symbols)
+    if args.server:
+        if not args.no_build:
+            subprocess.run(["sh", "tools/build_mmo.sh", platform], cwd=ROOT, check=True)
+        programs = ("imoq_mmo", "imoq_mmo_lobby", "imoq_mmo_bot")
+        binaries = [ROOT / "mmo/target" / target / "release" / (name + suffix) for name in programs]
+        docs = [ROOT / "docs/mmo-admins.md", ROOT / "mmo/imoq_mmo.ini.example"]
+        name = f"Aura-server-{version}-{platform}"
+    else:
+        preset = platform.removesuffix("-x64") + ("" if windows else "-release")
+        build = args.build_dir or ROOT / "build" / (preset + "-game" if windows else preset)
+        if not args.no_build:
+            # (the testing switches only with --test-switches: the release's smoke test build)
+            switches = "ON" if args.test_switches else "OFF"
+            command = ["cmake", "--preset", preset, "-B", build, "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={switches}"]
+            subprocess.run(command, cwd=ROOT, check=True)
+            subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
+            subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
+        binaries = game_files(build, "imoq" + suffix)
+        binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
+        docs = [ROOT / "imoq.ini.example"]
+        name = f"Aura-{version}-{platform}"
+        if windows and (build / "imoq.debug").is_file():
+            symbols = (args.symbols or out) / (name + "-symbols") / "game"
+            symbols.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(build / "imoq.debug", symbols)
 
     for binary in binaries:
         check_binary(binary, platform)

@@ -617,6 +617,28 @@ int PC_NetAvatarChar(ccChar* c)
     return 0;
 }
 
+// ui_state.cpp (game.npcs, issue #25): other players' avatars, as their names show over them (not
+// while mostly warped away), up to max; their peers in peers. They aren't on the command list
+// game.npcs walks (create takes them off it, so Action doesn't reach them); a server's script
+// NPCs are on it already and left out here.
+int PC_NetAvatarList(ccChar** chars, int* peers, int max)
+{
+    if (!g_init) {
+        return 0;
+    }
+    int n = 0;
+    for (int i = 0; i < kSlots && n < max; i++) {
+        const Slot& s = g_slots[i];
+        if (s.peer < 0 || s.peer >= IMOQ_NPC_PEER_BASE || !s.pc || s.owner != g_entCtrl || s.pc->transrate < 0.5f) {
+            continue;
+        }
+        chars[n] = (ccChar*)s.pc;
+        peers[n] = s.peer;
+        n++;
+    }
+    return n;
+}
+
 // message.cpp (ccChatMsg::Disp): how high over c its chat bubble goes. The game uses 0.9 of the
 // character's height; Kite's is his own, so in another body his bubble goes just above that
 // body's top instead (other players' avatars carry a height that puts theirs over the name).
@@ -633,13 +655,14 @@ void PC_FaceSay(ccChar* c, const char* m); // port/game/face.cpp
 int g_showing; // a line from the network is being shown (PC_ChatOpened: not to be sent back)
 
 // message.cpp (ccChatMsg::OpenChat): a line said over a character. Kite's, from the game's chat
-// menu, go to the other players too (only while a menu is open: Kite's own shouts, such as the
-// battle orders as a fight starts, stay his). Another player's party member only says what that player
+// menu, are orders to his party ("First Aid!", "Everyone, Standby!"): the players in it get them as
+// party chat, nobody else does (until 2026-12-18 they went to everyone on the server). Only while a
+// menu is open: Kite's own shouts, such as the battle orders as a fight starts, stay his. Another player's party member only says what that player
 // types: the cast member's own lines (arrivals, treasure, battle cries) are dropped (1).
 int PC_ChatOpened(ccChar* c, const char* m)
 {
     if (!g_showing && m && *m && c && c == ccPartyManager.GetMemberChar(0) && imoq_online_active() && ccMenu && ccMenu->menu != -1) {
-        imoq_chat_say(m);
+        imoq_chat_order(m);
     }
     int dropped = !g_showing && c && PC_NetMemberIs(c) ? 1 : 0;
     if (!dropped) {

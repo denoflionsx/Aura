@@ -18,7 +18,9 @@ cargo test --manifest-path mmo/Cargo.toml --workspace --locked
 cargo test --manifest-path studio/Cargo.toml --workspace --locked
 ```
 
-GitHub Actions runs these on every push to main or online and on every pull request (`.github/workflows/ci.yml`: the runtime tests, a Linux game build without movies or paraLLEl-GS, and Studio's tests). On online, `mmo.yml` also runs the mmo server's tests. Nothing that needs game data runs there. Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on an SDL game build to exercise Lua and drawing.
+GitHub Actions runs these on every push to main or online and on every pull request (`.github/workflows/ci.yml`: the runtime tests, a Linux game build without movies or paraLLEl-GS, and Studio's tests). On online, `mmo.yml` also runs the mmo server's tests. Nothing that needs game data runs there. Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
+
+ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` ([translations](translations.md)).
 
 ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; and that `lang/french`, `german`, `italian` and `spanish` translate each one in a form that fits; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` and update those four ([translations](translations.md)).
 
@@ -401,8 +403,8 @@ runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` wi
 renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
 on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
 opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
-while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
-on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. `--warp-to`
+in a field or dungeon (with `--warp-to 17 --debug-strong` on the host the guest follows it there;
+while no member is in the same place the item is the host's at once, with no roll to choose in); `game.loot` and the `[loot]` lines show them. `--warp-to`
 goes by the area's own server's town first and the guest doesn't come along to it, so start both from a save
 whose last town is on that server (area 17: the first; the runner's `vol1_g12`), or the guest ends up
 alone in another server's field. A party fight that a player hosts: the runner hosts and leads

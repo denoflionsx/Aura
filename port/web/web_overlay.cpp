@@ -16,6 +16,7 @@
 #include "net/online.h"
 #include "host/settings.h"
 #include "host/ui_mods.h"
+#include "ps2/auto_attack.h"
 #include "ps2/ps2_log.h"
 #include "ps2/text_input.h"
 #include "ps2/ui_state_host.h"
@@ -27,7 +28,6 @@
 
 #include "ps2/actions.h"
 #include "ps2/targeting.h"
-#include "ps2/auto_attack.h"
 
 #include <imgui.h>
 #include <imgui_impl_wgpu.h>
@@ -504,6 +504,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     }
     bool loot = !loot_offers.empty();
     bool toasts = host::overlay::pickup_toasts_update();
+    bool connection = ou::connection_notice_update();
     bool auto_marker = host::overlay::auto_attack_marker_wanted();
     bool online_windows = ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible;
     ImGuiIO& io = ImGui::GetIO();
@@ -564,6 +565,9 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     }
     if (toasts) {
         host::overlay::draw_pickup_toasts();
+    }
+    if (connection) {
+        ou::draw_connection_notice();
     }
     if (auto_marker) {
         host::overlay::draw_auto_attack_marker();

@@ -6,8 +6,10 @@ mod build_base;
 mod content;
 mod field;
 mod guard;
+mod logins;
 mod looks;
 mod moves;
+mod panel;
 mod proto;
 mod roles;
 mod saves;
@@ -43,6 +45,10 @@ const FRAMES_PER_STEP: u64 = (FRAMES_PER_SECOND / imoq_world::FRAMES_PER_SECOND)
 /// (both whole numbers of steps: places are only looked at then).
 const SNAPSHOT_FRAMES: u64 = 2 * FRAMES_PER_STEP;
 const SERVE_FRAMES: u64 = 2 * FRAMES_PER_SECOND as u64;
+/// A game that sends no state for this long in a field the server runs is quiet (`Conn::heard`):
+/// enemies don't choose its player (`Player::quiet`) until it's heard again. (Its player's place
+/// here is stale: enemies downed a still copy of a player whose game, unheard, fought on.)
+const QUIET_FRAMES: u64 = 5 * FRAMES_PER_SECOND as u64;
 /// A field nobody has been in for a minute closes (its enemies with it).
 const FIELD_CLOSE_FRAMES: u32 = 60 * imoq_world::FRAMES_PER_SECOND; // (its own steps)
 /// How long the story waits at a step that brings a boss in for the owner's party to reach the
@@ -189,6 +195,9 @@ struct Args {
     check_start: bool,
     /// The staff's commands by role (`--moderator-commands` and its kin).
     permits: roles::Permits,
+    /// The admin panel's TCP port (None: no panel) and address (panel.rs).
+    panel_port: Option<u16>,
+    panel_bind: std::net::Ipv4Addr,
 }
 
 fn usage() -> ! {
@@ -201,6 +210,7 @@ fn usage() -> ! {
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
+         \x20               [--panel-port N] [--panel-bind IPv4]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
     );
@@ -214,7 +224,7 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
-    "moderator-commands", "gm-commands", "admin-commands",
+    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
 
@@ -282,6 +292,8 @@ impl Default for Args {
             update_auto: false,
             check_start: false,
             permits: roles::Permits::default(),
+            panel_port: None,
+            panel_bind: std::net::Ipv4Addr::LOCALHOST,
         }
     }
 }
@@ -339,6 +351,8 @@ fn args() -> Args {
             "--moderator-commands" => permits.push((roles::Role::Moderator, v())),
             "--gm-commands" => permits.push((roles::Role::GameMaster, v())),
             "--admin-commands" => permits.push((roles::Role::Admin, v())),
+            "--panel-port" => a.panel_port = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
+            "--panel-bind" => a.panel_bind = v().parse().unwrap_or_else(|_| usage()),
             "--check-start" => a.check_start = true,
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
@@ -457,6 +471,12 @@ struct Conn {
     /// The place the server last put them in (its field's key), whether or not it runs it.
     place_key: Option<Key>,
     state: Option<State>,
+    /// The frame their last state was taken (`QUIET_FRAMES`), and since when they've been quiet.
+    heard: u64,
+    quiet_since: Option<u64>,
+    /// Quiet spells and states arriving out of order, logged so far.
+    quiet_logged: u32,
+    stale_states: u32,
     /// The field or dungeon floor they are in, if this server owns it.
     field: Option<Key>,
     /// Their character's key in the store, once they chose one.
@@ -474,6 +494,8 @@ struct Conn {
     left_town: Option<u64>,
     /// Their Zeit Statue best times, once needed (the account's, else the game's starting list).
     time_ranks: Option<store::TimeRanks>,
+    /// Their character's used Springs of Myst (`Account::springs`), read when it's chosen.
+    springs: Vec<[i32; 2]>,
     /// Their character's story as the server keeps it (milestone 7b), once their account is known.
     story: Option<Story>,
     /// Their account's role, as the other games show it (roles.rs).
@@ -534,6 +556,8 @@ struct Server {
     looks: looks::Looks,
     /// Its own updates.
     updates: updates::Updates,
+    /// The admin panel, when there is one.
+    panel: Option<panel::Panel>,
     /// Which role each staff command needs, and who is muted (roles.rs).
     permits: roles::Permits,
     muted: roles::Muted,
@@ -675,6 +699,11 @@ impl Server {
         h.sync_places(views);
         for (p, id) in fields {
             h.player_field(p, id);
+        }
+        for (&p, c) in &self.conns {
+            if let Some(i) = &c.info {
+                h.player_class(p, i.job, i.level);
+            }
         }
         for (id, kind, by, at) in kills {
             h.kill(id, kind, by, at);
@@ -822,6 +851,7 @@ impl Server {
                 if let Some(h) = &mut self.scripts {
                     h.player_left(peer);
                 }
+                self.fights_left(peer);
                 self.leave_field(peer);
                 self.offers.retain(|o| o.to != peer);
                 if let Some(o) = self.stories.get_mut(&peer) {
@@ -912,6 +942,7 @@ impl Server {
         // to one of the fields
         if let Some(key) = self.fields.iter().find(|(_, f)| f.peer == to).map(|(k, _)| *k) {
             let place = key.place();
+            let party = if data[0] == proto::K_LOOT { self.party_in(peer) } else { Vec::new() }; // (who rolls with them)
             let f = self.fields.get_mut(&key).unwrap();
             let outs = match data[0] {
                 proto::K_AFFECT => Affect::parse(&data).map(|a| f.take_affect(peer, &a)).unwrap_or_default(),
@@ -938,10 +969,34 @@ impl Server {
                         }
                         outs
                     }
-                    Some(l) => f.take_loot(peer, l),
+                    Some(l @ proto::Loot::Spring { .. }) => {
+                        // A spring the character used on an earlier visit gives nothing: the server's
+                        // own record of it, as the game's save keeps one (`SetFountain`, `CheckFountain`).
+                        let c = self.conns.get_mut(&peer).unwrap();
+                        let spring = [key.zone, c.state.map_or(0, |s| s.server as i32)];
+                        if c.springs.contains(&spring) {
+                            f.spring_spent.insert(peer);
+                        }
+                        else {
+                            f.spring_spent.remove(&peer);
+                        }
+                        let outs = f.take_loot(peer, &party, l);
+                        if f.spring_gave(peer) && store::add_spring(&mut c.springs, spring) && self.args.keep {
+                            if let Some(k) = c.key.clone() {
+                                let mut account = self.store.load(&k).unwrap_or(store::Account { key: k.clone(), ..Default::default() });
+                                account.springs = c.springs.clone();
+                                if self.store.save(&account).is_err() {
+                                    log(&format!("characters: {}'s used springs couldn't be written", c.name));
+                                }
+                            }
+                        }
+                        outs
+                    }
+                    Some(l) => f.take_loot(peer, &party, l),
                     None => Vec::new(),
                 },
                 proto::K_COND_UP => proto::parse_cond_up(&data).map(|(c, n)| f.take_cond_up(peer, c, &n)).unwrap_or_default(),
+                proto::K_AI => proto::parse_ai(&data).map(|m| f.take_ai(peer, &m)).unwrap_or_default(),
                 proto::K_INVENTORY => proto::parse_inventory(&data).map(|l| f.take_inventory(peer, &l)).unwrap_or_default(),
                 proto::K_FIELD_KINDS => match proto::parse_field_kinds(&data) {
                     Some(k) if f.is_floor() && k.zone == place.zone && k.floor == place.floor => f.take_floor_kinds(peer, &k.kinds, k.volume, k.dungeon),
@@ -987,9 +1042,15 @@ impl Server {
             }
             proto::K_STATE => {
                 if let (Some(s), Some(c)) = (State::parse(&data), self.conns.get_mut(&peer)) {
-                    if c.state.is_some_and(|old| (s.time_ms.wrapping_sub(old.time_ms) as i32) <= 0) {
-                        return; // (an older one, arriving late)
+                    if let Some(old) = c.state.filter(|old| (s.time_ms.wrapping_sub(old.time_ms) as i32) <= 0) {
+                        // (an older one, arriving late)
+                        c.stale_states += 1;
+                        if c.stale_states <= 20 || c.stale_states % 500 == 0 {
+                            log(&format!("player {peer}'s state dropped: older than the last ({} ms, was {} ms; {} so far)", s.time_ms, old.time_ms, c.stale_states));
+                        }
+                        return;
                     }
+                    c.heard = self.frame;
                     if c.state.map_or(true, |old| old.area == 0) && s.area != 0 {
                         c.left_town = Some(self.frame); // (mother.cpp: gameCnt[2] from a town)
                     }
@@ -1159,6 +1220,11 @@ impl Server {
             proto::K_DIALOG_ANSWER if data.len() == 4 => {
                 if let Some(h) = &mut self.scripts {
                     h.answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3]);
+                }
+            }
+            proto::K_CLASS if data.len() == 5 => {
+                if let Some(h) = &mut self.scripts {
+                    h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
                 }
             }
             proto::K_INVENTORY => {
@@ -1347,7 +1413,9 @@ impl Server {
         self.offers.retain(|o| o.from_key != key); // (back since: they play the character as it was kept)
         let mut account = self.store.load(&key);
         let story = account.as_mut().and_then(|a| self.kept_story(a));
+        let springs = account.as_ref().map(|a| a.springs.clone()).unwrap_or_default();
         let Some(c) = self.conns.get_mut(&peer) else { return };
+        c.springs = springs;
         if let (Some(h), None) = (&mut self.scripts, &c.key) {
             h.player_joined(peer, &c.name);
             h.player_account(peer, &key);
@@ -1543,7 +1611,11 @@ impl Server {
                 o.settling = Some(frame);
                 o.unlisted()
             });
-            f.enter(p);
+            let refreshed = f.enter(p);
+            if refreshed > 0 {
+                log(&format!("{}: {refreshed} cleared spot(s) ready again: nobody was here", f.name()));
+            }
+            f.reported.insert(peer, s.pos);
             c.field = Some(key);
             log(&format!("{} is in {} ({} there)", c.name, f.name(), f.players.len()));
             // what their story's steps made here before the field opened
@@ -1603,6 +1675,7 @@ impl Server {
     fn track(&mut self, peer: Peer, key: Key, s: State) {
         let Some(f) = self.fields.get_mut(&key) else { return };
         let pos = f.unwrap_pos(peer, s.pos);
+        f.reported.insert(peer, s.pos);
         f.zone.move_player(peer as PlayerId, pos, s.yaw);
         let arriving = f.arriving(peer);
         if let Some(p) = f.zone.player_mut(peer as PlayerId) {
@@ -1615,6 +1688,8 @@ impl Server {
     }
 
     fn leave_field(&mut self, peer: Peer) {
+        // (a story fight left behind, its enemy alive: a wipe's gate out to town, a warp away)
+        self.fights_left(peer);
         let Some(c) = self.conns.get_mut(&peer) else { return };
         if let Some(key) = c.field.take() {
             if let Some(f) = self.fields.get_mut(&key) {
@@ -2003,9 +2078,40 @@ impl Server {
         if self.frame % FRAMES_PER_STEP != 0 {
             return;
         }
+        self.quiet_check();
         let keys: Vec<Key> = self.fields.keys().copied().collect();
         for key in keys {
             self.guarded_field_step(key);
+        }
+    }
+
+    /// Players whose games went quiet in a field the server runs (`QUIET_FRAMES`): off its
+    /// enemies' target list until heard again; both logged.
+    fn quiet_check(&mut self) {
+        let frame = self.frame;
+        for (&peer, c) in self.conns.iter_mut() {
+            let Some(f) = c.field.and_then(|k| self.fields.get_mut(&k)) else {
+                c.quiet_since = None;
+                continue;
+            };
+            let name = f.name();
+            let Some(p) = f.zone.players.iter_mut().find(|p| p.id == peer as PlayerId) else { continue };
+            let quiet = frame >= c.heard + QUIET_FRAMES;
+            if quiet == p.quiet {
+                continue;
+            }
+            p.quiet = quiet;
+            if quiet {
+                c.quiet_since = Some(c.heard);
+                c.quiet_logged += 1;
+                if c.quiet_logged <= 20 || c.quiet_logged % 100 == 0 {
+                    log(&format!("{}: player {peer}'s game went quiet (no state for {} s, last at {:.0},{:.0} hp {}): off the target list", name, (frame - c.heard) / FRAMES_PER_SECOND as u64, p.pos[0], p.pos[1], p.hp));
+                }
+            } else if let Some(since) = c.quiet_since.take() {
+                if c.quiet_logged <= 20 || c.quiet_logged % 100 == 0 {
+                    log(&format!("{}: player {peer}'s game heard again after {:.1} s: back on the target list", name, (frame - since) as f32 / FRAMES_PER_SECOND as f32));
+                }
+            }
         }
     }
 
@@ -2155,6 +2261,7 @@ impl Server {
                 log(&format!("story: player {p}'s game is at area {} field {} dungeon {} part {} (phase {})", here[0], here[1], here[2], here[3], facts.phase));
                 o.ev_place = here;
                 o.place_notes.clear();
+                // (o.fights stays: `leave_field` settles them, the field's enemies still there)
                 o.ev_pos.clear(); // (a new scene's event positions)
                 o.held_entries.clear();
                 // an event dungeon's own (`SetEventData`: its edit gimmicks of type 2), first
@@ -2342,8 +2449,34 @@ impl Server {
     }
 
     /// An event's portal or enemies, made in the field the server runs for the story's owner.
+    /// A player who leaves that field mid-fight (dropped out: a crash, a closed window; or gone
+    /// from it: the party's wipe gates them out to town, a warp) leaves each step here whose enemy
+    /// or boss still lives unplayed, so it plays again next time. Their game would never have
+    /// saved it (a PS2 saves only in town), and the step after it waits for that enemy gone: kept
+    /// played, the fight counted as won when they came back (data bug, 14.9, 2026-12-15; after a
+    /// wipe, 2026-12-18).
+    fn fights_left(&mut self, peer: Peer) {
+        let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else { return };
+        let (Some(f), Some(o)) = (self.fields.get(&key), self.stories.get_mut(&peer)) else { return };
+        let alive = f.story_enemies();
+        let boss = f.zone.boss.as_ref().filter(|b| !b.down()).map(|b| b.code);
+        for &(grp, ev, ty, code) in &o.fights {
+            let lives = if ty == 7 { boss == Some(code) } else { alive.iter().any(|&(t, id)| t & (1 << ty) != 0 && id == code) };
+            if lives && o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev)) {
+                o.runner.story.set_event_bit(grp, imoq_world::story::step_bit(ev), false);
+                log(&format!("story: player {peer} left with {grp}.{ev}'s enemy {code} alive: it plays again next time"));
+            }
+        }
+        o.fights.clear();
+    }
+
     fn make_entry(&mut self, peer: Peer, grp: i32, ev: usize, e: &imoq_world::story::Effect) {
         use imoq_world::story::Effect;
+        if let (Effect::Entry { ty, code, .. }, Some(o)) = (e, self.stories.get_mut(&peer)) {
+            if !o.fights.contains(&(grp, ev, *ty, *code)) {
+                o.fights.push((grp, ev, *ty, *code));
+            }
+        }
         match *e {
             Effect::Portal { ty, code, marker, param } => self.event_entry(peer, grp, ev, marker, |f, pos, _| f.event_portal(pos, ty, code, param)),
             Effect::Entry { ty: 7, code, .. } => {
@@ -2480,6 +2613,7 @@ fn main() {
     s.updates.at_start();
     s.load_bbs();
     s.start_scripts();
+    s.start_panel();
     log("console: help lists its commands; Ctrl-C stops cleanly");
     s.run();
     if s.updates.restart {
@@ -2593,6 +2727,7 @@ impl Server {
             guard: guard::Guard::default(),
             looks: looks::Looks::default(),
             updates,
+            panel: None,
             permits,
             muted,
         })

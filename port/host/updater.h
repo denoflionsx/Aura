@@ -23,6 +23,7 @@ struct State {
     std::string installed; // Empty for development builds.
     std::string latest, notes, error;
     uint64_t size = 0, got = 0;
+    bool automatic = false; // the check at start (update-check), not the Updates page's
 };
 
 State state();

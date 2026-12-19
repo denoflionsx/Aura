@@ -5,6 +5,31 @@
 
 use imoq_data::world::{BoxItem, EventArea, WordParam, WorldTables};
 
+// Volumes 1 and 2 use enelist.cpp's early event lists in place of Quarantine's.
+const EARLY_EVENT_LISTS: [[i32; 130]; 3] = [
+    [
+        130, 219, 185, 268, 151, 67, 189, 19, 130, 80, 151, 268, 1, 151, 67, 268, 151, 67, 189, 117, 19, 151, 268, 117, 151, 189,
+        252, 171, 228, 194, 271, 252, 228, 171, 271, 187, 280, 139, 183, 14, 271, 194, 187, 183, 139, 271, 187, 90, 105, 187, 240, 183,
+        105, 87, 90, 105, 199, 14, 240, 87, 199, 220, 187, 87, 105, 199, 240, 49, 220, 223, 199, 175, 49, 122, 223, 220, 49, 81,
+        175, 113, 49, 223, 5, 37, 220, 223, 5, 37, 223, 220, 5, 37, 246, 230, 144, 168, 287, 83, 246, 83, 168, 152, 287, 83,
+        233, 71, 106, 56, 10, 82, 71, 106, 10, 226, 51, 281, 241, 2, 36, 186, 20, 241, 2, 241, 20, 249, 231, 274, 20, 241,
+    ],
+    [
+        240, 122, 223, 220, 49, 81, 220, 223, 5, 37, 223, 220, 179, 51, 118, 3, 233, 226, 51, 281, 269, 179, 38, 281, 269, 179,
+        38, 281, 269, 179, 38, 281, 269, 179, 38, 68, 12, 269, 186, 68, 36, 38, 186, 36, 12, 20, 38, 196, 15, 181, 284, 196,
+        234, 186, 20, 241, 2, 36, 249, 241, 2, 231, 20, 241, 23, 249, 274, 231, 241, 23, 274, 162, 231, 241, 23, 190, 274, 221,
+        195, 23, 158, 282, 190, 195, 221, 123, 158, 282, 190, 195, 221, 123, 282, 145, 272, 123, 7, 145, 160, 272, 85, 7, 222, 160,
+        145, 85, 188, 56, 180, 82, 160, 188, 56, 82, 180, 172, 56, 188, 107, 198, 275, 52, 93, 198, 172, 10, 82, 71, 106, 10,
+    ],
+    [
+        56, 10, 82, 71, 106, 10, 6, 120, 69, 39, 169, 6, 120, 69, 39, 247, 285, 24, 106, 56, 10, 106, 71, 10, 50, 227,
+        39, 98, 285, 197, 98, 285, 192, 197, 161, 227, 98, 192, 161, 39, 98, 21, 192, 161, 227, 21, 153, 254, 153, 196, 169, 21,
+        254, 196, 119, 108, 153, 242, 254, 15, 119, 15, 242, 196, 153, 181, 196, 234, 15, 153, 284, 181, 234, 196, 284, 4, 234, 40,
+        4, 232, 86, 40, 4, 232, 40, 270, 232, 173, 40, 86, 270, 159, 250, 40, 121, 25, 159, 250, 25, 16, 250, 207, 25, 16,
+        121, 163, 25, 25, 182, 8, 29, 253, 97, 182, 253, 97, 182, 70, 30, 70, 41, 97, 70, 11, 107, 212, 52, 275, 198, 93,
+    ],
+];
+
 /// The game's field generator (`fieldrand`, world_man.cpp): every field and dungeon roll.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldRand {
@@ -36,6 +61,7 @@ impl FieldRand {
 pub struct FieldCode {
     pub words: [i32; 3],
     pub server: i32,
+    pub volume: i32,
     pub field_type: i32,
     pub dungeon_size: i32,
     pub weather: i32,
@@ -176,6 +202,7 @@ impl FieldCode {
         Some(FieldCode {
             words,
             server,
+            volume: stand.vol,
             field_type: wp.field_type,
             dungeon_size: wp.dungeon_size,
             weather: wp.weather,
@@ -306,13 +333,36 @@ impl FieldCode {
         const RANGE: usize = 3; // ccRegisterEnemyRange
         let (attr, rank) = self.enemy_rank();
         let rank = rank + bonus;
-        let Some(list) = usize::try_from(self.server).ok().and_then(|s| t.enemy_lists.get(s)).and_then(|l| l.get(attr)) else {
-            return Vec::new();
+        let Ok(server) = usize::try_from(self.server) else { return Vec::new() };
+        let list: &[i32] = if matches!(self.volume, 1 | 2) && attr == 6 && server < EARLY_EVENT_LISTS.len() {
+            &EARLY_EVENT_LISTS[server]
+        } else {
+            let Some(list) = t.enemy_lists.get(server).and_then(|lists| lists.get(attr)) else { return Vec::new() };
+            list
         };
         if list.len() < RANGE {
-            return list.clone();
+            return list.to_vec();
         }
         let start = (rank.max(0) as usize).min(list.len() - RANGE);
         list[start..start + RANGE].to_vec()
+    }
+}
+
+#[test]
+fn only_early_story_areas_use_their_own_encounters() {
+    let mut tables = WorldTables::default();
+    tables.words = (0..3).map(|part| (part, vec![WordParam { id: part.into(), ..Default::default() }])).collect();
+    tables.enemy_lists = vec![vec![vec![1, 2, 3]; 7]; 4];
+    for (server, rank, expected) in [(0, 0, [130, 219, 185]), (1, 41, [38, 186, 36]), (2, 42, [192, 161, 227]), (3, 0, [1, 2, 3])] {
+        for vol in 1..=4 {
+            let mut field = FieldCode::generate_in(&tables, [0, 1, 2], server, StandIns { vol, ..Default::default() }).unwrap();
+            assert_eq!(field.enemy_kinds(&tables), [1, 2, 3]);
+            field.event_area = 14;
+            field.event_enemy = Some(rank);
+            assert_eq!(field.enemy_kinds(&tables), if vol <= 2 { expected } else { [1, 2, 3] });
+            if server == 0 && vol <= 2 {
+                assert_eq!(field.enemy_kinds_at(&tables, 200), [274, 20, 241]);
+            }
+        }
     }
 }

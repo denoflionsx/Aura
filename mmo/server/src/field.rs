@@ -26,6 +26,7 @@
 
 use imoq_net::Peer;
 use crate::proto::{self, Affect, EnemyEntry, Place};
+use imoq_data::stats::Gear;
 use imoq_data::Tables;
 use imoq_world::dungeon::{Dungeon, GimKind};
 use imoq_world::fieldgen::FieldCode;
@@ -74,6 +75,10 @@ pub const LOOT_FRAMES: u64 = 30 * FRAMES_PER_SECOND as u64;
 /// opener (an opening reaches a box 120 away, with slack for their report's lag).
 pub const BOX_NEAR: f32 = 80.0;
 pub const BOX_REACH: f32 = 800.0;
+/// How near a Spring of Myst a player's game must say they were: the game lets Action reach it
+/// from its width (500) + 300 + the player's (45) from its middle (gamectrl.cpp), and the server's
+/// copy of where they stand can be a few steps behind.
+pub const SPRING_REACH: f32 = 1200.0;
 /// How near a statue's place its user's game must say it was (a large model).
 pub const STATUE_NEAR: f32 = 300.0;
 /// A place's script enemies, at most (the engine's kMaxSpawned).
@@ -147,6 +152,8 @@ pub struct HpWatch {
     pub ai_hits: Vec<u64>,
     /// Hits the zone refused (out of reach, ...), logged so far.
     pub hits_refused: u32,
+    /// Hits on an enemy id the field doesn't have (gone, or their game's ids not the server's).
+    pub hits_unknown: u32,
     /// SP reports not taken, logged so far.
     pub sp_refused: u32,
 }
@@ -182,14 +189,21 @@ pub struct FloorState {
     pub statue: bool,
 }
 
-/// A roll for a box's item among the players here (online.cpp: LootRoll).
+/// A roll for a box's item among its opener's party here (online.cpp: LootRoll).
 pub struct Roll {
     pub id: u16,
     pub item: i32,
     pub name: String,
     pub players: Vec<Peer>,
+    /// Who hears the result: the opener and their party, as the box was opened.
+    pub party: Vec<Peer>,
     pub choices: std::collections::BTreeMap<Peer, u8>,
     pub started: u64,
+}
+
+/// A player and the others in their party, the player first.
+fn with_party(peer: Peer, party: &[Peer]) -> Vec<Peer> {
+    std::iter::once(peer).chain(party.iter().copied().filter(|&p| p != peer)).collect()
 }
 
 /// What a spawner is.
@@ -248,6 +262,11 @@ pub struct Field {
     pub dungeon: Option<Dungeon>,
     /// A dungeon floor's players' rooms, as last told to them (kServe with that block).
     pub rooms: std::collections::BTreeMap<Peer, i8>,
+    /// Where each player's game last said they were, in its own coordinates. The server's copy
+    /// (`unwrap_pos`) runs on across the seams, any number of field sizes away after a long walk
+    /// one way; what is sent to a game goes in the copy nearest this (`for_game`), as its own
+    /// folding takes back only one field size (an untargetable enemy, a field away).
+    pub reported: std::collections::BTreeMap<Peer, [f32; 3]>,
     /// The virtual peer it speaks as.
     pub peer: Peer,
     pub zone: Zone,
@@ -274,7 +293,7 @@ pub struct Field {
     /// Who last hit each enemy (for `kills`).
     last_hit: std::collections::BTreeMap<EnemyId, Peer>,
     /// Who sent each enemy's latest hit and whether an AI party member of theirs made it
-    /// (`AI_MEMBER`): the shown number says so (`T_SHOW_ONLY` p1 = peer + 1, p2 = 1 for an AI member),
+    /// (`AI_MEMBER`): the shown number says so (`T_SHOW_ONLY` p1 `SHOWN_BY` and their id, p2 = 1 for an AI member),
     /// for UI mods' damage source on every game.
     hit_from: std::collections::BTreeMap<EnemyId, (Peer, bool)>,
     /// Game frames since the last player left (it closes after a while).
@@ -310,6 +329,9 @@ pub struct Field {
     foods: std::collections::BTreeMap<Peer, Vec<[f32; 3]>>,
     /// What the Spring of Myst here gave each player (once a field, up to three: `SetFountain`, `FountainMenu2`).
     springs: std::collections::BTreeMap<Peer, Vec<i32>>,
+    /// Players whose record (the server's, `Account::springs`) has this field's spring from an
+    /// earlier visit: it gives them nothing (the game hides a used spring: `CheckFountain`).
+    pub spring_spent: std::collections::BTreeSet<Peer>,
 }
 
 /// A player's items as the server keeps them while they're here (mmo-server 5e): taken from their
@@ -372,6 +394,24 @@ pub fn item_key(code: i32) -> Option<(u8, u16)> {
 }
 
 /// The wire id of an enemy (never 0).
+/// An affect on zone player `p` for their game: theirs as it is, or, on an AI party member
+/// (`ai_parts`), its player's as `T_ON_AI` + t with its party slot in p2.
+pub fn affect_for(p: PlayerId, id: u16, t: i32, mut a: [i32; 3]) -> (Peer, Vec<u8>) {
+    match imoq_world::ai_parts(p) {
+        Some((owner, slot)) => {
+            a[2] = slot as i32;
+            (owner as Peer, Affect { id, t: proto::T_ON_AI + t, p: a }.encode())
+        }
+        None => (p as Peer, Affect { id, t, p: a }.encode()),
+    }
+}
+
+/// The player a kAffect's p1 names (`Out::Naming`); an AI party member has no id of its own there
+/// and stays 0xFE (nobody the receiver sees).
+fn named_player(p: Option<PlayerId>) -> Vec<(usize, Peer)> {
+    p.filter(|&p| imoq_world::ai_parts(p).is_none()).map(|p| (proto::AFFECT_P1, p as Peer)).into_iter().collect()
+}
+
 pub fn wire_id(id: EnemyId) -> u16 {
     ((id - 1) % 65535 + 1) as u16
 }
@@ -419,6 +459,7 @@ impl Field {
             stage: (place.area == 1 && place.zone < 0 && place.story >= 0 && imoq_world::boss::stage_archive(-place.zone).is_some()).then_some(-place.zone),
             dungeon: None,
             rooms: std::collections::BTreeMap::new(),
+            reported: std::collections::BTreeMap::new(),
             peer,
             code,
             own_kinds,
@@ -453,6 +494,7 @@ impl Field {
             broken: std::collections::BTreeMap::new(),
             foods: std::collections::BTreeMap::new(),
             springs: std::collections::BTreeMap::new(),
+            spring_spent: std::collections::BTreeSet::new(),
         }
     }
 
@@ -471,6 +513,13 @@ impl Field {
         self.near_copy(pos, near)
     }
 
+    /// `pos` in the copy nearest where player `peer`'s game says they are (`reported`; the
+    /// server's copy of them if it hasn't said yet).
+    pub fn for_game(&self, peer: Peer, pos: [f32; 3]) -> [f32; 3] {
+        let at = self.reported.get(&peer).copied().or_else(|| self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos));
+        at.map_or(pos, |at| self.near_copy(pos, at))
+    }
+
     /// `pos` moved by whole field sizes to the copy nearest `to` (the field wraps at its edges).
     pub fn near_copy(&self, pos: [f32; 3], to: [f32; 3]) -> [f32; 3] {
         imoq_world::near_copy(self.zone.wrap, pos, to)
@@ -484,8 +533,10 @@ impl Field {
         self.players.contains(&peer)
     }
 
-    pub fn enter(&mut self, p: Player) {
+    /// A player arrives; how many cleared spots came back for them (`refresh_spawners`).
+    pub fn enter(&mut self, p: Player) -> usize {
         let peer = p.id as Peer;
+        let refreshed = if self.players.is_empty() { self.refresh_spawners() } else { 0 };
         if !self.players.contains(&peer) {
             self.players.push(peer);
         }
@@ -493,6 +544,26 @@ impl Field {
         self.empty_frames = 0;
         let frame = self.zone.frame;
         self.hp.entry(peer).or_default().entered = frame;
+        refreshed
+    }
+
+    /// Nobody here: what was cleared comes back for whoever arrives next, as a field the game
+    /// makes anew on each visit has it. An empty field stays open a while (FIELD_CLOSE_FRAMES)
+    /// with its spawners waiting out `respawn_frames`: a player downed there and back at once
+    /// found the portals they'd cleared gone and nothing coming (2026-12-18). Event portals and
+    /// dungeon rooms (once each) and an unopened box's portal stay as they are.
+    fn refresh_spawners(&mut self) -> usize {
+        let frame = self.zone.frame;
+        let mut n = 0;
+        for (i, s) in self.spawners.iter_mut().enumerate() {
+            let waiting = s.members.is_empty() && s.opens_at.is_none() && (frame < s.due || !s.again);
+            if waiting && s.fixed.is_none() && s.room.is_none() && !self.drops.iter().any(|d| d.spawner == Some(i)) {
+                s.due = frame;
+                s.again = true;
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Whether a player's game's own HP counts still (just arrived).
@@ -513,6 +584,7 @@ impl Field {
         self.hp.remove(&peer);
         self.bags.remove(&peer);
         self.rooms.remove(&peer);
+        self.reported.remove(&peer);
         self.broken.remove(&peer);
         self.told_used.retain(|&p| p != peer);
         self.zone.remove_player(peer as PlayerId);
@@ -754,6 +826,7 @@ impl Field {
             // (the tutorial's field, event area 14, lays its spots out but puts nothing on them:
             // world.cpp; its portals are the event's)
             let empty = code.event_area == 14;
+            self.zone.no_death = empty; // (and nobody is downed there: Zone::no_death)
             if !empty {
                 for c in &l.circles {
                     self.spawners.push(Spawner::new(c.pos, if c.portal { SpotKind::Portal } else { SpotKind::Group }, frame));
@@ -1086,6 +1159,26 @@ impl Field {
         self.hp.get(&peer).is_some_and(|w| w.paid.iter().any(|&(s, f)| s == skill && frame < f + PAID_FRAMES))
     }
 
+    /// Who made a hit, a condition or a hold on `enemy`: an AI party member's (`AI_MEMBER`; their
+    /// game doesn't say which) is that player's member nearest it, as the zone keeps it (`ai_id`):
+    /// its reach, stats and HP, not the player's. (Worked out as the player's, a member fighting
+    /// beside an enemy the player stood back from was refused, out of reach, or down with Kite
+    /// down: an enemy the party couldn't hurt, hurting them.) The player's own otherwise, and when
+    /// their game hasn't told the server its members (kAi).
+    fn hitter(&self, peer: Peer, a: &Affect, enemy: EnemyId) -> PlayerId {
+        let me = peer as PlayerId;
+        if a.p[2] & AI_MEMBER == 0 {
+            return me;
+        }
+        let Some(at) = self.zone.enemies.iter().find(|e| e.id == enemy).map(|e| e.pos) else { return me };
+        self.zone
+            .players
+            .iter()
+            .filter(|p| p.ai_of == Some(me) && p.alive())
+            .min_by(|x, y| self.zone.dist(x.pos, at).total_cmp(&self.zone.dist(y.pos, at)))
+            .map_or(me, |p| p.id)
+    }
+
     /// An AI party member's hit (`AI_MEMBER`): its skill's SP is the member's, which their game
     /// keeps (no kSpDelta comes for it), so it's taken up to `AI_SKILL_HITS` in `PAID_FRAMES`.
     fn ai_paid(&mut self, peer: Peer, a: &Affect) -> bool {
@@ -1113,6 +1206,58 @@ impl Field {
                 out.push(Out::To { peer: p.id as Peer, data: proto::sp(p.sp, p.max_sp), reliable: true });
             }
         }
+    }
+
+    /// kAi: player `peer`'s AI party members as their game has them. Each is in the zone as a
+    /// player (`ai_of`), for enemies to choose as the game's do; one no longer reported leaves.
+    /// Their HP, stats and gear are their game's word (it works their hits out on them).
+    pub fn take_ai(&mut self, peer: Peer, members: &[proto::AiMember]) -> Vec<Out> {
+        let mut out = Vec::new();
+        let Some(owner) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return out };
+        let tables = self.zone.tables.clone();
+        for m in members {
+            let id = imoq_world::ai_id(peer as PlayerId, m.slot);
+            let gear = Gear { head: m.equip[0], body: m.equip[1], arm: m.equip[2], leg: m.equip[3], weapon: m.weapon, job: m.job };
+            let elm = crate::element(&m.elm);
+            // (their game reports it near Kite: the copy nearest where the server has him)
+            let pos = self.near_copy(m.pos, owner);
+            let max_hp = m.max_hp.max(1);
+            let hp = m.hp.clamp(0, max_hp);
+            if let Some(p) = self.zone.player_mut(id) {
+                p.pos = pos;
+                p.yaw = m.yaw;
+                p.hp = hp;
+                p.max_hp = max_hp;
+                p.sp = m.sp.max(0);
+                p.max_sp = p.max_sp.max(p.sp);
+                p.level = m.level;
+                if p.elm != elm || p.gear != gear {
+                    p.elm = elm;
+                    p.gear = gear;
+                    p.restat(&tables);
+                }
+                continue;
+            }
+            let mut p = Player::new(&tables, id, pos, m.level, max_hp, m.sp.max(0), elm, gear);
+            p.hp = hp;
+            p.yaw = m.yaw;
+            p.ai_of = Some(peer as PlayerId);
+            p.cond_known = true; // (none from the server: their game keeps its conditions)
+            self.zone.add_player(p);
+            out.push(Out::Log(format!("{}: player {peer}'s AI party member (slot {}, level {}, HP {hp} of {max_hp}) is here", self.name(), m.slot, m.level)));
+        }
+        let gone: Vec<PlayerId> = self
+            .zone
+            .players
+            .iter()
+            .filter(|p| p.ai_of == Some(peer as PlayerId) && !members.iter().any(|m| imoq_world::ai_id(peer as PlayerId, m.slot) == p.id))
+            .map(|p| p.id)
+            .collect();
+        for id in gone {
+            self.zone.remove_one(id);
+            out.push(Out::Log(format!("{}: player {peer}'s AI party member (slot {}) left", self.name(), id & 3)));
+        }
+        out
     }
 
     /// A kCondUp: their game's conditions, judged as the engine server judged them (cond::judge):
@@ -1198,7 +1343,21 @@ impl Field {
         if part < imoq_world::boss::LEAVES && self.zone.boss.is_some() {
             return self.affect_part(peer, part, a);
         }
-        let Some(enemy) = self.zone.enemies.iter().find(|e| wire_id(e.id) == a.id).map(|e| e.id) else { return Vec::new() };
+        let Some(enemy) = self.zone.enemies.iter().find(|e| wire_id(e.id) == a.id).map(|e| e.id) else {
+            // (one just gone is usual; many are their game's enemies not being the server's)
+            let mut out = Vec::new();
+            if a.t == proto::T_HIT {
+                if let Some(w) = self.hp.get_mut(&peer) {
+                    w.hits_unknown += 1;
+                    let n = w.hits_unknown;
+                    if n <= 20 || n % 100 == 0 {
+                        let ids: Vec<u16> = self.zone.enemies.iter().map(|e| wire_id(e.id)).collect();
+                        out.push(Out::Log(format!("{}: player {peer}'s hit on enemy {}: no such enemy here ({n} so far; here: {ids:?})", self.name(), a.id)));
+                    }
+                }
+            }
+            return out;
+        };
         match a.t {
             proto::T_HIT | 0x11 | 0x12 if !self.paid(peer, a.p[1]) && !self.ai_paid(peer, a) => {
                 // a skill with a cost they never paid for (kSpDelta)
@@ -1218,7 +1377,8 @@ impl Field {
                 // the server sends (step: the hit; here: a refusal, shown as a miss).
                 self.zone.last_roll = None;
                 self.hit_from.insert(enemy, (peer, a.p[2] & AI_MEMBER != 0));
-                self.zone.player_hit(peer as PlayerId, enemy, a.p[1]);
+                let by = self.hitter(peer, a, enemy);
+                self.zone.player_hit(by, enemy, a.p[1]);
                 let mut rolled = Vec::new();
                 if LOG_ROLLS.load(std::sync::atomic::Ordering::Relaxed) {
                     if let Some((r, dmg)) = self.zone.last_roll.take() {
@@ -1238,21 +1398,22 @@ impl Field {
                     }
                 }
                 let refused = self.zone.events.iter().find_map(|e| match e {
-                    Event::Refused { player, why } if *player == peer as PlayerId => Some(*why),
+                    Event::Refused { player, why } if *player == by => Some(*why),
                     _ => None,
                 });
                 if let Some(why) = refused {
                     let miss = Affect { id: a.id, t: proto::T_SHOW_ONLY + proto::T_HIT, p: [-1, 0, 0] }.encode();
                     let mut out = vec![Out::To { peer, data: miss, reliable: true }];
                     // (where the server has both, for reports of hits shown as misses)
-                    let me = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos);
+                    let me = self.zone.players.iter().find(|p| p.id == by).map(|p| p.pos);
                     let it = self.zone.enemies.iter().find(|e| e.id == enemy).map(|e| (e.pos, e.table.param.base.width));
                     if let (Some(w), Some(me), Some((pos, width))) = (self.hp.get_mut(&peer), me, it) {
                         w.hits_refused += 1;
                         if w.hits_refused <= 40 {
                             out.push(Out::Log(format!(
-                                "{}: player {peer}'s hit (skill {}) on enemy {} refused: {why} ({:.0} apart, its width {width:.0})",
+                                "{}: player {peer}'s {}hit (skill {}) on enemy {} refused: {why} ({:.0} apart, its width {width:.0})",
                                 self.name(),
+                                if by != peer as PlayerId { "AI party member's " } else { "" },
                                 a.p[1],
                                 a.id,
                                 self.zone.dist(me, pos)
@@ -1267,7 +1428,7 @@ impl Field {
             // a condition skill took on it (their game set it on its copy): the server's copy too,
             // and the snapshots' condition bits show it to everyone
             0x11 | 0x12 => {
-                let took = self.zone.player_condition(peer as PlayerId, enemy, a.p[1]);
+                let took = self.zone.player_condition(self.hitter(peer, a, enemy), enemy, a.p[1]);
                 vec![Out::Log(format!("{}: player {peer}'s condition skill {} on enemy {}: {took:?}", self.name(), a.p[1], a.id))]
             }
             // protection worn: the server works PP out with its own hits
@@ -1276,7 +1437,10 @@ impl Field {
             5 => {
                 // (one dead by now: its killer's game says so a while longer)
                 let lives = self.zone.enemies.iter().any(|e| e.id == enemy && e.dead == 0);
-                if !lives || self.zone.player_hold(peer as PlayerId, enemy) {
+                // (in the tutorial's field every hold is the lesson's: games from before
+                // HOLD_SCENE don't say so)
+                let scene = a.p[1] == proto::HOLD_SCENE || self.zone.no_death;
+                if !lives || self.zone.player_hold(self.hitter(peer, a, enemy), enemy, scene) {
                     Vec::new()
                 } else {
                     vec![Out::Log(format!("{}: player {peer}'s hold on enemy {} refused", self.name(), a.id))]
@@ -1443,6 +1607,16 @@ impl Field {
                 let boxed = self.drops.iter().any(|d| d.spawner == Some(i));
                 // (used: it comes back only once nobody has been near it since)
                 if empty && frame >= due && !near {
+                    let s = &mut self.spawners[i];
+                    if !s.again && kind == SpotKind::Portal && s.fixed.is_none() && s.room.is_none() && s.opens_at.is_none() {
+                        // a field's portal back: every game here gets its circle again (each lost
+                        // it as it was cleared, or as they arrived: send_used_portals)
+                        let m = proto::loot_gone(3, pos);
+                        for &o in &self.players {
+                            out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        }
+                        out.push(Out::Log(format!("{}: the portal at {:.0},{:.0} is back", self.name(), pos[0], pos[1])));
+                    }
                     self.spawners[i].again = true;
                 }
                 if !empty || frame < due || boxed || !self.spawners[i].again {
@@ -1456,6 +1630,8 @@ impl Field {
                             format!("its enemies live: {}", left.join(", "))
                         } else if boxed {
                             "its box isn't opened".to_string()
+                        } else if due == u64::MAX {
+                            "a dungeon room's portal, done: it doesn't open again".to_string()
                         } else if frame < due {
                             format!("it opens again in {} s", (due - frame) / FRAMES_PER_SECOND as u64)
                         } else {
@@ -1545,23 +1721,30 @@ impl Field {
         let now = self.zone.held.clone();
         for &(p, e) in &now {
             if !self.held.iter().any(|h| h.0 == p) {
-                out.push(Out::To { peer: p as Peer, data: Affect { id: wire_id(e), t: 5, p: [0; 3] }.encode(), reliable: true });
+                let (peer, data) = affect_for(p, wire_id(e), 5, [0; 3]);
+                out.push(Out::To { peer, data, reliable: true });
             }
         }
         for &(p, e) in &self.held {
             if !now.iter().any(|h| h.0 == p) {
-                out.push(Out::To { peer: p as Peer, data: Affect { id: wire_id(e), t: 6, p: [0; 3] }.encode(), reliable: true });
+                let (peer, data) = affect_for(p, wire_id(e), 6, [0; 3]);
+                out.push(Out::To { peer, data, reliable: true });
             }
         }
         self.held = now;
         for ev in self.zone.take_events() {
             match ev {
                 Event::Hit { by, to: Who::Enemy(e), dmg, .. } => {
-                    let mut from = [0, 0]; // (p1, p2 of the shown number: who hit it)
+                    // (p1, p2 of the shown number: who hit it; p1's low byte is written as the
+                    // hitter's id in each receiver's game, which numbers players its own way)
+                    let mut from = [0, 0];
+                    let mut ids = Vec::new();
                     if let Who::Player(p) = by {
+                        let p = imoq_world::ai_parts(p).map_or(p, |(owner, _)| owner); // (an AI member's: its player's)
                         self.last_hit.insert(e, p as Peer);
                         let ai = self.hit_from.get(&e).is_some_and(|&(q, ai)| q == p as Peer && ai);
-                        from = [p as i32 + 1, ai as i32];
+                        from = [proto::SHOWN_BY | 0xFE, ai as i32];
+                        ids.push((proto::AFFECT_P1, p as Peer));
                     }
                     if let Some(en) = self.zone.enemies.iter().find(|x| x.id == e) {
                         self.struck.entry(en.kind).or_default()[if dmg > 0 {
@@ -1575,7 +1758,7 @@ impl Field {
                     // everyone here sees the server's number, the hitter too
                     let show = Affect { id: wire_id(e), t: proto::T_SHOW_ONLY + proto::T_HIT, p: [dmg, from[0], from[1]] }.encode();
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: show.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: show.clone(), ids: ids.clone() });
                     }
                 }
                 Event::Hit { by: Who::Enemy(e), to: Who::Player(p), dmg, skill, .. } => {
@@ -1587,8 +1770,9 @@ impl Field {
                         }
                     }
                     // the player's game takes it with its own hit reaction (skill -1: an attack)
-                    let hit = Affect { id: wire_id(e), t: proto::T_HIT, p: [dmg, -1, 0] }.encode();
-                    out.push(Out::To { peer: p as Peer, data: hit, reliable: true });
+                    // (an AI party member's: its player's game takes it on the member)
+                    let (peer, hit) = affect_for(p, wire_id(e), proto::T_HIT, [dmg, -1, 0]);
+                    out.push(Out::To { peer, data: hit, reliable: true });
                 }
                 Event::Died { enemy, kind, .. } => {
                     out.push(Out::Log(format!("{}: enemy {} (kind {kind}) died", self.name(), wire_id(enemy))));
@@ -1629,9 +1813,10 @@ impl Field {
                     }
                 }
                 Event::BossSkill { on, id, by } => {
-                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_SKILL, p: [id, on.map_or(-1, |p| p as i32), by] }.encode();
+                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_SKILL, p: [id, on.map_or(-1, |_| 0xFE), by] }.encode();
+                    let ids = named_player(on);
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: m.clone(), ids: ids.clone() });
                     }
                 }
                 Event::BossSp { player, lost } => {
@@ -1648,9 +1833,12 @@ impl Field {
                     out.push(Out::To { peer: player as Peer, data: m, reliable: true });
                 }
                 Event::BossHint { kind, a } => {
-                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_HINT, p: [kind, a, 0] }.encode();
+                    // (the one it targets: a player, named in each receiver's game's own way)
+                    let who = (kind == imoq_world::boss::hint::TARGET && a >= 0).then_some(a as PlayerId);
+                    let m = Affect { id: imoq_world::boss::WIRE_ID as u16, t: proto::T_BOSS_HINT, p: [kind, who.map_or(a, |_| 0xFE), 0] }.encode();
+                    let ids = named_player(who);
                     for &o in &self.players {
-                        out.push(Out::To { peer: o, data: m.clone(), reliable: true });
+                        out.push(Out::Naming { peer: o, data: m.clone(), ids: ids.clone() });
                     }
                     if std::env::var_os("IMOQ_LOG_BOSS").is_some() {
                         out.push(Out::Log(format!("{}: boss hint {kind}: {a}", self.name())));
@@ -1687,13 +1875,13 @@ impl Field {
                 // a condition skill took on them: their game sets it as the skill does
                 Event::Condition { by: Who::Enemy(e), player, skill, took } => {
                     if let Some((t, _)) = took.affect().filter(|(t, _)| *t != 3) {
-                        let m = Affect { id: wire_id(e), t, p: [0, skill, 0] }.encode();
-                        out.push(Out::To { peer: player as Peer, data: m, reliable: true });
+                        let (peer, m) = affect_for(player, wire_id(e), t, [0, skill, 0]);
+                        out.push(Out::To { peer, data: m, reliable: true });
                     }
                 }
                 Event::Cure { by: Who::Enemy(e), player, skill } => {
-                    let m = Affect { id: wire_id(e), t: 0x10, p: [0, skill, 0] }.encode();
-                    out.push(Out::To { peer: player as Peer, data: m, reliable: true });
+                    let (peer, m) = affect_for(player, wire_id(e), 0x10, [0, skill, 0]);
+                    out.push(Out::To { peer, data: m, reliable: true });
                 }
                 // their game's report of the same gain is allowed for
                 Event::RegenSp { player, amount } => {
@@ -1754,18 +1942,35 @@ impl Field {
 
     /// A box left at `pos`: kept until opened, and sent to the players here (`send_drops`).
     fn add_drop(&mut self, gimmick: i16, root: i16, pos: [f32; 3], dir: f32, spawner: Option<usize>, out: &mut Vec<Out>) {
+        self.add_drop_trapped(gimmick, root, pos, dir, spawner, None, out);
+    }
+
+    /// The staff's `chest`: a box 300 in front of player `peer`, a Risky Treasure with `trap`
+    /// (0 an explosion, 1 and 2 its spells; None as it rolls) or a Treasure, as an enemy leaves one.
+    pub fn staff_box(&mut self, peer: Peer, risky: bool, trap: Option<i32>) -> Result<Vec<Out>, String> {
+        let p = self.zone.players.iter().find(|p| p.id == peer as PlayerId).ok_or("they aren't in a field the server runs")?;
+        let (yaw, at) = (p.yaw, p.pos);
+        let pos = [at[0] + 300.0 * yaw.cos(), at[1] + 300.0 * yaw.sin(), at[2]];
+        let mut out = Vec::new();
+        self.add_drop_trapped(if risky { 1 } else { 0 }, 1, pos, yaw, None, trap.filter(|_| risky), &mut out);
+        Ok(out)
+    }
+
+    fn add_drop_trapped(&mut self, gimmick: i16, root: i16, pos: [f32; 3], dir: f32, spawner: Option<usize>, trap_is: Option<i32>, out: &mut Vec<Out>) {
         let num = self.next_drop;
         self.next_drop = self.next_drop.wrapping_add(1).max(1);
         if self.drops.len() >= MOST_DROPS {
             self.drops.remove(0);
         }
         let (item, trap) = self.roll_box(gimmick);
+        let trap = trap_is.unwrap_or(trap);
         let disarmed = if gimmick == 1 { self.roll_list(1) } else { None };
         self.drops.push(Drop { num, gimmick, root, pos, dir, spawner, told: Vec::new(), item, trap, disarmed });
         let what = if gimmick == 1 { "Risky Treasure" } else { "Treasure" };
         let from = if root == 2 { "a portal" } else { "an enemy" };
         let holds = self.drops.last().and_then(|d| d.item.as_ref()).map_or(String::new(), |(_, n)| format!(": {n}"));
-        out.push(Out::Log(format!("{}: {from} left a box ({what}, drop {num}{holds}) at {:.0},{:.0}", self.name(), pos[0], pos[1])));
+        let trapped = if gimmick == 1 { format!(", trap {trap}") } else { String::new() };
+        out.push(Out::Log(format!("{}: {from} left a box ({what}, drop {num}{holds}{trapped}) at {:.0},{:.0}", self.name(), pos[0], pos[1])));
         self.send_drops(out);
     }
 
@@ -1803,7 +2008,7 @@ impl Field {
             .players
             .iter()
             .filter(|&&p| !self.arriving(p))
-            .filter_map(|&p| self.zone.players.iter().find(|q| q.id == p as PlayerId).map(|q| (p, q.pos)))
+            .filter_map(|&p| self.zone.players.iter().find(|q| q.id == p as PlayerId).map(|q| (p, self.for_game(p, q.pos))))
             .collect();
         let wrap = self.zone.wrap;
         // (a floor's: only to players in the box's room, whose game makes it there)
@@ -1822,9 +2027,10 @@ impl Field {
         }
     }
 
-    /// A player's kLoot: a box opened (the server's own, near them: the players here roll for
-    /// what their game found in it), or a choice in a roll.
-    pub fn take_loot(&mut self, peer: Peer, loot: proto::Loot) -> Vec<Out> {
+    /// A player's kLoot: a box opened (the server's own, near them: they and their party here
+    /// roll for what it holds; for anyone else here it opens, without a roll), or a choice in a
+    /// roll. `party`: the others in the player's party, wherever they are.
+    pub fn take_loot(&mut self, peer: Peer, party: &[Peer], loot: proto::Loot) -> Vec<Out> {
         if !self.has(peer) {
             return Vec::new();
         }
@@ -1837,7 +2043,7 @@ impl Field {
                 // (item: category << 16 | id)
                 let category = item >> 16;
                 if found.is_none() && self.is_floor() && (0..16).contains(&category) && (item & 0xFFFF) < 0x1000 {
-                    self.open_floor_box(peer, item, at, me, &name, &mut out);
+                    self.open_floor_box(peer, party, item, at, me, &name, &mut out);
                     return out;
                 }
                 let Some(i) = found.filter(|_| (0..16).contains(&category) && (item & 0xFFFF) < 0x1000) else {
@@ -1858,10 +2064,14 @@ impl Field {
                     }
                     None => (item, name),
                 };
-                // only players whose games have the box roll (and see it open)
-                let players: Vec<Peer> = self.players.iter().copied().filter(|p| d.told.contains(p)).take(4).collect();
-                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}): {} player(s) roll", self.name(), d.num, players.len())));
-                self.start_roll(item, name, d.pos, players, &mut out);
+                // only players whose games have the box see it open, and only the opener's party rolls
+                let with = with_party(peer, party);
+                let players: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && d.told.contains(p)).take(4).collect();
+                for p in self.players.iter().copied().filter(|p| d.told.contains(p) && !players.contains(p)) {
+                    out.push(Out::To { peer: p, data: proto::loot_gone(4, self.for_game(p, d.pos)), reliable: true });
+                }
+                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}) for {} player(s)", self.name(), d.num, players.len())));
+                self.start_roll(item, name, d.pos, players, with, &mut out);
             }
             proto::Loot::Statue { pos, items } => self.use_statue(peer, pos, &items, &mut out),
             proto::Loot::Broke { item, pos } => self.break_object(peer, item, pos, &mut out),
@@ -1886,27 +2096,34 @@ impl Field {
     }
 
     /// A roll for `item` (found at `pos`) among `players`: each is offered it (their game's copy
-    /// of the box opens) and chooses.
-    fn start_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, out: &mut Vec<Out>) {
+    /// of the box opens) and chooses. `party` hears how it went. With one player there (alone, or
+    /// with AI members only) there's nothing to ask: the box opens and the item is theirs.
+    fn start_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, party: Vec<Peer>, out: &mut Vec<Out>) {
         let id = self.next_roll;
         self.next_roll = (self.next_roll + 1) & 0x7FFF;
         self.next_roll = self.next_roll.max(1);
+        if let [one] = players[..] {
+            out.push(Out::To { peer: one, data: proto::loot_gone(4, self.for_game(one, pos)), reliable: true });
+            let choices = std::iter::once((one, 1)).collect();
+            self.decide(Roll { id, item, name, players, party: vec![one], choices, started: self.zone.frame }, out);
+            return;
+        }
         for &p in &players {
-            let ppos = self.zone.players.iter().find(|q| q.id == p as PlayerId).map_or(pos, |q| self.near_copy(pos, q.pos));
+            let ppos = self.for_game(p, pos);
             out.push(Out::To { peer: p, data: proto::loot_offer(id, item, ppos, &name), reliable: true });
         }
-        let r = Roll { id, item, name, players, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
+        let r = Roll { id, item, name, players, party, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
         self.send_picks(&r, out);
         self.rolls.push(r);
     }
 
     /// A dungeon floor's own box (a layout's box place), opened by a player near it: once for
     /// the party. What it holds is the server's roll (`ItemBoxList`, on this floor), and the
-    /// players in its room roll for it; everyone on the floor hears it is open (kLoot 6). Their
+    /// party's players in its room roll for it; everyone on the floor hears it is open (kLoot 6). Their
     /// games laid the floor out alike (`fieldrand`), so each has the box there; whether a place
     /// held a box or food in theirs (`SetItemBox`'s draw after the rooms' own) the server
     /// doesn't follow, and takes a box at any box place.
-    fn open_floor_box(&mut self, peer: Peer, item: i32, at: [f32; 3], me: [f32; 3], name: &str, out: &mut Vec<Out>) {
+    fn open_floor_box(&mut self, peer: Peer, party: &[Peer], item: i32, at: [f32; 3], me: [f32; 3], name: &str, out: &mut Vec<Out>) {
         let f = self.place.floor as usize;
         let here = self.rooms.get(&peer).copied();
         let found = self.dungeon.as_ref().and_then(|d| {
@@ -1937,21 +2154,22 @@ impl Field {
             }
             None => (item, name.to_string()),
         };
-        let players: Vec<Peer> = self.players.iter().copied().filter(|p| self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
-        out.push(Out::Log(format!("{}: player {peer} opened box {i} in room {room} ({name}): {} player(s) roll", self.name(), players.len())));
+        let with = with_party(peer, party);
+        let players: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
+        out.push(Out::Log(format!("{}: player {peer} opened box {i} in room {room} ({name}) for {} player(s)", self.name(), players.len())));
         for &p in &self.players {
             out.push(Out::To { peer: p, data: proto::loot_gone(0, pos), reliable: true });
         }
         if item >> 16 == 15 {
             // a key item (an event's: G22's remedies) is the opener's, not rolled for: passed
             // on or missed, it would be gone and the story stuck
-            let mut r = Roll { id: self.next_roll, item, name, players: vec![peer], choices: std::collections::BTreeMap::new(), started: self.zone.frame };
+            let mut r = Roll { id: self.next_roll, item, name, players: vec![peer], party: with, choices: std::collections::BTreeMap::new(), started: self.zone.frame };
             self.next_roll = ((self.next_roll + 1) & 0x7FFF).max(1);
             r.choices.insert(peer, 1);
             self.decide(r, out);
             return;
         }
-        self.start_roll(item, name, pos, players, out);
+        self.start_roll(item, name, pos, players, with, out);
     }
 
     /// A player used the floor's statue (`ItemIdolMenu`): once for the party. Its items are their
@@ -2037,7 +2255,10 @@ impl Field {
         let food = item >> 16 == 15 && (0x1A..=0x29).contains(&(item & 0xFFFF));
         let near = self.wrapped_dist(at, me) < BOX_REACH;
         let taken = self.foods.get(&peer).map_or(0, Vec::len);
-        let again = self.foods.get(&peer).is_some_and(|v| v.iter().any(|&p| dist2d(p, at) < 200.0));
+        // (the game sends the food's own place, so the same food comes back at the same place;
+        // within 200 took foods laid side by side, 146-190 apart, as one: issue #26)
+        const SAME_FOOD: f32 = 40.0;
+        let again = self.foods.get(&peer).is_some_and(|v| v.iter().any(|&p| dist2d(p, at) < SAME_FOOD));
         match item_key(item).filter(|_| food && near && !again && taken < MAX_FOODS) {
             Some(key) => {
                 self.foods.entry(peer).or_default().push(at);
@@ -2057,6 +2278,11 @@ impl Field {
     /// A Spring of Myst's gift (kLoot 11): the item thrown in for another of its kind (the
     /// same category of equipment, `FountainMenu`'s rank table), once a field for each player, as
     /// their game allows (`SetFountain`), near them.
+    /// Whether the Spring of Myst here has given the player anything on this visit.
+    pub fn spring_gave(&self, peer: Peer) -> bool {
+        self.springs.get(&peer).is_some_and(|g| !g.is_empty())
+    }
+
     fn spring_gift(&mut self, peer: Peer, thrown: i32, item: i32, at: [f32; 3], out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let at = self.near_copy(at, me);
@@ -2069,8 +2295,10 @@ impl Field {
         let may = (AXES.contains(&item) || item == thrown || kind)
             && !given.contains(&item)
             && given.len() < 3
+            && !(given.is_empty() && self.spring_spent.contains(&peer))
             && !(kind && !AXES.contains(&item) && given.iter().any(|g| !AXES.contains(g)));
-        let near = self.wrapped_dist(at, me) < BOX_REACH;
+        let dist = self.wrapped_dist(at, me);
+        let near = dist < SPRING_REACH;
         match item_key(item).filter(|_| may && near) {
             Some(key) => {
                 self.springs.entry(peer).or_default().push(item);
@@ -2080,7 +2308,7 @@ impl Field {
             None => out.push(Out::Log(format!(
                 "{}: player {peer}'s spring took {thrown:#x} and gave {item:#x}: not counted ({})",
                 self.name(),
-                if !near { "not near them" } else if !given.is_empty() { "the spring gave already" } else { "not what a spring gives" }
+                if !near { format!("not near them: the spring at {:.0},{:.0}, they at {:.0},{:.0}, {dist:.0} apart", at[0], at[1], me[0], me[1]) } else if given.is_empty() && self.spring_spent.contains(&peer) { "used on an earlier visit".into() } else if !given.is_empty() { "the spring gave already".into() } else { "not what a spring gives".into() }
             ))),
         }
     }
@@ -2141,9 +2369,11 @@ impl Field {
     }
 
     /// Each player arriving on a dungeon floor hears which of its boxes are open and whether its
-    /// statue is used (kLoot 6), once their game has the floor.
+    /// statue is used (kLoot 6), once their game has the floor; in a field, which of its portals
+    /// are cleared and not back yet (their game loads every one fresh, and shows them).
     fn send_used(&mut self, out: &mut Vec<Out>) {
         if !self.is_floor() {
+            self.send_used_portals(out);
             return;
         }
         let Some(d) = &self.dungeon else { return };
@@ -2165,6 +2395,32 @@ impl Field {
                     self.used.boxes,
                     if self.used.statue { ", the statue used" } else { "" }
                 )));
+            }
+            self.told_used.push(p);
+        }
+    }
+
+    /// A field's portals cleared and not ready again (`respawn_frames`, and nobody near since:
+    /// step), to each player arriving (kLoot 6, `what` 2): their game takes its circle away. When
+    /// one comes back, step tells everyone there (`what` 3), and their games make it again.
+    fn send_used_portals(&mut self, out: &mut Vec<Out>) {
+        let frame = self.zone.frame;
+        let ready: Vec<Peer> = self.players.iter().copied().filter(|&p| !self.arriving(p) && !self.told_used.contains(&p)).collect();
+        if ready.is_empty() {
+            return;
+        }
+        let used: Vec<[f32; 3]> = self
+            .spawners
+            .iter()
+            .filter(|s| s.kind == SpotKind::Portal && s.fixed.is_none() && s.members.is_empty() && s.opens_at.is_none() && (!s.again || frame < s.due))
+            .map(|s| s.pos)
+            .collect();
+        for p in ready {
+            for &pos in &used {
+                out.push(Out::To { peer: p, data: proto::loot_gone(2, pos), reliable: true });
+            }
+            if !used.is_empty() {
+                out.push(Out::Log(format!("{}: told player {p} {} portal(s) cleared", self.name(), used.len())));
             }
             self.told_used.push(p);
         }
@@ -2295,7 +2551,7 @@ impl Field {
             }
         }
         let (m, ids) = proto::loot_result(r.id, r.item, winner, &rolls, &r.name);
-        for &p in &self.players {
+        for &p in self.players.iter().filter(|p| r.party.contains(p)) {
             out.push(Out::Naming { peer: p, data: m.clone(), ids: ids.clone() });
         }
         out.push(Out::Log(format!("{}: roll {} for {}: {}", self.name(), r.id, r.name, if let Some(winner) = winner { format!("player {winner} wins") } else { "nobody wanted it".into() })));
@@ -2312,8 +2568,8 @@ impl Field {
             .iter()
             .filter(|e| room.is_none_or(|r| self.room_at(e.pos).map(|x| x as i32) == Some(r)))
             .map(|e| {
-                // in the copy of the field nearest this player (as their game reports theirs)
-                let pos = self.near_copy(e.pos, me.pos);
+                // in the copy of the field nearest where their game has them
+                let pos = self.for_game(peer, e.pos);
                 let entry = EnemyEntry {
                     id: wire_id(e.id),
                     kind: e.kind as i16,
@@ -2328,7 +2584,7 @@ impl Field {
                     dir: e.dirc,
                     conditions: e.cond_bits(),
                 };
-                (dist2d(pos, me.pos), entry)
+                (self.wrapped_dist(e.pos, me.pos), entry)
             })
             .filter(|(d, _)| *d <= SNAPSHOT_REACH)
             .collect();

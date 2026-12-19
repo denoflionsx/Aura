@@ -30,6 +30,7 @@
 #include "stdio.h"
 #include "pc_loc.h"
 #include "../ps2/actions.h"
+#include "../net/presence.h"
 #include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -53,6 +54,7 @@ void say(const char* text)
     imoq_actions_say(text, IMOQ_NOTICE_ACTION);
     if (text && text[0]) {
         ps2_log("[actions] %s", text);
+        imoq_party_notice(text);
     }
 }
 

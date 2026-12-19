@@ -1,10 +1,11 @@
 //! The lobby server (docs/wire-protocol.md 1.8): lists the sessions hosts register and
 //! introduces joining players to their hosts (UDP hole punching), as the retired C++ `imoq_lobby`
-//! (port/net/net.cpp `run_lobby`) does, in lobby protocol 3 (the one there is): u16 player
-//! counts, a session's WebSocket address for browsers, a paged LISTING. Browsers list over a
-//! WebSocket (`/lobby`, one binary message per datagram); they never register or join. Packets
-//! of another protocol are ignored.
-use crate::{ws, Reader, Writer, LOBBY_MAGIC};
+//! (port/net/net.cpp `run_lobby`) does, in lobby protocol 4: u16 player counts, a session's
+//! WebSocket address for browsers, a paged LISTING, and flags (a dedicated server; an official
+//! one, registered from an address `set_official` names). Protocol 3 (the same without flags) is
+//! still taken and answered in its own form. Browsers list over a WebSocket (`/lobby`, one binary
+//! message per datagram); they never register or join. Packets of another protocol are ignored.
+use crate::{ws, Reader, Writer, LOBBY_FLAG_OFFICIAL, LOBBY_FLAG_SERVER, LOBBY_MAGIC};
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -21,6 +22,11 @@ const NOSESSION: u8 = 8;
 const PUNCH: u8 = 9;
 
 use crate::LOBBY_PROTOCOL;
+/// The oldest lobby protocol still taken (3: no flags).
+const OLDEST_PROTOCOL: u16 = 3;
+fn known(proto: u16) -> bool {
+    (OLDEST_PROTOCOL..=LOBBY_PROTOCOL).contains(&proto)
+}
 const EXPIRE_MS: i64 = 8000;
 const MAX_LISTINGS: usize = 4096;
 const PACKETS_PER_SECOND: u32 = 40;
@@ -45,6 +51,9 @@ struct Listing {
     mods: String,
     /// Where browsers join it (empty: they can't).
     ws: String,
+    /// A dedicated server (it said so: protocol 4), and one the lobby vouches for.
+    server: bool,
+    official: bool,
     seen_ms: i64,
 }
 
@@ -87,6 +96,8 @@ pub struct LobbyServer {
     clock: Instant,
     seed: u64,
     last_sweep: i64,
+    /// The addresses official servers register from (`set_official`).
+    official: Vec<std::net::IpAddr>,
     /// Where it says what happens (a host listed, unlisted, expired).
     pub log: Box<dyn FnMut(&str)>,
 }
@@ -98,7 +109,7 @@ impl LobbyServer {
         let wire = ws::Wire::new(udp);
         wire.set_path(LOBBY_PATH);
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
-        Ok(LobbyServer { wire, listings: BTreeMap::new(), rate: HashMap::new(), clock: Instant::now(), seed, last_sweep: 0, log: Box::new(|_| {}) })
+        Ok(LobbyServer { wire, listings: BTreeMap::new(), rate: HashMap::new(), clock: Instant::now(), seed, last_sweep: 0, official: Vec::new(), log: Box::new(|_| {}) })
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -108,6 +119,12 @@ impl LobbyServer {
     /// Takes browsers' WebSocket clients on `addr` (TCP; `GET /lobby`).
     pub fn listen_websocket(&mut self, addr: &str) -> io::Result<SocketAddr> {
         self.wire.listen(addr)
+    }
+
+    /// A dedicated server registering from one of these addresses is listed as official (first,
+    /// marked): the operator's own (imoq_mmo_lobby --official). A player's game never is.
+    pub fn set_official(&mut self, ips: Vec<std::net::IpAddr>) {
+        self.official = ips;
     }
 
     /// How many sessions are listed.
@@ -204,9 +221,12 @@ impl LobbyServer {
         let content = r.u32();
         let mods = r.str();
         let ws = r.str();
-        if proto != LOBBY_PROTOCOL || !r.ok || v4(&from).is_none() {
+        let flags = if proto >= 4 { r.u8() } else { 0 };
+        if !known(proto) || !r.ok || v4(&from).is_none() {
             return;
         }
+        let server = flags & LOBBY_FLAG_SERVER != 0;
+        let official = server && self.official.contains(&from.ip());
         let id = match self.listings.iter().find(|(_, l)| l.addr == from).map(|(&id, _)| id) {
             Some(id) => id,
             None => {
@@ -214,14 +234,15 @@ impl LobbyServer {
                     return;
                 }
                 let id = self.next_id();
-                (self.log)(&format!("listed {name} at {from} (session {id})"));
+                let what = if official { ", the official server" } else if server { ", a server" } else { "" };
+                (self.log)(&format!("listed {name} at {from} (session {id}{what})"));
                 id
             }
         };
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         // (only a browser address worth showing: wss:// or ws://)
         let ws = if ws.starts_with("wss://") || ws.starts_with("ws://") { cut(&ws, WS_MAX) } else { String::new() };
-        self.listings.insert(id, Listing { addr: from, lan_ip, lan_port, build, name: cut(&name, NAME_MAX), players, max, content, mods: cut(&mods, MODS_MAX), ws, seen_ms: t });
+        self.listings.insert(id, Listing { addr: from, lan_ip, lan_port, build, name: cut(&name, NAME_MAX), players, max, content, mods: cut(&mods, MODS_MAX), ws, server, official, seen_ms: t });
         let mut w = Self::header(REGISTERED);
         w.u32(id);
         self.send(from, &w);
@@ -231,12 +252,15 @@ impl LobbyServer {
         let proto = r.u16();
         let build = r.u32();
         let start = r.u16() as usize;
-        if !r.ok || proto != LOBBY_PROTOCOL {
+        if !r.ok || !known(proto) {
             return;
         }
         let mut v: Vec<(&u32, &Listing)> = self.listings.iter().filter(|(_, l)| l.build == build).collect();
-        // sessions with room first, then by name
-        v.sort_by(|a, b| (a.1.players >= a.1.max).cmp(&(b.1.players >= b.1.max)).then_with(|| a.1.name.cmp(&b.1.name)));
+        // the official servers first, then other servers, then players' games; those with room
+        // first, then by name
+        v.sort_by(|a, b| {
+            (!a.1.official, !a.1.server, a.1.players >= a.1.max, &a.1.name).cmp(&(!b.1.official, !b.1.server, b.1.players >= b.1.max, &b.1.name))
+        });
         let mut w = Self::header(LISTING);
         {
             let total = v.len().min(u16::MAX as usize);
@@ -251,6 +275,9 @@ impl LobbyServer {
                 e.u32(l.content);
                 e.str(&l.mods);
                 e.str(&l.ws);
+                if proto >= 4 {
+                    e.u8(if l.server { LOBBY_FLAG_SERVER } else { 0 } | if l.official { LOBBY_FLAG_OFFICIAL } else { 0 });
+                }
                 if body.0.len() + e.0.len() > LIST3_BYTES || count == 255 {
                     break;
                 }
@@ -268,7 +295,7 @@ impl LobbyServer {
     fn join(&mut self, from: SocketAddr, r: &mut Reader) {
         let proto = r.u16();
         let id = r.u32();
-        if !r.ok || proto != LOBBY_PROTOCOL {
+        if !r.ok || !known(proto) {
             return;
         }
         let Some(l) = self.listings.get(&id) else {

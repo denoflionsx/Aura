@@ -15,6 +15,7 @@
 #include "host/input.h"
 #include "host/software_keyboard.h"
 #include "host/settings.h"
+#include "host/updater.h"
 #include "net/looks.h"
 #include "net/online.h"
 #include "ps2/text_input.h"
@@ -1389,30 +1390,6 @@ void draw_menu()
         if (ImGui::MenuItem(TR("overlay.quit_menu", "Quit..."))) ask_quit();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu(TR("overlay.online", "Online###online_menu"))) {
-        ImGui::MenuItem(TR("overlay.session_and_lobby", "Session and lobby"), "F4", &g_online_visible);
-        if (ImGui::MenuItem(TR("overlay.chat", "Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
-            open_chat();
-            g_menu_visible = sControllerMenu;
-        }
-        if (ImGui::MenuItem(TR("overlay.mail", "Mail"), "F6", g_mail_visible, online_on)) {
-            if (g_mail_visible) {
-                close_mail();
-            }
-            else {
-                open_mail();
-            }
-        }
-        if (ImGui::MenuItem(TR("overlay.board", "Board"), "F8", g_bbs_visible, online_on)) {
-            if (g_bbs_visible) {
-                close_bbs();
-            }
-            else {
-                open_bbs();
-            }
-        }
-        ImGui::EndMenu();
-    }
     if (ImGui::BeginMenu("Debug")) {
         ImGui::MenuItem("Performance", nullptr, &g_visible);
         ImGui::MenuItem("Party members", nullptr, &g_party_visible);
@@ -2446,6 +2423,7 @@ void frame()
     }
     bool loot = !loot_offers.empty();
     bool toasts = host::overlay::pickup_toasts_update();
+    bool connection = connection_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
 #ifdef IMOQ_HAVE_ASSETS
@@ -2625,6 +2603,9 @@ void frame()
     }
     if (toasts) {
         host::overlay::draw_pickup_toasts();
+    }
+    if (connection) {
+        draw_connection_notice();
     }
     if (auto_marker) {
         draw_auto_attack_marker();

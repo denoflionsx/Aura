@@ -27,6 +27,7 @@
 #include "stdio.h"
 #include "pc_loc.h"
 #include "../ps2/actions.h"
+#include "../net/presence.h"
 #include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -95,6 +96,7 @@ void say(const char* text, const char* name = nullptr)
     }
     imoq_actions_say(text, IMOQ_NOTICE_TARGET);
     ps2_log("[actions] %s", text);
+    imoq_party_notice(text);
 }
 
 // The enemy after (dir 1) or before (-1) the lock in the list, nearest first; wraps round.

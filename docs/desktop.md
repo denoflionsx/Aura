@@ -85,7 +85,7 @@ The first choice has no final consonant. Use the system IME for kanji.
 
 ## The World
 
-Choose **The World** on the desktop. The sign-in screen lets you log in alone, host a session, join by address or choose a session from a lobby. A failed join leaves the reason on the sign-in screen. See [Online play](online.md) and the [server guide](mmo-admins.md).
+Choose **The World** on the desktop. The sign-in screen has **Play offline**; **Online now**, the lobby's list, with the official server first, then other servers (always on, each a world of its own), then games players host (open while they play), each marked (when there are more than fit, a **More** row shows the next ten); **Host a game** from your PC; and **Join by address** for a server the list doesn't show (type its address and it joins, `dothack.online` for the official one). **Game list from** is the lobby: the official one, `dothack.online`, unless you type another; clear it for none. While a join runs, its row says Joining..., and if it fails, why. See [Online play](online.md) and the [server guide](mmo-admins.md).
 
 ## Updates
 

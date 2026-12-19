@@ -2,7 +2,7 @@
 
 Four UI mods come with Aura's source as examples, from small to complete. Each is made only with the [[Lua_API]], and each is a good place to see how the calls fit together.
 
-> **Note** They'll be downloadable with Aura's release. To try one, copy its folder into the `mods` folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
+> **Note** They're in the `examples/ui-mods` folder of Aura's source. To try one, copy its folder into the `mods` folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
 
 ## unit-frames
 
@@ -25,8 +25,8 @@ A whole HUD in the spirit of WoW's interface replacements, and a tour of nearly 
 - a minimap from the game's own picture;
 - an action bar with drag and drop, an auto-attack button and hotkeys, and a data bar;
 - bags, a character window in place of the Personal menu, a merchant's window;
-- replacements for the game's menus, including the Chaos Gate, Options, storage, saving, trades and the message window,
-- a damage meter and toasts,
+- replacements for the game's menus: the Chaos Gate, Options, storage, saving, trades, loot rolls and every other list menu it can take over, and for the game's message window;
+- a damage meter, toasts and a chat window;
 - a full settings window.
 
 Its own `tools/make_icons.py` (pure Python) draws its icon atlas and interface textures, and it brings its own fonts. Its README maps each part to the calls it uses.

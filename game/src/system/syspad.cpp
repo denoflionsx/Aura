@@ -12,6 +12,7 @@ unsigned char ccPad::actuaterSw = 1;
 volatile unsigned int ccPadInject[2];
 unsigned int PC_TestSpringPad(); // port/game/debug_tools.cpp
 unsigned PC_FilterTargets(unsigned buttons);
+void PC_TestTalkPad(); // port/game/debug_tools.cpp
 static u_long128 dmaBuff0[16] __attribute__((aligned(64)));
 static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
 
