@@ -1,6 +1,7 @@
 // Browser host. The worker draws WebGPU scenes or frames from shared memory.
 #include "host/config_file.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "host/settings.h"
 #include "ps2/audio.h"
@@ -393,6 +394,9 @@ bool pump_events()
     if (g_ui) {
         webui::Filter_Pad(pad1, buttons >> 16);
     }
+    if (g_ui) {
+        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
+    }
 #endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
@@ -505,6 +509,11 @@ bool picture_point(float, float, float*, float*)
 
 void test_mouse(float, float, bool)
 {
+}
+
+uint16_t test_pad(uint16_t buttons)
+{
+    return buttons;
 }
 
 void test_key(const char*, bool)

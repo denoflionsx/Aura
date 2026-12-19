@@ -120,7 +120,12 @@ done
 python3 -I tools/release.py --out dist/release --base /path/to/base.zip --server-base /path/to/server-base.zip
 ```
 
-The packager configures `-DIMOQ_TEST_SWITCHES=OFF`. For a test build, see [testing](testing.md).
+The smoke test uses the game's `base.zip` and a separate [server archive](mmo-admins.md#starting-it).
+Keep both private. It defaults to testing the Windows build on WSL. Pass `--smoke-platform linux-x64` or
+`--smoke-platform linux-arm64` to test the Linux build for your host architecture.
+The release includes the game and Studio, server tools, update manifests, licenses and a staged [website](../site/README.md).
+Use `--no-web` to omit the site or `--no-smoke` to package without game data. For a single development package, run
+`python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
 The archives include the SDL game, Aura Studio and third-party licenses. Use a single target such as
 `linux-arm64` in place of `all` to package only that build. Build the [browser player](web.md) separately.
@@ -144,7 +149,7 @@ See [Translations](translations.md).
 - `--host` hosts a session. Use `--port N` to change the UDP port from 47267.
 - `--join ADDRESS[:PORT]` joins a session. `--name NAME` sets your display name.
 - `--coop` gives a second controller a party member in fields and dungeons. Cross attacks, Square uses a skill, Circle stops attacking and Triangle restores AI control.
-- Widescreen is on by default. Use `--no-widescreen` for 4:3. Movies, the title screen and desktop keep their original aspect ratio.
+- Use `--widescreen` for a wider 3D view. The default is 4:3. Movies, the title screen and desktop retain their original aspect ratio.
 
 ## Controls and debugging
 
@@ -164,9 +169,11 @@ Under **Game → Controller**, select a binding and press the new key or control
 | Toggle auto-attack when enabled | R |
 | L3, R3, Start, Select | F, H, Enter, Backspace |
 
+Alt+Enter switches full screen on and off (Enter alone is Start).
+
 Enable **Smooth run cycles** in **PC Settings → Game** or the toolbar’s **Game** menu to remove a brief jerk in some characters’ running animations. It defaults to off.
 
-In **PC Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
+F7 opens Kite's appearance settings (`imoq_look.txt`). In **PC Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
 
 **PC Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
 
@@ -210,7 +217,8 @@ ARM64 and WebAssembly run the portable VU interpreter. On x64, `IMOQ_VU_JIT=0` s
 | Build server tools and packages | `sh tools/build_mmo.sh package` |
 | Serve a local update | `python3 tools/update_server.py --dir dist/release` |
 | Look up items and weather | `tools/item_db.py`, `tools/field_weather.py` |
-| Extract textures | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py` |
+| Inspect textures and color masks | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py`, `tools/look_server.py` |
+| Regenerate appearance tables | `tools/look_tables.py` |
 | Extract animation clips | `tools/make_motion_kit.py` |
 | Remake the towns' holiday decorations (models in `port/holiday/`) | `tools/make_holiday_set.py` |
 | Redraw the game's icon (the Aura mark) | `tools/make_aura_icon.py` |

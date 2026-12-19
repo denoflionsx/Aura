@@ -11,7 +11,7 @@
 //! Changes outside the story (items, gold, skills, the crisis, the last town, talk counts and
 //! friendship, all the character's) are returned as `Effect`s for the server to apply.
 
-use imoq_data::events::{Command, Events, Script};
+use imoq_data::events::{Command, Events, Script, BANK};
 use imoq_data::story::{field, Story, Table};
 use imoq_data::world::WorldTables;
 
@@ -277,7 +277,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                 for id in first.into_iter().flat_map(|f| f..f + 10) {
                     story.set_desktop_unlocked(field::WALLPAPERS, Table::Wallpaper, id - 1);
                 }
-                // ccStartEventConvert: the next volume's first event (100, 200, 300) complete
+                // LoadGame marks the next volume's first event complete.
                 if ended < 4 {
                     let grp = ended * 100;
                     story.set_event_word(grp, story.event_word(grp) | 1 << 62);
@@ -694,14 +694,15 @@ pub fn event_sub(story: &mut Story, ctx: &Ctx, facts: &Facts, events: &Events, g
     out
 }
 
-/// The groups the game's event thread runs each frame, in its order (evmng.cpp's loop): the sub
-/// banks, the volume's main bank, the shared bank, then 400-499 unless in parody mode (and not
-/// between some chapters).
+/// Each volume's story precedes its sidequests. Only the active story bank runs.
 pub fn frame_groups(story: &Story, volume: i32, parody: bool) -> Vec<i32> {
-    let mut g: Vec<i32> = (50..100).chain(150..200).chain(250..300).collect();
-    let main = (volume - 1) * 100;
-    g.extend(main..main + 50);
-    g.extend(350..400);
+    let mut g = Vec::new();
+    for bank in 0..8 {
+        if bank % 2 == 1 || bank / 2 + 1 == volume {
+            let start = bank * BANK as i32;
+            g.extend(start..start + BANK as i32);
+        }
+    }
     if !parody {
         let done = |e: i32| story.event_bit(e, COMPLETE);
         let mut m = 1;
@@ -764,6 +765,17 @@ mod tests {
     fn cmd(tag: i16, args: &[i16]) -> Command {
         assert_eq!(layout(Kind::Action, tag).map(imoq_data::events::layout_len), Some(args.len()), "opcode {tag:#x}");
         Command { kind: Kind::Action, tag, args: args.to_vec() }
+    }
+
+    #[test]
+    fn story_precedes_its_sidequests() {
+        let story = Story::from_file(&vec![0; SLOT_SIZE]).unwrap();
+        for volume in 1..=4 {
+            let groups = frame_groups(&story, volume, false);
+            let mut banks = vec![50, 150, 250, 350, 400, 450];
+            banks.insert(volume as usize - 1, (volume - 1) * 100);
+            assert_eq!(groups, banks.into_iter().flat_map(|start| start..start + 50).collect::<Vec<_>>());
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 -- The action bar along the bottom.
--- Ten slots of Obsidian's own, kept with the character's save (savedata.slots, loaded with
+-- Online: ten slots of Obsidian's own, kept with the character's save (savedata.slots, loaded with
 -- on("save_loaded")), with keys 1-0 (Obsidian's hotkeys: input.bind, rebound in the Mods window).
 -- What's on them is what Kite can use without a menu (game.actions); a click or its key uses a slot
 -- (input.use_skill / use_item; a key's goes to the frame under the mouse, input.hover_target); slots
@@ -7,7 +7,7 @@
 -- right click empties one.
 -- Elsewhere (no game.actions): Kite's first ten skills; a click casts through the Personal menu
 -- (menu.act "use_skill"), opening it first (input.press "personal") when it's closed.
--- Auto-attack (game.auto_attack): a button at the bar's left end turns the
+-- Auto-attack (online builds with game.auto_attack): a button at the bar's left end turns the
 -- game's auto-attack on and off (input.auto_attack, a click as input.press); lit while on, its
 -- border pulsing while Kite swings (game.auto_attack.swinging). With the bar on, the game's own
 -- marker goes (hud.hide "auto_attack"): the button shows it.
@@ -109,7 +109,7 @@ local function use(i, key)
   return input.use_item(s.category, s.id, key)
 end
 
-if input.use_skill then
+if input.use_skill then -- (online builds)
   for i = 1, 10 do input.bind("slot" .. i, "Action bar slot " .. i, tostring(i % 10)) end
   on("hotkey", function(id)
     local i = tonumber(id:match("^slot(%d+)$") or "")

@@ -162,19 +162,7 @@ static inline int ActDisable(ccCondition* c)
     return c->sleep | c->paralysis | c->confusion | c->charm;
 }
 
-void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp)
-ccChar* PC_TargetLock(); // port/game/targeting.cpp: a locked character, else 0
-// Whether a locked target is within the distance ccCheckTargetRange takes one at (300 beyond
-// both bodies, 150 in a battle; the facing it also asks isn't, as the attack turns Kite to it).
-static int PcLockInReach(ccChar* pl, ccChar* t)
-{
-    if (!pl || !t) {
-        return 0;
-    }
-    float ds = game->inBattle ? 150.0f : 300.0f;
-    return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
-}
-int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
+void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp; online also a body change, other players)
 
 void ccThGameCtrl(ccTscb* tsm)
 {
@@ -429,8 +417,7 @@ void ccThGameCtrl(ccTscb* tsm)
                         else {
                             f = 1;
                         }
-
-                        ccChar* lock = PC_TargetLock(); // a locked enemy (Tab: port/game/targeting.cpp)
+                        ccChar* lock = PC_TargetLock();
 
                         ccChangeCmndTarget(lock ? lock : ccSelectTarget(f));
                     }
@@ -444,17 +431,32 @@ void ccThGameCtrl(ccTscb* tsm)
 
                 if (!((ccSpcChar*)plw.pw)->CheckControlMode()) {
                     // Local co-op: player 2's Start opens their menu (the member list or the member's menu).
+                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
+                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
                     int coopMenu = 0;
                     int drainMenu = 0;
 
-                    // Only asks whether menus are allowed (flag 1): a claim (0) each frame would take the frame's
-                    // operation from Kite's own, so examining event targets (the Chaos Gate) would never register.
-                    if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                    ccChar* shopNpc = 0;
+
+                    if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (shopNpc = PC_ShopMenuRequest()) != 0) {
+                        // A server's script NPC's shop (port/game/net_presence.cpp): as the action
+                        // button opens a vendor's, on that NPC.
+                        ccChangeCmndTarget(shopNpc);
+                        cmndTargetFix = 1;
+                        pl->pauseSW = 1;
+                        cmndNum = 5;
+                        OpenMenu(ccMenu, 0x18, 1);
+                    }
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(11, 1) && (drainMenu = PC_DrainMenuRequest()) != 0) {
+                        // As the skill menu goes on to it (the personal menu: cmndNum 1), keeping
+                        // the drained enemy as the target.
                         cmndNum = 1;
                         cmndTargetFix = 1;
                         OpenMenu(ccMenu, drainMenu, 0);
                     }
-                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1) && (coopMenu = PC_CoopMenuRequest()) != 0) {
+                    else if (!ccMenu->forbid && eventMng->CheckOperate(10, 1)
+                             && ((coopMenu = PC_CoopMenuRequest()) != 0 || (coopMenu = PC_InviteMenuRequest()) != 0 || (coopMenu = PC_LootMenuRequest()) != 0
+                                 || (coopMenu = PC_TradeMenuRequest()) != 0)) {
                         // As Kite's chat menu (ChatMenu): drop his target, so its prompt does not cover the menu.
                         cmndNum = 2;
                         cmndTargetFix = 1;
@@ -1524,8 +1526,8 @@ int ccCalcTagPosChar(ccChar* cmnd, sceVu0IVECTOR& hv, float* ofs, int fl)
     return ret;
 }
 
+extern "C" float PC_Widescreen2DScale(void);
 // Tag screen position; returns 0 behind the camera
-extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 int ccCalcTagPos(sceVu0FVECTOR& pos, sceVu0IVECTOR& hv, float* ofs)
 {
     int ret;

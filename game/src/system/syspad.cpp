@@ -11,6 +11,7 @@ unsigned char ccPad::actuaterSw = 1;
 // External tools (for example PCSX2's PINE interface) write here to drive the game.
 volatile unsigned int ccPadInject[2];
 unsigned int PC_TestSpringPad(); // port/game/debug_tools.cpp
+void PC_TestTalkPad(); // port/game/debug_tools.cpp
 static u_long128 dmaBuff0[16] __attribute__((aligned(64)));
 static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
 

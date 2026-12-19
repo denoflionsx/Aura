@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace host::settings {
@@ -260,8 +261,7 @@ const std::vector<IniRow>& game_rows()
         { TRGN("options.tester_report", "Tester report"), "gpu-report", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
     };
 #ifdef __EMSCRIPTEN__
-    // In a browser the window, the renderer and how it starts are the page's (docs/web.md): the rows
-    // that are about playing.
+    // The browser page owns window, renderer and startup options.
     static const std::vector<IniRow> web = [] {
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
@@ -299,9 +299,6 @@ int choice_of(const IniRow& r, const std::string& stored)
     if (std::string(r.key) == "gs-backend" && (stored == "gpu" || stored == "vulkan")) {
         return 0;
     }
-    if (std::string(r.key) == "widescreen") {
-        return stored == "false" || stored == "no" || stored == "off" || stored == "0" ? 1 : 0;
-    }
     for (size_t c = 0; c < r.choices.size(); c++) {
         if (!*r.choices[c].value) {
             return static_cast<int>(c); // (something else: as the default)
@@ -309,29 +306,6 @@ int choice_of(const IniRow& r, const std::string& stored)
     }
     return 0;
 }
-
-} // namespace
-} // namespace host::settings
-
-// The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
-// pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
-// to confirm and no halt. Read as each pickup comes, so a change takes at once.
-// Party orders (the Game page's row; game/src/source/personal.cpp: PcRestoreOrder): a member's
-// skill order stays between fights and areas ("" Kept, the default), or lapses as the game's
-// does ("original"). Read each frame, so a change takes at once.
-extern "C" int imoq_keep_party_orders(void)
-{
-    return host::config::get("party-orders") != "original";
-}
-
-extern "C" int imoq_quick_pickup(void)
-{
-    std::string v = host::config::get("quick-pickup");
-    return v == "true" || v == "yes" || v == "on" || v == "1";
-}
-
-namespace host::settings {
-namespace {
 
 bool ini_restart_pending()
 {
@@ -476,8 +450,7 @@ std::string short_name(const std::string& p, size_t max)
     return n.size() > max ? n.substr(0, max - 2) + ".." : n;
 }
 
-// The Data page's rows as shown: in a browser only the game data and the mods (and Restart now),
-// so a shown row's number is mapped to its row here.
+// Browsers hide the disc and folder actions.
 int data_index(int i)
 {
 #ifdef __EMSCRIPTEN__
@@ -630,8 +603,7 @@ const Row* rows_of(int page, int* n)
 {
     if (page == PC_DT_PAGE_DISPLAY) {
 #ifdef __EMSCRIPTEN__
-        // In a browser (docs/web.md): the page sets the picture's shape, the browser paces the
-        // frames, the WebGPU renderer has no interpolation, and its MSAA is 4x only (WebGPU's).
+        // The browser owns aspect ratio and pacing. WebGPU offers 4x MSAA.
         static const std::vector<Row> web = [] {
             std::vector<Row> v;
             for (const Row& r : kDisplay) {
@@ -762,7 +734,6 @@ Item item_at(int page, int i)
     return { i == 0 && restart_pending() ? Item::kRestart : Item::kNone };
 }
 
-
 } // namespace
 } // namespace host::settings
 
@@ -808,7 +779,7 @@ namespace {
 #ifdef __EMSCRIPTEN__
 #define GAME_PAGE_ABOUT TRG("options.autosave_room_changes", "autosave, room changes")
 #else
-#define GAME_PAGE_ABOUT TRG("options.the_window_renderer_name", "the window, renderer, name")
+#define GAME_PAGE_ABOUT TRG("options.play_name_autosave", "play, name, autosave")
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
@@ -867,6 +838,12 @@ extern "C" int imoq_dt_rows(int page)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
         return settings_rows();
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_rows();
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_rows();
     }
     if (page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_DISPLAY) {
         return list_count(page);

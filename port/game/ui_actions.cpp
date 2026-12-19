@@ -40,9 +40,6 @@
 
 #include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
-#if __has_include("../ps2/actions.h")
-#include "../ps2/actions.h" // (online: input.use_item's tools)
-#endif
 
 #include <chrono>
 

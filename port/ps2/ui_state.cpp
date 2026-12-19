@@ -197,6 +197,12 @@ void dialog_request(int choice)
     g_dialog_req.store(choice < 0 ? 1 : 2 + choice, std::memory_order_release);
 }
 
+void trade_request(int peer)
+{
+    g_trade_req_ms.store(static_cast<long long>(now_ms()), std::memory_order_relaxed);
+    g_trade_req.store(peer, std::memory_order_release);
+}
+
 std::mutex g_protected_mutex;
 std::vector<int> g_protected; // sorted
 

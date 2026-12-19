@@ -24,20 +24,18 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_INPUT_RECORD` | `port/ps2/libpad.cpp` | `--record-input` |
 | `IMOQ_INPUT_REPLAY` | `port/ps2/libpad.cpp` | `--replay-input` |
 | `IMOQ_INTERP` | `port/host/settings.cpp`, `port/ps2/gs.cpp` | `--interp` (see modernization.md) |
-| `IMOQ_ISO` | `port/main.cpp` | `--iso` |
+| `IMOQ_ISO` | `port/main.cpp` | `--iso` (see building.md) |
 | `IMOQ_LOOT_NATIVE` | `port/game/net_enemies.cpp`, `port/host/debug_overlay.cpp`, `port/host/ui_mods_game.cpp`, `port/web/web_overlay.cpp` | `--loot-native` |
 | `IMOQ_PGS_SS` | `port/ps2/gs_parallel.cpp` | `--ss` |
 | `IMOQ_QUICK_START` | `port/game/quickstart.cpp` | `--quick-start` |
 | `IMOQ_SIM_FPS` | `port/ps2/timestep.cpp` | `--sim-fps` |
 | `IMOQ_STORY_TO` | `port/game/debug_tools.cpp` | `--story-to` (see server.md) |
-| `IMOQ_TEST_CLICK` | `port/host/debug_overlay.cpp` | `=X,Y,START,GAP,N`: clicks on the overlay, for UI mods (see testing.md) |
 | `IMOQ_TEST_HOOK` | `port/main.cpp` | `--test-hook` |
-| `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | `=1`: a Spring of Myst's whole scene, played through (see testing.md) |
 | `IMOQ_TEX_DUMP` | `port/ps2/tex_dump.cpp` | `--dump-textures` (see modernization.md) |
 | `IMOQ_TRACE` | `port/game/verify.cpp` | `--trace` |
 | `IMOQ_UI_SCALE` | `port/host/settings.cpp` | `--ui-scale` |
 | `IMOQ_WARP` | `port/game/debug_tools.cpp` | `--warp-to` |
-| `IMOQ_WIDESCREEN` | `port/gs_parallel/gs_parallel.cpp`, `port/host/settings.cpp`, `port/main.cpp` | `--widescreen` |
+| `IMOQ_WIDESCREEN` | `port/gs_parallel/gs_parallel.cpp`, `port/host/settings.cpp` | `--widescreen` |
 
 ## Data, saves and logs
 
@@ -51,7 +49,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_DEBUG_SAVE_SLOT` | `port/ps2/libmc.cpp` | (see building.md) |
 | `IMOQ_DISC_LOG` | `port/ps2/cdvd.cpp` | (see server.md) |
 | `IMOQ_DISC_SPEED` | `port/ps2/cdvd.cpp` | (see modernization.md) |
-| `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME=file: another name, e.g. for a second copy of the game (online testing). |
+| `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME overrides the log filename. |
 | `IMOQ_MEMCARD` | `port/main.cpp`, `port/ps2/libmc.cpp` | (see building.md, server.md, testing.md, web.md) |
 | `IMOQ_NO_LOG_FILE` | `port/crash.cpp` |  |
 | `IMOQ_UNPACK_NO_STREAM` | `port/main.cpp` |  |
@@ -107,10 +105,17 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_ORDER_ADD` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_P4` | `port/net/online.cpp` |  |
+| `IMOQ_TEST_P4_NAME` | `port/net/online.cpp` |  |
+| `IMOQ_TEST_PARTY` | `port/game/debug_tools.cpp`, `port/net/online.cpp` | with IMOQ_TEST_PARTY, the party first: the members follow the gate only once they're in it (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
+| `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
+| `IMOQ_TEST_SPAWN` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -119,7 +124,10 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_TRAP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_TYPE` | `port/ps2/text_input.cpp` | IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing (see testing.md) |
 | `IMOQ_TEST_UI_CLICKS` | `port/host/ui_mods_input.cpp` | (see testing.md) |
-| `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. |
+| `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | member in that place (0 himself); the others' logs say on whom they show it (see testing.md) |
+| `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | IMOQ_TEST_WEAR=head,body,arm,leg: armour from nowhere, once in a town as a class that wears any. (see testing.md) |
+| `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |
 | `IMOQ_WIN_TUNE` | `port/ps2/host_tune.cpp` | `0`: without Windows' scheduling hints |
@@ -280,8 +288,10 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SMESH_AT` | `port/ps2/gs.cpp` | X,Y: logs each skinned block drawn over that pixel in a frame between |
 | `IMOQ_SMESH_STILL` | `port/ps2/gs.cpp` | (experiment: the frame's own pose, no motion) |
 | `IMOQ_SMESH_TINT` | `port/ps2/gs.cpp` | (plain strips: paired yellow, unpaired blue) |
-| `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` |  |
-| `IMOQ_STORY_UNDO` | `port/game/debug_tools.cpp` |  |
+| `IMOQ_STORY_DUMP` | `port/game/net_saves.cpp` | (see mmo-server.md) |
+| `IMOQ_STORY_FLAGSET` | `port/game/net_saves.cpp` | (see mmo-server.md) |
+| `IMOQ_STORY_MAP` | `port/game/debug_tools.cpp` | (see server.md) |
+| `IMOQ_STORY_UNDO` | `port/game/debug_tools.cpp` | (see server.md) |
 | `IMOQ_TRACE_DMA` | `port/ps2/dma.cpp` | (see building.md) |
 | `IMOQ_TRACE_KERNEL` | `port/ps2/kernel.cpp` | (see building.md) |
 | `IMOQ_TRACE_MPEG` | `port/ps2/libmpeg.cpp` |  |

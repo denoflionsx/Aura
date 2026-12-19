@@ -368,9 +368,10 @@ impl Zone {
                 let hit = Hit { by: attacker, to: self.players[pi].target(), skill: sp.param.rules(), mag, h: -1, forbid: false, plcol: true };
                 let mut out = damage::calc(&hit, &mut self.rng);
                 out.dmg = self.mercy_on_player(out.dmg);
+                let floor = self.player_hp_floor();
                 let p = &mut self.players[pi];
                 if out.dmg > 0 {
-                    p.hp = (p.hp - out.dmg).max(0);
+                    p.hp = (p.hp - out.dmg).max(floor.min(p.hp));
                 }
                 p.hp = (p.hp + out.rec).min(p.max_hp);
                 let (hp, max_hp) = (p.hp, p.max_hp);

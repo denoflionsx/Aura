@@ -48,7 +48,7 @@ void imoq_presence_state(const imoq_avatar_state* s); /* sent unreliably; the ca
 /* Pacing for the state sent every so often (presence, the field's enemies, the leader's NPC
    members): 1 when the kind's next send is due (20 a second by the clock, whatever the frame
    rate), 0 otherwise. Game thread only. */
-enum { IMOQ_PACE_PRESENCE = 0, IMOQ_PACE_ENEMIES = 1, IMOQ_PACE_MEMBERS = 2 };
+enum { IMOQ_PACE_PRESENCE = 0, IMOQ_PACE_ENEMIES = 1, IMOQ_PACE_MEMBERS = 2, IMOQ_PACE_AI = 3 };
 int imoq_net_pace(int kind);
 void imoq_presence_away(void); /* out of The World (the desktop, the title): area -1, for the others */
 int imoq_presence_remotes(imoq_remote* out, int max); /* how many were written */
@@ -72,6 +72,11 @@ void imoq_dialog_answer(int choice);
    (its NPC's avatar peer, the kind: 0 items, 1 equipment, 2 magic; up to 24 items, category << 16 | id). */
 int imoq_item_order(int* category, int* id, int* count);
 void imoq_inventory(const int* triples, int n);
+/* The next class change a server's script asks for (0 none), and our answer once it's done or
+   refused (need: how many more bag slots the gear coming off needs). */
+enum { IMOQ_CLASS_DONE = 0, IMOQ_CLASS_BAG = 1, IMOQ_CLASS_SAME = 2, IMOQ_CLASS_PLACE = 3, IMOQ_CLASS_BUSY = 4 };
+int imoq_class_order(int* server, int* cls, int* ticket);
+void imoq_class_answer(int server, int ticket, int result, int need);
 int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
 /* Server-side saves (online::character_state and its kin): 0 not with a server that keeps
    characters, 1 waiting for it, 2 it has none of ours, 3 it sent the one it keeps (take: into out,
@@ -92,9 +97,11 @@ int imoq_character_reply(char* why, int size);
    guests); the size for imoq_presence_remotes' lists and the town avatars. */
 #define IMOQ_MAX_REMOTES 31
 
-/* Chat: a line Kite said (the game's chat menu) for the others; the next line to show as a
-   bubble (peer, or -1 for our own Kite), 0 when there is none. */
+/* Chat: a line for everyone; an order Kite gave in the game's chat menu, for the players in his
+   party (party chat), kept to this game without any; the next line to show as a bubble (peer, or
+   -1 for our own Kite), 0 when there is none. */
 void imoq_chat_say(const char* text);
+void imoq_chat_order(const char* text);
 void imoq_party_notice(const char* text); /* a system line in the chat window */
 int imoq_chat_take(int* peer, char* text, int size);
 
@@ -306,6 +313,9 @@ int imoq_hp_server(int* hp, int* maxhp);
 enum { IMOQ_SP_SPEND = 0, IMOQ_SP_ITEM = 1, IMOQ_SP_OTHER = 2, IMOQ_SP_LOSS = 3, IMOQ_SP_SCROLL = 4, IMOQ_SP_GIVEN = 5 };
 void imoq_sp_delta_send(int amount, int kind, int skill);
 int imoq_sp_server(int* sp, int* maxsp);
+/* A player's AI party members, to the mmo server running their field (kAi): n of 68 bytes each
+   (net_enemies.cpp lays them out), which its enemies choose as they choose players. */
+void imoq_ai_send(const void* members, int n, int size);
 void imoq_party_remove(int peer);
 void imoq_party_leave(void);
 void imoq_player_name(int peer, char* name, int size);

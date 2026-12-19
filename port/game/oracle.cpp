@@ -38,6 +38,7 @@
 #include "source/ccSaveData.h"
 #include "source/equiptbl.h"
 #include "source/gamectrl.h"
+#include "source/mother.h"
 #include "source/player.h"
 #include "system/libccs2.h"
 #include "source/hit.h"
@@ -412,7 +413,8 @@ void test_fight(ccChar* kite)
         kite->pos[1] = y;
         kite->pos[2] = ccLandHitCheck(kite->pos, 0x20000002);
     };
-    if (++at_circle > 2400) {
+    static const bool aa = getenv("IMOQ_TEST_AUTO_ATTACK") != nullptr;
+    if (++at_circle > 2400 && !aa) {
         idle = 0; // (on to the next)
         best = 0;
     }
@@ -470,13 +472,24 @@ void test_fight(ccChar* kite)
     if (bd < 1500.0f * 1500.0f || near_frames) {
         near_frames++;
     }
-    if (near_frames < 900 || ++tick % 45) {
+    // (with IMOQ_TEST_AUTO_ATTACK: at once, to Kite's own target when it's a live enemy, and close
+    // enough for the game's swing, port/game/auto_attack.cpp: the widths and 150 apart)
+    if (aa && cmndTarget && cmndTarget->base && (cmndTarget->base->type & 0xE0) && !cmndTarget->condition.dead) {
+        best = cmndTarget;
+        float tx = kite->pos[0] - best->pos[0], ty = kite->pos[1] - best->pos[1];
+        bd = tx * tx + ty * ty;
+    }
+    if ((!aa && near_frames < 900) || ++tick % 45) {
         return;
     }
     float w = best->base->width, d = sqrtf(bd);
-    if (d > 300.0f + w) {
+    if (d > (aa ? 100.0f : 300.0f) + w) {
         float dx = kite->pos[0] - best->pos[0], dy = kite->pos[1] - best->pos[1];
-        put(best->pos[0] + dx / d * (150.0f + w), best->pos[1] + dy / d * (150.0f + w));
+        float at = aa ? 60.0f + w : 150.0f + w;
+        put(best->pos[0] + dx / d * at, best->pos[1] + dy / d * at);
+    }
+    else if (getenv("IMOQ_TEST_AUTO_ATTACK")) {
+        return; // (auto-attack swings: port/game/auto_attack.cpp)
     }
     else {
         // IMOQ_TEST_CAST=a,b,c: every other swing is instead the next of those condition skills
@@ -526,6 +539,21 @@ void PC_OracleFrame()
     test_gear(); // (Kite in The World: the save in play, a server's kept copy included)
     test_conditions(kite);
     test_fight(kite);
+    // IMOQ_TEST_DOWN_MEMBER=1 (testing revivals): once in a fight, party member 2 takes a hit of all
+    // his HP from Kite's side, so he goes down the game's own way
+    static int down_member = -1;
+    if (down_member < 0) {
+        const char* e = getenv("IMOQ_TEST_DOWN_MEMBER");
+        down_member = e && *e && *e != '0' ? 1 : 0;
+    }
+    if (down_member == 1 && game->inBattle) {
+        ccChar* m = ccPartyManager.GetMemberChar(1);
+        if (m && !m->condition.dead && m->HP > 0) {
+            down_member = 2;
+            ps2_log("[oracle] IMOQ_TEST_DOWN_MEMBER: %s goes down (HP %d)", m->base && m->base->name ? m->base->name : "member 2", (int)m->HP);
+            m->EntryAffect(kite, 1, m->HP, 1, 0);
+        }
+    }
     if (want <= 0) {
         return;
     }

@@ -59,7 +59,7 @@ A front and side preview shows the result. The original export is kept in `blend
 |---|---|
 | 64 bones | The game's skeleton format. |
 | 512 KB of textures for a body | The PS2's texture memory, which the game lays its textures out in. Full-size images beside them have no such limit. |
-| Shared looks online | Up to 2 MB compressed, 64 parts, 16,384 vertices a skinned part. A bigger body works on your own screen, but isn't shared. See [[Mods_online]]. |
+| Shared looks online | Up to 2 MB compressed, 64 parts, 65,536 vertices a skinned part. A bigger body works on your own screen, but isn't shared. See [[Mods_online]]. |
 
 There's no fixed limit on vertices otherwise. Very large meshes cost frame time.
 

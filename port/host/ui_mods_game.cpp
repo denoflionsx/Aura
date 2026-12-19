@@ -8,10 +8,6 @@
 #include "host/host.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
-#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu: game.actions)
-#include "ps2/actions.h"
-#define IMOQ_UI_ACTIONS 1
-#endif
 
 #if __has_include("net/online.h") // (the online branch: game.players, request 60)
 #include "net/online.h"
@@ -923,6 +919,15 @@ struct Players {
             party = online::party();
         }
     }
+    const imoq_remote* by_peer(int peer) const
+    {
+        for (int i = 0; i < n; i++) {
+            if (r[i].has_info && r[i].peer == peer) {
+                return &r[i];
+            }
+        }
+        return nullptr;
+    }
     const imoq_remote* by_name(const char* name) const
     {
         for (int i = 0; i < n; i++) {
@@ -1106,7 +1111,8 @@ void build_npcs(lua_State* L, const imoq_ui_state& s)
         lua_createtable(L, 0, 12);
 #ifdef IMOQ_UI_PLAYERS
         if (n.kind == 1) {
-            if (const imoq_remote* r = players.by_name(n.name)) {
+            // (another player's avatar by its peer; the town's own player characters by name)
+            if (const imoq_remote* r = n.peer >= 0 ? players.by_peer(n.peer) : players.by_name(n.name)) {
                 set_player_fields(L, players, *r);
             }
         }
@@ -1321,16 +1327,13 @@ const Section kSections[] = {
     { "town_traders", build_town_traders },
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
-#ifdef IMOQ_UI_ACTIONS
+    { "map", build_map },
     { "actions", build_actions },
-#endif
 #ifdef IMOQ_UI_PLAYERS
     { "players", build_players },
     { "loot", build_loot },
     { "channels", build_channels },
 #endif
-    { "map", build_map },
-    { "actions", build_actions },
 };
 
 // __index of a game table: a list not built yet is built now, from the newest snapshot (a table

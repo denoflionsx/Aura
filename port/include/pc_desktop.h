@@ -8,10 +8,6 @@
 extern "C" {
 #endif
 
-/* A page's number is its desktop menu's less 13 (dtmenu.cpp: Display 13 ... PC Settings 19), so
-   every number keeps its place: The World's sign-in (17) and Updates (18) are the online branch's
-   pages, never shown here, but PC Settings is page 6 all the same (without them it was page 4,
-   and its menu, opened as page 6, had no rows). */
 enum { PC_DT_PAGE_DISPLAY = 0, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_MODS, PC_DT_PAGE_WORLD, PC_DT_PAGE_UPDATES, PC_DT_PAGE_SETTINGS, PC_DT_PAGES };
 /* A row: a choice (Left/Right step it), text (OK edits it with the keyboard), an action (OK), or
    information only. */
