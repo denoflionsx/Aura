@@ -235,7 +235,7 @@ fn now_secs() -> u64 {
 }
 
 /// Copies the data folder into `<data>/backups/<UTC time>/` (all but the backups, the metrics file
-/// and half-written files; the database as a whole copy of itself, safe while it's written), then
+/// the admin panel's key, the console's codes and half-written files; the database as a whole copy of itself, safe while it's written), then
 /// keeps the newest `keep` backups.
 pub fn backup(data: &Path, keep: usize) -> Result<PathBuf, String> {
     let root = data.join("backups");
@@ -261,7 +261,7 @@ fn copy_tree(from: &Path, to: &Path, skip: &Path) -> std::io::Result<()> {
         let name = e.file_name();
         let name = name.to_string_lossy();
         // (the database and its journal: copied whole by SQLite instead)
-        if p == skip || name.ends_with(".tmp") || name == "metrics.json" || name.starts_with("mmo.db") {
+        if p == skip || name.ends_with(".tmp") || name == "metrics.json" || name == super::panel::KEY_FILE || name == super::logins::INVITE_FILE || name == super::accounts::CODE_FILE || name.starts_with("mmo.db") {
             continue;
         }
         if p.is_dir() {
@@ -279,10 +279,11 @@ pub(super) fn chat_text(s: &str) -> String {
 }
 
 const HELP: &str = "console: status, players, say TEXT, save, backup, stop [SECONDS], restart [SECONDS], update [SECONDS] (install a newer version), update check, cancel (a stop, restart or update), rolls on|off (each player hit's roll in the log), reload, lua CODE, help; \
-    characters [NAME], delete WHO, deleted, restore NUMBER, rollback WHO [BACKUP], code WHO (a code for one more device), forget WHO (their devices): \
+    characters [NAME], rename WHO NEW NAME, delete WHO, delete-account WHO (for good: all its characters, devices and role), deleted, restore NUMBER, rollback WHO [BACKUP], code WHO (a code for one more device), forget WHO (their devices): \
     WHO a character's name or ACCOUNT/SLOT; \
     staff: role WHO player|moderator|gm|admin, staff, stafflog [COUNT], kick WHO [WHY], warn WHO TEXT, mute WHO [30m|2h|7d|forever] [WHY], unmute WHO, mutes, \
-    ban WHO [TIME] [WHY], unban WHO, bans, item TEXT (finds items), give WHO ITEM [COUNT], summon WHO and teleport WHO (from the game)";
+    ban WHO [TIME] [WHY], unban WHO, bans, item TEXT (finds items), give WHO ITEM [COUNT], summon WHO and teleport WHO (from the game); \
+    the web panel's logins: panel-admins, panel-invite NAME, panel-remove NAME";
 
 impl Server {
     /// A console line; false when it's the scripts' (reload, lua).
@@ -330,11 +331,26 @@ impl Server {
                 }
             }
             "reload" | "lua" => return false,
-            _ if self.character_command(cmd, rest) => {}
+            _ if self.character_command(cmd, rest) || self.login_command(cmd, rest) => {}
             _ if self.staff_command(cmd, rest, &super::roles::By::console()) => {}
             _ => log(&format!("console: {line}? (help)")),
         }
         true
+    }
+
+    /// The server's numbers for the admin panel.
+    pub(super) fn panel_status(&self) -> serde_json::Value {
+        let m = self.ops.minute();
+        serde_json::json!({
+            "name": self.args.name,
+            "up": self.ops.started.elapsed().as_secs(),
+            "max_players": self.args.max_players,
+            "frame_ms": if m.frames > 0 { m.busy_ms / m.frames as f64 } else { 0.0 },
+            "longest_ms": m.longest_ms,
+            "frame_budget_ms": 1000.0 / FRAMES_PER_SECOND as f64,
+            "keep": self.args.keep,
+            "stopping": self.ops.stop_at.map(|at| at.saturating_sub(self.frame) / FRAMES_PER_SECOND as u64),
+        })
     }
 
     fn status(&self) -> String {

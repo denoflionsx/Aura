@@ -2882,3 +2882,254 @@ fn a_field_nobody_was_in_has_its_cleared_portals_back() {
         }
     }
 }
+
+/// The admin panel: nothing without its key, and what it shows and does with a player on.
+#[test]
+fn the_panel_shows_and_manages_accounts_and_places() {
+    use serde_json::{json, Value};
+    let mut s = server("panel");
+    s.args.panel_port = Some(0); // (any free one)
+    s.start_panel();
+    let at = s.panel.as_ref().unwrap().at;
+    // a request, the server running meanwhile
+    fn http(s: &mut Server, g: &mut Guest, at: std::net::SocketAddr, method: &str, path: &str, head: &str, body: &str) -> (u16, Option<String>, String) {
+        let (m, p, h, b) = (method.to_string(), path.to_string(), head.to_string(), body.to_string());
+        let t = std::thread::spawn(move || panel::tests::http(at, &m, &p, &h, &b));
+        while !t.is_finished() {
+            s.frame();
+            s.ops_frame();
+            s.panel_frame();
+            g.poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        t.join().unwrap()
+    }
+    let join = |s: &mut Server, key: u8, name: &str, heard: &mut Vec<(Peer, Vec<u8>)>| {
+        let mut g = Guest::connect(s.host.local_addr().unwrap(), name, ONLINE_BUILD, "c").unwrap();
+        assert!(run(s, &mut g, heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        g.send(BROADCAST, APP_CHANNEL, &info(name), true);
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[key; 16]].concat(), true);
+        assert!(run(s, &mut g, heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SLOTS)));
+        g.send(HOST, APP_CHANNEL, &[proto::K_SLOT_DO, proto::SLOT_PICK, 1], true);
+        assert!(run(s, &mut g, heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER)));
+        let f = saves::valid_save(name);
+        let parts = f.len().div_ceil(proto::CHAR_PART);
+        for (i, c) in f.chunks(proto::CHAR_PART).enumerate() {
+            g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_FIRST, i as u8, parts as u8][..], c].concat(), true);
+        }
+        assert!(run(s, &mut g, heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| *d == [proto::K_CHARACTER, proto::CHAR_SAVED])));
+        g
+    };
+    let mut heard = Vec::new();
+    let nasty = "<b>Mia";
+    let mut g = join(&mut s, 7, nasty, &mut heard);
+    let account = hex(&[7; 16]);
+
+    // no key, no session, or from another site's page: nothing
+    let page = http(&mut s, &mut g, at, "GET", "/", "", "");
+    assert!(page.0 == 200 && page.2.contains("panel.js"));
+    for p in ["/api/live", "/api/accounts", "/api/account?id=x", "/api/character?id=x&slot=1", "/api/deleted", "/api/record", "/api/items", "/api/nothing"] {
+        assert_eq!(http(&mut s, &mut g, at, "GET", p, "", "").0, 401, "{p}");
+        assert_eq!(http(&mut s, &mut g, at, "GET", p, "Cookie: aura_panel=00\r\n", "").0, 401, "{p}");
+    }
+    let mine = "X-Aura-Panel: 1\r\n";
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/do", mine, "{\"op\":\"backup\"}").0, 401);
+    let key = std::fs::read_to_string(s.args.data.join(panel::KEY_FILE)).unwrap();
+    let wrong = http(&mut s, &mut g, at, "POST", "/api/login", mine, "{\"key\":\"no\"}");
+    assert!(wrong.0 == 401 && wrong.1.is_none());
+    let (code, cookie, _) = http(&mut s, &mut g, at, "POST", "/api/login", mine, &json!({ "key": key.trim() }).to_string());
+    assert_eq!(code, 200);
+    let cookie = format!("Cookie: {}\r\n", cookie.unwrap());
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/do", &cookie, "{\"op\":\"backup\"}").0, 403, "no header of the page's own");
+
+    let get = |s: &mut Server, g: &mut Guest, path: &str| -> Value {
+        let (code, _, b) = http(s, g, at, "GET", path, &cookie, "");
+        assert_eq!(code, 200, "{path}: {b}");
+        assert!(!b.contains(&hex(&[7; 16])), "{path}: the account's whole id is never sent");
+        serde_json::from_str(&b).unwrap()
+    };
+    let act = |s: &mut Server, g: &mut Guest, v: Value| -> Result<Value, String> {
+        let (code, _, b) = http(s, g, at, "POST", "/api/do", &format!("{cookie}{mine}"), &v.to_string());
+        let b: Value = serde_json::from_str(&b).unwrap();
+        if code == 200 { Ok(b) } else { Err(b["error"].as_str().unwrap().to_string()) }
+    };
+    // the accounts, by name and by id
+    let l = get(&mut s, &mut g, "/api/accounts?find=%3Cb%3Emia");
+    assert_eq!((&l["total"], &l["accounts"][0]["characters"][0]["name"]), (&json!(1), &json!(nasty)));
+    let id = l["accounts"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?find=nobody")["total"], 0);
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=banned")["total"], 0);
+    let c = get(&mut s, &mut g, &format!("/api/character?id={id}&slot=1"));
+    assert_eq!(c["character"]["name"], nasty);
+    assert_eq!(http(&mut s, &mut g, at, "GET", &format!("/api/character?id={id}&slot=9"), &cookie, "").0, 400);
+
+    // a field they go to, with who and what is in it
+    for i in 0..200u32 {
+        if i % 10 == 0 {
+            g.send(BROADCAST, APP_CHANNEL, &state(1, 1, [100.0, 50.0, 0.0], (i + 1) * 50), true);
+        }
+        s.frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let l = get(&mut s, &mut g, "/api/live");
+    assert_eq!(l["players"][0]["name"], nasty);
+    let place = l["places"][0]["id"].as_str().expect("a field is open").to_string();
+    assert_eq!((&l["places"][0]["players"], &l["players"][0]["place_id"]), (&json!([nasty]), &json!(place)));
+    let l = get(&mut s, &mut g, &format!("/api/live?place={place}"));
+    assert_eq!(l["place"]["there"][0]["name"], nasty);
+    assert_eq!(l["place"]["monsters"].as_array().unwrap().len() as u64, l["place"]["enemies"].as_u64().unwrap());
+    assert!(get(&mut s, &mut g, "/api/live?place=gone")["place"].is_null());
+
+    // an item, to the one on
+    let items = get(&mut s, &mut g, "/api/items");
+    let item = &items["items"][0];
+    heard.clear();
+    act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": item["category"], "item": item["id"], "count": 2 })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": 3, "item": 9999, "count": 2 })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": item["category"], "item": item["id"], "count": 100 })).is_err());
+    // roles, mutes; being played, it's neither deleted nor rolled back
+    act(&mut s, &mut g, json!({ "op": "role", "id": id, "role": "gm" })).unwrap();
+    assert_eq!(s.store.role(&account), roles::Role::GameMaster);
+    act(&mut s, &mut g, json!({ "op": "mute", "id": id, "why": "7d of noise" })).unwrap();
+    let a = get(&mut s, &mut g, &format!("/api/account?id={id}"));
+    assert_eq!((&a["mute"]["why"], &a["role"]), (&json!("7d of noise"), &json!("gm")));
+    assert!(a["mute"]["lasts"].as_str().unwrap().contains("30 minutes"), "a reason's first word isn't the time: {}", a["mute"]);
+    act(&mut s, &mut g, json!({ "op": "unmute", "id": id })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "ban", "id": id, "time": "soon" })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "delete", "id": id, "slot": 1 })).unwrap_err().contains("being played"));
+    assert!(act(&mut s, &mut g, json!({ "op": "delete", "id": "0000", "slot": 1 })).is_err());
+    assert!(act(&mut s, &mut g, json!({ "op": "rename", "id": id, "slot": 1, "name": "Mia" })).unwrap_err().contains("being played"));
+    assert!(act(&mut s, &mut g, json!({ "op": "stop" })).is_err());
+    // a link code: told to the panel, not to the record
+    let code = act(&mut s, &mut g, json!({ "op": "code", "id": id })).unwrap()["code"].as_str().unwrap().to_string();
+    assert_eq!(s.codes.account(&code), Some(account.clone()));
+    // a backup, then a ban sends them away
+    act(&mut s, &mut g, json!({ "op": "backup" })).unwrap();
+    act(&mut s, &mut g, json!({ "op": "ban", "id": id, "time": "7d", "why": "cheating" })).unwrap();
+    for _ in 0..(FRAMES_PER_SECOND * 2) {
+        s.frame();
+        s.ops_frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(s.conns.is_empty());
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=banned")["total"], 1);
+    act(&mut s, &mut g, json!({ "op": "unban", "id": id })).unwrap();
+    let c = get(&mut s, &mut g, &format!("/api/character?id={id}&slot=1"));
+    let stamp = c["backups"][0].as_str().expect("the backup").to_string();
+    assert!(!s.args.data.join("backups").join(&stamp).join(panel::KEY_FILE).exists(), "the key isn't in it");
+    // rolled back, deleted, restored, its devices forgotten
+    assert!(act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": "../.." })).is_err());
+    act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": stamp })).unwrap();
+    act(&mut s, &mut g, json!({ "op": "delete", "id": id, "slot": 1 })).unwrap();
+    assert_eq!(s.store.slots(&account).iter().flatten().count(), 0);
+    let d = get(&mut s, &mut g, "/api/deleted");
+    assert_eq!(d["deleted"].as_array().unwrap().len(), 2);
+    act(&mut s, &mut g, json!({ "op": "restore", "number": d["deleted"][0]["number"] })).unwrap();
+    assert_eq!(s.store.slots(&account).iter().flatten().count(), 1);
+    act(&mut s, &mut g, json!({ "op": "forget", "id": id })).unwrap();
+    assert!(s.store.devices(&account) == 0 && s.codes.account(&code).is_none());
+    // the whole account: not with its player on, and all it had goes, its characters to the deleted
+    let mut g = join(&mut s, 8, "Elk", &mut Vec::new());
+    let elks = hex(&[8; 16]);
+    let id8 = panel::public_id(&elks);
+    act(&mut s, &mut g, json!({ "op": "role", "id": id8, "role": "gm" })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "delete-account", "id": id8 })).unwrap_err().contains("kick them first"));
+    act(&mut s, &mut g, json!({ "op": "kick", "id": id8 })).unwrap();
+    for _ in 0..(FRAMES_PER_SECOND * 2) {
+        s.frame();
+        s.ops_frame();
+        g.poll();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let code8 = act(&mut s, &mut g, json!({ "op": "code", "id": id8 })).unwrap()["code"].as_str().unwrap().to_string();
+    act(&mut s, &mut g, json!({ "op": "delete-account", "id": id8 })).unwrap();
+    assert!(s.store.slots(&elks).iter().flatten().count() == 0 && s.store.devices(&elks) == 0 && s.store.role(&elks) == roles::Role::Player);
+    assert!(s.codes.account(&code8).is_none() && s.store.slots(&account).iter().flatten().count() == 1, "the other account is as it was");
+    assert_eq!(get(&mut s, &mut g, "/api/accounts?show=all&find=elk")["total"], 0);
+    let left = |s: &Server| s.store.deleted().iter().filter(|d| d.account == elks).count();
+    assert!(left(&s) == 0 && s.store.load(&elks).is_none() && s.store.name_of(&elks).is_none(), "for good");
+    // the device starts over; what was deleted before goes with an account too
+    let save = |s: &Server, slot: u8, name: &str| {
+        let key = accounts::slot_key(&elks, slot);
+        s.store.save(&crate::store::Account { key: key.clone(), save: hex(&saves::valid_save(name)), ..Default::default() }).unwrap();
+        s.store.claim_own_name(&key);
+    };
+    save(&s, 1, "Elk");
+    save(&s, 2, "Orca");
+    assert!(s.console_line("delete Orca") && left(&s) == 1);
+    // a new name, from here and from the console
+    act(&mut s, &mut g, json!({ "op": "rename", "id": id8, "slot": 1, "name": "Mistral" })).unwrap();
+    assert!(act(&mut s, &mut g, json!({ "op": "rename", "id": id8, "slot": 1, "name": "50%" })).is_err());
+    assert!(s.console_line("rename Mistral Elk") && s.store.name_of(&elks).as_deref() == Some("Elk"));
+    // a banned one's device stays with the ban
+    roles::copy_log(true);
+    assert!(s.console_line("code Elk"));
+    let said = roles::copy_log(false).join("\n");
+    let file = std::fs::read_to_string(s.args.data.join(accounts::CODE_FILE)).unwrap();
+    let code = file.trim().rsplit(' ').next().unwrap();
+    assert!(s.codes.account(code).as_ref() == Some(&elks) && said.contains("link-code.txt") && !said.contains(code), "a file has the code, the log doesn't: {said}");
+    s.store.link(&hex(&[9; 16]), &elks, &[]).unwrap();
+    act(&mut s, &mut g, json!({ "op": "ban", "id": id8, "time": "forever" })).unwrap();
+    assert!(s.console_line("delete-account Elk"));
+    assert!(s.store.slots(&elks).iter().flatten().count() == 0 && left(&s) == 0 && s.store.ban(&elks).is_some());
+    assert_eq!(s.store.device_account(&hex(&[9; 16])).unwrap(), elks);
+    // all of it on record, the code nowhere; signed out is out
+    let r = get(&mut s, &mut g, "/api/record").to_string();
+    for w in ["give", "role", "mute", "unmute", "code", "backup", "ban", "unban", "rollback", "delete", "restore", "forget", "delete-account", "rename"] {
+        assert!(r.contains(&format!("the panel (console): {w}")), "{w}: {r}");
+    }
+    assert!(!r.contains(&code));
+    // an admin's own login: invited by the owner, used from afar through an https proxy, where the
+    // owner's key is nothing
+    let invite = act(&mut s, &mut g, json!({ "op": "invite", "name": "Natsume" })).unwrap()["code"].as_str().unwrap().to_string();
+    let afar = format!("{mine}Host: 127.0.0.1\r\nOrigin: https://aura.example\r\nX-Forwarded-For: 198.51.100.7, 203.0.113.9\r\n");
+    let post = |s: &mut Server, g: &mut Guest, head: &str, path: &str, v: Value| http(s, g, at, "POST", path, head, &v.to_string());
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/login", json!({ "key": key.trim() })).0, 401);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &format!("{cookie}X-Forwarded-For: 203.0.113.9\r\n"), "").0, 401, "nor is what it signed in");
+    assert!(post(&mut s, &mut g, &format!("{mine}Origin: http://aura.example\r\n"), "/api/invite", json!({ "invite": invite })).2.contains("https"));
+    let (code, _, b) = post(&mut s, &mut g, &afar, "/api/invite", json!({ "invite": invite }));
+    let b: Value = serde_json::from_str(&b).unwrap();
+    assert_eq!((code, &b["name"]), (200, &json!("Natsume")));
+    let secret: Vec<u8> = {
+        let l = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let bits: Vec<u8> = b["secret"].as_str().unwrap().bytes().flat_map(|c| { let n = l.iter().position(|x| *x == c).unwrap(); (0..5).rev().map(move |i| (n >> i & 1) as u8) }).collect();
+        bits.chunks(8).map(|c| c.iter().fold(0, |n, b| n << 1 | b)).collect()
+    };
+    let otp = |d: i64| logins::digits(&secret, crate::store::now() / 30 + d);
+    let up = post(&mut s, &mut g, &afar, "/api/setup", json!({ "invite": invite, "password": "correct horse battery", "code": otp(-1) }));
+    assert_eq!(up.0, 200, "{}", up.2);
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/invite", json!({ "invite": invite })).0, 401, "used");
+    let sign = json!({ "name": "natsume", "password": "correct horse battery", "code": otp(0) });
+    let (code, theirs, b) = post(&mut s, &mut g, &afar, "/api/login", sign.clone());
+    assert_eq!(code, 200, "{b}");
+    assert_eq!(post(&mut s, &mut g, &afar, "/api/login", sign).0, 401, "the same code again");
+    let theirs = format!("Cookie: {}\r\n{afar}", theirs.unwrap());
+    let l: Value = serde_json::from_str(&http(&mut s, &mut g, at, "GET", "/api/live", &theirs, "").2).unwrap();
+    assert_eq!(l["me"], "Natsume");
+    // they manage the server, not who manages it, and it's on record by their name
+    assert_eq!(post(&mut s, &mut g, &theirs, "/api/do", json!({ "op": "unban", "id": id8 })).0, 200);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/logins", &theirs, "").0, 404);
+    for op in ["invite", "remove-login"] {
+        assert_eq!(post(&mut s, &mut g, &theirs, "/api/do", json!({ "op": op, "name": "Natsume" })).0, 400);
+    }
+    assert_eq!(get(&mut s, &mut g, "/api/logins")["logins"][0]["ready"], true);
+    let r = get(&mut s, &mut g, "/api/record").to_string();
+    assert!(r.contains("Natsume on the panel (console): unban") && r.contains("from 203.0.113.9") && !r.contains(&invite));
+    // taken away: out at once
+    assert!(s.console_line("panel-admins") && s.console_line("panel-remove natsume"));
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &theirs, "").0, 401);
+    // the console's invite is in a file of its own
+    assert!(s.console_line("panel-invite Mimiru") && std::fs::read_to_string(s.args.data.join(logins::INVITE_FILE)).unwrap().starts_with("Mimiru: "));
+    // guessing runs out
+    let tries: Vec<u16> = (0..12).map(|_| post(&mut s, &mut g, &afar, "/api/login", json!({ "name": "x", "password": "y", "code": "1" }))).map(|a| { assert_eq!(a.0, 401); a.2.contains("Wait 15") as u16 }).collect();
+    assert_eq!((tries[0], tries[11]), (0, 1));
+    assert_eq!(http(&mut s, &mut g, at, "POST", "/api/logout", &format!("{cookie}{mine}"), "{}").0, 200);
+    assert_eq!(http(&mut s, &mut g, at, "GET", "/api/live", &cookie, "").0, 401);
+    // the port is free once the server is gone
+    let data = s.args.data.clone();
+    drop(s);
+    drop(std::net::TcpListener::bind(at).expect("the panel let go of its port"));
+    let _ = std::fs::remove_dir_all(data);
+}

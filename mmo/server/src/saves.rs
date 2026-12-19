@@ -60,6 +60,52 @@ pub fn who(f: &[u8]) -> Option<(String, i32, i32)> {
     (f.len() >= imoq_data::story::SAVE_SIZE).then(|| (imoq_data::disc::shift_jis(name(f)), i16_at(f, kite + LEVEL), i16_at(f, kite + JOB)))
 }
 
+/// A character's name as a person may choose it: the characters and length of the game's own name
+/// entry (NameEntry.cpp PC_NameChar, 14), spaces only between others.
+pub fn name_allowed(n: &str) -> Result<(), String> {
+    if n.is_empty() || n.len() > NAME_LONGEST || n.trim() != n {
+        return Err(format!("a name is 1 to {NAME_LONGEST} characters"));
+    }
+    match n.chars().find(|&c| !(c.is_ascii_alphanumeric() || c == ' ' || ".,&<>()+-*/:;$|=?!{}'\"~^".contains(c))) {
+        Some(c) => Err(format!("the game's names can't have {c}")),
+        None => Ok(()),
+    }
+}
+
+const NAME_LONGEST: usize = 14;
+
+/// The save with another name for its character (`name_allowed`).
+pub fn renamed(f: &[u8], to: &str) -> Vec<u8> {
+    let mut f = f.to_vec();
+    f[NAME..NAME + 24].fill(0);
+    f[NAME..NAME + to.len()].copy_from_slice(to.as_bytes());
+    f
+}
+
+/// What a save says of its character, for the admin panel.
+pub struct Sheet {
+    pub gold: i32,
+    pub max_hp: i32,
+    pub max_sp: i32,
+    /// head, body, arm, leg, weapon (table indices; -1 none).
+    pub gear: [i32; 5],
+    /// The bag: category, id, count.
+    pub items: Vec<(i32, i32, i32)>,
+    /// Key items: id, count.
+    pub key_items: Vec<(i32, i32)>,
+}
+
+pub fn sheet(f: &[u8]) -> Option<Sheet> {
+    (f.len() >= imoq_data::story::SAVE_SIZE).then(|| Sheet {
+        gold: i32_at(f, SPC + GOLD),
+        max_hp: i16_at(f, SPC + MAX_HP),
+        max_sp: i16_at(f, SPC + MAX_SP),
+        gear: std::array::from_fn(|k| i16_at(f, SPC + EQUIPMENT + 2 * k)),
+        items: (0..40).map(|i| ITEMS + i * 4).filter(|&at| i16_at(f, at) >= 0).map(|at| (f[at + 2] as i8 as i32, i16_at(f, at), f[at + 3] as i32)).collect(),
+        key_items: (0..320).filter(|&i| f[KEY_ITEMS + i] > 0).map(|i| (i as i32, f[KEY_ITEMS + i] as i32)).collect(),
+    })
+}
+
 /// Whether a save (at least the PS2 layout's size) may be a server's character; given the one the
 /// server keeps (`before`), also that it's the same character (the player's name). Why not.
 pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {

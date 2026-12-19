@@ -6,6 +6,13 @@ were made (YYYY-MM-DD: add to today's section, or start one; never "Latest"). It
 after every update. Keep lines short and plain: the board shows 38 characters a line, and `#`
 can't be shown (it starts the game's colour codes).
 
+## 2026-12-19
+- MMO server: there is an admin panel now, a web page for whoever runs the server. It shows who is online and every open field and dungeon with a map of its players, enemies and boxes. It also manages accounts and characters: roles, kicks, mutes, bans, link codes, gifts, rollbacks, renaming, deleting and restoring characters, deleting whole accounts. It is off until the server's options set a port for it.
+- MMO server: admins can have logins of their own for the panel, with a password and an authenticator app, so it can be put on the internet behind https. The server's owner invites and removes them.
+- MMO server: the new console command delete-account removes a player's whole account for good, and rename gives a character another name.
+- MMO server: the console's code command no longer writes the link code into the log, where anyone who can read the log could use it. The code goes into a file in the server's data folder.
+- MMO server: forgetting an account's devices also cancels a link code made before. Naming a character by its account and slot works for accounts with more than two characters.
+
 ## 2026-12-18
 - MMO server: only your party rolls for a box you open. Everyone in the same field used to get the roll, strangers too. For players outside the party the box now just opens, and the result shows to the party alone.
 - Online: party orders such as First Aid! or Everyone gather! no longer show in everyone's chat. The players in your party get them as party chat; with none, they stay over your own character, as in the original game.
