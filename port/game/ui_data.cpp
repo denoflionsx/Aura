@@ -2,6 +2,7 @@
 // imoq_ui_item_info_get, imoq_ui_enemy_info_get), for game.skill_info, game.item_info and the gate's
 // enemies: what the skill and item menus show of each. The tables don't change, so the host's thread
 // reads them directly.
+#include "pc_language.h"
 #include "portability.h"
 #include "source/common.h"
 #include "source/enetable.h"
@@ -25,6 +26,14 @@ void copy_text(char* dst, int size, const char* src, int line)
             unsigned char c = (unsigned char)src[i];
             if (c == '#' && src[i + 1]) { // (a colour code: two characters)
                 i++;
+                continue;
+            }
+            char u[3];
+            if (int n = PC_AccentUtf8(src + i, u)) {
+                for (int k = 0; o + n < size && k < n; k++) {
+                    dst[o + k] = u[k];
+                }
+                o += o + n < size ? n : 0;
                 continue;
             }
             if (c >= 0x80) { // (a two-byte character)

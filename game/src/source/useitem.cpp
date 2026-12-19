@@ -1,4 +1,5 @@
 #include "string.h"
+#include "pc_language.h"
 #include "source/personal.h"
 #include "source/boss.h"
 #include "source/calc.h"
@@ -339,7 +340,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
 {
     int category;
     int id;
-    char str[52];
+    char str[129];
     char strNum[34];
     sceVu0FVECTOR pos;
 
@@ -746,6 +747,7 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
 
             if (cp == plw.pw && tp == plw.pw) {
                 imoq::CopyText(str, ccKanjiStrSeparate(statusUpStr, sn));
+                const bool raised = un < 0;
                 if (un < 0) {
                     un = -un;
                     dec2sjis(un, strNum, 16, 0);
@@ -760,6 +762,9 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     imoq::AppendText(str, ".");
                 }
 
+                if (const char* sentence = PC_Text(raised ? "ccUseItemRequest/0" : "ccUseItemRequest/2")) {
+                    PC_Fill(str, sentence, ccKanjiStrSeparate(statusUpStr, sn), strNum);
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 SetPanelStatus(ccMenu, 3);
                 SetBgStatus(ccMenu, 1);

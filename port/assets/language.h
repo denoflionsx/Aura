@@ -1,0 +1,39 @@
+// The game in French, German, Italian or Spanish, from the player's own European discs: their
+// programs hold every language's text. The first start in a language copies them into
+// languages/<language>.zip; each start reads the text from there (language_tables.inc says where
+// it is) and puts it in the game's tables.
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+struct PcTextTable; // (port/include/pc_text.h)
+struct PcTextField;
+
+namespace assets {
+
+// "french", "german", "italian", "spanish": 0-3; -1 for English or a name that isn't one.
+int language_index(const std::string& name);
+
+// Reads the language's text, before mods change the game's (language_apply puts it in after them).
+// `pack` is made, or given the volumes it lacks, from the European disc images in `folders`.
+// False, with why, when there's nothing to read.
+bool language_load(const std::string& name, const std::filesystem::path& pack, const std::vector<std::filesystem::path>& folders, std::string* why);
+
+// The text into the game's tables, but for what a mod changed.
+void language_apply();
+
+// Its letters past ASCII, made from the game's own font (call it once that's loaded, a mod's over it)
+// and the game's letter spacing.
+void language_fonts(const short* spacing_large, const short* spacing_small);
+
+bool language_on(); // (language_load succeeded)
+
+// text.cpp's registry
+const std::vector<PcTextField>& text_fields(const std::string& type);
+size_t text_type_size(const std::string& type);
+void text_tables(const std::function<void(const std::string& unit, const PcTextTable&)>& visit);
+
+} // namespace assets

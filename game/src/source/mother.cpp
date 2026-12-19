@@ -1,4 +1,5 @@
 #include "pc_room.h"
+#include "pc_language.h"
 #include "source/itemtbl.h"
 #include "source/savext.h"
 #include <iterator>
@@ -543,11 +544,11 @@ restart:
                             font->SetAlpha(0x80);
                             font->SetLocate(16.0f, 10.0f);
                             font->SetColor(20);
-                            font->MakePacketStr((char*)"P A U S E", 0);
+                            font->MakePacketStr((char*)PC_Tr("P A U S E"), 0);
                             font->SetType(0);
                             if (PadConnected(&ccSys->pad[0])) {
                                 font->SetLocate(18.0f, 16.0f);
-                                font->MakePacketStr((char*)"START button: Return to game", 0);
+                                font->MakePacketStr((char*)PC_Tr("START button: Return to game"), 0);
                                 font->SetColor(7);
                                 if (ccSys->pad[0].push & SCE_PADstart) {
                                     break;

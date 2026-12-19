@@ -174,19 +174,33 @@ int Data_Control::Slot_Select()
     imoq::AppendText(colortitle[0], STR_SLOT1);
     imoq::AppendText(colortitle[1], STR_SLOT2);
 
+    // (the other languages take a line more: "slot for", MEMORY CARD and its number; German has the
+    // card first)
+    const int language = PC_Language();
+    const int step = m_hi * (language ? 4 : 3);
+    const bool card_first = language == 0 || language == 2;
     for (n = 0; n < 2; n++) {
-        StrPos = Slot_Y + n * (m_hi * 3);
+        StrPos = Slot_Y + n * step;
         PC_HIT_BEGIN(pc_slots);
-        m_MEMORYCARD[n].SetDrawPos(Slot_X - 7, StrPos - m_hi);
+        if (language) {
+            char number[34] = "";
+            if (n == m_CurNo) {
+                imoq::CopyText(number, "#G");
+            }
+            imoq::AppendText(number, n ? PC_TrName("STR_SLOT2_NO", "") : PC_TrName("STR_SLOT1_NO", ""));
+            m_KanjiSlotNo[n].SetDrawPos(Slot_X - 7, StrPos + m_hi);
+            m_KanjiSlotNo[n].Disp(number, -1, 1.0f, 1.0f);
+        }
+        m_MEMORYCARD[n].SetDrawPos(Slot_X - 7, card_first ? StrPos - m_hi : StrPos);
         m_MEMORYCARD[n].Disp(colortitleMEMORY[n], -1, 1.0f, 1.0f);
 
-        m_KanjiSlot[n].SetDrawPos(Slot_X, StrPos);
+        m_KanjiSlot[n].SetDrawPos(Slot_X, card_first ? StrPos : StrPos - m_hi);
         m_KanjiSlot[n].Disp(colortitle[n], -1, 1.0f, 1.0f);
         PC_HIT_END(pc_slots, n);
     }
 
     m_CurXY.X = Slot_X - 12;
-    m_CurXY.Y = Slot_Y + m_CurNo * (m_hi * 3) + 3;
+    m_CurXY.Y = Slot_Y + m_CurNo * step + (card_first ? 3 : 4 - m_hi);
 
     TimeAlphaCurDraw(m_CurXY.X, m_CurXY.Y, 0);
 
@@ -878,10 +892,13 @@ void Data_Control::Init()
     m_KanjiPar = new ccKanji[4];
 
     m_MEMORYCARD = new ccKanji[2];
+    m_KanjiSlotNo = new ccKanji[2];
 
     for (n = 0; n < 2; n++) {
         m_MEMORYCARD[n].SetDrawLayer(m_KanjiLayer);
         m_MEMORYCARD[n].SetColor(7);
+        m_KanjiSlotNo[n].SetDrawLayer(m_KanjiLayer);
+        m_KanjiSlotNo[n].SetColor(7);
 
         m_KanjiSlot[n].SetDrawLayer(m_KanjiLayer);
         m_KanjiSlot[n].SetColor(7);
@@ -922,6 +939,7 @@ void Data_Control::Delete()
     delete[] m_KanjiData;
     if (m_MEMORYCARD) {
         delete[] m_MEMORYCARD;
+        delete[] m_KanjiSlotNo;
     }
 }
 

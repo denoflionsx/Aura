@@ -49,6 +49,7 @@ public:
     /* 0x81 */ unsigned char m_ExFlg;
     /* 0x84 */ ccSaveDataInfo* m_infoState;
     /* 0x88: vtable pointer */
+    ccKanji* m_KanjiSlotNo = nullptr; // (port) the slot's number on its own line, not in English
 
     Data_Control();
     virtual ~Data_Control();

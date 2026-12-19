@@ -1,4 +1,6 @@
 #include "pc_frames.h"
+#include "pc_language.h"
+#include <string.h>
 #include "source/ccSaveData.h"
 #include "source/dtmenu.h"
 #include "source/menuwin.h"
@@ -1131,59 +1133,19 @@ void ccMenuWindow::DispPageCursol(int f)
         x = dx;
         y = dy;
 
-        SetPos(x, y);
-        SetCenter(-27.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(26, 1);
-
-        SetPos(x, y);
-        SetCenter(-18.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(22, 1);
-
-        SetPos(x, y);
-        SetCenter(-9.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(0, 1);
-
-        SetPos(x, y);
-        SetCenter(0.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(8, 1);
-
-        SetPos(x, y);
-        SetCenter(9.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(19, 1);
-
-        SetPos(x, y);
-        SetCenter(18.0f, -8.0f);
-        SetDrawSize(9.0f, 16.0f);
-        sx *= xspd;
-        sy *= yspd;
-        cx *= xspd;
-        cy *= yspd;
-        MakePacket(27, 1);
+        // WAIT (or the language's word) between its brackets, a letter each 9 wide
+        const char* word = PC_Tr("WAIT");
+        const int letters = static_cast<int>(strlen(word));
+        for (int i = -1; i <= letters; i++) {
+            SetPos(x, y);
+            SetCenter((i - letters / 2) * 9.0f, -8.0f);
+            SetDrawSize(9.0f, 16.0f);
+            sx *= xspd;
+            sy *= yspd;
+            cx *= xspd;
+            cy *= yspd;
+            MakePacket(i < 0 ? 26 : i == letters ? 27 : word[i] - 'A', 1);
+        }
 
         SetCenter(0.0f, 0.0f);
     }

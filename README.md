@@ -13,6 +13,7 @@ No game data is included.
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
 - The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
 - Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
+- The game's text can be French, German, Italian or Spanish: put your own **European** disc images beside the game or with your US ones, then choose **PC Settings > Game > Language** and restart. Quarantine's disc is required; each other volume's adds its own story. Aura's own menus, and words inside pictures and movies, are still English.
 - [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) provide alternative interfaces.
 
 ## Build

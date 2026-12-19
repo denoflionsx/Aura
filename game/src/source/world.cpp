@@ -1,4 +1,5 @@
 #include <vector>
+#include "pc_language.h"
 #include "portability.h"
 #include "pc_hud.h"
 #include "source/calc.h"
@@ -2003,10 +2004,10 @@ void WORLD::DrawMiniMap()
         kanji->SetPos(10.0f, 6.0f);
         kanji->SetColor(7);
         if (worldman->fieldMapMode == 1) {
-            kanji->Disp(mapmsg[0], -1, 1.0f, 1.0f);
+            kanji->Disp(PC_Tr(mapmsg[0]), -1, 1.0f, 1.0f);
         }
         else {
-            kanji->Disp(mapmsg[1], -1, 1.0f, 1.0f);
+            kanji->Disp(PC_Tr(mapmsg[1]), -1, 1.0f, 1.0f);
         }
 
         ccRotate(r, 0.31415927f * PC_DtScale());

@@ -2,6 +2,7 @@
 // game's thread at a buffer swap, between its frames, from what the game itself shows: the party
 // (Kite first), Kite's target and the enemies near him, the place, the battle, and Kite's items.
 // Read as the menus read them (menu.cpp: GetHP, base->level, base->gold, saveData's item lists).
+#include "pc_language.h"
 #include "pc_frames.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/constants.h"
@@ -60,24 +61,29 @@ void PC_UiMapFill(imoq_ui_state* s);   // port/game/ui_map.cpp: the minimap
 
 namespace {
 
-void copy_name(char* dst, const char* src)
+// The game's text: printable ASCII, and the language's own letters as UTF-8.
+void copy_name(char* dst, const char* src, int size)
 {
-    int i = 0;
-    for (; src && src[i] && i < 39; i++) {
+    int o = 0;
+    for (int i = 0; src && src[i] && o < size - 1; i++) {
         unsigned char c = (unsigned char)src[i];
-        dst[i] = c >= 0x20 && c < 0x7f ? (char)c : '?'; // (the game's text: printable ASCII here)
+        char u[3];
+        if (int n = PC_AccentUtf8(src + i, u)) {
+            if (o + n >= size) {
+                break;
+            }
+            memcpy(dst + o, u, n);
+            o += n;
+            continue;
+        }
+        dst[o++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
     }
-    dst[i] = 0;
+    dst[o] = 0;
 }
 
-void copy_name(char* dst, const char* src, int size) // (the same, for a longer text)
+void copy_name(char* dst, const char* src)
 {
-    int i = 0;
-    for (; src && src[i] && i < size - 1; i++) {
-        unsigned char c = (unsigned char)src[i];
-        dst[i] = c >= 0x20 && c < 0x7f ? (char)c : '?';
-    }
-    dst[i] = 0;
+    copy_name(dst, src, 40);
 }
 
 // Each condition's length as applied (for conditions_total): its time left when it came on or
@@ -771,6 +777,11 @@ void message_utf8(char* out, int cap, const char* m, int count)
             m++;
             i++;
         }
+        else if (PC_IsAccent(m)) {
+            put_cp(out, n, cap, PC_AccentCodepoint(c));
+            m++;
+            i++;
+        }
         else if (((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && m[1]) {
             unsigned cp = sjis_cp(c << 8 | (unsigned char)m[1]);
             put_cp(out, n, cap, cp ? cp : '?');
@@ -920,7 +931,7 @@ void list_row(const char* text, int row, char* out, int size)
             if (p[0] == '#' && p[1]) {
                 p += 2;
             }
-            else if ((unsigned char)p[0] < 0x80 && p[0] != '%') {
+            else if (((unsigned char)p[0] < 0x80 && p[0] != '%') || PC_IsAccent(p)) {
                 p++, col++;
             }
             else {
@@ -935,6 +946,10 @@ void list_row(const char* text, int row, char* out, int size)
         }
         else if ((unsigned char)p[0] >= 0x20 && (unsigned char)p[0] < 0x7f && p[0] != '%') {
             out[n++] = *p++, col++;
+        }
+        else if (PC_IsAccent(p) && n < size - 3) {
+            n += PC_AccentUtf8(p++, out + n);
+            col++;
         }
         else {
             out[n++] = '?';

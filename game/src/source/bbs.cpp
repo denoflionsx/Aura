@@ -1,4 +1,5 @@
 #include "string.h"
+#include "pc_language.h"
 #include "source/bbs.h"
 #include "source/bbsmsg.h"
 #include "source/ccSaveData.h"
@@ -1058,9 +1059,9 @@ void ccBBSMsgObj::Init(ccBBSThreadObj* parent, int logic, ccBBSMsgList* list, in
         m_MaxMsgTbl = 10;
     }
 
-    buffsize = strlen(m_msgList->transname) + strlen("Author: ") + 1;
+    buffsize = strlen(m_msgList->transname) + strlen(PC_Tr("Author: ")) + 1;
     m_lpTransName = new char[buffsize];
-    strcpy(m_lpTransName, "Author: ");
+    strcpy(m_lpTransName, PC_Tr("Author: "));
     strcat(m_lpTransName, m_msgList->transname);
 
     for (i = 0; i < std::ssize(m_sentenceTbl); i++) {
@@ -1095,8 +1096,8 @@ void ccBBSMsgObj::_SetupTimeIdolMessage()
         memset(m_timeRankTime[rank], 0, 61);
         memset(m_timeRankName[rank], 0, 61);
 
-        imoq::CopyText(m_timeRankTime[rank], "Time:   ");
-        imoq::CopyText(m_timeRankName[rank], "Player: ");
+        imoq::CopyText(m_timeRankTime[rank], PC_Tr("Time:   "));
+        imoq::CopyText(m_timeRankName[rank], PC_Tr("Player: "));
 
         imoq::AppendText(m_timeRankTime[rank], (const char*)(upointer)saveData->timeIdolRankStr[rank][1]);
         imoq::AppendText(m_timeRankName[rank], (const char*)(upointer)saveData->timeIdolRankStr[rank][0]);
