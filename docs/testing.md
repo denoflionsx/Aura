@@ -17,7 +17,7 @@ ctest --preset linux-headless
 cargo test --manifest-path studio/Cargo.toml --workspace --locked
 ```
 
-Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on an SDL game build to exercise Lua and drawing.
+GitHub Actions runs these on every push to main or online and on every pull request (`.github/workflows/ci.yml`: the runtime tests, a Linux game build without movies or paraLLEl-GS, and Studio's tests). On online, `mmo.yml` also runs the mmo server's tests. Nothing that needs game data runs there. Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on an SDL game build to exercise Lua and drawing.
 
 ## Running the game unattended
 
