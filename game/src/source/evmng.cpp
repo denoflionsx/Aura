@@ -1,5 +1,6 @@
 #include <cstdint>
 #include "source/itemtbl.h"
+#include "source/constants.h"
 #include "pc_language.h"
 #include "source/savext.h"
 #include "source/testhook.h"
