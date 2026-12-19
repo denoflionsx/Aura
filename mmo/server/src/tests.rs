@@ -116,6 +116,10 @@ const PICK_FIRST: [u8; 3] = [proto::K_SLOT_DO, proto::SLOT_PICK, 1];
 fn a_player_gets_a_field_its_enemies_and_their_experience() {
     let mut s = server("field");
     let addr = s.host.local_addr().unwrap();
+    // (someone joined before, so the server's id for the player isn't their own game's for
+    // themselves, 1: what names a player in a message must be told as the latter)
+    let mut first = Guest::connect(addr, "First", ONLINE_BUILD, "f").unwrap();
+    run(&mut s, &mut first, &mut Vec::new(), 30, |_, _| {}, |h| !h.is_empty());
     let mut g = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
     let mut heard = Vec::new();
     // joining: kServer from the host, keeping characters (its id follows)
@@ -140,6 +144,7 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
         },
         |h| h.iter().any(|(p, d)| *p != HOST && *d == serve)
     ));
+    assert!(s.host.peers().iter().any(|(p, n)| n == "Kite" && *p != g.id as Peer), "the server numbers the player otherwise");
     let owner = heard.iter().find(|(_, d)| *d == serve).unwrap().0;
     assert!(heard.iter().any(|(p, d)| *p == owner && d[0] == proto::K_SERVER), "the field's peer says it is a server");
 
@@ -220,8 +225,8 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
     assert!(dead_listed(&heard), "the dying enemy was listed dead, playing its death");
     assert!(heard.iter().any(|(p, d)| *p == owner && Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[0] != 0)), "the hitter is told the server's number");
     assert!(
-        heard.iter().any(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[1] == g.id as i32 + 1 && a.p[2] == 0)),
-        "the shown number says who hit (their peer + 1; not an AI member)"
+        heard.iter().any(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.id == id && a.p[1] == proto::SHOWN_BY | g.id as i32 && a.p[2] == 0)),
+        "the shown number says who hit (their own id in their game; not an AI member)"
     );
     run(&mut s, &mut g, &mut heard, 20, |_, _| {}, |_| false); // (a few snapshots more)
     let killed_at = heard.iter().position(|(_, d)| Affect::parse(d).is_some_and(|a| a.t == proto::T_KILLED && a.id == id)).unwrap();
@@ -2698,7 +2703,7 @@ fn an_ai_party_members_hit_is_its_own() {
         assert!(f.zone.events.iter().any(|ev| matches!(ev, imoq_world::Event::Hit { by: imoq_world::Who::Player(b), to: imoq_world::Who::Enemy(x), .. } if *b == near && *x == e)), "the nearer member's hit");
         // shown to the player's game as theirs, an AI member's
         let shown = f.step().into_iter().any(|o| {
-            matches!(o, Out::To { peer: 1, ref data, .. } if Affect::parse(data).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.p[1] == 2 && a.p[2] == 1))
+            matches!(o, Out::Naming { peer: 1, ref data, ref ids } if *ids == [(proto::AFFECT_P1, 1)] && Affect::parse(data).is_some_and(|a| a.t == proto::T_SHOW_ONLY + proto::T_HIT && a.p[1] & proto::SHOWN_BY != 0 && a.p[2] == 1))
         });
         assert!(shown, "shown as player 1's AI member's");
     }

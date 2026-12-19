@@ -861,7 +861,7 @@ affect types are from `ccChar::EntryAffect`, `common.cpp:171-211`):
 | 0x10 | a cure, p1 skill (178 Antidote, 179 Restorative) | |
 | 0x11 / 0x12 | a condition skill p1 took (a buff / an ailment) | owner → player, player → owner |
 | 20 | a revival (p0 HP given, p2 the most HP) | player ↔ player |
-| 1000 + t | `kShowOnly`: show a hit `t` (1, 3, 7, 9) with amount p0 on enemy `id`, don't apply | owner → other players |
+| 1000 + t | `kShowOnly`: show a hit `t` (1, 3, 7, 9) with amount p0 on enemy `id`, don't apply. An mmo server's says who hit: p1 is 0 (not said) or 0x100 + that player's id as the receiver's game numbers peers (0xFE: out of its view), p2 1 for an AI party member of theirs | owner → other players |
 | 2000 | `kKilled`: enemy `id` died; give experience | owner → each player there |
 | 3000 | `kProtect`: a player's hit wore enemy `id`'s protection by p0; p1 = 1 broke it | player → owner |
 | 4000 + t | `kOnNpc`: a hit on the leader's NPC party member `id` | player → party leader |
