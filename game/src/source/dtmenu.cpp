@@ -1756,6 +1756,13 @@ void ccDtMenu::PortMenu()
         if (ml->y > 16) {
             ml->y = 16;
         }
+        if (page == PC_DT_PAGE_WORLD) {
+            int row = imoq_dt_world_cursor(); // (its character screen opened, or a step of it)
+            if (row >= 0) {
+                ml->select = row;
+                pc_dt_editing = -1;
+            }
+        }
         if (int row = imoq_dt_cursor(page); row >= 0) { // (a long list went on a page)
             ml->select = row;
         }

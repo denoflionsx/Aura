@@ -738,7 +738,6 @@ Item item_at(int page, int i)
     return { i == 0 && restart_pending() ? Item::kRestart : Item::kNone };
 }
 
-
 } // namespace
 } // namespace host::settings
 
@@ -784,7 +783,7 @@ namespace {
 #ifdef __EMSCRIPTEN__
 #define GAME_PAGE_ABOUT "autosave, room changes"
 #else
-#define GAME_PAGE_ABOUT "the window, renderer, name"
+#define GAME_PAGE_ABOUT "play, name, autosave"
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
@@ -843,6 +842,12 @@ extern "C" int imoq_dt_rows(int page)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
         return settings_rows();
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        return imoq_dt_updates_rows();
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        return imoq_dt_world_rows();
     }
     if (page == PC_DT_PAGE_GAME || page == PC_DT_PAGE_DISPLAY) {
         return list_count(page);
