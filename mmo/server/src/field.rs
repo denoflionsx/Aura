@@ -2056,7 +2056,7 @@ impl Field {
                 for p in self.players.iter().copied().filter(|p| d.told.contains(p) && !players.contains(p)) {
                     out.push(Out::To { peer: p, data: proto::loot_gone(4, self.for_game(p, d.pos)), reliable: true });
                 }
-                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}): {} player(s) roll", self.name(), d.num, players.len())));
+                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}) for {} player(s)", self.name(), d.num, players.len())));
                 self.start_roll(item, name, d.pos, players, with, &mut out);
             }
             proto::Loot::Statue { pos, items } => self.use_statue(peer, pos, &items, &mut out),
@@ -2082,11 +2082,18 @@ impl Field {
     }
 
     /// A roll for `item` (found at `pos`) among `players`: each is offered it (their game's copy
-    /// of the box opens) and chooses. `party` hears how it went.
+    /// of the box opens) and chooses. `party` hears how it went. With one player there (alone, or
+    /// with AI members only) there's nothing to ask: the box opens and the item is theirs.
     fn start_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, party: Vec<Peer>, out: &mut Vec<Out>) {
         let id = self.next_roll;
         self.next_roll = (self.next_roll + 1) & 0x7FFF;
         self.next_roll = self.next_roll.max(1);
+        if let [one] = players[..] {
+            out.push(Out::To { peer: one, data: proto::loot_gone(4, self.for_game(one, pos)), reliable: true });
+            let choices = std::iter::once((one, 1)).collect();
+            self.decide(Roll { id, item, name, players, party: vec![one], choices, started: self.zone.frame }, out);
+            return;
+        }
         for &p in &players {
             let ppos = self.for_game(p, pos);
             out.push(Out::To { peer: p, data: proto::loot_offer(id, item, ppos, &name), reliable: true });
@@ -2135,7 +2142,7 @@ impl Field {
         };
         let with = with_party(peer, party);
         let players: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
-        out.push(Out::Log(format!("{}: player {peer} opened box {i} in room {room} ({name}): {} player(s) roll", self.name(), players.len())));
+        out.push(Out::Log(format!("{}: player {peer} opened box {i} in room {room} ({name}) for {} player(s)", self.name(), players.len())));
         for &p in &self.players {
             out.push(Out::To { peer: p, data: proto::loot_gone(0, pos), reliable: true });
         }

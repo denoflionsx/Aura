@@ -4,6 +4,7 @@
 
 #include "net/online.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace host::overlay::online_ui {
@@ -30,6 +31,11 @@ void open_bbs();
 void close_bbs();
 void draw_bbs();
 void draw_loot(const std::vector<online::LootOffer>& offers);
+// The loot window from the pad (and the keys the controls put on it). While it has a roll to choose
+// in, R3 (a button the game never reads) gives it the D-pad, OK and Cancel: the D-pad picks, OK
+// chooses, Cancel or R3 gives them back. The sticks and the other buttons stay the game's. Given
+// port 1's buttons as they are now, once an input update; returns what's left for the game.
+uint16_t loot_pad(uint16_t buttons);
 void draw_lobby(bool ended);
 void draw_online();
 // The connection's state, always on screen while it matters (not only in the F4 window): a banner

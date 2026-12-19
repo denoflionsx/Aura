@@ -1830,6 +1830,7 @@ int main(int argc, char** argv)
                     std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, gSwapCount.load());
                 }
             }
+            pad.buttons = host::test_pad(pad.buttons); // (the windows that take the pad, as input.cpp's)
             ps2::pad_set_state(0, pad);
         }
         // IMOQ_PROFILE_SWAPS=1: IMOQ_PROFILE_FROM is a game frame (buffer swap) instead.
