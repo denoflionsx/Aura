@@ -1,0 +1,91 @@
+# Checks every push and pull request: the runtime tests, a Linux game build and Studio's tests.
+# None of them needs game data (docs/testing.md, "Builds and self-tests"). The online branch adds
+# its own workflow for the mmo server's tests; this file is main's and reaches online with main's other changes.
+name: CI
+
+on:
+  push:
+    branches: [main, online]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Kept with the slangc the packages are built with (docs/building.md)
+  SLANG_VERSION: 2026.22.1
+  # The third-party submodules the build reads; IMOQ_Decomp is the decomp project's own history
+  # and the build doesn't need it
+  SUBMODULES: >-
+    third_party/SDL third_party/imgui third_party/lua third_party/miniz third_party/volk
+    third_party/Vulkan-Headers third_party/VulkanMemoryAllocator
+
+jobs:
+  runtime:
+    name: Runtime tests (Linux, headless)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        run: git submodule update --init --depth 1 $SUBMODULES
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang ninja-build
+      - name: slangc
+        uses: ./.github/actions/slang
+        with:
+          version: ${{ env.SLANG_VERSION }}
+      - name: Configure
+        run: cmake --preset linux-headless -DIMOQ_FFMPEG=OFF
+      - name: Build
+        run: cmake --build --preset linux-headless
+      - name: Test
+        run: ctest --preset linux-headless --output-on-failure
+
+  game:
+    name: Game build (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        run: git submodule update --init --depth 1 $SUBMODULES
+      - name: Tools and SDL's display and audio packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang ninja-build \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
+            libpulse-dev libasound2-dev libudev-dev libdbus-1-dev
+      - name: slangc
+        uses: ./.github/actions/slang
+        with:
+          version: ${{ env.SLANG_VERSION }}
+      - name: Configure
+        run: cmake --preset linux -DIMOQ_BUILD_GAME=ON -DIMOQ_FFMPEG=OFF
+      - name: Build
+        run: cmake --build --preset linux
+
+  studio:
+    name: Studio tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            studio/target
+          key: studio-${{ runner.os }}-${{ hashFiles('studio/Cargo.lock') }}
+          restore-keys: studio-${{ runner.os }}-
+      - name: Test
+        run: cargo test --manifest-path studio/Cargo.toml --workspace --locked

@@ -1,0 +1,23 @@
+name: slangc
+description: Puts Slang's shader compiler on PATH (the Vulkan renderer's shaders), cached by version
+inputs:
+  version:
+    description: Slang release, without the v
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: cache
+      with:
+        path: ~/slang
+        key: slang-${{ runner.os }}-${{ inputs.version }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/slang
+        curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${{ inputs.version }}/slang-${{ inputs.version }}-linux-x86_64-glibc-2.27.tar.gz" | tar -xz -C ~/slang
+    - shell: bash
+      run: |
+        echo "$HOME/slang/bin" >> "$GITHUB_PATH"
+        "$HOME/slang/bin/slangc" -v
