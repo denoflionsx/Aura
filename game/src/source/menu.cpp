@@ -12132,7 +12132,7 @@ void ccMenuCtrl::Disp()
                 imoq::AppendText(str, ccGetCharParam(faceNum)->base.name); // another player's too
                 imoq::AppendText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 1));
                 if (const char* sentence = PC_Text("PartyInMenu/0")) {
-                    PC_Fill(str, sentence, saveData->GetSpcParam(faceNum)->base.name);
+                    PC_Fill(str, sentence, ccGetCharParam(faceNum)->base.name);
                 }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
@@ -12411,7 +12411,7 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num - PC_NetMemberCount() < 2 && !PC_NetRemovableCount()) { // other players can be removed too (listed apart)
                     OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }
@@ -12489,17 +12489,20 @@ void ccMenuCtrl::Disp()
                 SetKanji(menuKanji, dialogDefault);
 
                 imoq::CopyText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 0));
-                if (ml->page >= 100) {
+                {
                     char nm[32];
-
-                    PC_NetRemovableName(ml->page - 100, nm);
-                    imoq::AppendText(str, nm);
-                }
-                else
-                    imoq::AppendText(str, CharBaseName(ccPartyManager.memberChar[ml->page]));
-                imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
-                if (const char* sentence = PC_Text("PartyOutMenu/0")) {
-                    PC_Fill(str, sentence, CharBaseName(ccPartyManager.memberChar[ml->page]));
+                    const char* leaving = nm;
+                    if (ml->page >= 100) {
+                        PC_NetRemovableName(ml->page - 100, nm);
+                    }
+                    else {
+                        leaving = CharBaseName(ccPartyManager.memberChar[ml->page]);
+                    }
+                    imoq::AppendText(str, leaving);
+                    imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
+                    if (const char* sentence = PC_Text("PartyOutMenu/0")) {
+                        PC_Fill(str, sentence, leaving);
+                    }
                 }
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
@@ -12638,7 +12641,7 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num < 2 && !PC_NetInParty()) { // a party with other players counts
                     OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }

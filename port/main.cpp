@@ -244,9 +244,9 @@ struct ConfigKey {
 };
 const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
-    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
-    { "replay-input", true }, { "frames", true },
-    { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "dump-textures", true },
+    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
+    { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
+    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
     { "assets", true },
 };
 
@@ -1346,7 +1346,7 @@ int main(int argc, char** argv)
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
         }
     }
-    ps2::cdvd_mark_base();
+    ps2::cdvd_mark_base(); // (what's mounted so far is the base: shared looks are made from it)
 #ifdef IMOQ_BUILD_GAME
     if (disc && !ps2::cdvd_iso_open() && !ps2::load_stream_tables()) {
         ps2_log("[assets] invalid or missing cutscene tables");
