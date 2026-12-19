@@ -20,7 +20,7 @@ cargo test --manifest-path studio/Cargo.toml --workspace --locked
 
 GitHub Actions runs these on every push to main or online and on every pull request (`.github/workflows/ci.yml`: the runtime tests, a Linux game build without movies or paraLLEl-GS, and Studio's tests). On online, `mmo.yml` also runs the mmo server's tests. Nothing that needs game data runs there. Run the corresponding Windows or ARM64 presets as well. See [cross-testing with QEMU](building.md#tests). Use `--ui-mods-selftest` on a game build to exercise Lua and drawing.
 
-ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` ([translations](translations.md)).
+ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; and that `lang/french`, `german`, `italian` and `spanish` translate each one in a form that fits; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` and update those four ([translations](translations.md)).
 
 ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; and that `lang/french`, `german`, `italian` and `spanish` translate each one in a form that fits; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` and update those four ([translations](translations.md)).
 
