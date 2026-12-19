@@ -49,7 +49,7 @@ const std::set<std::string> kInterfaceSections = { "desktop", "menu", "toppage" 
 const std::set<std::string> kWordingUnits = { "msgtbl", "evmsg", "strmsg", "menumsg", "mailtbl", "mailtblp", "bbsmsg", "bbsmsgp", "spcchat", "rtownnpc", "loaddisp" };
 // Top-level files and folders the game reads (anything else in a mod is ignored).
 const std::set<std::string> kSharedTop = { "data", "stream", "text", "modules", "slus_202.67", "system.cnf", "ioprp243.img", "outside.bin" };
-const std::set<std::string> kPersonalTop = { "voice", "voice_e", "pss", "textures", "ui", "font" }; // (textures: texture packs, port/ps2/tex_replace.cpp; font: the English sheets;
+const std::set<std::string> kPersonalTop = { "voice", "voice_e", "pss", "textures", "ui", "font", "lang" }; // (textures: texture packs, port/ps2/tex_replace.cpp; font: the English sheets; lang: translations, port/ps2/loc_load.cpp;
                                                                                                // ui: UI mods' scripts, docs/ui-mods.md, the player's own interface)
 
 struct Entry {

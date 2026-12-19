@@ -4,6 +4,7 @@
 // window does). Its rows for the game's page (port/include/pc_desktop.h, dtmenu.cpp), forwarded
 // here from desktop_options.cpp; and whether the player chose to go on (imoq_dt_world_result).
 #include "include/pc_desktop.h"
+#include "include/pc_loc.h"
 
 #include "host/config_file.h"
 #include "net/online.h"
@@ -68,7 +69,7 @@ struct Row {
     std::string label, value;
 };
 enum { kNothing, kPick, kPickDelete, kToDelete, kToLink, kToCode, kLeave, kBack, kStart, kDeleteIt, kLinkIt };
-const char* const kClasses[] = { "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster" };
+const PC_LocText kClasses[] = { TRGN("world.twin_blade", "Twin Blade"), TRGN("world.blademaster", "Blademaster"), TRGN("world.heavy_blade", "Heavy Blade"), TRGN("world.heavy_axeman", "Heavy Axeman"), TRGN("world.long_arm", "Long Arm"), TRGN("world.wavemaster", "Wavemaster") };
 
 void show(int screen, int cursor)
 {
@@ -95,7 +96,7 @@ std::string slot_name(const online::Slots& s, int slot, size_t most)
 
 std::string slot_value(const online::Slot& s)
 {
-    return "Lv " + std::to_string(s.level) + " " + (s.job >= 0 && s.job < 6 ? kClasses[s.job] : "");
+    return PC_LocFormat(TRG("world.lv", "Lv {0} {1}"), { std::to_string(s.level), s.job >= 0 && s.job < 6 ? PC_LocGameText(kClasses[s.job]) : "" });
 }
 
 // The rows of the character screen's step shown now (at most 16).
@@ -111,66 +112,66 @@ std::vector<Row> char_rows()
     int slot = g_slot.load();
     switch (g_screen.load()) {
     case kChoose:
-        r.push_back({ PC_DT_INFO, kNothing, s.note.empty() ? "Choose a character" : s.note, "" });
+        r.push_back({ PC_DT_INFO, kNothing, s.note.empty() ? std::string(TRG("world.choose_a_character", "Choose a character")) : s.note, "" });
         for (size_t i = 0; i < s.slots.size(); i++) {
             const online::Slot& c = s.slots[i];
             int n = static_cast<int>(i) + 1;
-            r.push_back({ PC_DT_ACTION, kPick, std::to_string(n) + "  " + (c.used ? slot_name(s, n, 14) : "(empty)"),
-                s.picked == n ? "Playing now" : c.used ? slot_value(c) : "Create one" });
+            r.push_back({ PC_DT_ACTION, kPick, std::to_string(n) + "  " + (c.used ? slot_name(s, n, 14) : TRG("world.empty", "(empty)")),
+                s.picked == n ? TRG("world.playing_now", "Playing now") : c.used ? slot_value(c) : TRG("world.create_one", "Create one") });
         }
         if (!s.picked) { // (with a character chosen the server takes no more than another's choice)
-            r.push_back({ PC_DT_ACTION, kToDelete, "Delete a character", "" });
-            r.push_back({ PC_DT_ACTION, kToLink, "Link another device", "Show a code" });
-            r.push_back({ PC_DT_ACTION, kToCode, "Enter a link code", "" });
+            r.push_back({ PC_DT_ACTION, kToDelete, TRG("world.delete_a_character", "Delete a character"), "" });
+            r.push_back({ PC_DT_ACTION, kToLink, TRG("world.link_another_device", "Link another device"), TRG("world.show_a_code", "Show a code") });
+            r.push_back({ PC_DT_ACTION, kToCode, TRG("world.enter_a_link_code", "Enter a link code"), "" });
         }
-        r.push_back({ PC_DT_ACTION, kLeave, "Leave this server", "" });
+        r.push_back({ PC_DT_ACTION, kLeave, TRG("world.leave_this_server", "Leave this server"), "" });
         break;
     case kNew: {
         char who[40] = "";
 #ifdef IMOQ_BUILD_GAME
         imoq_save_who(who, sizeof who);
 #endif
-        r.push_back({ PC_DT_INFO, kNothing, "New character", "Slot " + std::to_string(slot) });
-        r.push_back({ PC_DT_INFO, kNothing, "Made from your save", who });
-        r.push_back({ PC_DT_INFO, kNothing, "To start fresh, choose New Game", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "at the title, then come back.", "" });
-        r.push_back({ PC_DT_ACTION, kStart, "Create it", "" });
-        r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.new_character", "New character"), PC_LocFormat(TRG("world.slot", "Slot {0}"), { std::to_string(slot) }) });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.made_from_your_save", "Made from your save"), who });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.to_start_fresh_choose_new_game", "To start fresh, choose New Game"), "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.at_the_title_then_come_back", "at the title, then come back."), "" });
+        r.push_back({ PC_DT_ACTION, kStart, TRG("world.create_it", "Create it"), "" });
+        r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
         break;
     }
     case kDeleteWhich:
-        r.push_back({ PC_DT_INFO, kNothing, "Delete which character?", "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.delete_which_character", "Delete which character?"), "" });
         for (size_t i = 0; i < s.slots.size(); i++) {
             if (s.slots[i].used) {
                 int n = static_cast<int>(i) + 1;
                 r.push_back({ PC_DT_ACTION, kPickDelete, std::to_string(n) + "  " + slot_name(s, n, 14), slot_value(s.slots[i]) });
             }
         }
-        r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
+        r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
         break;
     case kDelete: {
         bool typable = slot >= 1 && slot <= static_cast<int>(s.slots.size()) && s.slots[static_cast<size_t>(slot) - 1].typable;
-        r.push_back({ PC_DT_INFO, kNothing, "Delete", slot_name(s, slot, 20) });
-        r.push_back({ PC_DT_TEXT, kNothing, typable ? "Type its name to confirm" : "Type DELETE to confirm", typed.empty() ? "(type here)" : typed });
-        r.push_back({ PC_DT_ACTION, kDeleteIt, "Delete it", "" });
-        r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.delete", "Delete"), slot_name(s, slot, 20) });
+        r.push_back({ PC_DT_TEXT, kNothing, typable ? std::string(TRG("world.type_its_name_to_confirm", "Type its name to confirm")) : PC_LocFormat(TRG("world.type_0_to_confirm", "Type {0} to confirm"), { "DELETE" }), typed.empty() ? std::string(TRG("world.type_here", "(type here)")) : typed });
+        r.push_back({ PC_DT_ACTION, kDeleteIt, TRG("world.delete_it", "Delete it"), "" });
+        r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
         break;
     }
     case kLink:
-        r.push_back({ PC_DT_INFO, kNothing, "Your link code", s.code.empty() ? "..." : s.code });
-        r.push_back({ PC_DT_INFO, kNothing, "Works once, for", s.code.empty() ? "" : std::to_string(s.code_minutes) + " minutes" });
-        r.push_back({ PC_DT_INFO, kNothing, "On your other device, join this", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "server, then Enter a link code.", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "Keep it to yourself.", "" });
-        r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.your_link_code", "Your link code"), s.code.empty() ? "..." : s.code });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.works_once_for", "Works once, for"), s.code.empty() ? "" : PC_LocFormat(TRG("world.0_minutes", "{0} minutes"), { std::to_string(s.code_minutes) }) });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.on_your_other_device_join_this", "On your other device, join this"), "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.server_then_enter_a_link_code", "server, then Enter a link code."), "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.keep_it_to_yourself", "Keep it to yourself."), "" });
+        r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
         break;
     case kEnterCode:
-        r.push_back({ PC_DT_INFO, kNothing, "Your other device shows a code.", "" });
-        r.push_back({ PC_DT_TEXT, kNothing, "Link code", typed.empty() ? "(type here)" : typed });
-        r.push_back({ PC_DT_INFO, kNothing, "This device's characters join", "" });
-        r.push_back({ PC_DT_INFO, kNothing, "yours, if there's room for them.", "" });
-        r.push_back({ PC_DT_ACTION, kLinkIt, "Link this device", "" });
-        r.push_back({ PC_DT_ACTION, kBack, "Back", "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.your_other_device_shows_a_code", "Your other device shows a code."), "" });
+        r.push_back({ PC_DT_TEXT, kNothing, TRG("world.link_code", "Link code"), typed.empty() ? std::string(TRG("world.type_here", "(type here)")) : typed });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.this_devices_characters_join", "This device's characters join"), "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.yours_if_theres_room_for_them", "yours, if there's room for them."), "" });
+        r.push_back({ PC_DT_ACTION, kLinkIt, TRG("world.link_this_device", "Link this device"), "" });
+        r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
         break;
     }
     return r;
@@ -338,7 +339,7 @@ std::string join_status(JoinFrom from)
         return g_join_note;
     }
     online::Status st = online::status();
-    return joining(st) ? "Joining..." : !st.host && !st.failed.empty() ? st.failed : "";
+    return joining(st) ? std::string(TRG("world.joining", "Joining...")) : !st.host && !st.failed.empty() ? st.failed : "";
 }
 
 // Joins a server by its address (Join by address's value shows how it goes): the default port
@@ -363,7 +364,7 @@ int join(std::string addr)
     if (!online::start(c)) {
         if (online::status().failed.empty()) {
             std::lock_guard<std::mutex> lock(g_mutex);
-            g_join_note = "Couldn't join (the log says why)";
+            g_join_note = TRG("world.couldnt_join_the_log_says_why", "Couldn't join (the log says why)");
         }
         return 1; // (the row says why)
     }
@@ -484,15 +485,15 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
     std::lock_guard<std::mutex> lock(g_mutex);
     switch (what) {
     case kOffline:
-        copy(label, label_size, "Play offline");
+        copy(label, label_size, TRG("world.play_offline", "Play offline"));
         copy(value, value_size, "");
         return;
     case kList: {
         online::LobbyView v = online::lobby_view();
         std::string status = join_status(kFromList);
-        copy(label, label_size, "Online now");
-        copy(value, value_size, !status.empty() ? status : lobby_address().empty() ? "set Game list from below" : v.busy ? "Looking..." : !v.error.empty() ? v.error
-                : !v.fetched ? "Refresh" : v.sessions.empty() ? "None right now" : "Refresh (" + std::to_string(v.sessions.size()) + " found)");
+        copy(label, label_size, TRG("world.online_now", "Online now"));
+        copy(value, value_size, !status.empty() ? status : lobby_address().empty() ? std::string(TRG("world.set_game_list_from_below", "set Game list from below")) : v.busy ? std::string(TRG("world.looking", "Looking...")) : !v.error.empty() ? v.error
+                : !v.fetched ? std::string(TRG("world.refresh", "Refresh")) : v.sessions.empty() ? std::string(TRG("world.none_right_now", "None right now")) : PC_LocFormat(TRG("world.refresh_0_found", "Refresh ({0} found)"), { std::to_string(v.sessions.size()) }));
         return;
     }
     case kGame: {
@@ -504,38 +505,38 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
         const net::LobbySession& ls = v.sessions[static_cast<size_t>(game)];
         std::string name = ls.name.size() > 20 ? ls.name.substr(0, 18) + ".." : ls.name;
         copy(label, label_size, "  " + name);
-        std::string kind = ls.official ? "official" : ls.server ? "server" : "player's game";
+        std::string kind = ls.official ? TRG("world.official", "official") : ls.server ? TRG("world.server", "server") : TRG("world.players_game", "player's game");
 #ifdef __EMSCRIPTEN__
         if (ls.ws.empty()) {
-            kind = "no browsers"; // (joined by its WebSocket only)
+            kind = TRG("world.kind_no_browsers", "no browsers"); // (joined by its WebSocket only)
         }
 #endif
-        copy(value, value_size, std::to_string(ls.players) + "/" + std::to_string(ls.max) + " " + (ls.players >= ls.max ? "full" : kind));
+        copy(value, value_size, std::to_string(ls.players) + "/" + std::to_string(ls.max) + " " + (ls.players >= ls.max ? std::string(TRG("world.full_2", "full")) : kind));
         return;
     }
     case kMore: {
         const Games g = games();
-        copy(label, label_size, "More");
-        copy(value, value_size, std::to_string(g.first + 1) + "-" + std::to_string(g.first + g.shown) + " of " + std::to_string(g.total));
+        copy(label, label_size, TRG("world.more", "More"));
+        copy(value, value_size, PC_LocFormat(TRG("world.0_of_1", "{0} of {1}"), { std::to_string(g.first + 1) + "-" + std::to_string(g.first + g.shown), std::to_string(g.total) }));
         return;
     }
     case kHost:
-        copy(label, label_size, "Host a game");
+        copy(label, label_size, TRG("world.host_a_game", "Host a game"));
 #ifdef __EMSCRIPTEN__
-        copy(value, value_size, "not in a browser"); // (no UDP: the Windows or Linux game hosts)
+        copy(value, value_size, TRG("world.not_in_a_browser", "not in a browser")); // (no UDP: the Windows or Linux game hosts)
 #else
-        copy(value, value_size, !g_note.empty() ? g_note : "from this PC");
+        copy(value, value_size, !g_note.empty() ? g_note : std::string(TRG("world.from_this_pc", "from this PC")));
 #endif
         return;
     case kAddress: {
         std::string status = join_status(kFromAddress);
-        copy(label, label_size, "Join by address");
-        copy(value, value_size, !status.empty() ? status : g_address.empty() ? "(type an address)" : g_address);
+        copy(label, label_size, TRG("world.join_by_address", "Join by address"));
+        copy(value, value_size, !status.empty() ? status : g_address.empty() ? std::string(TRG("world.type_an_address", "(type an address)")) : g_address);
         return;
     }
     case kLobby:
-        copy(label, label_size, "Game list from");
-        copy(value, value_size, lobby_address().empty() ? "(none)" : lobby_address());
+        copy(label, label_size, TRG("world.game_list_from", "Game list from"));
+        copy(value, value_size, lobby_address().empty() ? std::string(TRG("world.none", "(none)")) : lobby_address());
         return;
     case kNone:
         break;
@@ -667,7 +668,7 @@ extern "C" int imoq_dt_world_step(int i)
     case kHost:
         if (!online::host_session()) {
             std::lock_guard<std::mutex> lock(g_mutex);
-            g_note = "Couldn't host (the log says why)";
+            g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
             return 1;
         }
         g_result = 1;

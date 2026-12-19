@@ -4,10 +4,6 @@
 #include "include/pc_desktop.h"
 #include "include/pc_loc.h"
 
-#if __has_include("net/online.h") // (the online branch: its pages, port/host/desktop_world.cpp, desktop_updates.cpp)
-#define IMOQ_DT_ONLINE 1
-#endif
-
 #include "host/config_file.h"
 #include "host/mod_updates.h"
 #include "host/discord.h"
@@ -781,9 +777,9 @@ extern "C" int imoq_dt_page_available(int page)
 // PC Settings: the port's pages this build has, each opening its page.
 namespace {
 #ifdef __EMSCRIPTEN__
-#define GAME_PAGE_ABOUT "autosave, room changes"
+#define GAME_PAGE_ABOUT TRG("options.autosave_room_changes", "autosave, room changes")
 #else
-#define GAME_PAGE_ABOUT "play, name, autosave"
+#define GAME_PAGE_ABOUT TRG("options.play_name_autosave", "play, name, autosave")
 #endif
 const int kSettingsPages[] = { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_UPDATES };
 
