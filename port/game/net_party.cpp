@@ -106,7 +106,7 @@ char g_name[kMax][32];
 char g_inviter[32];
 bool g_asked; // the party menu was opened for the waiting invitation
 bool g_invite_asked; // the question up is an invitation's (not a dialogue's or a trade's)
-char g_outcome[96]; // the line to show once a question has closed (the menus' own are per frame)
+char g_outcome[192]; // the line to show once a question has closed (the menus' own are per frame)
 // How the invitation's leader's story stands to this save's (docs/online.md: A borrowed story):
 // the same (the story is shared for good), behind it in the same volume (catch up for good, or
 // borrow), otherwise in the same volume (borrow), or in another volume (borrow: the volume too).
@@ -218,18 +218,18 @@ int ui_invite_question(char* text, int size, char* from, int from_size)
         if (!PC_NetRollPending()) {
             return 0;
         }
-        char r[96] = {};
+        char r[192] = {};
         PC_NetRollQuestion(r);
-        snprintf(text, size, "%s", r);
+        snprintf(text, size, "%s", PC_LocGameToUi(r).c_str());
         from[0] = 0;
         return 3;
     }
-    char q[160] = {};
+    char q[192] = {};
     if (!PC_InviteQuestion(q)) {
         return 0;
     }
-    snprintf(text, size, "%s", q);
-    char t[160] = {};
+    snprintf(text, size, "%s", PC_LocGameToUi(q).c_str());
+    char t[192] = {};
     bool trade = PC_NetTradeQuestion(t) != 0;
     snprintf(from, from_size, "%s", trade ? "" : g_inviter);
     return trade ? 2 : 1;
@@ -276,16 +276,16 @@ int PC_InviteQuestion(char* str)
     g_invite_asked = true;
     // (Three lines at most: menu.cpp, PartyMenu, splits at '\n'; then the rows of PC_InviteRows)
     if (g_story == kStoryBehind) {
-        snprintf(str, 96, TRG("party.join_s_party_they_are_further", "Join %s's party?\nThey are further in the story:\ncatch up for good, or borrow it."), g_inviter);
+        snprintf(str, 192, TRG("party.join_s_party_they_are_further", "Join %s's party?\nThey are further in the story:\ncatch up for good, or borrow it."), g_inviter);
     }
     else if (g_story == kStoryDiffer) {
-        snprintf(str, 96, TRG("party.join_s_party_youll_play_their", "Join %s's party?\nYou'll play their story; yours\ncomes back when you leave."), g_inviter);
+        snprintf(str, 192, TRG("party.join_s_party_youll_play_their", "Join %s's party?\nYou'll play their story; yours\ncomes back when you leave."), g_inviter);
     }
     else if (g_story == kStoryOtherVolume) {
-        snprintf(str, 96, TRG("party.join_s_party_theyre_in_vol", "Join %s's party? They're in Vol. %d:\nyou'll play their story; yours\ncomes back when you leave."), g_inviter, PC_StoryVolume(g_lead_story));
+        snprintf(str, 192, TRG("party.join_s_party_theyre_in_vol", "Join %s's party? They're in Vol. %d:\nyou'll play their story; yours\ncomes back when you leave."), g_inviter, PC_StoryVolume(g_lead_story));
     }
     else {
-        snprintf(str, 96, TRG("party.join_s_party", "Join %s's party?"), g_inviter);
+        snprintf(str, 192, TRG("party.join_s_party", "Join %s's party?"), g_inviter);
     }
     return 1;
 }
@@ -375,10 +375,10 @@ void PC_NetInviteText(int id, int result, char* str)
 {
     const char* name = PC_NetCharParam(id)->base.name;
     if (result == 1) {
-        snprintf(str, 96, TRG("party.joined_your_party", "%s joined your party."), name);
+        snprintf(str, 192, TRG("party.joined_your_party", "%s joined your party."), name);
     }
     else {
-        snprintf(str, 96, TRG("party.declined_your_invitation", "%s declined your invitation."), name);
+        snprintf(str, 192, TRG("party.declined_your_invitation", "%s declined your invitation."), name);
     }
 }
 
@@ -415,7 +415,7 @@ void PC_NetRemove(int k, char* str)
     if (k >= 0 && k < n) {
         imoq_party_remove(m[k]);
     }
-    snprintf(str, 96, TRG("party.left_the_party", "%s left the party."), name);
+    snprintf(str, 192, TRG("party.left_the_party", "%s left the party."), name);
 }
 
 // Whether Kite is in a party with other players.
@@ -433,7 +433,7 @@ int PC_NetLeaveQuestion(char* str)
     }
     char name[32];
     imoq_player_name(imoq_party_leader(), name, sizeof name);
-    snprintf(str, 96, TRG("party.leave_s_party", "Leave %s's party?"), name);
+    snprintf(str, 192, TRG("party.leave_s_party", "Leave %s's party?"), name);
     return 1;
 }
 
@@ -441,12 +441,12 @@ int PC_NetLeaveQuestion(char* str)
 void PC_NetLeave(char* str)
 {
     if (imoq_party_leading()) {
-        snprintf(str, 96, "%s", TRG("party.you_broke_up_the_party", "You broke up the party."));
+        snprintf(str, 192, "%s", TRG("party.you_broke_up_the_party", "You broke up the party."));
     }
     else {
         char name[32];
         imoq_player_name(imoq_party_leader(), name, sizeof name);
-        snprintf(str, 96, TRG("party.you_left_s_party", "You left %s's party."), name);
+        snprintf(str, 192, TRG("party.you_left_s_party", "You left %s's party."), name);
     }
     strcpy(g_outcome, str); // the menu shows it a frame or more later (PC_InviteOutcome)
     imoq_party_leave();

@@ -2878,10 +2878,10 @@ int PC_NetRollPending()
 void PC_NetRollQuestion(char* str)
 {
     if (g_rolls_n > 1) {
-        snprintf(str, 96, TRG("enemies.roll_for_the_item_more_need", "Roll for the item? (%d more)\n%s\nNeed beats greed."), g_rolls_n - 1, g_rolls_waiting[0].name);
+        snprintf(str, 192, TRG("enemies.roll_for_the_item_more_need", "Roll for the item? (%d more)\n%s\nNeed beats greed."), g_rolls_n - 1, g_rolls_waiting[0].name);
     }
     else {
-        snprintf(str, 96, TRG("enemies.roll_for_the_item_need_beats", "Roll for the item?\n%s\nNeed beats greed."), g_rolls_n ? g_rolls_waiting[0].name : "");
+        snprintf(str, 192, TRG("enemies.roll_for_the_item_need_beats", "Roll for the item?\n%s\nNeed beats greed."), g_rolls_n ? g_rolls_waiting[0].name : "");
     }
 }
 

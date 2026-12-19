@@ -11784,7 +11784,7 @@ void ccMenuCtrl::Disp()
             const char* strh;
             ccMsgData m;
             ml = &menuList[menu];
-            char qstr[96];
+            char qstr[192];
 
             if (proccess == 0 && PC_NetRollPending()) { // a loot roll: need, greed or pass
                 proccess = 80;
