@@ -1739,6 +1739,9 @@ void ccDtMenu::PortMenu()
                 pc_dt_editing = -1;
             }
         }
+        if (int row = imoq_dt_cursor(page); row >= 0) { // (a long list went on a page)
+            ml->select = row;
+        }
         if (ml->select >= ml->y) {
             ml->select = ml->y - 1;
         }

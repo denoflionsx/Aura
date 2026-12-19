@@ -26,6 +26,8 @@
 #include "ps2/ps2_log.h"
 #include "ps2/tex_dump.h"
 
+#include "ps2/title_logo.inc" // (tools/make_title_logo.py)
+
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -46,9 +48,34 @@
 #include <miniz.h>
 #endif
 
+extern "C" int imoq_title_logo(); // port/host/config_file.cpp: PC Settings' Title logo
+
 namespace gs::texrep {
 
 namespace {
+
+// ---- Aura's logo on the title screen ----
+
+// The four volumes' logos (TITLE1-4.CCS's TEX_xgttit00-03), by texdump::key: Aura's is drawn in
+// their place, as a texture pack's replacement would be (a pack's own comes first).
+constexpr uint32_t kLogoW = 512, kLogoH = 256, kLogoBits = 4;
+constexpr uint64_t kLogoKeys[] = { 0x2aa0b49f7efb24d8ull, 0x1dd02cc8223afe9dull, 0x23b13e17693c40dbull, 0x1d9743a7d2404417ull };
+
+bool logo_on()
+{
+    static const bool on = imoq_title_logo() != 0; // (read when the game starts)
+    return on;
+}
+
+bool logo_size(uint32_t w, uint32_t h, uint32_t bits)
+{
+    return w == kLogoW && h == kLogoH && bits == kLogoBits && logo_on();
+}
+
+bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
+{
+    return logo_size(w, h, bits) && std::find(std::begin(kLogoKeys), std::end(kLogoKeys), key) != std::end(kLogoKeys);
+}
 
 struct Image {
     uint32_t w = 0, h = 0;
@@ -571,6 +598,31 @@ std::shared_ptr<const std::vector<uint32_t>> hd_locked(uint64_t key, Entry& e, u
     return remember_locked(*id, v, v->size() * 4);
 }
 
+// Aura's logo, decoded when the title screen first draws it (one image for the four volumes).
+std::shared_ptr<const std::vector<uint32_t>> logo_locked(int* scale, uint64_t* id)
+{
+    constexpr uint64_t kId = 0x417572614C6F676Full;
+    static bool failed = false;
+    if (failed) {
+        return nullptr;
+    }
+    *id = kId;
+    *scale = 4;
+    if (auto m = g_made.find(kId); m != g_made.end()) {
+        g_lru.splice(g_lru.begin(), g_lru, m->second);
+        return m->second->px;
+    }
+    auto img = std::make_shared<Image>();
+    std::string why;
+    if (!decode_png(std::vector<uint8_t>(std::begin(kTitleLogoPng), std::end(kTitleLogoPng)), img.get(), &why) || img->indexed || img->w != kLogoW * 4 || img->h != kLogoH * 4) {
+        ps2_log("[texpack] the title's Aura logo doesn't decode (%s): the game's is drawn", why.c_str());
+        failed = true;
+        return nullptr;
+    }
+    ps2_log("[texpack] the title's logo is Aura's (PC Settings, Display, Title logo)");
+    return remember_locked(kId, std::shared_ptr<const std::vector<uint32_t>>(img, &img->rgba), img->rgba.size() * 4);
+}
+
 } // namespace
 
 bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why)
@@ -644,8 +696,14 @@ bool active()
     return v != 0;
 }
 
+bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)
+{
+    return active() || (!turned_off() && logo_size(w, h, bits));
+}
+
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
+    if (!turned_off() && is_logo(key, w, h, bits)) return true;
     if (!g_index_ready.load(std::memory_order_acquire) && !active()) return false;
     static const bool trace = std::getenv("IMOQ_TEXREP_TRACE") != nullptr;
     if (trace && w >= 256 && h >= 256) {
@@ -746,6 +804,12 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
                 }
                 return remember_locked(made_id, v, v->size() * 4);
             }
+        }
+    }
+    if (is_logo(key, w, h, bits)) {
+        if (auto logo = logo_locked(scale, id)) {
+            if (ignores_palette) *ignores_palette = true;
+            return logo;
         }
     }
     // Regions: those of this size and depth whose indices match, drawn over the texture enlarged.

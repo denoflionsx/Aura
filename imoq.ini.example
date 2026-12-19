@@ -14,6 +14,7 @@
 # gpu-scale = 2                ; the Vulkan renderer at 1 to 4 times the PS2's resolution
 # anti-flicker = false         ; Vulkan renderer: keep the game's anti-flicker filter (softer, as on a TV)
 # interp = false               ; Vulkan renderer: 30 fps scenes shown at the display's rate
+# title-logo = aura            ; original: each volume's own logo on the title screen
 # gpu-report = false           ; Vulkan renderer, for testers: logs what it still reads the old way (imoq.log)
 
 # Game data

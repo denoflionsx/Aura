@@ -16,6 +16,10 @@ bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t 
 // Whether any mod has a texture pack (textures/<key>.png) and packs aren't off.
 bool active();
 
+// Whether a texture of this size could have a replacement: a pack's, or the title's logo (Aura's,
+// built in). False for nearly all of them without packs, whose indices needn't be hashed then.
+bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits);
+
 // Lock-free fast filter: false means definitely no whole or region replacement for this texture.
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits);
 

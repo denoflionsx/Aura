@@ -244,6 +244,11 @@ extern "C" void imoq_autosave_set_next(int n)
 }
 
 
+extern "C" int imoq_title_logo()
+{
+    return host::config::get("title-logo") != "original";
+}
+
 extern "C" int imoq_room_changes()
 {
     const char* e = std::getenv("IMOQ_ROOM_CHANGES");
