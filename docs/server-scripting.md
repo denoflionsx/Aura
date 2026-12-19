@@ -122,6 +122,17 @@ The from-scratch mmo server (`mmo/`, docs/mmo-server.md 7h) runs the same API fr
 - NPC looks: `looks/NAME.look` in place of `looks/NAME.ccs`, made beforehand with
   `imoq --npc-look looks/NAME.ccs looks/NAME.look` (the mmo server can't build a look's
   recipe from the game's data); the rest as here.
+- **Classes**: `player:class()` (`"Twin Blade"`, `"Blademaster"`, `"Heavy Blade"`, `"Heavy Axeman"`,
+  `"Long Arm"`, `"Wavemaster"`) and `player:level()`, nil before their game has said.
+  `player:set_class(class, fn(ok, why, slots, player))` has their game change it, in a town, by
+  entering the town again. Their weapon goes into their bag, and so does armour over the new
+  class's weight (the equip menu's rule: Wavemaster light, Twin Blade and Long Arm medium, the
+  others any). What goes on instead is the best usable piece in the bag, else the game's first
+  (the game has no empty slots). The game checks the bag first and changes all or nothing: `why`
+  is `"bag"` (`slots`: how many more to free), `"same"`, `"place"` (not in a town) or `"busy"` (a
+  trade, or another change waiting). Charge for it in `fn`, when `ok`. The example,
+  `examples/server-content/class_change.lua`, is a whole NPC: copy it into `server-content`.
+- `server.time()`: seconds since 1970, for waits that outlast a restart.
 - Not yet: `warp`, `post_bbs`/`send_mail`.
 
 ## Players' games
