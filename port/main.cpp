@@ -1388,6 +1388,7 @@ int main(int argc, char** argv)
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
             int mods = have_mods ? assets::mods_mount(mods_dir) : 0;
+            PC_LocLoad(assets::mods_folders()); // (their LANG/: the port's own text translated)
             if (!args.assets.empty()) {
                 ps2::status_set("Reading " + args.assets);
                 ps2::cdvd_overlay_open(args.assets);
