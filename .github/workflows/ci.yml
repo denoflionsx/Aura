@@ -87,9 +87,9 @@ jobs:
             studio/target
           key: studio-${{ runner.os }}-${{ hashFiles('studio/Cargo.lock') }}
           restore-keys: studio-${{ runner.os }}-
-      - name: ALSA (Studio's sound preview)
+      - name: ALSA (the sound preview) and a software Vulkan driver (the window tests draw)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
+          sudo apt-get install -y --no-install-recommends libasound2-dev libvulkan1 mesa-vulkan-drivers
       - name: Test
         run: cargo test --manifest-path studio/Cargo.toml --workspace --locked
