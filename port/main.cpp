@@ -1282,6 +1282,7 @@ int main(int argc, char** argv)
     else if (disc) {
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
         assets::language_fonts(PC_FontSpacing(0), PC_FontSpacing(1));
+        assets::language_japanese_scenes();
     }
 #endif
     host::set_title(port::window_title(ps2::cdvd_boot_file())); // "Aura - " and the game on the disc

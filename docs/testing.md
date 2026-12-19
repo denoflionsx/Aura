@@ -212,6 +212,10 @@ folder with its own `imoq.ini`. Check the file afterwards: comments and other li
 beside the exe, in its `isos` folder and beside `--iso`, and keeps it in `languages/NAME.zip`; later
 runs need no disc. The log says how many texts it found, and names any table it left in English.
 
+- The pictures with words come from Vol. 4's disc into the same pack (`DATA/...`, about 20 MB) and are mounted
+  over the base, under the mods. A pack without them is completed when the disc is there; until
+  then the pictures stay English. Check the title's fade-in, a news article, BATTLE MODE, a dungeon's map
+  (UP, DOWN), the login page, the game over screen, and the Epitaph in a new game's first scene.
 - A pack isn't rebuilt by itself: delete `languages/` after changing what `port/assets/language.cpp` reads.
 - Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 10 status, 28 the gate, 53 save),
   screenshot at 700. Some menus (32, 36) need a shopkeeper and crash this way in every build.

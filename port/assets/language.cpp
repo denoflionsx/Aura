@@ -1,9 +1,11 @@
 // See language.h.
 #include "assets/language.h"
 
+#include "assets/ccs.h"
 #include "assets/iso.h"
 #include "pc_exec_assets.h"
 #include "pc_text.h"
+#include "ps2/cdvd.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
@@ -38,6 +40,10 @@ struct LanguageRow {
 };
 struct LanguageFont {
     uint32_t large, small, spacing_large, spacing_small;
+};
+struct LanguagePicture { // (a file with words in its pictures, in the Quarantine disc's DATA.BIN)
+    const char* path;
+    uint32_t offset[4], size[4];
 };
 struct LanguageWord {
     const char* key;
@@ -110,7 +116,19 @@ bool load_image(const std::vector<uint8_t>& file, bool executable, Image* out)
 
 // ---- The pack: the programs of the discs found, v<volume>/<program> ----
 
-std::map<std::string, std::vector<uint8_t>> read_pack(const fs::path& path)
+bool is_picture(const std::string& name)
+{
+    return name.rfind("DATA/", 0) == 0;
+}
+
+bool is_title(const std::string& name)
+{
+    return name.rfind("DATA/demo/TITLE", 0) == 0;
+}
+
+// (its picture files are left empty unless `whole`: the game reads them from the mounted pack. The
+// titles aren't: put_title)
+std::map<std::string, std::vector<uint8_t>> read_pack(const fs::path& path, bool whole)
 {
     std::map<std::string, std::vector<uint8_t>> files;
     std::error_code ec;
@@ -120,7 +138,7 @@ std::map<std::string, std::vector<uint8_t>> read_pack(const fs::path& path)
     }
     for (const auto& e : zip.entries()) {
         std::vector<uint8_t> b;
-        if (zip.extract(e, &b)) {
+        if ((!whole && is_picture(e.name) && !is_title(e.name)) || zip.extract(e, &b)) {
             files[e.name] = std::move(b);
         }
     }
@@ -135,6 +153,207 @@ bool has_volume(const std::map<std::string, std::vector<uint8_t>>& files, int v)
         }
     }
     return true;
+}
+
+bool has_pictures(const std::map<std::string, std::vector<uint8_t>>& files)
+{
+    return files.count(kLanguageScene.path) && std::all_of(std::begin(kLanguagePictures), std::end(kLanguagePictures), [&](const LanguagePicture& p) { return files.count(p.path) != 0; });
+}
+
+// A CCS file as the disc has it: unpacked, and without the language's letter after the name inside it
+// (`end`: what follows the letter: str0001fe is the French str0001e).
+std::vector<uint8_t> plain_ccs(std::vector<uint8_t> b, int language, const std::string& path, const std::string& end = "")
+{
+    if (b.size() > 2 && b[0] == 0x1F && b[1] == 0x8B) {
+        b = gunzip_bytes(b);
+    }
+    constexpr size_t kName = 12, kNameSize = 32; // (after the first chunk's head and "CCSF")
+    if (b.size() < kName + kNameSize || std::memcmp(&b[8], "CCSF", 4)) {
+        throw std::runtime_error(path + " isn't a CCS file there");
+    }
+    const size_t length = strnlen(reinterpret_cast<const char*>(&b[kName]), kNameSize);
+    std::string name(reinterpret_cast<const char*>(&b[kName]), length);
+    const size_t letter = length - end.size() - 1;
+    if (length > end.size() + 1 && !name.compare(letter + 1, end.size(), end) && std::tolower(static_cast<unsigned char>(name[letter])) == std::tolower(static_cast<unsigned char>(kLetters[language]))) {
+        name.erase(letter, 1);
+        std::fill_n(&b[kName], length, uint8_t(0));
+        std::copy(name.begin(), name.end(), &b[kName]);
+    }
+    return b;
+}
+
+// The translated picture files, each under the name of the English one it stands in for (its own
+// has the language's letter after it, TITLE1F, inside too: the game finds a file by that one).
+void read_pictures(IsoImage& iso, int language, std::map<std::string, std::vector<uint8_t>>* out)
+{
+    uint32_t lsn = 0, size = 0;
+    if (!iso.find("DATA/DATA.BIN", &lsn, &size)) {
+        throw std::runtime_error("no DATA.BIN on the disc");
+    }
+    for (const LanguagePicture& p : kLanguagePictures) {
+        std::vector<uint8_t> b = iso.read(lsn + p.offset[language] / 2048, p.size[language]);
+        if (p.offset[0] == p.offset[1]) { // (one file for all the languages, already under the game's name)
+            (*out)[p.path] = std::move(b);
+            continue;
+        }
+        (*out)[p.path] = plain_ccs(std::move(b), language, p.path);
+    }
+    if (!iso.find("STREAM/STRPAL.BIN", &lsn, &size)) {
+        throw std::runtime_error("no STRPAL.BIN on the disc");
+    }
+    const LanguagePicture& s = kLanguageScene;
+    (*out)[s.path] = plain_ccs(iso.read(lsn + s.offset[language] / 2048, s.size[language]), language, s.path, "e");
+}
+
+std::vector<uint8_t> g_scene;     // (kLanguageScene's file)
+std::vector<uint8_t> g_titles[4]; // (each volume's title file)
+
+std::vector<uint8_t> gzip(const std::vector<uint8_t>& b)
+{
+    uint32_t crc = 0;
+    const std::vector<uint8_t> z = ps2::zip_deflate(b, 1, &crc);
+    std::vector<uint8_t> out = { 0x1F, 0x8B, 8, 8, 0, 0, 0, 0, 0, 3, 's', 't', 'r', 0 };
+    out.insert(out.end(), z.begin(), z.end());
+    for (uint32_t v : { crc, static_cast<uint32_t>(b.size()) }) {
+        for (int i = 0; i < 4; i++) {
+            out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+        }
+    }
+    return out;
+}
+
+struct StreamRow { // (the game's STREAMDATA: source/strtbl.h)
+    const char* name;
+    int32_t ofs, size;
+    int16_t type, flag;
+    uint32_t gzip;
+};
+
+StreamRow* stream_rows(const char* table)
+{
+    size_t bytes = 0;
+    StreamRow* rows = static_cast<StreamRow*>(registered_table("strtbl", table, &bytes));
+    return bytes >= 2 * sizeof *rows ? rows : nullptr;
+}
+
+// The bank of scenes a table is in (ccCd->fpStreamP), where it is and its size; empty for none
+std::string stream_bank(const StreamRow* rows, uint32_t* lsn, uint32_t* size)
+{
+    static const char* const kBanks[] = { "STRCMNE", "STR1E", "STR2E", "STR3E", "STR4E", "STRSUBE", "STR1", "STR2" };
+    if (!rows || rows[0].type < 0 || rows[0].type >= static_cast<int>(std::size(kBanks))) {
+        return "";
+    }
+    const std::string name = std::string("STREAM/") + kBanks[rows[0].type] + ".BIN";
+    return ps2::cdvd_find(("\\STREAM\\" + name.substr(7) + ";1").c_str(), lsn, size) && *size ? name : "";
+}
+
+// A stream's first part (its only one, for a title's) appended to its bank, the table's row pointed
+// at it.
+void put_stream(const char* table, const std::vector<uint8_t>& file)
+{
+    uint32_t lsn = 0, size = 0;
+    StreamRow* rows = stream_rows(table);
+    const std::string bank = stream_bank(rows, &lsn, &size);
+    if (file.empty() || bank.empty()) {
+        return;
+    }
+    std::vector<uint8_t> z = gzip(file);
+    const uint32_t end = (size + 2047) / 2048 * 2048, length = static_cast<uint32_t>(z.size());
+    auto tail = std::make_shared<ps2::CdvdTail>();
+    tail->add_bytes(std::move(z));
+    tail->pad(0xFF);
+    if (ps2::cdvd_overlay_extend(bank, lsn, size, tail)) {
+        rows[1].ofs = static_cast<int32_t>(end - static_cast<uint32_t>(rows[0].ofs));
+        rows[1].size = static_cast<int32_t>(length);
+        rows[1].gzip = static_cast<uint32_t>(file.size());
+    }
+}
+
+struct Texture { // (where its pixels and its palette's colours are in the file)
+    size_t at = 0, size = 0, colours_at = 0, colours_size = 0;
+};
+
+// A CCS file's one-level textures by name. The models' chunks don't give their real sizes, so the
+// textures' are looked for (tools/ccs_extract.py).
+std::map<std::string, Texture> textures(const std::vector<uint8_t>& d)
+{
+    std::map<std::string, Texture> out;
+    if (d.size() < 76) {
+        return out;
+    }
+    const size_t paths = le32(&d[68]), count = le32(&d[72]), names = 76 + paths * 32;
+    if (paths > d.size() / 32 || count > d.size() / 32 || names + count * 32 > d.size()) {
+        return out;
+    }
+    const size_t extra = (d[44] | d[45] << 8) >= 0x92 ? 4 : 0; // (the version)
+    std::map<uint32_t, std::pair<size_t, size_t>> colours;
+    std::map<uint32_t, std::pair<uint32_t, Texture>> found;
+    for (size_t p = names + count * 32; p + 64 <= d.size(); p += 4) {
+        const uint32_t tag = le32(&d[p]);
+        if (tag != 0xCCCC0300 && tag != 0xCCCC0400) {
+            continue;
+        }
+        const uint32_t id = le32(&d[p + 8]);
+        if (tag == 0xCCCC0400) {
+            const size_t at = p + 12 + extra + 12, n = le32(&d[p + 12 + extra + 8]);
+            if (id < count && (n == 16 || n == 256) && at + n * 4 <= d.size()) {
+                colours[id] = { at, n * 4 };
+            }
+            continue;
+        }
+        const size_t head = p + 16 + extra; // flags, format, levels after the first, ..., then x, y, words
+        const size_t at = head + 16, n = le32(&d[head + 12]);
+        if (id < count && d[head + 2] == 0 && n <= d.size() / 4 && at + n * 4 <= d.size()) {
+            found[id] = { le32(&d[p + 12]), { at, n * 4, 0, 0 } };
+        }
+    }
+    for (auto& [id, t] : found) {
+        auto c = colours.find(t.first);
+        if (c != colours.end()) {
+            t.second.colours_at = c->second.first;
+            t.second.colours_size = c->second.second;
+            const char* name = reinterpret_cast<const char*>(&d[names + id * 32]);
+            out[std::string(name, strnlen(name, 30))] = t.second;
+        }
+    }
+    return out;
+}
+
+// A title's opening brings its own copy of the title's pictures: the words of the menu and the
+// copyright from the translated title file. (The European streams are for 25 pictures a second.)
+void put_title(const char* table, const std::vector<uint8_t>& title)
+{
+    uint32_t lsn = 0, size = 0;
+    const StreamRow* rows = stream_rows(table);
+    if (title.empty() || stream_bank(rows, &lsn, &size).empty()) {
+        return;
+    }
+    const uint32_t offset = static_cast<uint32_t>(rows[0].ofs) + static_cast<uint32_t>(rows[1].ofs), length = static_cast<uint32_t>(rows[1].size);
+    std::vector<uint8_t> b((static_cast<size_t>(length) + 2047) / 2048 * 2048);
+    if (b.empty() || offset % 2048 || offset > size || length > size - offset || !ps2::cdvd_read_sectors(lsn + offset / 2048, static_cast<uint32_t>(b.size() / 2048), b.data())) {
+        return;
+    }
+    b.resize(length);
+    try {
+        b = gunzip_bytes(b);
+    }
+    catch (const std::exception& ex) {
+        ps2_log("[language] %s: %s", table, ex.what());
+        return;
+    }
+    const std::map<std::string, Texture> from = textures(title), to = textures(b);
+    int changed = 0;
+    for (const char* name : { "TEX_xgtmen00", "TEX_xgtmen01", "TEX_xgtmen02", "TEX_xgtmen04", "TEX_xgtcop00" }) {
+        auto f = from.find(name), t = to.find(name);
+        if (f != from.end() && t != to.end() && f->second.size == t->second.size && f->second.colours_size == t->second.colours_size) {
+            std::copy_n(&title[f->second.at], f->second.size, &b[t->second.at]);
+            std::copy_n(&title[f->second.colours_at], f->second.colours_size, &b[t->second.colours_at]);
+            changed++;
+        }
+    }
+    if (changed) {
+        put_stream(table, b);
+    }
 }
 
 // The volumes a pack lacks, from the European disc images in the folders. True when any was found.
@@ -152,7 +371,8 @@ bool add_volumes(std::map<std::string, std::vector<uint8_t>>* files, int languag
             }
             IsoImage iso;
             int v = iso.open(e.path().u8string()) ? volume_of_european_disc(iso.boot_file()) : 0;
-            if (!v || has_volume(*files, v)) {
+            const bool pictures = v == 4 && !has_pictures(*files);
+            if (!v || (has_volume(*files, v) && !pictures)) {
                 continue;
             }
             try {
@@ -162,6 +382,9 @@ bool add_volumes(std::map<std::string, std::vector<uint8_t>>* files, int languag
                 for (int p = 0; p < kProgramCount; p++) {
                     std::string from = p ? "PRG_PR" + letter + "/" + kPrograms[p] + ".PRG" : "HACK.0" + std::to_string(v) + letter;
                     found["v" + std::to_string(v) + "/" + kPrograms[p]] = iso.read_file(from);
+                }
+                if (pictures) {
+                    read_pictures(iso, language, &found);
                 }
                 files->insert(found.begin(), found.end());
                 added = true;
@@ -566,14 +789,18 @@ bool language_load(const std::string& name, const fs::path& pack, const std::vec
         *why = "\"" + name + "\" isn't one of the languages: french, german, italian, spanish.";
         return false;
     }
-    std::map<std::string, std::vector<uint8_t>> files = read_pack(pack);
-    bool complete = true;
+    std::map<std::string, std::vector<uint8_t>> files = read_pack(pack, false);
+    bool complete = has_pictures(files);
     for (int v = 1; v <= 4; v++) {
         complete = complete && has_volume(files, v);
     }
-    if (!complete && add_volumes(&files, language, folders)) {
-        write_pack(pack, files);
+    if (!complete) {
+        files = read_pack(pack, true);
+        if (add_volumes(&files, language, folders)) {
+            write_pack(pack, files);
+        }
     }
+    const bool pictures = has_pictures(files);
     Image images[5][kProgramCount];
     bool have[5] = {};
     std::string missing;
@@ -584,6 +811,12 @@ bool language_load(const std::string& name, const fs::path& pack, const std::vec
         }
         if (!have[v]) {
             missing += (missing.empty() ? "" : ", ") + std::to_string(v);
+        }
+    }
+    if (pictures) {
+        g_scene = std::move(files[kLanguageScene.path]);
+        for (int v = 0; v < 4; v++) {
+            g_titles[v] = std::move(files["DATA/demo/TITLE" + std::to_string(v + 1) + ".CCS"]);
         }
     }
     files.clear();
@@ -745,6 +978,19 @@ bool language_load(const std::string& name, const fs::path& pack, const std::vec
     g_language = language;
     g_on = true;
     ps2_log("[language] %s: %zu texts from the European discs, %zu more the same as those", name.c_str(), texts, same);
+    if (pictures) { // (over the base, under the mods)
+        PC_Executable_Assets().Pictures = ps2::cdvd_mount_archive(pack) ? language + 1 : 0;
+        put_stream("str_str0001E_31A6D0", g_scene);
+        static const char* const kTitles[4][2] = { { "str_title1E_31A650", "str_title1E_31A690" }, { "str_title2E_31AC90", "str_title2E_31ACD0" },
+            { "str_title3E_31B550", "str_title3E_31B590" }, { "str_title4E_31BD00", "str_title4E_31BD40" } };
+        for (int v = 0; v < 4; v++) {
+            put_title(kTitles[v][0], g_titles[v]);
+            put_title(kTitles[v][1], g_titles[v]);
+        }
+    }
+    else {
+        ps2_log("[language] %s has no pictures: the words in them stay in English until the Quarantine disc is there again", pack.filename().u8string().c_str());
+    }
     return true;
 }
 
@@ -785,6 +1031,16 @@ void language_fonts(const short* spacing_large, const short* spacing_small)
     std::copy(g_accent_ofs[0].begin(), g_accent_ofs[0].end(), a.AccentsOfsL);
     std::copy(g_accent_ofs[1].begin(), g_accent_ofs[1].end(), a.AccentsOfsS);
     a.HasAccents = true;
+}
+
+void language_japanese_scenes()
+{
+    ps2::HostAllocScope host_alloc;
+    put_stream("jpV1_str0001Tbl", g_scene);
+    put_title("jpV1_strTitle1_1Tbl", g_titles[0]);
+    put_title("jpV1_strTitle1_2Tbl", g_titles[0]);
+    put_title("jpV2_strTitle2_1Tbl", g_titles[1]);
+    put_title("jpV2_strTitle2_2Tbl", g_titles[1]);
 }
 
 } // namespace assets

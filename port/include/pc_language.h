@@ -67,6 +67,14 @@ inline T PC_Loc(T english, typename PC_Same<T>::type french, typename PC_Same<T>
     return each[PC_Executable_Assets().Language];
 }
 
+// The same for what goes with the translated pictures: where a word is in its texture, its size.
+template <class T>
+inline T PC_LocPicture(T english, typename PC_Same<T>::type french, typename PC_Same<T>::type german, typename PC_Same<T>::type italian, typename PC_Same<T>::type spanish)
+{
+    const T each[] = { english, french, german, italian, spanish };
+    return each[PC_Executable_Assets().Pictures];
+}
+
 // Whether a byte at m is such a letter: a language is on, and it doesn't start one of the symbols
 // font.cpp draws (ccGetExtendedCode).
 inline bool PC_IsAccent(const char* m)

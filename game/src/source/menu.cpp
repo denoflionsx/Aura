@@ -2882,15 +2882,17 @@ void ccMenuCtrl::Disp()
                             }
 
                             eneLife->SetAlpha(n1);
+                            // (BATTLE MODE, then ON or OFF; the Spanish words are of different lengths)
+                            const bool off = i != 0;
                             eneLife->SetTexPos(0, 0xA0, 1);
-                            eneLife->SetSize(144, 32);
+                            eneLife->SetSize(PC_LocPicture(144, 144, 144, 96, off ? 87 : 96), 32);
                             eneLife->SetCenter(-92.0f, -8.0f);
                             ScaleXY(eneLife, 1.8f, 2.0f);
                             SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
                             eneLife->MakePacket(0, 1);
-                            eneLife->SetTexPos(0x90, 0xA0, 2);
-                            eneLife->SetSize(48, 32);
-                            eneLife->SetCenter(52.0f, -8.0f);
+                            eneLife->SetTexPos(PC_LocPicture(0x90, 0x90, 0x90, 96, 96), 0xA0, 2);
+                            eneLife->SetSize(PC_LocPicture(48, 48, 48, 80, off ? 80 : 96), 32);
+                            eneLife->SetCenter(PC_LocPicture(52.0f, 52.0f, 52.0f, 15.0f, off ? -7.0f : 4.0f), -8.0f);
                             ScaleXY(eneLife, 1.8f, 2.0f);
                             SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
                             eneLife->MakePacket(i, 1);
@@ -2902,8 +2904,8 @@ void ccMenuCtrl::Disp()
                         SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
                         eneLife->SetAlpha(bc);
                         eneLife->SetTexPos(0, 0xA0, 1);
-                        eneLife->SetSize(192, 32);
-                        eneLife->SetCenter(-92.0f, -16.0f);
+                        eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
+                        eneLife->SetCenter(PC_LocPicture(-92.0f, -92.0f, -92.0f, -108.0f, -92.0f), -16.0f);
                         eneLife->Scale(1.0f);
                         SetSpritePosF(SpriteOf(eneLife), 128.0f - 256.0f * battleCnt / 48.0f, 16.0f);
                         eneLife->MakePacket(0, 1);

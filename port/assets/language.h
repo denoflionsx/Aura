@@ -1,5 +1,5 @@
 // The game in French, German, Italian or Spanish, from the player's own European discs: their
-// programs hold every language's text. The first start in a language copies them into
+// programs hold every language's text, the Quarantine disc the pictures with words. The first start in a language copies them into
 // languages/<language>.zip; each start reads the text from there (language_tables.inc says where
 // it is) and puts it in the game's tables.
 #pragma once
@@ -24,6 +24,9 @@ bool language_load(const std::string& name, const std::filesystem::path& pack, c
 
 // The text into the game's tables, but for what a mod changed.
 void language_apply();
+
+// The first scene's translated picture in the Japanese voices' bank too (once that's in the game's tables).
+void language_japanese_scenes();
 
 // Its letters past ASCII, made from the game's own font (call it once that's loaded, a mod's over it)
 // and the game's letter spacing.

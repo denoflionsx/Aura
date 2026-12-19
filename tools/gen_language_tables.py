@@ -364,7 +364,12 @@ def main():
     out += ['};', '', '// The short texts inside the code (PC_Tr, PC_Text): their English or place, the volume, and the', '// program, address and length per language (0: that language has none)', 'static const LanguageWord kLanguageWords[] = {']
     for key, v, at in words_at:
         out.append('    {{ {}, {}, {{ {} }}, {{ {} }}, {{ {} }} }},'.format(json.dumps(key), v, ', '.join(str(at.get(l, (0,))[0]) for l, _, _ in LANGUAGES[1:]), ', '.join(hex(at[l][1]) if l in at else '0' for l, _, _ in LANGUAGES[1:]), ', '.join(str(at[l][2]) if l in at else '0' for l, _, _ in LANGUAGES[1:])))
-    out += ['};', '']
+    files = pictures(git)
+    out += ['};', '', '// The translated picture files in the Quarantine disc\'s DATA.BIN: the game\'s path, then each', '// language\'s offset and size', 'static const LanguagePicture kLanguagePictures[] = {']
+    out += ['    {{ "{}", {{ {} }}, {{ {} }} }},'.format(n, ', '.join(hex(o) for o, _ in at), ', '.join(str(z) for _, z in at)) for n, at in files]
+    out += ['};', '', '// The first scene\'s files (the Epitaph of the Twilight is a picture in them), in its STREAM/STRPAL.BIN', 'static const LanguagePicture kLanguageScene =']
+    at = scene(git)
+    out += ['    {{ "STREAM/str0001e", {{ {} }}, {{ {} }} }};'.format(', '.join(hex(o) for o, _ in at), ', '.join(str(z) for _, z in at)), '']
     (ROOT / 'port' / 'assets' / 'language_tables.inc').write_text('\n'.join(out))
     print(len(words_at), 'short texts placed; not found:', *lost)
     print(len(entries), 'tables placed;', len(partial), 'with rows of their own:')
@@ -372,6 +377,43 @@ def main():
         print('  ', *p)
     print(len(missing), 'stay English:')
     print('  ', ' '.join(f'{u}/{n}({g})' for u, n, g in missing))
+
+
+# The bosses' files have a copy per language with the same pictures (their names aren't in them)
+SAME_PICTURES = re.compile(r'boss/')
+# The dungeons' files: one for all, with every language's UP and DOWN in the map's texture
+SHARED_PICTURES = re.compile(r'dungeon/SD[0-9A]A?\.CCS$')
+
+
+def pictures(git):
+    """[(DATA path, [(offset, size) per language])]: a file NAME.CCS with NAMEF, NAMEG, NAMEI and NAMES beside it,
+    or one file for all the languages."""
+    def source(f):
+        return subprocess.run(['git', '-C', str(git), 'show', f'origin/quarantine-pal:include/source/{f}'], capture_output=True, text=True, check=True).stdout
+    starts = [int(x, 16) for x in re.findall(r'0x[0-9A-Fa-f]+', re.sub(r'//[^\n]*', '', source('datatbl_offsets.inc')))]
+    out = []
+    for start, (folder, body) in zip(starts, re.findall(r'FILEDATA (\w+)CCSTbl\[\d*\] = \{(.*?)\n\};', source('datatbl_files.inc'), re.S)):
+        at = {n.upper(): (start + (int(o, 0) + 0x7FF & ~0x7FF), int(z)) for n, o, z in re.findall(r'\{ "([^"]+)", (0x[0-9A-Fa-f]+|\d+), (\d+), \d+ \}', body)}
+        for name in sorted(at):
+            if SHARED_PICTURES.match(f'{folder}/{name}'):
+                out.append((f'DATA/{folder}/{name}', [at[name]] * (len(LANGUAGES) - 1)))
+                continue
+            stem = name.removesuffix('.CCS')
+            each = [stem + c.upper() + '.CCS' for _, _, c in LANGUAGES[1:]]
+            if stem != name and all(n in at and at[n][1] for n in each) and not SAME_PICTURES.match(folder + '/'):
+                out.append((f'DATA/{folder}/{name}', [at[n] for n in each]))
+    return out
+
+
+def scene(git):
+    """[(offset, size) per language] of scene 0001's files: its stream's first part."""
+    text = subprocess.run(['git', '-C', str(git), 'show', 'origin/quarantine-pal:include/source/strtbl_files.inc'], capture_output=True, text=True, check=True).stdout
+    out = []
+    for _, _, c in LANGUAGES[1:]:
+        name = 'str0001' + c.lower()
+        m = re.search(r'\{ "%s", (0x[0-9a-f]+), 3, 6, 0, 0 \},\s*\{ "%se", (0x[0-9a-f]+), (\d+), 0, 16, \d+ \}' % (name, name), text)
+        out.append((int(m.group(1), 16) + int(m.group(2), 16), int(m.group(3))))
+    return out
 
 
 ESCAPE = re.compile(r'\\(x[0-9A-Fa-f]+|[0-7]{1,3}|.)')
