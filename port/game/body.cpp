@@ -22,6 +22,9 @@
 #include <stdint.h>
 #include "source/ccSaveData.h"
 #include "source/mother.h"
+#include "source/equiptbl.h"
+#include "source/inventory.h"
+#include "../net/presence.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 // Bodies mods add (port/assets/mod_bodies.cpp: bodies.json; none without the assets library:
@@ -265,19 +268,249 @@ int game_body_change_pending() // the game's hook (game_hooks.cpp registers it; 
     return __atomic_load_n(&g_change, __ATOMIC_ACQUIRE);
 }
 
+// ---- A class change a server's script asks for (player:set_class; docs/server-scripting.md) ----
+// In a town, by entering it again, as a body change. What the new class can't use comes off into
+// the bag: the weapon always, armour over the class's weight (the equip menu's rule). The game has
+// no empty slots (its sums read the tables by them), so something takes each one's place: the best
+// such piece in the bag, else the game's first. Nothing changes unless all of it fits.
+
+void PC_KiteClass();
+int PC_NetTradeOffering(); // net_trade.cpp
+void PC_KeepNow();         // net_saves.cpp
+
+namespace {
+
+const char* const kClassNames[6] = { "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster" };
+const int kArmourMax[6] = { 2, 3, 3, 3, 2, 1 }; // the heaviest armour each wears (menu.cpp: EquipmentMenuDisp)
+
+struct ClassChange {
+    bool on;
+    int server, cls, ticket;
+} g_class;
+bool g_class_loading; // its area is being entered again
+bool g_class_made;    // made: to be saved, then answered, once the area is in
+
+// What the change does to what Kite wears and carries, worked out on a copy of his bag.
+struct ClassSwap {
+    ccItemList bag[40];
+    int weapon;    // the new class's
+    int armour[4]; // head, body, arm, leg: the piece going on, or -1 to keep what's there
+    int need;      // bag slots short (0: it all fits)
+};
+
+// The best piece of category in the bag no heavier than max (by weight, then price), or -1.
+int best_in_bag(const ccItemList* bag, int category, int max)
+{
+    int best = -1;
+    ccEquipmentParam* b = 0;
+    for (int i = 0; i < 40; i++) {
+        ccEquipmentParam* e = bag[i].id >= 0 && bag[i].category == category ? ccGetEquipParam(category, bag[i].id) : 0;
+        if (e && e->level <= max && (!b || e->level > b->level || (e->level == b->level && e->price > b->price))) {
+            b = e;
+            best = bag[i].id;
+        }
+    }
+    return best;
+}
+
+void take_one(ccItemList* bag, int category, int id)
+{
+    for (int i = 0; i < 40; i++) {
+        if (bag[i].id == id && bag[i].category == category) {
+            if (--bag[i].num <= 0) {
+                bag[i].id = -1;
+                bag[i].category = -1;
+                bag[i].num = 0;
+            }
+            return;
+        }
+    }
+}
+
+// Whether one went in (a free slot, or a stack under 99).
+bool put_one(ccItemList* bag, int category, int id)
+{
+    bool room = false;
+    for (int i = 0; i < 40; i++) {
+        if (bag[i].id == id && bag[i].category == category) {
+            if (bag[i].num >= 99) {
+                return false;
+            }
+            room = true;
+            break;
+        }
+        room = room || bag[i].id < 0;
+    }
+    if (room) {
+        ccAddInventoryItem({ bag, 40 }, category, id, 1);
+    }
+    return room;
+}
+
+ClassSwap class_swap(int cls)
+{
+    ClassSwap s;
+    memcpy(s.bag, saveData->GetItemList(0), sizeof s.bag);
+    const ccSpcParam* d = &saveData->spcParam[0];
+    const int worn[4] = { d->equipment.head, d->equipment.body, d->equipment.arm, d->equipment.leg };
+    // the weapon he left with that class before bags kept them (it's in no bag), else one he carries
+    int left = char_valid() ? char_data()->weapon[cls] : -1;
+    s.weapon = ccGetJobWeaponParam(cls, left) ? left : best_in_bag(s.bag, cls, 0);
+    if (s.weapon >= 0 && s.weapon != left) {
+        take_one(s.bag, cls, s.weapon);
+    }
+    if (s.weapon < 0) {
+        s.weapon = 0;
+    }
+    for (int k = 0; k < 4; k++) {
+        ccEquipmentParam* e = ccGetEquipParam(6 + k, worn[k]);
+        s.armour[k] = -1;
+        if (e && e->level > kArmourMax[cls]) {
+            s.armour[k] = best_in_bag(s.bag, 6 + k, kArmourMax[cls]);
+            if (s.armour[k] >= 0) {
+                take_one(s.bag, 6 + k, s.armour[k]);
+            }
+            else {
+                s.armour[k] = 0;
+            }
+        }
+    }
+    s.need = 0;
+    if (ccGetJobWeaponParam(d->job, d->equipment.weapon) && !put_one(s.bag, ccGetJobWeaponCategory(d->job), d->equipment.weapon)) {
+        s.need++;
+    }
+    for (int k = 0; k < 4; k++) {
+        if (s.armour[k] >= 0 && !put_one(s.bag, 6 + k, worn[k])) {
+            s.need++;
+        }
+    }
+    return s;
+}
+
+void class_answer(int result, int need)
+{
+    ps2_log("[class] the server's change to %s: %s", kClassNames[g_class.cls],
+        result == IMOQ_CLASS_DONE ? "done" : result == IMOQ_CLASS_BAG ? "no room in the bag" : result == IMOQ_CLASS_SAME ? "already that class"
+            : result == IMOQ_CLASS_PLACE ? "not in a town" : "busy");
+    imoq_class_answer(g_class.server, g_class.ticket, result, need);
+    g_class.on = false;
+}
+
+void class_log(const char* when)
+{
+    const ccSpcParam* d = &saveData->spcParam[0];
+    const ccEquipment& q = d->equipment;
+    int kinds = 0, skills = 0;
+    for (int i = 0; i < 40; i++) {
+        kinds += saveData->GetItemList(0)[i].id >= 0;
+    }
+    for (short s : saveData->skillList[0]) {
+        skills += s > 0;
+    }
+    const ccBattleAbility& a = d->elm.battleAbility;
+    ps2_log("[class] %s: %s level %d, weapon %d, armour %d %d %d %d, HP %d SP %d, atk %d def %d matk %d mdef %d, %d skills, %d kinds in the bag", when,
+        d->job >= 0 && d->job < 6 ? kClassNames[d->job] : "?", d->base.level, q.weapon, q.head, q.body, q.arm, q.leg, d->maxHP, d->maxSP, a.pAtk, a.pDef,
+        a.mAtk, a.mDef, skills, kinds);
+}
+
+// Whether the change waiting can be made now; if not, the server is told why.
+bool class_ok()
+{
+    if (game->area != 0) {
+        class_answer(IMOQ_CLASS_PLACE, 0);
+        return false;
+    }
+    if (PC_NetTradeOffering()) { // (what is offered must stay as it is)
+        class_answer(IMOQ_CLASS_BUSY, 0);
+        return false;
+    }
+    if (saveData->spcParam[0].job == g_class.cls) {
+        class_answer(IMOQ_CLASS_SAME, 0);
+        return false;
+    }
+    int need = class_swap(g_class.cls).need;
+    if (need > 0) {
+        class_answer(IMOQ_CLASS_BAG, need);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+void game_look_get(int* look); // appearance.cpp
+extern "C" void imoq_char_create(int body_id, int cls, const int* look);
+
+// At the scene's setup, the old scene gone: what Kite carries may have changed since it was asked.
+static void class_apply()
+{
+    g_class_loading = false;
+    if (!g_class.on || !saveData || !class_ok()) {
+        return;
+    }
+    class_log("before");
+    ClassSwap s = class_swap(g_class.cls);
+    ccSpcParam* d = &saveData->spcParam[0];
+    int old = d->job;
+    if (!char_valid()) { // (a save without the character's data is given it, as for a body)
+        int look[10];
+        game_look_get(look);
+        imoq_char_create(saved_body(false), old, look);
+        body();
+    }
+    memcpy(saveData->GetItemList(0), s.bag, sizeof s.bag);
+    for (int k = 0; k < 4; k++) {
+        if (s.armour[k] >= 0) {
+            saveData->ChangeEquipment(0, 6 + k, s.armour[k]); // (its skills too)
+        }
+    }
+    CharData* c = char_data();
+    c->cls = (unsigned char)g_class.cls;
+    c->weapon[g_class.cls] = (short)s.weapon;
+    PC_KiteClass(); // the class, its weapon and skills, the stats
+    if (old >= 0 && old <= 5) {
+        c->weapon[old] = -1; // (it's in the bag)
+    }
+    c->weapon[g_class.cls] = -1; // (it's in his hands)
+    class_log("after");
+    g_class_made = true;
+}
+
 // Each frame of the game control thread (PC_GameCtrlFrame; a scene change must be asked for
 // from a game thread: it sleeps the caller's event handling): once Kite is free to move (a scene
 // running, no change of scene waiting, not in battle), asks for the current scene again.
 void PC_BodyFrame()
 {
-    if (g_changing || __atomic_load_n(&g_change, __ATOMIC_ACQUIRE) < 0) {
+    if (g_changing) {
+        return;
+    }
+    if (!g_class.on && imoq_class_order(&g_class.server, &g_class.cls, &g_class.ticket)) {
+        g_class.on = true;
+    }
+    if (g_class_made) { // (kept by the server before its script hears of it, and charges for it)
+        if (!game || !saveData || game->area < 0 || game->request[0] || !game->enableReset) {
+            return;
+        }
+        g_class_made = false;
+        PC_KeepNow();
+        class_answer(IMOQ_CLASS_DONE, 0);
+        return;
+    }
+    bool change = __atomic_load_n(&g_change, __ATOMIC_ACQUIRE) >= 0;
+    if (!change && !g_class.on) {
         return;
     }
     if (!game || !saveData || game->area < 0 || game->area > 2 || game->request[0] || !game->enableReset || game->inBattle) {
         return;
     }
+    if (g_class.on && class_ok()) {
+        g_class_loading = true;
+    }
+    else if (!change) {
+        return;
+    }
     g_changing = 1;
-    ps2_log("[body] reloading the area for the new body");
+    ps2_log("[body] reloading the area for the new %s", g_class_loading ? "class" : "body");
     game->ChangeScene(game->area, -2, -2, -2, -2, -2); // -2: each part as it is
 }
 
@@ -300,8 +533,7 @@ void PC_SceneTeardown()
 // and weapon (to look like the cast member a party needs, not to become them), so a character
 // whose class followed its body has it fixed now, and a save without the character's data
 // (made before character creation, or by the PS2) is given it with his class as it is.
-void game_look_get(int* look); // appearance.cpp
-extern "C" void imoq_char_create(int body_id, int cls, const int* look);
+static void body_apply(int id);
 
 int g_scene_count; // scenes set up so far (PC_SceneCount)
 
@@ -319,9 +551,16 @@ void PC_SceneSetup()
     }
     g_changing = 0;
     int id = __atomic_exchange_n(&g_change, -1, __ATOMIC_ACQ_REL);
-    if (id < 0) {
-        return;
+    if (id >= 0) {
+        body_apply(id);
     }
+    if (g_class_loading) {
+        class_apply();
+    }
+}
+
+static void body_apply(int id)
+{
     g_pending = id;
     int job = saveData ? saveData->spcParam[0].job : -1;
     if (char_valid()) {

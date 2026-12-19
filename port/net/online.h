@@ -222,6 +222,8 @@ void dialog_answer(int choice);
 
 void inventory_send(const std::vector<std::array<int, 3>>& items);
 bool take_item_order(int* category, int* id, int* count);
+bool take_class_order(int* server, int* cls, int* ticket);
+void class_answer(int server, int ticket, int result, int need);
 bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items);
 constexpr int kNpcPeerBase = 1 << 24;
 // A player, with a hub in the session (hub_flags: its kServer flags, -1 none): the place their game

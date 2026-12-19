@@ -126,6 +126,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_UI_CLICKS` | `port/host/ui_mods_input.cpp` | (see testing.md) |
 | `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | member in that place (0 himself); the others' logs say on whom they show it (see testing.md) |
+| `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | IMOQ_TEST_WEAR=head,body,arm,leg: armour from nowhere, once in a town as a class that wears any. (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |
