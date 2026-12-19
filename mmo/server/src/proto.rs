@@ -131,6 +131,11 @@ pub const INPUT_NEWS: u8 = 2;
 /// kAffect types.
 pub const T_HIT: i32 = 1;
 pub const T_SHOW_ONLY: i32 = 1000;
+/// In a shown number's p1: its low byte is the player who hit, as their id in the receiver's game
+/// (0xFE: one it doesn't see).
+pub const SHOWN_BY: i32 = 0x100;
+/// Where a kAffect's p1 is in its bytes: its low byte holds a player's id for `Out::Naming`.
+pub const AFFECT_P1: usize = 7;
 pub const T_KILLED: i32 = 2000;
 /// A player's Data Drain on an enemy.
 pub const T_DRAIN: i32 = 13;
