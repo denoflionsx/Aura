@@ -212,8 +212,26 @@ static void report_abort(int)
     std::fflush(stderr);
 }
 
-// Started from Explorer (or `start`), the console is the game's own and vanishes with it,
-// taking any crash report along: send stderr to imoq.log next to the executable instead.
+// Lets go of a console that is only the game's, so no empty window stays open beside it. What
+// still points at it goes to NUL first: the closed handles' numbers may be used again for files.
+// A redirected stdin or stdout stays.
+static void drop_own_console()
+{
+    auto to_nul = [](DWORD which, FILE* stream, const wchar_t* mode) {
+        HANDLE h = GetStdHandle(which);
+        DWORD m;
+        if (!h || h == INVALID_HANDLE_VALUE || GetConsoleMode(h, &m)) {
+            _wfreopen(L"NUL", mode, stream);
+        }
+    };
+    to_nul(STD_INPUT_HANDLE, stdin, L"r");
+    to_nul(STD_OUTPUT_HANDLE, stdout, L"w");
+    FreeConsole();
+}
+
+// Started from Explorer (or `start`), the console is the game's own (or there is none:
+// port/imoq.manifest) and vanishes with it, taking any crash report along: send stderr to imoq.log
+// next to the executable instead, and close the console.
 static void log_to_file_without_parent_console()
 {
     DWORD ids[2];
@@ -244,6 +262,7 @@ static void log_to_file_without_parent_console()
     }
     if (_wfreopen(path, L"w", stderr)) {
         std::setvbuf(stderr, nullptr, _IONBF, 0);
+        drop_own_console();
     }
 }
 
