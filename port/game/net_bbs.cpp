@@ -16,9 +16,12 @@
 #include "source/ccSaveData.h"
 #include "string.h"
 #include "stdio.h"
+#include "stdlib.h"
 #include "pc_loc.h"
 #include "../net/presence.h"
 #include "../ps2/changelog.h"
+
+extern "C" void ps2_log(const char* fmt, ...);
 
 namespace {
 
@@ -210,23 +213,37 @@ void PC_SetBbsFlag(int th, int msg, int v)
     }
 }
 
-// bbs.cpp (CheckNewMessage): whether a player's post, or the changelog's, is new (the desktop
-// marks the board then).
+// bbs.cpp (CheckNewMessage, the top page's NEW on BOARD): whether a post the board lists, a
+// player's or the changelog's, is unread. Only those it lists: a thread holds kPostsPerThread, so
+// the changelog's oldest posts past that (71 posts by 2026-12-18) were never shown, never read, and
+// the board was NEW for good. The board is closed here (the top page): building its tables is safe.
 int PC_BbsNew()
 {
-    static char thread[64], title[32], author[32], body[8];
-    for (int i = 0, n = imoq_changelog_count(); i < n; i++) {
-        int read = 1;
-        if (imoq_changelog_get(i, title, sizeof title, body, sizeof body, &read) && !read) {
-            return 1;
+    build();
+    // IMOQ_TEST_BBS_READ=1: every post the board lists read first, as opening each would; then
+    // the top page's BOARD shows no NEW, and the log says so
+    static bool read_all = getenv("IMOQ_TEST_BBS_READ") != 0;
+    int listed = 0, unread = 0;
+    for (int t = 0; t < g_thread_n; t++) {
+        for (int k = 0; k < g_thread[t].msgNum; k++) {
+            listed++;
+            if (read_all) {
+                PC_SetBbsFlag(kFirstThread + t, k, 3);
+            }
+            unread += !g_read[g_post_of[t][k]];
         }
     }
-    int total = imoq_online_active() ? imoq_bbs_count() : 0;
-    for (int i = 0; i < total; i++) {
-        int read = 1;
-        if (imoq_bbs_get(i, thread, sizeof thread, title, sizeof title, author, sizeof author, body, sizeof body, &read) && !read) {
-            return 1;
+    if (read_all) {
+        // (the check before 2026-12-18 looked at every changelog post, listed or not)
+        static char title[32], body[8];
+        int all = imoq_changelog_count(), unlisted = 0;
+        for (int i = 0; i < all; i++) {
+            int read = 1;
+            unlisted += imoq_changelog_get(i, title, sizeof title, body, sizeof body, &read) && !read;
         }
+        ps2_log("[bbs] IMOQ_TEST_BBS_READ: %d posts listed, %d unread: NEW %s (the changelog's %d posts: %d unread, "
+                "which the old check showed as NEW)",
+            listed, unread, unread ? "on" : "off", all, unlisted);
     }
-    return 0;
+    return unread != 0;
 }

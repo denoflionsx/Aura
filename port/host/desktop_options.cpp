@@ -187,29 +187,6 @@ int choice_of(const IniRow& row, std::string_view stored)
     return fallback;
 }
 
-} // namespace
-} // namespace host::settings
-
-// The online branch's quick pickup (issue #6, the Game page's row; port/game: menu.cpp): a field's
-// pickup, a chest's or a broken object's item goes straight into Kite's items with a toast, no box
-// to confirm and no halt. Read as each pickup comes, so a change takes at once.
-// Party orders (the Game page's row; game/src/source/personal.cpp: PcRestoreOrder): a member's
-// skill order stays between fights and areas ("" Kept, the default), or lapses as the game's
-// does ("original"). Read each frame, so a change takes at once.
-extern "C" int imoq_keep_party_orders(void)
-{
-    return host::config::get("party-orders") != "original";
-}
-
-extern "C" int imoq_quick_pickup(void)
-{
-    std::string v = host::config::get("quick-pickup");
-    return v == "true" || v == "yes" || v == "on" || v == "1";
-}
-
-namespace host::settings {
-namespace {
-
 bool ini_restart_pending()
 {
     for (int page : { PC_DT_PAGE_GAME, PC_DT_PAGE_SYSTEM, PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GRAPHICS }) {
@@ -657,7 +634,6 @@ bool Step(int page, int index, int direction)
     set(settings);
     return save();
 }
-
 
 } // namespace
 } // namespace host::settings

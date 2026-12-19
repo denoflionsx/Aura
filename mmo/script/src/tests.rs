@@ -384,6 +384,80 @@ fn items_are_given_taken_and_counted() {
 }
 
 #[test]
+fn a_class_change_is_asked_and_answered_once() {
+    let mut h = town_host("class", "on('talk', function(p) _G.p = p end)\nfunction report(...) log(...) end");
+    h.talk(2, 1);
+    h.frame(Instant::now());
+    h.eval("p:class(), p:level()");
+    assert_eq!(h.take_log(), vec!["= nil\tnil".to_string()], "before their game has said");
+    h.player_class(2, 2, 31);
+    h.eval("p:class(), p:level(), server.time() > 1700000000");
+    assert_eq!(h.take_log(), vec!["= Heavy Blade\t31\ttrue".to_string()]);
+    for code in ["p:set_class('Monk')", "p:set_class(6)", "p:set_class(nil)"] {
+        h.eval(code);
+        let log = h.take_log();
+        assert!(log.len() == 1 && log[0].contains("a class is a name"), "{code}: {log:?}");
+    }
+    h.eval("p:set_class('wavemaster', function(ok, why, n, who) report(ok, why, n, who.name) end)");
+    assert_eq!(h.take_out(), vec![Out::To(2, vec![61, 5, 1, 0])]);
+    h.eval("p:set_class('Long Arm', function(ok, why) report(ok, why) end)"); // (one at a time)
+    assert!(h.take_out().is_empty());
+    assert!(has(&h.take_log(), "false\tbusy"));
+    h.class_answer(3, 1, 0, 0); // (someone else's)
+    h.class_answer(2, 9, 0, 0); // (another change's)
+    h.frame(Instant::now());
+    assert!(h.take_log().is_empty());
+    h.class_answer(2, 1, 1, 3);
+    h.class_answer(2, 1, 0, 0); // (once)
+    h.frame(Instant::now());
+    let log = h.take_log();
+    assert!(log.len() == 1 && log[0].contains("false\tbag\t3\tKite"), "{log:?}");
+    h.eval("p:set_class(4, function(ok, why) report(ok, why) end)");
+    assert_eq!(h.take_out(), vec![Out::To(2, vec![61, 4, 2, 0])]);
+    h.class_answer(2, 2, 0, 0);
+    h.frame(Instant::now());
+    assert!(has(&h.take_log(), "true\tnil"));
+}
+
+#[test]
+fn the_class_change_example_charges_only_for_a_change() {
+    let script = include_str!("../../../examples/server-content/class_change.lua");
+    let mut h = host("class_example", &[("class_change.lua", script)]);
+    h.set_item_check(|c, id| c == 10 && id < 24);
+    h.player_joined(2, "Kite");
+    h.player_at(2, [0, 0, 0, -1, -1], 0, [350.0, 5100.0, 600.0]);
+    h.player_class(2, 0, 10);
+    h.inventory(2, &[((10, 0), 6)]);
+    h.frame(Instant::now());
+    h.take_out();
+    let mut ask = 0;
+    // to the third page, Wavemaster, yes
+    let mut walk = |h: &mut Host| {
+        h.talk(2, 1);
+        h.frame(Instant::now());
+        for c in [3, 3, 2, 1] {
+            ask += 1;
+            h.answer(2, ask, c);
+            h.frame(Instant::now());
+        }
+        to(&h.take_out(), 2)
+    };
+    let m = walk(&mut h);
+    assert_eq!(m.last(), Some(&vec![61, 5, 1, 0]), "{:?}", h.take_log());
+    h.class_answer(2, 1, 1, 2);
+    h.frame(Instant::now());
+    let m = to(&h.take_out(), 2);
+    assert!(m.len() == 1 && String::from_utf8_lossy(&m[0]).contains("Free 2 slots"), "told, nothing taken: {m:?}");
+    assert_eq!(walk(&mut h).last(), Some(&vec![61, 5, 2, 0]));
+    h.class_answer(2, 2, 0, 0);
+    h.frame(Instant::now());
+    assert_eq!(to(&h.take_out(), 2), vec![vec![36, 10, 0, 0, 5]], "the cost");
+    h.talk(2, 1);
+    h.frame(Instant::now());
+    assert!(String::from_utf8_lossy(&to(&h.take_out(), 2)[0]).contains("24 hours"), "the cooldown");
+}
+
+#[test]
 fn players_data_is_kept_in_their_files() {
     let d = dir("data", &[("a.lua", "on('join', function(p) p.data.visits = (p.data.visits or 0) + 1 p.data.list = {1, 2.5, 'x\"y', true, {deep = {}}} p.data.bad = print end)")]);
     let data = d.join("data");

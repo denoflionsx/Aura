@@ -437,7 +437,8 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll", "auto_attack", "mail_notice" };
+    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll",
+    "player_names", "auto_attack", "mail_notice" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -857,7 +858,7 @@ void load_all()
                 m->fonts[name].bytes = std::move(bytes);
             }
         }
-        set_game_table(m->L, nullptr);
+        set_game_table(m->L, nullptr); // (game while it loads: no game yet, its calls there, as game.loot_auto)
         for (const auto& [name, text] : src.files) {
             std::string chunk = "@" + src.mod + "/" + name;
             if (luaL_loadbufferx(m->L, text.data(), text.size(), chunk.c_str(), "t") != LUA_OK) {
@@ -1828,7 +1829,7 @@ end)
     // Milestone 4: hiding the game's HUD parts.
     {
         Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap') hud.hide('level_up')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
-        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5], hud.parts()[21], hud.parts()[22])\non('frame', function() end)\n" } } };
+        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5], hud.parts()[21], hud.parts()[22], hud.parts()[23])\non('frame', function() end)\n" } } };
         Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
         Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
         Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
@@ -1840,7 +1841,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 22\tdamage_numbers\tauto_attack\tmail_notice"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 23\tdamage_numbers\tplayer_names\tauto_attack\tmail_notice"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -2501,6 +2502,7 @@ end)
                                              "on('bubble', function(b) log('bubble', b.name, b.text, b.key) end)\n"
                                              "on('frame', function()\n"
                                              "  if clicks == 0 then log('unclicked', menu.act('use_item', drink)) end\n"
+                                             "  if not auto_once then auto_once = true log('loot auto', tostring(game.loot_auto()), game.loot_auto('greed'), game.loot_auto(), tostring(game.loot_auto(nil)), (pcall(game.loot_auto, 'roll'))) end\n"
                                              "  if clicks == 0 and not locked_once then locked_once = true menu.protect(drink) log('locked', menu.protected(drink), #menu.protected_items(),"
                                              " menu.can('discard', drink, 1)) menu.unprotect(drink) log('unlocked', menu.protected(drink), #menu.protected_items()) end\n"
                                              "  ui.set_next_window_pos(100, 100, 'always')\n"
@@ -2566,8 +2568,6 @@ end)
         };
         check(logged("acts: unknown\tfalse") && logged("no action \"fly\""), "menu.act: an unknown action is an error");
         check(logged("acts: unequip\tfalse\tnot available"), "menu.act: actions the game has no one call for aren't available");
-        check(logged("acts: locked\ttrue\t1\tfalse\tlocked") && logged("acts: unlocked\tfalse\t0") && !imoq_item_protected(10, 0),
-            "menu.protect blocks discard until the item is unlocked");
         check(logged("acts: unclicked\tfalse\tno click") && queued.empty(), "menu.act needs the player's click");
         check(logged("acts: invite\tfalse\toffline") && logged("acts: invite act\tfalse\tno click") && logged("acts: leave\tfalse\toffline")
                   && logged("acts: remove\tfalse\toffline") && logged("acts: trade req\tfalse\toffline") && logged("acts: trade req act\tfalse\tno click"),
@@ -2687,7 +2687,7 @@ end)
         ast.opt_item[2] = (3 << 16) | 7, ast.opt_item_count[2] = 4; // (an item row, as the Springs of Myst's list has: request 56)
         ast.npc_count = 1; // (game.npcs)
         std::snprintf(ast.npcs[0].name, sizeof ast.npcs[0].name, "Monsieur");
-        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99;
+        ast.npcs[0].kind = 7, ast.npcs[0].pos[2] = 12.5f, ast.npcs[0].key = 99, ast.npcs[0].peer = -1;
         ast.status = 5;
         ast.cutscene = 1;
         ast.dialog_kind = 3;

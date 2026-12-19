@@ -189,8 +189,7 @@ void usage(const char* exe)
         "                 between each two drawn by interpolation, a field later ($IMOQ_INTERP)\n"
         "  --no-dynamic-timestep  disable native dynamic timestep and run classic fixed-rate PS2 stepping ($IMOQ_DYNAMIC_TIMESTEP=0)\n"
         "  --sim-fps N    simulate a fixed host framerate of N fps for dynamic-timestep testing (5..4000; $IMOQ_SIM_FPS)\n"
-        "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; on by default: --no-widescreen\n"
-        "                 or widescreen = false for 4:3; $IMOQ_WIDESCREEN)\n"
+        "  --widescreen   16:9: a wider 3D view, presented 16:9 (movies stay 4:3; $IMOQ_WIDESCREEN)\n"
         "  --hud-scale S  the field's map and the party's panels at S times their size (0.4-1)\n"
         "                 ($IMOQ_HUD_SCALE)\n"
         "  --coop         local co-op: a second gamepad controls the first party member ($IMOQ_COOP)\n"
@@ -198,8 +197,6 @@ void usage(const char* exe)
         "                 Sand), floor F of its dungeon, room R there; or the Warp window, ` menu ($IMOQ_WARP)\n"
         "  --story-to G   debugging: once in a town, the main story before script group G is done\n"
         "                 (flags only, as the game does for a later volume; $IMOQ_STORY_TO)\n"
-        "  --drain-anything  debugging: Data Drain without a protect break first ($IMOQ_DRAIN_ANY)\n"
-        "  --debug-items     debugging: Kite carries the condition cards and Banes ($IMOQ_DEBUG_ITEMS)\n"
         "  --debug-strong debugging: Kite's hits do the most damage there is, enemies' none ($IMOQ_DEBUG_STRONG)\n"
         "  --debug-auto-text  debugging: message boxes confirm themselves ($IMOQ_AUTO_TEXT)\n"
         "  --test-hook [PORT]  testing: serve the test hook to tools/runner/port_test.py over PINE\n"
@@ -229,9 +226,9 @@ void usage(const char* exe)
         "  --join ADDR    join the online session hosted at ADDR (name or IPv4, optionally ADDR:PORT)\n"
         "  --port N       the online session's UDP port\n"
         "  --name NAME    your name online (default Player)\n"
-        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268): --host lists the session\n"
-        "                 there; without --host or --join, find and join sessions in the Online\n"
-        "                 window (F4)\n"
+        "  --lobby ADDR   the lobby server (ADDR or ADDR:PORT, UDP 47268; default dothack.online, the\n"
+        "                 official one, except with --host; none for no lobby): a hosted session is\n"
+        "                 listed there; The World's sign-in and the Online window (F4) list its sessions\n"
         "  --lobby-join ID  join session ID on the lobby (as The World's sign-in lists them; needs --lobby)\n"
         "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
         "                 (0: ask, even with --quick-start)\n"
@@ -246,9 +243,9 @@ struct ConfigKey {
 };
 const ConfigKey kConfigKeys[] = {
     { "iso", true }, { "scale", true }, { "fullscreen", false }, { "gs-backend", true }, { "ss", true }, { "widescreen", false }, { "hud-scale", true },
-    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "quick-start", true }, { "record-input", true },
-    { "replay-input", true }, { "frames", true },
-    { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "dump-textures", true },
+    { "coop", false }, { "drain-anything", false }, { "debug-items", false }, { "debug-strong", false }, { "loot-native", false }, { "quick-start", true }, { "record-input", true },
+    { "replay-input", true }, { "host", false }, { "join", true }, { "port", true }, { "name", true }, { "frames", true },
+    { "lobby", true }, { "gpu-scale", true }, { "ui-scale", true }, { "interp", false }, { "gpu-report", false }, { "anti-flicker", false }, { "base", true }, { "language", true }, { "mods", true }, { "no-mods", false }, { "from-iso", false }, { "looks", true }, { "dump-textures", true },
     { "assets", true },
 };
 
@@ -288,7 +285,7 @@ std::vector<std::string> load_config(const std::string& path)
                 words.push_back("--" + key);
             }
             else if (key == "widescreen") {
-                words.push_back("--no-widescreen"); // (on by default: false turns it off)
+                words.push_back("--no-widescreen");
             }
             continue;
         }
@@ -602,12 +599,7 @@ bool parse(int argc, char** argv, Args& args)
 #endif
         }
         else if (a == "--drain-anything") {
-            // Read by port/game/debug_drain.cpp.
-#ifdef _WIN32
-            _putenv_s("IMOQ_DRAIN_ANY", "1");
-#else
-            setenv("IMOQ_DRAIN_ANY", "1", 1);
-#endif
+            set_env("IMOQ_DRAIN_ANY", "1");
         }
         else if (a == "--warp-to") {
             const char* v = value();
@@ -632,12 +624,6 @@ bool parse(int argc, char** argv, Args& args)
 #else
             setenv("IMOQ_STORY_TO", v, 1);
 #endif
-        }
-        else if (a == "--drain-anything") {
-            set_env("IMOQ_DRAIN_ANY", "1");
-        }
-        else if (a == "--debug-items") {
-            set_env("IMOQ_DEBUG_ITEMS", "1");
         }
         else if (a == "--debug-strong") {
             // Read by port/game/debug_tools.cpp.
@@ -693,12 +679,7 @@ bool parse(int argc, char** argv, Args& args)
 #endif
         }
         else if (a == "--debug-items") {
-            // Read by port/game/debug_items.cpp.
-#ifdef _WIN32
-            _putenv_s("IMOQ_DEBUG_ITEMS", "1");
-#else
-            setenv("IMOQ_DEBUG_ITEMS", "1", 1);
-#endif
+            set_env("IMOQ_DEBUG_ITEMS", "1");
         }
         else if (a == "--coop") {
             // Read by the host's input (port 2's pad) and the party AI hook (port/game/coop.cpp).
@@ -768,7 +749,7 @@ bool parse(int argc, char** argv, Args& args)
             if (!v) {
                 return false;
             }
-            set_env("IMOQ_SLOT", v, true);
+            set_env("IMOQ_SLOT", v);
         }
         else if (a == "--lobby-join") { // a session the lobby lists
             const char* v = value();
@@ -923,7 +904,7 @@ extern char** environ;
 void drop_test_switches()
 {
     static const char* const kNames[] = { "IMOQ_DEBUG_STRONG", "IMOQ_DEBUG_MODE", "IMOQ_DEBUG_ITEMS", "IMOQ_DRAIN_ANY", "IMOQ_AUTO_TEXT",
-        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
+        "IMOQ_WARP", "IMOQ_WARP_SPECIAL", "IMOQ_STORY_TO", "IMOQ_STORY_UNDO", "IMOQ_STORY_MAP", "IMOQ_STORY_FLAGSET", "IMOQ_AUTO_PARTY", "IMOQ_INPUT_REPLAY",
         "IMOQ_DEBUG_SAVE_AT", "IMOQ_DEBUG_SAVE_SLOT", "IMOQ_FAST" };
     std::vector<std::string> drop;
     for (char** e = IMOQ_ENVIRON; e && *e; e++) {
@@ -999,9 +980,24 @@ int main(int argc, char** argv)
             return 2;
         }
     }
+    // The lobby: the official one unless another is given, or none ("none", as The World's sign-in
+    // keeps a cleared one). Not for a game started with --host: scripts and tests host that way, and
+    // their games aren't for the public list (hosting from the sign-in is).
+    if (args.online.lobby == "none" || args.online.lobby == "off") {
+        args.online.lobby.clear();
+    }
+    else if (args.online.lobby.empty() && !args.online.host) {
+        args.online.lobby = "dothack.online";
+    }
 #if !IMOQ_TEST_SWITCHES
     drop_test_switches();
 #endif
+    std::string copy; // online: which window is which, with two copies on one desktop
+    if (args.online_on) {
+        std::string role = args.online.host ? "Host" : "Guest", name = args.online.name;
+        copy = " - " + role + (name.empty() || name == role ? "" : " (" + name + ")"); // "Host (Host)" says it twice
+        args.host.title += copy;
+    }
     if (const char* hook = std::getenv("IMOQ_TEST_HOOK"); hook && *hook) {
         if (!pine::start(std::atoi(hook))) {
             std::fprintf(stderr, "the test hook can't listen on port %s\n", hook);
@@ -1360,7 +1356,7 @@ int main(int argc, char** argv)
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
         }
     }
-    ps2::cdvd_mark_base();
+    ps2::cdvd_mark_base(); // (what's mounted so far is the base: shared looks are made from it)
 #ifdef IMOQ_BUILD_GAME
     if (disc && !ps2::cdvd_iso_open() && !ps2::load_stream_tables()) {
         ps2_log("[assets] invalid or missing cutscene tables");
@@ -1523,7 +1519,7 @@ int main(int argc, char** argv)
             setup_error = "The disc image wasn't found at " + args.iso + ". Pass --iso PATH or set IMOQ_ISO.";
         }
         ps2_log("[host] %s", setup_error.c_str());
-        host::show_error("IMOQ", setup_error);
+        host::show_error("Aura", setup_error);
         host::shutdown();
         return 1;
 #endif
@@ -1541,7 +1537,7 @@ int main(int argc, char** argv)
         }
     }
 #endif
-    host::set_title(port::window_title(ps2::cdvd_boot_file())); // "Aura - " and the game on the disc
+    host::set_title(port::window_title(ps2::cdvd_boot_file()) + copy); // "Aura - " and the game on the disc
 
     if (args.online.name.empty()) {
         args.online.name = "Player";
@@ -1569,8 +1565,8 @@ int main(int argc, char** argv)
             ps2_log("[test] lobby %s: %s", args.online.lobby.c_str(), err.c_str());
         }
         for (const net::LobbySession& ls : v) {
-            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'", ls.id, ls.name.c_str(), ls.players, ls.max,
-                ls.content, ls.mods.c_str(), ls.ws.c_str());
+            ps2_log("[test] lobby session %u: %s (%d/%d) content %08x mods '%s' ws '%s'%s", ls.id, ls.name.c_str(), ls.players, ls.max,
+                ls.content, ls.mods.c_str(), ls.ws.c_str(), ls.official ? " official server" : ls.server ? " server" : " player's game");
         }
         ps2_log("[test] lobby listed %zu session(s)", v.size());
         if (std::strcmp(t, "join") == 0 && !args.online_on) {
@@ -1835,6 +1831,7 @@ int main(int argc, char** argv)
                     std::fprintf(stderr, "[input] press at host frame %ld = swap %d\n", frame, gSwapCount.load());
                 }
             }
+            pad.buttons = host::test_pad(pad.buttons); // (the windows that take the pad, as input.cpp's)
             ps2::pad_set_state(0, pad);
         }
         // IMOQ_PROFILE_SWAPS=1: IMOQ_PROFILE_FROM is a game frame (buffer swap) instead.

@@ -91,6 +91,10 @@ public:
     void stop(); // tells the others and closes
 
     bool connected() const; // host: always; guest: once the host accepted
+    // Guest: how long since the host was last heard (it sends at least every 100 ms), 0 when not
+    // joined; the session ends at timeout_ms.
+    int quiet_ms() const;
+    int timeout_ms() const;
     uint8_t self() const;
     bool server_run() const; // guest: the host is an mmo server (per-client ids, it keeps the board, tells by id)
 
@@ -117,6 +121,8 @@ struct LobbySession {
     uint32_t content = 0; // its content fingerprint's first 32 bits (content_short)
     std::string mods;     // the mods others must have ("" none), shortened
     std::string ws;       // where a browser joins (an mmo server's public WebSocket address), "" none
+    bool server = false;   // a dedicated server, always on (else a player's game, while they play)
+    bool official = false; // the official server: the lobby vouches for it, and lists it first
 };
 // A content fingerprint's first 32 bits (its first eight hex digits), as the lobby lists sessions.
 uint32_t content_short(const std::string& fingerprint);

@@ -40,6 +40,17 @@ use std::sync::Arc;
 pub const FRAMES_PER_SECOND: u32 = 30;
 
 pub type PlayerId = u32;
+
+/// A player's AI party member's id: the player's in its top half, party slot `slot` (1 or 2) in
+/// its low bits, above every player's (a connection's or place's number, below 0xF100).
+pub fn ai_id(owner: PlayerId, slot: u8) -> PlayerId {
+    (owner << 16) | 0xFFF0 | (slot as PlayerId & 3)
+}
+
+/// The player and party slot of an AI party member's id (`ai_id`); None for a player's.
+pub fn ai_parts(id: PlayerId) -> Option<(PlayerId, u8)> {
+    (id & 0xFFFC == 0xFFF0).then(|| (id >> 16, (id & 3) as u8))
+}
 pub type EnemyId = u32;
 
 /// The player character type the damage rule reads (`base->type & 7`: Kite's).
@@ -49,9 +60,18 @@ pub const PLAYER_TYPE: i32 = 1;
 /// stats the way the game does.
 #[derive(Clone, Debug)]
 pub struct Player {
+    /// A player's AI party member (BlackRose and the rest: their game's, which reports it,
+    /// `ai_id`): the player it follows. Enemies choose it as they choose a player (the game's
+    /// party members are all on its target list); its HP is its game's.
+    pub ai_of: Option<PlayerId>,
     /// Off the target list: an event holding the scene took Kite off it (their game says,
     /// milestone 7e2): enemies don't choose them and portals don't open for them.
     pub unlisted: bool,
+    /// Their game has gone quiet here (no state for a while: the server says, `Field::quiet`):
+    /// off the target list as with `unlisted`. Their position here is stale, so enemies would
+    /// fight a still copy of them while their game, unheard, fought on (players saw enemies they
+    /// couldn't hurt down them).
+    pub quiet: bool,
     pub id: PlayerId,
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -98,6 +118,8 @@ impl Player {
             cond_last: cond::Note::default(),
             effects: [0; 5],
             unlisted: false,
+            quiet: false,
+            ai_of: None,
         };
         p.restat(tables);
         p
@@ -112,13 +134,18 @@ impl Player {
         self.hp > 0
     }
 
+    /// Off the target list: an event's scene holds them (`unlisted`) or their game went quiet.
+    pub fn off_list(&self) -> bool {
+        self.unlisted || self.quiet
+    }
+
     /// As an enemy sees them, from `at` (its copy of the field).
-    fn as_pc(&self, wrap: [f32; 2], at: [f32; 3], mags: [i32; 2]) -> enemy::Pc {
+    fn as_pc(&self, wrap: [f32; 2], at: [f32; 3], mags: [i32; 2], unlisted: bool) -> enemy::Pc {
         let t = &self.real.tolerance;
         enemy::Pc {
             id: self.id,
             pos: near_copy(wrap, self.pos, at),
-            dead: !self.alive() || self.unlisted, // (off the target list: no enemy's to choose)
+            dead: !self.alive() || unlisted, // (off the target list: no enemy's to choose)
             hp: self.hp,
             level: self.level,
             width: motion::PLAYER_BODY_RADIUS,
@@ -146,7 +173,7 @@ impl Player {
             abilities: self.real.battle_ability.into(),
             attributes: self.real.attribute.into(),
             invincible: 0,
-            ent: false,
+            ent: true, // (retail's read lands on the player's loaded weapon: common.cpp, the dying check)
             table: None,
             pp: 0,
             pp_count: 0,
@@ -252,6 +279,10 @@ pub struct Zone {
     /// (common.cpp `DebugAffectAmount`), players take no damage and their landed hits do the
     /// most there is, so a debug build's test runs and the server agree.
     pub mercy: bool,
+    /// Enemies' hits leave players at 1 HP at least: the tutorial's field (event area 14), where
+    /// a weak character downed had no way on (Orca's party stands by in it). Its holds count
+    /// as the lesson's scene hold too (field.rs: proto::HOLD_SCENE, for games from before it).
+    pub no_death: bool,
     /// Testing (the server's IMOQ_MMO_TEST_DRAIN_AFTER): with mercy, the boss's protection
     /// breaks only after this many ticks of its fight, so its moves play before the drain.
     pub drain_after: u32,
@@ -269,7 +300,7 @@ pub const RANGE_SLACK: f32 = 150.0;
 
 impl Zone {
     pub fn new(tables: Arc<Tables>, seed: u64) -> Zone {
-        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
+        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, no_death: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
     }
 
     /// The room a dungeon floor has at `pos` (None off its rooms, or in a field).
@@ -321,7 +352,7 @@ impl Zone {
                 continue;
             }
             let temp = p.ct.temp;
-            let who = cond::Who::Player { quick_sp: true, in_battle: false, no_death: false };
+            let who = cond::Who::Player { quick_sp: true, in_battle: false, no_death: self.no_death };
             for t in p.ct.time_count(who, p.max_hp, p.max_sp, frame) {
                 match t {
                     cond::Tick::Affect { t: 9, p0 } => self.events.push(Event::Regen { player: p.id, amount: p0 }),
@@ -348,7 +379,9 @@ impl Zone {
         // (a dungeon floor: only those in the same room)
         let room = self.rooms.as_ref().map(|_| self.room_of(at));
         let seen = |pos: [f32; 3]| room.is_none_or(|r| r.is_some() && self.room_of(pos) == r);
-        let pcs = self.players.iter().filter(|p| seen(p.pos)).map(|p| p.as_pc(self.wrap, at, mags)).collect();
+        // (an AI party member is off the list with its player: a scene holds the whole party)
+        let unlisted = |p: &Player| p.off_list() || p.ai_of.is_some_and(|o| self.players.iter().any(|q| q.id == o && q.off_list()));
+        let pcs = self.players.iter().filter(|p| seen(p.pos)).map(|p| p.as_pc(self.wrap, at, mags, unlisted(p))).collect();
         let allies = self
             .enemies
             .iter()
@@ -367,7 +400,16 @@ impl Zone {
         self.players.push(p);
     }
 
+    /// A player leaves, and their AI party members with them.
     pub fn remove_player(&mut self, id: PlayerId) {
+        let gone: Vec<PlayerId> = self.players.iter().filter(|p| p.id == id || p.ai_of == Some(id)).map(|p| p.id).collect();
+        for g in gone {
+            self.remove_one(g);
+        }
+    }
+
+    /// One player or AI party member leaves.
+    pub fn remove_one(&mut self, id: PlayerId) {
         self.players.retain(|p| p.id != id);
         for e in &mut self.enemies {
             e.forget(id);
@@ -543,6 +585,11 @@ impl Zone {
         if self.mercy && dmg > 0 { 0 } else { dmg }
     }
 
+    /// The least HP an enemy's hit leaves a player with: 1 where nobody dies (`no_death`), else 0.
+    pub(crate) fn player_hp_floor(&self) -> i32 {
+        if self.no_death { 1 } else { 0 }
+    }
+
     /// A player's landed hit, with IMOQ_MMO_TEST_MERCY: the most there is (imoq::kMaxDamage).
     pub(crate) fn mercy_by_player(&self, dmg: i32) -> i32 {
         if self.mercy && dmg >= 0 { 9999 } else { dmg }
@@ -561,9 +608,10 @@ impl Zone {
         let hit = Hit { by: e.attacker(), to: self.players[pi].target(), skill: sk.rules(), mag: 1.0, h: -1, forbid: false, plcol: true };
         let mut out = damage::calc(&hit, &mut self.rng);
         out.dmg = self.mercy_on_player(out.dmg);
+        let floor = self.player_hp_floor();
         let p = &mut self.players[pi];
         if out.dmg > 0 {
-            p.hp = (p.hp - out.dmg).max(0);
+            p.hp = (p.hp - out.dmg).max(floor.min(p.hp));
         }
         p.hp = (p.hp + out.rec).min(p.max_hp);
         let (hp, max_hp, pid) = (p.hp, p.max_hp, p.id);
@@ -593,10 +641,11 @@ impl Zone {
         Some(self.enemies[ei].modify_condition(skill, &sk, &view))
     }
 
-    /// A player's skill holding an enemy in place (`EntryAffect` 5, from `ccSkillHold` each frame a
-    /// skill's effect plays: Orca's tutorial lesson, a spell): its next tick held, as the game's
-    /// `condition.hold` (cleared after each tick). Within the widest skill reach the tables have.
-    pub fn player_hold(&mut self, id: PlayerId, enemy: EnemyId) -> bool {
+    /// A player's game holding an enemy in place (`EntryAffect` 5: `ccSkillHold` each frame a
+    /// skill's effect plays, or a scene's hold, `ccThEvHold`: Orca's tutorial lesson): its next tick
+    /// held, as the game's `condition.hold` (cleared after each tick); `scene`: in a puppet show,
+    /// which keeps it still too (`Enemy::hold`). Within the widest skill reach the tables have.
+    pub fn player_hold(&mut self, id: PlayerId, enemy: EnemyId, scene: bool) -> bool {
         let Some(pos) = self.players.iter().find(|p| p.id == id && p.alive()).map(|p| p.pos) else { return false };
         let Some(ei) = self.enemies.iter().position(|e| e.id == enemy && e.dead == 0) else { return false };
         let widest = self.tables.skills.iter().map(|s| s.target_range.max(s.trigger_range)).fold(0.0f32, f32::max);
@@ -604,7 +653,7 @@ impl Zone {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return false;
         }
-        self.enemies[ei].hold();
+        self.enemies[ei].hold(scene);
         true
     }
 

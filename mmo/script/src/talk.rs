@@ -10,6 +10,7 @@ pub const K_DIALOG: u8 = 32;
 pub const K_GIVE_ITEM: u8 = 35;
 pub const K_TAKE_ITEM: u8 = 36;
 pub const K_SHOP: u8 = 37;
+pub const K_CLASS: u8 = 61;
 /// Units from an NPC a talk counts from (the engine's kTalkReach)
 pub const TALK_REACH: f32 = 400.0;
 const MAX_DATA_FILE: u64 = 256 * 1024;
@@ -86,6 +87,18 @@ impl Inner {
         lua_pushinteger(self.l, ask as i64);
         lua_pushinteger(self.l, choice as i64);
         self.call(3, 0, "ask's answer");
+    }
+
+    pub(crate) unsafe fn class_answer(&mut self, peer: crate::Peer, ticket: u16, result: u8, need: u8) {
+        if !self.players.contains_key(&peer) {
+            return;
+        }
+        self.push_api(c"class_answer");
+        lua_pushinteger(self.l, peer as i64);
+        lua_pushinteger(self.l, ticket as i64);
+        lua_pushinteger(self.l, result as i64);
+        lua_pushinteger(self.l, need as i64);
+        self.call(4, 0, "set_class's answer");
     }
 
     /// Players' data to their files (all, or one file id).
@@ -217,6 +230,37 @@ unsafe fn p_count(l: *mut lua_State) -> c_int {
     1
 }
 
+/// time(): seconds since 1970.
+unsafe fn p_time(l: *mut lua_State) -> c_int {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    lua_pushinteger(l, t as i64);
+    1
+}
+
+/// class_level(peer): their class (0-5) and level, nil before their game has said.
+unsafe fn p_class_level(l: *mut lua_State) -> c_int {
+    let s = inner(l);
+    match s.players.get(&(int(l, 1) as crate::Peer)).and_then(|p| p.class_level) {
+        Some((class, level)) => {
+            lua_pushinteger(l, class as i64);
+            lua_pushinteger(l, level as i64);
+            2
+        }
+        None => {
+            lua_pushnil(l);
+            1
+        }
+    }
+}
+
+/// set_class(peer, class, ticket): kClass (class u8, ticket u16).
+unsafe fn p_set_class(l: *mut lua_State) -> c_int {
+    let s = inner(l);
+    let t = (int(l, 3) as u16).to_le_bytes();
+    s.out.push(Out::To(int(l, 1) as crate::Peer, vec![K_CLASS, int(l, 2) as u8, t[0], t[1]]));
+    0
+}
+
 /// shop(peer, npc, kind, category, id, ...): kShop (npc u16, kind u8, count u8, (category u8, id u16)...).
 unsafe fn p_shop(l: *mut lua_State) -> c_int {
     let s = inner(l);
@@ -294,6 +338,9 @@ pub unsafe fn open(l: *mut lua_State) {
     set_fn(l, c"take", p_take);
     set_fn(l, c"count", p_count);
     set_fn(l, c"shop", p_shop);
+    set_fn(l, c"time", p_time);
+    set_fn(l, c"class_level", p_class_level);
+    set_fn(l, c"set_class", p_set_class);
     set_fn(l, c"data_id", p_data_id);
     set_fn(l, c"data_read", p_data_read);
     set_fn(l, c"data_write", p_data_write);

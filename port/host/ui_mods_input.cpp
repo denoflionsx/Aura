@@ -10,10 +10,6 @@
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/targeting.h"
-#if __has_include("ps2/actions.h") // (the online branch's skills and items without a menu)
-#include "ps2/actions.h"
-#define IMOQ_UI_ACTIONS_INPUT 1
-#endif
 
 #include <SDL3/SDL.h>
 #include <cstdlib>

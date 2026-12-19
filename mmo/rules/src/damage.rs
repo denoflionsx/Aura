@@ -8,7 +8,8 @@
 //! - a boss's physical PP damage is capped before `mag`, its magic PP damage after;
 //! - an element's damage when the target is at the attribute cap adds at least 1 recovery, even
 //!   when the skill carries none of that element;
-//! - the dying check reads the target as an enemy whatever its type (`ent`, as recorded).
+//! - the dying check reads the target as an enemy whatever its type (`ent`): on a player that
+//!   lands on their loaded weapon, so it holds for them too (an attacker's dying takes 3/4 HP).
 
 use crate::Draws;
 

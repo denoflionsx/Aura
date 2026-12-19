@@ -5,7 +5,7 @@ images from one region (US, PAL, JP or KR) or an existing `base.zip`.
 
 ## Build and run
 
-Install the project's Emscripten SDK and activate it in your shell.
+Install the pinned Emscripten SDK and activate it in your shell.
 
 ```bash
 bash tools/fetch_emsdk.sh
@@ -15,31 +15,33 @@ cmake --build --preset web
 python3 tools/web_serve.py build/web
 ```
 
-Open [localhost:8080](http://localhost:8080/) in Chrome or Edge. The development server sets the COOP and COEP headers required for shared WebAssembly memory. Use the same headers when hosting the page. See [WebGPU](#webgpu) for renderer dependencies.
+Open [localhost:8080](http://localhost:8080/) in Chrome or Edge. Host the
+player over HTTPS with the same headers as the preview tool. Shared WebAssembly
+memory requires `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`.
 
-- **Game data**: a chosen `base.zip` is read from the disk a slice at a time as the game needs it
-  (WORKERFS), never copied. For testing, `web_serve.py --base /path/to/base.zip` serves it too, and
-  `?base=base.zip` reads it from there by byte ranges instead (it keeps what it has read in memory,
-  so only for tests). `&quick=1` ticks Quick start, `&autostart=1` starts at once.
-- **Saves**: `memcard/` and `imoq.ini` live in the browser's IndexedDB (IDBFS), written back every 10
-  seconds and when the page closes. A chosen memory card folder is copied over them at the start.
-  If IndexedDB doesn't answer within 8 seconds (another copy of the page holding it), the game
-  starts without them and its saves last until the page closes.
-- **How it fits together**: the page (`port/web/index.html`) starts a worker (`port/web/boot.js`)
-  that becomes Emscripten's main thread; file access from every thread goes there. `main()` and
-  the game run on pthreads. The page and the game share the wasm memory: the page writes the held
-  keys and the gamepad as pad state (keys are the native build's defaults). The page hands its
-  canvas to the worker, which draws it each animation frame: the web host
-  (`port/host/host_web.cpp`) writes each software frame into one of two buffers and publishes it,
-  and the worker copies the newest to the canvas (with WebGPU, see below).
+Use `web-release` for a smaller WebAssembly file. Keep `imoq.js.symbols` from
+that build for crash reports.
 
-### Release build
+### WebGPU
 
-Use the `web-release` preset for a smaller WebAssembly binary. It keeps the function names in a separate `imoq.js.symbols` file for crash reports. Use [the release pipeline](building.md#releases) to package the site with licenses.
+Put the host's `slangc` on PATH or set `-DIMOQ_SLANGC=/path/to/slangc`.
+Fetch the pinned Dawn port into Emscripten's cache before building.
 
-### Headless tests under Node
+```bash
+bash tools/fetch_emdawnwebgpu.sh
+cmake --preset web -DIMOQ_SLANGC=/path/to/slangc
+cmake --build --preset web
+```
 
-The `web-node` preset builds `build/web-node/imoq.js` and `imoq.wasm`. It reads files from the host and passes through `IMOQ_*` environment variables.
+WebGPU draws the port's scene records at the canvas resolution. The software
+GS provides the fallback when WebGPU or the shaders are unavailable. Add
+`?gpu=0` to use the software GS. The player's log shows the active renderer.
+
+### Node tests
+
+The `web-node` preset builds the headless game. It uses the host filesystem
+and reads `IMOQ_*` environment variables.
 
 ```bash
 cmake --preset web-node
@@ -47,7 +49,7 @@ cmake --build --preset web-node
 IMOQ_MEMCARD=/path/to/memcard node build/web-node/imoq.js --base /path/to/base.zip --no-mods --frames 1500 --deterministic
 ```
 
-## WebGPU
+## Play
 
 - Select a `base.zip` or all four ISOs together. A selected `base.zip` is
   read in slices. When you choose ISOs, Aura builds and stores the archive in
@@ -103,11 +105,11 @@ address. A close or error ends the session with a reason. The page's "Online ser
 `?server=`, kept in `localStorage`; the official `wss://dothack.online/imoq` until the player
 chooses another or clears it, an empty choice kept too) passes `--join URL`: `ws://`/`wss://` URLs are kept whole
 (`main.cpp`, `desktop_world.cpp`), a bare host becomes `wss://HOST/imoq` on an https page. A
-browser can't host (`host` refuses with a reason). The lobby (`imoq_mmo_lobby`, docs/wire-protocol.md 7.9) is asked over its
-WebSocket too (TCP on its port, `/lobby`): `lobby_list` sends lobby protocol 4's LIST, a page at a
+browser can't host (`host` refuses with a reason), and `spawn.cpp` (a hub's instance processes)
+does nothing. The lobby (`imoq_mmo_lobby`, docs/wire-protocol.md 7.9) is asked over its
+WebSocket too (TCP on its port, `/lobby`): `lobby_list` sends lobby protocol 3's LIST, a page at a
 time from `from` until the LISTING's `total`, over a short-lived socket (a `ws://`/`wss://` URL as
-given, `host:port` as `ws://host:port/lobby` (`wss://` from an https page), a bare host as
-`wss://host/lobby`). Each entry
+given, `host:port` as `ws://host:port/lobby`, a bare host as `wss://host/lobby`). Each entry
 carries the address browsers join it at (`ws`, from the server's `public-ws`), and
 `join_lobby_session` joins that directly, without the lobby's UDP introduction; entries without
 one show "No browsers". The page's `?lobby=` passes `--lobby`. `IMOQ_TEST_LOBBY=1` logs the

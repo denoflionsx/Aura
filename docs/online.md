@@ -66,10 +66,18 @@ simple, a persona can't also be invited as an AI party member in the same game.
 - **Pauses:** each game keeps running when its owner opens a menu. Only the local player's
   game pauses, which differs from single-player, where menus freeze the world. A party
   member's menu doesn't pause the leader's field.
+- **Lost connections:** a host sends at least every 100 ms, so a joined game that hears nothing
+  for 2 s shows a banner at the top of the picture counting down to the session's timeout (10 s).
+  When a joined session ends, a panel gives the reason until OK, Enter, Esc or 30 s, then an
+  `Offline: disconnected` badge stays in the top right until a session starts again
+  (`overlay_online.cpp` `connection_notice_update`, native and browser overlays; the log says
+  `[online] connection notice: ...`). Test: join a local `imoq_mmo`, then stop it.
 - **Discovery:** direct connection (`--host`, `--join address`), or a lobby server
-  (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). A host
-  started with `--lobby ADDRESS` lists its session there; a game started with only `--lobby`
-  lists the sessions in the Online window (F4), to join one or host. The lobby only introduces
+  (`imoq_mmo_lobby`, in `mmo/net`; UDP 47268; protocol in `port/net/lobby.h`). The game
+  uses the official lobby, `dothack.online`, unless `--lobby ADDRESS` (or `lobby =` in
+  `imoq.ini`) names another, or `none`; a game started with `--host` gets no lobby by default, so
+  scripts and tests stay off the public list. A session hosted with a lobby is listed there, and
+  The World's sign-in (Online now) and the Online window (F4) list the lobby's sessions to join. The lobby only introduces
   players: a host registers from its session's own socket, so the lobby learns its public
   address, and a joining guest is told that address while the host is told the guest's, and
   sends it a packet that opens the host's router (UDP hole punching). Players behind the same
@@ -163,7 +171,8 @@ Sandboxed, and nothing that runs:
   asks for that player's: never over the receiver's files or mods, never written to disk. Names
   are never reused in a run (a scene may still hold an older one); everything goes when the game
   closes.
-- **Limits.** Offers of 8 looks at most; a body look 2 MB, a voice look 24 MB (compressed; 4 MB
+- **Limits.** An offer of one body look and the voice's two banks (Japanese, English) at most, plus a
+  server's NPC looks (24); a body look 2 MB, a voice look 24 MB (compressed; 4 MB
   and 40 MB inflated), a body's skinned part 65,536 vertices (as triangle strips; a part is a
   material's faces); 64 MB per player, 128 MB on the way at once, 256 MB kept. A transfer asks
   for 32 chunks of 1000 bytes at a time (channel 2), so the session's other messages never wait
@@ -225,7 +234,8 @@ once they're back in a town (they join again), as a change of body does.
    the game's own chat display.
    *Built and tested with two players.* T opens a chat box (overlay); Enter sends the line
    reliably on channel 1. It shows as the game's chat bubble over the speaker and in a short
-   log under the box; lines Kite says through the game's chat menu are sent too. Lines are
+   log under the box. Orders from the game's chat menu ("First Aid!") go to the players in Kite's
+   party, as party chat, and to nobody else (`PC_ChatOpened`, `imoq_chat_order`). Lines are
    printable ASCII, at most 70 characters (the bubble's size).
 4. **Parties.** Invite a nearby real player and gate out together. The leader sends the
    keywords, members load the same field, and each player appears to the others as a party
@@ -258,7 +268,8 @@ once they're back in a town (they join again), as a change of body does.
    When the leader's enemy dies each member here gives out its experience in their own game
    (`ccExpDistributor`) and counts the kill; an item the leader's game leaves (an enemy's drop,
    a circle's item) is made in each member's game too. Whoever opens one, the players there roll
-   for its item: the overlay's loot window offers need, greed or pass (30 seconds, then pass;
+   for its item (a player alone there, or with AI members only, just gets it): the overlay's loot window offers need, greed or pass (by mouse, or from the pad or the keys: R3 gives the window the
+   D-pad, OK and Cancel, the sticks staying the game's; 30 seconds, then pass;
    `--loot-native` asks in the game's own window instead, the party menu with three rows),
    and the leader decides (need beats greed, then the higher d100, ties roll again); every copy
    of the box opens, a bubble over the winner names the item and roll, and only the winner's
@@ -340,8 +351,18 @@ once they're back in a town (they join again), as a change of body does.
    ahead, each frame): Tab locks the nearest enemy and each press the next one out (Shift+Tab back),
    from the game's own list of what is near; while it holds, it is the game's pick (its marker,
    Cross), and skills used without a menu go to it alone ("Out of reach." rather than another
-   enemy). It lets go when the enemy dies or leaves the list, or on Esc. F1-F3 choose who heals
+   enemy). It lets go when the enemy dies or leaves the list, or on Esc. Ctrl+F1-F3 choose who heals
    go to: Kite, the first or the second member.
+   *Auto-attack* (`port/game/auto_attack.cpp`, 2026-12-15), an MMO-style toggle: with PC Settings'
+   Game page Auto-attack row on (off by default), R or the gamepad's L1 + R3 turns it on and off
+   in a field (a UI mod: `input.auto_attack`, whatever the row says). While it's on, each frame it
+   presses Action as the player would, at a steady rhythm (about 5 a second), when Kite is in a
+   fight, free (no menu or scene, no skill or item but his normal attack, the stick and D-pad left
+   alone) and his target is a live enemy within a normal attack's reach; it never walks him there.
+   When the enemy it swung at goes down it locks the nearest other enemy within reach (as Tab),
+   or waits for one; it turns off when the fight ends, or out of the field.
+   Online these are ordinary attacks (net_actions id 1): nothing new for the server. A label shows
+   in the bottom right corner while it's on (`hud.hide("auto_attack")`; `game.auto_attack`).
    *Data Drain without a menu*: Data Drain, Drain Arc, 2128 Drain and Drain Heart work this way too.
    They take the locked enemy (or the nearest) whose protection is broken, in reach and on screen,
    and open the game's own Data Drain menu as the skill menu does (gamectrl.cpp:

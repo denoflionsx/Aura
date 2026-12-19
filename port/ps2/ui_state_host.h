@@ -3,8 +3,6 @@
 // host takes the newest.
 #pragma once
 
-#include <vector>
-
 #include "ps2/ui_state.h"
 
 #include <bitset>

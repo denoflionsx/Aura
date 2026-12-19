@@ -107,7 +107,7 @@ keyboard or in layout mode, not on a key's repeat, and with exactly its modifier
 player's action: an `input.press`, `menu.act` or `chat.open` in it counts as a click's.
 
 - **A key that's taken stays unbound:** one the game's controls use (the Controller window), the
-  overlay's own (including `` ` ``, Tab, F2, Ctrl+F1-F3, Ctrl+F5, Ctrl+F6, Esc, Backspace and Delete),
+  overlay's own (`` ` ``, F2, Ctrl+F5, Ctrl+F6; Esc, Backspace and Delete; online, its window keys),
   or another mod's hotkey. The Mods window shows it with what has the key.
 - **The player rebinds them** in the Mods window, under the mod: click the key, press another
   (Backspace for none, Esc to cancel), or Default for the mod's. Their choice is kept in

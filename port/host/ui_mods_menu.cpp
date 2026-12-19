@@ -1784,22 +1784,13 @@ void dialog_test(std::vector<int>* asked)
     g_dialog_test = asked;
 }
 
-void publish_protected()
-{
-    std::vector<int> codes;
-    for (const auto& m : mods_loaded()) {
-        codes.insert(codes.end(), m->protected_items.begin(), m->protected_items.end());
-    }
-    ps2::items_set_protected(codes);
-}
-
 void open_menu(lua_State* L)
 {
     static const luaL_Reg dfns[] = { { "next", l_dialog_next }, { "choose", l_dialog_choose }, { nullptr, nullptr } };
     luaL_newlib(L, dfns);
     lua_setglobal(L, "dialog");
-    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release },
-        { "close", l_close }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
+    static const luaL_Reg fns[] = { { "current", l_current }, { "list", l_list }, { "replace", l_replace }, { "release", l_release }, { "claim", l_claim }, { "unclaim", l_unclaim },
+        { "close", l_close }, { "open", l_open }, { "act", l_act }, { "can", l_can }, { "options", l_options }, { "choose", l_choose },
         { "back", l_back }, { "page", l_page }, { "protect", l_protect }, { "unprotect", l_unprotect }, { "protected", l_protected },
         { "protected_items", l_protected_items }, { nullptr, nullptr } };
     luaL_newlib(L, fns);

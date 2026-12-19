@@ -4,7 +4,8 @@ project(Aura LANGUAGES C CXX)
 option(IMOQ_BUILD_GAME "Compile the game sources (game/)" OFF)
 # Testing switches: the IMOQ_TEST_* variables, the debug options (--debug-strong, --debug-mode,
 # --test-hook, --warp-to ...) and the Debug menu's Warp and Save anywhere. On for development and
-# for smoke tests. tools/package.py turns it off for distribution (docs/testing.md).
+# for the release's smoke test; tools/package.py and the web release turn it off for the builds
+# that ship, where port/main.cpp drops them at start (docs/testing.md).
 option(IMOQ_TEST_SWITCHES "Testing switches (IMOQ_TEST_* and the debug options); off in shipped builds" ON)
 if(IMOQ_TEST_SWITCHES)
     add_compile_definitions(IMOQ_TEST_SWITCHES=1)
@@ -715,7 +716,7 @@ if(IMOQ_WEB)
                 target_compile_definitions(imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
                 target_compile_options(imgui PRIVATE --use-port=emdawnwebgpu -O2)
                 target_include_directories(imoq_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/web/sdl_shim")
-                target_sources(imoq_host PRIVATE port/host/overlay_game.cpp port/web/web_overlay.cpp)
+                target_sources(imoq_host PRIVATE port/host/overlay_game.cpp port/web/web_overlay.cpp port/host/overlay_online.cpp)
                 target_link_libraries(imoq_host PRIVATE imgui)
             endif()
         else()

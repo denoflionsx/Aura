@@ -6,7 +6,7 @@
 //! Also what the roles are for: mutes and bans, which are the account's (all its characters and
 //! devices) and last until a time or until lifted, and a record of what staff did.
 
-use super::accounts::{short, split_key};
+use super::accounts::{short, split_key, SLOTS};
 use super::admin::{chat_text, utc_stamp};
 use super::store::{err, now, Store};
 use super::*;
@@ -42,7 +42,7 @@ pub enum Role {
 
 impl Role {
     /// As the database and the commands name it.
-    fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Role::Player => "player",
             Role::Moderator => "moderator",
@@ -66,7 +66,7 @@ impl Role {
             Role::Admin => 3,
         }
     }
-    fn parse(s: &str) -> Option<Role> {
+    pub fn parse(s: &str) -> Option<Role> {
         match s.to_ascii_lowercase().as_str() {
             "player" | "none" => Some(Role::Player),
             "moderator" | "mod" => Some(Role::Moderator),
@@ -81,7 +81,7 @@ impl Role {
 /// otherwise, and its use. What opens accounts, loses characters or runs code (code, forget, delete,
 /// rollback, lua ...) is the console's alone, whatever the options say. (`update` only ever installs
 /// the release at the address the server's owner set.)
-const COMMANDS: [(&str, Role, &str); 25] = [
+const COMMANDS: [(&str, Role, &str); 26] = [
     ("players", Role::Moderator, "who is on, and where"),
     ("warn", Role::Moderator, "WHO TEXT"),
     ("kick", Role::Moderator, "WHO [WHY]"),
@@ -94,6 +94,7 @@ const COMMANDS: [(&str, Role, &str); 25] = [
     ("bans", Role::GameMaster, "who is banned"),
     ("item", Role::GameMaster, "TEXT (finds items)"),
     ("give", Role::GameMaster, "WHO ITEM [COUNT]"),
+    ("chest", Role::GameMaster, "WHO [explosion|1|2|any|treasure] (a Risky Treasure with that trap in front of them; treasure: a plain one)"),
     ("teleport", Role::GameMaster, "WHO (you go to them)"),
     ("summon", Role::GameMaster, "WHO (they come to you)"),
     ("role", Role::Admin, "WHO player|moderator|gm|admin"),
@@ -159,13 +160,17 @@ impl By {
     pub fn console() -> By {
         By { name: "the console".into(), account: None, role: Role::Console }
     }
+    /// The web panel (panel.rs): an admin by their login there, or the server's owner by its key.
+    pub fn panel(who: Option<&str>) -> By {
+        By { name: who.map_or("the panel".into(), |w| format!("{w} on the panel")), account: None, role: Role::Console }
+    }
 }
 
 /// Whom a command is about: someone on, an account kept here, or both.
-struct Target {
-    name: String,
-    peer: Option<Peer>,
-    account: Option<String>,
+pub(super) struct Target {
+    pub name: String,
+    pub peer: Option<Peer>,
+    pub account: Option<String>,
 }
 
 /// A mute or a ban.
@@ -178,7 +183,7 @@ pub struct Penalty {
 }
 
 impl Penalty {
-    fn lasts(&self) -> String {
+    pub fn lasts(&self) -> String {
         if self.until == FOREVER { "until it's lifted".into() } else { format!("for {}", span(self.until - now())) }
     }
     fn because(&self) -> String {
@@ -197,7 +202,7 @@ fn span(secs: i64) -> String {
 }
 
 /// `30`, `30m`, `2h`, `7d`, `forever`: the seconds.
-fn parse_span(s: &str) -> Option<i64> {
+pub(super) fn parse_span(s: &str) -> Option<i64> {
     let s = s.to_ascii_lowercase();
     if s == "forever" {
         return Some(FOREVER);
@@ -289,7 +294,7 @@ impl Store {
     }
 
     /// Those with a role: account, role, the name they were given it by, since when and by whom.
-    fn staff(&self) -> Vec<(String, Role, String, i64, String)> {
+    pub(super) fn staff(&self) -> Vec<(String, Role, String, i64, String)> {
         let Ok(mut st) = self.db.prepare("SELECT account, role, name, since, by FROM roles ORDER BY since") else { return Vec::new() };
         let mut all: Vec<_> = st
             .query_map([], |r| Ok((r.get(0)?, Role::parse(&r.get::<_, String>(1)?).unwrap_or_default(), r.get(2)?, r.get(3)?, r.get(4)?)))
@@ -300,7 +305,7 @@ impl Store {
     }
 
     /// `table`: "bans" or "mutes".
-    fn penalties(&self, table: &str, account: Option<&str>) -> Vec<Penalty> {
+    pub(super) fn penalties(&self, table: &str, account: Option<&str>) -> Vec<Penalty> {
         let sql = format!("SELECT account, name, until, why, by FROM {table} WHERE until > ?1 AND (?2 IS NULL OR account = ?2) ORDER BY at DESC LIMIT 200");
         let Ok(mut st) = self.db.prepare(&sql) else { return Vec::new() };
         st.query_map(params![now(), account], |r| Ok(Penalty { account: r.get(0)?, name: r.get(1)?, until: r.get(2)?, why: r.get(3)?, by: r.get(4)? }))
@@ -358,7 +363,7 @@ impl Store {
         role
     }
 
-    fn record(&self, by: &By, line: &str) {
+    pub(super) fn record(&self, by: &By, line: &str) {
         let done = self
             .db
             .execute("INSERT INTO staff_log (at, account, name, role, line) VALUES (?1, ?2, ?3, ?4, ?5)", params![now(), by.account.as_deref().unwrap_or(""), by.name, by.role.id(), line])
@@ -368,7 +373,7 @@ impl Store {
         }
     }
 
-    fn recorded(&self, most: i64) -> Vec<String> {
+    pub(super) fn recorded(&self, most: i64) -> Vec<String> {
         let Ok(mut st) = self.db.prepare("SELECT at, name, role, line FROM staff_log ORDER BY seq DESC LIMIT ?1") else { return Vec::new() };
         let mut l: Vec<String> = st
             .query_map([most], |r| Ok(format!("{} {} ({}): {}", utc_stamp(r.get::<_, i64>(0)?.max(0) as u64), r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))
@@ -542,7 +547,7 @@ impl Server {
             return Ok((on(p, c), more.into()));
         }
         if let Some((a, _)) = first.split_once('/').filter(|(a, _)| a.len() >= 6) {
-            let found = self.store.find_characters(first, 2);
+            let found = self.store.find_characters(first, 2 * SLOTS as usize);
             if let ([s], false) = (&found[..], a.is_empty()) {
                 let account = split_key(&s.key).0.to_string();
                 let peer = self.conns.iter().find(|(_, c)| c.account.as_ref() == Some(&account)).map(|(&p, _)| p);
@@ -614,6 +619,7 @@ impl Server {
                 Ok(())
             }
             "give" => self.do_give(rest, by),
+            "chest" => self.do_chest(rest),
             "teleport" | "summon" => self.do_move(cmd == "summon", rest, by),
             _ => return false,
         };
@@ -625,8 +631,12 @@ impl Server {
 
     fn do_kick(&mut self, rest: &str, by: &By) -> Result<(), String> {
         let (t, why) = self.whom(rest)?;
+        self.kick(&t, why, by)
+    }
+
+    pub(super) fn kick(&mut self, t: &Target, why: String, by: &By) -> Result<(), String> {
         let peer = t.peer.ok_or(format!("{} isn't on", t.name))?;
-        if let Some(no) = self.shielded(&t, by) {
+        if let Some(no) = self.shielded(t, by) {
             return Err(no);
         }
         let why = if why.is_empty() { "removed by the server".to_string() } else { why };
@@ -655,8 +665,31 @@ impl Server {
         Ok(())
     }
 
+    fn do_chest(&mut self, rest: &str) -> Result<(), String> {
+        let (t, more) = self.whom(rest)?;
+        let peer = t.peer.ok_or(format!("{} isn't on", t.name))?;
+        let (risky, trap) = match more.trim().to_ascii_lowercase().as_str() {
+            "" | "explosion" | "0" => (true, Some(0)),
+            "1" => (true, Some(1)),
+            "2" => (true, Some(2)),
+            "any" => (true, None),
+            "treasure" => (false, None),
+            other => return Err(format!("{other}: explosion, 1, 2, any or treasure")),
+        };
+        let key = self.conns.get(&peer).and_then(|c| c.field).ok_or(format!("{} isn't in a field the server runs", t.name))?;
+        let f = self.fields.get_mut(&key).ok_or(format!("{} isn't in a field the server runs", t.name))?;
+        let outs = f.staff_box(peer, risky, trap)?;
+        self.deliver(outs);
+        log(&format!("a box for {}", t.name));
+        Ok(())
+    }
+
     fn do_warn(&mut self, rest: &str, _: &By) -> Result<(), String> {
         let (t, text) = self.whom(rest)?;
+        self.warn(&t, &text)
+    }
+
+    pub(super) fn warn(&mut self, t: &Target, text: &str) -> Result<(), String> {
         let peer = t.peer.ok_or(format!("{} isn't on", t.name))?;
         if text.is_empty() {
             return Err("WHO TEXT".into());
@@ -668,11 +701,16 @@ impl Server {
 
     fn do_penalty(&mut self, rest: &str, by: &By, ban: bool) -> Result<(), String> {
         let (t, more) = self.whom(rest)?;
-        if let Some(no) = self.shielded(&t, by) {
+        self.penalize(&t, &more, by, ban)
+    }
+
+    /// A ban or a mute; `more`: `[TIME] [WHY]`.
+    pub(super) fn penalize(&mut self, t: &Target, more: &str, by: &By, ban: bool) -> Result<(), String> {
+        if let Some(no) = self.shielded(t, by) {
             return Err(no);
         }
         let account = t.account.clone().ok_or(if self.args.keep { "their account isn't known yet (kick works)" } else { "no-keep: players have no accounts here (kick works)" })?;
-        let (until, why) = time_and_why(&more, if ban { FOREVER } else { MUTE_MINUTES * 60 });
+        let (until, why) = time_and_why(more, if ban { FOREVER } else { MUTE_MINUTES * 60 });
         let p = Penalty { account: account.clone(), name: t.name.clone(), until, why, by: by.name.clone() };
         if ban {
             let addr = t.peer.and_then(|p| self.host.address(p)).filter(tells_apart).map(|a| a.to_string()).unwrap_or_default();
@@ -699,11 +737,15 @@ impl Server {
             Some(p) => Target { name: p.name, peer: None, account: Some(p.account) },
             None => self.whom(rest)?.0,
         };
-        if let Some(no) = self.shielded(&t, by) {
+        self.lift_from(&t, by, table)
+    }
+
+    pub(super) fn lift_from(&mut self, t: &Target, by: &By, table: &str) -> Result<(), String> {
+        if let Some(no) = self.shielded(t, by) {
             return Err(no);
         }
         let what = if table == "bans" { "banned" } else { "muted" };
-        let account = t.account.ok_or(format!("{} isn't {what}", t.name))?;
+        let account = t.account.clone().ok_or(format!("{} isn't {what}", t.name))?;
         if !self.store.lift(table, &account).map_err(|e| e.to_string())? {
             return Err(format!("{} isn't {what}", t.name));
         }
@@ -725,13 +767,17 @@ impl Server {
         if !left.is_empty() {
             return Err(usage());
         }
-        if let Some(no) = self.shielded(&t, by) {
+        self.make_role(&t, role, by)
+    }
+
+    pub(super) fn make_role(&mut self, t: &Target, role: Role, by: &By) -> Result<(), String> {
+        if let Some(no) = self.shielded(t, by) {
             return Err(no);
         }
         if role >= by.role {
             return Err(format!("only someone above {} {} can make one", article(role), role.title()));
         }
-        let account = t.account.ok_or(if self.args.keep { "their account isn't known yet" } else { "no-keep: players have no accounts here, so no roles" })?;
+        let account = t.account.clone().ok_or(if self.args.keep { "their account isn't known yet" } else { "no-keep: players have no accounts here, so no roles" })?;
         self.store.set_role(&account, &t.name, role, &by.name).map_err(|e| e.to_string())?;
         log(&format!("{} (account {}) is now {} {}", t.name, short(&account), article(role), role.title()));
         for p in self.peers_of(&account) {
@@ -782,12 +828,16 @@ impl Server {
             (Err(_), Some((i, n))) => (one(i).map_err(|k| (k, i.to_string())).map_err(|(k, i)| no_item(k, &i))?, n),
             (Err(k), None) => return Err(no_item(k, &more)),
         };
-        let (c, id, code, name) = item;
+        self.give(peer, &t.name, item, n, by);
+        Ok(())
+    }
+
+    /// `n` of an item (category, id, code, name) into a player's bag.
+    pub(super) fn give(&mut self, peer: Peer, to: &str, (c, id, code, name): (u8, u16, String, String), n: u8, by: &By) {
         let b = id.to_le_bytes();
         self.send(peer, &[proto::K_GIVE_ITEM, c, b[0], b[1], n], true);
         self.credit_gift(peer, (c, id), n, "a gift from the staff");
-        log(&format!("{} gets {name} x{n} ({code}) from {}", t.name, by.name));
-        Ok(())
+        log(&format!("{to} gets {name} x{n} ({code}) from {}", by.name));
     }
 }
 
@@ -841,7 +891,7 @@ mod tests {
     fn the_options_move_commands_between_roles() {
         let p = Permits::default();
         assert!(p.needs("kick") == Role::Moderator && p.needs("ban") == Role::GameMaster && p.needs("stop") == Role::Admin);
-        assert!(["lua", "code", "forget", "delete", "rollback", "restore", "nonsense"].iter().all(|c| p.needs(c) == Role::Console));
+        assert!(["lua", "code", "forget", "delete", "delete-account", "rename", "panel-invite", "rollback", "restore", "nonsense"].iter().all(|c| p.needs(c) == Role::Console));
         let p = Permits::with(&[(Role::Moderator, "kick, /ban mute".into()), (Role::GameMaster, "give ban".into())]).unwrap();
         assert!(p.needs("ban") == Role::Moderator && p.needs("give") == Role::GameMaster && p.needs("stop") == Role::Admin);
         assert_eq!(p.needs("say"), Role::Console, "left out of its role's list");

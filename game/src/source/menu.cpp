@@ -623,13 +623,26 @@ int PC_PickupSource(int prev)
     return 0;
 }
 
-extern "C" int imoq_quick_pickup(void);
-ccChar* PC_SortRoot();
-
-// Fall back to the normal pickup menu if the item doesn't fit.
+// The online branch's quick pickup (issue #6; imoq_quick_pickup: the Game page's row): the item goes
+// straight into Kite's items, as GetItemMenu puts it there once its box is confirmed, with its
+// sound and a toast instead of the box (port/host/debug_overlay.cpp), and the game doesn't halt
+// for it (the menus below skip their wait and the still screen). False when it can't (the option
+// off, or the item wouldn't fit: then the game's box and its questions, as ever).
+extern "C" int imoq_quick_pickup(void);    // port/host/desktop_options.cpp
+extern "C" int imoq_owner_is_server(void); // port/net: the field's owner is a server
+// The option, or a field a server runs, where it's always on (mmo-server 5c): the still screen
+// would stop Kite's game while the world, the server's, goes on.
+static int PcServedField(void)
+{
+    return game && game->area != 0 && imoq_owner_is_server();
+}
+static int PcQuickPickup(void)
+{
+    return imoq_quick_pickup() || PcServedField();
+}
 static int PcQuickTake(int code, int source)
 {
-    if (!imoq_quick_pickup() || code < 0) {
+    if (!PcQuickPickup() || code < 0) {
         return 0;
     }
     int ca = code >> 16, id = code & 0xFFFF;
@@ -650,10 +663,17 @@ static int PcQuickTake(int code, int source)
     return 1;
 }
 
+// port/game/net_enemies.cpp (PC_LootMenuRequest): an item won in a party's roll, quick (as a box's
+// find), so the item menu doesn't open for it; false: the menu as ever.
+int PC_QuickTakeWon(int code)
+{
+    return PcQuickTake(code, 2);
+}
+
 // The still screen a quick pickup skipped, for the box after all (the item didn't fit).
 static void PcQuickStill(ccMenuCtrl* m)
 {
-    if (imoq_quick_pickup() && !m->still) {
+    if (PcQuickPickup() && !m->still) {
         m->bgStatus = 1;
         m->mode = 0;
         ccSleepAllThread();
@@ -8702,7 +8722,7 @@ void ccMenuCtrl::Disp()
                 case 5: {
                     ccItemList* il;
 
-                    if (!cmndTarget) {
+                    if (!cmndTarget) { // the one chosen can't be a target (gone, or another player's member out of sight): kept
                         menuStatus = 3;
                         panelStatus = 1;
                         CloseMenu();
@@ -12167,7 +12187,7 @@ void ccMenuCtrl::Disp()
                 imoq::AppendText(str, ccGetCharParam(faceNum)->base.name); // another player's too
                 imoq::AppendText(str, ccKanjiStrSeparate(partyInMenuInfo[0], 1));
                 if (const char* sentence = PC_Text("PartyInMenu/0")) {
-                    PC_Fill(str, sentence, saveData->GetSpcParam(faceNum)->base.name);
+                    PC_Fill(str, sentence, ccGetCharParam(faceNum)->base.name);
                 }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 menuWindow->InitCursol(1);
@@ -12446,7 +12466,7 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num - PC_NetMemberCount() < 2 && !PC_NetRemovableCount()) { // other players can be removed too (listed apart)
                     OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }
@@ -12524,17 +12544,20 @@ void ccMenuCtrl::Disp()
                 SetKanji(menuKanji, dialogDefault);
 
                 imoq::CopyText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 0));
-                if (ml->page >= 100) {
+                {
                     char nm[32];
-
-                    PC_NetRemovableName(ml->page - 100, nm);
-                    imoq::AppendText(str, nm);
-                }
-                else
-                    imoq::AppendText(str, CharBaseName(ccPartyManager.memberChar[ml->page]));
-                imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
-                if (const char* sentence = PC_Text("PartyOutMenu/0")) {
-                    PC_Fill(str, sentence, CharBaseName(ccPartyManager.memberChar[ml->page]));
+                    const char* leaving = nm;
+                    if (ml->page >= 100) {
+                        PC_NetRemovableName(ml->page - 100, nm);
+                    }
+                    else {
+                        leaving = CharBaseName(ccPartyManager.memberChar[ml->page]);
+                    }
+                    imoq::AppendText(str, leaving);
+                    imoq::AppendText(str, ccKanjiStrSeparate(partyOutMenuInfo[0], 1));
+                    if (const char* sentence = PC_Text("PartyOutMenu/0")) {
+                        PC_Fill(str, sentence, leaving);
+                    }
                 }
 
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
@@ -12673,7 +12696,7 @@ void ccMenuCtrl::Disp()
             switch (proccess) {
             case 0:
                 ml->disp = 4;
-                if (ccPartyManager.num < 2) {
+                if (ccPartyManager.num < 2 && !PC_NetInParty()) { // a party with other players counts
                     OpenInfoStr(partyMenuWarn[1], 2);
                     proccess = 10;
                 }
@@ -15311,7 +15334,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (imoq_quick_pickup()) {
+                if (PcQuickPickup()) {
                     proccess++; // (quick pickup: no wait, no still screen)
                     break;
                 }
@@ -15593,8 +15616,9 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                if (imoq_quick_pickup()) { // (quick pickup: no wait, no still screen)
+                if (PcQuickPickup()) { // (quick pickup: no wait, no still screen)
                     itemNum = AreaItem(itemNum, 3);
+                    PC_NetBrokeItem(itemNum);
                     if (PcQuickTake(itemNum, 3)) {
                         cmndTargetFix = 0;
                         CloseMenu();
@@ -16599,7 +16623,7 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
-                if (imoq_quick_pickup()) {
+                if (PcQuickPickup()) {
                     proccess++; // (quick pickup: no wait, no still screen)
                     break;
                 }
@@ -18196,6 +18220,18 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
+            {
+                char why[96];
+
+                if (PC_NetTradeRefused(why)) { // the other player turned the trade down
+                    menuWindow->InitCursol(1);
+                    menuWindowPr->InitCursol(1);
+                    menuStatus = 3;
+                    ccMsg->OpenInfo(why, 0, 0, 0, -1, -1);
+                    proccess = 31;
+                    break;
+                }
+            }
                 if (temp[4] < 0 || temp[4] >= tsn) {
                     PcTradeEnd(0, "offer unavailable");
                     proccess = 100;
@@ -28336,7 +28372,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
         {
             int col;
 
-            n = PS2_DIV(n * 100, m);
+            n = PS2_DIV(n * 100, m); // (a party member a player plays: no maximum yet as a scene starts)
 
             if (n < 20) {
                 col = 2;

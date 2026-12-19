@@ -5,7 +5,7 @@
 # Display
 # iso = game.iso              ; read once, by the first start, to build base.zip
 # scale = 2
-# fullscreen = false           ; Alt+Enter also changes this
+# fullscreen = false   (Alt+Enter and PC Settings > Display switch it, and write it here)
 # widescreen = false           ; set true for 16:9
 # hud-scale = 1                ; the field's map and the party's panels smaller: 0.4 to 1
 # ui-scale = 1.5               ; the ` menu's windows: default from the window's size and the screen's scaling
@@ -47,7 +47,5 @@
 # drain-anything = false
 # debug-items = false          ; Kite carries the condition cards and Banes (testing)
 # debug-strong = false         ; Kite's hits do the most damage there is, enemies' none (testing)
-# drain-anything = false      ; Data Drain without Protect Break
-# debug-items = false         ; carry condition cards and Banes
 # record-input = input.rec
 # replay-input = input.rec

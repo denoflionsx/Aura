@@ -42,7 +42,7 @@ Sound lists voice lines (named by the game's voice tables, the party's banks by 
 
 - **Open in Blender** makes a model file editable in Blender, through the game's own export (a glTF in the mod). The game imports what Blender saves when it next starts. See [[Models]].
 - **Import a character…** on a body turns another model into that body. It takes `.zobj`, `.gltf`, `.glb`, or an unrigged `.obj`, which is given a skeleton from its shape (a heavy one is brought down to 8000 triangles). See [[Models#importing-a-character|Importing a character]].
-- In **Import a character…**, the **Motions** choice keeps the body's own stand, walk and run, or plays a motion kit's clips over them. The preview can show the model standing, walking or running, and the kit is written into the body with the import. See [[Models#motion-kits|Motion kits]].
+- In **Import a character…**, the **Motions** choice keeps the body's own stand, walk and run, or plays a motion kit's clips over them. The preview can show the model standing, walking or running, and the kit is written into the body with the import. See [[New_bodies#motion-kits|Motion kits]].
 
 ## What it writes
 

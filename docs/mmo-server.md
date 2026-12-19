@@ -381,8 +381,16 @@ Steps, each checked against the real client before the next:
   stands at the layout's start point. **Listed change, respawn:** a group all killed comes back
   `--respawn` seconds on (300; 30 until 2026-12-12), only once no player is within 3000; a used
   portal can open again after the same wait and once everyone has left it (`Spawner::again`:
-  before, it opened again under the player who had just beaten it) (the game's circle is gone by then, so the client shows no circle for
-  it). Without a layout (a field the tables don't know) the old ring spawners stay. Live
+  before, it opened again under the player who had just beaten it). **A field nobody is in** has
+  its cleared portals and groups ready again for whoever arrives next (`Field::refresh_spawners`,
+  2026-12-18), as the game makes a field anew each visit: a player downed there and back from
+  town at once (before the field closed, a minute after its last player left) found the portals
+  they'd cleared gone and nothing coming for 300 s; the dungeon, always a new floor, had enemies.
+  Event portals, dungeon rooms and a portal whose box isn't opened stay as they are. A player
+  arriving while someone else is there and a portal is cleared is told so (kLoot 6, `what` 2: `send_used_portals`), and
+  their game, which loaded the field fresh, takes that circle away (`PC_NetCircleUsed`). When a
+  cleared portal is back, everyone there hears so (`what` 3) and their games make its circle again
+  as it was (`circle_back`, from the parameters kept as it went). Without a layout (a field the tables don't know) the old ring spawners stay. Live
   (`IMOQ_TEST_GOTO`): all four portals of 0-13-26 opened, two held boxes, the others' groups and
   the free groups died with experience, and groups came back out of sight.
 - **The seams:** a field wraps every 48000 and each game reports its Kite in the copy nearest
@@ -721,7 +729,9 @@ game's own: the server echoes theirs.
   keeps at most 64 per field.
 - **Rolls (`kLoot`):** a player's game reports a box it opened and what it found in it. The server
   takes it only for a box it left, within 80 of the reported spot and 800 of the player. That box
-  is then gone, and the players whose games have it roll for the item, as the C++ owner ran rolls
+  is then gone, and the opener and their party members whose games have it roll for the item (in
+  everyone else's game there it opens without a roll: kLoot 6, `what` 4; until 2026-12-18 the whole
+  field rolled), as the C++ owner ran rolls
   (`online.cpp`: offer, who chose what, need beats greed, the best choice's highest d100 wins with
   ties rolling again, closed after 30 s with silence as a pass). The item is still the opener's
   game's word (only its category and id range are checked). `AreaItem` moves to the server with
@@ -1295,6 +1305,11 @@ The rest of milestone 6.
     server's.
   - Prizes that match the judgement count; it is used once for the party, as the other statues
     are.
+- A Spring of Myst's gift (kLoot 11) counts when the player was within its reach, the item is one
+  a spring gives for the one thrown in (`FountainMenu2`), and up to three a visit. The server keeps
+  each character's used springs (`Account.springs`: the field's zone and the game's server, the
+  newest 100, as the game's `fountainRecord`); a spring used on an earlier visit gives nothing,
+  whatever the player's game says (its save keeps its own record and hides the spring).
   - The client shuts a used Zeit Statue in members' games too (type 0x200000 in `open_used`).
 - **A field type 4's second dungeon** had shared the first's floor copies (kState doesn't say
   which dungeon). A floor's key now carries which dungeon (`story` -1 - dungeon in the key,
@@ -1679,6 +1694,18 @@ player's game follows it as it follows the engine's instance.
     copy, run as a shared field and announced (kServe) with that story.
   - **The tutorial's field** (area 14) lays its circle spots out but puts nothing on them
     (world.cpp); the server leaves them empty.
+    Nobody is downed there (`Zone::no_death`, 2026-12-17): enemies' hits leave a player at 1
+    HP. A weak created character had gone down mid-lesson (the server refused its hits and the
+    lesson's hold from then on, Orca's party stands by with boot status 4, and nothing gated it
+    out). The cause was the Goblin hitting back (2026-12-18, below); the floor stays as a safety.
+  - **Scene holds** (2026-12-18): the game's thinks keep a held enemy still, struck or not, only
+    in a puppet show (enemy.cpp: `mycon->hold && eventMng->puppetShow`, also enemyG.cpp); out
+    of one, a held enemy struck hits back. Orca's lesson holds its Goblin (evmng.cpp `ccThEvHold`)
+    inside the show for the whole fight, so in the game it never swings (checked offline: struck
+    over and over, never act 6). A hold message (type 5) says it is a scene's with p1
+    `proto::HOLD_SCENE`, which the client sets while its puppet show plays; the server's enemy
+    then stays still where the game's would (`Enemy::stilled`). In the tutorial's field every
+    hold counts as the lesson's, for games from before the flag.
   - **Event entries:** the interpreter now reports 0x75 (`EventPos`: event positions, the
     script's times 10), 0xb (`Entry`) and 0xc (`Portal`) at level 2. The owner's event positions
     are kept until the scene changes; an entry stands at the first position with its marker,
@@ -2598,8 +2625,8 @@ run.
   (the user fetched crates for it, 2026-12-10: no download in the build after one `cargo fetch`;
   the Windows build compiles the same C with llvm-mingw). WAL, `synchronous=NORMAL`: a crash
   loses at most the last moments, never a whole account.
-- **Rows**: `parts (key, part, value, updated)`: an account's characters, save, Zeit Statue times
-  and story are each a row, written in one transaction per save and only when the value changed
+- **Rows**: `parts (key, part, value, updated)`: an account's characters, save, Zeit Statue times,
+  story and used springs are each a row, written in one transaction per save and only when the value changed
   (an upsert with `WHERE value IS NOT excluded.value`): a story change no longer rewrites the save
   (the whole save, hex). `bbs (seq, id, msg)`: the board, a post written when it arrives, the oldest past
   1000 dropped. `meta`: the schema's version (1).
@@ -2733,7 +2760,7 @@ console, metrics, backups, a log file and a database; each story is the server's
 leader's save; it has been tested on Windows (the engine's instances were tested on Linux only).
 
 **Even:** 15 players and 16 places at once (the engine: 15 players, 16 instances; here 16 virtual
-peers); relayed towns, chat, tells, mail, trades, parties and shared looks; the board kept for
+peers; 256 places since 2026-12-18); relayed towns, chat, tells, mail, trades, parties and shared looks; the board kept for
 newcomers; the game-data check at join; server keys (`server-keys.txt`, the same client side);
 every story boss (the game's table has 12: 0-7 and 12-15; 8-11 are empty); event areas run by the
 server by default; Lua scripts with NPCs, dialogue, shops, items, spawned enemies and player

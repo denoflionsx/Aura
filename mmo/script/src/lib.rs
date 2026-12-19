@@ -85,6 +85,8 @@ struct Inner {
     /// Talks to NPCs (peer, NPC) and answers (peer, ask, choice) for the next frame
     talks: Vec<(Peer, u16)>,
     answers: Vec<(Peer, u16, u8)>,
+    /// Class changes answered (peer, ticket, result, bag slots short)
+    class_answers: Vec<(Peer, u16, u8, u8)>,
     /// Whether an item (category, id) is in the game's tables
     item_ok: Box<dyn Fn(u8, u16) -> bool>,
     /// Where players' data is kept (files in `<data>/players/`, or the server's database); None:
@@ -117,6 +119,8 @@ pub struct Player {
     pub field: Option<u32>,
     /// What they carry as their game last said (kInventory), and the scripts' changes since
     pub items: Option<std::collections::BTreeMap<(u8, u16), u8>>,
+    /// Their class (0-5) and level, as their game says (kInfo)
+    pub class_level: Option<(u8, u8)>,
 }
 
 #[derive(Debug, Clone)]
@@ -543,6 +547,7 @@ impl Host {
             events: Vec::new(),
             talks: Vec::new(),
             answers: Vec::new(),
+            class_answers: Vec::new(),
             item_ok: Box::new(|c, _| c < 16),
             data: None,
             saved: Instant::now(),
@@ -673,6 +678,9 @@ impl Host {
         for (peer, ask, choice) in std::mem::take(&mut s.answers) {
             unsafe { s.answer(peer, ask, choice) };
         }
+        for (peer, ticket, result, need) in std::mem::take(&mut s.class_answers) {
+            unsafe { s.class_answer(peer, ticket, result, need) };
+        }
         if now.saturating_duration_since(s.saved) >= Duration::from_secs(30) {
             s.saved = now;
             unsafe { s.save(None) };
@@ -745,6 +753,20 @@ impl Host {
     pub fn answer(&mut self, peer: Peer, ask: u16, choice: u8) {
         if self.inner.answers.len() < 64 {
             self.inner.answers.push((peer, ask, choice));
+        }
+    }
+
+    /// kClass: a class change made or refused, as their game says.
+    pub fn class_answer(&mut self, peer: Peer, ticket: u16, result: u8, need: u8) {
+        if self.inner.class_answers.len() < 64 {
+            self.inner.class_answers.push((peer, ticket, result, need));
+        }
+    }
+
+    /// Their class and level, as their game says (kInfo).
+    pub fn player_class(&mut self, peer: Peer, class: i32, level: i32) {
+        if let (Some(p), 0..=5, 1..=255) = (self.inner.players.get_mut(&peer), class, level) {
+            p.class_level = Some((class as u8, level as u8));
         }
     }
 
