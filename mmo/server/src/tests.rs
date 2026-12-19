@@ -456,8 +456,9 @@ fn boxes_hold_what_the_server_rolls() {
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
     let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
     assert!(out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not the server's"))), "{out:?}");
-    assert_eq!(f.rolls[0].item, code);
-    assert_eq!(f.rolls[0].name, name);
+    let m = proto::loot_result(1, code, Some(1), &[(1, 1, 0)], &name).0;
+    let got = out.iter().find_map(|o| if let Out::Naming { peer: 1, data, .. } = o { (data[1] == proto::LOOT_RESULT).then(|| data.clone()) } else { None }).expect("a result");
+    assert_eq!((&got[4..8], &got[got.len() - name.len()..]), (&m[4..8], name.as_bytes()));
 }
 
 #[test]
@@ -616,10 +617,10 @@ fn data_drain_boxes_and_rolls() {
     // opened there (the player near): offered, chosen, won
     f.zone.players[0].pos = [450.0, 0.0, 0.0];
     let out = f.take_loot(1, &[], proto::Loot::Opened { item: 60, pos: [505.0, 0.0, 0.0], name: "Herb".into() });
-    let offer = out.iter().find_map(|o| if let Out::To { peer: 1, data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| data.clone()) } else { None }).expect("an offer");
+    // (nobody to roll against: their box opens and it's theirs, with no offer)
+    let loot: Vec<u8> = out.iter().filter_map(|o| if let Out::To { data, .. } = o { (data[0] == proto::K_LOOT).then(|| data[1]) } else { None }).collect();
+    assert_eq!(loot, vec![proto::LOOT_GONE], "{out:?}");
     assert!(f.drops.is_empty());
-    let rid = u16::from_le_bytes([offer[2], offer[3]]);
-    let out = f.take_loot(1, &[], proto::Loot::Choice { id: rid, choice: 1 });
     let (result, ids) = out.iter().find_map(|o| if let Out::Naming { peer: 1, data, ids } = o { (data[1] == proto::LOOT_RESULT).then(|| (data.clone(), ids.clone())) } else { None }).expect("a result");
     assert_eq!(i32::from_le_bytes([result[4], result[5], result[6], result[7]]), 60);
     assert_eq!(ids.first(), Some(&(8, 1)), "the player won (byte 8, written per receiver)");
@@ -664,9 +665,16 @@ fn a_field_box_is_rolled_for_by_the_openers_party_alone() {
     // the one alone opens the next: theirs alone, the party sees it open
     drop_box(&mut f);
     let out = f.take_loot(3, &[], open());
-    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_OFFER)), [0, 0, 1]);
-    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_GONE)), [1, 1, 0]);
-    assert_eq!(f.rolls[0].players, vec![3]);
+    // (nobody to roll against: no offer, the item is theirs at once)
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_OFFER)), [0, 0, 0]);
+    assert_eq!([1, 2, 3].map(|p| to(&out, p, proto::LOOT_GONE)), [1, 1, 1]);
+    assert_eq!([1, 2, 3].map(|p| results(&out, p)), [0, 0, 1]);
+    assert!(f.rolls.is_empty());
+
+    // a party whose other member isn't in the field: the same
+    drop_box(&mut f);
+    let out = f.take_loot(3, &[9], open());
+    assert_eq!((to(&out, 3, proto::LOOT_OFFER), results(&out, 3)), (0, 1));
 }
 
 #[test]
@@ -993,8 +1001,11 @@ fn a_floor_box_opens_once_for_the_party_and_the_statue_is_used_once() {
     // player 1 opens the box: everyone hears it is open, and the room's players roll
     let out = f.take_loot(1, &[], opened(0x60, [1010.0, 990.0, 80.0]));
     assert_eq!(f.used.boxes.iter().copied().collect::<Vec<_>>(), vec![1]);
-    assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (1, 1));
-    assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 2, proto::LOOT_OFFER)), (1, 0), "only room 0 rolls");
+    // (1 is alone in the room: the box opens for them, with no roll to choose in)
+    assert_eq!((to(&out, 1, proto::LOOT_GONE), to(&out, 2, proto::LOOT_GONE)), (2, 1));
+    assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 2, proto::LOOT_OFFER)), (0, 0));
+    assert!(out.iter().any(|o| matches!(o, Out::Naming { peer: 1, data, .. } if data[1] == proto::LOOT_RESULT)), "theirs");
+    assert!(!out.iter().any(|o| matches!(o, Out::Naming { peer: 2, .. })));
     // again (its copy in another game, or a replay): open already, no roll
     let out = f.take_loot(1, &[], opened(0x60, box_at));
     assert_eq!((to(&out, 1, proto::LOOT_OFFER), to(&out, 1, proto::LOOT_GONE)), (0, 1));
@@ -2098,7 +2109,7 @@ fn real_fields_boxes_and_speeds() {
                     let out = f.step();
                     assert!(out.iter().any(|o| matches!(o, Out::To { data, .. } if data[0] == proto::K_DROP && data[13..17] == (-1i32).to_le_bytes())), "its game rolls by the trap");
                     let out = f.take_loot(1, &[], proto::Loot::Opened { item: claim, pos: at, name: "x".into() });
-                    let got = out.iter().find_map(|o| if let Out::To { data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_OFFER).then(|| i32::from_le_bytes([data[4], data[5], data[6], data[7]])) } else { None }).expect("an offer");
+                    let got = out.iter().find_map(|o| if let Out::Naming { data, .. } = o { (data[0] == proto::K_LOOT && data[1] == proto::LOOT_RESULT).then(|| i32::from_le_bytes([data[4], data[5], data[6], data[7]])) } else { None }).expect("a result");
                     assert!(from.contains(&got), "{got:x} of {from:x?}");
                 }
             }

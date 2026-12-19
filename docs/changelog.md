@@ -7,6 +7,8 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
+- Online: the loot window works with a controller, and with the keyboard. Press R3 (H on the keyboard) while it asks, pick Need, Greed or Pass with the D-pad and press your OK button. Cancel or R3 goes back to the game. You can keep moving with the stick meanwhile. Before, it needed the mouse.
+- Online: no Need, Greed or Pass when there is nobody to roll against. Alone, or with only AI party members, you just get the item from the box.
 - MMO server: server scripts can change a player's class, and read their class and level. Your weapon, and armour the new class can't wear, go into your bag. The game checks for room first, and nothing changes if it doesn't all fit. A ready-made class change character for servers is in examples/server-content.
 - MMO server: there is an admin panel now, a web page for whoever runs the server. It shows who is online and every open field and dungeon with a map of its players, enemies and boxes. It also manages accounts and characters: roles, kicks, mutes, bans, link codes, gifts, rollbacks, renaming, deleting and restoring characters, deleting whole accounts. It is off until the server's options set a port for it.
 - MMO server: admins can have logins of their own for the panel, with a password and an authenticator app, so it can be put on the internet behind https. The server's owner invites and removes them.

@@ -267,7 +267,8 @@ once they're back in a town (they join again), as a change of body does.
    When the leader's enemy dies each member here gives out its experience in their own game
    (`ccExpDistributor`) and counts the kill; an item the leader's game leaves (an enemy's drop,
    a circle's item) is made in each member's game too. Whoever opens one, the players there roll
-   for its item: the overlay's loot window offers need, greed or pass (30 seconds, then pass;
+   for its item (a player alone there, or with AI members only, just gets it): the overlay's loot window offers need, greed or pass (by mouse, or from the pad or the keys: R3 gives the window the
+   D-pad, OK and Cancel, the sticks staying the game's; 30 seconds, then pass;
    `--loot-native` asks in the game's own window instead, the party menu with three rows),
    and the leader decides (need beats greed, then the higher d100, ties roll again); every copy
    of the box opens, a bubble over the winner names the item and roll, and only the winner's

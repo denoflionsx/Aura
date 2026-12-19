@@ -1,6 +1,7 @@
 // Browser host. The worker draws WebGPU scenes or frames from shared memory.
 #include "host/config_file.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "host/settings.h"
 #include "ps2/audio.h"
@@ -393,6 +394,9 @@ bool pump_events()
 #ifdef IMOQ_UI_MODS
     if (g_ui) {
         webui::Filter_Pad(pad1, buttons >> 16);
+    }
+    if (g_ui) {
+        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
     }
 #endif
     ps2::pad_set_state(0, pad1);
