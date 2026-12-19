@@ -3765,6 +3765,24 @@ void loot_start(int id, int item, const float* pos, const std::string& name, con
     r.name = clean(name).substr(0, 40);
     r.players.assign(players.begin(), players.begin() + std::min(players.size(), (size_t)kLootPlayers));
     r.start = std::chrono::steady_clock::now();
+    if (r.players.size() == 1) { // alone there, or with AI members only: nothing to ask, it's theirs
+        int one = r.players[0];
+        if (one == (int)g_session->self()) {
+            LootEvent ev;
+            ev.kind = 6;
+            ev.item = 4; // (their copy of the box opens)
+            std::memcpy(ev.pos, pos, 12);
+            g_loot_events.push_back(ev);
+        }
+        else {
+            std::vector<uint8_t> open = { kLoot, 6, 0, 0, 4, 0, 0, 0 };
+            open.insert(open.end(), (const uint8_t*)pos, (const uint8_t*)pos + 12);
+            send_to(one, open);
+        }
+        r.choices[one] = 1;
+        decide(r);
+        return;
+    }
     g_rolls.push_back(r);
     std::vector<uint8_t> m = { kLoot, 2, (uint8_t)(id & 0xFF), (uint8_t)(id >> 8) };
     int32_t i32 = item;

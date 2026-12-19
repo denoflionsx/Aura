@@ -7,6 +7,7 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
@@ -1255,6 +1256,10 @@ void update()
         passing = 0;
     }
 #endif
+    static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through loot_pad instead: main.cpp)
+    if (!scripted) {
+        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
+    }
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
         ps2::PadState pad2;

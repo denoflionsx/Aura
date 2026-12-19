@@ -380,8 +380,8 @@ runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` wi
 renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
 on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
 opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
-while a party member is in the same place in a field or dungeon (with `--warp-to 17 --debug-strong`
-on the host the guest follows it there); `game.loot` and the `[loot]` lines show them. `--warp-to`
+in a field or dungeon (with `--warp-to 17 --debug-strong` on the host the guest follows it there;
+while no member is in the same place the item is the host's at once, with no roll to choose in); `game.loot` and the `[loot]` lines show them. `--warp-to`
 goes by the area's own server's town first and the guest doesn't come along to it, so start both from a save
 whose last town is on that server (area 17: the first; the runner's `vol1_g12`), or the guest ends up
 alone in another server's field. A party fight that a player hosts: the runner hosts and leads

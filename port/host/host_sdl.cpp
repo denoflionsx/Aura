@@ -6,6 +6,7 @@
 #define IMOQ_HOST_UPDATER 1
 #endif
 #include "host/host.h"
+#include "host/overlay_online.h"
 
 #include "host/debug_overlay.h"
 #include <imgui.h>
@@ -772,6 +773,11 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
     *w = dst.w * sx;
     *h = dst.h * sy;
     return true;
+}
+
+uint16_t test_pad(uint16_t buttons)
+{
+    return overlay::online_ui::loot_pad(buttons);
 }
 
 void test_key(const char* name, bool down)

@@ -258,6 +258,11 @@ void test_mouse(float, float, bool)
 {
 }
 
+uint16_t test_pad(uint16_t buttons)
+{
+    return buttons;
+}
+
 void test_key(const char*, bool)
 {
 }
