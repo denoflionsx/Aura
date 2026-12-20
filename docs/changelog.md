@@ -33,6 +33,7 @@ can't be shown (it starts the game's colour codes).
 - MMO servers: magic portals you clear stay cleared while anyone is in the field, as in the original game. They all return once everyone has left. Before, they came back after five minutes, and one that had left a treasure box stood there and never opened. Wandering enemies still come back.
 - Item descriptions no longer run on into another item's text.
 - Closing the chat with Esc no longer leaves T and the F keys dead until someone speaks or you change area. It happened when nothing else was on screen.
+- Android: the on-screen keyboard no longer garbles what you type after a double space (the quick full stop) or a new line.
 - Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 - Saving with no interface mods running no longer deletes what your mods keep with that save, such as a hotbar's slots.
 - Mods: an imported character can have several large textures (body, head, eyes, mouth). They share the room for a body's textures and are all drawn at full size. Before, the import could fail or some came out blurred.
