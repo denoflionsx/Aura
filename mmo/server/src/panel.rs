@@ -387,7 +387,8 @@ impl Shared {
             "/api/invite" => {
                 let (name, secret) = self.gate.open_invite(&store, ip, text("invite"))?;
                 let s = logins::base32(&secret);
-                Ok(Answer::json("200 OK", &json!({ "name": name, "secret": s, "link": format!("otpauth://totp/Aura%20server:{name}?secret={s}&issuer=Aura%20server") })))
+                let link = format!("otpauth://totp/Aura%20server:{name}?secret={s}&issuer=Aura%20server");
+                Ok(Answer::json("200 OK", &json!({ "name": name, "secret": s, "qr": crate::qr::rows(&link), "link": link })))
             }
             _ => {
                 let up = self.gate.set_up(&store, ip, text("invite"), text("password"), text("code"))?;

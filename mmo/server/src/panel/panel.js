@@ -462,6 +462,18 @@ async function loop() {
 let local = false; // on the server's own machine: its key works
 const nearby = () => location.protocol === 'https:' || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[)/.test(location.hostname);
 
+/// A QR code from its rows (the server's qr.rs), dark on light whatever the page's colours.
+function qr(rows) {
+  const edge = 4, scale = 5, side = (rows.length + edge * 2) * scale;
+  const c = h('canvas', { class: 'qr', width: side, height: side, role: 'img', 'aria-label': 'QR code of the key below, for an authenticator app' });
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, side, side);
+  g.fillStyle = '#000';
+  rows.forEach((r, y) => [...r].forEach((m, x) => { if (m === '1') g.fillRect((x + edge) * scale, (y + edge) * scale, scale, scale); }));
+  return c;
+}
+
 /// The sign-in card: `way` is name, key, invite or setup (`given`: the invite's code, name and app secret).
 function login(way, given) {
   const error = h('p', { class: 'error', role: 'alert' });
@@ -473,8 +485,8 @@ function login(way, given) {
     name: () => ['Sign in', null, [field('name', 'Name', { autocomplete: 'username', maxlength: 24 }), field('password', 'Password', { type: 'password', autocomplete: 'current-password' }), code()]],
     key: () => ['Sign in', ['With the key in ', h('code', {}, 'panel-key.txt'), ', in the server’s data folder. It works on this machine only.'], [field('key', 'Key', { type: 'password', autocomplete: 'current-password' })]],
     invite: () => ['Continue', 'The server’s owner gives you an invite code. It works once, for a day.', [field('invite', 'Invite code', { autocomplete: 'off' })]],
-    setup: () => ['Finish', [`Hello, ${given.name}. Add this key to an authenticator app, such as Google Authenticator or Aegis, as a time-based key. On a phone, `, h('a', { href: given.link }, 'open it in the app'), '.'],
-      [h('p', { class: 'secret' }, given.secret.match(/.{1,4}/g).join(' ')), h('input', { type: 'text', name: 'username', autocomplete: 'username', value: given.name, hidden: true }),
+    setup: () => ['Finish', [`Hello, ${given.name}. Scan this with an authenticator app, such as Google Authenticator or Aegis. If this page is on your phone, `, h('a', { href: given.link }, 'open it in the app'), '. Or type the key under it into the app as a setup key, time based.'],
+      [given.qr && qr(given.qr), h('p', { class: 'secret' }, given.secret.match(/.{1,4}/g).join(' ')), h('input', { type: 'text', name: 'username', autocomplete: 'username', value: given.name, hidden: true }),
         field('password', 'Choose a password (12 characters or more)', { type: 'password', autocomplete: 'new-password', minlength: 12, maxlength: 200 }),
         field('again', 'The password again', { type: 'password', autocomplete: 'new-password' }), code()]],
   }[way]();
