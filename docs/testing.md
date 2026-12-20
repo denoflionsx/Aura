@@ -246,6 +246,14 @@ every turn and bounce, with no blue showing through it.
 `IMOQ_TEST_STAND=X,Y[,DEG[,Z]];...` stands Kite at each place in turn, he and the camera turned to
 DEG (0 looks south, 90 east), with a picture of each (`screenshotN.bmp`): a tour of a town in one run.
 
+### HUD layout across scene changes
+
+Each town, field and dungeon makes its own minimap layer, which must take the player's layout. Put
+`hud_minimap_dx`, `hud_minimap_dy` and `hud_minimap_scale` in `imoq_settings.ini`, then run
+`--quick-start 1 --frames 4800` with `IMOQ_TEST_GATE=0,13,28,1 IMOQ_TEST_GATE_BACK=1` and
+`IMOQ_SCREENSHOT=400 IMOQ_SCREENSHOT_EVERY=200`: another town, a field, then that town again. The map
+and the icons over it must stay together, at the same place and size, in every town picture.
+
 ### Room changes: timing and walking
 
 `IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door

@@ -16,11 +16,8 @@ extern "C" float PC_Widescreen2DScale(void);
 extern "C" void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges);
 extern "C" void imoq_hud_publish_map(int active, float x, float y, float w, float h);
 extern "C" void imoq_hud_publish_party(int count);
-extern "C" unsigned long long imoq_settings_generation(void);
 
 namespace {
-
-unsigned long long g_last_gen = 0;
 
 ccView* map_view()
 {
@@ -47,11 +44,8 @@ void sync_map_view()
     else {
         imoq_hud_publish_map(0, 340.0f, 36.0f, 160.0f, 160.0f);
     }
-    unsigned long long gen = imoq_settings_generation();
-    if (gen == g_last_gen) {
-        return;
-    }
-    g_last_gen = gen;
+    // Each frame, not only when a setting changes: a town sizes its map layer before it becomes
+    // worldman->mapLayer, so that SetFrame can't know it is the map and leaves the layout out.
     if (m) {
         m->SetFrame(m->x, m->y, m->w, m->h, m->cx, m->cy, m->ax, m->ay);
     }

@@ -242,6 +242,26 @@ void test_gate()
     worldman->SetGenerateCode(w[0], w[1], w[2]);
 }
 
+// IMOQ_TEST_GATE_BACK=1 returns to town after IMOQ_TEST_GATE reaches the field.
+void test_gate_back()
+{
+    static int on = -1, wait;
+    if (on < 0) {
+        const char* e = getenv("IMOQ_TEST_GATE_BACK");
+        on = e && atoi(e) > 0 ? 1 : 0;
+    }
+    if (on != 1 || !game || !worldman || game->area != 1 || game->request[0] || !game->enableReset) {
+        wait = 0;
+        return;
+    }
+    if (++wait < 300) {
+        return;
+    }
+    on = 2; // (first: the scene change may not come back here)
+    ps2_log("[warp] IMOQ_TEST_GATE_BACK: back to server %d's town", game->GetServer());
+    game->ChangeArea(0, game->GetServer());
+}
+
 // IMOQ_TEST_INTO_DUNGEON=1 (testing): once Kite is free in a keyword field (with IMOQ_TEST_GATE),
 // into its first dungeon, as its entrance would take him.
 void test_into_dungeon()
@@ -270,6 +290,7 @@ void test_into_dungeon()
 void PC_DebugWarpFrame()
 {
     test_gate();
+    test_gate_back();
     test_into_dungeon();
     if (g_step == 0) {
         parse();

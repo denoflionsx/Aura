@@ -268,6 +268,4 @@ void imoq_hud_publish_party(int count)
     host::settings::g_hud_metrics.party_count = std::clamp(count, 1, 3);
 }
 
-uint64_t imoq_settings_generation(void) { return host::settings::generation(); }
-
 } // extern "C"
