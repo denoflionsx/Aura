@@ -63,7 +63,9 @@ enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kPa
 // conditions as the server keeps them.
 // kAssign (a hub to its instance, milestone 5): the place it is to run: on (0 none: back to town),
 // area, zone (4), floor, block, the game's server.
-const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4, kServerStory = 8, kServerSlots = 16;
+const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4, kServerStory = 8, kServerSlots = 16, kServerFresh = 32;
+// kServerFresh: a new character there must be a New Game's, not one brought from a save (the server
+// judges it: --fresh-characters); the character screen says so (Slots::fresh).
 // kServerStory (the mmo-server branch, milestone 7d): the server runs every player's story, the
 // desktop and towns too. Each game runs none of its own script groups and plays the server's steps
 // (its party notes, kMember: net_story.cpp's follow path), and tells it what the story's conditions
@@ -276,6 +278,7 @@ constexpr uint8_t kSlotDo = 56;
 constexpr uint8_t kLinkCode = 57;
 constexpr uint8_t kSlotPick = 0, kSlotDelete = 1, kSlotCode = 2, kSlotLink = 3, kSlotList = 4;
 bool g_slots_on = false;  // the server has them (kServerSlots)
+bool g_slots_fresh = false; // ... and starts new characters fresh (kServerFresh)
 bool g_slots_in = false;  // ... and has sent ours
 online::Slots g_slots;    // (state is worked out in slots())
 int g_slot_want = 0;      // to be chosen as soon as they're in (joined again to change character)
@@ -539,7 +542,7 @@ std::string clean_text(const std::string& in); // (below)
 
 void slots_reset()
 {
-    g_slots_on = g_slots_in = false;
+    g_slots_on = g_slots_in = g_slots_fresh = false;
     g_slots = online::Slots();
     g_slot_want = 0;
 }
@@ -1671,6 +1674,7 @@ void on_message(const net::Event& e)
             std::memcpy(g_char_server.data(), &e.data[2], 16);
             g_char_state = 1;
             g_slots_on = (e.data[1] & kServerSlots) != 0;
+            g_slots_fresh = (e.data[1] & kServerFresh) != 0;
             std::array<uint8_t, 16> key = char_key(g_char_server);
             std::vector<uint8_t> m = { kAccount };
             m.insert(m.end(), key.begin(), key.end());
@@ -2704,6 +2708,7 @@ Slots slots()
     if (!g_session || !g_failed.empty() || g_config.host) {
         return Slots();
     }
+    s.fresh = g_slots_fresh;
     s.state = g_slots_on ? (g_slots.picked ? 3 : g_slots_in ? 2 : 1)
         : g_server_peer < 0 && (g_host_joined_ms == 0 || now_ms() - g_host_joined_ms < 1500) ? 1 : 0;
     return s;

@@ -434,7 +434,8 @@ int ccSaveSys::CheckClearData()
     return 0;
 }
 
-int PC_ServerSave(); // port/game/net_saves.cpp: a server's character's save goes to that server
+int PC_ServerSave(int card); // port/game/net_saves.cpp: a server's character's save goes to that server
+bool PC_AutosaveWriting();   // port/game/autosave.cpp
 
 void ccSaveSys::MainProccess()
 {
@@ -690,7 +691,8 @@ void ccSaveSys::MainProccess()
     case 12:
     case 13: {
         proccess = 1;
-        if (int r = PC_ServerSave()) { // a server's character: saved there, not on the card
+        // A server's character: an autosave goes there alone (the player didn't choose a file for it)
+        if (int r = PC_AutosaveWriting() ? PC_ServerSave(-1) : 0) {
             result = r;
             break;
         }
@@ -709,6 +711,7 @@ void ccSaveSys::MainProccess()
         if (game) {
             game->gameCntStop = 0;
         }
+        PC_ServerSave(result == 0x101C); // ... and one from the save screen to both
         break;
     }
     case 14:

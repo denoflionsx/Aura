@@ -12,11 +12,13 @@ const CLASSES: i32 = 6;
 // The save file's layout (the PS2's; sdmng.cpp PC_SaveDataUnpack): before spcParam the struct's.
 const NAME: usize = 0x00; // char plName[24]
 const ITEMS: usize = 0x30; // ccItemList itemList[18][40]: short id, char category, char num
+const STORAGE: usize = 0xB70; // ccItemList plItemList[99]: the Elf's Haven
 const KEY_ITEMS: usize = 0xCFC; // char impItemList[320]
 const SPC: usize = 0x7488; // spcParam[18], 0xDC each in the file
 const SPC_SIZE: usize = 0xDC;
 // within one (the file's: the base's pointers are 4 bytes)
 const LEVEL: usize = 0x0E; // short
+const EXP: usize = 0x10; // int
 const GOLD: usize = 0x14; // int
 const MAX_HP: usize = 0x24; // short
 const MAX_SP: usize = 0x26; // short
@@ -161,6 +163,33 @@ pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
     Ok(())
 }
 
+/// What a New Game starts with (charitem.cpp playerDefaultItemListVol, the first volume's): category,
+/// id, the most of it. The bag is empty until the first login fills it.
+const START_ITEMS: [(i32, i32, i32); 8] = [(10, 0, 5), (10, 3, 5), (10, 4, 5), (10, 5, 5), (10, 18, 5), (13, 0, 5), (13, 2, 5), (11, 56, 2)];
+const START_GOLD: i32 = 1000;
+const START_ARMOUR: i32 = 20;
+
+/// `--fresh-characters`: whether a first save is a New Game's that has gone nowhere yet: level 1
+/// with no EXP, the starting gear, GP and items, nothing stored, and none of the story's events past
+/// its opening done. The player's game asks the same (net_saves.cpp `imoq_save_fresh`) to say so
+/// before they choose: keep the two alike.
+pub fn fresh(file: &[u8], story: &imoq_data::story::Story) -> bool {
+    let item = |at: usize| (i16_at(file, at) >= 0).then(|| (file[at + 2] as i8 as i32, i16_at(file, at), file[at + 3] as i32));
+    let gear = |k: usize| i16_at(file, SPC + EQUIPMENT + 2 * k);
+    file.len() >= imoq_data::story::SAVE_SIZE
+        && i16_at(file, SPC + LEVEL) == 1
+        && i32_at(file, SPC + EXP) == 0
+        && i32_at(file, SPC + GOLD) <= START_GOLD
+        && (0..4).all(|k| [-1, START_ARMOUR].contains(&gear(k)))
+        && gear(4) <= 0
+        && (0..40).filter_map(|i| item(ITEMS + i * 4)).all(|(c, id, n)| START_ITEMS.iter().any(|s| (s.0, s.1) == (c, id) && n <= s.2))
+        && (0..99).all(|i| item(STORAGE + i * 4).is_none())
+        && file[KEY_ITEMS..KEY_ITEMS + 320].iter().all(|&n| n == 0)
+        && imoq_data::story::stored_past(file) == 0
+        && story.key_items.iter().all(|&n| n == 0)
+        && story.completed().iter().all(|&g| g <= 1)
+}
+
 /// An item of a trade, as kTrade writes it: category i8, id i16, count i16.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Item {
@@ -240,6 +269,54 @@ mod tests {
 
     fn set16(f: &mut [u8], at: usize, v: i16) {
         f[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    #[test]
+    fn only_a_new_game_is_a_fresh_character() {
+        let is = |f: &[u8]| fresh(f, &imoq_data::story::Story::from_file(f).unwrap());
+        let new = {
+            let mut f = save("Kite");
+            (0..99).for_each(|i| set16(&mut f, STORAGE + i * 4, -1));
+            (0..4).for_each(|k| set16(&mut f, SPC + EQUIPMENT + 2 * k, 20));
+            set16(&mut f, SPC + EQUIPMENT + 8, 0);
+            f[SPC + GOLD..SPC + GOLD + 4].copy_from_slice(&1000i32.to_le_bytes());
+            f
+        };
+        assert!(is(&new));
+        // what the first login puts in the bag
+        let mut f = new.clone();
+        set16(&mut f, ITEMS, 3);
+        (f[ITEMS + 2], f[ITEMS + 3]) = (10, 5);
+        assert!(is(&f));
+        f[ITEMS + 3] = 6;
+        assert!(!is(&f), "more than a New Game's");
+        let with = |change: &dyn Fn(&mut Vec<u8>)| {
+            let mut f = new.clone();
+            change(&mut f);
+            is(&f)
+        };
+        assert!(!with(&|f| set16(f, SPC + LEVEL, 2)), "a level");
+        assert!(!with(&|f| f[SPC + EXP] = 180), "EXP");
+        assert!(!with(&|f| f[SPC + GOLD..SPC + GOLD + 4].copy_from_slice(&1001i32.to_le_bytes())), "GP");
+        assert!(!with(&|f| set16(f, SPC + EQUIPMENT, 21)), "armour");
+        assert!(!with(&|f| set16(f, SPC + EQUIPMENT + 8, 1)), "a weapon");
+        assert!(!with(&|f| { set16(f, ITEMS + 4, 1); f[ITEMS + 6] = 0; f[ITEMS + 7] = 1 }), "an item of its own");
+        assert!(!with(&|f| { set16(f, STORAGE + 98 * 4, 0); f[STORAGE + 98 * 4 + 2] = 10; f[STORAGE + 98 * 4 + 3] = 1 }), "something stored");
+        assert!(!with(&|f| f[KEY_ITEMS + 12] = 1), "a key item");
+        assert!(with(&|f| f[0x54F8 + 8 + 7] = 0xC0), "the opening done");
+        assert!(!with(&|f| f[0x54F8 + 16 + 7] = 0xC0), "the story under way");
+        // ... and an extension: with nothing in it, then with storage past the save's own
+        let ext = |storage: u32| {
+            let mut f = new.clone();
+            f.resize(imoq_data::story::SLOT_SIZE, 0);
+            let mut words = vec![0x5851_4D49u32, 8, 0, 0, storage];
+            words.extend(vec![0x0105_0003; storage as usize]);
+            words.extend([0; 5]);
+            words.iter().for_each(|w| f.extend_from_slice(&w.to_le_bytes()));
+            is(&f)
+        };
+        assert!(ext(0));
+        assert!(!ext(1), "something stored past the save's own places");
     }
 
     #[test]

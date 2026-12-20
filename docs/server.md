@@ -131,8 +131,8 @@ Story events mix scenes with combat:
   modified game could still edit its own save; that's the price.
 - **Optionally, characters kept on the server** (`--server-saves`, docs/server-scripting.md:
   Server-side saves): the server takes a player's save the first time (checked against the
-  game's ranges), sends it back each time they join, and keeps their saves; their memory card
-  isn't touched. A first version: saves are judged by the game's ranges, not yet by what the
+  game's ranges), sends it back each time they join, and keeps their saves; the save
+  screen also writes the player's memory card. A first version: saves are judged by the game's ranges, not yet by what the
   server gave.
 
 ## Server mode

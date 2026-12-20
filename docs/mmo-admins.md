@@ -94,6 +94,7 @@ unknown option stops the server with the file's line number.
 | `enemies N` | 6 | field enemies per field |
 | `respawn SECONDS` | 300 | how long after a field's group is beaten it comes back, once nobody is near |
 | `no-keep` | false | players keep their own characters instead of the server keeping them |
+| `fresh-characters` | false | a new character must be [a New Game's](#characters-saves-and-backups), not made from a save the player already has |
 | `any-content` | false | let in players whose game data differs (testing only) |
 | `log-rolls` | false | every player hit's roll in the log: the draw, the bonus and its parts (hit, the skill's, the enemy's evasion), hit or miss. For checking miss streaks; the console's `rolls on` and `rolls off` switch it while running |
 | `backup-hours H` | 6 | back up the data folder every H hours (0: never) |
@@ -487,7 +488,9 @@ Linking needs a server that reads Discord (not `to-discord`) and keeps character
 
 By default the server keeps players' characters (`characters kept here` at start): the first
 time a player joins, their character comes from their save and is kept in `mmo.db`; from then on
-they play the server's copy and save there, not on their card. Their game also sends their character
+they play the server's copy and save there. The save screen also puts a copy on their own memory card;
+it never goes back over the server's, but a new slot can be started from it, like from any other save, with its items and level
+(`fresh-characters` stops that: see Slots). Their game also sends their character
 by itself, within seconds of items, GP or equipment changing, and the server makes both halves of a
 trade itself, so leaving without saving brings nothing back. Their story is the server's too:
 it runs each player's (and a party's leader's) story itself. `no-keep` lets players bring their
@@ -498,7 +501,11 @@ same character; a refused save tells the player why and the kept one stays.
 **Slots.** Each account has 8 characters, completely separate: items, story, mail, name and the
 scripts' data are each character's own. After joining, the player chooses one, starts one in an
 empty slot (from the save they have loaded: New Game at the title for a fresh one) or deletes one
-(by typing its name). A deleted character stays 30 days for `restore`. Choosing a character that is
+(by typing its name). With `fresh-characters` on, a new one must be a New Game's that hasn't gone
+anywhere yet: level 1, no EXP, the starting gear, GP and items, nothing stored, the story not begun.
+The character screen says so when the player's save isn't one, and the server refuses it. Nobody can
+then bring items or levels in, or copy a character they play here. Characters already kept go on as
+they are. A deleted character stays 30 days for `restore`. Choosing a character that is
 playing on another device ends that session and goes on here. A server from before slots keeps its
 characters: each is its player's slot 1.
 

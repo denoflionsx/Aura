@@ -28,6 +28,7 @@ extern "C" void imoq_autosave_done(int file, int ok, const char* why); // port/p
 int PC_UiPersonalReady();                               // port/game/ui_actions.cpp
 void PC_AutosaveHold(int on);                           // menu.cpp: the world held still (as a save point), or let go
 int PC_FixedTicks();
+bool PC_ServerCharacter();                              // net_saves.cpp
 
 namespace {
 
@@ -39,6 +40,7 @@ int g_file = -1;        // the file it writes (0-11)
 int g_wait = 0;         // ticks in this step
 int g_turn = 0;         // the rotation's turn it's taking
 int g_held = 0;
+bool g_server = false;  // a server's character is saved: there, not to the file
 std::chrono::steady_clock::time_point g_began; // (the trace's times)
 
 void finish(int ok, const char* why)
@@ -50,8 +52,8 @@ void finish(int ok, const char* why)
         PC_AutosaveHold(0);
         g_held = 0;
     }
-    if (ok) {
-        imoq_autosave_mark(g_file);
+    if (ok && !g_server) {
+        imoq_autosave_mark(g_file); // (a server's character went to its server: the file is as it was)
     }
     ps2_log("[autosave] %s%s%s (file %d)", ok ? "saved" : "not saved", why ? ": " : "", why ? why : "", g_file + 1);
     imoq_autosave_done(g_file, ok, why);
@@ -77,6 +79,12 @@ int pick_file(int files, int* turn)
 }
 
 } // namespace
+
+// sdmng.cpp, the save system writing a save: whether it's an autosave's.
+bool PC_AutosaveWriting()
+{
+    return g_step != 0;
+}
 
 // The game's menu thread, each pass (menu.cpp, beside UI mods' actions).
 void PC_AutosavePoll()
@@ -192,6 +200,7 @@ void PC_AutosavePoll()
                 finish(0, "its files hold your own saves");
                 return;
             }
+            g_server = PC_ServerCharacter();
             saveSys->SaveSelectReq();
             g_step = 4;
             g_wait = 0;
