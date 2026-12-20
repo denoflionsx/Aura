@@ -31,6 +31,7 @@ can't be shown (it starts the game's colour codes).
 - Parties in the story work as they should again. In the same chapter as your party's leader, the story's progress is saved for all of you; what the leader has already played of that chapter counts for you too. In another chapter or volume, you play the leader's story while in the party, and your own comes back afterwards.
 - Servers that keep your character: going back to town before your party's leader no longer holds you on the loading screen for half a minute.
 - MMO servers: magic portals you clear stay cleared while anyone is in the field, as in the original game. They all return once everyone has left. Before, they came back after five minutes, and one that had left a treasure box stood there and never opened. Wandering enemies still come back.
+- Item descriptions no longer run on into another item's text.
 - Closing the chat with Esc no longer leaves T and the F keys dead until someone speaks or you change area. It happened when nothing else was on screen.
 - Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 - Saving with no interface mods running no longer deletes what your mods keep with that save, such as a hotbar's slots.
