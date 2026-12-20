@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build matching Aura game, Studio, server and web packages from a clean checkout."""
+"""Build matching Aura game, Studio, server, Android and web packages from a clean checkout."""
 
 import argparse
 import os
@@ -16,7 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from package import TARGETS, git, read_manifest
+import build_android
+from package import ANDROID, TARGETS, git, read_manifest
 
 SMOKE_PORT = 47971
 
@@ -49,7 +50,7 @@ def online_build():
     return next(iter(n.values()))
 
 
-def preflight(web):
+def preflight(web, android):
     if git("status", "--porcelain", "--ignore-submodules=untracked"):
         raise SystemExit("Release builds require a clean checkout, including submodules.")
     missing = [tool for tool in ("cmake", "ninja", "clang", "cargo", "slangc", "readelf") if not shutil.which(tool)]
@@ -61,6 +62,10 @@ def preflight(web):
             paths.append(f"third_party/ffmpeg-build/{system}{suffix}/lib/libavformat.a")
     if web:
         paths.append("tools/emsdk/upstream/emscripten/emcc")
+    if android:
+        build_android.check_release_key()
+        paths.append("third_party/ffmpeg-build/android/lib/libavformat.a")
+        missing += [] if (build_android.TOOLS / "ndk").is_dir() else [str(build_android.TOOLS / "ndk")]
     missing += [path for path in paths if not (ROOT / path).is_file()]
     if missing:
         raise SystemExit("Missing release dependencies (see docs/building.md):\n  " + "\n  ".join(missing))
@@ -160,6 +165,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--no-web", action="store_true")
+    parser.add_argument("--no-android", action="store_true", help="without the Android app (it needs the release key: docs/android.md)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--no-smoke", action="store_true")
     mode.add_argument("--smoke-only", action="store_true")
@@ -176,7 +182,7 @@ def main():
                 parser.error(f"Provide {option} for the smoke test, or use --no-smoke.")
     build = online_build()
     if not args.smoke_only:
-        preflight(not args.no_web)
+        preflight(not args.no_web, not args.no_android)
         if out.exists() and any(out.iterdir()):
             parser.error(f"{out} is not empty. Choose another --out.")
         out.mkdir(parents=True, exist_ok=True)
@@ -185,6 +191,8 @@ def main():
         log.write_bytes(b"")
         command = [sys.executable, "-I", "tools/package.py", "all", "--out", out]
         run([*command, "--symbols", ROOT / "dist/symbols"], log)
+        if not args.no_android:
+            run([sys.executable, "-I", "tools/package.py", ANDROID, "--out", out, "--symbols", ROOT / "dist/symbols"], log)
         run([*command, "--server"], log)
         shutil.copytree(ROOT / "examples/ui-mods/obsidian", out / "obsidian")
     game = read_manifest(out / "update.json")
@@ -194,6 +202,8 @@ def main():
     for target in TARGETS:
         if target not in game or target not in server:
             raise SystemExit(f"Missing {target} release package")
+    if ANDROID not in game and not args.no_android and not args.smoke_only:
+        raise SystemExit(f"Missing {ANDROID} release package")
     if not args.no_web and not args.smoke_only:
         build_web(out, log)
     lines = [f"Aura {game['commit']}", f"Online build {build}", ""]

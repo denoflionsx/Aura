@@ -163,7 +163,7 @@ def package_android(args, version, commit, built):
     shutil.copy2(build / "native/libmain.so", symbols)
     dest = out / f"{name}.apk"
     shutil.copy2(apk, dest)
-    manifest(out, ANDROID, dest, commit, built)
+    manifest(out, ANDROID, dest, commit, built, False)
     print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
     if args.bundle:  # (for Google Play, not a download: not in downloads.json)
         bundle = out / f"{name}.aab"
