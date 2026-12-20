@@ -846,7 +846,7 @@ on("frame", function()
   local m = menu.current()
   if replacing and m and m.id == "personal" then
     character_window(true)
-  elseif O.open.character then
+  elseif O.open.character and not O.asking(m) then -- (a question comes first)
     character_window(false)
   end
   if settings.merchant and game.shop and m and m.id == "shop" then merchant_window() end

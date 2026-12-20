@@ -200,11 +200,21 @@ fn an_npc_moves_faces_and_goes() {
 }
 
 #[test]
+fn an_npc_can_be_a_shopkeeper_or_the_administrator() {
+    let mut h = host("npc_shop", &[("a.lua", "for _, b in ipairs{ 'administrator', 'ctr1', 'ctr4', 201 } do spawn_npc{ body = b, pos = {0, 0, 0} } end")]);
+    h.take_log();
+    let out = h.take_out();
+    assert_eq!(npc_msgs(&out).iter().map(|m| m[4]).collect::<Vec<_>>(), [200, 200, 203, 201]);
+}
+
+#[test]
 fn spawn_npc_checks_its_arguments() {
     let mut h = host("npc_args", &[]);
     h.take_log();
     for (code, why) in [
         ("spawn_npc{ body = 18, pos = {0, 0, 0} }", "body is 0-17"),
+        ("spawn_npc{ body = 199, pos = {0, 0, 0} }", "body is 0-17"),
+        ("spawn_npc{ body = 204, pos = {0, 0, 0} }", "body is 0-17"),
         ("spawn_npc{ body = 'nobody', pos = {0, 0, 0} }", "body is 0-17"),
         ("spawn_npc{ body = 0, pos = {0, 0} }", "a position is {x, y, z}"),
         ("spawn_npc{ body = 0, pos = {0, 0, 1e7} }", "out of range"),

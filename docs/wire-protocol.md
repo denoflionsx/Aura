@@ -594,7 +594,7 @@ its own (`online.cpp:1594-1601`). Ignorable outside event areas.
 
 | Type | Layout | Dir. | Receiver's checks |
 | --- | --- | --- | --- |
-| kNpc (30) | 64-byte `NpcMsg` (`online.cpp:172-187`): type, flags u8 (1 gone, 2 all of this server's gone), id u16, body u8, town i8, act u8, look u8, name char[24], pos f32[3], target f32[3], speed f32, dir f32 | S → broadcast, rel.; and to each joiner after kServer (`online.cpp:2250-2252`, `2578-2600`) | from a server, exactly 64 (`online.cpp:1447-1465`) |
+| kNpc (30) | 64-byte `NpcMsg` (`online.cpp:172-187`): type, flags u8 (1 gone, 2 all of this server's gone), id u16, body u8 (0-17; 200-203 the towns' shopkeepers, CTR1 to CTR4; others show as 0), town i8, act u8, look u8, name char[24], pos f32[3], target f32[3], speed f32, dir f32 | S → broadcast, rel.; and to each joiner after kServer (`online.cpp:2250-2252`, `2578-2600`) | from a server, exactly 64 (`online.cpp:1447-1465`) |
 | kTalk (31) | `[31, npc u16]` | C → that server (`online.cpp:2729-2740`) | dedicated (`online.cpp:1407-1411`) |
 | kDialog (32) | `[32, ask u16, npc u16, name char[24], len u16, text, n u8, (len u8, text)×n]` (≤ 600 text, ≤ 3 choices of ≤ 15) | S → C (`online.cpp:2629-2651`) | from a server (`online.cpp:1417-1446`) |
 | kDialogAnswer (33) | `[33, ask u16, choice u8]` | C → S (`online.cpp:2714-2727`) | dedicated |

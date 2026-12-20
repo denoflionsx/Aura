@@ -122,7 +122,10 @@ end
 
 on("frame", function()
   local d = wanted()
-  if d then
+  -- (a question's own window, 73_questions, has the words of the notice under it)
+  if d and d.kind ~= "narration" and O.asking(menu.current()) then
+    hud.hide("message_window")
+  elseif d then
     hud.hide("message_window")
     if d.kind == "narration" then narration(d) else dialog_window(d) end
   else

@@ -67,7 +67,7 @@ between frames, each within its budget.
 
 | Action | What |
 |---|---|
-| `spawn_npc{ body=, npc=, name=, town=, pos=, facing=, anim= }` | a character from the game data (a body file, `cbu1body`, or an NPC table entry) in a town; returns its handle (`:move_to`, `:face`, `:anim`, `:remove`) |
+| `spawn_npc{ body=, npc=, name=, town=, pos=, facing=, anim= }` | a character from the game data (a body file, `cbu1body`, `administrator`, or a shopkeeper, `ctr1` to `ctr4`) in a town; returns its handle (`:move_to`, `:face`, `:anim`, `:remove`) |
 | `npc:say(player, text)` | a line in the game's message window, as an NPC's |
 | `npc:ask(player, text, choices, fn)` | the game's own question (the window party invitations use); `fn(choice)` |
 | `player:give_item(cat, id, n)`, `:take_item`, `:has_item`, `:item_count` | items, checked against the game's tables (`net_valid.cpp`) |
@@ -241,7 +241,7 @@ key file. The sketch:
    passing on Linux and Windows. Tested on a server and on a hub with an instance (each its own
    role). A hub's reload doesn't reach its instances yet.
 2. **Script NPCs in towns**: spawn, move and remove, drawn by players' games.
-   *Built.* `spawn_npc{ body = 0-17 or "cbu4body", name, town = 0-4, pos = {x, y, z}, facing =
+   *Built.* `spawn_npc{ body = 0-17, "cbu4body", "administrator" or "ctr1" to "ctr4", name, town = 0-4, pos = {x, y, z}, facing =
    degrees, anim = "idle" | "walk" | "run" }` (a hub's or a lone server's: an instance runs a
    field) returns a handle (its `id` and `name`; its methods locked) with `:move_to(pos [, speed or
    "walk" | "run"])` (from where it is now; 150 and 400 units a second), `:face(degrees)`,
@@ -256,6 +256,9 @@ key file. The sketch:
    warp. Avatar slots `IMOQ_AVATAR_SLOTS` (15 players, then 8 or more NPCs), appearance's looks the same and party members after.
    Tested: a server's script putting a standing NPC and a patrolling one by Mac Anu's Chaos Gate,
    a player joining seeing both, the patrol walking its route.
+   `administrator` is the game's own (the operator who turns players back in Vol. 1: `CTR1.CCS`, Mac
+   Anu's shopkeeper); `ctr1` to `ctr4` are the towns' shopkeepers. They have no walk: one that moves
+   slides. They take no `look`. Games older than 2026-12-19 show Kite's body in their place.
 3. **Dialogue**: talk events, lines, questions.
    *Built.* Script NPCs are in the action button's object list (`ccEntryCmnd`: town NPCs' own code
    adds them, which avatars skip); the button on one (gamectrl.cpp: `PC_ScriptNpcTalk`) sends
