@@ -5,9 +5,11 @@
     "earlier": {}
   },
   "aether": {
-    "version": "1.0.0",
-    "sha256": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7",
-    "earlier": {}
+    "version": "1.0.1",
+    "sha256": "e8ba0f39dd750c5dcf8dcd28dc0d852abc5f828edc6840fc22cec9598d7af1cb",
+    "earlier": {
+      "1.0.0": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7"
+    }
   },
   "obsidian": {
     "version": "1.0.0",
