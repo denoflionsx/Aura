@@ -29,6 +29,15 @@
 # Play
 # coop = false                 ; a second gamepad controls the first party member
 
+# Online (docs/online.md)
+# name = Player
+# host = false                 ; host a session
+# join = 127.0.0.1             ; or join one (address, optionally address:port)
+# port = 47267
+# lobby = dothack.online   ; the lobby that lists sessions (the official one by default; none for no lobby)
+# loot-native = false          ; loot rolls in the game's own window, not the overlay's
+# looks = on                    ; online: your mods' look of your character shown to the others, and theirs to you (on, send, receive, off)
+
 # quick-pickup = false         ; skip the item box when a pickup fits
 # auto-attack = false          ; true: hold the attack button to keep attacking; R turns it on and off
 # discord = on                 ; your status on Discord: where you are, your level and party; no-area, or off
