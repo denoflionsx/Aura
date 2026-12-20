@@ -94,15 +94,16 @@ void place()
     const float edge = 12.0f * a.dp;
     a.l = std::max(static_cast<float>(safe.x), edge), a.t = std::max(static_cast<float>(safe.y), edge * 0.5f);
     a.r = std::min(static_cast<float>(safe.x + safe.w), a.w - edge), a.b = std::min(static_cast<float>(safe.y + safe.h), a.h - edge);
-    a.u = std::min(0.145f * a.h, 64.0f * a.dp) * g_size;
+    a.u = std::min(std::min(0.145f * a.h, 64.0f * a.dp) * g_size, (a.r - a.l) / 10.2f); // (a narrow window: both thumbs' groups still fit)
     const float u = a.u;
     a.stick_x = a.l + 1.5f * u, a.stick_y = a.b - 3.0f * u;
     a.list = ps2::pointer::list_open();
     a.pad_x = a.list ? a.stick_x : a.l + 4.2f * u, a.pad_y = a.list ? a.stick_y : a.b - 1.1f * u; // (right of the party's bars)
     const float fx = a.r - 1.5f * u, fy = a.b - 1.5f * u, middle = a.w * 0.5f;
+    const float shoulders = std::max(a.t + 0.22f * a.h, a.stick_y - 2.5f * u); // (a tall window, such as a foldable's: within the thumb's reach)
     const float at[][2] = {
         { fx, fy + u }, { fx + u, fy }, { fx - u, fy }, { fx, fy - u },
-        { a.l + 0.6f * u, a.t + 0.22f * a.h }, { a.l + 1.9f * u, a.t + 0.22f * a.h },
+        { a.l + 0.6f * u, shoulders }, { a.l + 1.9f * u, shoulders },
         { fx - 1.5f * u, fy - 1.15f * u }, { fx - 2.4f * u, fy - 0.35f * u }, // (round the face buttons, below the map)
         { middle - 1.3f * u, a.t + 0.25f * u }, { middle, a.t + 0.25f * u }, { middle + 1.3f * u, a.t + 0.25f * u },
         { fx - 2.1f * u, a.b - 0.5f * u },

@@ -58,9 +58,9 @@ float2 sharp_uv(float2 uv, float2 texSize)
     return (texelFloored + f) / texSize;
 }
 
-[shader("fragment")]
-float4 fs_main(VSOut input) : SV_Target0
+float4 Shade(VSOut input, out bool failed)
 {
+    failed = false;
     float4 outCol = input.color;
 
     if (kModulate || (pc.flags & 1u) != 0u) {
@@ -89,7 +89,7 @@ float4 fs_main(VSOut input) : SV_Target0
     }
 
     if (kAlphaTest && (pc.flags & (1u << 4)) != 0u) {
-        Test_Alpha(outCol.a, pc.aref, (pc.flags >> 5) & 7u, (pc.flags & (1u << 13)) != 0u, (pc.flags & (1u << 14)) != 0u);
+        failed = Fails_Alpha_Test(outCol.a, pc.aref, (pc.flags >> 5) & 7u, (pc.flags & (1u << 13)) != 0u, (pc.flags & (1u << 14)) != 0u);
     }
 
     if (!kAlphaTest && (pc.flags & (1u << 14)) != 0u && outCol.a < (1.0 / 255.0)) {
@@ -100,4 +100,24 @@ float4 fs_main(VSOut input) : SV_Target0
         ? pc.fixAlpha
         : saturate(outCol.a * PS2_DOUBLE);
     return float4(outCol.rgb, blendAlpha);
+}
+
+[shader("fragment")]
+float4 fs_main(VSOut input) : SV_Target0
+{
+    bool failed;
+    float4 color = Shade(input, failed);
+    if (failed) {
+        discard;
+    }
+    return color;
+}
+
+// (see DepthOut)
+[shader("fragment")]
+DepthOut fs_depth(VSOut input)
+{
+    bool failed;
+    float4 color = Shade(input, failed);
+    return Depth_Out(color, input.pos.z, failed);
 }

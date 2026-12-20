@@ -320,7 +320,7 @@ void draw_hud_layout_editor()
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     float vw = std::max(1.0f, vp->Size.x), vh = std::max(1.0f, vp->Size.y), win_a = vw / vh;
     float content_a = (ps2::fixed_aspect_now() || s.aspect_mode == AspectMode::Ratio4x3) ? (4.0f / 3.0f)
-        : (s.aspect_mode == AspectMode::Ratio16x9) ? (16.0f / 9.0f) : win_a;
+        : (s.aspect_mode == AspectMode::Ratio16x9) ? (16.0f / 9.0f) : std::clamp(win_a, 4.0f / 3.0f, 4.0f);
     float cw = vw, ch = vh, cx = vp->Pos.x, cy = vp->Pos.y;
     if (win_a > content_a + 0.001f) { cw = vh * content_a; cx = vp->Pos.x + (vw - cw) * 0.5f; }
     else if (win_a < content_a - 0.001f) { ch = vw / content_a; cy = vp->Pos.y + (vh - ch) * 0.5f; }

@@ -243,6 +243,7 @@ bool init(const Options& options)
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); // (fingers: touch.cpp)
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); // (Back is a key: Aura's menu)
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight"); // (phones: else a resizable window follows the phone into portrait)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { SDL_Log("SDL_Init failed: %s", SDL_GetError()); return false; }
 
     bool use_vk = want_vulkan_backend();

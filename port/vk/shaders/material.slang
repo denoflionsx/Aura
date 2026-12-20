@@ -8,6 +8,7 @@ static const uint kFeatures = 0;
 #endif
 static const bool kAlphaTest = (kFeatures & 1u) == 0;
 static const bool kModulate = (kFeatures & 2u) != 0;
+static const bool kOpaque = (kFeatures & 8u) != 0; // (fs_depth: the draw doesn't blend)
 
 static const float PS2_DOUBLE = 255.0 / 128.0;
 
@@ -64,10 +65,24 @@ bool Alpha_Test_Pass(float a, float aref, uint atst)
     }
 }
 
-void Test_Alpha(float alpha, float reference, uint comparison, bool fail_pass, bool skip_zero)
+bool Fails_Alpha_Test(float alpha, float reference, uint comparison, bool fail_pass, bool skip_zero)
 {
     bool pass = Alpha_Test_Pass(alpha, reference, kModulate ? 5u : comparison);
-    if (fail_pass ? pass || (skip_zero && alpha < (1.0 / 255.0)) : !pass) {
-        discard;
-    }
+    return fail_pass ? pass || (skip_zero && alpha < (1.0 / 255.0)) : !pass;
+}
+
+// PowerVR's driver writes the depth of discarded pixels too: whatever is drawn behind a cut-out texture
+// later then misses its whole rectangle. The fs_depth shaders don't discard: a pixel that fails goes to
+// the far end (reverse-Z 0), where the depth test drops it, with an alpha that blends to nothing.
+struct DepthOut {
+    float4 color : SV_Target0;
+    float  depth : SV_Depth;
+};
+
+DepthOut Depth_Out(float4 color, float depth, bool failed)
+{
+    DepthOut o;
+    o.color = float4(color.rgb, failed ? 0.0 : kOpaque ? 1.0 : color.a);
+    o.depth = failed ? 0.0 : depth;
+    return o;
 }

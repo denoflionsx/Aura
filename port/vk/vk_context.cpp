@@ -82,6 +82,11 @@ bool Context::init(SDL_Window* window)
         return false;
     }
 
+    const char* keeps = std::getenv("IMOQ_VK_DISCARD_DEPTH"); // 1 or 0: with or without PowerVR's workaround, on any GPU
+    discard_keeps_depth_ = keeps && *keeps ? *keeps != '0' : props_.vendorID == 0x1010;
+    if (discard_keeps_depth_) {
+        ps2_log("[vk] cut-out textures write their own depth");
+    }
     load_pipeline_cache();
     ps2_log("[vk] initialized on %s (Vulkan %u.%u.%u, validation=%s, aniso=%.0fx, dualSrc=%d)",
         gpu_name_.c_str(), VK_API_VERSION_MAJOR(api_version_), VK_API_VERSION_MINOR(api_version_), VK_API_VERSION_PATCH(api_version_),

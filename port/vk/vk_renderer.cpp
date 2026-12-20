@@ -23,6 +23,7 @@
 #include "vk_dof_fs_coc_down.h"
 #include "vk_dof_fs_composite.h"
 #include "vk_dof_vs_main.h"
+#include "vk_mesh_fs_depth.h"
 #include "vk_mesh_fs_main.h"
 #include "vk_mesh_vs_skinned.h"
 #include "vk_mesh_vs_static.h"
@@ -36,6 +37,7 @@
 #include "vk_shadow_fs_volume.h"
 #include "vk_shadow_vs_composite.h"
 #include "vk_shadow_vs_volume.h"
+#include "vk_ui_fs_depth.h"
 #include "vk_ui_fs_main.h"
 #include "vk_ui_vs_main.h"
 
@@ -797,8 +799,10 @@ bool Renderer::create_pipelines()
         { SH_MESH_STATIC_VS, kVk_mesh_vs_static, sizeof(kVk_mesh_vs_static) },
         { SH_MESH_SKINNED_VS, kVk_mesh_vs_skinned, sizeof(kVk_mesh_vs_skinned) },
         { SH_MESH_FS, kVk_mesh_fs_main, sizeof(kVk_mesh_fs_main) },
+        { SH_MESH_FS_DEPTH, kVk_mesh_fs_depth, sizeof(kVk_mesh_fs_depth) },
         { SH_UI_VS, kVk_ui_vs_main, sizeof(kVk_ui_vs_main) },
         { SH_UI_FS, kVk_ui_fs_main, sizeof(kVk_ui_fs_main) },
+        { SH_UI_FS_DEPTH, kVk_ui_fs_depth, sizeof(kVk_ui_fs_depth) },
         { SH_SHADOW_VOL_VS, kVk_shadow_vs_volume, sizeof(kVk_shadow_vs_volume) },
         { SH_SHADOW_VOL_FS, kVk_shadow_fs_volume, sizeof(kVk_shadow_fs_volume) },
         { SH_SHADOW_COMP_VS, kVk_shadow_vs_composite, sizeof(kVk_shadow_vs_composite) },
@@ -864,7 +868,15 @@ VkPipeline Renderer::Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool d
     }
 
     const ShaderId vertex = ui ? SH_UI_VS : skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS;
-    const ShaderId fragment = ui ? SH_UI_FS : SH_MESH_FS;
+    ShaderId fragment = ui ? SH_UI_FS : SH_MESH_FS;
+    uint8_t blend = blend_mode;
+    if (ctx_.discard_keeps_depth() && (features & 1u) == 0 && blend_mode <= 3) { // (4 and 6 have no alpha that leaves the picture as it was)
+        fragment = ui ? SH_UI_FS_DEPTH : SH_MESH_FS_DEPTH;
+        if (blend_mode == 0) {
+            features |= 8u;
+            blend = 1;
+        }
+    }
     const VkSpecializationMapEntry entry { 0, 0, sizeof(features) };
     const VkSpecializationInfo specialization { 1, &entry, sizeof(features), &features };
     const VkPipelineShaderStageCreateInfo stages[] = {
@@ -896,7 +908,7 @@ VkPipeline Renderer::Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool d
     VkPipelineMultisampleStateCreateInfo ms { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, scene_samples_, VK_FALSE, 1.0f };
     VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
     ds.depthTestEnable = depth_test ? VK_TRUE : VK_FALSE; ds.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-    VkPipelineColorBlendAttachmentState cba = make_blend_state(blend_mode);
+    VkPipelineColorBlendAttachmentState cba = make_blend_state(blend);
     VkPipelineColorBlendStateCreateInfo cb { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE, VK_LOGIC_OP_COPY, 1, &cba, {} };
     VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo dy { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn };
@@ -1054,7 +1066,8 @@ void Renderer::picture_rect(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect,
 {
     if (!swap_w || !swap_h) { out_rect[0] = out_rect[1] = 0; out_rect[2] = out_rect[3] = 1; return; }
     host::RenderSettings s = host::settings::get();
-    float win_a = static_cast<float>(swap_w) / swap_h, want_a = win_a;
+    float win_a = static_cast<float>(swap_w) / swap_h;
+    float want_a = std::clamp(win_a, 4.0f / 3.0f, 4.0f); // (the game's own limits: ps2::active_aspect)
     if (fixed_aspect) want_a = (target_aspect > 0.01f) ? target_aspect : (4.0f / 3.0f);
     else if (s.aspect_mode == host::AspectMode::Ratio16x9) want_a = 16.0f / 9.0f;
     else if (s.aspect_mode == host::AspectMode::Ratio4x3) want_a = 4.0f / 3.0f;

@@ -136,6 +136,8 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     images_.resize(n);
     vkGetSwapchainImagesKHR(dev, swapchain_, &n, images_.data());
 
+    ps2_log("[vk] swapchain %ux%u, %u images (asked for %u), present mode %d", extent_.width, extent_.height, n, img_count, static_cast<int>(present_mode_));
+
     if (format_changed) {
         if (render_pass_) { vkDestroyRenderPass(dev, render_pass_, nullptr); render_pass_ = VK_NULL_HANDLE; }
         VkAttachmentDescription col { 0, format_, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE,

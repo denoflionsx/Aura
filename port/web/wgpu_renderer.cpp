@@ -1095,7 +1095,8 @@ void Renderer::copy_scene_to(const Target& dst)
 void Renderer::picture_rect(uint32_t cw, uint32_t ch, bool fixed_aspect, float target_aspect, const host::RenderSettings& s, float out[4]) const
 {
     if (!cw || !ch) { out[0] = out[1] = 0; out[2] = out[3] = 1; return; }
-    float win_a = static_cast<float>(cw) / ch, want_a = win_a;
+    float win_a = static_cast<float>(cw) / ch;
+    float want_a = std::clamp(win_a, 4.0f / 3.0f, 4.0f); // (the game's own limits: ps2::active_aspect)
     if (fixed_aspect) want_a = (target_aspect > 0.01f) ? target_aspect : (4.0f / 3.0f);
     else if (s.aspect_mode == host::AspectMode::Ratio16x9) want_a = 16.0f / 9.0f;
     else if (s.aspect_mode == host::AspectMode::Ratio4x3) want_a = 4.0f / 3.0f;

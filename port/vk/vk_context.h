@@ -54,6 +54,7 @@ public:
     // Android takes the window's surface away while the app is in the background.
     void release_surface();
     bool remake_surface(SDL_Window* window);
+    bool discard_keeps_depth() const { return discard_keeps_depth_; } // (a driver's fault: material.slang, DepthOut)
     bool has_dual_src_blend() const { return enabled_features_.dualSrcBlend == VK_TRUE; }
     bool has_anisotropy() const { return enabled_features_.samplerAnisotropy == VK_TRUE; }
     float max_anisotropy() const { return props_.limits.maxSamplerAnisotropy; }
@@ -104,7 +105,7 @@ private:
     VkPhysicalDeviceProperties props_ {};
     VkPhysicalDeviceFeatures enabled_features_ {};
     VkFormat depth_stencil_format_ = VK_FORMAT_D32_SFLOAT_S8_UINT;
-    bool has_memory_budget_ = false;
+    bool has_memory_budget_ = false, discard_keeps_depth_ = false;
     bool validation_enabled_ = false;
     uint32_t api_version_ = VK_API_VERSION_1_2;
     std::string gpu_name_;

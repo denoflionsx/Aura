@@ -17,6 +17,7 @@ bool create_staging_buf(VmaAllocator alloc, VkDeviceSize size, VkBuffer& buf, Vm
     VmaAllocationCreateInfo aci {};
     aci.usage = VMA_MEMORY_USAGE_AUTO;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT; // (nothing flushes these writes; phones also have memory that needs it)
     VmaAllocationInfo info {};
     if (vmaCreateBuffer(alloc, &bci, &aci, &buf, &mem, &info) != VK_SUCCESS) return false;
     mapped = info.pMappedData;

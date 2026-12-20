@@ -11,9 +11,11 @@
     <application android:label="Aura" android:icon="@mipmap/ic_launcher" android:theme="@style/Aura"
         android:appCategory="game" android:hardwareAccelerated="true" android:extractNativeLibs="true"
         android:allowNativeHeapPointerTagging="false" android:allowBackup="false">
+        <!-- Every change there is: for one that isn't here, Android makes the activity anew, and the game ends. A
+             foldable's screens differ in more than size. -->
         <activity android:name=".AuraActivity" android:exported="true" android:launchMode="singleInstance"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true" android:preferMinimalPostProcessing="true"
-            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density">
+            android:configChanges="assetsPaths|colorMode|density|fontScale|fontWeightAdjustment|grammaticalGender|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|resourcesUnused|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

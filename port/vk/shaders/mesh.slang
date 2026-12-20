@@ -187,9 +187,9 @@ VSOut vs_skinned(uint vid : SV_VertexID)
     return o;
 }
 
-[shader("fragment")]
-float4 fs_main(VSOut input) : SV_Target0
+float4 Shade(VSOut input, out bool failed)
 {
+    failed = false;
     float4 outCol = input.color;
 
     if (kModulate) {
@@ -217,7 +217,7 @@ float4 fs_main(VSOut input) : SV_Target0
     }
 
     if (kAlphaTest && (uDraw.flags & FLAG_ATEST) != 0u) {
-        Test_Alpha(outCol.a, uDraw.matParams.y, (uDraw.flags >> 7) & 7u, (uDraw.flags & FLAG_AFAIL_PASS) != 0u, (uDraw.flags & FLAG_SKIP_ZERO_ALPHA) != 0u);
+        failed = Fails_Alpha_Test(outCol.a, uDraw.matParams.y, (uDraw.flags >> 7) & 7u, (uDraw.flags & FLAG_AFAIL_PASS) != 0u, (uDraw.flags & FLAG_SKIP_ZERO_ALPHA) != 0u);
     }
 
     // PS2 linear fog blend
@@ -229,4 +229,24 @@ float4 fs_main(VSOut input) : SV_Target0
         ? uDraw.blendParams.x
         : saturate(outCol.a * PS2_DOUBLE);
     return float4(outCol.rgb, blendAlpha);
+}
+
+[shader("fragment")]
+float4 fs_main(VSOut input) : SV_Target0
+{
+    bool failed;
+    float4 color = Shade(input, failed);
+    if (failed) {
+        discard;
+    }
+    return color;
+}
+
+// (see DepthOut)
+[shader("fragment")]
+DepthOut fs_depth(VSOut input)
+{
+    bool failed;
+    float4 color = Shade(input, failed);
+    return Depth_Out(color, input.pos.z, failed);
 }

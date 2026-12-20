@@ -195,7 +195,7 @@ int ccMcard::MakeDir(int portNum, int slot)
     }
 
     memset(&ccMc->icon, 0, sizeof(sceMcIconSys));
-    strcpy((char*)ccMc->icon.Head, "PS2D");
+    memcpy(ccMc->icon.Head, "PS2D", sizeof(ccMc->icon.Head)); // (no room for a terminator: Android stops a strcpy here)
     strcpy((char*)ccMc->icon.TitleName, kUnifiedTitleName);
     ccMc->icon.OffsLF = 10;
     ccMc->icon.TransRate = 0x60;
@@ -457,6 +457,38 @@ static inline int McGetDirSync(int portNum, int slot, const char* name, unsigned
     return r;
 }
 
+static bool McFileMissing(int portNum, const char* path)
+{
+    int fd;
+    if (sceMcOpen(portNum, 0, path, 1) != 0 || !McWaitResult(fd)) {
+        return false;
+    }
+    if (fd >= 0) {
+        McClose(fd);
+    }
+    return fd == kMcNoEntry;
+}
+
+// The unified save folder is there, but MakeDir stopped before it was done (the game closed, or the
+// card was pulled). It writes every slot file and then the slot table, so with the table and a slot
+// file missing there was never a save in it: as good as no folder, and MakeDir can make it again.
+static bool FolderUnfinished(int portNum)
+{
+    char path[64];
+    imoq::CopyText(path, SaveDir(kUnifiedSaveDirIndex));
+    imoq::AppendText(path, SaveDir(kUnifiedSaveDirIndex));
+    if (!McFileMissing(portNum, path)) {
+        return false;
+    }
+    for (int i = 0; i < imoq::kSaveSlotCount; i++) {
+        SlotFileName(path, i, ccMcard::kSlotBase, imoq::kUnifiedSaveVolume);
+        if (McFileMissing(portNum, path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int ccMcard::CheckPort(int portNum, int slot, bool check_space)
 {
     MC_INFO* info;
@@ -501,6 +533,9 @@ int ccMcard::CheckPort(int portNum, int slot, bool check_space)
         for (i = 0; i < dirNum; i++) {
             sceMcTblGetDir* d = &dirTbl[i];
             if (strcmp((char*)d->EntryName, entryName + 1) == 0) {
+                if (FolderUnfinished(portNum)) {
+                    break;
+                }
                 if (!check_space) {
                     return -1;
                 }
