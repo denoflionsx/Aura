@@ -341,3 +341,10 @@ Run from a writable directory with the matching DLLs. For WSL, pass `--windows` 
 ## Hygiene
 
 Stop only the processes started for the test, including restarted copies. Remove the test directories when done. Keep the original disc images, archives and saves outside them.
+
+## Mods' update checks
+
+`--ui-mods-selftest` covers versions, addresses and text. For the notice and the Mods window, put update
+files in a folder (`obsidian.json`: `{"version": "9.0"}`), set `IMOQ_MOD_UPDATES_DIR` to it and
+`IMOQ_OVERLAY=mods`; nothing is asked of the sites then. Without it, runs with `--frames` or
+`IMOQ_INPUT` don't check at all. The log has a `[mods] NAME VERSION: ...` line per check.

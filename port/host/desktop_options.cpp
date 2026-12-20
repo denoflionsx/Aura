@@ -2,6 +2,7 @@
 #include "include/pc_loc.h"
 
 #include "host/config_file.h"
+#include "host/mod_updates.h"
 #include "host/discord.h"
 #include "host/host.h"
 #include "host/settings.h"
@@ -582,6 +583,18 @@ int data_step(int i)
     return 0;
 }
 
+// Its own update check found a newer version (mod_updates.cpp; the Mods window has its page).
+bool mod_newer(const std::string& name)
+{
+    static std::vector<mod_updates::Info> all;
+    static unsigned seen = ~0u;
+    if (seen != mod_updates::generation()) {
+        seen = mod_updates::generation();
+        all = mod_updates::list();
+    }
+    return std::any_of(all.begin(), all.end(), [&](const mod_updates::Info& i) { return i.mod == name && i.phase == mod_updates::Info::kNewer; });
+}
+
 void mods_row(int i, char* label, int label_size, char* value, int value_size)
 {
 #ifdef IMOQ_HAVE_ASSETS
@@ -589,7 +602,7 @@ void mods_row(int i, char* label, int label_size, char* value, int value_size)
         const assets::ModEntry& m = g_mods.list[static_cast<size_t>(i)];
         std::string name = m.name.size() > 22 ? m.name.substr(0, 20) + ".." : m.name;
         copy(label, label_size, std::to_string(i + 1) + " " + name);
-        copy(value, value_size, std::string(m.enabled ? TRG("options.on", "On") : TRG("options.off", "Off")) + (m.enabled != m.loaded ? TRG("options.on_restart", " (on restart)") : ""));
+        copy(value, value_size, std::string(m.enabled ? TRG("options.on", "On") : TRG("options.off", "Off")) + (m.enabled != m.loaded ? TRG("options.on_restart", " (on restart)") : mod_newer(m.name) ? TRG("options.mod_update", ", update out") : ""));
         return;
     }
 #endif

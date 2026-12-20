@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import licenses
 import package
 import site_wiki
+import ui_mods
 
 PLAYER_FILES = ("index.html", "boot.js", "audio_worklet.js", "zip.js", "imoq.js", "imoq.wasm")
 DESTINATION_MARKER = ".aura-site"
@@ -81,6 +82,7 @@ def assemble(site, web, manifest):
     count, missing = site_wiki.build(source / "wiki", site / "wiki")
     if missing:
         raise SystemExit("Missing wiki pages: " + ", ".join(missing))
+    ui_mods.publish(site / "mods")  # (what the game's mod update checks read)
     player = site / "play"
     player.mkdir()
     for name in PLAYER_FILES:

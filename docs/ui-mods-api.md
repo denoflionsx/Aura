@@ -79,6 +79,41 @@ mods/my-hud/
 - **Trying a mod:** `IMOQ_UI_MOD=dir[;dir...]` loads mod folders from anywhere, besides the mods
   folder's, without installing them.
 
+## Versions and updates
+
+Any mod, UI scripts or not, can say its version and where the latest one is, so that players don't
+keep an old copy without knowing. Put a `mod.json` in the mod's folder (in an archive, beside `ui/`):
+
+```json
+{
+  "name": "My HUD",
+  "version": "1.2.0",
+  "update": "https://example.com/my-hud.json"
+}
+```
+
+- `version` is numbers and dots: 1.10 is newer than 1.9, and 1.0 is the same as 1.0.0.
+- `update`, if you want checks, is the `https` address of a file you keep current:
+
+```json
+{ "version": "1.3.0", "notes": "What's new, in a few lines.", "page": "https://example.com/my-hud" }
+```
+
+When the game starts it reads that file (up to 64 KB) for each mod that's on. When its version is
+newer, a notice says so, and the Mods window shows the notes and a **Get it...** button that opens
+`page` (an `https` address) in the player's browser. The game installs nothing, and scripts take no
+part: they still can't reach the network. The site sees the player's IP address, as any site does,
+and the user agent `Aura`, nothing else.
+
+Players can turn off one mod's check or all of them in the Mods window (imoq.ini: `mod-updates = off`,
+`mod-updates-off = my-hud | other`). The browser version doesn't check. Copies of Obsidian, Aether and
+Aero from before they had versions are known by their folder's name and shown as old.
+
+For the mods kept in `examples/ui-mods`: after changing one, raise `version` and rewrite `notes` in its
+`mod.json` and run `python3 tools/ui_mods.py --release`, which records its files and makes its archive
+again. `tools/site_build.py` writes the update files and archives into the site's `mods/` folder, and
+stops if a mod's files changed without a new version.
+
 ## How scripts run
 
 - **When:** each mod's files run when the game starts, and again at a reload (Ctrl+F5, or "Load

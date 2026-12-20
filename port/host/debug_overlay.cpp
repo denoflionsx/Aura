@@ -1,6 +1,7 @@
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
+#include "host/mod_updates.h"
 #include "ps2/auto_attack.h"
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
@@ -633,18 +634,97 @@ void draw_perf(const Rates& r)
 }
 
 #ifdef IMOQ_HAVE_ASSETS
+std::vector<mod_updates::Info> g_mod_info; // (mod_updates::list(), as of the last frame: mod_update_notice)
+
+// The mods' versions and what their own update checks said (docs/ui-mods-api.md, "Versions and updates").
+void draw_mod_updates()
+{
+    if (g_mod_info.empty()) {
+        return;
+    }
+    ImGui::Separator();
+    ImGui::Text("%s", TR("overlay.mod_versions", "Versions"));
+    bool on = mod_updates::enabled();
+    ImGui::SameLine();
+    if (ImGui::Checkbox(TR("overlay.look_for_mod_updates", "Look for updates when the game starts"), &on)) {
+        mod_updates::enable(on);
+    }
+    if (on) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(TR("overlay.check_mods_now", "Check now"))) {
+            mod_updates::check();
+        }
+    }
+    for (const mod_updates::Info& i : g_mod_info) {
+        ImGui::PushID(i.mod.c_str());
+        if (!i.site.empty()) {
+            bool mine = !i.off;
+            ImGui::BeginDisabled(!on);
+            if (ImGui::Checkbox("##check", &mine)) {
+                mod_updates::enable_mod(i.mod, mine);
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", PC_LocFormat(TR("overlay.looks_for_updates_at", "Looks for updates at {0}"), { i.site }).c_str());
+            }
+            ImGui::SameLine();
+        }
+        ImGui::TextUnformatted((i.title + " " + (i.version.empty() ? std::string(TR("overlay.no_version", "(no version: an old copy)")) : i.version)).c_str());
+        switch (i.phase) {
+        case mod_updates::Info::kWaiting:
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", TR("overlay.checking", "checking..."));
+            break;
+        case mod_updates::Info::kCurrent:
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", TR("overlay.up_to_date", "up to date"));
+            break;
+        case mod_updates::Info::kFailed:
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", TR("overlay.couldnt_check", "couldn't check"));
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", i.error.c_str());
+            }
+            break;
+        case mod_updates::Info::kNewer:
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", PC_LocFormat(TR("overlay.mod_0_is_out", "{0} is out"), { i.latest }).c_str());
+            if (!i.page.empty()) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(TR("overlay.get_it", "Get it..."))) {
+                    SDL_OpenURL(i.page.c_str()); // (https only: mod_updates.cpp)
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", i.page.c_str());
+                }
+            }
+            if (!i.notes.empty()) {
+                ImGui::Indent();
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(i.notes.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::Unindent();
+            }
+            break;
+        case mod_updates::Info::kNone:
+            break;
+        }
+        ImGui::PopID();
+    }
+}
+
 void draw_mods()
 {
     static std::vector<assets::ModEntry> rows, saved;
     static std::string note;
-    ImGui::SetNextWindowSize(ImVec2(px(620), px(360)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(px(620), px(460)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(TR("overlay.mods", "Mods###Mods"), &g_mods_visible)) { ImGui::End(); return; }
     if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); }
     auto folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
     if (rows.empty()) ImGui::TextWrapped("%s", TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
     else if (ImGui::BeginTable("mods", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
-                 ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f))) {
+                 ImVec2(0, std::min(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f, (static_cast<float>(rows.size()) + 1.5f) * ImGui::GetFrameHeightWithSpacing())))) {
         ImGui::TableSetupColumn(TR("overlay.on", "On")); ImGui::TableSetupColumn(TR("overlay.order", "Order"));
         ImGui::TableSetupColumn(TR("overlay.mod", "Mod"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(TR("overlay.kind", "Kind"));
         ImGui::TableHeadersRow();
@@ -667,6 +747,7 @@ void draw_mods()
     if (ImGui::Button(TR("overlay.save", "Save")) && assets::mods_save(rows)) { saved = rows; note = TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."); }
     ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = saved = assets::mods_list(); note.clear(); }
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
+    draw_mod_updates();
 #ifdef IMOQ_UI_MODS
     // UI mods (docs/ui-mods.md): the mods' ui/ scripts, as loaded now.
     std::vector<ui_mods::Status> ui = ui_mods::status();
@@ -834,7 +915,10 @@ void init_common(SDL_Window* window)
     g_base_style = ImGui::GetStyle();
     g_window = window;
     g_dpi_dirty = g_ready = true;
-    g_visible = std::getenv("IMOQ_OVERLAY") != nullptr;
+    if (const char* e = std::getenv("IMOQ_OVERLAY")) { // IMOQ_OVERLAY=1|mods: start with the performance window open, or the Mods window
+        g_mods_visible = std::strcmp(e, "mods") == 0;
+        g_visible = !g_mods_visible;
+    }
     g_last_frame = Clock::now();
 }
 
@@ -1256,6 +1340,52 @@ std::string g_autosave_notice;
 bool g_autosave_ok = false;
 uint64_t g_autosave_until = 0;
 
+#ifdef IMOQ_HAVE_ASSETS
+// Once a start, when every mod's check is done: which have a newer version out, for a while.
+std::vector<std::string> g_mod_notice;
+uint64_t g_mod_notice_until = 0;
+
+bool mod_update_notice()
+{
+    static unsigned seen = ~0u;
+    static bool told = false;
+    const unsigned now = mod_updates::generation();
+    if (now != seen) {
+        seen = now;
+        g_mod_info = mod_updates::list();
+        bool waiting = false;
+        std::vector<std::string> lines;
+        for (const mod_updates::Info& i : g_mod_info) {
+            waiting |= i.phase == mod_updates::Info::kWaiting;
+            if (i.phase == mod_updates::Info::kNewer) {
+                lines.push_back(i.version.empty() ? PC_LocFormat(TR("overlay.mod_0_1_is_out_old_copy", "{0} {1} is out: you have an old copy"), { i.title, i.latest })
+                                                  : PC_LocFormat(TR("overlay.mod_0_1_is_out_you_have_2", "{0} {1} is out: you have {2}"), { i.title, i.latest, i.version }));
+            }
+        }
+        if (!told && !waiting && !lines.empty()) {
+            told = true;
+            g_mod_notice = lines;
+            g_mod_notice_until = SDL_GetTicks() + 15000;
+        }
+    }
+    return SDL_GetTicks() < g_mod_notice_until;
+}
+
+void draw_mod_update_notice()
+{
+    const float a = std::min(1.0f, static_cast<float>(g_mod_notice_until - SDL_GetTicks()) / 1000.0f);
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - px(12), px(12)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.75f * a);
+    if (ImGui::Begin("##modupdates", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+        for (const std::string& l : g_mod_notice) {
+            ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, a), "%s", l.c_str());
+        }
+        ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, a), "%s", TR("overlay.see_the_mods_window", "See the Mods window"));
+    }
+    ImGui::End();
+}
+#endif
+
 #if IMOQ_TEST_SWITCHES
 // IMOQ_TEST_CLICK=X,Y,START,GAP,N (testing): N left clicks on the overlay at X, Y (the window's pixels),
 // the first START frames in, then every GAP: what a UI mod only does on the player's click, in a
@@ -1333,6 +1463,11 @@ void frame()
     bool toasts = pickup_toasts_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
+#ifdef IMOQ_HAVE_ASSETS
+    const bool mod_notice = mod_update_notice();
+#else
+    const bool mod_notice = false;
+#endif
     bool navigate = g_modal != nullptr;
 #ifdef IMOQ_UI_MODS
     navigate |= ui_mods::menu_takes_pad();
@@ -1347,7 +1482,7 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !toasts && !auto_marker) { shown = g_drawn = false; return; }
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) {
@@ -1404,6 +1539,11 @@ void frame()
         }
         ImGui::End();
     }
+#ifdef IMOQ_HAVE_ASSETS
+    if (mod_notice) {
+        draw_mod_update_notice();
+    }
+#endif
     if (!g_busy.empty()) draw_busy();
     if (g_modal) g_modal();
     if (sControllerMenu && !context.NavWindow) {

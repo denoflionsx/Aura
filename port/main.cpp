@@ -4,6 +4,7 @@
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
 #include "host/discord.h"
+#include "host/mod_updates.h"
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
@@ -232,7 +233,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "quick-pickup" || key == "auto-attack" || key == "party-orders" || key == "room-changes" || key == "smooth-running" || key == "title-logo" || key == "discord") {
+        if (key == "quick-pickup" || key == "auto-attack" || key == "party-orders" || key == "room-changes" || key == "smooth-running" || key == "title-logo" || key == "discord" || key == "mod-updates" || key == "mod-updates-off") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
@@ -801,7 +802,7 @@ int main(int argc, char** argv)
 #ifdef IMOQ_UI_MODS
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--ui-mods-selftest") == 0) { // (UI mods' sandbox and drawing calls, docs/ui-mods.md)
-            return host::ui_mods::selftest();
+            return host::ui_mods::selftest() | (host::mod_updates::selftest() ? 1 : 0);
         }
     }
 #endif
@@ -1361,6 +1362,7 @@ int main(int argc, char** argv)
     imoq_set_game(&game);
     const bool automated = args.frames >= 0 || ps2::deterministic() || std::getenv("IMOQ_INPUT");
     host::discord::start(automated); // (the player's status on Discord)
+    host::mod_updates::start(automated); // (mods' own update checks)
     ps2_log("[host] game: %s", game.name ? game.name : "?");
     if (!ps2::deterministic()) {
         ps2::kernel_boot(game.game_main);

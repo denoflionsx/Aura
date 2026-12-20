@@ -21,6 +21,8 @@
 # base = base.zip              ; the game's data (built from the disc image when missing)
 # mods = mods                  ; the mods folder (load_order.txt orders them)
 # no-mods = false              ; leave the mods out
+# mod-updates = on             ; look for newer versions of the mods that say where (off: never)
+# mod-updates-off =            ; mods not to look for, by folder name, | between them
 # from-iso = false             ; run from the disc image itself, without base.zip
 
 # Play

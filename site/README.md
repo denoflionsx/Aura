@@ -15,6 +15,10 @@ Keep the archives beside the manifest that `tools/package.py` writes.
 Serve `build/site` over HTTPS with cross-origin isolation under `/play/`. See
 [Caddyfile.example](Caddyfile.example). Keep disc images and game data outside the site.
 
+The site's `mods/` folder has the update file and archive of each mod in `examples/ui-mods` with a
+`mod.json`: the game looks there for newer versions. Upload it with the rest. The build stops when a
+mod changed without a new version ([how to release one](../docs/ui-mods-api.md#versions-and-updates)).
+
 ## Wiki
 
 Edit Markdown in `wiki/`. The sidebar is `wiki/sidebar.md`. Use `[[Page]]`,

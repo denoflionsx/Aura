@@ -54,3 +54,26 @@ A modern video file named like the disc's movie (`PSS/<NAME>.mp4`, `.mkv`, `.web
 - Zip the mod's folder. A zip with the folder inside it works.
 - Leave out what didn't change. Aura Studio takes a table, folder or line back out when it's changed back to the original.
 - Don't include the game's own files. A mod made of edits is yours to share; the game's data isn't.
+
+## Versions and updates
+
+Put a `mod.json` in the mod's folder to show its version in the Mods window and to tell players about
+newer ones:
+
+```json
+{
+  "name": "My mod",
+  "version": "1.2.0",
+  "update": "https://example.com/my-mod.json"
+}
+```
+
+`version` is numbers and dots. `update` is optional: the `https` address of a file you keep current.
+
+```json
+{ "version": "1.3.0", "notes": "What's new.", "page": "https://example.com/my-mod" }
+```
+
+The game reads it at the start for each mod that's on. When the version is newer, a notice says so and
+the Mods window has your notes and a button that opens `page`. Nothing is installed by itself. Players
+can turn the check off for one mod or for all.
