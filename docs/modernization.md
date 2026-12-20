@@ -778,11 +778,13 @@ before going on with the whole conversion.
    of 2048, so a part of more than about 33,000 vertices at four bones each (84,000 at one) wrote
    past them and crashed while loading. They grow now. Measured with Kite's mesh repeated: 4x
    (0.6 MB), 16x (1.1 MB, 36,000 bone rows in one part), 64x (3.4 MB, 143,000; crashed before)
-   and 256x (12 MB, about 460,000 vertices) all load and draw; the cost is frame time, as the
-   skinning runs on the CPU (headless on the test machine: 18 frames a second at 4x, 13 at 64x,
-   6.5 at 256x). The limits left: a body's textures share 512 KB of GS memory (*Bigger and 32-bit
+   and 256x (12 MB, about 460,000 vertices) all load and draw (headless under software
+   Vulkan: 18 frames a second at 4x, 13 at 64x, 6.5 at 256x). The Vulkan renderer skins on the GPU
+   (`mesh.slang`), so on a real one a body's triangles show only in crowds (custom-models.md has
+   the figures), where the number of its parts, each a draw, counts as much. The limits left: a
+   body's textures share 512 KB of GS memory (*Bigger and 32-bit
    textures* above), 64 bones (*New bones*), and a shared look's checks (`looks.cpp`: 2 MB
-   compressed, 64 parts, 16,384 vertices a skinned part, the game's decoder trusting what it
+   compressed, 64 parts, 65,536 vertices a skinned part, the game's decoder trusting what it
    reads), so a bigger body works locally but isn't shared.
    *Importing a character:* the Studio's Models view makes any rigged model a body (a skinned
    body's export: **Import a character...**; `studio/src/charimp/`, the screen

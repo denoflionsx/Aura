@@ -12,7 +12,7 @@ character's height: 0.04 is 4% of it. The real size doesn't matter, because the 
 | --- | --- |
 | File | `.obj` with `.mtl` and PNG images, no skeleton needed. Or `.glb` / `.gltf` **with** a skeleton |
 | Stance | Upright, Y up, facing +Z, A-pose: arms straight, 45 degrees out, clear of the body |
-| Triangles | 8,000 to 12,000 in all |
+| Triangles | 8,000 to 12,000 in all is best, 50,000 at most |
 | Arms and legs | At least 0.04 thick everywhere, wrists too |
 | Materials | 2 to 4 |
 | Images | Opaque colour PNG, sides a power of two, 2048 x 2048 at most |
@@ -67,9 +67,30 @@ the outline takes a hood for a head and a cape for arms.
 | Elbow, forearm | 0.044 |
 | Wrist | 0.040 |
 
-**Triangles.** Studio reduces anything heavier to 8,000 unless you raise the limit. Reducing also roughens faces and hair, so it's
-better to deliver the right number and set the limit to match. There's no fixed maximum, but more costs speed. A split that
-worked for 12,000:
+**Triangles.** Aim for 8,000 to 12,000. That's a recommendation, not a limit of the game: it's enough for a detailed face and
+hands, and it stays fast with a town full of players. The game's own characters have 1,200 to 1,700.
+
+Measured on a laptop in a 1280 x 720 window with no frame limit, in frames a second. The same model was used at every size, cut
+down for the first row and divided further for the last three:
+
+| Triangles | One character, built-in graphics | 31 characters, built-in graphics | 31 characters, graphics card | Other players can see it |
+| --- | --- | --- | --- | --- |
+| 4,000 | 720 | 400 | 500 | Yes, 421 KB |
+| 10,000 | 740 | 365 | 500 | Yes, 548 KB |
+| 25,000 | 710 | 230 | 500 | Yes, 845 KB |
+| 50,000 | 730 | 160 | 500 | Yes, 1.3 MB |
+| 100,000 | 580 | 100 | 475 | No, too many points in one material |
+
+(AMD Radeon 780M and NVIDIA RTX 5060 Laptop, Vulkan, the average of two runs. Runs differed by up to about 15% from their average.)
+
+- **One heavy character costs almost nothing. A crowd does**, and other players see your model on their machines too.
+- Up to **25,000** is fine if the design needs it. Treat **50,000** as the most: much beyond that, others may see the stand-in instead.
+- Phones, handhelds and the browser version are slower and weren't measured. Stay near 10,000 for them.
+- Few materials matter as much as few triangles. A crowd of the original Kite, who has 1,575 triangles but is drawn in 22 parts,
+  ran at 260 to 300: slower than the 10,000 triangle model with its 4 materials.
+
+Studio reduces anything heavier to 8,000 unless you raise the limit. Reducing also roughens faces and hair, so it's better to
+deliver the right number and set the limit to match. A split that worked for 12,000:
 
 | Head, hair, hood | Torso, arms, hands | Legs, boots | Cape |
 | --- | --- | --- | --- |
@@ -240,7 +261,7 @@ Fill in the brackets and send it with pictures of the design from the front, sid
 > Make a game character: [name and description]. The attached pictures decide the design. [Say which picture wins where
 > they differ.]
 >
-> **Format:** `.obj` and `.mtl` with PNG images in the same folder. No skeleton. At most 12,000 triangles.
+> **Format:** `.obj` and `.mtl` with PNG images in the same folder. No skeleton. About 12,000 triangles.
 >
 > **Pose:** Y up, facing +Z, standing on Y = 0, centred on X = 0, 1.0 high. A-pose with straight arms 45 degrees out, palms down.
 > Legs straight, feet flat, at least 0.03 of air between the legs up to the crotch. Symmetrical, head level. Empty hands.
