@@ -1761,6 +1761,35 @@ void draw_mod_update_notice()
 #endif
 
 #if IMOQ_TEST_SWITCHES
+// IMOQ_TEST_KEYS=T@2000,Return@2030,... (testing): each key (SDL's name) pressed at that frame and let go
+// 3 on, as SDL events, whatever window has the keyboard.
+static void test_keys()
+{
+    static const char* keys = std::getenv("IMOQ_TEST_KEYS");
+    static int frame;
+    if (!keys) {
+        return;
+    }
+    frame++;
+    for (const char* k = keys; k && *k; k = std::strchr(k, ',') ? std::strchr(k, ',') + 1 : nullptr) {
+        char name[32];
+        int at;
+        if (std::sscanf(k, "%31[^@]@%d", name, &at) != 2 || (frame != at && frame != at + 3)) {
+            continue;
+        }
+        SDL_Event e = {};
+        e.type = frame == at ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.windowID = SDL_GetWindowID(g_window);
+        e.key.scancode = SDL_GetScancodeFromName(name);
+        e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);
+        e.key.down = frame == at;
+        SDL_PushEvent(&e);
+        if (frame == at) {
+            ps2_log("[test] key %s (WantTextInput %d)", name, ImGui::GetIO().WantTextInput ? 1 : 0);
+        }
+    }
+}
+
 // IMOQ_TEST_CLICK=X,Y,START,GAP,N (testing): N left clicks on the overlay at X, Y (the window's pixels),
 // the first START frames in, then every GAP: what a UI mod only does on the player's click, in a
 // scripted run whose window nobody has in front. More after a ';', in the order they start.
@@ -1791,6 +1820,9 @@ static void test_click()
 void frame()
 {
     if (!g_ready) return;
+#if IMOQ_TEST_SWITCHES
+    test_keys();
+#endif
     ps2::perf::g_count_pixels.store(g_visible && g_rates.cpu_raster, std::memory_order_relaxed);
     static bool sampled = false;
     if (g_visible && !sampled) { // (reopened: no sample spanning the time hidden)
@@ -1859,7 +1891,9 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) { shown = g_drawn = false; return; }
+    // (a text box that closed with nothing else to show: one more frame, or ImGui's WantTextInput
+    // stayed on and event() took every key for typing, T and the F keys dead until a window showed)
+    if (!wants_pointer() && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) {
