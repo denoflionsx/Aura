@@ -30,7 +30,31 @@ The first puts Google's NDK and build tools and a JDK in `~/tools/android` (`AND
 folder); the option says you accept the [Android SDK License Agreement](https://developer.android.com/studio/terms).
 The second is for the movies. The last makes `build/android/Aura.apk`, signed with a debug key it makes
 for this computer. Another computer's build has another key: uninstall the app before installing that one, and
-copy `memcard/` away first, since uninstalling deletes the app's folder.
+copy `memcard/` away first, since uninstalling deletes the app's folder. An older commit's build needs
+`adb install -r -d`.
+
+### The app that ships
+
+```sh
+python3 tools/build_android.py --make-key
+python3 -I tools/package.py android-arm64
+```
+
+The first makes the release key, **once for the app's whole life**: Android installs an update only over an app
+signed with the same key. It goes in `~/.config/aura/android-release.keystore`, its password in the file beside it
+(`AURA_ANDROID_KEY` names another place). Keep a copy of both somewhere safe, and never in the repository: with
+the key lost, players would have to uninstall the app, and lose their saves, to get another version.
+
+The second makes `dist/Aura-VERSION-android-arm64.apk`: without the testing switches, and without `args` (below).
+Its licenses are in the app and in `dist/licenses`, and the library with its symbols beside it.
+
+A debug build's key is another one. To move a phone from a debug build of this computer to the release and keep its
+saves, install this once; releases install over it:
+
+```sh
+python3 tools/build_android.py --release --over-debug
+adb install -r build/android-release/Aura.apk
+```
 
 ## Install
 

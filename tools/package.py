@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import build_android
 import licenses
 
 TARGETS = {
@@ -23,6 +24,7 @@ TARGETS = {
     "linux-x64": "x86_64-unknown-linux-gnu",
     "linux-arm64": "aarch64-unknown-linux-gnu",
 }
+ANDROID = "android-arm64"  # (the game alone, as an app: no Studio or server; not in "all")
 MAX_ABI = {"GLIBC": (2, 41), "GLIBCXX": (3, 4, 33), "CXXABI": (1, 3, 15)}
 README = """Aura {version} ({platform})
 
@@ -88,12 +90,12 @@ def read_manifest(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     if not re.fullmatch(r"[0-9a-f]{7,64}(-dirty-[0-9a-f]+)?", data.get("commit", "")):
         raise SystemExit(f"{path} has no valid commit")
-    for key in TARGETS:
+    for key in (*TARGETS, ANDROID):
         if key not in data:
             continue
         item = data[key]
         name = item.get("url", "")
-        suffix = ".zip" if key.startswith("windows-") else ".tar.gz"
+        suffix = ".apk" if key == ANDROID else ".zip" if key.startswith("windows-") else ".tar.gz"
         if not re.fullmatch(r"[A-Za-z0-9_+.-]+", name) or not name.endswith(f"-{key}{suffix}"):
             raise SystemExit(f"Invalid {key} archive name in {path}")
         archive = path.parent / name
@@ -129,6 +131,24 @@ def game_files(build, executable):
     if executable not in names or any(Path(name).name != name for name in names):
         raise SystemExit(f"Invalid package file list in {build}")
     return [build / name for name in names]
+
+
+def package_android(args, version, commit, built):
+    out = args.out.resolve()
+    build = args.build_dir or ROOT / "build/android-release"
+    movies = (ROOT / "third_party/ffmpeg-build/android/lib/libavformat.a").is_file()
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        licenses.collect(Path(temp), movies=movies, android=build_android.TOOLS)
+        apk = build_android.build_app(build, release=True, compile=not args.no_build, licenses=Path(temp) / "licenses", commit=commit)
+        shutil.copytree(Path(temp) / "licenses", out / "licenses", dirs_exist_ok=True)
+    name = f"Aura-{version}-{ANDROID}"
+    symbols = (args.symbols or out) / (name + "-symbols")
+    symbols.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(build / "native/libmain.so", symbols)
+    dest = out / f"{name}.apk"
+    shutil.copy2(apk, dest)
+    manifest(out, ANDROID, dest, commit, built)
+    print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
 
 
 def package(platform, args, version, commit, built):
@@ -176,7 +196,7 @@ def package(platform, args, version, commit, built):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=[*TARGETS, "windows", "linux", "all"], nargs="?", default="windows")
+    parser.add_argument("platform", choices=[*TARGETS, ANDROID, "windows", "linux", "all"], nargs="?", default="windows")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     parser.add_argument("--symbols", type=Path)
@@ -193,6 +213,8 @@ def main():
         args.platform += "-x64"
     args.out.mkdir(parents=True, exist_ok=True)
     release = revision()
+    if args.platform == ANDROID:
+        return package_android(args, *release)
     for platform in TARGETS if args.platform == "all" else [args.platform]:
         package(platform, args, *release)
 

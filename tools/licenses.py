@@ -110,7 +110,7 @@ def parallel_gs(out):
     notice(out, "RenderDoc", comment(deps / "renderdoc/renderdoc_app.h"))
 
 
-def collect(folder, target=None, *, movies=False, parallel=False):
+def collect(folder, target=None, *, movies=False, parallel=False, android=None):
     out = folder / "licenses"
     out.mkdir(parents=True, exist_ok=True)
     notice(out, "Aura", text(ROOT / "LICENSE"))
@@ -142,6 +142,10 @@ def collect(folder, target=None, *, movies=False, parallel=False):
         shutil.copyfile(path, out / path.name)
     if target:
         notice(out, "Quaternius", text(ROOT / "studio/kits/universal/License.txt"))
+    elif android:
+        # The NDK's C++ library and compiler runtime: the first of its notices' copies of LLVM's
+        title = "The LLVM Project is under"
+        notice(out, "LLVM", title + text(android / "ndk/NOTICE.toolchain").split(title)[1].rstrip("=\n"))
     else:
         notice(out, "Emscripten", text(EMSCRIPTEN / "LICENSE"))
         dawn = EMSCRIPTEN / "cache/ports/emdawnwebgpu/emdawnwebgpu_pkg"

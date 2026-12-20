@@ -124,6 +124,7 @@ The packager configures `-DIMOQ_TEST_SWITCHES=OFF`. For a test build, see [testi
 The archives include the SDL game, Aura Studio and third-party licenses. Use a single target such as
 `linux-arm64` in place of `all` to package only that build. Build the [browser player](web.md) separately.
 Game data stays on your machine.
+`all` leaves out the [Android app](android.md#the-app-that-ships): package it with `android-arm64`.
 
 ## Running
 

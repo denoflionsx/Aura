@@ -100,14 +100,17 @@ void android_start(int* argc, char** argv)
     }
     argv[kept] = nullptr;
     *argc = kept;
-    // The package's version, beside the game as elsewhere (the log's first line, the overlay).
-    size_t size = 0;
-    if (void* version = SDL_LoadFile("version.txt", &size)) { // (from the app's assets)
-        if (std::FILE* f = std::fopen((g_folder + "version.txt").c_str(), "wb")) {
-            std::fwrite(version, 1, size, f);
-            std::fclose(f);
+    // The package's version and its commit's time, beside the game as elsewhere (the log's first line, the
+    // overlay, the update check).
+    for (const char* name : { "version.txt", "built.txt" }) {
+        size_t size = 0;
+        if (void* text = SDL_LoadFile(name, &size)) { // (from the app's assets)
+            if (std::FILE* f = std::fopen((g_folder + name).c_str(), "wb")) {
+                std::fwrite(text, 1, size, f);
+                std::fclose(f);
+            }
+            SDL_free(text);
         }
-        SDL_free(version);
     }
     log_file_open_in(g_folder.c_str());
 }
