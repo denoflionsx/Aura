@@ -150,8 +150,16 @@ fn post(to: &Address, body: &str) -> Sent {
 /// answer, or why there's none. (Neither the address nor the header is ever in that, or in curl's
 /// command line.)
 pub(super) fn curl(url: &str, header: Option<&str>, body: Option<&str>) -> Result<(u32, String), String> {
+    curl_as("", url, header, body)
+}
+
+/// As `curl`, with a method of its own (`PUT`, `DELETE`), if any.
+pub(super) fn curl_as(method: &str, url: &str, header: Option<&str>, body: Option<&str>) -> Result<(u32, String), String> {
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let mut options = format!("url = {}\n", quoted(url));
+    if matches!(method, "PUT" | "DELETE") {
+        options += &format!("request = {method}\ndata-raw = \"\"\n"); // (an empty body, its length said)
+    }
     if let Some(h) = header {
         options += &format!("header = {}\n", quoted(h));
     }
@@ -356,9 +364,9 @@ impl Hooks {
 
 /// The commands the staff's channel hears of: those that do something, none whose words are private
 /// (`code` names an account only; its code is in a file, never in the log).
-const TOLD: [&str; 26] = [
+const TOLD: [&str; 27] = [
     "warn", "kick", "mute", "unmute", "say", "ban", "unban", "give", "chest", "teleport", "summon", "role", "backup", "stop", "restart", "update", "cancel",
-    "delete", "delete-account", "rename", "restore", "rollback", "code", "forget", "panel-invite", "panel-remove",
+    "delete", "delete-account", "rename", "restore", "rollback", "code", "forget", "panel-invite", "panel-remove", "unlink",
 ];
 
 impl Server {

@@ -281,7 +281,7 @@ pub(super) fn chat_text(s: &str) -> String {
 const HELP: &str = "console: status, players, say TEXT, save, backup, stop [SECONDS], restart [SECONDS], update [SECONDS] (install a newer version), update check, cancel (a stop, restart or update), rolls on|off (each player hit's roll in the log), reload, lua CODE, help; \
     characters [NAME], rename WHO NEW NAME, delete WHO, delete-account WHO (for good: all its characters, devices and role), deleted, restore NUMBER, rollback WHO [BACKUP], code WHO (a code for one more device), forget WHO (their devices): \
     WHO a character's name or ACCOUNT/SLOT; \
-    staff: role WHO player|moderator|gm|admin, staff, stafflog [COUNT], kick WHO [WHY], warn WHO TEXT, mute WHO [30m|2h|7d|forever] [WHY], unmute WHO, mutes, \
+    staff: role WHO player|moderator|gm|admin, staff, stafflog [COUNT], kick WHO [WHY], warn WHO TEXT, mute WHO [30m|2h|7d|forever] [WHY], unmute WHO, mutes, unlink WHO (from their Discord account), \
     ban WHO [TIME] [WHY], unban WHO, bans, item TEXT (finds items), give WHO ITEM [COUNT], summon WHO and teleport WHO (from the game); \
     the web panel's logins: panel-admins, panel-invite NAME, panel-remove NAME";
 

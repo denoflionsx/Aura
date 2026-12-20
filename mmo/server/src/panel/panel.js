@@ -297,6 +297,12 @@ async function account(id) {
       h('button', { class: 'danger', disabled: !on, onclick: () => kick(name, { id }) }, 'Kick'),
       a.mute ? h('button', { onclick: () => act({ op: 'unmute', id }) }, 'Unmute') : h('button', { class: 'danger', onclick: penalize('mute', `Mute ${name}?`, 'They can play, but not chat, send mail or post.', '30m') }, 'Mute'),
       a.ban ? h('button', { onclick: () => act({ op: 'unban', id }) }, 'Lift ban') : h('button', { class: 'danger', onclick: penalize('ban', `Ban ${name}?`, 'This keeps out every character and device on the account, and sends away anyone playing on it.', '7d') }, 'Ban')),
+    a.discord && [
+      h('h3', {}, 'Discord'),
+      h('p', {}, a.discord.name, h('span', { class: 'soft' }, ` ID ${a.discord.id}, linked `, when(a.discord.since))),
+      h('div', { class: 'bar' }, h('button', { class: 'danger', onclick: async () => {
+        if (await ask({ title: `Unlink ${name} from Discord?`, text: 'What they say on Discord shows under their Discord name again, and a mute or ban here no longer holds there. They can link again.', ok: 'Unlink', danger: true })) act({ op: 'unlink', id });
+      } }, 'Unlink from Discord'))],
     h('h3', {}, 'Characters'),
     names.length ? table(['#Slot', 'Name', '#Level', 'Class', 'Volume', 'Last saved'], names.map((c) => h('tr', {},
       h('td', { class: 'num' }, c.slot), h('td', {}, link(c.name, 'character', id, c.slot), onTag(online(id, c.slot))), h('td', { class: 'num' }, c.level), h('td', {}, c.class), h('td', {}, `Vol. ${c.volume}`), h('td', {}, when(c.saved)))))

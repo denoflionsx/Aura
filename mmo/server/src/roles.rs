@@ -81,13 +81,14 @@ impl Role {
 /// otherwise, and its use. What opens accounts, loses characters or runs code (code, forget, delete,
 /// rollback, lua ...) is the console's alone, whatever the options say. (`update` only ever installs
 /// the release at the address the server's owner set.)
-const COMMANDS: [(&str, Role, &str); 26] = [
+const COMMANDS: [(&str, Role, &str); 27] = [
     ("players", Role::Moderator, "who is on, and where"),
     ("warn", Role::Moderator, "WHO TEXT"),
     ("kick", Role::Moderator, "WHO [WHY]"),
     ("mute", Role::Moderator, "WHO [30m|2h|7d|forever] [WHY]"),
     ("unmute", Role::Moderator, "WHO"),
     ("mutes", Role::Moderator, "who is muted"),
+    ("unlink", Role::Moderator, "WHO (from their Discord account)"),
     ("say", Role::GameMaster, "TEXT (to everyone, from the server)"),
     ("ban", Role::GameMaster, "WHO [2h|7d|forever] [WHY]"),
     ("unban", Role::GameMaster, "WHO"),
@@ -351,11 +352,17 @@ impl Store {
         (!key.starts_with("trash-")).then(|| (split_key(&key).0.to_string(), name))
     }
 
-    /// An account joined another (a device linked): its mute comes along, its role doesn't (a role is
+    /// Whether a character kept here, or deleted lately, has the name.
+    pub(super) fn name_taken(&self, name: &str) -> bool {
+        self.db.query_row("SELECT 1 FROM names WHERE lower = ?1", [name.to_lowercase()], |_| Ok(())).is_ok()
+    }
+
+    /// An account joined another (a device linked): its mute and its Discord link come along, its role doesn't (a role is
     /// given by name, never carried by a code). The role it had.
     pub fn joined(&self, old: &str, to: &str) -> Role {
         let role = self.role(old);
-        for sql in ["UPDATE OR IGNORE mutes SET account = ?2 WHERE account = ?1", "DELETE FROM mutes WHERE account = ?1 AND ?1 != ?2", "DELETE FROM roles WHERE account = ?1 AND ?1 != ?2"] {
+        let links = ["UPDATE OR IGNORE discord_links SET account = ?2, key = ?2 || substr(key, length(?1) + 1) WHERE account = ?1", "DELETE FROM discord_links WHERE account = ?1 AND ?1 != ?2"];
+        for sql in links.into_iter().chain(["UPDATE OR IGNORE mutes SET account = ?2 WHERE account = ?1", "DELETE FROM mutes WHERE account = ?1 AND ?1 != ?2", "DELETE FROM roles WHERE account = ?1 AND ?1 != ?2"]) {
             if self.db.execute(sql, [old, to]).is_err() {
                 log("staff: an account's role or mute couldn't be moved");
             }
@@ -477,6 +484,10 @@ impl Server {
         let line = text.trim_start_matches('/').trim().to_string();
         let (cmd, rest) = line.split_once(' ').map_or((line.as_str(), ""), |(c, r)| (c, r.trim()));
         let cmd = cmd.to_ascii_lowercase();
+        // (the one command everyone has, where a Discord channel is joined)
+        if cmd == "discord" && self.bridge.listens() {
+            return self.discord_command(peer, rest);
+        }
         // (only who chose a character: a name of theirs is in the record)
         let account = c.account.clone().filter(|_| c.key.is_some());
         let role = account.as_deref().map_or(Role::Player, |a| self.store.role(a));
@@ -565,7 +576,7 @@ impl Server {
     }
 
     /// Why `by` may not act on them; None if they may.
-    fn shielded(&self, t: &Target, by: &By) -> Option<String> {
+    pub(super) fn shielded(&self, t: &Target, by: &By) -> Option<String> {
         let role = t.account.as_deref().map_or(Role::Player, |a| self.store.role(a));
         if t.account.is_some() && t.account == by.account {
             return Some("that's you".into());
@@ -595,6 +606,7 @@ impl Server {
                 Ok(())
             }
             "role" => self.do_role(rest, by),
+            "unlink" => self.whom(rest).and_then(|(t, _)| self.unlink_target(&t, by)),
             "staff" => {
                 let l = self.store.staff();
                 for (account, role, name, since, by) in &l {
