@@ -268,7 +268,7 @@ bool paints(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 bool prop_png(uint64_t key, std::vector<uint8_t>* png)
 {
     for (const auto& p : kHolidayProps) {
-        if (p.key == key || p.crisis == key) {
+        if (p.key == key || p.second == key) {
             if (png) {
                 png->assign(p.glb + p.at, p.glb + p.at + p.size);
             }
@@ -280,7 +280,16 @@ bool prop_png(uint64_t key, std::vector<uint8_t>* png)
 
 void corrupt(uint64_t key, std::vector<uint32_t>& px, uint32_t pw, uint32_t ph, uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* palette)
 {
-    if (std::none_of(std::begin(kHolidayProps), std::end(kHolidayProps), [key](const auto& p) { return p.crisis == key; })) {
+    const auto* prop = std::find_if(std::begin(kHolidayProps), std::end(kHolidayProps), [key](const auto& p) { return p.second == key; });
+    if (prop == std::end(kHolidayProps)) {
+        return;
+    }
+    if (prop->glb == imoq_holiday_hat) { // Grandpa's: its red cloth green (tools/make_holiday_set.py: green)
+        for (uint32_t& c : px) {
+            const float r = channel(c, 0), g = channel(c, 1), b = channel(c, 2);
+            const float k = std::clamp((r - std::max(g, b)) / std::max(r, 1.0f) * 3 - 0.6f, 0.0f, 1.0f);
+            c = colour(r + (0.12f * r + 0.3f * g - r) * k, g + (0.5f * r + 0.3f * g - g) * k, b + (0.16f * r + 0.5f * b - b) * k, c);
+        }
         return;
     }
     const std::vector<float> burn = burns(idx, palette, static_cast<int>(w), static_cast<int>(h));

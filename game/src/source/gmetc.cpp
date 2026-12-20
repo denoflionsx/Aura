@@ -47,7 +47,7 @@ public:
     /* 0x25C bit 0 */ unsigned char lgtFlag : 1;
     /* 0x260 */ ccOmniLight* lgt[2];
     /* 0x268 */ ccPrimRadiate* gimRad;
-    HOLIDAY_HAT* hat = nullptr; // PC: Monsieur's, in season
+    HOLIDAY_HAT* hat = nullptr; // PC: in season
 
     ccGimEtc(ccEntry* ent);
     ~ccGimEtc() override;
@@ -381,7 +381,7 @@ void ccGimEtc::initFountain(ccEntry* ent)
         lanm->SetAnm((ccAnmChunk*)lccsc->GetChunkAdrsF("ANM_xgwater1a", 0), 0);
 
         lanm->SetBlendType(4);
-        hat = HOLIDAY_HAT::Create();
+        hat = HOLIDAY_HAT::Create(HOLIDAY_HAT::Monsieur);
     }
     else {
         spiritType = 1;
@@ -393,6 +393,7 @@ void ccGimEtc::initFountain(ccEntry* ent)
         lanm->SetAnm((ccAnmChunk*)lccsc->GetChunkAdrsF("ANM_xgwater2a", 0), 0);
 
         lanm->SetBlendType(4);
+        hat = HOLIDAY_HAT::Create(HOLIDAY_HAT::Grandpa);
     }
 
     int i;

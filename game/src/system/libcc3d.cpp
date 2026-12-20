@@ -4033,6 +4033,8 @@ void ccModifier::Modify(ccDrawModelParam* param)
 }
 
 void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param); // port/game/ws_boards.cpp
+void PC_DrawSceneHat(const ccObj* obj, float transparency); // source/holiday.cpp: Aura's Christmas hat
+
 void ccObj::Draw(float tp)
 {
     unsigned int f;
@@ -4070,6 +4072,9 @@ void ccObj::Draw(float tp)
         g_pc_vk_cur_obj = nullptr;
 
         ccSpadFree(param);
+        if (f & 1) {
+            PC_DrawSceneHat(this, tp);
+        }
     }
 }
 

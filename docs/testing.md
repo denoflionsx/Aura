@@ -62,6 +62,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
 | `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
 | `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
+| `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
 | `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
@@ -238,9 +239,13 @@ with and without a texture pack, and walk both streets and the church square (th
 are solid). A save from the crisis (main story step 312) shows these towns and their decorations
 corrupted.
 
-Monsieur, the spirit of the Springs of Myst, wears a hat in season. `IMOQ_TEST_GATE=0,13,28` with
-`IMOQ_TEST_SPRING=1` and `--debug-auto-text` goes to his spring and plays his scene: the hat must follow
-every turn and bounce, with no blue showing through it.
+The spirits of the Springs of Myst wear hats in season, Monsieur a red one and Grandpa a green one. `IMOQ_TEST_GATE=0,13,28` with
+`IMOQ_TEST_SPRING=1` and `--debug-auto-text` goes to Monsieur's spring and plays his scene (`7,15,28`:
+Grandpa's, in areas of level 4 and 5): the hat must follow every turn and bounce, with nothing of him
+showing through it.
+
+Aura wears hers in her cutscenes, the only places she is in: `IMOQ_TEST_STREAM` 3, 4, 14, 30, 62, 82, 83, 84, 87 and
+91. Scene 4 shows it from the front and from behind.
 
 `IMOQ_TEST_TOWN=N` has `--quick-start` enter root town N (0 Mac Anu, 1 Dun Loireag, ...) and
 `IMOQ_TEST_STAND=X,Y[,DEG[,Z]];...` stands Kite at each place in turn, he and the camera turned to

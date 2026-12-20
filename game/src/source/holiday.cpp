@@ -1,3 +1,4 @@
+#include <cstring>
 #include "source/holiday.h"
 
 #include "source/camera.h"
@@ -20,7 +21,7 @@
 #include <vector>
 
 bool PC_HolidaySet(void* out, unsigned int* size, bool crisis); // port/ps2/holiday_set.cpp: the models' CCS file (the crisis towns')
-bool PC_HolidayHat(void* out, unsigned int* size); // Monsieur's hat's
+bool PC_HolidayHat(void* out, unsigned int* size, int hat); // a hat's (HOLIDAY_HAT::Wearer)
 bool PC_HolidayPaints(); // port/ps2/holiday_textures.cpp: the town's textures are in season too
 
 namespace {
@@ -271,14 +272,14 @@ struct DecorDrawScratch {
     ccDrawModelParam param;
 };
 
-void DrawAt(ccModel* model, DecorDrawScratch* s)
+void DrawAt(ccModel* model, DecorDrawScratch* s, float transparency = 1.0f)
 {
     s->param.modifier = 0;
     s->param.local_world = (float (*)[4][4])s->local_world;
     s->param.layer = ccLayer::active;
     s->param.view = s->param.layer->view;
     s->param.env = ccDrawEnv::active;
-    s->param.transparency = 1.0f;
+    s->param.transparency = transparency;
     s->param.tex1 = *(ulong*)&s->param.env->tex1;
     s->param.prim = 0x2C;
     model->Draw(&s->param);
@@ -496,24 +497,29 @@ void HOLIDAY::Draw()
     }
 }
 
-HOLIDAY_HAT::HOLIDAY_HAT(ccStream* stream)
+HOLIDAY_HAT::HOLIDAY_HAT(ccStream* stream, const char* name)
     : ccs(stream)
-    , model(new ccModel((ccModelChunk*)stream->GetChunkAdrsF("MDL_hat", 0)))
+    , model(new ccModel((ccModelChunk*)stream->GetChunkAdrsF(name, 0)))
 {
 }
 
-HOLIDAY_HAT* HOLIDAY_HAT::Create()
+HOLIDAY_HAT* HOLIDAY_HAT::Create(Wearer wearer)
 {
-    unsigned int size = 0;
-    if (imoq_holiday() != PC_HOLIDAY_WINTER || !PC_HolidayHat(nullptr, &size)) {
+    unsigned int bytes = 0;
+    if (imoq_holiday() != PC_HOLIDAY_WINTER || !PC_HolidayHat(nullptr, &bytes, wearer)) {
         return nullptr;
     }
-    char* file = static_cast<char*>(ccMemalign(0x40, size));
-    if (!PC_HolidayHat(file, &size)) {
+    char* file = static_cast<char*>(ccMemalign(0x40, bytes));
+    if (!PC_HolidayHat(file, &bytes, wearer)) {
         ccFree(file);
         return nullptr;
     }
-    return new HOLIDAY_HAT(Decoded(file, size));
+    HOLIDAY_HAT* hat = new HOLIDAY_HAT(Decoded(file, bytes), wearer == Aura ? "MDL_aurahat" : "MDL_hat");
+    // Over the eyebrows, or the fringe. Grandpa has Monsieur's head, larger and set forward a little.
+    static constexpr float kEdges[][4] = { { 0.0f, 0.0f, 130.0f, 1.0f }, { 0.0f, -2.54f, 165.1f, 1.27f }, { 0.0f, -4.0f, 13.0f, 1.0f } };
+    std::memcpy(hat->edge, kEdges[wearer], sizeof hat->edge);
+    hat->size = kEdges[wearer][3];
+    return hat;
 }
 
 HOLIDAY_HAT::~HOLIDAY_HAT()
@@ -522,15 +528,55 @@ HOLIDAY_HAT::~HOLIDAY_HAT()
     delete ccs;
 }
 
-// It stretches and turns with him.
-void HOLIDAY_HAT::Draw(const sceVu0FMATRIX wearer)
+// It stretches and turns with the wearer.
+void HOLIDAY_HAT::Draw(const sceVu0FMATRIX wearer, float transparency)
 {
-    constexpr float kBrow = 130.0f; // the hat's edge, over his eyebrows
     DecorDrawScratch* s = static_cast<DecorDrawScratch*>(ccSpadAlloc(sizeof(DecorDrawScratch)));
     sceVu0CopyMatrix(s->local_world, const_cast<float(*)[4]>(wearer));
     for (int k = 0; k < 3; k++) {
-        s->local_world[3][k] += wearer[2][k] * kBrow;
+        s->local_world[3][k] += wearer[0][k] * edge[0] + wearer[1][k] * edge[1] + wearer[2][k] * edge[2];
+        for (int row = 0; row < 3; row++) {
+            s->local_world[row][k] *= size;
+        }
     }
-    DrawAt(model, s);
+    DrawAt(model, s, transparency);
     ccSpadFree(s);
+}
+
+namespace {
+HOLIDAY_HAT* scene_hat;
+
+bool SceneHas(const ccStream* part, const char* name)
+{
+    for (unsigned int i = 0; i < part->chunkIndexNum; i++) {
+        if (!std::strcmp(part->chunkIndex[i].name, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+void PC_SceneHat(ccStream* part)
+{
+    if (!part || !SceneHas(part, "EXT_caurhedn0")) {
+        delete scene_hat;
+        scene_hat = nullptr;
+        return;
+    }
+    if (!scene_hat && !(scene_hat = HOLIDAY_HAT::Create(HOLIDAY_HAT::Aura))) {
+        return;
+    }
+    // Volume 4's body holds the same head from a lower point.
+    const bool lower = SceneHas(part, "OBJ_t0aur2 head");
+    scene_hat->edge[1] = lower ? -3.4f : -4.0f;
+    scene_hat->edge[2] = lower ? 3.6f : 13.0f;
+}
+
+// Each object of a cutscene, drawn (libcc3d.cpp): her face takes the hat with it.
+void PC_DrawSceneHat(const ccObj* obj, float transparency)
+{
+    if (scene_hat && obj->index && !std::strcmp(obj->index->name, "EXT_caurhedn0")) {
+        scene_hat->Draw(obj->lwMatrix, transparency);
+    }
 }

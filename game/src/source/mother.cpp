@@ -801,6 +801,8 @@ static int RoomFadeTicks()
     return 10;
 }
 
+void PC_TestStream(); // port/game/debug_tools.cpp
+
 static void ccSetupGameCtrl()
 {
     ccTscb* tscb = nullptr;
@@ -857,6 +859,7 @@ static void ccSetupGameCtrl()
 
     ccEnableThEvent(0);
     PC_RoomTime("event thread: phase 0");
+    PC_TestStream();
     if (game->request[0]) {
         return;
     }

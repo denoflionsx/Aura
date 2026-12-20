@@ -23,6 +23,7 @@
 #include "source/world_man.h"
 #include "source/dungeon.h"
 #include "source/event.h"
+#include "source/evmng.h"
 #include "source/gamectrl.h"
 #include "source/party.h"
 #include "source/entctrl.h"
@@ -1095,6 +1096,19 @@ void test_stand_frame()
     ps2_log("[stand] %d: %.0f %.0f %.0f, facing %.0f", ++n, x, y, z, deg);
     if (!*at) {
         at = " "; // (its picture still to take)
+    }
+}
+
+// IMOQ_TEST_STREAM=N plays cutscene stream N (strtbl.cpp: streamTbl) once, on the way into the first
+// place, as an event's. mother.cpp (ccSetupGameCtrl), between places.
+void PC_TestStream()
+{
+    static int num = getenv("IMOQ_TEST_STREAM") ? atoi(getenv("IMOQ_TEST_STREAM")) : 0;
+    if (num > 0) {
+        ps2_log("[debug] IMOQ_TEST_STREAM: stream %d", num);
+        ccEventStream(num, 1);
+        ps2_log("[debug] IMOQ_TEST_STREAM: stream %d over", num);
+        num = 0;
     }
 }
 

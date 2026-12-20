@@ -26,17 +26,25 @@ private:
     HOLIDAY();
 };
 
-// The Christmas hat Monsieur, the spirit of the Springs of Myst, wears in season.
+// The Christmas hats some wear in season: the spirits of the Springs of Myst (Monsieur's is red,
+// Grandpa's green), and Aura in her cutscenes.
 class HOLIDAY_HAT {
 public:
-    static HOLIDAY_HAT* Create(); // null out of season
+    enum Wearer { Monsieur, Grandpa, Aura };
+    static HOLIDAY_HAT* Create(Wearer wearer); // null out of season
     ~HOLIDAY_HAT();
-    void Draw(const sceVu0FMATRIX wearer);
+    void Draw(const sceVu0FMATRIX wearer, float transparency = 1.0f);
+
+    float edge[3]; // the middle of its lower edge, in the wearer's own space
+    float size = 1.0f;
 
 private:
     ccStream* ccs;
     ccModel* model;
-    HOLIDAY_HAT(ccStream* stream);
+    HOLIDAY_HAT(ccStream* stream, const char* model);
 };
+
+// A cutscene's part is about to play (null: the cutscene is over): Aura's hat is ready if she is in it.
+void PC_SceneHat(ccStream* part);
 
 #endif

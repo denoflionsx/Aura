@@ -8,6 +8,7 @@
 #include "string.h"
 #include "source/ccSaveData.h"
 #include "source/desktop.h"
+#include "source/holiday.h"
 #include "source/mother.h"
 #include "source/sndlib.h"
 #include "source/strdemo.h"
@@ -322,6 +323,7 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
         }
 
         sceneFlag = ccsTbl[decodeNum].type == 0 || decodeNum + 1 >= ccsTbl.size() ? 0 : 4;
+        PC_SceneHat(ccsTbl[decodeNum].adrs);
         ccsTbl[decodeNum].adrs->InitScene(&sysLayer, 0);
         ccsTbl[decodeNum].adrs->PlayScene(pri + 1, sceneFlag);
 
@@ -456,6 +458,7 @@ void ccStreamLoadPlay::FinishPlayback(ccLayer* layer, ccDrawEnv* drawEnv)
     }
     ccLayer::active = layer;
     ccDrawEnv::active = drawEnv;
+    PC_SceneHat(nullptr);
     for (auto& part : ccsTbl) {
         if (part.type == -1) {
             delete part.adrs;

@@ -8,8 +8,9 @@ facing +Z, in the game's units, its texture coordinates on multiples of 1/256, w
 inside. The Vulkan renderer draws that PNG (the build puts the .glb files in the executable;
 port/ps2/holiday_props.inc says where in them it is), the others a 256 x 256 copy of 256 colours.
 The snowflakes are made here. It is all written as an unpacked CCS folder and packed by the
-executable's --pack. game/src/source/holiday.cpp places the models. The towns' are one file, Monsieur's hat
-another (he is met in fields). Run it again after changing a .glb.
+executable's --pack. game/src/source/holiday.cpp places the models. The towns' are one file, the hat of the
+spirits of the Springs of Myst another (they are met in fields): red for Monsieur, green for Grandpa.
+Aura's, in her cutscenes, is a third. Run it again after changing a .glb.
 """
 import gzip
 import json
@@ -40,13 +41,13 @@ def wall(r, h, sides=8):
 
 
 class Prop:
-    """port/holiday/NAME.glb; solid: the radius and height that stop the player."""
-    scale = 1024.0  # (the model's units per 4096 of the world's)
-
-    def __init__(self, name, solid=None):
+    """port/holiday/NAME.glb; solid: the radius and height that stop the player; scale: the model's
+    units per 4096 of the world's (fewer: a finer grid); size: the world's units in one of the .glb's."""
+    def __init__(self, name, solid=None, second=None, scale=1024.0, size=1.0):
+        self.scale = scale
         d = open(os.path.join(ROOT, "port/holiday", name + ".glb"), "rb").read()
-        size = struct.unpack_from("<I", d, 12)[0]
-        g, base = json.loads(d[20:20 + size]), 20 + size + 8
+        head = struct.unpack_from("<I", d, 12)[0]
+        g, base = json.loads(d[20:20 + head]), 20 + head + 8
         views, (part,) = g["bufferViews"], g["meshes"][0]["primitives"]
         if len(g["meshes"]) != 1 or any(k in n for n in g["nodes"] for k in ("matrix", "translation", "rotation", "scale")):
             sys.exit(f"{name}.glb: one mesh, its node not moved")
@@ -62,11 +63,11 @@ class Prop:
         pos, normal, uv = read(at["POSITION"]), read(at["NORMAL"]), read(at["TEXCOORD_0"])
         order = [i[0] for i in read(part["indices"])] if "indices" in part else range(len(pos))
         up = lambda p: (p[0], -p[2], p[1])
-        self.tris = [[(up(pos[i]), up(normal[i]), uv[i]) for i in order[k:k + 3]] for k in range(0, len(order), 3)]
+        self.tris = [[(tuple(size * c for c in up(pos[i])), up(normal[i]), uv[i]) for i in order[k:k + 3]] for k in range(0, len(order), 3)]
         view = views[g["images"][0]["bufferView"]]
         self.at, self.size = base + view.get("byteOffset", 0), view["byteLength"]
         px = reduced(d[self.at:self.at + self.size], name)
-        self.small, self.corrupt = indexed(px), indexed(corrupted(px, name))
+        self.small, self.second = indexed(px), indexed((second or corrupted)(px, name))
         self.walls = wall(*solid) if solid else []
 
     @staticmethod
@@ -151,6 +152,16 @@ def corrupted(px, name):
     return [tuple(min(255, round(c)) for c in p) for p in out]
 
 
+def green(px, name):
+    """Red cloth turned green, all else as it is. (port/ps2/holiday_textures.cpp does the same to the
+    full-size texture.)"""
+    out = []
+    for r, g, b in px:
+        k = min(1.0, max(0.0, (r - max(g, b)) / max(r, 1) * 3 - 0.6))
+        out.append(tuple(round(p + (q - p) * k) for p, q in zip((r, g, b), (0.12 * r + 0.3 * g, 0.5 * r + 0.3 * g, 0.16 * r + 0.5 * b))))
+    return out
+
+
 def indexed(px):
     """256 x 256 pixels in 256 colours: rows of indices (top first), the palette."""
     count = {}
@@ -183,7 +194,8 @@ def indexed(px):
 # of textures take turns. (Each is uploaded just before its model is drawn: two can share a place.)
 PLACES = {"snowman": (960, 0, 896, 480), "snowbeast": (960, 0, 896, 480), "tree": (960, 256, 912, 480), "bigtree": (960, 512, 896, 496), "wreath": (896, 768, 912, 496),
           "lights": (960, 256, 912, 480), "post": (896, 768, 912, 496),
-          "hat": (896, 0, 896, 432)}  # (where his own is)
+          "hat": (896, 0, 896, 432),  # (where his own is)
+          "aurahat": (896, 0, 896, 432)}  # (where every texture of her scenes takes turns)
 
 MODELS = {
     "tree": Prop("tree", (62, 340)),
@@ -194,8 +206,9 @@ MODELS = {
     "snowman": Prop("snowman", (46, 190)),
     "snowbeast": Prop("snowbeast", (80, 190)),
 }
-HAT = {"hat": Prop("hat")}
-EVERY = MODELS | HAT
+HAT = {"hat": Prop("hat", second=green)}
+AURAHAT = {"aurahat": Prop("aurahat", scale=16.0, size=0.1)}
+EVERY = MODELS | HAT | AURAHAT
 
 
 def texture():
@@ -227,7 +240,7 @@ def png(rows, palette, alpha):
             + c(b"tRNS", alpha) + c(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + c(b"IEND", b""))
 
 
-def write(folder, models, crisis, snow):
+def write(folder, models, second, snow):
     os.makedirs(folder + "/models")
     os.makedirs(folder + "/textures")
     os.makedirs(folder + "/collisions")
@@ -248,7 +261,7 @@ def write(folder, models, crisis, snow):
         v = []
         k = 4096 / m.scale
         x, y, cx, cy = PLACES[name]
-        open(f"{folder}/textures/TEX_{name}.png", "wb").write(png(*(m.corrupt if crisis else m.small), b"\xff" * 256))
+        open(f"{folder}/textures/TEX_{name}.png", "wb").write(png(*(m.second if second else m.small), b"\xff" * 256))
         uploads += [{"type": "Clut", "clut": palette, "blit": 0, "flag": 1, "cpsm": 0, "x": cx, "y": cy},
                     {"type": "Texture", "words": 16441, "texture": own, "clut": palette, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": x, "y": y, "images": [{"image": f"textures/TEX_{name}.png"}]}]
         body.append({"type": "Material", "material": skin, "texture": own, "alpha": 1.0, "crop_u": 0, "crop_v": 0, "name": "MAT_" + name})
@@ -273,10 +286,10 @@ def write(folder, models, crisis, snow):
     json.dump({"chunks": chunks}, open(folder + "/ccs.json", "w"))
 
 
-def packed(models, crisis=False, snow=False):
-    """The models' CCS file."""
+def packed(models, second=False, snow=False):
+    """The models' CCS file; second: with their other textures."""
     with tempfile.TemporaryDirectory() as t:
-        write(t + "/src/DATA/DATA.BIN/town/HOLIDAY.CCS", models, crisis, snow)
+        write(t + "/src/DATA/DATA.BIN/town/HOLIDAY.CCS", models, second, snow)
         json.dump({"categories": [{"name": "town", "files": [{"name": "HOLIDAY.CCS"}]}]}, open(t + "/src/DATA/DATA.BIN.json", "w"))
         r = subprocess.run([os.path.abspath(sys.argv[1]), "--pack", t + "/src", t + "/out"], cwd=t, capture_output=True, text=True)
         found = [os.path.join(d, f) for d, _, fs in os.walk(t + "/out") for f in fs if f.lower() == "holiday.ccs"]
@@ -288,38 +301,42 @@ def packed(models, crisis=False, snow=False):
     return data
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    data, crisis, hat = packed(MODELS, False, True), packed(MODELS, True, True), packed(HAT)
-    if len(data) != len(crisis):
-        sys.exit("the crisis towns' set isn't laid out as the other")
-    # The crisis towns' set is the same but for its textures: what differs, in runs (where, how long,
-    # the bytes), read by port/ps2/holiday_set.cpp.
-    patch, i = b"", 0
+def patch(data, other):
+    """What a set with its second textures differs in, in runs (where, how long, the bytes), read by
+    port/ps2/holiday_set.cpp."""
+    if len(data) != len(other):
+        sys.exit("a set's second textures aren't laid out as its first")
+    out, i = b"", 0
     while i < len(data):
-        if data[i:i + 4096] == crisis[i:i + 4096]:
+        if data[i:i + 4096] == other[i:i + 4096]:
             i += 4096
             continue
         j = i
-        while j < len(data) and data[j:j + 4096] != crisis[j:j + 4096]:
+        while j < len(data) and data[j:j + 4096] != other[j:j + 4096]:
             j = min(j + 4096, len(data))
-        patch += struct.pack("<II", i, j - i) + crisis[i:j]
+        out += struct.pack("<II", i, j - i) + other[i:j]
         i = j
+    return out
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    data, hat = packed(MODELS, False, True), packed(HAT)
     lines = ["// Made by tools/make_holiday_set.py: the towns' holiday decorations, a CCS file (all Aura's own), zlib.",
              "// Then what the crisis towns' differs in: runs of where, how long (4 bytes each), and the bytes.",
-             "// Then Monsieur's hat, a CCS file of its own."]
-    for name, what in (("Set", data), ("Crisis", patch), ("Hat", hat)):
+             "// Then Monsieur's hat, a CCS file of its own, what Grandpa's differs in, and Aura's hat."]
+    for name, what in (("Set", data), ("Crisis", patch(data, packed(MODELS, True, True))), ("Hat", hat), ("GreenHat", patch(hat, packed(HAT, True))), ("AuraHat", packed(AURAHAT))):
         z = zlib.compress(what, 9)
         lines += [f"constexpr unsigned int kHoliday{name}Size = {len(what)};", f"const unsigned char kHoliday{name}[{len(z)}] = {{"]
         lines += ["    " + ", ".join(f"{b}" for b in z[i:i + 32]) + "," for i in range(0, len(z), 32)] + ["};"]
         print(f"{name}: {len(what)} bytes, {len(z)} packed")
     with open(os.path.join(ROOT, "port/ps2/holiday_set.inc"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    lines = ["// Made by tools/make_holiday_set.py: each .glb in port/holiday, its texture's key (tex_dump.h),", "// the crisis towns', and where in the file its full-size PNG is."]
+    lines = ["// Made by tools/make_holiday_set.py: each .glb in port/holiday, its texture's key (tex_dump.h),", "// the crisis towns' (the hat: Grandpa's), and where in the file its full-size PNG is."]
     lines += [f"extern const unsigned char imoq_holiday_{n}[]; // (the build's, from port/holiday/{n}.glb)" for n in EVERY]
-    lines += ["constexpr struct {", "    unsigned long long key, crisis;", "    const unsigned char* glb;", "    unsigned int at, size;", "} kHolidayProps[] = {"]
-    lines += [f"    {{ 0x{m.key(m.small):016x}ull, 0x{m.key(m.corrupt):016x}ull, imoq_holiday_{n}, {m.at}, {m.size} }}," for n, m in EVERY.items()]
+    lines += ["constexpr struct {", "    unsigned long long key, second;", "    const unsigned char* glb;", "    unsigned int at, size;", "} kHolidayProps[] = {"]
+    lines += [f"    {{ 0x{m.key(m.small):016x}ull, 0x{m.key(m.second):016x}ull, imoq_holiday_{n}, {m.at}, {m.size} }}," for n, m in EVERY.items()]
     with open(os.path.join(ROOT, "port/ps2/holiday_props.inc"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n};\n")
 
