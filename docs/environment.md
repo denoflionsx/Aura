@@ -110,7 +110,8 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_FOLLOW_IN_BATTLE` | `port/game/net_presence.cpp` | field's enemies may be on a member from the start) (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_FULL_FIGHTS` | `game/src/source/common.cpp` | timing runs, docs/mmo-server.md gap 6) (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see testing.md) |
-| `IMOQ_TEST_GATE` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_GATE` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_GATE_AGAIN` | `port/game/debug_tools.cpp` | times (the field as it was left: mmo-server, a wipe's return) (see testing.md) |
 | `IMOQ_TEST_GATE_BACK` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
