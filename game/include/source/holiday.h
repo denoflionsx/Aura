@@ -1,6 +1,11 @@
 #ifndef HOLIDAY_H
 #define HOLIDAY_H
 
+#include "libvu0.h"
+
+class ccModel;
+class ccStream;
+
 // A root town's holiday decorations (docs/desktop.md): models of Aura's own placed around the town,
 // and falling snow. The snow lying on the town's textures is port/ps2/holiday_textures.cpp's.
 class HOLIDAY {
@@ -19,6 +24,19 @@ private:
     struct Impl;
     Impl* impl;
     HOLIDAY();
+};
+
+// The Christmas hat Monsieur, the spirit of the Springs of Myst, wears in season.
+class HOLIDAY_HAT {
+public:
+    static HOLIDAY_HAT* Create(); // null out of season
+    ~HOLIDAY_HAT();
+    void Draw(const sceVu0FMATRIX wearer);
+
+private:
+    ccStream* ccs;
+    ccModel* model;
+    HOLIDAY_HAT(ccStream* stream);
 };
 
 #endif

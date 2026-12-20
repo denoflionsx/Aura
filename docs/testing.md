@@ -238,6 +238,10 @@ with and without a texture pack, and walk both streets and the church square (th
 are solid). A save from the crisis (main story step 312) shows these towns and their decorations
 corrupted.
 
+Monsieur, the spirit of the Springs of Myst, wears a hat in season. `IMOQ_TEST_GATE=0,13,28` with
+`IMOQ_TEST_SPRING=1` and `--debug-auto-text` goes to his spring and plays his scene: the hat must follow
+every turn and bounce, with no blue showing through it.
+
 `IMOQ_TEST_TOWN=N` has `--quick-start` enter root town N (0 Mac Anu, 1 Dun Loireag, ...) and
 `IMOQ_TEST_STAND=X,Y[,DEG[,Z]];...` stands Kite at each place in turn, he and the camera turned to
 DEG (0 looks south, 90 east), with a picture of each (`screenshotN.bmp`): a tour of a town in one run.

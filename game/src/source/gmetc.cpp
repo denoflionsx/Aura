@@ -8,6 +8,7 @@
 #include "source/enesub.h"
 #include "source/entctrl.h"
 #include "source/gimmick.h"
+#include "source/holiday.h"
 #include "source/player.h"
 #include "source/sndlib.h"
 #include "source/spcchar.h"
@@ -46,6 +47,7 @@ public:
     /* 0x25C bit 0 */ unsigned char lgtFlag : 1;
     /* 0x260 */ ccOmniLight* lgt[2];
     /* 0x268 */ ccPrimRadiate* gimRad;
+    HOLIDAY_HAT* hat = nullptr; // PC: Monsieur's, in season
 
     ccGimEtc(ccEntry* ent);
     ~ccGimEtc() override;
@@ -156,6 +158,7 @@ ccGimEtc::~ccGimEtc()
         delete light;
     }
     delete gimRad;
+    delete hat;
 }
 
 ccGimEtc::ccGimEtc(ccEntry* ent)
@@ -378,6 +381,7 @@ void ccGimEtc::initFountain(ccEntry* ent)
         lanm->SetAnm((ccAnmChunk*)lccsc->GetChunkAdrsF("ANM_xgwater1a", 0), 0);
 
         lanm->SetBlendType(4);
+        hat = HOLIDAY_HAT::Create();
     }
     else {
         spiritType = 1;
@@ -763,6 +767,9 @@ unsigned char ccGimEtc::ctrlFountain()
             worldman->SetActiveLayer(6);
             anm->Draw();
             worldman->SetActiveLayer(0);
+            if (hat) {
+                hat->Draw(anm->matrix);
+            }
 
             for (i = 0; i < std::ssize(lgt); i++) {
                 sceVu0CopyVector(lpos, vpos);

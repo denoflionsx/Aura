@@ -30,7 +30,8 @@ always show the game's own.
 
 From December 1 to January 6 the root towns but Lia Fail are decorated for winter: trees, lights,
 wreaths, snowmen or a snow Grunty, falling snow and snow on the ground, laid over a texture pack's
-pictures too. While the story has a town corrupted, its decorations are corrupted with it. **Display
+pictures too. While the story has a town corrupted, its decorations are corrupted with it. At the
+Springs of Myst, Monsieur wears a Christmas hat. **Display
 → Holiday decorations** turns it **Off** or keeps it on all year (**Winter**), from the next start.
 The paraLLEl-GS and Built-in renderers show the decorations and falling snow, without the snowy
 ground and grey sky.

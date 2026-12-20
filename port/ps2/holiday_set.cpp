@@ -1,4 +1,4 @@
-// The towns' holiday decorations' models (game/src/source/holiday.cpp), as a CCS file.
+// The holiday decorations' models (game/src/source/holiday.cpp), as a CCS file.
 #include "ps2/ps2_log.h"
 
 #include <cstring>
@@ -41,4 +41,16 @@ bool PC_HolidaySet(void* out, unsigned int* size, bool crisis)
     ps2_log("[holiday] the decorations don't unpack: the towns stay as they are");
 #endif
     return false;
+}
+
+// Monsieur's hat, the same way.
+bool PC_HolidayHat(void* out, unsigned int* size)
+{
+    *size = kHolidayHatSize;
+#ifdef IMOQ_HAVE_MINIZ
+    mz_ulong n = kHolidayHatSize;
+    return !out || (mz_uncompress(static_cast<unsigned char*>(out), &n, kHolidayHat, sizeof kHolidayHat) == MZ_OK && n == kHolidayHatSize);
+#else
+    return false;
+#endif
 }

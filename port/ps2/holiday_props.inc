@@ -7,6 +7,7 @@ extern const unsigned char imoq_holiday_lights[]; // (the build's, from port/hol
 extern const unsigned char imoq_holiday_post[]; // (the build's, from port/holiday/post.glb)
 extern const unsigned char imoq_holiday_snowman[]; // (the build's, from port/holiday/snowman.glb)
 extern const unsigned char imoq_holiday_snowbeast[]; // (the build's, from port/holiday/snowbeast.glb)
+extern const unsigned char imoq_holiday_hat[]; // (the build's, from port/holiday/hat.glb)
 constexpr struct {
     unsigned long long key, crisis;
     const unsigned char* glb;
@@ -19,4 +20,5 @@ constexpr struct {
     { 0x83abeb26f08d7645ull, 0xb2ca09327a14ba95ull, imoq_holiday_post, 119652, 730332 },
     { 0xe9c4c8d9d49c7741ull, 0x2ccd42afe583a636ull, imoq_holiday_snowman, 102236, 352383 },
     { 0xf9d24475955fab02ull, 0x557db68bc389643eull, imoq_holiday_snowbeast, 198596, 906880 },
+    { 0x4cf056738e43bae9ull, 0x6a0b7a18a02b59b9ull, imoq_holiday_hat, 101824, 791905 },
 };

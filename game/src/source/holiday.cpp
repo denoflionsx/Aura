@@ -20,6 +20,7 @@
 #include <vector>
 
 bool PC_HolidaySet(void* out, unsigned int* size, bool crisis); // port/ps2/holiday_set.cpp: the models' CCS file (the crisis towns')
+bool PC_HolidayHat(void* out, unsigned int* size); // Monsieur's hat's
 bool PC_HolidayPaints(); // port/ps2/holiday_textures.cpp: the town's textures are in season too
 
 namespace {
@@ -270,6 +271,33 @@ struct DecorDrawScratch {
     ccDrawModelParam param;
 };
 
+void DrawAt(ccModel* model, DecorDrawScratch* s)
+{
+    s->param.modifier = 0;
+    s->param.local_world = (float (*)[4][4])s->local_world;
+    s->param.layer = ccLayer::active;
+    s->param.view = s->param.layer->view;
+    s->param.env = ccDrawEnv::active;
+    s->param.transparency = 1.0f;
+    s->param.tex1 = *(ulong*)&s->param.env->tex1;
+    s->param.prim = 0x2C;
+    model->Draw(&s->param);
+}
+
+// Decoded from memory, as a file read whole is (filelib.cpp). Frees the file.
+ccStream* Decoded(char* file, unsigned int size)
+{
+    ccStreamReader* reader = new ccStreamReader;
+    reader->OpenDataSize(file, size);
+    ccStream* ccs = new ccStream(reader);
+    ccs->DecodeSetup();
+    delete reader;
+    ccs->reader = 0;
+    ccs->readBuff = 0;
+    ccFree(file);
+    return ccs;
+}
+
 struct Decor {
     ccModel* model;
     sceVu0FMATRIX matrix;
@@ -345,15 +373,7 @@ HOLIDAY* HOLIDAY::Create(int town, bool crisis)
     HOLIDAY* h = new HOLIDAY;
     h->impl->town = &kWinterTowns[town];
     h->impl->crisis = crisis;
-    // Decoded from memory, as a file read whole is (filelib.cpp).
-    ccStreamReader* reader = new ccStreamReader;
-    reader->OpenDataSize(file, size);
-    h->impl->ccs = new ccStream(reader);
-    h->impl->ccs->DecodeSetup();
-    delete reader;
-    h->impl->ccs->reader = 0;
-    h->impl->ccs->readBuff = 0;
-    ccFree(file);
+    h->impl->ccs = Decoded(file, size);
 
     for (size_t i = 0; i < h->impl->town->count; i++) {
         const Place& p = h->impl->town->places[i];
@@ -451,15 +471,7 @@ void HOLIDAY::Draw()
             s->local_world[2][0] += impl->off[0] / 90.0f;
             s->local_world[2][1] += impl->off[1] / 90.0f;
         }
-        s->param.modifier = 0;
-        s->param.local_world = (float (*)[4][4])s->local_world;
-        s->param.layer = ccLayer::active;
-        s->param.view = s->param.layer->view;
-        s->param.env = ccDrawEnv::active;
-        s->param.transparency = 1.0f;
-        s->param.tex1 = *(ulong*)&s->param.env->tex1;
-        s->param.prim = 0x2C;
-        d.model->Draw(&s->param);
+        DrawAt(d.model, s);
         ccSpadFree(s);
     }
 
@@ -482,4 +494,43 @@ void HOLIDAY::Draw()
         }
         f.eff->Draw(f.pos, 0);
     }
+}
+
+HOLIDAY_HAT::HOLIDAY_HAT(ccStream* stream)
+    : ccs(stream)
+    , model(new ccModel((ccModelChunk*)stream->GetChunkAdrsF("MDL_hat", 0)))
+{
+}
+
+HOLIDAY_HAT* HOLIDAY_HAT::Create()
+{
+    unsigned int size = 0;
+    if (imoq_holiday() != PC_HOLIDAY_WINTER || !PC_HolidayHat(nullptr, &size)) {
+        return nullptr;
+    }
+    char* file = static_cast<char*>(ccMemalign(0x40, size));
+    if (!PC_HolidayHat(file, &size)) {
+        ccFree(file);
+        return nullptr;
+    }
+    return new HOLIDAY_HAT(Decoded(file, size));
+}
+
+HOLIDAY_HAT::~HOLIDAY_HAT()
+{
+    delete model;
+    delete ccs;
+}
+
+// It stretches and turns with him.
+void HOLIDAY_HAT::Draw(const sceVu0FMATRIX wearer)
+{
+    constexpr float kBrow = 130.0f; // the hat's edge, over his eyebrows
+    DecorDrawScratch* s = static_cast<DecorDrawScratch*>(ccSpadAlloc(sizeof(DecorDrawScratch)));
+    sceVu0CopyMatrix(s->local_world, const_cast<float(*)[4]>(wearer));
+    for (int k = 0; k < 3; k++) {
+        s->local_world[3][k] += wearer[2][k] * kBrow;
+    }
+    DrawAt(model, s);
+    ccSpadFree(s);
 }
