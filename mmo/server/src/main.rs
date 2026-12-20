@@ -205,6 +205,8 @@ struct Args {
     /// Messages to Discord (webhook.rs): everyone's channel, the staff's, and whether the first
     /// hears who comes and goes.
     webhook: Option<webhook::Address>,
+    /// The players' milestones, if not in everyone's.
+    progress_webhook: Option<webhook::Address>,
     staff_webhook: Option<webhook::Address>,
     webhook_joins: bool,
     /// The chat joined with a Discord channel (bridge.rs): the host's bot, the channel, and which way.
@@ -226,7 +228,7 @@ fn usage() -> ! {
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
          \x20               [--panel-port N] [--panel-bind IPv4]\n\
-         \x20               [--webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
+         \x20               [--webhook URL] [--progress-webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
          \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game] [--discord-role ID]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
@@ -241,7 +243,7 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
-    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "staff-webhook",
+    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "progress-webhook", "staff-webhook",
     "discord-bot-token", "discord-channel", "discord-chat", "discord-role",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
@@ -267,7 +269,7 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
             match v.to_ascii_lowercase().as_str() {
                 "true" | "yes" | "on" | "1" => out.push(format!("--{k}")),
                 "false" | "no" | "off" | "0" => {}
-                _ if k.contains("webhook") => return Err(format!("line {}: {k} takes true or false (a webhook's address goes in webhook or staff-webhook)", n + 1)),
+                _ if k.contains("webhook") => return Err(format!("line {}: {k} takes true or false (a webhook's address goes in webhook, progress-webhook or staff-webhook)", n + 1)),
                 _ => return Err(format!("line {}: {k} takes true or false, not {v}", n + 1)),
             }
         } else {
@@ -314,6 +316,7 @@ impl Default for Args {
             panel_port: None,
             panel_bind: std::net::Ipv4Addr::LOCALHOST,
             webhook: None,
+            progress_webhook: None,
             staff_webhook: None,
             webhook_joins: false,
             discord_token: None,
@@ -402,6 +405,7 @@ fn args() -> Args {
             "--panel-port" => a.panel_port = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
             "--panel-bind" => a.panel_bind = v().parse().unwrap_or_else(|_| usage()),
             "--webhook" => a.webhook = webhook_option("webhook", &v()),
+            "--progress-webhook" => a.progress_webhook = webhook_option("progress-webhook", &v()),
             "--staff-webhook" => a.staff_webhook = webhook_option("staff-webhook", &v()),
             "--webhook-joins" => a.webhook_joins = true,
             "--discord-bot-token" => a.discord_token = discord_option(&v(), bridge::Token::parse, "discord-bot-token isn't a bot's token (discord.com/developers: your application, Bot, Reset Token)"),

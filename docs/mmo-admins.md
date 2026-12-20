@@ -87,6 +87,7 @@ unknown option stops the server with the file's line number.
 | `panel-bind IPv4` | 127.0.0.1 | the address it listens on: this machine's alone |
 | `webhook URL` | none | a Discord webhook for [messages to everyone](#messages-to-discord) |
 | `webhook-joins` | false | who comes and goes is posted there too |
+| `progress-webhook URL` | `webhook` | a Discord webhook for story bosses beaten and volumes finished |
 | `staff-webhook URL` | none | a Discord webhook for the staff's channel |
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
@@ -388,6 +389,7 @@ in `imoq_mmo.ini`:
 ```
 webhook = https://discord.com/api/webhooks/...
 webhook-joins = true
+progress-webhook = https://discord.com/api/webhooks/...
 staff-webhook = https://discord.com/api/webhooks/...
 ```
 
@@ -395,9 +397,10 @@ staff-webhook = https://discord.com/api/webhooks/...
 |---|---|
 | `webhook` | the server opening, stopping and restarting (with the warning before it), story bosses beaten and volumes finished, with the players' character names. A boss's name is hidden until clicked |
 | `webhook-joins` | in the same channel, who enters The World and who leaves, and how many are on |
+| `progress-webhook` | story bosses beaten and volumes finished, in a channel of their own. Then they no longer go to `webhook`. Left out, they do |
 | `staff-webhook` | what staff did in the game's chat, on the console and on the panel, sign-ins to the panel, banned players turned away, places and scripts that failed, failed backups, new server versions |
 
-Use either or both. Give `staff-webhook` a channel only your staff can see: it names players and
+Use any of them, each alone or together. Give `staff-webhook` a channel only your staff can see: it names players and
 says why they were banned or muted.
 
 Keep the addresses to yourself: whoever has one can post to its channel. The server's log never
