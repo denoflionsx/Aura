@@ -1020,7 +1020,9 @@ int main(int argc, char** argv)
         return r;
     }
     if (std::getenv("IMOQ_VIF_SELFTEST")) {
-        return ps2::vif::unpack_selftest() ? 1 : 0;
+        const int r = ps2::vif::unpack_selftest() ? 1 : 0;
+        host::shutdown(); // (else the sound's thread outlives what it uses)
+        return r;
     }
     if (args.assets.empty() && std::getenv("IMOQ_ASSETS")) {
         args.assets = std::getenv("IMOQ_ASSETS");

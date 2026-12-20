@@ -901,7 +901,11 @@ void draw_mods()
     if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); look_again(); }
     auto folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
-    if (rows.empty()) ImGui::TextWrapped("%s", kAddMods ? TR("overlay.no_mods_yet_add_one", "No mods yet. The button below adds one from its .zip file.") : TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
+    if (rows.empty()) {
+        if (!folder.empty()) {
+            ImGui::TextWrapped("%s", kAddMods ? TR("overlay.no_mods_yet_add_one", "No mods yet. The button below adds one from its .zip file.") : TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
+        }
+    }
     else if (ImGui::BeginTable("mods", kAddMods ? 5 : 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit,
                  ImVec2(0, std::min(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f, (static_cast<float>(rows.size()) + 1.5f) * ImGui::GetFrameHeightWithSpacing())))) {
         ImGui::TableSetupColumn(TR("overlay.on", "On")); ImGui::TableSetupColumn(TR("overlay.order", "Order"));
@@ -1190,7 +1194,7 @@ void draw_menu()
     ui_mods::draw_menu();
 #endif
     const char* hint = sControllerMenu ? TR("overlay.d_pad_move_l3_r3_close", "D-pad  Move  |  L3 + R3  Close") : TR("overlay.or_l3_r3_menu_f2_graphics", "` or L3 + R3  Menu  |  F2  Graphics");
-    const float hint_x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2;
+    const float hint_x = touch::in_use() ? 0.0f : ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2;
     if (hint_x > ImGui::GetCursorPosX()) {
         ImGui::SameLine(hint_x);
         ImGui::TextDisabled("%s", hint);
@@ -1658,11 +1662,16 @@ std::string key_use(int sc, int mods)
     return "";
 }
 
+static bool g_keyboard_hidden = false; // a phone's on-screen keyboard was put away
+
 void event(const SDL_Event& e)
 {
     if (!g_ready) return;
     if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
         g_dpi_dirty = true;
+    }
+    if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) {
+        g_keyboard_hidden = true;
     }
     const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
@@ -1882,6 +1891,12 @@ void frame()
         else {
             Close_Panels();
             sFocusToolbar = true;
+        }
+    }
+    if (g_keyboard_hidden) {
+        g_keyboard_hidden = false;
+        if (ImGui::GetIO().WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
+            ImGui::ClearActiveID(); // (the next tap in the box asks for the keyboard again)
         }
     }
     const bool hud_edit = settings::get().hud_edit_mode;

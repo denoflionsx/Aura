@@ -12,6 +12,7 @@
 #include "ps2/auto_attack.h"
 #include "ps2/pointer.h"
 #include "ps2/ps2.h"
+#include "ps2/text_input.h"
 
 #include <imgui.h>
 
@@ -329,6 +330,10 @@ void lift(const Finger& f, bool cancelled)
         g_dpad = 0;
     }
     else if (!f.moved && !cancelled && (f.kind == LOOK || f.kind == STICK) && game_has_pointer()) {
+        if (ps2::text::wanted() && SDL_HasScreenKeyboardSupport() && !SDL_ScreenKeyboardShown(g_window)) {
+            SDL_StopTextInput(g_window); // (the keyboard was put away: a tap brings it back)
+            SDL_StartTextInput(g_window);
+        }
         float x, y;
         if (host::picture_point(f.x, f.y, &x, &y)) {
             ps2::pointer::click(x, y);
@@ -413,6 +418,11 @@ bool visible()
     constexpr bool kAuto = false;
 #endif
     return g_window && (g_mode == ON || (g_mode == AUTO && kAuto)) && g_touching && !overlay::wants_pointer() && !overlay::screen_up();
+}
+
+bool in_use()
+{
+    return g_window && g_touching && g_mode != OFF;
 }
 
 bool event(const SDL_Event& e)

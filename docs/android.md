@@ -10,6 +10,8 @@ Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
 - In menus: tap a row to choose it, drag to scroll.
 - The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
 - Using a controller hides the controls; a touch brings them back.
+- Typing: the phone's keyboard opens for a name or a window's text box. Put away, it comes back with a tap
+  (in a window: on the box).
 
 **Game → Controller** has their size and when they show. On a computer with a touch screen, set
 **On-screen controls** to *After any touch*.

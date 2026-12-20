@@ -376,8 +376,8 @@ void run()
 
 bool available()
 {
-#ifdef __EMSCRIPTEN__
-    return false; // (a web page can't reach the Discord app)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    return false; // (a web page or an Android app can't reach the Discord app)
 #else
     return *application() != 0;
 #endif

@@ -19,6 +19,7 @@ bool event(const SDL_Event& e);
 void update();
 
 bool visible();
+bool in_use(); // the last input was a finger's (the controls may be hidden behind a window)
 // What the fingers hold: the pad's buttons (PS2 bits) and the left stick (-1..1 each way).
 uint16_t buttons();
 void stick(float* x, float* y);
