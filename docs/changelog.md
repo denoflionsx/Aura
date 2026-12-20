@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-20
+- Aura is an Android app too, for phones with Android 10 or newer: on-screen controls or a controller, online play, and mods. Get it from the download page.
 - Mac Anu is decorated for winter from December 1 to January 6: Christmas trees, strings of lights, wreaths, a snowman by the gate, snow on the ground and falling snow. It works with HD texture packs. To turn it off, or have it all year: PC Settings, Display, Holiday decorations, then restart.
 - Dun Loireag is decorated for winter too, with lantern posts at its bridges and a snow Grunty at the ranch.
 - Carmina Gadelica is decorated too: lights along its streets, a big tree against the skyline, and a family of snowmen.

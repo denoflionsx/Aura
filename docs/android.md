@@ -47,7 +47,7 @@ signed with the same key. It goes in `~/.config/aura/android-release.keystore`, 
 (`AURA_ANDROID_KEY` names another place). Keep a copy of both somewhere safe, and never in the repository: with
 the key lost, players would have to uninstall the app, and lose their saves, to get another version.
 
-The second makes `dist/Aura-VERSION-android-arm64.apk`: without the testing switches, and without `args` (below).
+The second makes `dist/Aura-VERSION-android-arm64.apk` (`tools/release.py` includes it): without the testing switches, and without `args` (below).
 Its licenses are in the app and in `dist/licenses`, and the library with its symbols beside it.
 
 A debug build's key is another one. To move a phone from a debug build of this computer to the release and keep its

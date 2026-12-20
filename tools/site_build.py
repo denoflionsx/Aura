@@ -21,7 +21,7 @@ PLAYER = ("index.html", "boot.js", "audio_worklet.js", "zip.js", "imoq.js", "imo
 def downloads(site, page, manifest, key):
     release = package.read_manifest(manifest)
     shutil.copy2(manifest, site)
-    for platform in package.TARGETS:
+    for platform in (*package.TARGETS, package.ANDROID):
         if platform not in release:
             continue
         item = release[platform]
