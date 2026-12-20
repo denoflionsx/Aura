@@ -4126,6 +4126,137 @@ void write_if_changed(const fs::path& path, const std::string& text)
     write_text(path, text);
 }
 
+// A new material's image and what the plan gives it: the size and format of the game's copy and
+// its places in GS memory.
+struct NewTexture {
+    std::string name;
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    int tw = 0, th = 0;
+    bool direct = false; // 32-bit colour, no palette
+    std::pair<long long, long long> at { 0, 0 }, clut_at { 0, 0 };
+};
+
+// The larger image drawn in the game copy's place is its size times this (2 to 8; 1: none kept).
+int hd_factor(const NewTexture& t, int tw, int th)
+{
+    return std::max(1, std::min({ 8, t.w / tw, t.h / th }));
+}
+
+// Sizes, formats and places for all of a file's new textures together, in the pages (448-511, a
+// body's 512 KB: x 896 on) `used` leaves free. Each has its image's own sides (powers of two, 8 to
+// 512; an image of powers of two larger than that keeps its shape), 8-bit with a palette. When they
+// don't all fit, some are halved, both sides alike: those that keep the most of the images as
+// drawn (hd_factor), then the largest copies, the first textures before the later ones. (Placed
+// one by one, the first took what it liked and the last found no room, and a texture halved on
+// one side only lost its large image.) Then 32-bit colour for an image of more than 256 colours
+// that has no larger one to draw, where the room allows it. False: no room.
+bool plan_textures(std::vector<NewTexture>& all, const std::set<int>& used)
+{
+    auto place = [](std::set<int>& taken, int count, std::pair<long long, long long>* at) {
+        for (int p = 448; p + count <= 512; p++) {
+            int q = p;
+            while (q < p + count && !taken.count(q)) {
+                q++;
+            }
+            if (q == p + count) {
+                for (q = p; q < p + count; q++) {
+                    taken.insert(q);
+                }
+                *at = { (p / 32) * 64, (p % 32) * 32 };
+                return true;
+            }
+        }
+        return false;
+    };
+    auto place_all = [&] {
+        std::set<int> taken = used;
+        for (NewTexture& t : all) {
+            if (!place(taken, gs_texture_pages(t.direct ? 0x00 : 0x13, t.tw, t.th), &t.at) || (!t.direct && !place(taken, 1, &t.clut_at))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (NewTexture& t : all) {
+        auto power = [](int n) { return (n & (n - 1)) == 0; };
+        int down = 1;
+        while (power(t.w) && power(t.h) && std::max(t.w, t.h) / down > 512) {
+            down *= 2;
+        }
+        t.tw = floor_pow2(std::max(8, t.w / down), 512);
+        t.th = floor_pow2(std::max(8, t.h / down), 512);
+        t.direct = false;
+    }
+    if (!place_all()) {
+        struct Choice {
+            double drawn = -1, copy = 0; // (drawn < 0: no such choice)
+            std::vector<std::pair<int, int>> sizes;
+        };
+        int room = 0;
+        for (int p = 448; p < 512; p++) {
+            room += !used.count(p);
+        }
+        // The best choice for the textures so far in at most n pages, for each n.
+        std::vector<Choice> best(static_cast<size_t>(room) + 1);
+        for (Choice& c : best) {
+            c.drawn = 0;
+        }
+        for (const NewTexture& t : all) {
+            std::vector<Choice> next(best.size());
+            for (int tw = t.tw, th = t.th;; tw = std::max(8, tw / 2), th = std::max(8, th / 2)) {
+                int pages = gs_texture_pages(0x13, tw, th) + 1, f = hd_factor(t, tw, th);
+                double copy = static_cast<double>(tw) * th, drawn = std::min(1.0, copy * f * f / (static_cast<double>(t.w) * t.h));
+                for (size_t n = static_cast<size_t>(pages); n < best.size(); n++) {
+                    const Choice& b = best[n - static_cast<size_t>(pages)];
+                    Choice& c = next[n];
+                    if (b.drawn < 0) {
+                        continue;
+                    }
+                    double d = b.drawn + drawn, k = b.copy + copy;
+                    bool better = c.drawn < 0 || d > c.drawn + 1e-9 || (d > c.drawn - 1e-9 && (k > c.copy || (k == c.copy && b.sizes > std::vector<std::pair<int, int>>(c.sizes.begin(), c.sizes.end() - 1))));
+                    if (better) {
+                        c.drawn = d;
+                        c.copy = k;
+                        c.sizes = b.sizes;
+                        c.sizes.push_back({ tw, th });
+                    }
+                }
+                if (tw == 8 && th == 8) {
+                    break;
+                }
+            }
+            best = std::move(next);
+        }
+        // (The free pages may lie apart: a choice that can't be placed gives way to a smaller one.)
+        bool placed = false;
+        for (size_t n = best.size(); n-- > 0 && !placed;) {
+            if (best[n].drawn < 0) {
+                break;
+            }
+            for (size_t i = 0; i < all.size(); i++) {
+                std::tie(all[i].tw, all[i].th) = best[n].sizes[i];
+            }
+            placed = place_all();
+        }
+        if (!placed) {
+            return false;
+        }
+    }
+    for (NewTexture& t : all) {
+        std::vector<uint8_t> pixels = t.tw == t.w && t.th == t.h ? t.rgba : resample(t.rgba, t.w, t.h, t.tw, t.th);
+        std::set<std::array<uint8_t, 4>> distinct;
+        for (size_t i = 0; i + 3 < pixels.size() && distinct.size() <= 256; i += 4) {
+            distinct.insert({ pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3] });
+        }
+        t.direct = distinct.size() > 256 && hd_factor(t, t.tw, t.th) < 2;
+        if (t.direct && !place_all()) {
+            t.direct = false;
+        }
+    }
+    return place_all();
+}
+
 // The glTF materials of these files that need a CCS material of their own, made (or made again)
 // in the folder's ccs.json and textures/: glTF material name -> CCS material id.
 std::map<std::string, long long> new_materials(const fs::path& directory, const std::vector<std::pair<fs::path, Doc>>& docs)
@@ -4135,18 +4266,23 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
     std::string before = read_text(manifest_path);
     Json manifest = parse(before);
     Json& chunks = *manifest.find("chunks");
-    Json* index = nullptr;
-    for (Json& c : chunks.items()) {
-        if (c.at("type").str() == "Index") {
-            index = &c;
+    auto find_index = [&]() -> Json* {
+        for (Json& c : chunks.items()) {
+            if (c.at("type").str() == "Index") {
+                return &c;
+            }
         }
-    }
+        return nullptr;
+    };
+    Json* index = find_index();
+    std::vector<NewTexture> all;
+    std::set<std::string> seen;
     for (const auto& [gltf_path, doc] : docs) {
         const Json* materials = doc.gltf.find("materials");
         for (size_t m = 0; materials && m < materials->size(); m++) {
             const Json& material = (*materials)[m];
             std::string name = material.has("name") ? material.at("name").str() : "material" + std::to_string(m);
-            if (material_name(name) || made.count(name)) {
+            if (material_name(name) || !seen.insert(name).second) {
                 continue;
             }
             Bytes png = material_image(doc, gltf_path.parent_path(), material);
@@ -4156,12 +4292,61 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             if (!index) {
                 throw std::runtime_error("ccs.json has no Index chunk for new material '" + name + "'");
             }
-            int w = 0, h = 0;
-            std::vector<uint8_t> rgba;
+            NewTexture t;
+            t.name = name;
             std::string why;
-            if (!png_rgba(png, &w, &h, &rgba, &why)) {
+            if (!png_rgba(png, &t.w, &t.h, &t.rgba, &why)) {
                 throw std::runtime_error("material '" + name + "': its image isn't a PNG this reads (" + why + "); save textures as PNG");
             }
+            all.push_back(std::move(t));
+        }
+    }
+    if (all.empty()) {
+        return made;
+    }
+    // Pages: the file's other textures and palettes keep theirs.
+    std::set<int> used;
+    {
+        std::set<std::string> ours;
+        for (const NewTexture& t : all) {
+            ours.insert("TEX_" + chunk_label(t.name));
+            ours.insert("CLT_" + chunk_label(t.name));
+        }
+        const Json& objects = index->at("objects");
+        auto is_ours = [&](long long id) {
+            const Json& o = objects[static_cast<size_t>(id)];
+            return ours.count(o.is_string() ? o.str() : o.at("name").str()) != 0;
+        };
+        for (const Json& c : chunks.items()) {
+            const std::string& type = c.at("type").str();
+            if ((type != "Texture" && type != "Clut") || !c.has("x") || is_ours(c.at(type == "Texture" ? "texture" : "clut").as_int())) {
+                continue;
+            }
+            int count = 1; // (a palette: 256 colours at most, 1 KB)
+            if (type == "Texture" && c.has("images")) {
+                int iw = 0, ih = 0;
+                std::vector<uint8_t> ignored;
+                std::string data = read_text(directory / safe_relative(c.at("images")[0].at("image").str()));
+                if (png_rgba(Bytes(data.begin(), data.end()), &iw, &ih, &ignored, nullptr)) {
+                    count = gs_texture_pages(static_cast<int>(c.at("psm").as_int()), iw, ih);
+                }
+            }
+            auto [a, b] = pages_of(c.at("x").as_int(), c.at("y").as_int(), count);
+            for (int p = a; p < b; p++) {
+                used.insert(p);
+            }
+        }
+    }
+    if (!plan_textures(all, used)) {
+        throw std::runtime_error("no room in the texture area for the textures of its " + std::to_string(all.size()) + " new materials");
+    }
+    {
+        for (const NewTexture& t : all) {
+            const std::string& name = t.name;
+            const int w = t.w, h = t.h, tw = t.tw, th = t.th;
+            const bool direct = t.direct;
+            const std::vector<uint8_t>& rgba = t.rgba;
+            index = find_index(); // (the chunks put in for the one before moved it)
             std::string label = chunk_label(name);
             // Ids: the names' places in the index, added after the last when new.
             Json& objects = *index->find("objects");
@@ -4192,91 +4377,14 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 return static_cast<long long>(objects.size() - 1);
             };
             long long mat_id = add("MAT_" + label), tex_id = add("TEX_" + label), clut_id = id_of("CLT_" + label); // (made below for an 8-bit one)
-            // Pages: the file's other textures and palettes keep theirs.
-            std::set<int> used;
-            size_t last = 0;
+            size_t last = 0; // (the last of the file's textures, palettes and materials)
             for (size_t i = 0; i < chunks.size(); i++) {
-                const Json& c = chunks[i];
-                const std::string& type = c.at("type").str();
-                if (type != "Texture" && type != "Clut" && type != "Material") {
-                    continue;
-                }
-                last = i;
-                if ((type == "Texture" && c.at("texture").as_int() == tex_id) || (type == "Clut" && c.at("clut").as_int() == clut_id) || !c.has("x")) {
-                    continue;
-                }
-                int count = 1; // (a palette: 256 colours at most, 1 KB)
-                if (type == "Texture" && c.has("images")) {
-                    int iw = 0, ih = 0;
-                    std::vector<uint8_t> ignored;
-                    std::string data = read_text(directory / safe_relative(c.at("images")[0].at("image").str()));
-                    if (png_rgba(Bytes(data.begin(), data.end()), &iw, &ih, &ignored, nullptr)) {
-                        count = gs_texture_pages(static_cast<int>(c.at("psm").as_int()), iw, ih);
-                    }
-                }
-                auto [a, b] = pages_of(c.at("x").as_int(), c.at("y").as_int(), count);
-                for (int p = a; p < b; p++) {
-                    used.insert(p);
+                const std::string& type = chunks[i].at("type").str();
+                if (type == "Texture" || type == "Clut" || type == "Material") {
+                    last = i;
                 }
             }
-            auto place = [&](int count) {
-                for (int p = 448; p + count <= 512; p++) {
-                    bool free = true;
-                    for (int q = p; q < p + count && free; q++) {
-                        free = !used.count(q);
-                    }
-                    if (free) {
-                        for (int q = p; q < p + count; q++) {
-                            used.insert(q);
-                        }
-                        return std::pair<long long, long long>((p / 32) * 64, (p % 32) * 32);
-                    }
-                }
-                throw std::runtime_error("material '" + name + "': no room left in the texture area for its texture");
-            };
-            // The size and format: the image's own sides (powers of two, 8 to 512) at 32-bit colour
-            // when it has more than 256 colours, else 8-bit with a palette; halved, the longer side
-            // first, until it fits the pages left (a body's are uploaded into 512 KB, x 896 on).
-            int tw = floor_pow2(w, 512), th = floor_pow2(h, 512);
-            bool direct = false;
-            std::vector<uint8_t> pixels;
-            for (;;) {
-                pixels = tw == w && th == h ? rgba : resample(rgba, w, h, tw, th);
-                std::set<std::array<uint8_t, 4>> distinct;
-                for (size_t i = 0; i + 3 < pixels.size() && distinct.size() <= 256; i += 4) {
-                    distinct.insert({ pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3] });
-                }
-                auto fits = [&](std::vector<int> counts) {
-                    std::set<int> saved = used;
-                    bool ok = true;
-                    try {
-                        for (int n : counts) {
-                            place(n);
-                        }
-                    }
-                    catch (const std::runtime_error&) {
-                        ok = false;
-                    }
-                    used = saved;
-                    return ok;
-                };
-                if (distinct.size() > 256 && fits({ gs_texture_pages(0x00, tw, th) })) {
-                    direct = true;
-                    break;
-                }
-                if (fits({ gs_texture_pages(0x13, tw, th), 1 })) {
-                    break;
-                }
-                if (tw == 8 && th == 8) {
-                    throw std::runtime_error("material '" + name + "': no room left in the texture area for its texture");
-                }
-                if (tw >= th && tw > 8) {
-                    tw /= 2;
-                }
-                else {
-                    th /= 2;
-                }
-            }
+            std::vector<uint8_t> pixels = tw == w && th == h ? rgba : resample(rgba, w, h, tw, th);
             size_t colours = 0;
             IndexedImage img;
             // The palette in index order, as the disc's are kept: entry i draws index i in the
@@ -4289,11 +4397,8 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             if (!direct && clut_id < 0) {
                 clut_id = add("CLT_" + label);
             }
-            auto [tx, ty] = place(gs_texture_pages(direct ? 0x00 : 0x13, tw, th));
-            long long cx = 0, cy = 0;
-            if (!direct) {
-                std::tie(cx, cy) = place(1);
-            }
+            const auto [tx, ty] = t.at;
+            const auto [cx, cy] = t.clut_at;
             fs::create_directories(directory / "textures");
             std::string image_rel = "textures/TEX_" + label + ".png";
             fs::path tmp = directory / "textures" / ("TEX_" + label + ".png.new");
@@ -4317,7 +4422,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             // place. Its side is the game's times a whole factor (2 to 8), as a pack's.
             std::string hd_rel;
             if (!direct) {
-                int factor = std::min({ 8, w / tw, h / th });
+                int factor = hd_factor(t, tw, th);
                 fs::path hd_path = directory / "textures" / ("TEX_" + label + ".hd.png");
                 std::error_code ec;
                 if (factor >= 2) {
@@ -4391,7 +4496,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             made[name] = mat_id;
             std::string format = direct ? std::string("32-bit colour") : std::to_string(colours) + " colours";
             if (!hd_rel.empty()) {
-                format += ", drawn at " + std::to_string(std::min({ 8, w / tw, h / th }) * tw) + "x" + std::to_string(std::min({ 8, w / tw, h / th }) * th) + " by the Vulkan renderer";
+                format += ", drawn at " + std::to_string(hd_factor(t, tw, th) * tw) + "x" + std::to_string(hd_factor(t, tw, th) * th) + " by the Vulkan renderer";
             }
             ps2_log("[blender] %s: material '%s' made from its image (%dx%d of %dx%d, %s): MAT_%s %lld, texture at %lld,%lld",
                 directory.filename().u8string().c_str(), name.c_str(), tw, th, w, h, format.c_str(), label.c_str(), mat_id, tx, ty);

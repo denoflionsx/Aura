@@ -718,10 +718,16 @@ before going on with the whole conversion.
    holds the particle effects' and the font's textures, uploaded once, so a body's new textures
    must stay out of it (item 1 placed new materials from x 768 and could overwrite them: fixed).
    So per body there are about 440 KB beside Kite's own: a 256 x 256 32-bit texture (256 KB) or a
-   512 x 512 8-bit one fits, a 512 x 512 32-bit one (1 MB) doesn't. A new material from Blender
-   keeps its image's sides (powers of two, up to 512), 32-bit when it has more than 256 colours and
-   that fits, else 8-bit, halved (the longer side first) until it fits the pages left; the log
-   says what it chose. Shared looks (ILB2) take 32-bit and 512-pixel textures, on pages from x 896
+   512 x 512 8-bit one fits, a 512 x 512 32-bit one (1 MB) doesn't. The new materials from Blender
+   are given their room together (`plan_textures`): each keeps its image's sides (powers of two, up
+   to 512; a larger image of powers of two keeps its shape), 8-bit with a palette. If they don't all
+   fit, some are halved, both sides alike, so that as much as possible of the images is still drawn
+   at full size (*Imported textures at full size*: up to 8 times the game's copy), then so that the
+   copies are as large as they can be. An image of more than 256 colours with no larger one to draw
+   is 32-bit when there's room. The log says what each got. (Until 2026-12-20 they were placed one
+   after another: a body, a head, eyes and a mouth of 2048 pixels each had the body take half the
+   room, the head and eyes halved on one side only, which cost them their full-size images, and none
+   left for the mouth, so the import failed. Now all four are drawn at full size.) Shared looks (ILB2) take 32-bit and 512-pixel textures, on pages from x 896
    (or where the game's own texture was). Bigger still would need the renderer to take textures
    from their chunks instead of GS memory (the records-only renderer of the GS retirement).
    Checked: a 256 x 256 rainbow image stored 32-bit and a 512 x 512 one stored 8-bit draw on
