@@ -104,6 +104,55 @@ const Place kDunLoireagWinter[] = {
     { "MDL_wreath", 3100.0f, 2290.0f, 425.0f, 270.0f },
 };
 
+// Carmina Gadelica, a city at night. Its streets are 1200 wide and flat at 0, a pillar every 1200 along
+// their walls: the north-south one from the shop at y 10300 to the plaza at -3600, the west one at
+// y 6000. The big tree is behind the south plaza, the snowmen at the east end. Solid things keep off
+// the Grunty races' paths (town03's DMY_markers).
+const Place kCarminaGadelicaWinter[] = {
+    { "MDL_lights", 0.0f, -2400.0f, 602.0f, 0.0f, 0.9f },
+    { "MDL_post", -540.0f, -2400.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", 540.0f, -2400.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", 0.0f, 1200.0f, 602.0f, 0.0f, 0.9f },
+    { "MDL_post", -540.0f, 1200.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", 540.0f, 1200.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", 0.0f, 3600.0f, 602.0f, 0.0f, 0.9f },
+    { "MDL_post", -540.0f, 3600.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", 540.0f, 3600.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", 0.0f, 7200.0f, 602.0f, 0.0f, 0.9f },
+    { "MDL_post", -540.0f, 7200.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", 540.0f, 7200.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", -2400.0f, 6000.0f, 602.0f, 90.0f, 0.9f },
+    { "MDL_post", -2400.0f, 5460.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_post", -2400.0f, 6540.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_lights", -4800.0f, 6000.0f, 602.0f, 90.0f, 0.9f },
+    { "MDL_post", -4800.0f, 5460.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_post", -4800.0f, 6540.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_bigtree", 0.0f, -4290.0f, 0.0f, 20.0f },
+    { "MDL_tree", -540.0f, 8830.0f, 0.0f, 12.0f, 1.1f },
+    { "MDL_tree", 540.0f, 8830.0f, 0.0f, 338.0f, 1.1f },
+    { "MDL_tree", -4160.0f, 5430.0f, 0.0f, 70.0f },
+    { "MDL_tree", -3040.0f, 5430.0f, 0.0f, 200.0f },
+    { "MDL_tree", -4160.0f, 6570.0f, 0.0f, 310.0f },
+    { "MDL_tree", -3040.0f, 6570.0f, 0.0f, 25.0f },
+    { "MDL_tree", 560.0f, 5440.0f, 0.0f, 40.0f },
+    { "MDL_tree", 560.0f, 6560.0f, 0.0f, 300.0f },
+    { "MDL_tree", -5330.0f, 5460.0f, 0.0f, 15.0f },
+    { "MDL_tree", -5330.0f, 6540.0f, 0.0f, 330.0f },
+    { "MDL_snowman", 3600.0f, -4320.0f, 0.0f, 170.0f },
+    { "MDL_snowman", 3740.0f, -4300.0f, 0.0f, 200.0f, 0.75f },
+    { "MDL_snowman", 3470.0f, -4330.0f, 0.0f, 150.0f, 0.55f },
+    { "MDL_wreath", -405.0f, 10272.0f, 360.0f, 0.0f },
+    { "MDL_wreath", 405.0f, 10272.0f, 360.0f, 0.0f },
+    { "MDL_wreath", -4005.0f, 7870.0f, 360.0f, 0.0f },
+    { "MDL_wreath", -3195.0f, 7870.0f, 360.0f, 0.0f },
+    { "MDL_wreath", -4005.0f, 4130.0f, 360.0f, 180.0f },
+    { "MDL_wreath", -3195.0f, 4130.0f, 360.0f, 180.0f },
+    { "MDL_wreath", -6668.0f, 5595.0f, 360.0f, 90.0f },
+    { "MDL_wreath", -6668.0f, 6405.0f, 360.0f, 90.0f },
+    { "MDL_wreath", 1870.0f, 5595.0f, 360.0f, 270.0f },
+    { "MDL_wreath", 1870.0f, 6405.0f, 360.0f, 270.0f },
+};
+
 // The root towns that have decorations, by their number; fog: their sky's, with snow in it (R | G << 8 | B << 16).
 struct Town {
     const Place* places;
@@ -113,6 +162,7 @@ struct Town {
 const Town kWinterTowns[] = {
     { kMacAnuWinter, std::size(kMacAnuWinter), 0x4C | (0x50 << 8) | (0x66 << 16) },
     { kDunLoireagWinter, std::size(kDunLoireagWinter), 0xB8 | (0xC6 << 8) | (0xD8 << 16) },
+    { kCarminaGadelicaWinter, std::size(kCarminaGadelicaWinter), 0x12 | (0x1A << 8) | (0x2A << 16) },
 };
 
 struct DecorDrawScratch {

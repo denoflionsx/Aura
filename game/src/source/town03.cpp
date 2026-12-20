@@ -6,6 +6,7 @@
 #include "source/ccSaveData.h"
 #include "source/dungeon.h"
 #include "source/effect.h"
+#include "source/holiday.h"
 #include "source/player.h"
 #include "source/roottown.h"
 #include "source/sndlib.h"
@@ -395,6 +396,10 @@ ROOTTOWN03::ROOTTOWN03()
     b = 20;
 
     fogcolor = r | (g << 8) | (b << 16);
+    holiday = HOLIDAY::Create(townCode, saveData->crisis != 0);
+    if (holiday) {
+        fogcolor = holiday->FogColor(fogcolor);
+    }
     cc3d->SetFog(3000.0f, 15000.0f, 0.0f, 85.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
 
@@ -498,6 +503,8 @@ static ccObj* GetWaterObj(ccAnm* a)
 ROOTTOWN03::~ROOTTOWN03()
 {
     int i;
+
+    delete holiday;
 
     delete bg2[0];
     delete bg2[1];
@@ -940,6 +947,10 @@ void ROOTTOWN03::Draw()
                 modelArray[i]->DrawWithOutFog();
             }
         }
+    }
+
+    if (holiday) {
+        holiday->Draw();
     }
 
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it

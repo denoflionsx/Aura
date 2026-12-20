@@ -4,6 +4,8 @@
 #include "source/dungeon.h"
 #include "source/roottown.h"
 
+class HOLIDAY;
+
 class ROOTTOWN03 : public ROOTTOWN {
 public:
     /* 0x1B4 */ ccLayer* mapBaseLayer;
@@ -13,6 +15,7 @@ public:
     /* 0x1DC */ ccTexChunkDesc desc;
     /* 0x1F4 */ ccTexChunk* texChunk;
     /* 0x1F8 */ ccStream* effccs;
+    HOLIDAY* holiday = nullptr;
 
     ROOTTOWN03();
     ~ROOTTOWN03();
