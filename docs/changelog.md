@@ -15,6 +15,7 @@ can't be shown (it starts the game's colour codes).
 - Monsieur, the spirit of the Springs of Myst, wears a Christmas hat in the same season.
 - While the story has one of these towns corrupted, the decorations are corrupted as well: blue-green snow with code burning through it, and digits falling among the snowflakes.
 - The Aether interface mod is updated to 1.0.1: names over other players can show at any distance.
+- Aether 1.0.2: its Options and Save pages, and the other game menus it draws, are no longer nearly invisible.
 - The Mods window has an Add a mod button: choose a mod's .zip file and the game checks it and puts it in place. If you have that mod already, it asks first and keeps your old copy. Remove takes a mod out at the next start. Both need a restart.
 - UI mods in a .zip work. Before, most zips showed in the list but their scripts never ran, unless you unpacked them.
 - Android: the first save on a new install no longer closes the game.
