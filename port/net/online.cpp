@@ -2402,6 +2402,7 @@ Shown shown()
     s.on = g_session && (g_config.host || g_session->connected());
     if (s.on) {
         s.server = g_config.host ? std::string() : g_config.listed_server;
+        s.session = s.server.empty() ? 0 : g_config.lobby_session;
         s.party = g_party.in && g_party.members.size() > 1 ? (int)g_party.members.size() : 0;
     }
     return s;
@@ -2409,8 +2410,9 @@ Shown shown()
 
 // The public lobby: the one the game uses unless told otherwise. Another may be someone's own, its
 // servers' names not for everyone.
-static bool public_lobby(const std::string& lobby)
+std::string public_lobby_address()
 {
+    ps2::HostAllocScope host;
     std::string known = net::kPublicLobby;
 #if IMOQ_TEST_SWITCHES
     // IMOQ_TEST_PUBLIC_LOBBY=ADDR: takes that one for it (the Discord status's tests).
@@ -2418,6 +2420,12 @@ static bool public_lobby(const std::string& lobby)
         known = test;
     }
 #endif
+    return known;
+}
+
+static bool public_lobby(const std::string& lobby)
+{
+    const std::string known = public_lobby_address();
     return lobby == known || lobby == known + ":" + std::to_string(net::kLobbyPort);
 }
 
@@ -2840,9 +2848,8 @@ bool host_session()
     return start(c);
 }
 
-bool join_lobby_session(const net::LobbySession& s)
+static bool join_session(const net::LobbySession& s, net::Config c)
 {
-    net::Config c = defaults();
     c.host = false;
     c.listed_server = s.server && public_lobby(c.lobby) ? s.name : std::string();
 #ifdef __EMSCRIPTEN__
@@ -2872,6 +2879,18 @@ bool join_lobby_session(const net::LobbySession& s)
     c.address = s.name; // shown as where we're joining
     ps2_log("[online] joining %s's session %u through the lobby %s", s.name.c_str(), s.id, c.lobby.c_str());
     return start(c);
+}
+
+bool join_lobby_session(const net::LobbySession& s)
+{
+    return join_session(s, defaults());
+}
+
+bool join_public_session(const net::LobbySession& s)
+{
+    net::Config c = defaults();
+    c.lobby = public_lobby_address();
+    return join_session(s, c);
 }
 
 bool active()

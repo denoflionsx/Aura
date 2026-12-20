@@ -87,4 +87,6 @@ float display_hz();
 // Platform name for logs.
 const char* name();
 
+void sign_in_joining(); // the desktop's The World page waits for a join it didn't start (desktop_world.cpp)
+
 } // namespace host

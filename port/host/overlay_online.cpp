@@ -5,6 +5,7 @@
 #include "host/overlay_online.h"
 
 #include "host/debug_overlay.h"
+#include "host/discord.h"
 #include "host/host.h"
 #include "host/input.h"
 #include "include/pc_hud.h"
@@ -13,6 +14,7 @@
 #include "net/online.h"
 #include "ps2/auto_attack.h"
 #include "ps2/game_hooks.h"
+#include "ps2/presence.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 
@@ -1064,6 +1066,152 @@ void draw_connection_notice()
         ImGui::TextColored(red, "%s", TR("windows.offline_disconnected", "Offline: disconnected"));
     }
     ImGui::End();
+}
+
+namespace {
+constexpr double kAskS = 90.0, kSaidS = 20.0; // (no answer in that time is a no)
+enum class Joining { None, Ask, Later, Started, Said };
+Joining g_joining = Joining::None;
+discord::Join g_join;
+std::string g_join_said;
+bool g_join_connected = false; // what's said is that it worked: gone once they're in The World
+bool g_join_playing = false; // asked while in The World: it joins once they've logged out
+double g_join_since = 0.0;
+
+void join_step(Joining to, std::string said = std::string())
+{
+    static const char* const kNames[] = { "none", "ask", "wait for the log out", "joining", "said" };
+    g_joining = to;
+    g_join_said = std::move(said);
+    g_join_connected = false;
+    g_join_since = ImGui::GetTime();
+    ps2_log("[online] a friend's Join: %s", kNames[static_cast<int>(to)]);
+}
+
+void join_go()
+{
+    if (!online::join_public_session(g_join.session)) {
+        join_step(Joining::Said, PC_LocFormat(TR("join.failed", "Couldn't join {0}: {1}"), { g_join.name, PC_LocGameToUi(online::status().failed) }));
+        return;
+    }
+#ifndef __EMSCRIPTEN__
+    host::sign_in_joining();
+#endif
+    join_step(Joining::Started);
+}
+
+bool in_the_world()
+{
+    imoq_presence p {};
+    return ps2::presence_get(&p) && p.playing;
+}
+} // namespace
+
+bool join_asking()
+{
+    return g_joining == Joining::Ask;
+}
+
+bool join_notice_update()
+{
+    discord::Join got;
+    if (discord::take_join(&got)) {
+        g_join = std::move(got);
+        const online::Shown on = online::shown();
+        const online::Status st = online::status();
+        if (!g_join.error.empty()) {
+            join_step(Joining::Said, g_join.error);
+        }
+        else if (on.on && on.session == g_join.session.id) {
+            join_step(Joining::Said, PC_LocFormat(TR("join.already", "You're already on {0}."), { g_join.name }));
+        }
+        else if ((g_join_playing = in_the_world()) || (st.active && st.failed.empty())) {
+            join_step(Joining::Ask);
+        }
+        else {
+            join_go();
+        }
+    }
+    const double here = ImGui::GetTime() - g_join_since;
+    if (g_joining == Joining::Later && !in_the_world()) {
+        join_go();
+    }
+    else if (g_joining == Joining::Started) {
+        const online::Status st = online::status();
+        if (!st.failed.empty()) {
+            join_step(Joining::Said, PC_LocFormat(TR("join.failed", "Couldn't join {0}: {1}"), { g_join.name, PC_LocGameToUi(st.failed) }));
+        }
+        else if (!st.active) {
+            join_step(Joining::None);
+        }
+        else if (st.connected) {
+            join_step(Joining::Said, PC_LocFormat(TR("join.connected", "Connected to {0}. Log in to The World to play."), { g_join.name }));
+            g_join_connected = true;
+        }
+    }
+    else if ((g_joining == Joining::Ask && here > kAskS) || (g_joining == Joining::Said && (here > kSaidS || (g_join_connected && in_the_world())))) {
+        join_step(Joining::None);
+    }
+    return g_joining != Joining::None;
+}
+
+void draw_join_notice()
+{
+    if (g_joining == Joining::None) {
+        return;
+    }
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    host::picture_window_rect(&rx, &ry, &rw, &rh);
+    const bool ask = g_joining == Joining::Ask;
+    ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * (ask ? 0.4f : 0.06f)), ImGuiCond_Always, ImVec2(0.5f, ask ? 0.5f : 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.75f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+    if (ImGui::Begin("##friend_join", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing)) {
+        ImGui::PushTextWrapPos(std::min(px(360), rw * 0.8f));
+        auto text = [](const std::string& s) { ImGui::TextWrapped("%s", s.c_str()); };
+        const ImVec2 wide(px(90), 0);
+        if (ask) {
+            ImGui::SetWindowFontScale(1.25f);
+            text(PC_LocFormat(TR("join.ask", "Join {0}?"), { g_join.name }));
+            ImGui::SetWindowFontScale(1.0f);
+            text(g_join_playing ? TR("join.log_out_first", "You're in The World. Choose Join, then save and log out: you'll join as soon as you're out.")
+                                : TR("join.leaves", "You'll leave the server or game you're in now."));
+            ImGui::Spacing();
+            if (ImGui::Button(TR("join.join", "Join###join"), wide)) {
+                if (g_join_playing) {
+                    join_step(Joining::Later);
+                }
+                else {
+                    join_go();
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(TR("join.cancel", "Cancel###cancel"), wide)) {
+                join_step(Joining::None);
+            }
+        }
+        else if (g_joining == Joining::Later) {
+            text(PC_LocFormat(TR("join.waiting", "You'll join {0} once you log out of The World."), { g_join.name }));
+            if (ImGui::Button(TR("join.cancel", "Cancel###cancel"), wide)) {
+                join_step(Joining::None);
+            }
+        }
+        else if (g_joining == Joining::Started) {
+            text(PC_LocFormat(TR("join.joining", "Joining {0}..."), { g_join.name }));
+        }
+        else if (g_joining == Joining::Said) {
+            text(g_join_said);
+            if (ImGui::Button("OK", wide)) {
+                join_step(Joining::None);
+            }
+        }
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
 }
 
 } // namespace host::overlay::online_ui
