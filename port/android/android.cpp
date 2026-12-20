@@ -120,6 +120,31 @@ const std::string& android_folder()
     return g_folder;
 }
 
+void android_open_url(const std::string& url, void (*failed)())
+{
+    struct Page {
+        std::string url;
+        void (*failed)();
+    };
+    auto* page = new Page { url, failed };
+    auto open = [](void* p) {
+        auto* page = static_cast<Page*>(p);
+        if (!SDL_OpenURL(page->url.c_str())) {
+            SDL_Log("no app opened %s", page->url.c_str());
+            if (page->failed) {
+                page->failed();
+            }
+        }
+        delete page;
+    };
+    if (!SDL_RunOnMainThread(open, page, false)) {
+        delete page;
+        if (failed) {
+            failed();
+        }
+    }
+}
+
 void android_restart()
 {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());

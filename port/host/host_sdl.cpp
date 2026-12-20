@@ -214,9 +214,16 @@ bool screenshot_due(long& out_id)
 // The desktop's "Open the ... folder" (host::config): the system's file manager.
 bool open_folder_url(const std::string& path)
 {
+#ifdef IMOQ_ANDROID_APP
+    // Android opens no folders for other apps, and asking from the desktop's rows (the game's own stacks)
+    // would end the app: android.h.
+    (void)path;
+    return false;
+#else
     std::string p = path;
     std::replace(p.begin(), p.end(), '\\', '/');
     return SDL_OpenURL(("file://" + std::string(p[0] == '/' ? "" : "/") + p).c_str());
+#endif
 }
 
 #if defined(__ANDROID__) && defined(IMOQ_VULKAN)
