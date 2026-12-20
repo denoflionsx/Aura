@@ -28,6 +28,7 @@ can't be shown (it starts the game's colour codes).
 - Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 - Saving with no interface mods running no longer deletes what your mods keep with that save, such as a hotbar's slots.
 - Mods: an imported character can have several large textures (body, head, eyes, mouth). They share the room for a body's textures and are all drawn at full size. Before, the import could fail or some came out blurred.
+- Mods: a new body keeps its own colours on your screen. Before, your character's clothes colour was put over it, so it could look black to you while others saw it right.
 
 ## 2026-12-19
 - MMO servers: plain chat reaches everyone on the server, always. Before, on a server with more than about 30 players, or between two channels of a town, some players missed lines.
