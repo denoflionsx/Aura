@@ -25,6 +25,7 @@
 
 int PC_BodyActive(); // port/game/body.cpp
 int PC_BodyId();
+int PC_BodyIdFull();                          // (a mod's new body counted: 18 and up)
 const char* PC_BodyFile(int id);              // body.cpp
 extern "C" int imoq_base_body_name_count(int body); // port/assets/looks.cpp
 extern ccStream* ccscRoot;                    // libccs.cpp
@@ -703,14 +704,11 @@ ccTexChunk* find_texture(ccModel* m, ccClutChunk* c)
     return 0;
 }
 
-// Whether palette c is one a mod added to body `body`'s file (a material of its own from Blender,
-// or a whole-model look's): its name comes after the base file's names in a stream of that body.
-// Recolouring is made for the game's palettes; a mod's keep the colours it gave them.
-bool mods_palette(ccClutChunk* c, int body)
+// Palette c's place among the names of a stream of body `body`'s file (-1: not from one).
+int place_in_body(ccClutChunk* c, int body)
 {
-    int base = imoq_base_body_name_count(body);
-    if (!c || !c->index || base <= 0) {
-        return false;
+    if (!c || !c->index) {
+        return -1;
     }
     const char* file = PC_BodyFile(body);
     size_t fl = strlen(file);
@@ -720,9 +718,26 @@ bool mods_palette(ccClutChunk* c, int body)
         }
         size_t nl = strlen(s->ccsName);
         bool body_stream = nl >= fl && strcmp(s->ccsName + nl - fl, file) == 0; // ("ctu1body", a look's "n1ctu1body")
-        return body_stream && c->index - s->chunkIndex >= base;
+        return body_stream ? (int)(c->index - s->chunkIndex) : -1;
     }
-    return false;
+    return -1;
+}
+
+// Whether palette c is one a mod added to body `body`'s file (a material of its own from Blender,
+// or a whole-model look's): its name comes after the base file's names in a stream of that body.
+// Recolouring is made for the game's palettes; a mod's keep the colours it gave them.
+bool mods_palette(ccClutChunk* c, int body)
+{
+    int base = imoq_base_body_name_count(body);
+    return base > 0 && place_in_body(c, body) >= base;
+}
+
+// Whether the player's look leaves palette c alone: a mod's, as above, or any of a mod's new body
+// (PC_BodyId is only the cast member it stands in for, so its own file is asked for; by that
+// member's, its textures were recoloured as their clothes: black, for a character in black).
+bool keeps_colours(ccClutChunk* c)
+{
+    return PC_BodyIsMod() ? place_in_body(c, PC_BodyIdFull()) >= 0 : mods_palette(c, PC_BodyId());
 }
 
 void collect(ccModel* m)
@@ -732,7 +747,7 @@ void collect(ccModel* m)
     }
     for (int i = 0; i < m->mmatNum; i++) {
         ccMaterial* mat = m->mmat[i].material;
-        if (mat && mat->tex.clutChunk && !mods_palette(mat->tex.clutChunk, PC_BodyId())) {
+        if (mat && mat->tex.clutChunk && !keeps_colours(mat->tex.clutChunk)) {
             Slot* sl = slot_for(mat->tex.clutChunk);
             if (sl) {
                 dump(mat, (int)(sl - g_slots));
