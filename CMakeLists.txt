@@ -158,6 +158,8 @@ list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/discord.cpp" # (the player's status on Discord)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/https_get.cpp" # (a small file by the system's curl)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/mod_updates.cpp" # (mods' own update checks)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/mod_install.cpp" # (... and a new version put in place)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/sha256.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/scene_capture.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/interp.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/mesh_decode.cpp")

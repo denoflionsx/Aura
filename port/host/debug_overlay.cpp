@@ -689,6 +689,35 @@ void draw_mod_updates()
         case mod_updates::Info::kNewer:
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", PC_LocFormat(TR("overlay.mod_0_is_out", "{0} is out"), { i.latest }).c_str());
+            if (i.can_update) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton(TR("overlay.update_mod", "Update"))) {
+                    if (i.changed) {
+                        ImGui::OpenPopup("###changed");
+                    }
+                    else {
+                        mod_updates::update(i.mod);
+                    }
+                }
+                if (ImGui::BeginPopupModal((i.title + "###changed").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::PushTextWrapPos(px(420));
+                    ImGui::TextUnformatted(TR("overlay.mod_changed", "This copy isn't a released version as it came: it's an old one, or its files were changed. The update replaces it whole. Your copy is kept in the mods folder, in .old."));
+                    ImGui::PopTextWrapPos();
+                    if (ImGui::Button(TR("overlay.update_mod", "Update"), ImVec2(px(120), 0))) {
+                        mod_updates::update(i.mod);
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(TR("overlay.cancel", "Cancel"), ImVec2(px(120), 0))) {
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
+                }
+            }
+            if (i.too_new) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", TR("overlay.mod_needs_newer_aura", "(it needs a newer Aura)"));
+            }
             if (!i.page.empty()) {
                 ImGui::SameLine();
                 if (ImGui::SmallButton(TR("overlay.get_it", "Get it..."))) {
@@ -698,12 +727,27 @@ void draw_mod_updates()
                     ImGui::SetTooltip("%s", i.page.c_str());
                 }
             }
+            if (!i.error.empty()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.5f, 1.0f), "%s", PC_LocFormat(TR("overlay.couldnt_update_0", "Couldn't update: {0}"), { i.error }).c_str());
+            }
             if (!i.notes.empty()) {
                 ImGui::Indent();
                 ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextUnformatted(i.notes.c_str());
                 ImGui::PopTextWrapPos();
                 ImGui::Unindent();
+            }
+            break;
+        case mod_updates::Info::kDownloading:
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", PC_LocFormat(TR("overlay.downloading_0", "downloading {0}..."), { i.latest }).c_str());
+            break;
+        case mod_updates::Info::kReady:
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.65f, 1.0f), "%s", PC_LocFormat(TR("overlay.0_is_ready_on_restart", "{0} is ready: the next start has it"), { i.latest }).c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton(TR("overlay.restart_dots", "Restart..."))) {
+                ask_restart();
             }
             break;
         case mod_updates::Info::kNone:
@@ -1389,13 +1433,16 @@ void draw_mod_update_notice()
 #if IMOQ_TEST_SWITCHES
 // IMOQ_TEST_CLICK=X,Y,START,GAP,N (testing): N left clicks on the overlay at X, Y (the window's pixels),
 // the first START frames in, then every GAP: what a UI mod only does on the player's click, in a
-// scripted run whose window nobody has in front.
+// scripted run whose window nobody has in front. More after a ';', in the order they start.
 static void test_click()
 {
     static int x, y, start, gap, n = -1, frame;
-    if (n < 0) {
-        const char* e = std::getenv("IMOQ_TEST_CLICK");
+    static const char* more = nullptr;
+    if (n < 0 || (n && more && frame + 1 >= start + gap * n)) {
+        const char* e = n < 0 ? std::getenv("IMOQ_TEST_CLICK") : more;
         n = e && std::sscanf(e, "%d,%d,%d,%d,%d", &x, &y, &start, &gap, &n) == 5 && gap > 20 && n > 0 ? n : 0;
+        more = e ? std::strchr(e, ';') : nullptr;
+        more = more ? more + 1 : nullptr;
     }
     if (!n || ++frame < start || frame >= start + gap * n) {
         return;

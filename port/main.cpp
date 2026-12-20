@@ -4,6 +4,7 @@
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
 #include "host/discord.h"
+#include "host/mod_install.h"
 #include "host/mod_updates.h"
 #include "host/host.h"
 #include "host/settings.h"
@@ -1173,6 +1174,7 @@ int main(int argc, char** argv)
     bool have_mods = false;
     if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
         std::error_code ec;
+        host::mod_apply_staged(mods_dir); // (the updates the player asked for, before any mod is read)
         for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec)) {
             std::string name = e.path().filename().u8string();
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";

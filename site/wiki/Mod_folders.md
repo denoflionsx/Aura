@@ -75,5 +75,15 @@ newer ones:
 ```
 
 The game reads it at the start for each mod that's on. When the version is newer, a notice says so and
-the Mods window has your notes and a button that opens `page`. Nothing is installed by itself. Players
-can turn the check off for one mod or for all.
+the Mods window has your notes and a button that opens `page`. Players can turn the check off for one
+mod or for all.
+
+To let players update with one click, add the zip's address, its size in bytes and its SHA-256:
+
+```json
+{ "version": "1.3.0", "notes": "What's new.", "url": "my-mod.zip", "size": 48213, "sha256": "..." }
+```
+
+The zip holds the mod's folder, with the new version in its `mod.json`. When the player clicks
+**Update**, the game downloads and checks it, and puts it in place at the next start. The old copy is
+kept in `mods/.old`. Nothing is installed without a click.

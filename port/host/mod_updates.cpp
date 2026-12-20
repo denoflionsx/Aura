@@ -2,6 +2,8 @@
 
 #include "host/config_file.h"
 #include "host/https_get.h"
+#include "host/mod_install.h"
+#include "host/sha256.h"
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
 
@@ -26,10 +28,14 @@ namespace host::mod_updates {
 namespace {
 
 constexpr size_t kFileMax = 64 * 1024; // a mod.json, or what its address gives
+constexpr uint64_t kModMax = 512ull << 20; // an archive to download, or a mod's files to know them by
 
 struct Entry {
     Info info;
     std::string url;
+    fs::path folder; // its files (an archive's: the unpacked copy)
+    std::string archive, sha256; // the newer version's: address, checksum
+    uint64_t size = 0;
 };
 
 std::mutex g_mutex;
@@ -196,9 +202,21 @@ constexpr Known kKnown[] = { { "obsidian", "Obsidian" }, { "aether", "Aether" },
     return true;
 }
 
-// What its address gave, for the mod.
-void read_latest(const fs::path& file, Info* i)
+// An archive's address as an update file gives it: whole, or from the file's own.
+std::string resolve(const std::string& base, const std::string& url)
 {
+    std::string out = url;
+    if (!url.empty() && url.find(':') == std::string::npos && url[0] != '/') {
+        out = base.substr(0, base.find_first_of("?#"));
+        out = out.substr(0, out.rfind('/') + 1) + url;
+    }
+    return host_of(out).empty() ? std::string() : out;
+}
+
+// What its address gave, for the mod.
+void read_latest(const fs::path& file, Entry* e)
+{
+    Info* i = &e->info;
     assets::Json j;
     i->phase = Info::kFailed;
     if (!read_json(file, &j)) {
@@ -216,6 +234,22 @@ void read_latest(const fs::path& file, Info* i)
         return;
     }
     i->phase = i->version.empty() || newer_version(i->latest, i->version) ? Info::kNewer : Info::kCurrent;
+    if (i->phase != Info::kNewer) {
+        return;
+    }
+    const assets::Json* needs = j.find("needs");
+    i->too_new = needs && (!needs->is_int() || needs->as_int() > kModLevel);
+    const assets::Json* size = j.find("size");
+    e->archive = resolve(e->url, text_of(j, "url"));
+    e->sha256 = lower(text_of(j, "sha256"));
+    e->size = size && size->is_int() && size->as_int() > 0 ? static_cast<uint64_t>(size->as_int()) : 0;
+    i->can_update = !i->too_new && !e->archive.empty() && e->size && e->size <= kModMax && e->sha256.size() == 64
+        && e->sha256.find_first_not_of("0123456789abcdef") == std::string::npos;
+    if (i->can_update) { // (known files: the author lists what each version's were)
+        const assets::Json* released = j.find("releases");
+        const std::string was = released && !i->version.empty() ? text_of(*released, i->version.c_str()) : std::string();
+        i->changed = was.empty() || mod_digest(e->folder, kModMax) != lower(was);
+    }
 }
 #endif
 
@@ -225,6 +259,23 @@ const char* test_dir()
 {
     static const char* dir = std::getenv("IMOQ_MOD_UPDATES_DIR"); // IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too
     return dir && *dir ? dir : nullptr;
+}
+
+// A mod's address: the file it gives, in a test IMOQ_MOD_UPDATES_DIR's own.
+std::string get(const std::string& url, const fs::path& out, size_t max_bytes, int max_seconds)
+{
+    if (!test_dir()) {
+        return https_get(url, out, max_bytes, max_seconds);
+    }
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    fs::copy_file(fs::u8path(test_dir()) / fs::u8path(url.substr(url.rfind('/') + 1)), out, fs::copy_options::overwrite_existing, ec);
+    return ec ? "no such file in IMOQ_MOD_UPDATES_DIR" : std::string();
+}
+
+bool busy(const Info& i)
+{
+    return i.phase == Info::kDownloading || i.phase == Info::kReady;
 }
 
 void run()
@@ -240,22 +291,16 @@ void run()
         }
         int n = 0;
         for (Entry& e : mods) {
-            if (e.info.site.empty() || is_off(e.info.mod) || !enabled()) {
+            if (e.info.site.empty() || busy(e.info) || is_off(e.info.mod) || !enabled()) {
                 continue;
             }
-            fs::path file;
-            std::string why;
-            if (test_dir()) {
-                file = fs::u8path(test_dir()) / fs::u8path(e.url.substr(e.url.rfind('/') + 1));
-            }
-            else {
-                file = work / ("latest" + std::to_string(n++) + ".json");
-                why = https_get(e.url, file, kFileMax, 20);
-            }
-            Info i = e.info;
+            const fs::path file = work / ("latest" + std::to_string(n++) + ".json");
+            const std::string why = get(e.url, file, kFileMax, 20);
+            Info& i = e.info;
             i.latest = i.notes = i.page = i.error = {};
+            i.can_update = i.changed = i.too_new = false;
             if (why.empty()) {
-                read_latest(file, &i);
+                read_latest(file, &e);
             }
             else {
                 i.phase = Info::kFailed;
@@ -265,8 +310,8 @@ void run()
                 i.phase == Info::kNewer ? (i.latest + " is out").c_str() : i.phase == Info::kCurrent ? "up to date" : ("couldn't check: " + i.error).c_str());
             std::lock_guard lock(g_mutex);
             for (Entry& at : g_mods) {
-                if (at.info.mod == i.mod && !at.info.off) {
-                    at.info = i;
+                if (at.info.mod == i.mod && !at.info.off && !busy(at.info)) {
+                    at = e;
                 }
             }
             g_generation++;
@@ -318,6 +363,7 @@ void start(bool automated)
             Entry e;
             if (read_mod(name, folder, &e)) {
                 e.info.off = is_off(name);
+                e.folder = folder;
                 g_mods.push_back(std::move(e));
             }
         }
@@ -379,6 +425,9 @@ void check()
     const bool on = enabled() && g_allowed;
     for (Entry& e : g_mods) {
         e.info.off = is_off(e.info.mod);
+        if (busy(e.info)) {
+            continue;
+        }
         const bool ask = on && !e.info.off && !e.info.site.empty();
         e.info.phase = ask ? Info::kWaiting : Info::kNone;
         any |= ask;
@@ -395,9 +444,60 @@ void check()
     std::thread(run).detach();
 }
 
+void update(const std::string& mod)
+{
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+    Entry e;
+    {
+        std::lock_guard lock(g_mutex);
+        auto at = std::find_if(g_mods.begin(), g_mods.end(), [&](const Entry& m) { return m.info.mod == mod; });
+        if (at == g_mods.end() || at->info.phase != Info::kNewer || !at->info.can_update) {
+            return;
+        }
+        at->info.phase = Info::kDownloading;
+        at->info.error.clear();
+        e = *at;
+        g_generation++;
+    }
+    std::thread([e, mods = assets::mods_folder()] {
+        const Info& i = e.info;
+        const fs::path file = mod_update_folder(mods, i.mod) / "download.zip";
+        std::error_code ec;
+        fs::remove_all(file.parent_path(), ec);
+        std::string why = get(e.archive, file, static_cast<size_t>(e.size), 1800);
+        if (why.empty()) {
+            Sha256 h;
+            if (fs::file_size(file, ec) != e.size || ec) {
+                why = "the download is the wrong size";
+            }
+            else if (!sha256_add_file(&h, file) || h.hex() != e.sha256) {
+                why = "the download doesn't match its checksum";
+            }
+            else {
+                why = mod_stage(mods, i.mod, file, i.version, i.latest);
+            }
+        }
+        if (!why.empty()) {
+            fs::remove_all(file.parent_path(), ec);
+        }
+        ps2_log("[mods] %s %s: %s", i.title.c_str(), i.latest.c_str(), why.empty() ? "downloaded; the next start puts it in place" : ("couldn't update: " + why).c_str());
+        std::lock_guard lock(g_mutex);
+        for (Entry& at : g_mods) {
+            if (at.info.mod == i.mod) {
+                at.info.phase = why.empty() ? Info::kReady : Info::kNewer;
+                at.info.error = clean(why, 200);
+            }
+        }
+        g_generation++;
+    }).detach();
+#else
+    (void)mod;
+#endif
+}
+
 int selftest()
 {
-    int bad = 0;
+    int bad = mod_install_selftest();
     auto check_that = [&](bool ok, const char* what) {
         ps2_log("[mods-selftest] %s: %s", ok ? "ok" : "FAILED", what);
         bad += ok ? 0 : 1;
@@ -408,6 +508,11 @@ int selftest()
     check_that(host_of("https://Site.example/a.json") == "site.example" && host_of("http://site.example/a").empty() && host_of("https://known@other/a").empty() && host_of("https://a b/").empty()
             && host_of("file:///etc/passwd").empty() && host_of("https://").empty(),
         "addresses: https, no user names");
+#ifdef IMOQ_HAVE_ASSETS
+    check_that(resolve("https://a.example/mods/x.json?1", "x.zip") == "https://a.example/mods/x.zip" && resolve("https://a.example/x.json", "https://b.example/x.zip") == "https://b.example/x.zip"
+            && resolve("https://a.example/x.json", "http://b.example/x.zip").empty() && resolve("https://a.example/x.json", "file:///x").empty() && resolve("https://a.example/x.json", "//b/x.zip").empty(),
+        "an archive's address: the file's own place, or https");
+#endif
     check_that(clean("a\x01\tb\nc", 99) == "abc" && clean("a\nb", 99, true) == "a\nb" && clean("ab\xC3\xA9", 3) == "ab", "text: no control characters, whole characters");
     return bad;
 }

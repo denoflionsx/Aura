@@ -6,7 +6,8 @@ Without options: check that each mod's files are the ones its version was releas
 --release: after raising "version" (and "notes") in a changed mod's mod.json, record its files
 under that version and make its archive again.
 --out DIR: write DIR/NAME.json, what the game's update check reads, and DIR/NAME.zip. Refused
-while the check fails, so that changed files never go out under an old version."""
+while the check fails, so that changed files never go out under an old version.
+--digest FOLDER: any mod's files as one SHA-256, for "releases" in its update file."""
 
 import argparse
 import hashlib
@@ -24,7 +25,7 @@ SITE = "https://dothack.online/mods/"
 
 
 def files(folder):
-    return sorted((p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts), key=lambda p: p.relative_to(MODS).as_posix())
+    return sorted((p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts), key=lambda p: p.relative_to(folder).as_posix())
 
 
 def digest(folder):
@@ -90,7 +91,10 @@ def release(all_mods, record):
         was, now = record.get(name), digest(MODS / name)
         if was and was["sha256"] != now and numbers(info["version"]) <= numbers(was["version"]):
             raise SystemExit(f"{name}: its files changed, and {info['version']} isn't newer than {was['version']}: raise \"version\" in its mod.json")
-        record[name] = {"version": info["version"], "sha256": now}
+        earlier = dict(was.get("earlier", {})) if was else {}
+        if was and was["sha256"] != now:
+            earlier[was["version"]] = was["sha256"]
+        record[name] = {"version": info["version"], "sha256": now, "earlier": earlier}
         (MODS / f"{name}.zip").write_bytes(archive(MODS / name))
         print(f"{name} {info['version']}")
     RECORD.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -98,7 +102,8 @@ def release(all_mods, record):
 
 def publish(out):
     all_mods = mods()
-    wrong = check(all_mods, json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.is_file() else {})
+    record = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.is_file() else {}
+    wrong = check(all_mods, record)
     if wrong:
         raise SystemExit("\n".join(wrong))
     out.mkdir(parents=True, exist_ok=True)
@@ -106,7 +111,11 @@ def publish(out):
         data = archive(MODS / name)
         (out / f"{name}.zip").write_bytes(data)
         latest = {"version": info["version"], "notes": info.get("notes", ""), "page": f"{SITE}{name}.zip",
-                  "url": f"{name}.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                  "url": f"{name}.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                  # what each version's files were: the game asks before it replaces any others
+                  "releases": {**record[name].get("earlier", {}), info["version"]: record[name]["sha256"]}}
+        if "needs" in info:
+            latest["needs"] = info["needs"]
         (out / f"{name}.json").write_text(json.dumps(latest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return len(all_mods)
 
@@ -115,7 +124,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--digest", type=Path, metavar="FOLDER")
     args = parser.parse_args()
+    if args.digest:
+        print(digest(args.digest))
+        return
     if args.release:
         release(mods(), json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.is_file() else {})
     if args.out:

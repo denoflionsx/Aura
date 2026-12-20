@@ -58,7 +58,7 @@ See [the environment reference](environment.md) for more switches.
 |---|---|
 | `--quick-start [N]` | Load save N (default 1) and enter The World. |
 | `--warp-to A[:F[:R]]` | From town, warp to event area A and optionally a dungeon floor and room. |
-| `IMOQ_TEST_CLICK=X,Y,START,GAP,N` | Click the overlay at window pixel X,Y on frame START and repeat GAP frames apart for N clicks. GAP must exceed 20. |
+| `IMOQ_TEST_CLICK=X,Y,START,GAP,N` | Click the overlay at window pixel X,Y on frame START and repeat GAP frames apart for N clicks. GAP must exceed 20. More after a `;`, in the order they start. |
 | `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
 | `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
 | `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
@@ -348,3 +348,9 @@ Stop only the processes started for the test, including restarted copies. Remove
 files in a folder (`obsidian.json`: `{"version": "9.0"}`), set `IMOQ_MOD_UPDATES_DIR` to it and
 `IMOQ_OVERLAY=mods`; nothing is asked of the sites then. Without it, runs with `--frames` or
 `IMOQ_INPUT` don't check at all. The log has a `[mods] NAME VERSION: ...` line per check.
+
+For the Update button, copy `tools/ui_mods.py` and `examples/ui-mods` elsewhere, raise the versions
+there, then run the copy with `--release` and `--out DIR`, and set `IMOQ_MOD_UPDATES_DIR` to DIR (the
+zips are read from it too). Click with `IMOQ_TEST_CLICK`. Check an untouched folder (no question), an
+edited one (a question), a `.zip` mod and a damaged download, then start again: `mods/.old` has the old
+copy.

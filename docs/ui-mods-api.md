@@ -101,13 +101,46 @@ keep an old copy without knowing. Put a `mod.json` in the mod's folder (in an ar
 
 When the game starts it reads that file (up to 64 KB) for each mod that's on. When its version is
 newer, a notice says so, and the Mods window shows the notes and a **Get it...** button that opens
-`page` (an `https` address) in the player's browser. The game installs nothing, and scripts take no
-part: they still can't reach the network. The site sees the player's IP address, as any site does,
-and the user agent `Aura`, nothing else.
+`page` (an `https` address) in the player's browser. Scripts take no part: they still can't reach the
+network. The site sees the player's IP address, as any site does, and the user agent `Aura`, nothing
+else.
+
+### The Update button
+
+Say where the new version's zip is, and the game can install it too, when the player clicks **Update**:
+
+```json
+{
+  "version": "1.3.0",
+  "notes": "What's new, in a few lines.",
+  "url": "my-hud.zip",
+  "size": 48213,
+  "sha256": "the zip's SHA-256, in hexadecimal",
+  "releases": { "1.2.0": "...", "1.3.0": "..." }
+}
+```
+
+- `url` is an `https` address, or a file name beside the update file. `size` is the zip's in bytes (up
+  to 512 MB). Without all three of `url`, `size` and `sha256` there's no Update button.
+- The zip holds the mod in one folder of its own, with a `mod.json` that says the same `version`.
+- `releases` (optional) tells the game what each version's files were, so that it knows an untouched
+  copy. `python3 tools/ui_mods.py --digest FOLDER` prints a version's line. For any other copy the game
+  asks first, because the player may have changed it.
+- `needs` (optional) is the mod level the version needs, a whole number. A game below it shows "it needs
+  a newer Aura" instead of the button. The level is 1 now (`kModLevel` in `port/host/mod_updates.h`).
+
+The download is checked against its size and checksum and unpacked to `mods/.updates`. The next start
+moves the old copy to `mods/.old` and the new one into its place, before any mod is read. The whole
+folder is replaced, so tell players to keep nothing of their own in it: settings and `savedata` are
+elsewhere and stay.
+
+### Turning checks off
 
 Players can turn off one mod's check or all of them in the Mods window (imoq.ini: `mod-updates = off`,
 `mod-updates-off = my-hud | other`). The browser version doesn't check. Copies of Obsidian, Aether and
 Aero from before they had versions are known by their folder's name and shown as old.
+
+### The mods kept here
 
 For the mods kept in `examples/ui-mods`: after changing one, raise `version` and rewrite `notes` in its
 `mod.json` and run `python3 tools/ui_mods.py --release`, which records its files and makes its archive

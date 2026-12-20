@@ -1,14 +1,17 @@
 {
   "aero": {
     "version": "1.0.0",
-    "sha256": "45a189e007453a808564fd05777cb56c72915490aa5b69f9f102011264b3531f"
+    "sha256": "45a189e007453a808564fd05777cb56c72915490aa5b69f9f102011264b3531f",
+    "earlier": {}
   },
   "aether": {
     "version": "1.0.0",
-    "sha256": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7"
+    "sha256": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7",
+    "earlier": {}
   },
   "obsidian": {
     "version": "1.0.0",
-    "sha256": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27"
+    "sha256": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27",
+    "earlier": {}
   }
 }
