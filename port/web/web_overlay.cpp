@@ -760,10 +760,15 @@ std::string key_use(int sc, int mods)
     if (sc == SDL_SCANCODE_F5 && ctrl) return TR("keys.load_again_ctrl_f5", "Load again (Ctrl+F5)");
     if (sc == SDL_SCANCODE_F6 && ctrl) return TR("keys.move_windows_ctrl_f6", "Move windows (Ctrl+F6)");
     if (sc == SDL_SCANCODE_F9) return TR("keys.screenshot_f9", "Screenshot (F9)");
+    // (as debug_overlay.cpp's: the online windows, the chat, targeting)
+    if (sc == SDL_SCANCODE_F4) return TR("keys.session_and_lobby_f4", "Session and lobby (F4)");
+    if (sc == SDL_SCANCODE_F6) return TR("keys.mail_f6", "Mail (F6)");
+    if (sc == SDL_SCANCODE_F7) return TR("keys.look_f7", "Look (F7)");
+    if (sc == SDL_SCANCODE_F8) return TR("keys.board_f8", "board (F8)");
+    if (sc == SDL_SCANCODE_T && !mods) return TR("keys.chat_t", "chat (T)");
+    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "targeting (Tab)");
     if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return TR("keys.heal_target_ctrl_f1_f3", "Heal target (Ctrl+F1-F3)");
     if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return TR("keys.auto_attack_r", "Auto-attack (R)");
-    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "Targeting (Tab)");
-    if (sc == SDL_SCANCODE_ESCAPE) return TR("keys.clear_target_esc", "Clear target (Esc)");
     return "";
 }
 
