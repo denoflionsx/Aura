@@ -61,6 +61,8 @@ pub enum Out {
     /// A key item the server gave a player (a box's, won): into their story's copy, whose
     /// conditions ask for it (G22's remedies: `ccEvItem` 15:54-57)
     KeyItem { peer: Peer, id: u16 },
+    /// The story's boss fell to these players.
+    BossBeaten { code: i32, players: Vec<Peer> },
 }
 
 /// Heals a player's game may report: up to their most HP's worth in each 45 frames (the engine
@@ -1858,7 +1860,13 @@ impl Field {
                     out.push(Out::To { peer: player as Peer, data: m, reliable: true });
                     out.push(Out::Log(format!("{}: the boss's scene (stream {stream}) for player {player}", self.name())));
                 }
-                Event::BossGone => out.push(Out::Log(format!("{}: the boss has gone", self.name()))),
+                Event::BossGone => {
+                    out.push(Out::Log(format!("{}: the boss has gone", self.name())));
+                    // (Corbenik goes for good at its last stage)
+                    if let Some(b) = self.zone.boss.as_ref().filter(|b| b.code != 7 || b.corbenik_stage() == 2) {
+                        out.push(Out::BossBeaten { code: b.code, players: self.players.iter().copied().collect() });
+                    }
+                }
                 Event::Dropped { gimmick, pos, dir, .. } => self.add_drop(gimmick as i16, 1, pos, dir, None, &mut out),
                 Event::Drained { player, from, to, kind } => {
                     // it stands in the spawner's place of the one drained

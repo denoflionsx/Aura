@@ -691,12 +691,13 @@ impl Server {
 
     /// A sign-in kept (`done`: false when its code or invite was used meanwhile). The address goes in
     /// the staff's record, not the log.
-    fn panel_signed_in(&self, name: &str, done: std::io::Result<bool>, what: &str, ip: IpAddr) -> Result<Value, String> {
+    fn panel_signed_in(&mut self, name: &str, done: std::io::Result<bool>, what: &str, ip: IpAddr) -> Result<Value, String> {
         if !done.map_err(|e| e.to_string())? {
             return Err("That code was used already. Wait for the next one.".into());
         }
         self.store.record(&By::panel(Some(name)), &format!("{what} from {ip}"));
         log(&format!("panel: {name} {what}"));
+        self.hooks.staff(&format!("{} {what} on the panel", webhook::plain(name)));
         Ok(Value::Null)
     }
 
@@ -837,26 +838,26 @@ impl Server {
                 if t.is_empty() {
                     return Err("nothing to say".into());
                 }
-                self.store.record(&by, &format!("say {t}"));
+                self.panel_did(&by, &format!("say {t}"));
                 self.say(&t);
                 return Ok(Value::Null);
             }
             "invite" | "remove-login" if who.is_none() => {
                 let name = text("name");
                 let done = if op == "invite" { self.store.invite_login(&name).map(|code| json!({ "code": code, "said": format!("{name} is invited") })) } else { self.store.remove_login(&name).map(|_| json!({ "said": format!("{name} can't sign in any more") })) }?;
-                self.store.record(&by, &format!("panel-{} {name}", if op == "invite" { "invite" } else { "remove" }));
+                self.panel_did(&by, &format!("panel-{} {name}", if op == "invite" { "invite" } else { "remove" }));
                 log(&format!("panel: {}", done["said"].as_str().unwrap_or("")));
                 return Ok(done);
             }
             "backup" => {
-                self.store.record(&by, "backup");
+                self.panel_did(&by, "backup");
                 self.start_backup(true);
                 return Ok(Value::Null);
             }
             "restore" => {
                 let n = v["number"].as_i64().ok_or("which?")?;
                 let said = self.restore_character(n)?;
-                self.store.record(&by, &format!("restore {n}: {said}"));
+                self.panel_did(&by, &format!("restore {n}: {said}"));
                 log(&format!("panel: {said}"));
                 return Ok(json!({ "said": said }));
             }
@@ -865,7 +866,7 @@ impl Server {
                 let peer = v["peer"].as_u64().and_then(|p| Peer::try_from(p).ok()).ok_or("who?")?;
                 let name = self.conns.get(&peer).map(|c| Self::shown(c).to_string()).ok_or("they aren't on any more")?;
                 self.kick(&Target { name: name.clone(), peer: Some(peer), account: None }, text("why"), &by)?;
-                self.store.record(&by, format!("kick {name} {}", text("why")).trim());
+                self.panel_did(&by, format!("kick {name} {}", text("why")).trim());
                 return Ok(Value::Null);
             }
             _ => {}
@@ -937,7 +938,7 @@ impl Server {
             _ => return Err(format!("{op}? (not something the panel does)")),
         };
         if let Ok(v) = &done {
-            self.store.record(&by, line.trim());
+            self.panel_did(&by, line.trim());
             if let Some(said) = v["said"].as_str() {
                 log(&format!("panel: {said}"));
             }

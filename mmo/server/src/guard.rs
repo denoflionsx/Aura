@@ -64,6 +64,7 @@ impl Server {
                 }
                 if self.guard.frames_failing >= FRAME_FAILURES {
                     log("frames kept failing for 10 seconds: stopping (saving first)");
+                    self.hooks.notice("The server keeps failing and stops (its log says more)");
                     return false;
                 }
                 true
@@ -115,6 +116,7 @@ impl Server {
         };
         let again = if n >= PLACE_FAILURES { "it won't run here again until the server restarts" } else { "it starts again" };
         log(&format!("{} failed (a server bug: {why}); {} player(s) there; {again} ({n} failure(s))", f.name(), f.players.len()));
+        self.hooks.notice(&format!("{} failed, a server bug (its log says more); {again}", webhook::plain(&f.name())));
         let place = key.place();
         if f.party.is_none() {
             super::send_serve(&mut self.host, f.peer, BROADCAST, false, &place, &key);
@@ -153,6 +155,7 @@ impl Server {
                     }
                     self.scripts = None;
                     log("scripts: stopped after failing frames in a row; restart the server to run them again");
+                    self.hooks.notice("The scripts stopped after failing again and again (the log says more); they run again after a restart");
                 }
             }
         }
