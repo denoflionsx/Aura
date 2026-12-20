@@ -7,6 +7,7 @@
 #include "source/dungeon.h"
 #include "source/player.h"
 #include "source/roottown.h"
+#include "source/holiday.h"
 #include "source/snow.h"
 #include "source/sobj.h"
 #include "source/pgrace.h"
@@ -96,6 +97,10 @@ ROOTTOWN04::ROOTTOWN04()
     b = 0xC8;
 
     fogcolor = r | (g << 8) | (b << 16);
+    holiday = HOLIDAY::Create(townCode, saveData->crisis != 0);
+    if (holiday) {
+        fogcolor = holiday->FogColor(fogcolor);
+    }
     cc3d->SetFog(1500.0f, 10000.0f, 0.0f, 30.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
 
@@ -175,6 +180,8 @@ ROOTTOWN04::~ROOTTOWN04()
 {
     int i;
 
+    delete holiday;
+
     delete bg2[0];
     delete bg2[1];
     delete bg2[2];
@@ -228,7 +235,9 @@ void ROOTTOWN04::DrawBG()
     dmy = (ccDummyPosChunk*)ccs->GetChunkAdrsF("DMY_sr4lig1point", 0);
     bg2[4]->SetMatrix_PosRotZYX(dmy->pos, rot);
 
-    bg2[4]->Draw();
+    if (!holiday || !holiday->Overcast()) { // (the sun)
+        bg2[4]->Draw();
+    }
 
     pos[0] = 0.0f;
     pos[1] = 0.0f;
@@ -639,11 +648,16 @@ void ROOTTOWN04::Draw()
     DrawObj2();
     DrawObj();
     DrawFloor();
+    if (holiday) {
+        holiday->Draw();
+    }
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
     DrawMap();
     PC_HudEnd();
     worldman->SetActiveLayer(3);
-    lensflare->Draw(ccs, "DMY_sr4lig1point", 0);
+    if (!holiday || !holiday->Overcast()) {
+        lensflare->Draw(ccs, "DMY_sr4lig1point", 0);
+    }
 
     if (cloudFlag) {
         for (i = 0; i < std::ssize(cloud); i++) {

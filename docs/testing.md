@@ -232,7 +232,7 @@ discs each text is. Run it after a text table is added, renamed or gains rows.
 
 ### Holiday decorations
 
-`holiday = winter` in `imoq.ini` decorates Mac Anu, Dun Loireag and Carmina Gadelica whatever the date; `holiday = off` must give the
+`holiday = winter` in `imoq.ini` decorates Mac Anu, Dun Loireag, Carmina Gadelica and Fort Ouph whatever the date; `holiday = off` must give the
 same pictures as a build without the feature. Run `--quick-start 1` both ways on the Vulkan renderer,
 with and without a texture pack, and walk both streets and the church square (the trees and snowman
 are solid). A save from the crisis (main story step 312) shows these towns and their decorations

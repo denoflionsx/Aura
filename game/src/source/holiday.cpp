@@ -153,6 +153,66 @@ const Place kCarminaGadelicaWinter[] = {
     { "MDL_wreath", 1870.0f, 6405.0f, 360.0f, 270.0f },
 };
 
+// Fort Ouph. Six round terraces, their ground at 0 (the middle one, 2300 in radius), -200 (the gate's
+// at y 6600, the weapon and fairy shops') and -400 (the item and magic shops', the ranch's), 1800 in
+// radius but the middle one, with sloping bridges 600 wide between them. The lights hang at the
+// bridges' ends, on the terraces. Solid things keep off the Grunty races' paths (town04's DMY_markers).
+const Place kFortOuphWinter[] = {
+    { "MDL_lights", 0.0f, 5050.0f, 402.0f, 180.0f, 0.833f },
+    { "MDL_post", -500.0f, 5050.0f, -200.0f, 180.0f, 0.86f },
+    { "MDL_post", 500.0f, 5050.0f, -200.0f, 180.0f, 0.86f },
+    { "MDL_lights", -1336.0f, 7386.0f, 402.0f, 60.0f, 0.833f },
+    { "MDL_post", -1083.0f, 7817.0f, -200.0f, 60.0f, 0.86f },
+    { "MDL_post", -1590.0f, 6955.0f, -200.0f, 60.0f, 0.86f },
+    { "MDL_lights", 1336.0f, 7386.0f, 402.0f, 300.0f, 0.833f },
+    { "MDL_post", 1590.0f, 6955.0f, -200.0f, 300.0f, 0.86f },
+    { "MDL_post", 1083.0f, 7817.0f, -200.0f, 300.0f, 0.86f },
+    { "MDL_lights", 0.0f, 2080.0f, 602.0f, 0.0f, 0.833f },
+    { "MDL_post", 500.0f, 2080.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", -500.0f, 2080.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", 0.0f, -2080.0f, 602.0f, 180.0f, 0.833f },
+    { "MDL_post", -500.0f, -2080.0f, 0.0f, 180.0f, 0.86f },
+    { "MDL_post", 500.0f, -2080.0f, 0.0f, 180.0f, 0.86f },
+    { "MDL_lights", 2080.0f, 0.0f, 602.0f, 270.0f, 0.833f },
+    { "MDL_post", 2080.0f, -500.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_post", 2080.0f, 500.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_lights", -2080.0f, 0.0f, 602.0f, 90.0f, 0.833f },
+    { "MDL_post", -2080.0f, 500.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_post", -2080.0f, -500.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_lights", 0.0f, -6250.0f, 202.0f, 0.0f, 0.833f },
+    { "MDL_post", 500.0f, -6250.0f, -400.0f, 0.0f, 0.86f },
+    { "MDL_post", -500.0f, -6250.0f, -400.0f, 0.0f, 0.86f },
+    { "MDL_bigtree", 1500.0f, 1650.0f, 0.0f, 20.0f },
+    { "MDL_bigtree", -1550.0f, -1600.0f, 0.0f, 110.0f },
+    { "MDL_tree", -1580.0f, 1580.0f, 0.0f, 15.0f, 1.2f },
+    { "MDL_tree", 1580.0f, -1580.0f, 0.0f, 200.0f, 1.2f },
+    { "MDL_tree", -5128.0f, 850.0f, -200.0f, 40.0f, 1.1f },
+    { "MDL_tree", -5128.0f, -850.0f, -200.0f, 300.0f, 1.1f },
+    { "MDL_tree", 5128.0f, 850.0f, -200.0f, 70.0f, 1.1f },
+    { "MDL_tree", 5128.0f, -850.0f, -200.0f, 330.0f, 1.1f },
+    { "MDL_tree", -4225.0f, 8085.0f, -400.0f, 20.0f, 1.1f },
+    { "MDL_tree", -5975.0f, 8085.0f, -400.0f, 250.0f, 1.1f },
+    { "MDL_tree", 4225.0f, 8085.0f, -400.0f, 140.0f, 1.1f },
+    { "MDL_tree", 5975.0f, 8085.0f, -400.0f, 190.0f, 1.1f },
+    { "MDL_tree", 1104.0f, -6574.0f, -400.0f, 12.0f, 1.1f },
+    { "MDL_tree", -1104.0f, -6574.0f, -400.0f, 338.0f, 1.1f },
+    { "MDL_tree", 1515.0f, 5725.0f, -200.0f, 60.0f, 1.1f },
+    { "MDL_tree", -1515.0f, 5725.0f, -200.0f, 280.0f, 1.1f },
+    { "MDL_snowman", 560.0f, 1620.0f, 0.0f, 170.0f },
+    { "MDL_snowman", -380.0f, 8330.0f, -200.0f, 15.0f },
+    { "MDL_snowbeast", -620.0f, -9330.0f, -400.0f, 150.0f },
+    { "MDL_wreath", -340.0f, 1235.0f, 300.0f, 180.0f },
+    { "MDL_wreath", 340.0f, 1235.0f, 300.0f, 180.0f },
+    { "MDL_wreath", 6010.0f, -400.0f, 110.0f, 304.0f },
+    { "MDL_wreath", -6010.0f, -400.0f, 110.0f, 56.0f },
+    { "MDL_wreath", -5500.0f, 8945.0f, -90.0f, 326.0f },
+    { "MDL_wreath", 4700.0f, 8945.0f, -90.0f, 326.0f },
+    { "MDL_wreath", 6010.0f, 400.0f, 110.0f, 236.0f },
+    { "MDL_wreath", -6010.0f, 400.0f, 110.0f, 124.0f },
+    { "MDL_wreath", -4700.0f, 8945.0f, -90.0f, 34.0f },
+    { "MDL_wreath", 5500.0f, 8945.0f, -90.0f, 34.0f },
+};
+
 // The root towns that have decorations, by their number; fog: their sky's, with snow in it (R | G << 8 | B << 16).
 struct Town {
     const Place* places;
@@ -163,6 +223,7 @@ const Town kWinterTowns[] = {
     { kMacAnuWinter, std::size(kMacAnuWinter), 0x4C | (0x50 << 8) | (0x66 << 16) },
     { kDunLoireagWinter, std::size(kDunLoireagWinter), 0xB8 | (0xC6 << 8) | (0xD8 << 16) },
     { kCarminaGadelicaWinter, std::size(kCarminaGadelicaWinter), 0x12 | (0x1A << 8) | (0x2A << 16) },
+    { kFortOuphWinter, std::size(kFortOuphWinter), 0x8C | (0x92 << 8) | (0xA6 << 16) },
 };
 
 struct DecorDrawScratch {

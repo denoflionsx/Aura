@@ -1,7 +1,7 @@
 // The towns' textures in the holidays' seasons (PC Settings, Display, Holiday decorations): snow on
 // Mac Anu's streets, roofs and ledges, its gold banners green, and a colder sky; on Dun Loireag's
 // grass, cliffs and straw roofs, under a pale sky; on Carmina Gadelica's streets and ledges, its
-// night sky as it is.
+// night sky as it is; on Fort Ouph's terraces, domes and trees, its sunset gone grey.
 //
 // Nothing here holds a picture: each texture is known by its key (tex_dump.h) and painted over as
 // it is first drawn, whatever draws it. A texture pack's replacement is painted just as the game's
@@ -26,6 +26,7 @@ enum class Surface {
     Roofs, Street, Banks, Planks, Ledges, Banners, Sky, // Mac Anu's
     Grass, Cliff, Rock, Thatch, GateSteps, GateFloor, Shop, Boards, Fence, TileRoof, DaySky, // Dun Loireag's
     Plaza, Parapet, Coping, CityRoof, ShopTop, // Carmina Gadelica's
+    Dome, TopDome, Trees, // Fort Ouph's
 };
 
 struct Painted {
@@ -87,6 +88,24 @@ constexpr Painted kWinter[] = {
     { 0xa43aed82cb42bd40ull, 0x6a74edc6f37dfbffull, 256, 256, Surface::Ledges }, // sr3objd
     { 0x6b4ecbfdb5393e38ull, 0x14ca0bf9fd95cc9cull, 256, 256, Surface::Ledges }, // sr3obje
     { 0xdd6bd2220cf0e728ull, 0x56d4755fd35dbf08ull, 256, 256, Surface::Ledges }, // sr3objf
+    // TOWN04.CCS's and TOWN04D.CCS's
+    { 0x25c6643e06a024dbull, 0x51e22e9769fdc2f0ull, 256, 256, Surface::Street }, // sr4flo4
+    { 0x7ffed5ad492ed3f2ull, 0x58b7b899934c5215ull, 256, 256, Surface::Street }, // sr4flo6
+    { 0xbf7012449ce041b7ull, 0xba98fb7198949d9bull, 256, 256, Surface::GateFloor }, // sr4flo5
+    { 0x06d42827f18f0d45ull, 0x92c1ef9296ff8d00ull, 256, 256, Surface::Coping }, // sr4flo1
+    { 0xe36724613dc2870dull, 0x798ec8cc872da80aull, 256, 256, Surface::Coping }, // sr4flo2
+    { 0xc2133fc26821aeefull, 0x558deac271d5dd77ull, 256, 256, Surface::Coping }, // sr4flo3
+    { 0xdeee28b8fd3027a8ull, 0x93de0d07cb8da332ull, 256, 256, Surface::Dome }, // sr4obj1
+    { 0xf817b82d77afa5ccull, 0xde9d34922a6205baull, 256, 256, Surface::Dome }, // sr4obja
+    { 0xd20a5023c5012e8eull, 0xed0a95d4d66b1832ull, 256, 256, Surface::TopDome }, // sr4objd
+    { 0x63e5e0fc52fa1bc0ull, 0x843c246c05e9d153ull, 256, 256, Surface::Trees }, // sr4obj3
+    { 0x68323eb7177341b9ull, 0x6627789f1b04a2c1ull, 256, 256, Surface::Ledges }, // sr4obj2
+    { 0x6ba81093e3299080ull, 0x5decf9ff04d7644bull, 256, 256, Surface::Ledges }, // sr4obj4
+    { 0xf62278887e9a4d14ull, 0x1cc1d4ee22166ebdull, 256, 256, Surface::Ledges }, // sr4obj5
+    { 0x2c156980a23dd086ull, 0x07a21a27433c9fa5ull, 256, 256, Surface::Ledges }, // sr4obj6
+    { 0x9e7cbd51cfba29c0ull, 0xbea34d00cab64829ull, 256, 256, Surface::Ledges }, // sr4objb
+    { 0x0a97e484d86f5158ull, 0x3edf9a9e0a9280dbull, 256, 256, Surface::Ledges }, // sr4objc
+    { 0x3c1284d863b40162ull, 0, 512, 256, Surface::Sky }, // sr4bac1
 };
 
 bool winter()
@@ -276,7 +295,7 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
     for (size_t i = 0; i < texels; i++) {
         lum[i] = light(palette[idx[i]]);
     }
-    if (p->surface == Surface::Ledges || p->surface == Surface::Shop || p->surface == Surface::Parapet || p->surface == Surface::Coping || p->surface == Surface::CityRoof || p->surface == Surface::ShopTop || p->surface == Surface::Fence || p->surface == Surface::TileRoof || p->surface == Surface::Rock || p->surface == Surface::Cliff || p->surface == Surface::Thatch) {
+    if (p->surface == Surface::Ledges || p->surface == Surface::Shop || p->surface == Surface::Parapet || p->surface == Surface::Coping || p->surface == Surface::CityRoof || p->surface == Surface::ShopTop || p->surface == Surface::Dome || p->surface == Surface::TopDome || p->surface == Surface::Trees || p->surface == Surface::Fence || p->surface == Surface::TileRoof || p->surface == Surface::Rock || p->surface == Surface::Cliff || p->surface == Surface::Thatch) {
         ledge.resize(texels);
         for (int y = 0; y < ih; y++) {
             int above = std::min(y + 3, ih - 1);
@@ -417,6 +436,15 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
                 break;
             case Surface::ShopTop:
                 snow = x < 127.5f && y < 31.5f ? std::clamp((n - 0.26f) * 6.0f, 0.2f, 0.95f) : near.of(ledge) * 0.7f;
+                break;
+            case Surface::Dome: // the domes' stones, least where they steepen into walls
+                snow = std::max(std::clamp((n - 0.32f) * 6.0f, 0.1f, 0.95f) * clamp01((104.0f - y) / 40.0f), near.of(ledge) * 0.7f);
+                break;
+            case Surface::TopDome: // (the great dome, flattest at this texture's last rows)
+                snow = std::max(std::clamp((n - 0.30f) * 6.0f, 0.1f, 0.95f) * clamp01((y - 110.0f) / 70.0f), near.of(ledge) * 0.7f);
+                break;
+            case Surface::Trees: // (the leaves are this texture's lower left)
+                snow = x < 63.5f && y >= 127.5f ? std::clamp((l - 70.0f) / 70.0f + (n - 0.5f) * 3.0f, 0.0f, 0.9f) : near.of(ledge) * 0.6f;
                 break;
             default:
                 snow = near.of(ledge);

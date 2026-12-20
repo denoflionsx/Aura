@@ -28,9 +28,9 @@ The title screen shows Aura's logo, contributed by sabrielkytori, in place of ea
 **Display → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers
 always show the game's own.
 
-From December 1 to January 6 Mac Anu, Dun Loireag and Carmina Gadelica are decorated for winter:
-trees, lights, wreaths, snowmen or a snow Grunty, falling snow and snow on the ground, laid over a
-texture pack's pictures too. While the story has a town corrupted, its decorations are corrupted with it. **Display → Holiday
+From December 1 to January 6 Mac Anu, Dun Loireag, Carmina Gadelica and Fort Ouph are decorated
+for winter: trees, lights, wreaths, snowmen or a snow Grunty, falling snow and snow on the ground,
+laid over a texture pack's pictures too. While the story has a town corrupted, its decorations are corrupted with it. **Display → Holiday
 decorations** turns it **Off** or keeps it on all year (**Winter**), from the next start. The
 paraLLEl-GS and Built-in renderers show the decorations and falling snow, without the snowy ground
 and grey sky.
