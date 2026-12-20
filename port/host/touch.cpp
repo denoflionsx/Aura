@@ -4,6 +4,7 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
 #include "host/input.h"
+#include "host/overlay_online.h"
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #endif
@@ -50,7 +51,7 @@ struct Finger {
 std::vector<Finger> g_fingers;
 
 // Buttons outside the pad, after its 16 bits.
-constexpr uint32_t kMenu = 1u << 16, kAutoAttack = 1u << 17;
+constexpr uint32_t kMenu = 1u << 16, kAutoAttack = 1u << 17, kChat = 1u << 18;
 enum Shape { ROUND, PILL };
 struct Button {
     uint32_t bit;
@@ -65,7 +66,7 @@ Button g_buttons[] = {
     { ps2::PAD_SQUARE, ROUND, nullptr }, { ps2::PAD_TRIANGLE, ROUND, nullptr },
     { ps2::PAD_L1, PILL, "L1" }, { ps2::PAD_L2, PILL, "L2" }, { ps2::PAD_R1, PILL, "R1" }, { ps2::PAD_R2, PILL, "R2" },
     { ps2::PAD_SELECT, PILL, "SELECT" }, { kMenu, PILL, nullptr }, { ps2::PAD_START, PILL, "START" },
-    { kAutoAttack, ROUND, "AUTO" },
+    { kAutoAttack, ROUND, "AUTO" }, { kChat, PILL, "CHAT" },
 };
 constexpr int kHold = 4;
 constexpr uint16_t kDirections[4] = { ps2::PAD_UP, ps2::PAD_RIGHT, ps2::PAD_DOWN, ps2::PAD_LEFT };
@@ -106,7 +107,7 @@ void place()
         { a.l + 0.6f * u, shoulders }, { a.l + 1.9f * u, shoulders },
         { fx - 1.5f * u, fy - 1.15f * u }, { fx - 2.4f * u, fy - 0.35f * u }, // (round the face buttons, below the map)
         { middle - 1.3f * u, a.t + 0.25f * u }, { middle, a.t + 0.25f * u }, { middle + 1.3f * u, a.t + 0.25f * u },
-        { fx - 2.1f * u, a.b - 0.5f * u },
+        { fx - 2.1f * u, a.b - 0.5f * u }, { middle + 2.6f * u, a.t + 0.25f * u },
     };
     for (size_t i = 0; i < std::size(g_buttons); i++) {
         g_buttons[i].x = at[i][0], g_buttons[i].y = at[i][1];
@@ -122,7 +123,7 @@ bool auto_attack_there()
 
 bool shown(const Button& b)
 {
-    return b.bit != kAutoAttack || auto_attack_there();
+    return b.bit == kAutoAttack ? auto_attack_there() : b.bit != kChat || online::started();
 }
 
 // The button at (x, y), a little outside it too; -1: none.
@@ -151,6 +152,9 @@ void press(int i)
     }
     else if (b.bit == kAutoAttack) {
         imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
+    }
+    else if (b.bit == kChat) {
+        overlay::online_ui::g_chat_open ? overlay::online_ui::close_chat() : overlay::online_ui::open_chat();
     }
 }
 
@@ -426,6 +430,12 @@ bool in_use()
     return g_window && g_touching && g_mode != OFF;
 }
 
+float chat_width()
+{
+    place();
+    return g_at.w * 0.5f - 2.0f * g_at.u;
+}
+
 bool event(const SDL_Event& e)
 {
     switch (e.type) {
@@ -573,7 +583,7 @@ void draw()
         const bool down = b.down || (b.bit == kAutoAttack && imoq_auto_attack_on());
         const ImVec2 c(b.x, b.y);
         if (b.shape == PILL) {
-            const ImVec2 r(u * 0.56f, u * (b.bit == ps2::PAD_START || b.bit == ps2::PAD_SELECT || b.bit == kMenu ? 0.22f : 0.3f));
+            const ImVec2 r(u * 0.56f, u * (b.bit == ps2::PAD_START || b.bit == ps2::PAD_SELECT || b.bit >= kMenu ? 0.22f : 0.3f));
             const ImVec2 p0(c.x - r.x, c.y - r.y), p1(c.x + r.x, c.y + r.y);
             d->AddRectFilled(p0, p1, fill(down), r.y);
             d->AddRect(p0, p1, edge(down), r.y, 0, line);
@@ -605,7 +615,7 @@ void draw()
             }
             break;
         default:
-            text(c.x, c.y, u * (b.shape == ROUND || b.bit == ps2::PAD_START || b.bit == ps2::PAD_SELECT ? 0.21f : 0.3f), b.label, IM_COL32(255, 255, 255, a));
+            text(c.x, c.y, u * (b.shape == ROUND || b.bit == ps2::PAD_START || b.bit == ps2::PAD_SELECT || b.bit == kChat ? 0.21f : 0.3f), b.label, IM_COL32(255, 255, 255, a));
             break;
         }
     }

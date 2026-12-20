@@ -2564,6 +2564,9 @@ void frame()
         g_keyboard_hidden = false;
         if (!typing && io.WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
             ImGui::ClearActiveID(); // (the next tap in the box asks for the keyboard again)
+            if (g_chat_open) {
+                close_chat();
+            }
         }
     }
     const bool hud_edit = settings::get().hud_edit_mode;

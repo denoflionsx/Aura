@@ -8,6 +8,9 @@
 #include "host/discord.h"
 #include "host/host.h"
 #include "host/input.h"
+#ifndef __EMSCRIPTEN__
+#include "host/touch.h"
+#endif
 #include "include/pc_hud.h"
 #include "include/pc_loc.h"
 #include "net/looks.h"
@@ -225,7 +228,13 @@ void draw_chat(float top)
 {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(px(12.0f), top + px(12.0f)), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(px(460.0f), px(0.0f)), ImGuiCond_Always);
+    float width = px(460.0f);
+#ifndef __EMSCRIPTEN__
+    if (touch::visible() && !g_chat_open) {
+        width = std::min(width, touch::chat_width() - px(12.0f)); // (left of the buttons at the top)
+    }
+#endif
+    ImGui::SetNextWindowSize(ImVec2(width, px(0.0f)), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(g_chat_open ? 0.75f : 0.35f);
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
         | ImGuiWindowFlags_NoFocusOnAppearing | (g_chat_open ? 0 : ImGuiWindowFlags_NoInputs);
@@ -629,6 +638,9 @@ void draw_loot(const std::vector<online::LootOffer>& offers)
                 ImGui::Text(TR("windows.s_pick_s_choose_s_back", "%s: pick   %s: choose   %s: back"), input::last_device() == "pad" ? TR("windows.d_pad", "D-pad") : TR("windows.arrows", "Arrows"),
                     control_name(button_control(ok), "OK").c_str(), control_name(button_control(cancel), "Cancel").c_str());
             }
+#ifndef __EMSCRIPTEN__
+            else if (touch::in_use()) {} // (its buttons are tapped)
+#endif
             else {
                 ImGui::Text(TR("windows.press_s_to_choose", "Press %s to choose"), control_name("r3", "R3").c_str());
             }
