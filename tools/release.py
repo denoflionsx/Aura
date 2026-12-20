@@ -105,7 +105,7 @@ def smoke(out, game, server, args):
     shutil.copy2(args.server_base, host / "base.zip")
     runner_dir = work / "runner"
     runner_dir.mkdir()
-    (runner_dir / "imoq.ini").write_text("update-check = false\n", encoding="utf-8")
+    (runner_dir / "imoq.ini").write_text("update-check = false\ndiscord = off\n", encoding="utf-8")
     log = work / "server.log"
     env = dict(os.environ, IMOQ_MMO_TEST_MERCY="1", IMOQ_STORY_SAVES=str(work / "saves"))
     wsl = windows and os.name != "nt"
