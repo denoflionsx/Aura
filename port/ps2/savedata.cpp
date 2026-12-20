@@ -15,6 +15,7 @@ std::mutex g_mutex;
 std::map<std::string, std::string> g_mods; // each mod's JSON text
 std::string g_loaded;                      // the last save's file, as it came
 unsigned g_serial;
+bool g_taken = true;                       // the mods' runtime has put the loaded file's values in g_mods
 
 void put_string(std::string& out, const std::string& s) // as a JSON string
 {
@@ -42,6 +43,10 @@ extern "C" int imoq_savedata_file(unsigned char* out, int max)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_taken && (int)g_loaded.size() <= max) { // no UI mod is running: what they kept stays with the save
+        std::memcpy(out, g_loaded.data(), g_loaded.size());
+        return (int)g_loaded.size();
+    }
     if (g_mods.empty()) {
         return 0;
     }
@@ -68,6 +73,7 @@ extern "C" void imoq_savedata_loaded(const unsigned char* data, int n)
     std::lock_guard<std::mutex> lock(g_mutex);
     g_loaded.assign(data && n > 0 ? reinterpret_cast<const char*>(data) : "", data && n > 0 ? (size_t)n : 0);
     g_mods.clear(); // (the runtime puts back each mod's, the ones not loaded now too)
+    g_taken = false;
     g_serial++;
 }
 
@@ -78,6 +84,7 @@ unsigned serial(std::string* loaded)
     std::lock_guard<std::mutex> lock(g_mutex);
     if (loaded) {
         *loaded = g_loaded;
+        g_taken = true;
     }
     return g_serial;
 }
