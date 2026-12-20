@@ -8,7 +8,7 @@ can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
 - MMO servers can post to Discord: the server opening and stopping, story bosses beaten and volumes finished, and who comes and goes if its admin wants that. Staff can have a channel of their own for what staff did and for faults. All of it is off until an admin adds a webhook (docs/mmo-admins.md, Messages to Discord).
-- Your Discord profile can show where you are in The World, your level and class, and the story characters in your party. Other players aren't named. It needs the Discord app on the same computer. PC Settings, Game, Discord status: On, Without the area, or Off.
+- Your Discord profile can show where you are in The World, your level and class, and the story characters in your party. Online it shows how many players your party has, without naming them, and the server's name if you joined it from the public lobby's list. It needs the Discord app on the same computer. PC Settings, Game, Discord status: On, Without the area, Without the server, Without both, or Off.
 - Party members see each other in the story's fields and dungeons again, and can heal, help and target each other there. The leader's own party members show there too.
 - Aura's own menus, notices and online windows are in French, German, Italian and Spanish too, when the game is in that language. Corrections from native speakers are welcome (docs/translations.md).
 - Mods: Aura's own text can be translated: PC Settings, The World's sign-in, online play's menus, notices and windows. A mod's LANG/game.json and LANG/ui.json hold the translations, by string id (docs/translations.md).
