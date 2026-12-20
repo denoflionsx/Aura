@@ -20,6 +20,7 @@ void update();
 
 bool visible();
 bool in_use(); // the last input was a finger's (the controls may be hidden behind a window)
+float chat_width(); // how far from the left the chat's lines can go
 // What the fingers hold: the pad's buttons (PS2 bits) and the left stick (-1..1 each way).
 uint16_t buttons();
 void stick(float* x, float* y);

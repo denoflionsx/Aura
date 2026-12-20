@@ -14,7 +14,11 @@ namespace {
 
 using host::updater::Phase;
 
+#ifdef IMOQ_ANDROID_APP
+enum { kInstalled, kLatest, kNotes, kCheck, kDownload, kAtStart, kRows, kInstall }; // (no install: Android's own does it)
+#else
 enum { kInstalled, kLatest, kNotes, kCheck, kDownload, kInstall, kAtStart, kRows };
+#endif
 
 void copy(char* dst, int size, const std::string& s)
 {

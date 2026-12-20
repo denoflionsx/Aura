@@ -5,6 +5,11 @@
 #include "include/pc_loc.h"
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
+#ifdef IMOQ_ANDROID_APP
+#include "host/https_get.h"
+
+#include <SDL3/SDL_misc.h>
+#endif
 
 #include <algorithm>
 #include <cerrno>
@@ -42,6 +47,9 @@ constexpr bool kArm64 = false;
 #ifdef _WIN32
 constexpr const char* kExe = "imoq.exe";
 constexpr const char* kPlatform = kArm64 ? "windows-arm64" : "windows-x64";
+#elif defined(IMOQ_ANDROID_APP)
+constexpr const char* kExe = "Aura.apk";
+constexpr const char* kPlatform = "android-arm64";
 #else
 constexpr const char* kExe = "imoq";
 constexpr const char* kPlatform = kArm64 ? "linux-arm64" : "linux-x64";
@@ -208,6 +216,9 @@ int run(const std::vector<std::string>& args, const fs::path& out, const fs::pat
 std::string curl(const std::string& url, const fs::path& output, bool checking)
 {
     fs::create_directories(work());
+#ifdef IMOQ_ANDROID_APP
+    return https_get(url, output, checking ? 1u << 20 : 1u << 30, checking ? 30 : 1800); // (no curl of its own)
+#endif
     fs::path err = work() / "curl.err";
     std::vector<std::string> args {
         system_tool("curl"), "-q", "--fail", "--silent", "--show-error", "--location", "--globoff", "--proto", "=https",
@@ -513,6 +524,14 @@ void download()
         if (g_url.empty() || (g_state.phase != Phase::Available && g_state.phase != Phase::Failed)) {
             return;
         }
+#ifdef IMOQ_ANDROID_APP
+        // An app can't replace itself: the browser downloads the package, and Android installs it.
+        if (!SDL_OpenURL(g_url.c_str())) {
+            g_state.phase = Phase::Failed;
+            g_state.error = PC_LocFormat(TRG("updater.couldnt_download", "Couldn't download: {0}"), { SDL_GetError() });
+        }
+        return;
+#endif
         g_state.phase = Phase::Downloading;
         g_state.got = 0;
         g_state.error.clear();
