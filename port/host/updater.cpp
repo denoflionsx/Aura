@@ -6,9 +6,10 @@
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
 #ifdef IMOQ_ANDROID_APP
+#include "android/android.h"
 #include "host/https_get.h"
 
-#include <SDL3/SDL_misc.h>
+#include <SDL3/SDL_error.h>
 #endif
 
 #include <algorithm>
@@ -519,24 +520,33 @@ void check(bool automatic)
 
 void download()
 {
+#ifdef IMOQ_ANDROID_APP
+    // An app can't replace itself: the browser downloads the package, and Android installs it.
+    std::string url;
     {
         std::lock_guard lock(g_mutex);
         if (g_url.empty() || (g_state.phase != Phase::Available && g_state.phase != Phase::Failed)) {
             return;
         }
-#ifdef IMOQ_ANDROID_APP
-        // An app can't replace itself: the browser downloads the package, and Android installs it.
-        if (!SDL_OpenURL(g_url.c_str())) {
-            g_state.phase = Phase::Failed;
-            g_state.error = PC_LocFormat(TRG("updater.couldnt_download", "Couldn't download: {0}"), { SDL_GetError() });
+        url = g_url;
+    }
+    android_open_url(url, [] { // (the desktop's rows call this: android.h)
+        std::lock_guard lock(g_mutex);
+        g_state.phase = Phase::Failed;
+        g_state.error = PC_LocFormat(TRG("updater.couldnt_download", "Couldn't download: {0}"), { SDL_GetError() });
+    });
+#else
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_url.empty() || (g_state.phase != Phase::Available && g_state.phase != Phase::Failed)) {
+            return;
         }
-        return;
-#endif
         g_state.phase = Phase::Downloading;
         g_state.got = 0;
         g_state.error.clear();
     }
     background(download_now);
+#endif
 }
 
 bool install()
