@@ -1352,6 +1352,7 @@ void init_common(SDL_Window* window)
         g_mods_visible = std::strcmp(e, "mods") == 0;
         g_visible = !g_mods_visible;
     }
+    load_look();
     g_last_frame = Clock::now();
 }
 
@@ -1962,10 +1963,10 @@ bool mod_update_notice()
     return SDL_GetTicks() < g_mod_notice_until;
 }
 
-void draw_mod_update_notice()
+void draw_mod_update_notice(float above)
 {
     const float a = std::min(1.0f, static_cast<float>(g_mod_notice_until - SDL_GetTicks()) / 1000.0f);
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - px(12), px(12)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x - px(12), (above > 0.0f ? above + px(6) : px(12))), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.75f * a);
     if (ImGui::Begin("##modupdates", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
         for (const std::string& l : g_mod_notice) {
@@ -2098,6 +2099,18 @@ void frame()
     bool friend_join = join_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
+    // The check at start found an update: said once, for 15 s, in the top right corner (PC
+    // Settings' Updates row says so too, for as long as it waits).
+    static uint64_t update_until = 0;
+    static std::string update_line;
+    if (update_line.empty()) {
+        updater::State u = updater::state();
+        if (u.automatic && u.phase == updater::Phase::Available) {
+            update_line = PC_LocFormat(TR("overlay.update_available_0", "Update available: {0}"), { updater::short_version(u.latest) });
+            update_until = SDL_GetTicks() + 15000;
+        }
+    }
+    const bool update_notice = !update_line.empty() && SDL_GetTicks() < update_until;
 #ifdef IMOQ_HAVE_ASSETS
     const bool mod_notice = mod_update_notice();
 #else
@@ -2123,7 +2136,7 @@ void frame()
     SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
     // Run a final frame to release the software cursor and text focus.
     if (!wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
-        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !auto_marker && !touch::visible()) {
+        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !update_notice && !auto_marker && !touch::visible()) {
         g_showing = g_drawn = false;
         return;
     }
@@ -2213,9 +2226,22 @@ void frame()
         }
         ImGui::End();
     }
+    float notices_bottom = 0.0f; // (the game's own update first, the mods' under it)
+    if (update_notice) {
+        float left = (float)(update_until - SDL_GetTicks()) / 1000.0f;
+        float a = std::min(1.0f, left);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - px(12), px(12)), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        ImGui::SetNextWindowBgAlpha(0.75f * a);
+        if (ImGui::Begin("##update", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+            ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, a), "%s", update_line.c_str());
+            ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.85f, a), "%s", TR("overlay.install_it_from_the_desktop_pc", "Install it from the desktop: PC Settings > Updates"));
+        }
+        notices_bottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
+        ImGui::End();
+    }
 #ifdef IMOQ_HAVE_ASSETS
     if (mod_notice) {
-        draw_mod_update_notice();
+        draw_mod_update_notice(notices_bottom);
     }
 #endif
     if (!g_busy.empty()) draw_busy();
