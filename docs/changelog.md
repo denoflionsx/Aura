@@ -22,6 +22,7 @@ can't be shown (it starts the game's colour codes).
 - A save folder left half made, as by that crash, no longer answers every save with Load Failed. The game offers to create the save data again.
 - Android: foldable phones work. Folding or unfolding keeps the game open, also when it locks the phone, and the picture and touch controls fit both screens.
 - Android: phones with PowerVR graphics no longer show black rectangles, or solid ones round grass and other cut-out pictures.
+- The minimap keeps the size and place you gave it in Edit HUD Layout when you come back to a town. In widescreen it also stays in its corner, with its icons in the right spots.
 - Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 - Saving with no interface mods running no longer deletes what your mods keep with that save, such as a hotbar's slots.
 

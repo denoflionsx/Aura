@@ -470,6 +470,7 @@ void PC_DebugWarpFrame()
 {
     test_say();
     test_gate();
+    test_dungeon_tour();
     test_gate_back();
     test_into_dungeon();
     test_dungeon_hops();
