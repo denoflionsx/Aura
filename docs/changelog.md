@@ -13,7 +13,8 @@ can't be shown (it starts the game's colour codes).
 - Carmina Gadelica is decorated too: lights along its streets, a big tree against the skyline, and a family of snowmen.
 - Fort Ouph is decorated too: lights at its bridges, trees around its terraces, and a grey winter sky.
 - Net Slum is decorated too: lights from wall to wall across its streets, and snow that settles in square blocks like the broken data under it.
-- Monsieur, the spirit of the Springs of Myst, wears a Christmas hat in the same season.
+- The spirits of the Springs of Myst wear Christmas hats in the same season: Monsieur a red one, Grandpa a green one.
+- Aura, the girl of the story, wears a Christmas hat in her cutscenes in the same season.
 - While the story has one of these towns corrupted, the decorations are corrupted as well: blue-green snow with code burning through it, and digits falling among the snowflakes.
 - The Aether interface mod is updated to 1.0.1: names over other players can show at any distance.
 - Aether 1.0.2: its Options and Save pages, and the other game menus it draws, are no longer nearly invisible.
