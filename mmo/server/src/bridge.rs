@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::webhook::{body, bold, curl, plain, verdict, Channel, Sent};
-use super::{log, proto, Peer, Server};
+use super::{log, Peer, Server};
 
 /// Between two looks at the channel.
 const LOOK: Duration = Duration::from_secs(3);
@@ -26,8 +26,8 @@ const WIDE: usize = 70;
 const LINES: usize = 2;
 /// Who said it, in the game: this, then their name (24 characters at most in all). No player's name
 /// starts so (proto::untagged).
-const TAG: &str = "[Discord] ";
-const NAME: usize = 24;
+pub(super) const TAG: &str = "[Discord] ";
+pub(super) const NAME: usize = 24;
 
 /// A bot's token.
 #[derive(Clone)]
@@ -39,6 +39,13 @@ impl Token {
         let s = s.trim();
         let s = s.strip_prefix("Bot ").unwrap_or(s).trim();
         (s.len() >= 20 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))).then(|| Token(s.to_string()))
+    }
+}
+
+impl Token {
+    /// Its header, for curl's standard input only.
+    pub(super) fn header(&self) -> String {
+        format!("Authorization: Bot {}", self.0)
     }
 }
 
@@ -82,7 +89,7 @@ fn why_not(status: u32) -> &'static str {
 }
 
 /// Text as the game's chat can show it: printable ASCII, letters with accents without them.
-fn ascii(s: &str) -> String {
+pub(super) fn ascii(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         match c {
@@ -187,13 +194,24 @@ fn wrapped(text: &str) -> Vec<String> {
     lines
 }
 
+/// What someone said there.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Line {
+    pub user: u64,
+    /// Their name on Discord, as the game can show it.
+    pub name: String,
+    /// A code that links them to an account (links.rs), instead of something to show.
+    pub code: Option<String>,
+    pub lines: Vec<String>,
+}
+
 /// What one look at the channel found.
 #[derive(Default, Debug, PartialEq)]
 struct Found {
     /// The newest message's id.
     last: u64,
-    /// Who said what, oldest first: the name shown in the game, and its lines.
-    said: Vec<(String, Vec<String>)>,
+    /// Who said what, oldest first.
+    said: Vec<Line>,
     /// A message came without its text: the bot may not read them.
     blind: bool,
 }
@@ -205,7 +223,8 @@ fn read(answer: &str, after: u64) -> Option<Found> {
     all.sort_by_key(|m| m.0);
     let mut f = Found { last: all.last().map_or(after, |m| m.0), ..Default::default() };
     let some = |m: &Value, k: &str| m[k].as_array().is_some_and(|a| !a.is_empty());
-    let mut lines: Vec<(&str, (String, Vec<String>))> = Vec::new();
+    let mut lines: Vec<Line> = Vec::new();
+    let mut codes = 0;
     for (_, m) in all {
         let author = &m["author"];
         // (bots and webhooks: this one's own lines among them; and no joins, pins and the like)
@@ -213,6 +232,14 @@ fn read(answer: &str, after: u64) -> Option<Found> {
             continue;
         }
         let raw = m["content"].as_str().unwrap_or("");
+        let Some(user) = author["id"].as_str().and_then(|i| i.parse().ok()) else { continue };
+        if let Some(code) = super::links::code_in(raw) {
+            codes += 1;
+            if codes <= MOST {
+                f.said.push(Line { user, name: called(author), code: Some(code), ..Default::default() });
+            }
+            continue;
+        }
         let file = some(m, "attachments") || some(m, "sticker_items");
         if raw.is_empty() && !file {
             f.blind |= !some(m, "embeds") && !some(m, "message_snapshots") && m.get("poll").is_none_or(Value::is_null);
@@ -225,32 +252,28 @@ fn read(answer: &str, after: u64) -> Option<Found> {
         if file {
             text = format!("{text} (a picture or file)").trim().to_string();
         }
-        let name: String = format!("{TAG}{}", called(author)).chars().take(NAME).collect();
-        lines.push((author["id"].as_str().unwrap_or(""), (name.trim_end().to_string(), wrapped(&text))));
+        lines.push(Line { user, name: called(author), code: None, lines: wrapped(&text) });
     }
     // the newest, and nobody's flood
-    let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut by: BTreeMap<u64, usize> = BTreeMap::new();
     let mut kept: Vec<_> = lines
         .into_iter()
         .rev()
-        .filter(|(who, _)| {
-            let n = by.entry(who).or_default();
+        .filter(|l| {
+            let n = by.entry(l.user).or_default();
             *n += 1;
             *n <= EACH
         })
         .take(MOST)
-        .map(|l| l.1)
         .collect();
     kept.reverse();
-    f.said = kept;
+    f.said.extend(kept); // (after the codes: a line right after one has its name)
     Some(f)
 }
 
-type Said = (String, Vec<String>);
-
 /// The thread that looks at the channel, until `stop` is closed.
-fn watch(url: &str, token: &Token, to: SyncSender<Said>, stop: Receiver<()>) {
-    let head = format!("Authorization: Bot {}", token.0);
+fn watch(url: &str, token: &Token, to: SyncSender<Line>, stop: Receiver<()>) {
+    let head = token.header();
     let (mut last, mut fails, mut blind): (Option<u64>, u32, bool) = (None, 0, false);
     loop {
         // (the first look only finds where the channel is now: nothing from before is said)
@@ -310,9 +333,12 @@ fn watch(url: &str, token: &Token, to: SyncSender<Said>, stop: Receiver<()>) {
 #[derive(Default)]
 pub struct Bridge {
     out: Option<Channel>,
-    from: Option<(Receiver<Said>, SyncSender<()>)>,
+    from: Option<(Receiver<Line>, SyncSender<()>)>,
+    pub(super) roles: Option<super::links::Roles>,
     #[cfg(test)]
     pub heard: Option<Vec<String>>,
+    #[cfg(test)]
+    pub gave: Vec<(u64, bool)>,
 }
 
 impl Bridge {
@@ -328,7 +354,7 @@ impl Bridge {
         let url = format!("{}/channels/{channel}/messages", api());
         let mut b = Bridge::default();
         if args.discord_chat != Way::ToGame {
-            let (url, head) = (url.clone(), format!("Authorization: Bot {}", token.0));
+            let (url, head) = (url.clone(), token.header());
             b.out = Some(Channel::with("chat channel", move |text| {
                 let sent = curl(&url, Some(&head), Some(&body(None, text)));
                 match sent {
@@ -346,6 +372,9 @@ impl Bridge {
         if args.discord_chat != Way::ToDiscord {
             let (to, from) = std::sync::mpsc::sync_channel(50);
             let (stop, stopped) = std::sync::mpsc::sync_channel(0);
+            if let Some(r) = args.discord_role {
+                b.roles = Some(super::links::Roles::open(api(), channel, r, token.clone()));
+            }
             std::thread::spawn(move || watch(&url, &token, to, stopped));
             b.from = Some((from, stop));
         }
@@ -359,7 +388,7 @@ impl Bridge {
 
     /// A test's: what goes to Discord is kept, and what it sends is said to come from there.
     #[cfg(test)]
-    pub fn listening() -> (Bridge, SyncSender<Said>) {
+    pub fn listening() -> (Bridge, SyncSender<Line>) {
         let (to, from) = std::sync::mpsc::sync_channel(50);
         (Bridge { from: Some((from, std::sync::mpsc::sync_channel(0).0)), heard: Some(Vec::new()), ..Default::default() }, to)
     }
@@ -370,6 +399,22 @@ impl Bridge {
             return true;
         }
         self.out.is_some()
+    }
+
+    /// Whether what's said on Discord is read here (so accounts can be linked).
+    pub fn listens(&self) -> bool {
+        self.from.is_some()
+    }
+
+    /// The server's own word in the channel.
+    pub(super) fn answer(&mut self, text: &str) {
+        #[cfg(test)]
+        if let Some(h) = &mut self.heard {
+            h.push(text.to_string());
+        }
+        if let Some(c) = &self.out {
+            c.say(text);
+        }
     }
 
     /// What a player said to everyone.
@@ -390,6 +435,9 @@ impl Bridge {
     /// The server stops: the last lines go, by `until`.
     pub fn close(&mut self, until: Instant) {
         self.from = None;
+        if let Some(r) = self.roles.take() {
+            r.close(until);
+        }
         if let Some(c) = self.out.take() {
             c.close(until);
         }
@@ -400,19 +448,23 @@ impl Server {
     /// Each frame: what came from Discord goes to every player's game, and who came in hears that
     /// the chat is shown there.
     pub(super) fn bridge_frame(&mut self) {
-        while let Some((name, lines)) = self.bridge.from.as_ref().and_then(|f| f.0.try_recv().ok()) {
-            for l in lines {
-                self.said_to(&proto::said(proto::K_SAID, 0, &name, &l), |_, _| true);
-            }
+        while let Some(l) = self.bridge.from.as_ref().and_then(|f| f.0.try_recv().ok()) {
+            self.from_discord(l);
         }
-        if !self.bridge.shows() || !self.frame.is_multiple_of(imoq_world::FRAMES_PER_SECOND as u64) {
+        if !(self.bridge.shows() || self.bridge.listens()) || !self.frame.is_multiple_of(imoq_world::FRAMES_PER_SECOND as u64) {
             return;
         }
         let keep = self.args.keep;
         let new: Vec<Peer> = self.conns.iter().filter(|(_, c)| !c.told_bridge && c.state.is_some() && (c.key.is_some() || !keep)).map(|(&p, _)| p).collect();
         for p in new {
             self.conns.get_mut(&p).unwrap().told_bridge = true;
-            self.tell(p, "Chat here is also shown on this server's Discord. Party chat and private messages aren't.");
+            self.discord_plays(p);
+            if self.bridge.shows() {
+                self.tell(p, "Chat here is also shown on this server's Discord. Party chat and private messages aren't.");
+            }
+            if self.bridge.listens() && keep && self.conns.get(&p).and_then(|c| c.account.as_deref()).is_some_and(|a| self.store.discord_of(a).is_none()) {
+                self.tell(p, "Type /discord to link your Discord account.");
+            }
         }
     }
 }
@@ -423,7 +475,7 @@ mod tests {
     use serde_json::json;
 
     fn message(id: u64, who: &str, text: &str) -> Value {
-        json!({ "id": id.to_string(), "type": 0, "content": text, "author": { "id": format!("9{who}"), "username": who }, "mentions": [], "attachments": [] })
+        json!({ "id": id.to_string(), "type": 0, "content": text, "author": { "id": who.bytes().map(u64::from).sum::<u64>().to_string(), "username": who }, "mentions": [], "attachments": [] })
     }
 
     #[test]
@@ -462,16 +514,17 @@ mod tests {
         let all = json!([message(18, "Orca", "/ban Kite"), picture, joined, hook, bot, message(12, "Piros the Mighty Warrior", "hi"), message(11, "old", "old")]);
         let f = read(&all.to_string(), 11).unwrap();
         assert_eq!(f.last, 18);
-        assert_eq!(f.said, [
-            ("[Discord] Piros the Migh".to_string(), vec!["hi".to_string()]),
-            ("[Discord] Mia".into(), vec!["(a picture or file)".into()]),
-            ("[Discord] Orca".into(), vec!["/ban Kite".into()]),
-        ]);
-        assert!(!f.blind && f.said.iter().all(|s| s.0.len() <= NAME));
+        let of = |f: &Found| f.said.iter().map(|s| (s.name.clone(), s.code.clone().unwrap_or_else(|| s.lines.join("|")))).collect::<Vec<_>>();
+        let is = |n: &str, t: &str| (n.to_string(), t.to_string());
+        assert_eq!(of(&f), [is("Piros the Mighty Warrior", "hi"), is("Mia", "(a picture or file)"), is("Orca", "/ban Kite")]);
+        assert!(!f.blind && f.said.iter().all(|s| s.code.is_none()));
+        // a code is one, however it's dressed, and comes before what's said after it
+        let f = read(&json!([message(53, "a", "I'm in"), message(52, "a", " `link-abcd-efgh` "), message(51, "b", "LINK-what is this thing here?")]).to_string(), 50).unwrap();
+        assert_eq!(of(&f), [is("a", "abcd-efgh"), is("b", "LINK-what is this thing here?"), is("a", "I'm in")]);
         // nobody floods the game; the newest are kept
         let flood: Vec<Value> = (20..40).rev().map(|i| message(i, if i % 2 == 0 { "a" } else { "b" }, &i.to_string())).collect();
         let f = read(&json!(flood).to_string(), 18).unwrap();
-        assert_eq!(f.said.iter().map(|s| s.1[0].as_str()).collect::<Vec<_>>(), ["34", "35", "36", "37", "38", "39"]);
+        assert_eq!(f.said.iter().map(|s| s.lines[0].as_str()).collect::<Vec<_>>(), ["34", "35", "36", "37", "38", "39"]);
         // without the Message Content Intent the texts are empty
         assert!(read(&json!([message(50, "a", "")]).to_string(), 40).unwrap().blind);
         assert_eq!(read("[]", 40), Some(Found { last: 40, ..Default::default() }));

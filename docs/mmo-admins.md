@@ -254,7 +254,7 @@ role Orca player        (takes it away)
 
 | Role | Its commands (each also has those above it here) |
 |---|---|
-| `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes` |
+| `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes`, `unlink WHO` (from their [Discord account](#linked-accounts)) |
 | `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
 | `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `cancel` |
 
@@ -292,7 +292,7 @@ To move commands between roles, name a role's whole list in the options file; it
 that role's usual one, and a command in no list is the console's:
 
 ```
-moderator-commands = players, warn, kick, mute, unmute, mutes, ban, unban, bans
+moderator-commands = players, warn, kick, mute, unmute, mutes, unlink, ban, unban, bans
 gm-commands = say, item, give, chest, teleport, summon
 ```
 
@@ -319,7 +319,7 @@ on the server's machine only, or through an SSH tunnel to it. Everyone else sign
 | --- | --- | --- |
 | Players | who is online, where, in whose party, ping | kick |
 | Fields and dungeons | every open place: players, enemies, boxes, boss; a map of each; towns and channels | |
-| Accounts | accounts by character name or account, staff, banned, muted | change role, warn, kick, mute, ban, make a link code, forget devices, delete for good (offline) |
+| Accounts | accounts by character name or account, staff, banned, muted | change role, warn, kick, mute, ban, unlink from Discord, make a link code, forget devices, delete for good (offline) |
 | A character | level, class, GP, equipment, bag, key items, story | give an item (online); rename, roll back to a backup, delete (offline) |
 | Deleted characters | the last 30 days' | restore |
 | Staff record | what staff did, in chat and here | |
@@ -435,6 +435,7 @@ discord-channel = 123456789012345678
 | `discord-bot-token` | the bot's token. Nothing is joined without it |
 | `discord-channel` | the channel's ID |
 | `discord-chat` | `both`, or one way only: `to-discord` or `to-game` |
+| `discord-role` | a role's ID, given to players who [link their account](#linked-accounts). Optional |
 
 - **What never goes to Discord:** party chat, private messages, mail, commands, and what a muted
   player types. Players are told on entering The World that the chat is shown on Discord.
@@ -442,13 +443,42 @@ discord-channel = 123456789012345678
   Pictures, files and links are left out, long messages are cut to two lines, letters the game can't
   show are dropped, and of a burst only the newest few show.
 - **Game to Discord:** nobody can be pinged from the game, `@everyone` included, and links don't work.
-- **Moderation:** `mute` and `ban` work on players. People on Discord are moderated there, with the
-  channel's own permissions and slow mode.
+- **Moderation:** `mute` and `ban` work on players, and on what they write on Discord if they linked
+  their account. Everyone else there is moderated on Discord, with the channel's own permissions and
+  slow mode.
 
 Messages from Discord take a few seconds. Whoever has the token controls the bot: keep it to
 yourself, in the options file and not on the command line. The log never shows it. If it gets out,
 use **Reset Token** again. When Discord refuses the bot, the log says why and the server goes on
 without it until it starts again.
+
+### Linked accounts
+
+A player can link their Discord account to their account on the server:
+
+1. They type `/discord` in the game and get a code such as `LINK-ABCD-EFGH`, good once and for 10
+   minutes.
+2. They post it in the joined channel. The code isn't shown in the game, and the bot answers that
+   they're linked (with `to-game`, only the game says so).
+
+What they then write on Discord shows in the game as `[Discord]` and the name of the character they
+last played. Someone not linked whose name is also a character's has a `?` after it. While an account
+is muted or banned, what its player writes on Discord doesn't show in the game, and they can't unlink.
+
+- `/discord off` removes the link. So does `unlink WHO` (moderators and up), and the account's page on
+  the admin panel, which also shows which Discord account it is.
+- The link opens nothing: nobody can sign in with it. The code can't be used to open an account, and a
+  device's link code isn't one of these.
+- The server keeps the Discord account's ID and name in its database and nowhere else, never in the
+  log. They are deleted with the link, or with the account (a banned account keeps its link).
+- One Discord account goes with one account here. A new link takes the old one's place.
+
+To give linked players a role on Discord, make one there, right-click it under the server's settings,
+**Roles**, choose **Copy Role ID** and set `discord-role`. The bot needs the **Manage Roles**
+permission, and its own role must stand above that one in the list. The role is taken away when the
+link ends. Players linked before you set it get it when they link again.
+
+Linking needs a server that reads Discord (not `to-discord`) and keeps characters (not `no-keep`).
 
 ## Characters, saves and backups
 

@@ -221,7 +221,7 @@ impl Store {
     }
 
     /// An account deleted for good, all of it or nothing: its characters, those deleted before too,
-    /// its devices, role and mute. A banned one keeps its ban, and its devices with it: forgotten,
+    /// its devices, role and mute. A banned one keeps its ban, and its devices and Discord link with it: forgotten,
     /// they'd open a new account the ban isn't on. How many characters it had.
     pub fn delete_account(&self, account: &str) -> std::io::Result<usize> {
         let had = self.slots(account).into_iter().flatten().count();
@@ -233,7 +233,7 @@ impl Store {
                 drop_key(&tx, &key)?;
             }
             tx.execute("DELETE FROM trash WHERE account = ?1", [account])?;
-            for t in ["roles", "mutes"].into_iter().chain((!banned).then_some("devices")) {
+            for t in ["roles", "mutes"].into_iter().chain(["devices", "discord_links"].into_iter().filter(|_| !banned)) {
                 tx.execute(&format!("DELETE FROM {t} WHERE account = ?1"), [account])?;
             }
             tx.commit()
@@ -520,7 +520,10 @@ impl Server {
             Ok(moved) => {
                 self.codes.spend(code);
                 self.codes.forget(old); // (that account is no more)
+                self.discord_codes.forget(old);
+                let link = self.store.discord_of(old);
                 let role = self.store.joined(old, to);
+                self.discord_gone(link); // (that account had one already)
                 if role > roles::Role::Player {
                     log(&format!("staff: account {} was {role:?}: that role ends with it", short(old)));
                 }
@@ -627,8 +630,11 @@ impl Server {
             return Err(format!("someone is on from account {}: kick them first", short(account)));
         }
         let banned = self.store.ban(account).is_some();
+        let link = self.store.discord_of(account);
         let n = self.store.delete_account(account).map_err(|e| format!("couldn't delete it: {e}"))?;
         self.codes.forget(account);
+        self.discord_codes.forget(account);
+        self.discord_gone(link);
         let kept = if banned { "; its ban and devices stay, so its player can't come back as someone new" } else { "" };
         Ok(format!("account {} deleted for good, with {n} character(s){kept}", short(account)))
     }

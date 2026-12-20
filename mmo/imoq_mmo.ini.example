@@ -41,6 +41,8 @@ port = 47267
 # discord-channel = 123456789012345678
 # Only one way: to-discord or to-game (else both).
 # discord-chat = both
+# A role for players who linked their Discord account with /discord: its ID.
+# discord-role = 123456789012345678
 
 # List the session on a lobby server (ADDR or ADDR:PORT, UDP 47268).
 # lobby = lobby.example.org

@@ -200,6 +200,7 @@ impl Store {
         db.execute_batch(super::accounts::SCHEMA).map_err(err)?;
         db.execute_batch(super::roles::SCHEMA).map_err(err)?;
         db.execute_batch(super::logins::SCHEMA).map_err(err)?;
+        db.execute_batch(super::links::SCHEMA).map_err(err)?;
         db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', '1')", []).map_err(err)?;
         let s = Store { db, path };
         if fresh {

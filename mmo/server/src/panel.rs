@@ -565,6 +565,7 @@ fn account(s: &Store, id: &str) -> Result<Value, String> {
     Ok(json!({
         "id": id, "account": short(&a), "devices": devices, "slots": slots, "role": s.role(&a).id(),
         "ban": penalty(s.ban(&a)), "mute": penalty(s.mute(&a)),
+        "discord": s.discord_of(&a).map(|l| json!({ "name": l.name, "id": l.user.to_string(), "since": l.since })),
         "deleted": s.deleted().iter().filter(|d| d.account == a).map(deleted).collect::<Vec<_>>(),
     }))
 }
@@ -897,6 +898,7 @@ impl Server {
             }
             "unban" => (format!("unban {who}"), self.lift_from(&t, &by, "bans").map(|_| Value::Null)),
             "unmute" => (format!("unmute {who}"), self.lift_from(&t, &by, "mutes").map(|_| Value::Null)),
+            "unlink" => (format!("unlink {who}"), self.unlink_target(&t, &by).map(|_| Value::Null)),
             "role" => {
                 let role = Role::parse(&text("role")).ok_or("player, moderator, gm or admin")?;
                 (format!("role {who} {}", role.id()), self.make_role(&t, role, &by).map(|_| Value::Null))
