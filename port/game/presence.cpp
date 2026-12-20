@@ -12,6 +12,7 @@
 #include "../ps2/presence.h"
 
 int PC_PlaceName(char* out, int size); // loaddisp.cpp: as the load screen names it
+int PC_NetMemberIs(ccChar* c);         // net_members.cpp: another player in the party
 
 static void copy(char* dst, const char* src, int size)
 {
@@ -47,7 +48,7 @@ void game_presence(imoq_presence* p)
     int n = 0;
     for (int i = 1; i < 3 && n < 2; i++) {
         ccChar* c = ccPartyManager.memberChar[i];
-        if (c && c->base && ccPartyManager.memberID[i] >= 0) {
+        if (c && c->base && ccPartyManager.memberID[i] >= 0 && !PC_NetMemberIs(c)) { // (other players' names are theirs to show)
             copy(p->members[n++], c->base->name, sizeof p->members[0]);
         }
     }

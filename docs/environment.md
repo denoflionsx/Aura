@@ -47,7 +47,6 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_DATA_TRACE` | `port/ps2/cdvd.cpp` | (which files a scene loads: for modders) (see modernization.md) |
 | `IMOQ_DEBUG_SAVE_AT` | `port/ps2/libmc.cpp` | IMOQ_DEBUG_SAVE_AT=N: the same at game frame N (automated runs). (see building.md) |
 | `IMOQ_DEBUG_SAVE_SLOT` | `port/ps2/libmc.cpp` | (see building.md) |
-| `IMOQ_DISC_LOG` | `port/ps2/cdvd.cpp` | (see server.md) |
 | `IMOQ_DISC_SPEED` | `port/ps2/cdvd.cpp` | (see modernization.md) |
 | `IMOQ_LOG_NAME` | `port/crash.cpp` | IMOQ_LOG_NAME overrides the log filename. |
 | `IMOQ_MEMCARD` | `port/main.cpp`, `port/ps2/libmc.cpp` | (see building.md, server.md, testing.md, web.md) |
@@ -126,8 +125,8 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_UI_CLICKS` | `port/host/ui_mods_input.cpp` | (see testing.md) |
 | `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | member in that place (0 himself); the others' logs say on whom they show it (see testing.md) |
-| `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | IMOQ_TEST_WEAR=head,body,arm,leg: armour from nowhere, once in a town as a class that wears any. (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
+| `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |
 | `IMOQ_WIN_TUNE` | `port/ps2/host_tune.cpp` | `0`: without Windows' scheduling hints |
