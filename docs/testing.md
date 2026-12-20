@@ -399,7 +399,8 @@ Chaos Gate menu's does (G14 with a member: `--from-save 13 --from 14 --to 14`; n
 lines in either log). With saves at different story points in one volume (the story
 runner's, `build/story-saves-full`, copied into `memcard/BASLUS-20564DOTHACK` with the info file
 renamed to match), the guest borrows the host's story (`[story]` lines); `IMOQ_TEST_BORROW_LEAVE=1`
-on the guest leaves the party 300 frames later, and its own story comes back. Loot rolls without
+on the guest finds a virus core (or the next kind it has room for) while borrowing, leaves the party 300
+frames later, and its own story comes back with that one in it (`[story] key item N: +1 meanwhile`). Loot rolls without
 opening boxes: `IMOQ_TEST_LOOT=N` on the host starts a roll for a Health Drink every N frames
 in a field or dungeon (with `--warp-to 17 --debug-strong` on the host the guest follows it there;
 while no member is in the same place the item is the host's at once, with no roll to choose in); `game.loot` and the `[loot]` lines show them. `--warp-to`
@@ -419,6 +420,22 @@ body, the mod's `bodies.json` body and `IMOQ_TEST_BODY=18` on the host. The host
 `[looks] we offer our body look: ...` (or why it can't), the guest's `[looks] player 0's body look in
 use (...)` and `[presence] ... appears in the town as n1<body>`. Seeing it takes the Windows build
 (the guest's own Kite stands in front of the camera: walk the host aside).
+
+### Saving with a server that keeps the characters
+
+Join a local `imoq_mmo` (`--bind 127.0.0.1`, the game with `IMOQ_NET_LOCAL=1`) with `--slot 1 --quick-start 1`
+and `IMOQ_TEST_MENU=400:53`, and save over file 1 with `IMOQ_INPUT`. The card's `dhdata01` and slot table
+change, and the log says `the save went to the server and the memory card`. Stop the server before saving:
+the card's file changes and the log says `saved on your memory card only`. With `autosave = both` and
+`IMOQ_TEST_AUTOSAVE=300` the save goes to the server and no file on the card changes.
+
+What the player's own game changes in the story (key items, gate hacks, Ryu Book rewards: `Story::take_players`)
+must outlast a rejoin: on the server's console `give 1 Virus Core A 3`, wait for the upload (a few seconds), leave,
+join again, and give something else, so the whole character is uploaded again. The save kept in `mmo.db` then has both.
+
+With `--fresh-characters`, a played save is refused as a new character (`new characters start fresh here`) and a
+New Game's is kept. Without `--slot` or `--quick-start`, The World on the desktop shows the character list: an
+empty slot explains it and offers only Back when the loaded save isn't a New Game's.
 
 ### First run
 

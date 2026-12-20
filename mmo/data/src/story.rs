@@ -467,6 +467,29 @@ impl Story {
     }
 }
 
+/// How many items a save stores past its own 99 places (the extension's storage); 0 without one.
+pub fn stored_past(file: &[u8]) -> usize {
+    let mut r = Words { b: file.get(SLOT_SIZE..).unwrap_or(&[]), at: 0 };
+    (|| -> Option<usize> {
+        (r.u32()? == EXT_MAGIC && r.u32()? == EXT_VERSION).then_some(())?;
+        for _ in 0..r.count()? {
+            r.u32()?; // keywords
+        }
+        for _ in 0..r.count()? {
+            r.u32()?; // an event's steps
+            for _ in 0..r.count()? {
+                r.u32()?;
+            }
+        }
+        let mut n = 0;
+        for _ in 0..r.count()? {
+            n += ((r.u32()? & 0xFFFF) as u16 as i16 >= 0) as usize;
+        }
+        Some(n)
+    })()
+    .unwrap_or(0)
+}
+
 /// `SaveTable`'s tables (savext.h) whose IDs past the retail tables the extension keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Table {
@@ -498,9 +521,12 @@ pub mod field {
     pub const BBS: usize = 0x28E4; // char[128][48]
     pub const GATE_LIST: usize = 0x4FE4; // int[5][5]
     pub const GATE_MARK: usize = 0x5048; // int[5][5]
+    pub const GATE_RECORD: (usize, usize) = (0x50AC, 100); // int[5][20]
     pub const GATE_ORDER: usize = 0x5278; // short[5][64]
     pub const AREA_BAN: usize = 0x6548; // char[32][4]
     pub const PROTECT: usize = 0x65C8; // int[5]
+    pub const EVENT_ENTRY: (usize, usize) = (0x40E4, 960); // int[160][6]
+    pub const EROSION: usize = 0x676E; // short
 }
 
 impl Story {
@@ -645,6 +671,41 @@ impl Story {
             self.key_items.resize(k + 1, 0);
         }
         self.key_items[k] = n as i8;
+    }
+
+    /// What a player's own game changes outside events, taken from a save of theirs (`theirs`): the
+    /// regions hold it, but no event brings it, so nothing else tells the server. Key items (virus
+    /// cores, Ryu Books and Grunty food found, cores and food spent), protects broken at the gate,
+    /// the Ryu Books' wallpapers, music and movies, the gates' latest areas, the corruption, and the
+    /// event areas' things taken. The story itself (events, mail, members, towns) stays. Whether
+    /// anything changed.
+    pub fn take_players(&mut self, theirs: &Story) -> bool {
+        let was = self.clone();
+        for id in 0..(field::KEY_ITEMS_RETAIL + self.key_items.len().max(theirs.key_items.len())) as i32 {
+            if self.key_item(id) != theirs.key_item(id) {
+                self.set_key_item(id, theirs.key_item(id));
+            }
+        }
+        // only ever set (an event may have set some their game hasn't played yet), or only cleared
+        for (list, table) in [(field::WALLPAPERS, Table::Wallpaper), (field::BGMS, Table::Bgm), (field::MOVIES, Table::Movie)] {
+            for i in 0..list.1 {
+                self.set_i32(list.0 + i * 4, self.i32_at(list.0 + i * 4) | theirs.i32_at(list.0 + i * 4));
+            }
+            for t in theirs.table_values.iter().filter(|t| t.table == table as i32 && t.value != 0) {
+                self.set_table_value(table, t.id, t.value, t.sub);
+            }
+        }
+        for o in (0..5).map(|i| field::PROTECT + i * 4) {
+            self.set_i32(o, self.i32_at(o) | theirs.i32_at(o));
+        }
+        for o in (0..field::EVENT_ENTRY.1).map(|i| field::EVENT_ENTRY.0 + i * 4) {
+            self.set_i32(o, self.i32_at(o) & theirs.i32_at(o));
+        }
+        for o in (0..field::GATE_RECORD.1).map(|i| field::GATE_RECORD.0 + i * 4) {
+            self.set_i32(o, theirs.i32_at(o));
+        }
+        self.set_i16(field::EROSION, theirs.i16_at(field::EROSION));
+        *self != was
     }
 
     /// A desktop unlock (`DesktopUnlocked`): wallpapers, music, movies.
@@ -823,6 +884,41 @@ impl Story {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_players_own_things_come_from_their_save_and_the_story_stays() {
+        let mut kept = Story::from_file(&save()).unwrap();
+        kept.set_key_item(0, 3);
+        kept.set_i32(field::EVENT_ENTRY.0, 0b111);
+        kept.break_protect(4);
+        kept.set_event_bit(20, 62, true);
+        let mut theirs = Story::from_file(&save()).unwrap();
+        theirs.set_key_item(0, 1); // two cores spent
+        theirs.set_key_item(274, 1); // a Ryu Book
+        theirs.set_key_item(400, 2); // a mod's, past the retail table
+        theirs.break_protect(7);
+        theirs.set_desktop_unlocked(field::MOVIES, Table::Movie, 9);
+        theirs.set_desktop_unlocked(field::BGMS, Table::Bgm, 200);
+        theirs.set_i32(field::GATE_RECORD.0, 1_002_003);
+        theirs.set_i16(field::EROSION, 42);
+        theirs.set_i32(field::EVENT_ENTRY.0, 0b101);
+        theirs.set_event_bit(33, 62, true); // a story of their own: not taken
+        theirs.set_mail_status(5, 1);
+        theirs.learn_keyword(77);
+        let words = (kept.event_word(20), kept.event_word(33), kept.mail_status(5));
+        assert!(kept.take_players(&theirs));
+        assert_eq!([0, 274, 400].map(|i| kept.key_item(i)), [1, 1, 2]);
+        assert_eq!(kept.i32_at(field::PROTECT), 1 << 4 | 1 << 7);
+        assert!(kept.desktop_unlocked(field::MOVIES, Table::Movie, 9) && kept.desktop_unlocked(field::BGMS, Table::Bgm, 200));
+        assert_eq!((kept.i32_at(field::GATE_RECORD.0), kept.i16_at(field::EROSION)), (1_002_003, 42));
+        assert_eq!(kept.i32_at(field::EVENT_ENTRY.0), 0b101);
+        assert_eq!((kept.event_word(20), kept.event_word(33), kept.mail_status(5)), words);
+        assert!(!kept.keyword_known(77));
+        assert!(!kept.take_players(&theirs), "nothing new the second time");
+        // ... and back into a save
+        let back = Story::from_file(&kept.write_into(&save()).unwrap()).unwrap();
+        assert_eq!([0, 274, 400].map(|i| back.key_item(i)), [1, 1, 2]);
+    }
 
     fn save() -> Vec<u8> {
         let mut f = vec![0u8; SLOT_SIZE];

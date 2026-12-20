@@ -25,6 +25,9 @@ can't be shown (it starts the game's colour codes).
 - Android: foldable phones work. Folding or unfolding keeps the game open, also when it locks the phone, and the picture and touch controls fit both screens.
 - Android: phones with PowerVR graphics no longer show black rectangles, or solid ones round grass and other cut-out pictures.
 - The minimap keeps the size and place you gave it in Edit HUD Layout when you come back to a town. In widescreen it also stays in its corner, with its icons in the right spots.
+- Servers that keep your character: saving from the save screen also puts a copy on your own memory card, in the file you pick, so you can play it offline. If the connection is gone, the copy is still saved. The server goes on playing its own copy, and autosave still goes only to the server.
+- Fixed: on servers that keep your character, virus cores, Ryu Books and Grunty food you found were gone the next time you joined, and spent cores came back. The same for areas unlocked with gate hacking and the wallpapers, music and movies from Ryu Books. Once the server is updated, those found since you last joined come back by themselves; for older ones, ask the server's owner.
+- Server owners can make every new character start from a New Game (the option fresh-characters), so nobody brings in items or levels from another save. The character screen tells you when a server does.
 - Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 - Saving with no interface mods running no longer deletes what your mods keep with that save, such as a hotbar's slots.
 - Mods: an imported character can have several large textures (body, head, eyes, mouth). They share the room for a body's textures and are all drawn at full size. Before, the import could fail or some came out blurred.

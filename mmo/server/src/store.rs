@@ -50,6 +50,11 @@ pub struct Account {
     /// takes the oldest's place, and that spring is back). The game's save keeps its own.
     #[serde(default)]
     pub springs: Vec<[i32; 2]>,
+    /// The story holds what the player's own game changes in it (`Story::take_players`), from each
+    /// save. Until 2026-12-20 the server left that out (cores and Ryu Books were lost at the next
+    /// join): an account without this gets it once from the save it keeps.
+    #[serde(default)]
+    pub own_taken: bool,
 }
 
 /// How many used springs a character's record holds (`fountainRecord[100]`).
@@ -295,6 +300,7 @@ impl Store {
                 "time_ranks" => a.time_ranks = serde_json::from_str(&v).unwrap_or_default(),
                 "story" => a.story = v,
                 "springs" => a.springs = serde_json::from_str(&v).unwrap_or_default(),
+                "own_taken" => a.own_taken = v == "true",
                 _ => {}
             }
         }
@@ -302,13 +308,14 @@ impl Store {
     }
 
     /// An account's parts as their rows' text.
-    pub(super) fn part_values(account: &Account) -> std::io::Result<[(&'static str, String); 5]> {
+    pub(super) fn part_values(account: &Account) -> std::io::Result<[(&'static str, String); 6]> {
         Ok([
             ("characters", serde_json::to_string(&account.characters)?),
             ("save", account.save.clone()),
             ("time_ranks", serde_json::to_string(&account.time_ranks)?),
             ("story", account.story.clone()),
             ("springs", serde_json::to_string(&account.springs)?),
+            ("own_taken", account.own_taken.to_string()),
         ])
     }
 

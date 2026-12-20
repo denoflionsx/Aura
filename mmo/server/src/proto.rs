@@ -96,6 +96,8 @@ pub const SERVER_STORY: u8 = 8;
 
 /// The account behind a player's key has character slots: kAccount is answered with kSlots.
 pub const SERVER_SLOTS: u8 = 16;
+/// A new character must be a New Game's (`--fresh-characters`): their game says so beforehand.
+pub const SERVER_FRESH: u8 = 32;
 
 /// A party's note (kind, then its record): the story's are the server's to its players (7d).
 pub const K_MEMBER: u8 = 19;

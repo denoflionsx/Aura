@@ -353,7 +353,7 @@ int PC_WorldEnter()
         g_first = false;
         g_sent_quiet.clear();
         g_kept_known = false;
-        notice(TR("saves.this_server_keeps_your_character_you", "This server keeps your character: you play its copy, and save here."));
+        notice(TR("saves.this_server_keeps_your_character_you", "This server keeps your character: you play its copy. Saving keeps one on your memory card too."));
         return 0;
     }
     // (state 2) Its first time here: ours becomes the server's.
@@ -392,6 +392,48 @@ extern "C" void imoq_save_who(char* out, int size)
     }
     name[n] = 0;
     snprintf(out, size, TRG("saves.lv", "%s, Lv %d"), name, sd->spcParam[0].base.level);
+}
+
+// Whether the save in play (the card's, as imoq_save_who) is a New Game's that has gone nowhere yet,
+// for a server that starts characters fresh. The server judges it by the same rules
+// (mmo/server/src/saves.rs `fresh`): keep the two alike.
+extern "C" int imoq_save_fresh(void)
+{
+    if (!saveData) {
+        return 0;
+    }
+    int size = g_local_size;
+    unsigned char* mine = g_active && g_local ? 0 : pack_current(&size);
+    const unsigned char* f = mine ? mine : g_local;
+    auto s16 = [&](int at) { return (int)(short)(f[at] | f[at + 1] << 8); };
+    auto s32 = [&](int at) { return (int)((unsigned)f[at] | (unsigned)f[at + 1] << 8 | (unsigned)f[at + 2] << 16 | (unsigned)f[at + 3] << 24); };
+    static const struct { int category, id, most; } kStart[] = { { 10, 0, 5 }, { 10, 3, 5 }, { 10, 4, 5 }, { 10, 5, 5 }, { 10, 18, 5 }, { 13, 0, 5 }, { 13, 2, 5 }, { 11, 56, 2 } };
+    const int kite = 0x7488; // (the file's layout: sdmng.cpp, PC_SaveDataPack)
+    bool ok = size >= PC_SAVE_SLOT_FILE_SIZE && s16(kite + 0x0E) == 1 && s32(kite + 0x10) == 0 && s32(kite + 0x14) <= 1000 && s16(kite + 0xD0) <= 0;
+    for (int k = 0; ok && k < 4; k++) {
+        ok = s16(kite + 0xC8 + 2 * k) == -1 || s16(kite + 0xC8 + 2 * k) == 20;
+    }
+    for (int i = 0; ok && i < 40; i++) { // the bag: what a New Game puts there, or nothing
+        int at = 0x30 + i * 4;
+        bool known = s16(at) < 0;
+        for (const auto& it : kStart) {
+            known = known || (it.category == (signed char)f[at + 2] && it.id == s16(at) && f[at + 3] <= it.most);
+        }
+        ok = known;
+    }
+    for (int i = 0; ok && i < 99; i++) {
+        ok = s16(0xB70 + i * 4) < 0; // storage
+    }
+    for (int i = 0; ok && i < 320; i++) {
+        ok = !f[0xCFC + i]; // key items
+    }
+    for (int g = 2; ok && g < 512; g++) {
+        ok = !(f[0x54F8 + g * 8 + 7] & 0x40); // an event done, past the opening
+    }
+    if (mine) {
+        ps2_free(mine);
+    }
+    return ok;
 }
 
 // mother.cpp, --quick-start's login: as PC_WorldEnter, waiting here (the game's loop isn't running).
@@ -449,6 +491,16 @@ void PC_KeepNow()
     }
 }
 
+// net_story.cpp: a story's step played here, and the server told so. It gives the step's key items
+// in its own story then; a save of ours from during the step's scene had them already, so one that
+// follows puts the counts right.
+void PC_KeepSoon()
+{
+    if (g_kept_known) {
+        g_kept = ~belongings();
+    }
+}
+
 // Each frame: belongings that changed are sent once they've been still for two seconds (five at
 // most after the first change); the rest (the story's lists, records, time) each minute.
 static void PC_KeepUp()
@@ -495,22 +547,31 @@ static void PC_KeepUp()
     }
 }
 
-// sdmng.cpp, the save system writing a save: 0 to write it to the card as usual; else the result
-// to show (0x101C saved, 0x201D failed), the save having gone to the server.
-int PC_ServerSave()
+// Whether the character in play is a server's.
+bool PC_ServerCharacter()
+{
+    return g_active;
+}
+
+// A save made: a server's character goes to its server. card: 1 it's on the memory card too, 0 the
+// card failed, -1 it isn't for the card. 0 when the character is the player's own, else the result
+// to show when the card isn't in it (0x101C saved, 0x201D failed).
+int PC_ServerSave(int card)
 {
     if (!g_active) {
         return 0;
     }
     if (!held()) {
-        notice(TR("saves.not_with_the_server_that_keeps", "Not with the server that keeps this character: it can't be saved."));
+        notice(card == 1 ? TR("saves.saved_on_your_card_only", "Not with the server that keeps this character: saved on your memory card only.")
+                         : TR("saves.not_with_the_server_that_keeps", "Not with the server that keeps this character: it can't be saved."));
         return 0x201D;
     }
     if (!send_save(false)) {
-        notice(TR("saves.the_save_couldnt_be_sent_to", "The save couldn't be sent to the server."));
+        notice(card == 1 ? TR("saves.not_sent_on_your_card_only", "The save couldn't be sent to the server: it's on your memory card only.")
+                         : TR("saves.the_save_couldnt_be_sent_to", "The save couldn't be sent to the server."));
         return 0x201D;
     }
-    ps2_log("[characters] the save went to the server");
+    ps2_log("[characters] the save went to the server%s", card == 1 ? " and the memory card" : "");
     return 0x101C;
 }
 
@@ -538,7 +599,7 @@ void PC_CharacterFrame()
             continue;
         }
         if (r == 1) {
-            notice(g_first ? TR("saves.the_server_keeps_your_character_now", "The server keeps your character now: you save here, not on your card.") : TR("saves.saved_on_the_server", "Saved on the server."));
+            notice(g_first ? TR("saves.the_server_keeps_your_character_now", "The server keeps your character now. Saving keeps a copy on your memory card too.") : TR("saves.saved_on_the_server", "Saved on the server."));
             g_first = false;
         }
         else if (g_first) {

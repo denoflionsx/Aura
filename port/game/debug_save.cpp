@@ -8,14 +8,14 @@
 
 #include <cstring>
 
-int PC_ServerSave(); // net_saves.cpp
+int PC_ServerSave(int card); // net_saves.cpp
 void PC_SaveOwnStory(int on); // net_story.cpp: online, a borrowed story stays out of the save
 
 static_assert(PC_SAVE_SLOT_FILE_SIZE == 0x8530 + 0x854, "the runtime splits the snapshot there (ps2::kSaveSlotFileSize)");
 
 int game_save_snapshot(void* data, int capacity, void* info_out) // the game's hook (game_hooks.cpp registers it; the runtime calls imoq_save_snapshot)
 {
-    if (PC_ServerSave()) { // a server's character: saved there (or not at all), never to the card
+    if (PC_ServerSave(-1)) { // a server's character: saved there alone (this key overwrites its file without asking)
         return -2;
     }
     // (saveData is never null on PC: a zeroed save until a game loads; no character, no game)

@@ -65,6 +65,9 @@ data = mmo-data
 # respawn = 300
 # Players keep their own characters instead of the server keeping them.
 # no-keep = true
+# New characters must come from a New Game, not from a save a player already has: nobody brings in
+# items, levels or copies of a character from this server. Characters already here aren't affected.
+# fresh-characters = true
 # Let in players whose game data differs (testing only).
 # any-content = false
 
