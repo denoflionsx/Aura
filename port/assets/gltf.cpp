@@ -4130,12 +4130,35 @@ void write_if_changed(const fs::path& path, const std::string& text)
 // its places in GS memory.
 struct NewTexture {
     std::string name;
+    std::string label; // its name in the CCS (name_textures)
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;
     int tw = 0, th = 0;
     bool direct = false; // 32-bit colour, no palette
     std::pair<long long, long long> at { 0, 0 }, clut_at { 0, 0 };
 };
+
+// Each texture's name in the CCS, no two alike: chunk_label cuts names short, so
+// "imp_src_costume_main_head" and "..._body" came out the same and one was drawn with the other's
+// image. The first keeps the plain label, so a file imported before keeps its names; a later one
+// gets a number. Case doesn't tell them apart: the images are files, and Windows ignores it.
+void name_textures(std::vector<NewTexture>& all)
+{
+    std::set<std::string> taken;
+    auto take = [&](const std::string& label) {
+        std::string lower = label;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return taken.insert(lower).second;
+    };
+    for (NewTexture& t : all) {
+        const std::string plain = chunk_label(t.name);
+        t.label = plain;
+        for (int n = 2; !take(t.label); n++) {
+            const std::string number = "_" + std::to_string(n);
+            t.label = plain.substr(0, 20 - number.size()) + number;
+        }
+    }
+}
 
 // The larger image drawn in the game copy's place is its size times this (2 to 8; 1: none kept).
 int hd_factor(const NewTexture& t, int tw, int th)
@@ -4304,13 +4327,14 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
     if (all.empty()) {
         return made;
     }
+    name_textures(all);
     // Pages: the file's other textures and palettes keep theirs.
     std::set<int> used;
     {
         std::set<std::string> ours;
         for (const NewTexture& t : all) {
-            ours.insert("TEX_" + chunk_label(t.name));
-            ours.insert("CLT_" + chunk_label(t.name));
+            ours.insert("TEX_" + t.label);
+            ours.insert("CLT_" + t.label);
         }
         const Json& objects = index->at("objects");
         auto is_ours = [&](long long id) {
@@ -4347,7 +4371,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             const bool direct = t.direct;
             const std::vector<uint8_t>& rgba = t.rgba;
             index = find_index(); // (the chunks put in for the one before moved it)
-            std::string label = chunk_label(name);
+            const std::string& label = t.label;
             // Ids: the names' places in the index, added after the last when new.
             Json& objects = *index->find("objects");
             long long file = 0;

@@ -692,6 +692,8 @@ before going on with the whole conversion.
    the texture area (x 896 on) that the file's own textures and palettes don't use (an error when
    none are left): a file's textures are uploaded together before it is drawn, so only they must
    not overlap.
+   Names are cut to 20 characters; one that would then be the same as another's, case aside, ends
+   in a number instead (`name_textures`; the Studio keeps its materials' names apart likewise).
    Importing again rebuilds them from the image under the same ids. On a skinned model the faces
    given such a material become a part of their own after the model's parts; a part left with no
    faces stays in the model JSON (the glTF names parts by their index) and is left out when

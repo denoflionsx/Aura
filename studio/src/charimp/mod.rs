@@ -108,6 +108,22 @@ impl Model {
 /// A source's triangles brought down to this many by default (0: kept as they are).
 pub const DEFAULT_TRIANGLES: usize = 8000;
 
+/// No two materials by one name: each one's image is a file of that name in the export, and the
+/// source's names lose their spaces and the like ("my head" and "my_head"), or were never given.
+/// Case doesn't tell them apart, as files on Windows. The first keeps its name, a later one gets
+/// a number (a face material's after its cells: `FACE_EYES_4_2` still has four).
+fn name_apart(materials: &mut [Material]) {
+    let mut taken = std::collections::HashSet::new();
+    for m in materials {
+        let plain = m.name.clone();
+        let mut n = 2;
+        while !taken.insert(m.name.to_ascii_lowercase()) {
+            m.name = format!("{plain}_{n}");
+            n += 1;
+        }
+    }
+}
+
 /// A source model read, brought down to about `max_triangles` (simplify.rs), and given a
 /// skeleton if it has none (an .obj: autorig.rs).
 pub fn read_source(path: &std::path::Path, max_triangles: usize) -> Result<Model, String> {
@@ -121,6 +137,7 @@ pub fn read_source(path: &std::path::Path, max_triangles: usize) -> Result<Model
         "obj" => obj::read(path)?,
         _ => return Err(format!("{}: not a .zobj, .gltf, .glb or .obj file", path.display())),
     };
+    name_apart(&mut m.materials);
     if let Some(n) = simplify::simplify(&mut m, max_triangles) {
         m.notes.push(n);
     }
@@ -564,5 +581,20 @@ fn preview_box(src: &Model, shown: &mut Model) {
         if !u {
             v.pos = c;
         }
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn materials_get_names_of_their_own() {
+        let named = |n: &str| Material { name: n.into(), image: gltf::solid([1.0; 4]), face: face_material(n) };
+        let mut m: Vec<Material> = ["src_my_head", "src_my_head", "src_My_Head", "src_my_head_2", "FACE_EYES_4", "FACE_EYES_4"].map(named).into();
+        name_apart(&mut m);
+        let names: Vec<&str> = m.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["src_my_head", "src_my_head_2", "src_My_Head_3", "src_my_head_2_2", "FACE_EYES_4", "FACE_EYES_4_2"]);
+        assert_eq!(face_material(names[5]), Some(("EYES", 4)));
     }
 }
