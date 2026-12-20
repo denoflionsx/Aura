@@ -1,5 +1,9 @@
 #include "host/https_get.h"
 
+#ifdef IMOQ_ANDROID_APP
+#include "android/android.h"
+#endif
+
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -8,7 +12,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -74,7 +78,7 @@ int run(const std::vector<std::string>& args, const fs::path& err)
     CloseHandle(pi.hProcess);
     return static_cast<int>(code);
 }
-#elif !defined(__EMSCRIPTEN__)
+#elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 std::string curl_path()
 {
     return "curl";
@@ -115,7 +119,7 @@ int run(const std::vector<std::string>& args, const fs::path& err)
 
 std::string https_get(const std::string& url, const fs::path& out, size_t max_bytes, int max_seconds)
 {
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#if defined(__EMSCRIPTEN__) || (defined(__ANDROID__) && !defined(IMOQ_ANDROID_APP))
     (void)url, (void)out, (void)max_bytes, (void)max_seconds;
     return "not in this version";
 #else
@@ -127,13 +131,19 @@ std::string https_get(const std::string& url, const fs::path& out, size_t max_by
             return "not a valid address";
         }
     }
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    if (!fs::is_directory(out.parent_path(), ec)) {
+        return "this folder can't be made: " + out.parent_path().u8string();
+    }
+    fs::remove(out, ec);
+#ifdef IMOQ_ANDROID_APP
+    const std::string why = android_download(url, out.string(), max_bytes, max_seconds);
+#else
     const std::string curl = curl_path();
     if (curl.empty()) {
         return "this system has no curl";
     }
-    std::error_code ec;
-    fs::create_directories(out.parent_path(), ec);
-    fs::remove(out, ec);
     fs::path err = out;
     err += ".err";
     int code = run({ curl, "-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "5", "--globoff", "--proto", "=https",
@@ -158,6 +168,7 @@ std::string https_get(const std::string& url, const fs::path& out, size_t max_by
         why = "the file is too big";
     }
     fs::remove(err, ec);
+#endif
     if (!why.empty()) {
         fs::remove(out, ec);
     }

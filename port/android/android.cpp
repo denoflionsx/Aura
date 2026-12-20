@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace host {
@@ -55,6 +56,7 @@ void android_start(int* argc, char** argv)
     if (chdir(g_folder.c_str()) != 0) {
         SDL_Log("%s can't be opened", g_folder.c_str());
     }
+    mkdir("mods", 0770); // (made by a computer's copying instead, the game couldn't update what's in it)
     if (const char* cache = SDL_GetAndroidCachePath()) {
         setenv("TMPDIR", cache, 1);
     }
@@ -101,6 +103,36 @@ void android_restart()
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
     }
+}
+
+std::string android_download(const std::string& url, const std::string& out, size_t max_bytes, int max_seconds)
+{
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); // (also makes this thread one of Java's)
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) {
+        return "the app is closing";
+    }
+    std::string why = "the download couldn't be started";
+    jclass type = env->GetObjectClass(activity);
+    jstring address = env->NewStringUTF(url.c_str());
+    jstring path = env->NewStringUTF(out.c_str());
+    jmethodID download = env->GetMethodID(type, "download", "(Ljava/lang/String;Ljava/lang/String;JI)Ljava/lang/String;");
+    if (download && address && path) {
+        auto said = static_cast<jstring>(env->CallObjectMethod(activity, download, address, path, static_cast<jlong>(max_bytes), static_cast<jint>(max_seconds)));
+        if (const char* text = !env->ExceptionCheck() && said ? env->GetStringUTFChars(said, nullptr) : nullptr) {
+            why = text;
+            env->ReleaseStringUTFChars(said, text);
+        }
+        env->DeleteLocalRef(said);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(path);
+    env->DeleteLocalRef(address);
+    env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return why;
 }
 
 } // namespace host

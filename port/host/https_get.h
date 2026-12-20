@@ -1,5 +1,5 @@
-// A small file over https, by the system's curl (Windows 10 and later have it). No connection of the
-// game's own: nothing here runs unless something asks for a file.
+// A small file over https, by the system's curl (Windows 10 and later have it), or Android's own
+// HTTPS. No connection of the game's own: nothing here runs unless something asks for a file.
 #pragma once
 
 #include <cstddef>

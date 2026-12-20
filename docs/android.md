@@ -53,6 +53,9 @@ adb push base.zip /sdcard/Android/data/online.dothack.aura/files/
 That folder is the game's, as the executable's is on a computer: `imoq.ini`, `memcard/`, `mods/`,
 `imoq.log` and the logs before it.
 
+Mods go in `mods/`, by USB or `adb push` (`.zip` files or folders), and update from the Mods window as
+elsewhere. The app makes that folder at its first start; don't make it yourself, or the app can't write in it.
+
 ## Test
 
 ```sh
@@ -81,5 +84,5 @@ configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF
 - paraLLEl-GS isn't built.
 - Files from the picker have addresses (`content://...`), not paths: `ps2::open_file` opens both, through
   the activity. Android may take the right to read one away later: then it's as if the file was gone.
-
-Not there yet: downloads (mod updates).
+- There's no `curl`: `host::https_get` (mods' updates) goes through the activity's `download`, by
+  Android's own HTTPS.

@@ -206,13 +206,13 @@ std::string stage(const fs::path& mods, const std::string& name, const fs::path&
 }
 
 // Where the old copy goes: "NAME VERSION", numbered when there's one already.
-fs::path old_place(const fs::path& mods, const std::string& name, const std::string& from)
+fs::path old_place(const fs::path& mods, const std::string& name, const std::string& from, bool beside = false)
 {
     const bool zip = is_zip(name);
     const std::string base = (zip ? name.substr(0, name.size() - 4) : name) + " " + (from.empty() ? "old" : from);
     std::error_code ec;
     for (int n = 1;; n++) {
-        fs::path p = mods / ".old" / fs::u8path(base + (n > 1 ? " (" + std::to_string(n) + ")" : "") + (zip ? ".zip" : ""));
+        fs::path p = (beside ? mods : mods / ".old") / fs::u8path((beside ? "." : "") + base + (n > 1 ? " (" + std::to_string(n) + ")" : "") + (zip ? ".zip" : ""));
         if (!fs::exists(p, ec)) {
             return p;
         }
@@ -259,9 +259,13 @@ void mod_apply_staged(const fs::path& mods)
             fs::remove_all(dir, ec); // (a download that was cut short, or the mod is gone meanwhile)
             continue;
         }
-        const fs::path old = old_place(mods, name, from);
+        fs::path old = old_place(mods, name, from);
         fs::create_directories(old.parent_path(), ec);
         fs::rename(target, old, ec);
+        if (ec) { // (Android: a folder a computer copied there can be renamed, not moved)
+            old = old_place(mods, name, from, true);
+            fs::rename(target, old, ec);
+        }
         if (ec) {
             ps2_log("[mods] %s: the update to %s waits: the old copy can't be moved (%s)", name.c_str(), to.c_str(), ec.message().c_str());
             continue;

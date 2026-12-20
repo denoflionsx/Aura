@@ -5,6 +5,12 @@ import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
 import org.libsdl.app.SDLActivity;
 
 // The app: SDL's activity, running the game's library (port/android/android.cpp).
@@ -45,6 +51,70 @@ public class AuraActivity extends SDLActivity {
         } catch (Exception e) {
             Log.w("Aura", "A chosen file can't be read: " + e);
             return -1;
+        }
+    }
+
+    // Called by the game, on a thread of its own: an https address into a file (port/host/https_get.h).
+    // Empty when it worked, else why not.
+    public String download(String address, String path, long maxBytes, int maxSeconds) {
+        long end = System.nanoTime() + maxSeconds * 1000000000L;
+        HttpsURLConnection connection = null;
+        try {
+            URL url = new URL(address);
+            for (int redirects = 0;; redirects++) {
+                if (!"https".equals(url.getProtocol())) {
+                    return "not an https address";
+                }
+                connection = (HttpsURLConnection) url.openConnection();
+                connection.setInstanceFollowRedirects(false); // (followed here: only to https)
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(Math.min(maxSeconds, 30) * 1000);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("User-Agent", "Aura");
+                connection.setRequestProperty("Accept-Encoding", "identity"); // (the file as it is)
+                int code = connection.getResponseCode();
+                String next = connection.getHeaderField("Location");
+                if (code >= 300 && code < 400 && next != null) {
+                    if (redirects == 5) {
+                        return "too many redirects";
+                    }
+                    url = new URL(url, next);
+                    connection.disconnect();
+                    continue;
+                }
+                if (code != 200) {
+                    return "the site answered " + code;
+                }
+                break;
+            }
+            long size = connection.getContentLengthLong(); // (-1: not said)
+            if (size > maxBytes) {
+                return "the file is too big";
+            }
+            try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(new File(path))) {
+                byte[] block = new byte[65536];
+                long all = 0;
+                for (int n; (n = in.read(block)) >= 0;) {
+                    all += n;
+                    if (all > maxBytes) {
+                        return "the file is too big";
+                    }
+                    if (System.nanoTime() > end) {
+                        return "it took too long";
+                    }
+                    out.write(block, 0, n);
+                }
+                if (size >= 0 && all != size) {
+                    return "the download stopped early";
+                }
+            }
+            return "";
+        } catch (Exception e) {
+            return e.getMessage() == null ? e.toString() : e.getMessage();
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
     }
 

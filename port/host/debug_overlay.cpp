@@ -640,6 +640,16 @@ void draw_perf(const Rates& r)
 }
 
 #ifdef IMOQ_HAVE_ASSETS
+// A button in a line of text; on a phone, one a finger finds.
+bool small_button(const char* label)
+{
+#ifdef IMOQ_ANDROID_APP
+    return ImGui::Button(label);
+#else
+    return ImGui::SmallButton(label);
+#endif
+}
+
 std::vector<mod_updates::Info> g_mod_info; // (mod_updates::list(), as of the last frame: mod_update_notice)
 
 // The mods' versions and what their own update checks said (docs/ui-mods-api.md, "Versions and updates").
@@ -657,7 +667,7 @@ void draw_mod_updates()
     }
     if (on) {
         ImGui::SameLine();
-        if (ImGui::SmallButton(TR("overlay.check_mods_now", "Check now"))) {
+        if (small_button(TR("overlay.check_mods_now", "Check now"))) {
             mod_updates::check();
         }
     }
@@ -697,7 +707,7 @@ void draw_mod_updates()
             ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", PC_LocFormat(TR("overlay.mod_0_is_out", "{0} is out"), { i.latest }).c_str());
             if (i.can_update) {
                 ImGui::SameLine();
-                if (ImGui::SmallButton(TR("overlay.update_mod", "Update"))) {
+                if (small_button(TR("overlay.update_mod", "Update"))) {
                     if (i.changed) {
                         ImGui::OpenPopup("###changed");
                     }
@@ -726,7 +736,7 @@ void draw_mod_updates()
             }
             if (!i.page.empty()) {
                 ImGui::SameLine();
-                if (ImGui::SmallButton(TR("overlay.get_it", "Get it..."))) {
+                if (small_button(TR("overlay.get_it", "Get it..."))) {
                     SDL_OpenURL(i.page.c_str()); // (https only: mod_updates.cpp)
                 }
                 if (ImGui::IsItemHovered()) {
@@ -734,7 +744,9 @@ void draw_mod_updates()
                 }
             }
             if (!i.error.empty()) {
+                ImGui::PushTextWrapPos(0.0f);
                 ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.5f, 1.0f), "%s", PC_LocFormat(TR("overlay.couldnt_update_0", "Couldn't update: {0}"), { i.error }).c_str());
+                ImGui::PopTextWrapPos();
             }
             if (!i.notes.empty()) {
                 ImGui::Indent();
@@ -752,7 +764,7 @@ void draw_mod_updates()
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.65f, 1.0f), "%s", PC_LocFormat(TR("overlay.0_is_ready_on_restart", "{0} is ready: the next start has it"), { i.latest }).c_str());
             ImGui::SameLine();
-            if (ImGui::SmallButton(TR("overlay.restart_dots", "Restart..."))) {
+            if (small_button(TR("overlay.restart_dots", "Restart..."))) {
                 ask_restart();
             }
             break;
@@ -804,13 +816,13 @@ void draw_mods()
     ImGui::Separator();
     ImGui::Text("%s", TR("overlay.ui_scripts", "UI scripts"));
     ImGui::SameLine();
-    if (ImGui::SmallButton(TR("overlay.load_again", "Load again"))) {
+    if (small_button(TR("overlay.load_again", "Load again"))) {
         ui_mods::request_reload();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F5)");
     ImGui::SameLine();
-    if (ImGui::SmallButton(ui_mods::in_layout() ? TR("overlay.done_moving", "Done moving") : TR("overlay.move_windows", "Move windows"))) {
+    if (small_button(ui_mods::in_layout() ? TR("overlay.done_moving", "Done moving") : TR("overlay.move_windows", "Move windows"))) {
         ui_mods::toggle_layout();
     }
     ImGui::SameLine();
@@ -823,12 +835,12 @@ void draw_mods()
         ImGui::PushID(st.mod.c_str());
         if (st.has_settings) {
             ImGui::SameLine();
-            if (ImGui::SmallButton(TR("overlay.settings", "Settings"))) {
+            if (small_button(TR("overlay.settings", "Settings"))) {
                 ui_mods::open_settings(st.mod);
             }
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton(TR("overlay.reset_layout", "Reset layout"))) {
+        if (small_button(TR("overlay.reset_layout", "Reset layout"))) {
             ui_mods::reset_layout(st.mod);
         }
         ImGui::PopID();
