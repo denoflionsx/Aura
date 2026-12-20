@@ -44,6 +44,7 @@ struct Config {
     // there; a guest with lobby_session (an id from lobby_list) joins that session through it.
     std::string lobby;
     uint32_t lobby_session = 0;
+    std::string listed_server; // joining a dedicated server from the public lobby's list: its name there
     // Host: whether an unreliable broadcast from `from` (the host's own too) goes to guest `to` (a
     // filter for state the others needn't have at full rate). Called under the session's lock: it
     // must take no other. Unset: everything goes.

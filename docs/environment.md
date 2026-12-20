@@ -111,6 +111,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_P4_NAME` | `port/net/online.cpp` |  |
 | `IMOQ_TEST_PARTY` | `port/game/debug_tools.cpp`, `port/net/online.cpp` | with IMOQ_TEST_PARTY, the party first: the members follow the gate only once they're in it (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
+| `IMOQ_TEST_PUBLIC_LOBBY` | `port/net/online.cpp` | IMOQ_TEST_PUBLIC_LOBBY=ADDR: takes that one for it (the Discord status's tests). (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
 | `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |

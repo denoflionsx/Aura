@@ -5,15 +5,18 @@
 
 #include "host/config_file.h"
 #include "include/pc_loc.h"
+#include "net/online.h"
 #include "ps2/presence.h"
 #include "ps2/ps2_log.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -244,10 +247,11 @@ std::string line(std::string s)
 
 struct Status {
     std::string details, state; // the two lines (state: none when empty)
-    bool operator==(const Status& o) const { return details == o.details && state == o.state; }
+    int party = 0;              // the players in the party, shown after the state; 0 none
+    bool operator==(const Status& o) const { return details == o.details && state == o.state && party == o.party; }
 };
 
-Status status_of(const imoq_presence& p, bool area)
+Status status_of(const imoq_presence& p, const online::Shown& on, bool area, bool server)
 {
     if (!p.in_world) {
         return { p.playing ? TR("discord.in_the_world", "In The World") : TR("discord.in_the_menus", "In the menus"), "" };
@@ -258,6 +262,12 @@ Status status_of(const imoq_presence& p, bool area)
         s.details = PC_LocFormat(TR("discord.floor", "{0}, floor B{1}"), { s.details, std::to_string(p.floor) });
     }
     s.state = PC_LocFormat(TR("discord.level_class", "Lv. {0} {1}"), { std::to_string(p.level), PC_LocGameToUi(p.job) });
+    if (server && !on.server.empty()) {
+        s.state = PC_LocFormat(TR("discord.on_server", "{0} on {1}"), { s.state, on.server });
+    }
+    else if (server && on.on) {
+        s.state = PC_LocFormat(TR("discord.online", "{0}, online"), { s.state });
+    }
     const std::string a = PC_LocGameToUi(p.members[0]), b = PC_LocGameToUi(p.members[1]);
     if (!b.empty()) {
         s.state = PC_LocFormat(TR("discord.with_two", "{0}, with {1} and {2}"), { s.state, a, b });
@@ -265,19 +275,24 @@ Status status_of(const imoq_presence& p, bool area)
     else if (!a.empty()) {
         s.state = PC_LocFormat(TR("discord.with_one", "{0}, with {1}"), { s.state, a });
     }
-    return { line(s.details), line(s.state) };
+    return { line(s.details), line(s.state), on.party };
 }
 
 std::string activity(const Status& s, long long since, unsigned nonce)
 {
+    // (Discord shows a party only with an id: one that says nothing, this game's own)
+    static const std::string party_id = "aura-" + std::to_string(std::random_device {}()) + std::to_string(std::random_device {}());
+    const std::string party = s.party <= 1 ? std::string()
+                                           : ",\"party\":{\"id\":" + quoted(party_id) + ",\"size\":[" + std::to_string(s.party) + ","
+            + std::to_string(std::max(s.party, online::kPartyMax)) + "]}";
 #ifdef _WIN32
     const unsigned long pid = GetCurrentProcessId();
 #else
     const unsigned long pid = static_cast<unsigned long>(getpid());
 #endif
     return "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + std::to_string(pid) + ",\"activity\":{\"details\":" + quoted(s.details)
-        + (s.state.empty() ? "" : ",\"state\":" + quoted(s.state)) + ",\"timestamps\":{\"start\":" + std::to_string(since)
-        + "},\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
+        + (s.state.empty() ? "" : ",\"state\":" + quoted(s.state)) + ",\"timestamps\":{\"start\":" + std::to_string(since) + "}"
+        + party + ",\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
 }
 
 void run()
@@ -356,7 +371,7 @@ void run()
         else {
             last = {};
         }
-        Status s = status_of(p, mode != "no-area");
+        Status s = status_of(p, online::shown(), mode != "no-area" && mode != "no-area-server", mode != "no-server" && mode != "no-area-server");
         if (told && s == shown) {
             continue;
         }
