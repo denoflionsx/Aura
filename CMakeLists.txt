@@ -673,8 +673,8 @@ if(IMOQ_HOST STREQUAL "sdl")
         target_include_directories(imgui SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
     endif()
-    target_sources(imoq_host PRIVATE port/host/overlay_game.cpp "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/port/host/touch.cpp" port/host/software_keyboard.cpp)
+    target_sources(imoq_host PRIVATE port/host/overlay_game.cpp "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/overlay_online.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/touch.cpp" port/host/software_keyboard.cpp)
     target_link_libraries(imoq_host PRIVATE imgui)
     if(WIN32)
         target_link_libraries(imoq_host PRIVATE psapi)
@@ -694,8 +694,14 @@ else()
     add_executable(imoq)
 endif()
 target_sources(imoq PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
-target_link_libraries(imoq PRIVATE imoq_host ps2rt)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_world.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_updates.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/looks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
+target_link_libraries(imoq PRIVATE imoq_host ps2rt imoq_net)
+# The in-game updater's default source (port/host/updater.cpp; imoq.ini's update-url wins): the
+# project's site unless the build says otherwise (IMOQ_UPDATE_URL).
+set(IMOQ_UPDATE_URL "$ENV{IMOQ_UPDATE_URL}" CACHE STRING "The in-game updater's default update.json URL (empty: the project's site)")
+if(IMOQ_UPDATE_URL)
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" PROPERTIES COMPILE_DEFINITIONS "IMOQ_UPDATE_URL=\"${IMOQ_UPDATE_URL}\"")
+endif()
 if(WIN32)
     target_link_libraries(imoq PRIVATE winmm) # timeBeginPeriod
 endif()
