@@ -9,6 +9,7 @@
 #include "ps2/memory.h"
 #include "ps2/tex_dump.h"
 #include "ps2/tex_replace.h"
+#include "ps2/holiday_textures.h"
 #include "ps2/timestep.h"
 
 #include <algorithm>
@@ -744,7 +745,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
                 if (!(dim_match && rs.texrep_state == 1)) {
                     thread_local std::vector<uint8_t> scratch_idx;
                     const uint8_t* idx_ptr = nullptr;
-                    bool need_idx = !dim_match || gs::texrep::has_regions_for(w, h, bpp);
+                    bool need_idx = !dim_match || gs::texrep::has_regions_for(w, h, bpp) || gs::holiday::may_paint_size(w, h, bpp);
                     if (need_idx) {
                         if (psm == PSMT8 && vu->w == w) {
                             idx_ptr = rs.bytes.data();

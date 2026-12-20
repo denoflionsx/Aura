@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""The towns' holiday decorations: makes port/ps2/holiday_set.inc, a CCS file of Aura's own.
+
+    python3 tools/make_holiday_set.py IMOQ_EXECUTABLE
+
+Nothing of the game's is in it. The models come from port/holiday/NAME.glb: one mesh, +Y up and
+facing +Z, in the game's units, its texture coordinates on multiples of 1/256, with one square PNG
+inside. The Vulkan renderer draws that PNG (the build puts the .glb files in the executable;
+port/ps2/holiday_props.inc says where in them it is), the others a 256 x 256 copy of 256 colours.
+The snowflakes are made here. It is all written as an unpacked CCS folder and packed by the
+executable's --pack. game/src/source/holiday.cpp places the models. Run it again after changing a
+.glb.
+"""
+import gzip
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WALL = 0xE00FEF  # a collision triangle's attribute: the town's own walls'
+
+
+def wall(r, h, sides=8):
+    """Something solid: an upright prism's sides."""
+    p = [(r * math.cos(2 * math.pi * k / sides), r * math.sin(2 * math.pi * k / sides)) for k in range(sides)]
+    out = []
+    for k in range(sides):
+        (x0, y0), (x1, y1) = p[k], p[(k + 1) % sides]
+        a = 2 * math.pi * (k + 0.5) / sides
+        n = [round(math.cos(a), 5), round(math.sin(a), 5), 0.0]
+        for t in (((x0, y0, 0), (x1, y1, 0), (x1, y1, h)), ((x1, y1, h), (x0, y0, h), (x0, y0, 0))):
+            out.append({"vertices": [[float(round(v, 3)) for v in q] for q in t], "extra": [n, n, n]})
+    return out
+
+
+class Prop:
+    """port/holiday/NAME.glb; solid: the radius and height that stop the player."""
+    scale = 1024.0  # (the model's units per 4096 of the world's)
+
+    def __init__(self, name, solid=None):
+        d = open(os.path.join(ROOT, "port/holiday", name + ".glb"), "rb").read()
+        size = struct.unpack_from("<I", d, 12)[0]
+        g, base = json.loads(d[20:20 + size]), 20 + size + 8
+        views, (part,) = g["bufferViews"], g["meshes"][0]["primitives"]
+        if len(g["meshes"]) != 1 or any(k in n for n in g["nodes"] for k in ("matrix", "translation", "rotation", "scale")):
+            sys.exit(f"{name}.glb: one mesh, its node not moved")
+
+        def read(i):
+            a = g["accessors"][i]
+            v = views[a["bufferView"]]
+            kind, n = {5123: "H", 5125: "I", 5126: "f"}[a["componentType"]], {"SCALAR": 1, "VEC2": 2, "VEC3": 3}[a["type"]]
+            step = v.get("byteStride") or n * struct.calcsize(kind)
+            at = base + v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            return [struct.unpack_from(f"<{n}{kind}", d, at + k * step) for k in range(a["count"])]
+        at = part["attributes"]
+        pos, normal, uv = read(at["POSITION"]), read(at["NORMAL"]), read(at["TEXCOORD_0"])
+        order = [i[0] for i in read(part["indices"])] if "indices" in part else range(len(pos))
+        up = lambda p: (p[0], -p[2], p[1])
+        self.tris = [[(up(pos[i]), up(normal[i]), uv[i]) for i in order[k:k + 3]] for k in range(0, len(order), 3)]
+        view = views[g["images"][0]["bufferView"]]
+        self.at, self.size = base + view.get("byteOffset", 0), view["byteLength"]
+        self.small = shrink(d[self.at:self.at + self.size], name)
+        self.walls = wall(*solid) if solid else []
+
+    def key(self):
+        """port/ps2/tex_dump.cpp's, of the small texture (uploaded bottom row first)."""
+        m, idx = 2**64 - 1, b"".join(self.small[0][::-1])
+        a, b = 0xCBF29CE484222325 ^ (8 << 40 | 256 << 20 | 256), 0x9E3779B97F4A7C15
+        for (v,) in struct.iter_unpack("<Q", idx):
+            a, b = ((a ^ v) * 0x100000001B3) & m, ((b + v) * 0xFF51AFD7ED558CCD) & m
+            b ^= b >> 31
+        return a ^ (b >> 17) ^ ((b << 9) & m)
+
+
+def shrink(data, name):
+    """A PNG as 256 x 256 of 256 colours: its rows of indices (top first), its palette."""
+    at, idat = 8, b""
+    while at < len(data):
+        n, tag = struct.unpack_from(">I4s", data, at)
+        if tag == b"IHDR":
+            w, h, depth, kind, _, _, lace = struct.unpack_from(">IIBBBBB", data, at + 8)
+        elif tag == b"IDAT":
+            idat += data[at + 8:at + 8 + n]
+        at += 12 + n
+    if depth != 8 or kind not in (2, 6) or lace or w != h or w not in (256, 512, 1024, 2048):
+        sys.exit(f"{name}.glb: its texture must be a square 8-bit RGB PNG of 256 to 2048, not interlaced")
+    bpp, raw, rows, last = 3 if kind == 2 else 4, zlib.decompress(idat), [], bytearray(w * (3 if kind == 2 else 4))
+    for y in range(h):
+        f, row = raw[y * (w * bpp + 1)], bytearray(raw[y * (w * bpp + 1) + 1:(y + 1) * (w * bpp + 1)])
+        for i in range(len(row)):
+            a, b, c = row[i - bpp] if i >= bpp else 0, last[i], last[i - bpp] if i >= bpp else 0
+            if f == 1:
+                row[i] = (row[i] + a) & 255
+            elif f == 2:
+                row[i] = (row[i] + b) & 255
+            elif f == 3:
+                row[i] = (row[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(row)
+        last = row
+    s = w // 256
+    px = [tuple(sum(rows[y * s + j][(x * s + i) * bpp + k] for j in range(s) for i in range(s)) // (s * s) for k in range(3)) for y in range(256) for x in range(256)]
+    count = {}
+    for p in px:
+        count[p] = count.get(p, 0) + 1
+    boxes = [list(count)]  # (median cut)
+    spread = lambda box: max((max(p[k] for p in box) - min(p[k] for p in box), k) for k in range(3))
+    sized = [(spread(boxes[0]), boxes[0])]
+    while len(sized) < 256 and max(sized, key=lambda q: q[0])[0][0] > 0:
+        i = max(range(len(sized)), key=lambda q: sized[q][0])
+        (_, k), box = sized.pop(i)
+        box.sort(key=lambda p: p[k])
+        half, n = sum(count[p] for p in box) / 2, 0
+        cut = 1
+        for cut in range(1, len(box)):
+            n += count[box[cut - 1]]
+            if n >= half:
+                break
+        sized += [(spread(b), b) for b in (box[:cut], box[cut:])]
+    palette, of = [], {}
+    for i, (_, box) in enumerate(sized):
+        n = sum(count[p] for p in box)
+        palette.append(tuple(round(sum(p[k] * count[p] for p in box) / n) for k in range(3)))
+        of.update((p, i) for p in box)
+    palette += [(0, 0, 0)] * (256 - len(palette))
+    return [bytes(of[p] for p in px[y * 256:(y + 1) * 256]) for y in range(256)], palette
+
+
+# Where each prop's small texture and palette go in texture memory: where the town's own groups of
+# textures take turns.
+PLACES = {"snowman": (960, 0, 896, 448), "tree": (960, 256, 912, 448), "bigtree": (960, 512, 944, 448), "wreath": (896, 768, 896, 464),
+          "lights": (960, 256, 912, 448)}  # (each is uploaded just before its model is drawn: two can share a place)
+
+MODELS = {
+    "tree": Prop("tree", (62, 340)),
+    "bigtree": Prop("bigtree", (136, 860)),
+    "wreath": Prop("wreath"),
+    "lights": Prop("lights"),
+    "snowman": Prop("snowman", (46, 190)),
+}
+
+
+def texture():
+    """64 x 64, white: a soft flake and a six-armed one above."""
+    rows = []
+    for y in range(64):
+        row = bytearray()
+        for x in range(64):
+            if y >= 32:
+                row.append(0)
+                continue
+            dx, dy = (x % 32) - 15.5, y - 15.5
+            d = math.hypot(dx, dy) / 15.5
+            soft = max(0.0, 1 - d) ** 1.1
+            if x >= 32:
+                a = math.atan2(dy, dx)
+                arm = abs(d * 15.5 * math.sin(((a + math.pi / 6) % (math.pi / 3)) - math.pi / 6))
+                soft = max(max(0.0, 1 - arm / 2.2) * (d < 0.95), max(0.0, 1 - d * 2.2))
+            row.append(int(255 * min(1.0, soft)))
+        rows.append(bytes(row))
+    return png(rows, [(255, 255, 255)] * 256, bytes(range(256)))
+
+
+def png(rows, palette, alpha):
+    c = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return (b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 3, 0, 0, 0)) + c(b"PLTE", b"".join(bytes(p) for p in palette))
+            + c(b"tRNS", alpha) + c(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + c(b"IEND", b""))
+
+
+def write(folder):
+    os.makedirs(folder + "/models")
+    os.makedirs(folder + "/textures")
+    os.makedirs(folder + "/collisions")
+    open(folder + "/textures/TEX_holiday.png", "wb").write(texture())
+    names = [""]
+
+    def obj(name):
+        names.append({"name": name, "file": 1})
+        return len(names) - 1
+    clut, tex = obj("CLT_holiday"), obj("TEX_holiday")
+    body = []
+    uploads = []
+    for name, m in MODELS.items():
+        node, model, palette, own, skin = (obj(kind + name) for kind in ("OBJ_", "MDL_", "CLT_", "TEX_", "MAT_"))
+        v = []
+        k = 4096 / m.scale
+        x, y, cx, cy = PLACES[name]
+        open(f"{folder}/textures/TEX_{name}.png", "wb").write(png(*m.small, b"\xff" * 256))
+        uploads += [{"type": "Clut", "clut": palette, "blit": 0, "flag": 1, "cpsm": 0, "x": cx, "y": cy},
+                    {"type": "Texture", "words": 16441, "texture": own, "clut": palette, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": x, "y": y, "images": [{"image": f"textures/TEX_{name}.png"}]}]
+        body.append({"type": "Material", "material": skin, "texture": own, "alpha": 1.0, "crop_u": 0, "crop_v": 0, "name": "MAT_" + name})
+        for t in m.tris:
+            for i, (p, n, uv) in enumerate(t):  # (each triangle its own strip, as the game's: the third ends it)
+                v.append([round(x * k) for x in p] + [int(x * 63) for x in n] + [0 if i == 2 else 1, 128, 128, 128, 128, round(uv[0] * 256), round((1 - uv[1]) * 256)])
+        json.dump({"model": model, "scale": m.scale, "kind": 0, "flags": 0, "depth_offset": 0, "reserved": 112,
+                   "parts": [{"parent": node, "material": skin, "vertices": v}]}, open(f"{folder}/models/MDL_{name}.json", "w"))
+        body += [{"type": "Obj", "object": node, "parent": 0, "model": model, "shadow": 0, "name": "OBJ_" + name}, {"type": "Model", "data": f"models/MDL_{name}.json"}]
+        if m.walls:
+            hit = obj("HIT_" + name)
+            json.dump({"hit": hit, "parent": model, "padding": 0, "groups": [{"attribute": WALL, "triangles": m.walls}]}, open(f"{folder}/collisions/HIT_{name}.json", "w"))
+            body.append({"type": "Hit", "data": f"collisions/HIT_{name}.json"})
+        print(f"{name}: {len(m.tris)} triangles")
+    for i in range(2):
+        e = obj(f"EFF_flake{i}")
+        body.append({"type": "Eff", "fields": {"effect": e, "texture": tex, "flags": 1, "depth_offset": 0, "alpha_reference": 0, "padding": 0, "x0": -5.0, "y0": -5.0, "x1": 5.0, "y1": 5.0,
+                                               "width": 2048, "height": 2048, "patterns": [{"u": 2048 * i, "v": 2048, "transparency": 4096, "padding": 0}]}})
+    chunks = [{"type": "Header", "name": "holiday", "version": 256, "frames": 0, "scenes": [0]}, {"type": "Index", "files": ["", " holiday"], "objects": names}, {"type": "Setup", "tag": 0}] + body
+    # In texture memory they go where the town's own groups of textures take turns.
+    chunks += [{"type": "Clut", "clut": clut, "blit": 0, "flag": 1, "cpsm": 0, "x": 928, "y": 480},
+               {"type": "Texture", "words": 1081, "texture": tex, "clut": clut, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": 960, "y": 768, "images": [{"image": "textures/TEX_holiday.png"}]},
+               *uploads,
+               {"type": "Frame", "v": [1], "stream": [{"frame": 4294967295}]}]
+    json.dump({"chunks": chunks}, open(folder + "/ccs.json", "w"))
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    with tempfile.TemporaryDirectory() as t:
+        write(t + "/src/DATA/DATA.BIN/town/HOLIDAY.CCS")
+        json.dump({"categories": [{"name": "town", "files": [{"name": "HOLIDAY.CCS"}]}]}, open(t + "/src/DATA/DATA.BIN.json", "w"))
+        r = subprocess.run([os.path.abspath(sys.argv[1]), "--pack", t + "/src", t + "/out"], cwd=t, capture_output=True, text=True)
+        found = [os.path.join(d, f) for d, _, fs in os.walk(t + "/out") for f in fs if f.lower() == "holiday.ccs"]
+        if not found:
+            sys.exit(f"--pack made no holiday.ccs:\n{r.stdout}{r.stderr}")
+        data = open(found[0], "rb").read()
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    size, data = len(data), zlib.compress(data, 9)
+    lines = ["// Made by tools/make_holiday_set.py: the towns' holiday decorations, a CCS file (all Aura's own), zlib.",
+             f"constexpr unsigned int kHolidaySetSize = {size};", f"const unsigned char kHolidaySet[{len(data)}] = {{"]
+    lines += ["    " + ", ".join(f"{b}" for b in data[i:i + 32]) + "," for i in range(0, len(data), 32)]
+    with open(os.path.join(ROOT, "port/ps2/holiday_set.inc"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n};\n")
+    lines = ["// Made by tools/make_holiday_set.py: each .glb in port/holiday, its texture's key (tex_dump.h) and", "// where in the file its full-size PNG is."]
+    lines += [f"extern const unsigned char imoq_holiday_{n}[]; // (the build's, from port/holiday/{n}.glb)" for n in MODELS]
+    lines += ["constexpr struct {", "    unsigned long long key;", "    const unsigned char* glb;", "    unsigned int at, size;", "} kHolidayProps[] = {"]
+    lines += [f"    {{ 0x{m.key():016x}ull, imoq_holiday_{n}, {m.at}, {m.size} }}," for n, m in MODELS.items()]
+    with open(os.path.join(ROOT, "port/ps2/holiday_props.inc"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n};\n")
+    print(f"port/ps2/holiday_set.inc: {size} bytes, {len(data)} packed")
+
+
+main()

@@ -5,6 +5,7 @@
 #include "source/roottown.h"
 
 class ccObj;
+class HOLIDAY;
 
 class ROOTTOWN01 : public ROOTTOWN {
 public:
@@ -14,6 +15,7 @@ public:
     /* 0x1EC */ ccTexChunk* texChunk;
     /* 0x1F0 */ ccStream* wat1;
     /* 0x1F4 */ ccObj* waterObj[12];
+    HOLIDAY* holiday = nullptr; // (none in the crisis town: its story's)
 
     ROOTTOWN01();
     ~ROOTTOWN01();

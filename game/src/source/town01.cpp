@@ -6,6 +6,7 @@
 #include "source/camera.h"
 #include "source/ccSaveData.h"
 #include "source/dungeon.h"
+#include "source/holiday.h"
 #include "source/player.h"
 #include "source/roottown.h"
 #include "source/sobj.h"
@@ -110,6 +111,12 @@ ROOTTOWN01::ROOTTOWN01()
     b = 0x14;
 
     fogcolor = r | (g << 8) | (b << 16);
+    if (!saveData->crisis) {
+        holiday = HOLIDAY::Create(townCode);
+    }
+    if (holiday) {
+        fogcolor = holiday->FogColor(fogcolor);
+    }
     cc3d->SetFog(1000.0f, 7500.0f, 0.0f, 85.0f, fogcolor);
 
     for (i = 0; i < std::ssize(RT_MODELTABLE00); i++) {
@@ -196,6 +203,8 @@ ROOTTOWN01::ROOTTOWN01()
 ROOTTOWN01::~ROOTTOWN01()
 {
     int i;
+
+    delete holiday;
 
     for (i = 0; i < 3; i++) {
         delete waterAnm[i];
@@ -716,6 +725,10 @@ void ROOTTOWN01::Draw()
         if (modelArray[i]->type == ungroupedType) {
             modelArray[i]->Draw();
         }
+    }
+    if (holiday) {
+        worldman->SetActiveLayer(1);
+        holiday->Draw();
     }
 }
 

@@ -22,6 +22,7 @@
 #include "ps2/tex_replace.h"
 
 #include "ps2/cdvd.h"
+#include "ps2/holiday_textures.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/tex_dump.h"
@@ -30,6 +31,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -699,12 +701,12 @@ bool active()
 
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)
 {
-    return active() || (!turned_off() && logo_size(w, h, bits));
+    return active() || holiday::may_paint_size(w, h, bits) || (!turned_off() && logo_size(w, h, bits));
 }
 
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
-    if (!turned_off() && is_logo(key, w, h, bits)) return true;
+    if (holiday::paints(key, w, h, bits) || (!turned_off() && is_logo(key, w, h, bits))) return true;
     if (!g_index_ready.load(std::memory_order_acquire) && !active()) return false;
     static const bool trace = std::getenv("IMOQ_TEXREP_TRACE") != nullptr;
     if (trace && w >= 256 && h >= 256) {
@@ -753,16 +755,9 @@ bool ready(uint64_t key)
     return true;
 }
 
-std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
+static std::shared_ptr<const std::vector<uint32_t>> lookup_locked(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
     uint64_t* id, bool* pending, bool* ignores_palette)
 {
-    *pending = false;
-    if (ignores_palette) *ignores_palette = false;
-    if (!may_have_replacement(key, w, h, bits)) {
-        return nullptr;
-    }
-    ps2::HostAllocScope host;
-    std::lock_guard<std::mutex> lock(g_m);
     index_locked();
     int ncol = bits == 4 ? 16 : 256;
     uint8_t mask = bits == 4 ? 0x0F : 0xFF;
@@ -894,6 +889,50 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
         ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux, by region)", w, h, s);
     }
     return remember_locked(made_id, v, v->size() * 4);
+}
+
+std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
+    uint64_t* id, bool* pending, bool* ignores_palette)
+{
+    *pending = false;
+    if (ignores_palette) *ignores_palette = false;
+    if (!may_have_replacement(key, w, h, bits)) {
+        return nullptr;
+    }
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_m);
+    auto px = turned_off() ? nullptr : lookup_locked(key, w, h, bits, idx, palette, scale, id, pending, ignores_palette);
+    if (*pending || !idx || !holiday::paints(key, w, h, bits)) {
+        return px;
+    }
+    // In season, snow and the like go over whichever it is, the pack's or the game's (null).
+    uint64_t painted = ((px ? *id : key ^ hash_palette(palette, 256)) ^ 0x484F4C49444159ull) * 0x9e3779b97f4a7c15ull;
+    if (auto m = g_made.find(painted); m != g_made.end()) {
+        g_lru.splice(g_lru.begin(), g_lru, m->second);
+        if (!px) *scale = static_cast<int>(std::lround(std::sqrt(static_cast<double>(m->second->px->size()) / (static_cast<double>(w) * h))));
+        *id = painted;
+        return m->second->px;
+    }
+    std::shared_ptr<std::vector<uint32_t>> v;
+    if (std::vector<uint8_t> png; !px && holiday::prop_png(key, &png)) {
+        auto img = std::make_shared<Image>();
+        std::string why;
+        if (!decode_png(png, img.get(), &why) || img->indexed || img->w % w || img->w / w != img->h / h || img->h % h) {
+            ps2_log("[holiday] a decoration's texture doesn't decode (%s): its small one is drawn", why.c_str());
+            return nullptr;
+        }
+        flip_rows(img->rgba.data(), img->w, img->h);
+        *scale = static_cast<int>(img->w / w);
+        v = std::shared_ptr<std::vector<uint32_t>>(img, &img->rgba);
+    }
+    else {
+        v = holiday::paint(key, w, h, idx, palette, px.get(), scale);
+    }
+    if (!v) {
+        return px;
+    }
+    *id = painted;
+    return remember_locked(painted, v, v->size() * 4);
 }
 
 } // namespace gs::texrep

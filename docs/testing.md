@@ -230,6 +230,13 @@ runs need no disc. The log says how many texts it found, and names any table it 
 `tools/gen_language_tables.py` regenerates `port/assets/language_tables.inc`, which says where on the
 discs each text is. Run it after a text table is added, renamed or gains rows.
 
+### Holiday decorations
+
+`holiday = winter` in `imoq.ini` decorates Mac Anu whatever the date; `holiday = off` must give the
+same pictures as a build without the feature. Run `--quick-start 1` both ways on the Vulkan renderer,
+with and without a texture pack, and walk both streets and the church square (the trees and snowman
+are solid).
+
 ### Room changes: timing and walking
 
 `IMOQ_ROOM_TIMING=1` logs each step of a scene change as `[room]` lines: the time since the door

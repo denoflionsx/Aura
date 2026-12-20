@@ -135,6 +135,17 @@ if(IMOQ_ARM64 OR IMOQ_WEB)
     list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
 endif()
 
+# The holiday decorations' models (tools/make_holiday_set.py), whole, for their full-size textures.
+file(GLOB IMOQ_HOLIDAY_GLBS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/holiday/*.glb")
+foreach(glb IN LISTS IMOQ_HOLIDAY_GLBS)
+    get_filename_component(prop "${glb}" NAME_WE)
+    set(IMOQ_HOLIDAY_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/holiday_${prop}.cpp")
+    add_custom_command(OUTPUT "${IMOQ_HOLIDAY_CPP}"
+        COMMAND "${CMAKE_COMMAND}" "-DIN=${glb}" "-DOUT=${IMOQ_HOLIDAY_CPP}" "-DNAME=imoq_holiday_${prop}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_file.cmake"
+        DEPENDS "${glb}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_file.cmake" VERBATIM)
+    list(APPEND IMOQ_PS2_SOURCES "${IMOQ_HOLIDAY_CPP}")
+endforeach()
+
 # The port's own text in the European discs' languages (lang/<language>/, port/ps2/loc_load.cpp).
 set(IMOQ_LANG_TEXT "// Generated from lang/<language>/ (CMakeLists.txt).\n")
 foreach(language IN ITEMS french german italian spanish)

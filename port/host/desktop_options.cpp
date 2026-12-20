@@ -234,6 +234,7 @@ const std::vector<IniRow>& display_ini_rows()
         { TRGN("options.super_sampling", "Super-sampling"), "ss", { { PC_LOC_AS_IS("x1"), "1" }, { PC_LOC_AS_IS("x2"), "2" }, { PC_LOC_AS_IS("x4"), "" }, { PC_LOC_AS_IS("x8"), "8" }, { PC_LOC_AS_IS("x16"), "16" } }, true, PC_DT_CHOICE, nullptr },
 #endif
         { TRGN("options.title_logo", "Title logo"), "title-logo", { { TRGN("options.aura", "Aura"), "" }, { TRGN("options.original_logo", "Original"), "original" } }, true, PC_DT_CHOICE, nullptr }, // (port/ps2/tex_replace.cpp)
+        { TRGN("options.holiday", "Holiday decorations"), "holiday", { { TRGN("options.in_season", "In season"), "" }, { TRGN("options.off", "Off"), "off" }, { TRGN("options.winter", "Winter"), "winter" } }, true, PC_DT_CHOICE, nullptr }, // (imoq_holiday)
     };
     return rows;
 }
@@ -700,7 +701,7 @@ const std::vector<Item>& list_of(int page)
             return v;
         }
         // Display: the window and the picture first, then how it's drawn.
-        static const char* const order[] = { "Look", "Picture shape", "=widescreen", "Fullscreen", "=scale", "Resolution", "HUD size", "=gs-backend", "=ss", "=title-logo" };
+        static const char* const order[] = { "Look", "Picture shape", "=widescreen", "Fullscreen", "=scale", "Resolution", "HUD size", "=gs-backend", "=ss", "=title-logo", "=holiday" };
         int n = 0;
         const Row* rows = rows_of(p, &n);
         auto early = [&](const Row& r) {

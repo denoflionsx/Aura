@@ -14,6 +14,7 @@ system/font.cpp
 system/fade.cpp
 source/camera.cpp
 source/filelib.cpp
+source/holiday.cpp
 source/mcard.cpp
 source/mother.cpp
 source/dtmenu.cpp

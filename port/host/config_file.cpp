@@ -1,8 +1,10 @@
 #include "host/config_file.h"
+#include "include/pc_holiday.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -253,6 +255,23 @@ extern "C" void imoq_autosave_set_next(int n)
 extern "C" int imoq_title_logo()
 {
     return host::config::get("title-logo") != "original";
+}
+
+extern "C" int imoq_holiday()
+{
+    static const int now = [] {
+        const std::string s = host::config::get("holiday");
+        if (s == "winter") {
+            return PC_HOLIDAY_WINTER;
+        }
+        if (s == "off" || s == "false" || s == "no") {
+            return PC_HOLIDAY_NONE;
+        }
+        const std::time_t t = std::time(nullptr);
+        const std::tm* d = std::localtime(&t);
+        return d ? PC_HolidayOn(d->tm_mon + 1, d->tm_mday) : PC_HOLIDAY_NONE;
+    }();
+    return now;
 }
 
 extern "C" int imoq_room_changes()

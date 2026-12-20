@@ -204,6 +204,7 @@ ARM64 and WebAssembly run the portable VU interpreter. On x64, `IMOQ_VU_JIT=0` s
 | Look up items and weather | `tools/item_db.py`, `tools/field_weather.py` |
 | Extract textures | `tools/ccs_extract.py` (Quarantine disc), `tools/look_dump.py` |
 | Extract animation clips | `tools/make_motion_kit.py` |
+| Remake the towns' holiday decorations (models in `port/holiday/`) | `tools/make_holiday_set.py` |
 | Redraw the game's icon (the Aura mark) | `tools/make_aura_icon.py` |
 | Run scripted scenarios | `tools/runner/port_test.py`, `tools/scenarios/` |
 | Capture a PCSX2 reference | `tools/pcsx2.ps1` with PINE enabled |

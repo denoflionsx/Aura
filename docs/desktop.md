@@ -8,7 +8,7 @@ Click the desktop's **Start** button or press Start on the controller to open **
 
 | Page | Settings |
 | --- | --- |
-| Display | Window, widescreen, renderer, title logo, HUD size and graphics |
+| Display | Window, widescreen, renderer, title logo, holiday decorations, HUD size and graphics |
 | Game | Gameplay, autosave and startup options |
 | Data | Game data, saves folder, rebuild and Mods |
 | Mods | Enable, disable and reorder installed mods |
@@ -27,6 +27,12 @@ Switch fullscreen with **Alt+Enter** or the **Display** page. The **Game** page 
 The title screen shows Aura's logo, contributed by sabrielkytori, in place of each volume's. Set
 **Display → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers
 always show the game's own.
+
+From December 1 to January 6 Mac Anu is decorated for winter: trees, lights, wreaths, a snowman,
+falling snow and snow on the ground, laid over a texture pack's pictures too. **Display → Holiday
+decorations** turns it **Off** or keeps it on all year (**Winter**), from the next start. The
+paraLLEl-GS and Built-in renderers show the decorations and falling snow, without the snowy ground
+and grey sky.
 
 Tab cycles enemies, Shift+Tab cycles back and Esc releases the target. Ctrl+F1 through Ctrl+F3
 choose Kite or a party member for heals from a mod's hotbar.
