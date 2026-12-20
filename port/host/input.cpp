@@ -7,6 +7,7 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "host/overlay_online.h"
 #include "host/touch.h"
 #include "host/software_keyboard.h"
 
@@ -1512,7 +1513,7 @@ void update()
         g_level[C_LY_NEG] = std::max(g_level[C_LY_NEG], -y);
         g_level[C_LY_POS] = std::max(g_level[C_LY_POS], y);
     }
-    const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
+    const bool walking = !g_keys_blocked && keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
     const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();

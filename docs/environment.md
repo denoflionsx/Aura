@@ -75,7 +75,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_INPUT_SWAPS` | `port/host/host_sdl.cpp`, `port/main.cpp` | `IMOQ_INPUT` counts the game's frames (buffer swaps) instead (see testing.md) |
 | `IMOQ_MEM_LOG` | `port/main.cpp` |  |
 | `IMOQ_OVERLAY` | `port/host/debug_overlay.cpp` | IMOQ_OVERLAY=1\|mods: start with the performance window open, or the Mods window (see modernization.md, testing.md) |
-| `IMOQ_PERF_LOG` | `port/main.cpp`, `port/vk/vk_renderer.cpp` | IMOQ_PERF_LOG=1: the overlay's counters once a second (ms per second of wall time). (see android.md, building.md) |
+| `IMOQ_PERF_LOG` | `port/main.cpp`, `port/vk/vk_renderer.cpp` | IMOQ_PERF_LOG=1: the overlay's counters once a second (ms per second of wall time). (see android.md, building.md, mmo-server.md) |
 | `IMOQ_SCREENSHOT` | `port/host/host_sdl.cpp` | (see testing.md) |
 | `IMOQ_SCREENSHOT_EVERY` | `port/host/host_sdl.cpp` | (see testing.md) |
 | `IMOQ_SCREENSHOT_SWAPS` | `port/host/host_sdl.cpp` | (see testing.md) |
@@ -88,7 +88,15 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_CLOCK` | `port/host/config_file.cpp` | "YYYY-MM-DD HH:MM:SS": the holidays' clock starts there (see testing.md) |
 | `IMOQ_TEST_DOOR` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_DOOR_SHOTS` | `port/game/debug_tools.cpp` | IMOQ_TEST_DOOR_SHOTS=N: the first walk's N rendered frames from a few before the door (see testing.md) |
+| `IMOQ_TEST_DOWN` | `port/game/net_enemies.cpp` | (see testing.md) |
+| `IMOQ_TEST_DOWN_MEMBER` | `port/game/oracle.cpp` | (see testing.md) |
+| `IMOQ_TEST_DRAIN` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
+| `IMOQ_TEST_DRAIN_AFTER` | `game/src/source/testworld.cpp` | (see testing.md) |
+| `IMOQ_TEST_DUNGEONTOUR` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_DUNGEON_HOPS` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_DUNGEON_HOPS_S` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_EE_RAM_AT` | `port/ps2/memory.cpp` | IMOQ_TEST_EE_RAM_AT=40000000: the memory's lowest address (hex), as where Android leaves room only higher up |
+| `IMOQ_TEST_EVADE` | `port/game/oracle.cpp` | (see mmo-server.md) |
 | `IMOQ_TEST_FACE_TALK` | `port/game/face.cpp` | (see modernization.md) |
 | `IMOQ_TEST_FAKEBUFF` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_FAKECLAIM` | `port/game/net_enemies.cpp` | (see mmo-server.md) |
