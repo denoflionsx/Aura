@@ -125,6 +125,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_SPAWN` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_TALK` | `port/game/debug_tools.cpp` | (see mmo-server.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_TOUCH` | `port/host/touch.cpp` | at,x,y,frames[,x2,y2];...: scripted fingers (see test_fingers) (see testing.md) |

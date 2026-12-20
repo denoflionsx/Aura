@@ -8,6 +8,8 @@ can't be shown (it starts the game's colour codes).
 
 ## 2026-12-20
 - Mac Anu is decorated for winter from December 1 to January 6: Christmas trees, strings of lights, wreaths, a snowman by the gate, snow on the ground and falling snow. It works with HD texture packs. To turn it off, or have it all year: PC Settings, Display, Holiday decorations, then restart.
+- Dun Loireag is decorated for winter too, with lantern posts at its bridges and a snow Grunty at the ranch.
+- While the story has Mac Anu or Dun Loireag corrupted, the decorations are corrupted as well: blue-green snow with code burning through it, and digits falling among the snowflakes.
 - The Aether interface mod is updated to 1.0.1: names over other players can show at any distance.
 - The Mods window has an Add a mod button: choose a mod's .zip file and the game checks it and puts it in place. If you have that mod already, it asks first and keeps your old copy. Remove takes a mod out at the next start. Both need a restart.
 - UI mods in a .zip work. Before, most zips showed in the list but their scripts never ran, unless you unpacked them.
