@@ -1805,12 +1805,10 @@ static bool g_keyboard_hidden = false; // a phone's on-screen keyboard was put a
 void event(const SDL_Event& e)
 {
     if (!g_ready) return;
-    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
-        g_dpi_dirty = true;
-    }
-    if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) {
-        g_keyboard_hidden = true;
-    }
+    if (e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) g_dpi_dirty = true;
+    if (e.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN) g_keyboard_hidden = true;
+    // Typing, into a box of ours or one of the game's own (a name, an address, a link code): letters
+    // are text, not hotkeys (T opened the chat, and the rest of a code went to everyone).
     const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && !e.key.repeat && !typing && ui_mods::live_navigation()) {
@@ -2201,7 +2199,7 @@ void frame()
     }
     if (g_keyboard_hidden) {
         g_keyboard_hidden = false;
-        if (!typing && ImGui::GetIO().WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
+        if (!typing && io.WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
             ImGui::ClearActiveID(); // (the next tap in the box asks for the keyboard again)
         }
     }
