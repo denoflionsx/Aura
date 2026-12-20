@@ -7,6 +7,7 @@ after every update. Keep lines short and plain: the board shows 38 characters a 
 can't be shown (it starts the game's colour codes).
 
 ## 2026-12-19
+- MMO servers: plain chat reaches everyone on the server, always. Before, on a server with more than about 30 players, or between two channels of a town, some players missed lines.
 - MMO servers can post to Discord: the server opening and stopping, story bosses beaten and volumes finished, and who comes and goes if its admin wants that. Staff can have a channel of their own for what staff did and for faults. All of it is off until an admin adds a webhook (docs/mmo-admins.md, Messages to Discord).
 - Your Discord profile can show where you are in The World, your level and class, and the story characters in your party. Online it shows how many players your party has, without naming them, and the server's name if you joined it from the public lobby's list. It needs the Discord app on the same computer. PC Settings, Game, Discord status: On, Without the area, Without the server, Without both, or Off.
 - Friends can join you from Discord. On a server from the public lobby's list, your profile has a Join button. It starts their game if needed, then joins your server, not your party. If they're already in The World, they're asked first and log out before joining. The button is gone while your party is full, or if your status hides the server.

@@ -1852,14 +1852,17 @@ fn town_channels_split_a_town_and_keep_parties_together() {
     // kChannels: E's town, channel 3, counts 2 2 1, total 5, cap 2
     let last_ch = |e: &[Event]| e.iter().rev().find_map(|x| if let Event::Message { peer: 0, data, .. } = x { (data[0] == proto::K_CHANNELS).then(|| data.clone()) } else { None });
     assert_eq!(last_ch(&evs[4]).unwrap(), proto::channels(1, 3, &[2, 2, 1], 5, 2, proto::CH_OK));
-    // chat stays in the channel: C's line reaches D (in view, relayed), not A (another channel)
+    // chat is the whole server's: C's line reaches D (in view, relayed), and A and E, in other
+    // channels, from the server; each of them once, and not C again
     for e in evs.iter_mut() {
         e.clear();
     }
     gs[2].send(BROADCAST, APP_CHANNEL, &[&[proto::K_CHAT][..], b"hi two"].concat(), true);
     step(&mut s, &mut gs, &mut evs, 5, 40);
     let heard = |e: &[Event]| e.iter().any(|x| matches!(x, Event::Message { data, .. } if data.ends_with(b"hi two")));
-    assert!(heard(&evs[3]) && !heard(&evs[0]) && !heard(&evs[4]));
+    assert!(heard(&evs[3]) && heard(&evs[0]) && heard(&evs[4]));
+    let times = |e: &[Event]| e.iter().filter(|x| matches!(x, Event::Message { data, .. } if data.ends_with(b"hi two"))).count();
+    assert_eq!(evs.iter().map(|e| times(e)).collect::<Vec<_>>(), [1, 1, 0, 1, 1]);
     // E asks for channel 1: full; then a new one (4): moved
     gs[4].send(HOST, APP_CHANNEL, &[proto::K_CHANNELS, 1], true);
     step(&mut s, &mut gs, &mut evs, 5, 30);

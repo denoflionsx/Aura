@@ -1834,21 +1834,21 @@ impl Server {
         }
     }
 
-    /// A chat line (kChat, relayed to those who see the speaker): those in the same place who
-    /// don't see them get it from the server (kSaid).
+    /// A chat line (kChat, relayed to those who see the speaker, wherever they are): everyone else
+    /// here gets it from the server (kSaid), so it's the whole server's chat however many play, in
+    /// any channel of a town or still on the desktop.
     fn said(&mut self, peer: Peer, data: &[u8]) {
         let (Some(text), Some(c)) = (proto::chat_text(data), self.conns.get(&peer)) else { return };
-        let Some(me) = c.state else { return };
         let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
         let m = proto::said_by(proto::K_SAID, c.player, &name, &text, c.role.wire());
-        let to: Vec<Peer> = self
-            .conns
-            .iter()
-            .filter(|(&p, o)| p != peer && o.state.is_some_and(|s| same_place(&me, &s)) && o.channel == c.channel && self.host.local_id(p, peer).is_none())
-            .map(|(&p, _)| p)
-            .collect();
+        self.said_to(&m, |s, p| p != peer && s.host.local_id(p, peer).is_none());
+    }
+
+    /// A chat line from the server to those `who` takes.
+    fn said_to(&mut self, m: &[u8], who: impl Fn(&Server, Peer) -> bool) {
+        let to: Vec<Peer> = self.conns.keys().copied().filter(|&p| who(self, p)).collect();
         for p in to {
-            self.send(p, &m, true);
+            self.send(p, m, true);
         }
     }
 

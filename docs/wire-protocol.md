@@ -1250,10 +1250,11 @@ Messages that only travel between two players (kInvite, kAnswer, kTrade, kTell, 
 carry no peer ids inside: their `from`/`to` translation is enough. Three kinds of message change
 reach in a server-run session:
 
-- **Chat (kChat, 3): a deliberate change for players.** With a player host everyone in the
-  session hears every line. In a server-run session everyone **in the same place** hears it (a town, a field, a
-  floor; a town channel once step 3 lands); a listener who doesn't have the speaker in view gets
-  it from the server as kSaid (7.7). A session-wide shout may come later.
+- **Chat (kChat, 3): the whole session's, as with a player host.** With a player host everyone in the
+  session hears every line. In a server-run session those who have the speaker in view get it
+  relayed, and everyone else, wherever they are, gets it from the server as kSaid (7.7): each
+  once. (Until 2026-12-19 only those in the same place did, so past a view's 30 or so players, or
+  in another channel of a town, some lines were missed.)
 - **The board (kBbs, 18): the server keeps it.** With a player host each client broadcasts a post
   and sends its newest 100 to every newcomer (`send_bbs_all` on `Joined`). Server-run, a client
   sends its post `to` the server (0) only; the server keeps it and sends it to **everyone in the
@@ -1268,7 +1269,7 @@ reach in a server-run session:
 
 | Type | Layout | Dir. | |
 | --- | --- | --- | --- |
-| kSaid (50) | `[50, player u32, name str8, text str8]` | S → C | a chat line from someone not in view (same place). The client shows it as chat under `name` |
+| kSaid (50) | `[50, player u32, name str8, text str8]` | S → C | a chat line from someone not in view, wherever they are; `player` 0: from no player ("The World"). The client shows it as chat under `name` |
 | kTellTo (51) | `[51, player u32, text str8]` C → S; `[51, player u32, name str8, text str8]` S → C | C → S → C | a tell to anyone in the session by lasting id, in view or not; the server delivers it (or answers kTellTo with `player` 0 and the text "not here") |
 | kChannels (52) | S → C `[52, town i8, channel u8, count u8, players u16 × count, total u16, cap u16, why u8]`; C → S `[52, channel u8]` | S ↔ C | town channels (7.10b). S → C: the player's town (-1 outside towns), their channel (1 and up; 0 outside), the town's channels' populations, the server's total (the game's "N online", which would otherwise count only those in view), the channel size, and `why`: 0 periodic or done, 1 the channel asked for is full, 2 kept with the party, 3 kept as the wish (not in a town, or for a named town), 4 a listing of another town (channel 0). Sent on entering or leaving a town, after a move (after its SYS_JOINs), on a request, and every 5 s to everyone. C → S: a channel of the current town (0 any with room; one past the last: a new one), kept as the wish for the next town too; `[52, 0xFF, town i8]` lists that town's channels (the gate; answered with why 4); `[52, channel u8, town i8]` is a wish for that town only, never a move (answered with why 3) |
 | kNamed (54) | `[54, name str8]` | S → C | the name the player goes by on this server (unique: `NAME#2` when another account has theirs); sent when first set and on each change. A client uses it wherever it compares a name with its own (a tell to "me") |
@@ -1327,8 +1328,8 @@ flags for dedicated and official servers, and each session's `ws` address for br
 ### 7.10b Town channels (implementation)
 
 Each player in a town (area 0) is in one channel of it: a copy of the town. Players in another
-channel of the same town are never in view (they'd stand on the same ground); chat and kSaid stay
-within the channel; the board is server-wide; fields and floors are unchanged (a party's).
+channel of the same town are never in view (they'd stand on the same ground); chat crosses channels
+(kSaid) and the board is server-wide; fields and floors are unchanged (a party's).
 - **Entering a town:** a party member's channel if one is in that town (why 2 if the player
   wished for another); else the wished channel if it has room; else the first with room (why 1
   if the wish was full); else a new one. Room is `channel-size` (50); the party rule may overfill.
