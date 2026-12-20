@@ -1552,7 +1552,7 @@ fn an_options_file_reads_as_the_command_line() {
     assert!(config_args("any-content = maybe").unwrap_err().contains("true or false"));
     assert!(config_args("port 47300").unwrap_err().contains("not `key = value`"));
     // a webhook's address is a secret: what's wrong with its line is said without it
-    for line in ["webhook https://discord.com/api/webhooks/1/secret", "webhook-joins = https://discord.com/api/webhooks/1/secret", "webhook = https://discord.com/api/webhooks/1/secret\nstaff webhook: secret"] {
+    for line in ["webhook https://discord.com/api/webhooks/1/secret", "webhook-joins = https://discord.com/api/webhooks/1/secret", "webhook = https://discord.com/api/webhooks/1/secret\nstaff webhook: secret", "discord-bot-token: secret", "discord-token = secret"] {
         assert!(!config_args(line).unwrap_err().contains("secret"), "{line}");
     }
 }
@@ -3205,4 +3205,69 @@ fn the_panel_shows_and_manages_accounts_and_places() {
     drop(s);
     drop(std::net::TcpListener::bind(at).expect("the panel let go of its port"));
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn chat_reaches_everyone_once_wherever_they_are() {
+    // each holds one other player (ids 3: the server, itself, one more): most of the five are out of
+    // each other's view, in two towns, a field and a dungeon, and one is still on the desktop
+    let mut s = server("everyone");
+    s.args.keep = false;
+    let (bridge, discord) = bridge::Bridge::listening();
+    s.bridge = bridge;
+    let addr = s.host.local_addr().unwrap();
+    let names = ["A", "B", "C", "D", "E"];
+    let mut gs: Vec<Guest> = names.iter().map(|n| Guest::connect_offering(addr, n, ONLINE_BUILD, "c", 3).unwrap()).collect();
+    let mut evs: Vec<Vec<Event>> = vec![Vec::new(); 5];
+    let at = |k: usize, t: u32| {
+        let (area, town) = [(0, 1), (0, 2), (1, 0), (2, 0), (0, 0)][k];
+        let mut d = state(area, 0, [100.0 * k as f32, 0.0, 0.0], t);
+        d[3] = town;
+        d
+    };
+    let mut t = 0u32;
+    let mut step = |s: &mut Server, gs: &mut [Guest], evs: &mut [Vec<Event>], frames: u32| {
+        for _ in 0..frames {
+            t += 1;
+            s.frame();
+            s.ops_frame();
+            for (k, g) in gs.iter_mut().enumerate() {
+                if g.connected() && t % 20 == 0 {
+                    g.send(BROADCAST, APP_CHANNEL, &info(names[k]), true);
+                    if k < 4 {
+                        g.send(BROADCAST, APP_CHANNEL, &at(k, t), false);
+                    }
+                }
+                evs[k].extend(g.poll());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    step(&mut s, &mut gs, &mut evs, 300);
+    assert_eq!(s.conns.values().filter(|c| c.state.is_some()).count(), 4);
+    let times = |evs: &[Vec<Event>], end: &[u8]| evs.iter().map(|e| e.iter().filter(|x| matches!(x, Event::Message { data, .. } if data.ends_with(end))).count()).collect::<Vec<_>>();
+    for (k, n) in names.iter().enumerate() {
+        let line = format!("I am {n} speaking");
+        gs[k].send(BROADCAST, APP_CHANNEL, &[&[proto::K_CHAT][..], line.as_bytes()].concat(), true);
+        step(&mut s, &mut gs, &mut evs, 40);
+        let mut want = vec![1; 5];
+        want[k] = 0;
+        assert_eq!(times(&evs, line.as_bytes()), want, "{n}");
+    }
+    // Discord has each line once too; not a party line, a command or what a muted player says
+    let b = *s.conns.iter().find(|(_, c)| c.name == "B").unwrap().0;
+    gs[0].send(b, APP_CHANNEL, &[&[proto::K_PARTY_CHAT][..], b"secret plan"].concat(), true);
+    gs[0].send(BROADCAST, APP_CHANNEL, &[&[proto::K_CHAT][..], b"/secret command"].concat(), true);
+    step(&mut s, &mut gs, &mut evs, 20);
+    assert_eq!(s.bridge.heard.as_deref().unwrap(), ["**A**\\: I am A speaking", "**B**\\: I am B speaking", "**C**\\: I am C speaking", "**D**\\: I am D speaking", "**E**\\: I am E speaking"].map(|l| l.replace("\\:", ":")));
+    // what's said on Discord reaches them all, only to be read
+    discord.send(("[Discord] Mia".into(), vec!["/kick A".into()])).unwrap();
+    step(&mut s, &mut gs, &mut evs, 40);
+    let line = proto::said(proto::K_SAID, 0, "[Discord] Mia", "/kick A");
+    assert_eq!(times(&evs, &line), [1; 5]);
+    assert_eq!(s.conns.len(), 5);
+    // each in The World was told, once, that the chat is shown there
+    assert_eq!(times(&evs, b"messages aren't."), [1, 1, 1, 1, 0]);
+    assert_eq!((proto::untagged("[Discord] Kite"), proto::untagged("[Discordia] Kite")), ("Kite".into(), "[Discordia] Kite".into()));
+    let _ = std::fs::remove_dir_all(&s.args.data);
 }

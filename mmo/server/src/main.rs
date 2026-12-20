@@ -19,6 +19,7 @@ mod story;
 mod update;
 mod updates;
 mod webhook;
+mod bridge;
 
 use field::{Field, FloorState, Out};
 use imoq_data::stats::Gear;
@@ -205,6 +206,10 @@ struct Args {
     webhook: Option<webhook::Address>,
     staff_webhook: Option<webhook::Address>,
     webhook_joins: bool,
+    /// The chat joined with a Discord channel (bridge.rs): the host's bot, the channel, and which way.
+    discord_token: Option<bridge::Token>,
+    discord_channel: Option<u64>,
+    discord_chat: bridge::Way,
 }
 
 fn usage() -> ! {
@@ -219,6 +224,7 @@ fn usage() -> ! {
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
          \x20               [--panel-port N] [--panel-bind IPv4]\n\
          \x20               [--webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
+         \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
     );
@@ -233,6 +239,7 @@ const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "staff-webhook",
+    "discord-bot-token", "discord-channel", "discord-chat",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
 
@@ -246,7 +253,7 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.starts_with('[') {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`{}", n + 1, if line.to_ascii_lowercase().contains("webhook") { String::new() } else { format!(": {line}") })) };
+        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`{}", n + 1, if ["webhook", "token", "discord"].iter().any(|w| line.to_ascii_lowercase().contains(w)) { String::new() } else { format!(": {line}") })) };
         let k = k.trim().trim_start_matches("--").to_ascii_lowercase();
         let v = v.trim();
         let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(v);
@@ -306,6 +313,9 @@ impl Default for Args {
             webhook: None,
             staff_webhook: None,
             webhook_joins: false,
+            discord_token: None,
+            discord_channel: None,
+            discord_chat: bridge::Way::Both,
         }
     }
 }
@@ -317,6 +327,17 @@ fn webhook_option(name: &str, value: &str) -> Option<webhook::Address> {
     }
     Some(webhook::Address::parse(value).unwrap_or_else(|| {
         eprintln!("imoq_mmo: {name} isn't a Discord webhook's address (https://discord.com/api/webhooks/...: the channel's settings, Integrations, Webhooks, Copy Webhook URL)");
+        std::process::exit(2)
+    }))
+}
+
+/// An option of the Discord chat's, or none for nothing. What isn't one isn't repeated: it may be the token.
+fn discord_option<T>(value: &str, parse: impl Fn(&str) -> Option<T>, wrong: &str) -> Option<T> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    Some(parse(value).unwrap_or_else(|| {
+        eprintln!("imoq_mmo: {wrong}");
         std::process::exit(2)
     }))
 }
@@ -379,6 +400,9 @@ fn args() -> Args {
             "--webhook" => a.webhook = webhook_option("webhook", &v()),
             "--staff-webhook" => a.staff_webhook = webhook_option("staff-webhook", &v()),
             "--webhook-joins" => a.webhook_joins = true,
+            "--discord-bot-token" => a.discord_token = discord_option(&v(), bridge::Token::parse, "discord-bot-token isn't a bot's token (discord.com/developers: your application, Bot, Reset Token)"),
+            "--discord-channel" => a.discord_channel = discord_option(&v(), |s| s.trim().parse().ok(), "discord-channel isn't a channel's ID, a long number (Discord's settings, Advanced, Developer Mode; then right-click the channel, Copy Channel ID)"),
+            "--discord-chat" => a.discord_chat = discord_option(&v(), bridge::Way::parse, "discord-chat is both, to-discord or to-game").unwrap_or(bridge::Way::Both),
             "--check-start" => a.check_start = true,
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
@@ -481,6 +505,8 @@ struct Conn {
     named: Option<String>,
     /// The name Discord's channel was told came in (webhook.rs).
     told_discord: Option<String>,
+    /// They know the chat is shown on Discord (bridge.rs).
+    told_bridge: bool,
     /// Their channel of the town they're in (1 and up; 0 outside towns): a copy of the town.
     channel: u8,
     /// The channel they asked for (kChannels; 0 any), for the town they're in or enter next.
@@ -535,6 +561,7 @@ struct Conn {
 struct Server {
     /// Its messages to Discord.
     hooks: webhook::Hooks,
+    bridge: bridge::Bridge,
     /// kAccounts held back (IMOQ_MMO_TEST_ACCOUNT_AFTER, a test aid): (frame due, peer, key).
     held_accounts: Vec<(u64, Peer, Vec<u8>)>,
     /// Trades offered (kTrade), the newest last.
@@ -1836,12 +1863,14 @@ impl Server {
 
     /// A chat line (kChat, relayed to those who see the speaker, wherever they are): everyone else
     /// here gets it from the server (kSaid), so it's the whole server's chat however many play, in
-    /// any channel of a town or still on the desktop.
+    /// any channel of a town or still on the desktop; and so does the Discord channel joined with
+    /// it (bridge.rs).
     fn said(&mut self, peer: Peer, data: &[u8]) {
         let (Some(text), Some(c)) = (proto::chat_text(data), self.conns.get(&peer)) else { return };
         let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
         let m = proto::said_by(proto::K_SAID, c.player, &name, &text, c.role.wire());
         self.said_to(&m, |s, p| p != peer && s.host.local_id(p, peer).is_none());
+        self.bridge.said(&name, &text);
     }
 
     /// A chat line from the server to those `who` takes.
@@ -2656,6 +2685,7 @@ fn main() {
     }
     s.updates.at_start();
     s.hooks = webhook::Hooks::open(&s.args);
+    s.bridge = bridge::Bridge::open(&s.args);
     s.hooks.tell("The server is open.");
     s.load_bbs();
     s.start_scripts();
@@ -2744,6 +2774,7 @@ impl Server {
         };
         Ok(Server {
             hooks: webhook::Hooks::default(),
+            bridge: bridge::Bridge::default(),
             host,
             tables,
             args,
