@@ -2,8 +2,10 @@ package online.dothack.aura;
 
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -51,6 +53,16 @@ public class AuraActivity extends SDLActivity {
         } catch (Exception e) {
             Log.w("Aura", "A chosen file can't be read: " + e);
             return -1;
+        }
+    }
+
+    // Called by the game: what such a file is called; empty when its app doesn't say.
+    public String contentName(String address) {
+        String[] name = { OpenableColumns.DISPLAY_NAME };
+        try (Cursor row = getContentResolver().query(Uri.parse(address), name, null, null, null)) {
+            return row != null && row.moveToFirst() && row.getString(0) != null ? row.getString(0) : "";
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 

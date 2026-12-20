@@ -15,6 +15,10 @@
 #include <string>
 #include <vector>
 
+namespace ps2 {
+class ZipReader;
+}
+
 namespace assets {
 
 // A relative path taken from an asset file or a mod (a manifest's "data" or "image", a zip
@@ -180,6 +184,8 @@ struct ModEntry {
     int members = 0, text = 0, streams = 0, banks = 0, files = 0, textures = 0;
 };
 void mods_set_folder(const std::filesystem::path& dir);
+// Whether an archive is a mod, by what's in it, and the one folder its files are all in ("my-mod/", or empty).
+bool mod_archive(const ps2::ZipReader& zip, std::string* prefix);
 std::filesystem::path mods_folder();
 std::vector<ModEntry> mods_list();
 std::vector<std::string> mods_loaded();

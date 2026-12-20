@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -76,16 +78,52 @@ bool is_zip(const std::string& name)
     return end == ".zip";
 }
 
-std::string version_in(const std::string& json)
+std::string text_in(const std::string& json, const char* key)
 {
     try {
         const assets::Json j = assets::parse(json);
-        const assets::Json* v = j.is_object() ? j.find("version") : nullptr;
+        const assets::Json* v = j.is_object() ? j.find(key) : nullptr;
         return v && v->is_string() ? v->str() : std::string();
     }
     catch (const std::exception&) {
         return {};
     }
+}
+
+std::string lower(std::string s)
+{
+    for (char& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+
+// The mod.json of an archive whose files are in `prefix`; empty: none.
+std::string info_of(ps2::ZipReader& zip, const std::string& prefix)
+{
+    std::vector<uint8_t> bytes;
+    for (const auto& e : zip.entries()) {
+        if (e.name == prefix + "mod.json" && e.size <= 64 * 1024 && zip.extract(e, &bytes)) {
+            return std::string(bytes.begin(), bytes.end());
+        }
+    }
+    return {};
+}
+
+// ... and of a mod in mods/.
+std::string info_at(const fs::path& mod)
+{
+    std::error_code ec;
+    if (fs::is_directory(mod, ec)) {
+        std::ifstream f(mod / "mod.json", std::ios::binary);
+        std::string s(64 * 1024, '\0');
+        f.read(s.data(), static_cast<std::streamsize>(s.size()));
+        s.resize(static_cast<size_t>(f.gcount()));
+        return s;
+    }
+    ps2::ZipReader zip;
+    std::string prefix;
+    return zip.open(mod) && assets::mod_archive(zip, &prefix) ? info_of(zip, prefix) : std::string();
 }
 
 // mods/.updates/NAME/ready.json: written last, so what it names is whole.
@@ -133,10 +171,13 @@ std::string unpack(ps2::ZipReader& zip, const std::string& prefix, const fs::pat
     return {};
 }
 
-std::string stage(const fs::path& mods, const std::string& name, const fs::path& archive, const std::string& from, const std::string& to)
+// (check: an update, which has to be the version it said; else the player's own file, whatever it is)
+std::string stage(const fs::path& mods, const std::string& name, const fs::path& archive, const std::string& from, const std::string& to, bool check)
 {
     const fs::path dir = mod_update_folder(mods, name);
     std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::remove(dir / "remove", ec);
     fs::remove(dir / "ready.json", ec);
     fs::remove_all(dir / "new", ec);
     fs::remove(dir / "new.zip", ec);
@@ -155,28 +196,29 @@ std::string stage(const fs::path& mods, const std::string& name, const fs::path&
             }
             total += e.size;
         }
-        if (total > kUnpackedMax) {
+        if (!check) {
+            assets::mod_archive(zip, &prefix);
+        }
+        if (total > kUnpackedMax && (check || !is_zip(name))) {
             return "the archive is too big";
         }
-        const ps2::ZipReader::Entry* info = nullptr;
         for (const auto& e : zip.entries()) {
             if (e.name.size() > prefix.size()) {
                 assets::safe_relative(e.name.substr(prefix.size()));
             }
-            if (e.name == prefix + "mod.json") {
-                info = &e;
+        }
+        if (check) {
+            const std::string info = info_of(zip, prefix);
+            if (info.empty()) {
+                return "the archive has no mod.json of the mod";
             }
-        }
-        std::vector<uint8_t> bytes;
-        if (!info || info->size > 64 * 1024 || !zip.extract(*info, &bytes)) {
-            return "the archive has no mod.json of the mod";
-        }
-        const std::string has = version_in(std::string(bytes.begin(), bytes.end()));
-        if (has != to) {
-            return "the archive has version " + (has.empty() ? "?" : has.substr(0, 24)) + ", not " + to;
-        }
-        if (is_zip(name) && prefix.empty()) {
-            return "the archive has no folder of the mod's in it";
+            const std::string has = text_in(info, "version");
+            if (has != to) {
+                return "the archive has version " + (has.empty() ? "?" : has.substr(0, 24)) + ", not " + to;
+            }
+            if (is_zip(name) && prefix.empty()) {
+                return "the archive has no folder of the mod's in it";
+            }
         }
         if (!is_zip(name)) {
             fs::create_directories(dir / "new", ec);
@@ -219,13 +261,27 @@ fs::path old_place(const fs::path& mods, const std::string& name, const std::str
     }
 }
 
+// mods/NAME moved there; `ec`: whether it could be.
+fs::path put_away(const fs::path& mods, const std::string& name, const std::string& version, std::error_code& ec)
+{
+    const fs::path target = mods / fs::u8path(name);
+    fs::path old = old_place(mods, name, version);
+    fs::create_directories(old.parent_path(), ec);
+    fs::rename(target, old, ec);
+    if (ec) { // (Android: a folder a computer copied there can be renamed, not moved)
+        old = old_place(mods, name, version, true);
+        fs::rename(target, old, ec);
+    }
+    return old;
+}
+
 } // namespace
 
-std::string mod_stage(const fs::path& mods, const std::string& name, const fs::path& archive, const std::string& from, const std::string& to)
+static std::string stage_whole(const fs::path& mods, const std::string& name, const fs::path& archive, const std::string& from, const std::string& to, bool check)
 {
     std::string why;
     try {
-        why = stage(mods, name, archive, from, to);
+        why = stage(mods, name, archive, from, to, check);
     }
     catch (const std::exception& e) { // (a name in the archive that could leave the folder, no memory)
         why = e.what();
@@ -236,6 +292,172 @@ std::string mod_stage(const fs::path& mods, const std::string& name, const fs::p
         fs::remove_all(mod_update_folder(mods, name), ec);
     }
     return why;
+}
+
+std::string mod_stage(const fs::path& mods, const std::string& name, const fs::path& archive, const std::string& from, const std::string& to)
+{
+    return stage_whole(mods, name, archive, from, to, true);
+}
+
+std::string mod_fetch(const std::string& source, const fs::path& out)
+{
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    std::FILE* in = ps2::open_file(fs::u8path(source), "rb");
+    if (!in) {
+        return "the file can't be read";
+    }
+    std::FILE* to = ps2::open_file(out, "wb");
+    if (!to) {
+        std::fclose(in);
+        return "the mods folder can't be written to";
+    }
+    std::vector<char> block(1 << 20);
+    std::string why;
+    for (size_t n; why.empty() && (n = std::fread(block.data(), 1, block.size(), in)) > 0;) {
+        if (std::fwrite(block.data(), 1, n, to) != n) {
+            why = "it can't be copied (disk full?)";
+        }
+    }
+    if (why.empty() && std::ferror(in)) {
+        why = "the file can't be read to its end";
+    }
+    std::fclose(in);
+    if (std::fclose(to) != 0 && why.empty()) {
+        why = "it can't be copied (disk full?)";
+    }
+    if (!why.empty()) {
+        fs::remove(out, ec);
+    }
+    return why;
+}
+
+// A name fit for a file on every system.
+static std::string file_name(const std::string& s)
+{
+    std::string out;
+    for (unsigned char c : s) {
+        out += c < ' ' || c == 0x7F || std::strchr("<>:\"/\\|?*", c) ? ' ' : static_cast<char>(c);
+    }
+    if (out.size() > 80) {
+        size_t n = 80;
+        while (n && (static_cast<unsigned char>(out[n]) & 0xC0) == 0x80) {
+            n--;
+        }
+        out.resize(n);
+    }
+    out.erase(0, std::min(out.find_first_not_of(" ."), out.size()));
+    out.erase(out.find_last_not_of(" .") + 1);
+    return out;
+}
+
+ModArchive mod_look(const fs::path& mods, const fs::path& archive, const std::string& file)
+{
+    ModArchive a;
+    ps2::ZipReader zip;
+    if (!zip.open(archive) || zip.entries().empty()) {
+        a.error = "that isn't a zip file";
+        return a;
+    }
+    std::string prefix;
+    if (zip.entries().size() > kFilesMax || !assets::mod_archive(zip, &prefix)) {
+        a.error = "there's no mod in that zip";
+        return a;
+    }
+    try { // (every name, before anything is written)
+        for (const auto& e : zip.entries()) {
+            if (e.name.size() > prefix.size()) {
+                assets::safe_relative(e.name.substr(prefix.size()));
+            }
+        }
+    }
+    catch (const std::exception& e) {
+        a.error = e.what();
+        return a;
+    }
+    const std::string info = info_of(zip, prefix), title = text_in(info, "name");
+    a.version = file_name(text_in(info, "version")).substr(0, 24);
+    // Its folder's name, else the file's (without a browser's " (1)"), else what it calls itself.
+    a.name = file_name(prefix.substr(0, prefix.find('/')));
+    if (a.name.empty()) {
+        std::string stem = is_zip(file) ? file.substr(0, file.size() - 4) : file;
+        const size_t open = stem.rfind(" (");
+        if (open != std::string::npos && open && stem.back() == ')' && stem.find_first_not_of("0123456789", open + 2) == stem.size() - 1) {
+            stem.resize(open);
+        }
+        a.name = file_name(stem);
+    }
+    if (a.name.empty()) {
+        a.name = file_name(title);
+    }
+    if (a.name.empty()) {
+        a.name = "mod";
+    }
+    if (is_zip(a.name)) { // (a folder called so: NAME.zip is an archive's name here)
+        a.name.resize(a.name.size() - 4);
+    }
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(mods, ec)) {
+        const std::string there = e.path().filename().u8string();
+        const bool packed = is_zip(there);
+        if (there.empty() || there[0] == '.' || (!packed && !e.is_directory(ec))) {
+            continue;
+        }
+        const bool same = lower(packed ? there.substr(0, there.size() - 4) : there) == lower(a.name);
+        if (!same && (!a.replaces.empty() || title.empty())) {
+            continue;
+        }
+        const std::string mine = info_at(e.path());
+        if (same || lower(text_in(mine, "name")) == lower(title)) {
+            a.replaces = there;
+            a.replaces_version = file_name(text_in(mine, "version")).substr(0, 24);
+            if (same) {
+                break;
+            }
+        }
+    }
+    return a;
+}
+
+std::string mod_add(const fs::path& mods, const fs::path& archive, const ModArchive& what)
+{
+    if (!what.replaces.empty()) {
+        return stage_whole(mods, what.replaces, archive, what.replaces_version, what.version.empty() ? "the copy added" : what.version, false);
+    }
+    std::error_code ec;
+    const fs::path to = mods / fs::u8path(what.name + ".zip");
+    if (fs::exists(to, ec)) {
+        return "there's a mod of that name";
+    }
+    fs::rename(archive, to, ec);
+    return ec ? "the mods folder can't be written to (" + ec.message() + ")" : std::string();
+}
+
+bool mod_remove(const fs::path& mods, const std::string& name)
+{
+    std::error_code ec;
+    if (name.empty() || name[0] == '.' || name.find_first_of("/\\") != std::string::npos || !fs::exists(mods / fs::u8path(name), ec)) {
+        return false;
+    }
+    const fs::path dir = mod_update_folder(mods, name);
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    std::ofstream f(dir / "remove");
+    f << "removed in the Mods window\n";
+    f.close();
+    return static_cast<bool>(f);
+}
+
+void mod_keep(const fs::path& mods, const std::string& name)
+{
+    std::error_code ec;
+    fs::remove_all(mod_update_folder(mods, name), ec);
+}
+
+ModPending mod_pending(const fs::path& mods, const std::string& name)
+{
+    std::error_code ec;
+    return fs::exists(mod_update_folder(mods, name) / "remove", ec) ? ModPending::kRemoved : mod_staged(mods, name).empty() ? ModPending::kNone : ModPending::kNewCopy;
 }
 
 std::string mod_staged(const fs::path& mods, const std::string& name)
@@ -255,17 +477,27 @@ void mod_apply_staged(const fs::path& mods)
         const std::string name = dir.filename().u8string();
         const fs::path target = mods / dir.filename(), made = dir / (is_zip(name) ? "new.zip" : "new");
         std::string from, to;
+        if (fs::exists(dir / "remove", ec) && fs::exists(target, ec)) {
+            fs::path old;
+#ifdef __ANDROID__
+            fs::remove_all(target, ec); // (what a computer copied there can't be deleted: put away then)
+#endif
+            if (fs::exists(target, ec)) {
+                old = put_away(mods, name, text_in(info_at(target), "version"), ec);
+            }
+            if (fs::exists(target)) {
+                ps2_log("[mods] %s: it can't be removed yet (%s)", name.c_str(), ec.message().c_str());
+                continue;
+            }
+            fs::remove_all(dir, ec);
+            ps2_log("[mods] %s: removed%s%s%s", name.c_str(), old.empty() ? "" : " (it's kept: ", old.u8string().c_str(), old.empty() ? "" : ")");
+            continue;
+        }
         if (!read_ready(dir, &from, &to) || !fs::exists(made, ec) || !fs::exists(target, ec)) {
             fs::remove_all(dir, ec); // (a download that was cut short, or the mod is gone meanwhile)
             continue;
         }
-        fs::path old = old_place(mods, name, from);
-        fs::create_directories(old.parent_path(), ec);
-        fs::rename(target, old, ec);
-        if (ec) { // (Android: a folder a computer copied there can be renamed, not moved)
-            old = old_place(mods, name, from, true);
-            fs::rename(target, old, ec);
-        }
+        const fs::path old = put_away(mods, name, from, ec);
         if (ec) {
             ps2_log("[mods] %s: the update to %s waits: the old copy can't be moved (%s)", name.c_str(), to.c_str(), ec.message().c_str());
             continue;
@@ -362,6 +594,60 @@ int mod_install_selftest()
     write(mods / ".updates" / "gone" / "ready.json", "{\"from\": \"1\", \"to\": \"2\"}");
     mod_apply_staged(mods);
     check(!fs::exists(mods / ".updates", ec) && text(hud / "ui" / "c.lua") == "newer" && !fs::exists(mods / "gone", ec), "a download cut short, or one for a mod that's gone, is cleared away");
+
+    // Add and Remove.
+    const fs::path chosen = mods.parent_path() / "mod-add-test.zip", got = mods / ".updates" / ".adding" / "mod.zip";
+    auto add = [&](const std::vector<std::pair<std::string, std::string>>& files, const std::string& file, std::string* error = nullptr) {
+        zip(chosen, files);
+        ModArchive a;
+        a.error = mod_fetch(chosen.u8string(), got);
+        if (a.error.empty()) {
+            a = mod_look(mods, got, file);
+        }
+        if (a.error.empty()) {
+            a.error = mod_add(mods, got, a);
+        }
+        if (error) {
+            *error = a.error;
+        }
+        return a;
+    };
+    fs::remove_all(mods, ec);
+    fs::create_directories(mods, ec);
+    ModArchive a = add({ { "bars/mod.json", "{\"name\": \"Bars\", \"version\": \"1.0\"}" }, { "bars/ui/a.lua", "one" } }, "download.zip");
+    check(a.error.empty() && a.name == "bars" && a.replaces.empty() && fs::exists(mods / "bars.zip", ec) && fs::exists(chosen, ec), "a mod is added under its folder's name; the player's file stays");
+    a = add({ { "ui/a.lua", "x" } }, "Loose Mod (2).zip");
+    check(a.error.empty() && a.name == "Loose Mod" && fs::exists(mods / "Loose Mod.zip", ec), "one without a folder: by the file's name");
+    a = add({ { "DATA/spc/X.CCS", "x" } }, "..:bad?.zip");
+    check(a.error.empty() && a.name == "bad" && fs::exists(mods / "bad.zip", ec), "packed game files; a name fit for a file");
+    check(!add({ { "photos/cat.jpg", "x" } }, "cat.zip").error.empty() && !fs::exists(mods / "cat.zip", ec) && !fs::exists(mods / "photos.zip", ec), "a zip that isn't a mod is refused");
+    check(!add({ { "m/ui/a.lua", "x" }, { "m/../../x.lua", "x" } }, "m.zip").error.empty() && !fs::exists(mods / "m.zip", ec), "... and one with a name that leaves the folder");
+    write(chosen, "not a zip");
+    check(mod_fetch(chosen.u8string(), got).empty() && !mod_look(mods, got, "x.zip").error.empty() && !mod_fetch((mods / "none.zip").u8string(), got).empty(), "... and what isn't a zip, or isn't there");
+    write(mods / "hud" / "mod.json", "{\"name\": \"My HUD\", \"version\": \"1.0\"}");
+    write(mods / "hud" / "ui" / "a.lua", "mine");
+    a = add({ { "hud-main/mod.json", "{\"name\": \"My HUD\", \"version\": \"2.0\"}" }, { "hud-main/ui/b.lua", "new" } }, "hud-main.zip");
+    check(a.error.empty() && a.replaces == "hud" && a.replaces_version == "1.0" && a.version == "2.0" && mod_pending(mods, "hud") == ModPending::kNewCopy && text(mods / "hud" / "ui" / "a.lua") == "mine",
+        "a mod that's there already is known by what it calls itself, and waits");
+    mod_apply_staged(mods);
+    check(text(mods / "hud" / "ui" / "b.lua") == "new" && !fs::exists(mods / "hud" / "ui" / "a.lua", ec) && text(mods / ".old" / "hud 1.0" / "ui" / "a.lua") == "mine", "the next start has the new copy");
+    a = add({ { "BARS/ui/b.lua", "two" } }, "x.zip");
+    check(a.error.empty() && a.replaces == "bars.zip" && a.replaces_version == "1.0", "an archive in any case, without a version");
+    mod_apply_staged(mods);
+    check(fs::exists(mods / "bars.zip", ec) && fs::exists(mods / ".old" / "bars 1.0.zip", ec), "... stays one archive");
+    check(mod_remove(mods, "hud") && mod_pending(mods, "hud") == ModPending::kRemoved && fs::exists(mods / "hud", ec), "a removed mod waits for the next start");
+    mod_keep(mods, "hud");
+    mod_apply_staged(mods);
+    check(mod_pending(mods, "hud") == ModPending::kNone && fs::exists(mods / "hud", ec), "... and can be kept after all");
+    check(mod_remove(mods, "hud") && mod_remove(mods, "bars.zip") && !mod_remove(mods, "gone") && !mod_remove(mods, "../x") && !mod_remove(mods, ".old") && !mod_remove(mods, ""), "only what's in the folder can be removed");
+    mod_apply_staged(mods);
+#ifdef __ANDROID__
+    const bool away = true;
+#else
+    const bool away = text(mods / ".old" / "hud 2.0" / "ui" / "b.lua") == "new" && fs::exists(mods / ".old" / "bars old.zip", ec);
+#endif
+    check(away && !fs::exists(mods / "hud", ec) && !fs::exists(mods / "bars.zip", ec) && fs::exists(mods / "Loose Mod.zip", ec) && !fs::exists(mods / ".updates", ec), "then it's gone, and the others stay");
+    fs::remove(chosen, ec);
     fs::remove_all(mods, ec);
     return bad;
 }
@@ -375,6 +661,27 @@ std::string mod_staged(const fs::path&, const std::string&)
     return {};
 }
 void mod_apply_staged(const fs::path&) {}
+std::string mod_fetch(const std::string&, const fs::path&)
+{
+    return "not in this version";
+}
+ModArchive mod_look(const fs::path&, const fs::path&, const std::string&)
+{
+    return {};
+}
+std::string mod_add(const fs::path&, const fs::path&, const ModArchive&)
+{
+    return "not in this version";
+}
+bool mod_remove(const fs::path&, const std::string&)
+{
+    return false;
+}
+void mod_keep(const fs::path&, const std::string&) {}
+ModPending mod_pending(const fs::path&, const std::string&)
+{
+    return ModPending::kNone;
+}
 int mod_install_selftest()
 {
     return 0;

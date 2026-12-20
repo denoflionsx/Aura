@@ -79,6 +79,11 @@ mods/my-hud/
 - **Trying a mod:** `IMOQ_UI_MOD=dir[;dir...]` loads mod folders from anywhere, besides the mods
   folder's, without installing them.
 
+To share a mod, zip its folder: players add it with **Add a mod...** in the Mods window (or put the zip in
+`mods/`). It's named after the folder in the zip, or the zip itself when the files are at its top. A mod
+they already have, by that name or by `mod.json`'s `name`, is replaced at the next start, after a question;
+the old copy goes to `mods/.old`. So does one taken out with **Remove...** (on Android it's deleted).
+
 ## Versions and updates
 
 Any mod, UI scripts or not, can say its version and where the latest one is, so that players don't

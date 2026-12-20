@@ -2,6 +2,7 @@
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
 #include "host/touch.h"
+#include "host/mod_install.h"
 #include "host/mod_updates.h"
 #include "ps2/auto_attack.h"
 #include "include/pc_loc.h"
@@ -20,11 +21,13 @@
 #include "ps2/perf.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
+#include "ps2/ps2_log.h"
 #include "ps2/status.h"
 #include "ps2/vu.h"
 #include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "ps2/zip.h"
 #endif
 #ifdef IMOQ_VULKAN
 #include "vk/vk_renderer.h"
@@ -55,8 +58,10 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -653,7 +658,7 @@ bool small_button(const char* label)
 std::vector<mod_updates::Info> g_mod_info; // (mod_updates::list(), as of the last frame: mod_update_notice)
 
 // The mods' versions and what their own update checks said (docs/ui-mods-api.md, "Versions and updates").
-void draw_mod_updates()
+void draw_mod_updates(const std::set<std::string>& waits)
 {
     if (g_mod_info.empty()) {
         return;
@@ -672,6 +677,9 @@ void draw_mod_updates()
         }
     }
     for (const mod_updates::Info& i : g_mod_info) {
+        if (i.phase != mod_updates::Info::kReady && i.phase != mod_updates::Info::kDownloading && waits.count(i.mod)) {
+            continue; // (its row says what the next start does with it)
+        }
         ImGui::PushID(i.mod.c_str());
         if (!i.site.empty()) {
             bool mine = !i.off;
@@ -775,20 +783,130 @@ void draw_mod_updates()
     }
 }
 
+#ifdef __EMSCRIPTEN__
+constexpr bool kAddMods = false; // (the page's own: port/web)
+#else
+constexpr bool kAddMods = true;
+#endif
+
+// The Mods window's "Add a mod...": a zip the player chooses, copied and looked at on a thread of its
+// own (mod_install.h).
+struct AddMod {
+    enum State { kIdle, kWorking, kAsk, kAdded, kFailed };
+    std::mutex mutex;
+    State state = kIdle;
+    ModArchive what;
+    std::string error;
+};
+AddMod g_add;
+
+std::filesystem::path add_mod_file()
+{
+    return assets::mods_folder() / ".updates" / ".adding" / "mod.zip"; // (what's left there goes at the next start)
+}
+
+void add_mod_end(const ModArchive& what, const std::string& error)
+{
+    std::error_code ec;
+    std::filesystem::remove_all(add_mod_file().parent_path(), ec);
+    ps2_log("[mods] %s: %s", what.name.empty() ? "a file" : what.name.c_str(), error.empty() ? "added; the next start loads it" : ("couldn't be added: " + error).c_str());
+    std::lock_guard lock(g_add.mutex);
+    g_add.what = what;
+    g_add.error = error;
+    g_add.state = error.empty() ? AddMod::kAdded : AddMod::kFailed;
+}
+
+void add_mod_put()
+{
+    ModArchive what;
+    {
+        std::lock_guard lock(g_add.mutex);
+        g_add.state = AddMod::kWorking;
+        what = g_add.what;
+    }
+    std::thread([what] { add_mod_end(what, mod_add(assets::mods_folder(), add_mod_file(), what)); }).detach();
+}
+
+void add_mod_from(const std::string& source)
+{
+    {
+        std::lock_guard lock(g_add.mutex);
+        if (g_add.state == AddMod::kWorking || g_add.state == AddMod::kAsk) {
+            return;
+        }
+        g_add.state = AddMod::kWorking;
+    }
+    std::thread([source] {
+        ModArchive what;
+        std::string error = mod_fetch(source, add_mod_file());
+        if (error.empty()) {
+            const std::string file = ps2::is_content(source) ? (ps2::g_content_name ? ps2::g_content_name(source.c_str()) : std::string()) : std::filesystem::u8path(source).filename().u8string();
+            what = mod_look(assets::mods_folder(), add_mod_file(), file);
+            error = what.error;
+        }
+        if (error.empty() && !what.replaces.empty()) {
+            std::lock_guard lock(g_add.mutex);
+            g_add.what = what;
+            g_add.state = AddMod::kAsk;
+            return;
+        }
+        if (error.empty()) {
+            error = mod_add(assets::mods_folder(), add_mod_file(), what);
+        }
+        add_mod_end(what, error);
+    }).detach();
+}
+
+#ifndef __EMSCRIPTEN__
+// (SDL: perhaps on another thread)
+void SDLCALL add_mod_chosen(void*, const char* const* files, int)
+{
+    if (files && files[0]) {
+        add_mod_from(files[0]);
+    }
+    else if (!files) {
+        add_mod_end({}, SDL_GetError());
+    }
+}
+
+void add_mod_choose()
+{
+    if (const char* e = std::getenv("IMOQ_TEST_ADD_MOD"); e && *e) { // IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one
+        add_mod_from(e);
+        return;
+    }
+    static const SDL_DialogFileFilter filters[] = { { "Mods (.zip)", "zip" }, { "All files", "*" } };
+#ifdef IMOQ_ANDROID_APP
+    SDL_ShowOpenFileDialog(add_mod_chosen, nullptr, g_window, nullptr, 0, nullptr, false); // (its apps know types, not endings: all files)
+#else
+    SDL_ShowOpenFileDialog(add_mod_chosen, nullptr, g_window, filters, 2, nullptr, false);
+#endif
+    (void)filters;
+}
+#endif
+
 void draw_mods()
 {
     static std::vector<assets::ModEntry> rows, saved;
-    static std::string note;
+    static std::map<std::string, ModPending> pending; // (what the next start does with them)
+    static std::string note, removing;                // (removing: the one the question is about)
+    auto look_again = [] {
+        pending.clear();
+        for (const assets::ModEntry& m : rows) {
+            pending[m.name] = mod_pending(assets::mods_folder(), m.name);
+        }
+    };
     ImGui::SetNextWindowSize(ImVec2(px(620), px(460)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(TR("overlay.mods", "Mods###Mods"), &g_mods_visible)) { ImGui::End(); return; }
-    if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); }
+    if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); look_again(); }
     auto folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
-    if (rows.empty()) ImGui::TextWrapped("%s", TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
-    else if (ImGui::BeginTable("mods", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
+    if (rows.empty()) ImGui::TextWrapped("%s", kAddMods ? TR("overlay.no_mods_yet_add_one", "No mods yet. The button below adds one from its .zip file.") : TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
+    else if (ImGui::BeginTable("mods", kAddMods ? 5 : 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit,
                  ImVec2(0, std::min(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f, (static_cast<float>(rows.size()) + 1.5f) * ImGui::GetFrameHeightWithSpacing())))) {
         ImGui::TableSetupColumn(TR("overlay.on", "On")); ImGui::TableSetupColumn(TR("overlay.order", "Order"));
         ImGui::TableSetupColumn(TR("overlay.mod", "Mod"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(TR("overlay.kind", "Kind"));
+        if (kAddMods) ImGui::TableSetupColumn("");
         ImGui::TableHeadersRow();
         int mf = -1, mt = -1;
         for (int i = 0; i < static_cast<int>(rows.size()); i++) {
@@ -801,15 +919,143 @@ void draw_mods()
             ImGui::BeginDisabled(i + 1 == static_cast<int>(rows.size())); if (ImGui::ArrowButton("##dn", ImGuiDir_Down)) { mf = i; mt = i + 1; } ImGui::EndDisabled();
             ImGui::TableNextColumn(); ImGui::TextUnformatted(m.name.c_str());
             ImGui::TableNextColumn(); ImGui::TextUnformatted(m.kind.c_str());
+            const ModPending next = pending[m.name];
+            if (next != ModPending::kNone) {
+                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.65f, 1.0f), "%s", next == ModPending::kRemoved ? TR("overlay.mod_goes_on_restart", "gone at the next start") : TR("overlay.mod_new_on_restart", "new copy at the next start"));
+            }
+            if (kAddMods) {
+                ImGui::TableNextColumn();
+                const bool downloading = std::any_of(g_mod_info.begin(), g_mod_info.end(), [&](const mod_updates::Info& u) { return u.mod == m.name && u.phase == mod_updates::Info::kDownloading; });
+                ImGui::BeginDisabled(downloading);
+                if (next == ModPending::kRemoved) {
+                    if (small_button(TR("overlay.keep_mod", "Keep it"))) {
+                        mod_keep(folder, m.name);
+                        pending[m.name] = ModPending::kNone;
+                    }
+                }
+                else if (small_button(TR("overlay.remove_mod", "Remove..."))) {
+                    removing = m.name;
+                }
+                ImGui::EndDisabled();
+            }
             ImGui::PopID();
         }
         if (mf >= 0) std::swap(rows[static_cast<size_t>(mf)], rows[static_cast<size_t>(mt)]);
         ImGui::EndTable();
     }
     if (ImGui::Button(TR("overlay.save", "Save")) && assets::mods_save(rows)) { saved = rows; note = TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."); }
-    ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = saved = assets::mods_list(); note.clear(); }
-    if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
-    draw_mod_updates();
+    ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = saved = assets::mods_list(); note.clear(); look_again(); }
+#ifndef __EMSCRIPTEN__
+    AddMod::State adding;
+    ModArchive what;
+    std::string why;
+    {
+        std::lock_guard lock(g_add.mutex);
+        adding = g_add.state;
+        what = g_add.what;
+        why = g_add.error;
+    }
+    if (!folder.empty()) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(adding == AddMod::kWorking || adding == AddMod::kAsk);
+        if (ImGui::Button(TR("overlay.add_a_mod", "Add a mod..."))) {
+            add_mod_choose();
+        }
+        ImGui::EndDisabled();
+    }
+    static bool restart_to_load = false;
+    if (adding == AddMod::kAdded) { // (its row, the others' changes kept)
+        for (const assets::ModEntry& m : assets::mods_list()) {
+            if (std::none_of(rows.begin(), rows.end(), [&](const assets::ModEntry& r) { return r.name == m.name; })) {
+                rows.push_back(m);
+                rows.back().enabled = true; // (a list that names it from before may have it off)
+                saved.push_back(rows.back());
+                assets::mods_save(saved);
+            }
+        }
+        look_again();
+        note = PC_LocFormat(TR("overlay.0_is_ready_on_restart", "{0} is ready: the next start has it"), { what.name });
+        restart_to_load = true;
+        std::lock_guard lock(g_add.mutex);
+        g_add.state = AddMod::kIdle;
+    }
+    if (adding == AddMod::kWorking) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", TR("overlay.adding_mod", "adding it..."));
+    }
+    if (adding == AddMod::kFailed) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.5f, 1.0f), "%s", PC_LocFormat(TR("overlay.couldnt_add_0", "Couldn't add it: {0}"), { why }).c_str());
+        ImGui::PopTextWrapPos();
+    }
+    const bool any_pending = std::any_of(pending.begin(), pending.end(), [](const auto& p) { return p.second != ModPending::kNone; });
+    if (adding == AddMod::kAsk && !ImGui::IsPopupOpen("###replace")) {
+        ImGui::OpenPopup("###replace");
+    }
+    if (ImGui::BeginPopupModal((what.replaces + "###replace").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(px(420));
+        ImGui::TextUnformatted(TR("overlay.ask_replace_mod", "You already have this mod. Replace your copy with this one? Yours is kept in the mods folder, in .old."));
+        if (!what.version.empty() && !what.replaces_version.empty()) {
+            ImGui::TextDisabled("%s", (what.replaces_version + " -> " + what.version).c_str());
+        }
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button(TR("overlay.replace_mod", "Replace"), ImVec2(px(120), 0))) {
+            add_mod_put();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(TR("overlay.cancel", "Cancel"), ImVec2(px(120), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            std::error_code ec;
+            std::filesystem::remove_all(add_mod_file().parent_path(), ec);
+            std::lock_guard lock(g_add.mutex);
+            g_add.state = AddMod::kIdle;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (!removing.empty() && !ImGui::IsPopupOpen("###remove")) {
+        ImGui::OpenPopup("###remove");
+    }
+    if (ImGui::BeginPopupModal((removing + "###remove").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushTextWrapPos(px(420));
+#ifdef IMOQ_ANDROID_APP
+        ImGui::TextUnformatted(TR("overlay.ask_delete_mod", "Remove this mod? The next start deletes it. Its settings are kept."));
+#else
+        ImGui::TextUnformatted(TR("overlay.ask_remove_mod", "Remove this mod? The next start takes it out. It's kept in the mods folder, in .old."));
+#endif
+        ImGui::PopTextWrapPos();
+        const bool yes = ImGui::Button(TR("overlay.remove_mod_yes", "Remove"), ImVec2(px(120), 0));
+        ImGui::SameLine();
+        if (ImGui::Button(TR("overlay.cancel", "Cancel"), ImVec2(px(120), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || yes) {
+            if (yes) {
+                note = mod_remove(folder, removing) ? "" : TR("overlay.mods_folder_not_written", "The mods folder can't be written to.");
+                mod_updates::dropped(removing);
+                look_again();
+            }
+            removing.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (any_pending || restart_to_load) {
+        ImGui::SameLine();
+        if (ImGui::Button(TR("overlay.restart_dots", "Restart..."))) {
+            ask_restart();
+        }
+    }
+#endif
+    if (!note.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", note.c_str());
+        ImGui::PopTextWrapPos();
+    }
+    std::set<std::string> waits;
+    for (const auto& [name, next] : pending) {
+        if (next != ModPending::kNone) {
+            waits.insert(name);
+        }
+    }
+    draw_mod_updates(waits);
 #ifdef IMOQ_UI_MODS
     // UI mods (docs/ui-mods.md): the mods' ui/ scripts, as loaded now.
     std::vector<ui_mods::Status> ui = ui_mods::status();

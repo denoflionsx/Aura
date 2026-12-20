@@ -45,9 +45,37 @@ static std::FILE* open_content(const char* address)
     return file;
 }
 
+static std::string content_name(const char* address)
+{
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) {
+        return {};
+    }
+    std::string name;
+    jclass type = env->GetObjectClass(activity);
+    jstring text = env->NewStringUTF(address);
+    if (jmethodID ask = env->GetMethodID(type, "contentName", "(Ljava/lang/String;)Ljava/lang/String;"); ask && text) {
+        auto said = static_cast<jstring>(env->CallObjectMethod(activity, ask, text));
+        if (const char* s = !env->ExceptionCheck() && said ? env->GetStringUTFChars(said, nullptr) : nullptr) {
+            name = s;
+            env->ReleaseStringUTFChars(said, s);
+        }
+        env->DeleteLocalRef(said);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    env->DeleteLocalRef(text);
+    env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return name;
+}
+
 void android_start(int* argc, char** argv)
 {
     ps2::g_open_content = open_content;
+    ps2::g_content_name = content_name;
     const char* path = SDL_GetAndroidExternalStoragePath(); // Android/data/<package>/files: a computer sees it over USB
     if (!path || !*path) {
         path = SDL_GetAndroidInternalStoragePath();

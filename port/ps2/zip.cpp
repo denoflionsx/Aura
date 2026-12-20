@@ -48,6 +48,7 @@ size_t write_at(void* opaque, mz_uint64 at, const void* buf, size_t n)
 } // namespace
 
 std::FILE* (*g_open_content)(const char* address) = nullptr;
+std::string (*g_content_name)(const char* address) = nullptr;
 
 bool is_content(const std::string& path)
 {

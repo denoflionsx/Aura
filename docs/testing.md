@@ -362,3 +362,6 @@ there, then run the copy with `--release` and `--out DIR`, and set `IMOQ_MOD_UPD
 zips are read from it too). Click with `IMOQ_TEST_CLICK`. Check an untouched folder (no question), an
 edited one (a question), a `.zip` mod and a damaged download, then start again: `mods/.old` has the old
 copy.
+
+For **Add a mod...**, `IMOQ_TEST_ADD_MOD=FILE` answers the file dialog; the selftest covers names, copies of
+a mod that's there, and zips that aren't mods.

@@ -53,8 +53,8 @@ adb push base.zip /sdcard/Android/data/online.dothack.aura/files/
 That folder is the game's, as the executable's is on a computer: `imoq.ini`, `memcard/`, `mods/`,
 `imoq.log` and the logs before it.
 
-Mods go in `mods/`, by USB or `adb push` (`.zip` files or folders), and update from the Mods window as
-elsewhere. The app makes that folder at its first start; don't make it yourself, or the app can't write in it.
+Mods: download a mod's `.zip` on the phone, then ☰, Game, Mods, **Add a mod...**. **Remove...** deletes one at
+the next start. From a computer, they go in `mods/` by USB or `adb push` (`.zip` files or folders). The app makes that folder at its first start; don't make it yourself, or the app can't write in it.
 
 ## Test
 

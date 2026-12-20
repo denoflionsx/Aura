@@ -700,8 +700,9 @@ std::vector<Source> read_sources()
                     std::string below = below_ui(e.name);
                     bool lua = lua_file(e.name, &name), png = !below.empty() && is_png(below), font = !below.empty() && is_font(below);
                     if ((lua || png || font) && e.size < (64u << 20)) {
-                        std::string text(static_cast<size_t>(e.size), '\0');
-                        if (zip.read(e, 0, text.size(), text.data())) {
+                        std::vector<uint8_t> bytes;
+                        if (zip.extract(e, &bytes)) { // (compressed or not)
+                            const std::string text(bytes.begin(), bytes.end());
                             if (lua) {
                                 s.files.emplace_back(name.substr(name.rfind("ui/")), text);
                             }

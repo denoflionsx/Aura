@@ -495,6 +495,17 @@ void update(const std::string& mod)
 #endif
 }
 
+void dropped(const std::string& mod)
+{
+    std::lock_guard lock(g_mutex);
+    for (Entry& e : g_mods) {
+        if (e.info.mod == mod && e.info.phase == Info::kReady) {
+            e.info.phase = Info::kNewer;
+            g_generation++;
+        }
+    }
+}
+
 int selftest()
 {
     int bad = mod_install_selftest();

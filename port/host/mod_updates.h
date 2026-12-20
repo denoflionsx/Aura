@@ -50,6 +50,9 @@ void update(const std::string& mod);
 bool valid_version(const std::string& v);
 bool newer_version(const std::string& a, const std::string& b);
 
+// A mod's download that waited for the next start is given up (the Mods window's Remove).
+void dropped(const std::string& mod);
+
 int selftest();
 
 } // namespace host::mod_updates

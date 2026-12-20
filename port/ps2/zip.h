@@ -73,5 +73,7 @@ std::FILE* open_file(const std::filesystem::path& path, const char* mode);
 // set by port/android/android.cpp.
 extern std::FILE* (*g_open_content)(const char* address);
 bool is_content(const std::string& path);
+// What such a file is called, from the same place.
+extern std::string (*g_content_name)(const char* address);
 
 } // namespace ps2

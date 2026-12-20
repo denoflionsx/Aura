@@ -87,10 +87,12 @@ void folder_edits(const fs::path& dir, Edits* edits)
     }
 }
 
+// What a mod's own folder has in it: the disc's files and folders, and the port's.
+const std::set<std::string> TOP = { "data", "stream", "text", "pss", "voice", "voice_e", "modules", "slus_202.67", "system.cnf", "textures", "ui", "lang", "font" };
+
 // Whether an archive holds a folder's layout (editable files) rather than packed ones.
 bool editable_archive(const ps2::ZipReader& zip, std::string* prefix)
 {
-    static const std::set<std::string> TOP = { "data", "stream", "text", "pss", "voice", "voice_e", "modules", "slus_202.67", "system.cnf", "textures" };
     // One folder holding everything (a mod folder zipped as itself): its contents are the mod.
     std::string first;
     bool common = true;
@@ -105,7 +107,7 @@ bool editable_archive(const ps2::ZipReader& zip, std::string* prefix)
     for (const auto& e : zip.entries()) {
         std::string n = lower(e.name.substr(prefix->size()));
         size_t slashes = static_cast<size_t>(std::count(n.begin(), n.end(), '/'));
-        if (n.rfind("data/data.bin/", 0) == 0 || n.rfind("text/", 0) == 0 || n.rfind("data/snddata/", 0) == 0 || (n.rfind("stream/", 0) == 0 && slashes >= 3)) {
+        if (n.rfind("data/data.bin/", 0) == 0 || n.rfind("text/", 0) == 0 || n.rfind("data/snddata/", 0) == 0 || n.rfind("ui/", 0) == 0 || n.rfind("lang/", 0) == 0 || n.rfind("font/", 0) == 0 || (n.rfind("stream/", 0) == 0 && slashes >= 3)) {
             return true;
         }
     }
@@ -725,6 +727,18 @@ void count_paths(const std::vector<std::string>& paths, ModEntry* m)
     m->banks = static_cast<int>(banks.size());
 }
 } // namespace
+
+bool mod_archive(const ps2::ZipReader& zip, std::string* prefix)
+{
+    editable_archive(zip, prefix);
+    for (const auto& e : zip.entries()) {
+        const std::string n = lower(e.name.substr(std::min(prefix->size(), e.name.size())));
+        if (n == "mod.json" || TOP.count(n.substr(0, n.find('/')))) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void mods_set_folder(const fs::path& dir)
 {
