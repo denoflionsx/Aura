@@ -213,6 +213,44 @@ const Place kFortOuphWinter[] = {
     { "MDL_wreath", 5500.0f, 8945.0f, -90.0f, 34.0f },
 };
 
+// Net Slum. Flat, its ground at 0, between walls 900 and more high: the lights hang from wall to wall
+// across its streets, or along the walls behind the shops and the gate. Solid things keep off the
+// Grunty races' paths (town05's DMY_markers). The corrupted story has no town of its own here.
+const Place kNetSlumWinter[] = {
+    { "MDL_lights", -1389.0f, -1400.0f, 620.0f, 0.0f, 0.68f },
+    { "MDL_lights", -1389.0f, -400.0f, 620.0f, 0.0f, 1.18f },
+    { "MDL_lights", -2849.0f, 3300.0f, 620.0f, 0.0f, 1.25f },
+    { "MDL_lights", 600.0f, 3300.0f, 620.0f, 0.0f, 1.5f },
+    { "MDL_lights", -1725.0f, 4990.0f, 620.0f, 0.0f, 0.9f },
+    { "MDL_lights", 600.0f, -5060.0f, 640.0f, 180.0f, 0.9f },
+    { "MDL_lights", -325.0f, 40.0f, 620.0f, 180.0f, 0.55f },
+    { "MDL_bigtree", 350.0f, 2300.0f, 0.0f, 20.0f },
+    { "MDL_bigtree", -2500.0f, 2500.0f, 0.0f, 110.0f },
+    { "MDL_bigtree", 1250.0f, -4850.0f, 0.0f, 60.0f },
+    { "MDL_tree", -2850.0f, 1050.0f, 0.0f, 15.0f, 1.1f },
+    { "MDL_tree", 500.0f, 700.0f, 0.0f, 200.0f, 1.1f },
+    { "MDL_tree", -1950.0f, -800.0f, 0.0f, 40.0f, 1.1f },
+    { "MDL_tree", 1600.0f, -3200.0f, 0.0f, 300.0f, 1.1f },
+    { "MDL_tree", -780.0f, -2870.0f, 0.0f, 70.0f, 1.1f },
+    { "MDL_tree", -1400.0f, -2600.0f, 0.0f, 330.0f, 1.1f },
+    { "MDL_tree", -600.0f, 4700.0f, 0.0f, 20.0f, 1.1f },
+    { "MDL_tree", 300.0f, 4600.0f, 0.0f, 250.0f, 1.1f },
+    { "MDL_tree", 0.0f, -4850.0f, 0.0f, 140.0f, 1.1f },
+    { "MDL_tree", -2750.0f, 4400.0f, 0.0f, 190.0f, 1.1f },
+    { "MDL_snowman", -2300.0f, 1200.0f, 0.0f, 60.0f },
+    { "MDL_snowman", 0.0f, -3800.0f, 0.0f, 60.0f },
+    { "MDL_snowbeast", -150.0f, 1500.0f, 0.0f, 330.0f },
+    { "MDL_wreath", -150.0f, 8.0f, 330.0f, 180.0f },
+    { "MDL_wreath", -450.0f, 8.0f, 330.0f, 180.0f },
+    { "MDL_wreath", 1492.0f, 3300.0f, 330.0f, 270.0f },
+    { "MDL_wreath", 1492.0f, 2850.0f, 330.0f, 270.0f },
+    { "MDL_wreath", -3590.0f, 2700.0f, 330.0f, 90.0f },
+    { "MDL_wreath", -1650.0f, 5092.0f, 330.0f, 0.0f },
+    { "MDL_wreath", -1350.0f, 5092.0f, 330.0f, 0.0f },
+    { "MDL_wreath", 150.0f, -5092.0f, 330.0f, 180.0f },
+    { "MDL_wreath", 1050.0f, -5090.0f, 330.0f, 180.0f },
+};
+
 // The root towns that have decorations, by their number; fog: their sky's, with snow in it (R | G << 8 | B << 16).
 struct Town {
     const Place* places;
@@ -224,6 +262,7 @@ const Town kWinterTowns[] = {
     { kDunLoireagWinter, std::size(kDunLoireagWinter), 0xB8 | (0xC6 << 8) | (0xD8 << 16) },
     { kCarminaGadelicaWinter, std::size(kCarminaGadelicaWinter), 0x12 | (0x1A << 8) | (0x2A << 16) },
     { kFortOuphWinter, std::size(kFortOuphWinter), 0x8C | (0x92 << 8) | (0xA6 << 16) },
+    { kNetSlumWinter, std::size(kNetSlumWinter), 0x86 | (0xA2 << 8) | (0xBE << 16) },
 };
 
 struct DecorDrawScratch {

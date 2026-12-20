@@ -5,6 +5,7 @@
 #include "string.h"
 #include "source/camera.h"
 #include "source/ccSaveData.h"
+#include "source/holiday.h"
 #include "source/player.h"
 #include "source/sobj.h"
 #include "source/pgrace.h"
@@ -98,6 +99,10 @@ ROOTTOWN05::ROOTTOWN05()
     b = 0xF0;
 
     fogcolor = r | (g << 8) | (b << 16);
+    holiday = HOLIDAY::Create(townCode, false); // (the crisis leaves Net Slum as it was)
+    if (holiday) {
+        fogcolor = holiday->FogColor(fogcolor);
+    }
     cc3d->SetFog(1500.0f, 10000.0f, 0.0f, 75.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
 
@@ -162,6 +167,8 @@ ROOTTOWN05::ROOTTOWN05()
 ROOTTOWN05::~ROOTTOWN05()
 {
     int i;
+
+    delete holiday;
 
     delete bg2[0];
     delete bg2[1];
@@ -572,6 +579,9 @@ void ROOTTOWN05::Draw()
     DrawObj2();
     DrawObj();
     DrawFloor();
+    if (holiday) {
+        holiday->Draw();
+    }
     PC_HudBegin(1); // the HUD scale option: icons drawn over the map in the font layer follow it
     DrawMap();
     PC_HudEnd();

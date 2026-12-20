@@ -5,6 +5,7 @@
 #include "source/roottown.h"
 
 class CLOUD;
+class HOLIDAY;
 class ccEff;
 
 class ROOTTOWN05 : public ROOTTOWN {
@@ -24,6 +25,7 @@ public:
     /* 0x4A8 */ ccEff* LensFlare[6];
     /* 0x4C0 */ ccStream* effccs;
     /* 0x4C4 */ ccClump* bg2[5];
+    HOLIDAY* holiday = nullptr;
 
     ROOTTOWN05();
     ~ROOTTOWN05();

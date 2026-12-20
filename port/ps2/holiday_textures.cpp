@@ -1,7 +1,8 @@
 // The towns' textures in the holidays' seasons (PC Settings, Display, Holiday decorations): snow on
 // Mac Anu's streets, roofs and ledges, its gold banners green, and a colder sky; on Dun Loireag's
 // grass, cliffs and straw roofs, under a pale sky; on Carmina Gadelica's streets and ledges, its
-// night sky as it is; on Fort Ouph's terraces, domes and trees, its sunset gone grey.
+// night sky as it is; on Fort Ouph's terraces, domes and trees, its sunset gone grey;
+// in square blocks on Net Slum's heaps, its sunset gone grey too.
 //
 // Nothing here holds a picture: each texture is known by its key (tex_dump.h) and painted over as
 // it is first drawn, whatever draws it. A texture pack's replacement is painted just as the game's
@@ -27,6 +28,7 @@ enum class Surface {
     Grass, Cliff, Rock, Thatch, GateSteps, GateFloor, Shop, Boards, Fence, TileRoof, DaySky, // Dun Loireag's
     Plaza, Parapet, Coping, CityRoof, ShopTop, // Carmina Gadelica's
     Dome, TopDome, Trees, // Fort Ouph's
+    Junk, // Net Slum's
 };
 
 struct Painted {
@@ -106,6 +108,22 @@ constexpr Painted kWinter[] = {
     { 0x9e7cbd51cfba29c0ull, 0xbea34d00cab64829ull, 256, 256, Surface::Ledges }, // sr4objb
     { 0x0a97e484d86f5158ull, 0x3edf9a9e0a9280dbull, 256, 256, Surface::Ledges }, // sr4objc
     { 0x3c1284d863b40162ull, 0, 512, 256, Surface::Sky }, // sr4bac1
+    // TOWN05.CCS's (which has no corrupted one)
+    { 0x8fa5933fee9d762eull, 0, 256, 256, Surface::Junk }, // sr5flo1
+    { 0xb4a605eff4d62215ull, 0, 256, 256, Surface::Junk }, // sr5flo2
+    { 0xd4362455bcd4d993ull, 0, 256, 256, Surface::Junk }, // sr5flo3
+    { 0xaa168fc608be2ee4ull, 0, 256, 256, Surface::Junk }, // sr5flo4
+    { 0x348f7c2c5865b128ull, 0, 256, 256, Surface::Junk }, // sr5flo5
+    { 0x3abcf52f116631f4ull, 0, 256, 256, Surface::Junk }, // sr5flo6
+    { 0x3db9b9cc1f339b3dull, 0, 256, 256, Surface::Ledges }, // sr5obj1
+    { 0x7b1927fef6c0fe26ull, 0, 256, 256, Surface::Ledges }, // sr5obj2
+    { 0x1f2f9bd68f17f2baull, 0, 256, 256, Surface::Ledges }, // sr5obj3
+    { 0x6aab5412a48b4210ull, 0, 256, 256, Surface::Ledges }, // sr5obj4
+    { 0xdc73165c164e25bcull, 0, 256, 256, Surface::Ledges }, // sr5obj5
+    { 0xbf468c53d5373d57ull, 0, 256, 256, Surface::Ledges }, // sr5obj6
+    { 0x369d537ac2743ae0ull, 0, 256, 256, Surface::Ledges }, // sr5oba1
+    { 0xcaf563f5d1778ba1ull, 0, 256, 256, Surface::Ledges }, // sr5oba3
+    { 0x3f344180c39b3ccaull, 0, 512, 512, Surface::Sky }, // sr5bac1
 };
 
 bool winter()
@@ -446,6 +464,12 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
             case Surface::Trees: // (the leaves are this texture's lower left)
                 snow = x < 63.5f && y >= 127.5f ? std::clamp((l - 70.0f) / 70.0f + (n - 0.5f) * 3.0f, 0.0f, 0.9f) : near.of(ledge) * 0.6f;
                 break;
+            case Surface::Junk: { // broken data: it lies in the same square blocks as the pictures do
+                const float block = noise.at(std::floor(x / 8.0f) * 8.0f + 4.0f, std::floor(y / 8.0f) * 8.0f + 4.0f);
+                snow = std::clamp((block * 0.7f + n * 0.3f - 0.44f) * 12.0f, 0.0f, 0.9f) * (0.7f + 0.3f * clamp01(l / 60.0f));
+                tint = 22.0f * (n - 0.5f);
+                break;
+            }
             default:
                 snow = near.of(ledge);
                 break;
