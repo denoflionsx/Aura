@@ -1,7 +1,18 @@
 # Aura on Android
 
 An early version: the same game as on a computer, as an app. It needs Android 10, a 64-bit ARM phone with
-Vulkan 1.1, and a controller (Bluetooth or USB). Touches work as a mouse. There are no touch controls yet.
+Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
+
+## Touch controls
+
+- Left thumb: the stick appears where it lands. The D-pad is beside it, and takes its place in menus.
+- Right thumb: the PS2 buttons. Drag anywhere else to turn the camera, pinch to zoom.
+- In menus: tap a row to choose it, drag to scroll.
+- The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
+- Using a controller hides the controls; a touch brings them back.
+
+**Game → Controller** has their size and when they show. On a computer with a touch screen, set
+**On-screen controls** to *After any touch*.
 
 ## Build
 
@@ -64,4 +75,4 @@ configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF
 - The shaders are SPIR-V 1.3, for Vulkan 1.1. Anti-aliasing needs 1.2.
 - paraLLEl-GS isn't built.
 
-Not there yet: choosing disc images on the phone, touch controls, and downloads (mod updates).
+Not there yet: choosing disc images on the phone, and downloads (mod updates).

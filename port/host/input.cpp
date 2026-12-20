@@ -7,6 +7,7 @@
 
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "host/touch.h"
 
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
@@ -92,6 +93,8 @@ struct Bindings {
     bool wheel_zoom = true;      // with the mouse camera, the wheel moves it nearer or farther (unless bound)
     SDL_Scancode walk_key = SDL_SCANCODE_LSHIFT;
     float walk = 0.8f;
+    int touch = touch::AUTO; // the on-screen controls
+    float touch_size = 1.0f;
 };
 
 Bindings g_bind;
@@ -330,10 +333,13 @@ void save()
         "# Aura controls (Game > Controller). Separate bindings with commas.\n"
         "# key:<key>, mouse:<button>, wheel:up|down, pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
         "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
-        "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n\n[bindings]\n",
+        "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n"
+        "# On-screen controls: 0 on Android, 1 after any touch, 2 never.\ntouch_controls=%d\ntouch_size=%.2f\n\n[bindings]\n",
         g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
         g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
-        g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk);
+        g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk,
+        g_bind.touch, g_bind.touch_size);
+    touch::set(g_bind.touch, g_bind.touch_size);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
         for (const Source& s : g_bind.src[c]) {
@@ -430,6 +436,15 @@ void load()
             else if (k == "walk_key") {
                 g_bind.walk_key = v == "none" ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(v.c_str());
             }
+            else if (k == "touch_controls") {
+                g_bind.touch = std::clamp(std::atoi(v.c_str()), 0, 2);
+            }
+            else if (k == "touch_size") {
+                const float size = std::strtof(v.c_str(), nullptr);
+                if (std::isfinite(size)) {
+                    g_bind.touch_size = std::clamp(size, 0.6f, 1.6f);
+                }
+            }
             else if (k == "walk") {
                 const float walk = std::strtof(v.c_str(), nullptr);
                 if (std::isfinite(walk)) {
@@ -487,6 +502,7 @@ void load()
         g_bind.outer_deadzone = outer;
     }
     std::fclose(f);
+    touch::set(g_bind.touch, g_bind.touch_size);
     // Move the old trigger defaults together to free the number row for hotbars.
     bool moved = false;
     for (int c : { static_cast<int>(C_L2), static_cast<int>(C_R2) }) {
@@ -886,11 +902,17 @@ bool bindings_of(const char* control, ControlBindings* out)
 
 std::string last_device()
 {
+    if (touch::visible()) {
+        return "pad"; // (the on-screen one)
+    }
     return g_last_device;
 }
 
 std::string pad_type()
 {
+    if (touch::visible()) {
+        return "playstation";
+    }
     SDL_Gamepad* p = chosen_pad();
     if (!p) {
         return "";
@@ -1210,6 +1232,21 @@ void update()
         return pad;
     };
     levels(p, true, g_level);
+    touch::update();
+    if (touch::visible()) {
+        const uint16_t held = touch::buttons();
+        for (int c = 0; c < kButtonControls; c++) {
+            if (held & kControls[c].bit) {
+                g_level[c] = 1.0f;
+            }
+        }
+        float x, y;
+        touch::stick(&x, &y);
+        g_level[C_LX_NEG] = std::max(g_level[C_LX_NEG], -x);
+        g_level[C_LX_POS] = std::max(g_level[C_LX_POS], x);
+        g_level[C_LY_NEG] = std::max(g_level[C_LY_NEG], -y);
+        g_level[C_LY_POS] = std::max(g_level[C_LY_POS], y);
+    }
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
@@ -1315,6 +1352,19 @@ void draw_window(bool* open)
         }
         changed |= ImGui::SliderFloat("Mouse sensitivity", &g_bind.mouse_sens, 0.1f, 5.0f, "%.2f");
         done |= ImGui::IsItemDeactivatedAfterEdit();
+    }
+    {
+        static const char* const kTouch[] = { "On Android", "After any touch", "Never" };
+        if (ImGui::Combo("On-screen controls", &g_bind.touch, kTouch, 3)) {
+            save();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("For touch screens. Using a gamepad hides them; a touch brings them back.");
+        }
+        if (g_bind.touch != touch::OFF) {
+            changed |= ImGui::SliderFloat("On-screen size", &g_bind.touch_size, 0.6f, 1.6f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+            done |= ImGui::IsItemDeactivatedAfterEdit();
+        }
     }
     if (changed) {
         g_dirty = true;

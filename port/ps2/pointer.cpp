@@ -19,6 +19,7 @@ int g_wheel; // notches not taken yet: negative up
 bool g_held;                  // the left button is down (pressed over the picture)
 float g_drag_x, g_drag_y;     // how far the mouse moved while held, not taken yet
 int g_wheel_at = -10;
+int g_list_at = -10; // the frame a list last asked for wheel steps
 
 int now()
 {
@@ -72,6 +73,12 @@ void release()
     g_held = false;
 }
 
+bool list_open()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return now() - g_list_at <= 3;
+}
+
 } // namespace ps2::pointer
 
 extern "C" int PC_PointerDrag(float* dx, float* dy)
@@ -86,6 +93,7 @@ extern "C" int PC_PointerDrag(float* dx, float* dy)
 extern "C" int PC_WheelStep(int dir)
 {
     std::lock_guard<std::mutex> lock(ps2::pointer::g_mutex);
+    ps2::pointer::g_list_at = ps2::pointer::now();
     if (!ps2::pointer::g_wheel || ps2::pointer::now() - ps2::pointer::g_wheel_at > 15) {
         ps2::pointer::g_wheel = 0;
         return 0;

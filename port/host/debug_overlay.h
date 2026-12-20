@@ -29,6 +29,15 @@ void shutdown();
 
 void on_dpi_changed();
 bool wants_pointer();
+// For fingers (port/host/touch.cpp): whether a window is at this place; whether a screen of the
+// host's own is up (the first start's setup, a wait); the menu bar opened or closed.
+bool window_at(float x, float y);
+// Scrolls the window there by a drag of dy (0: only asks). False where nothing scrolls, and on a
+// title bar or scrollbar, which are dragged themselves.
+bool scroll_at(float x, float y, float dy);
+bool screen_up();
+void toggle_menu();
+void close_menu();
 bool Controller_Menu();
 void Toggle_Controller_Menu();
 float ui_scale();

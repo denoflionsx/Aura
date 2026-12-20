@@ -1,6 +1,7 @@
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
+#include "host/touch.h"
 #include "host/mod_updates.h"
 #include "ps2/auto_attack.h"
 #include "include/pc_loc.h"
@@ -127,6 +128,11 @@ void apply_dpi_and_scale()
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetStyle() = g_base_style;
     ImGui::GetStyle().ScaleAllSizes(total);
+#ifdef __ANDROID__
+    ImGui::GetStyle().ScrollbarSize *= 1.8f; // (for fingers)
+    ImGui::GetStyle().FramePadding.y *= 2.2f;
+    ImGui::GetStyle().TouchExtraPadding = ImVec2(4.0f * total, 4.0f * total);
+#endif
     io.Fonts->Clear();
     g_fonts_gen++; // (UI mods' fonts are gone with it)
     ImFontConfig cfg;
@@ -1262,6 +1268,65 @@ bool wants_pointer()
         || g_party_visible || g_warp_visible || g_mods_visible || g_confirm || settings::get().hud_edit_mode);
 }
 
+bool window_at(float x, float y)
+{
+    if (!g_ready || !ImGui::GetCurrentContext() || !g_drawn) {
+        return false;
+    }
+    ImGuiWindow* found = nullptr;
+    ImGuiWindow* under = nullptr;
+    ImGui::FindHoveredWindowEx(ImVec2(x, y), false, &found, &under);
+    return found != nullptr;
+}
+
+bool scroll_at(float x, float y, float dy)
+{
+    if (!g_ready || !ImGui::GetCurrentContext() || !g_drawn) {
+        return false;
+    }
+    ImGuiWindow* w = nullptr;
+    ImGuiWindow* under = nullptr;
+    const ImVec2 at(x, y);
+    ImGui::FindHoveredWindowEx(at, false, &w, &under);
+    for (; w; w = (w->Flags & ImGuiWindowFlags_ChildWindow) ? w->ParentWindow : nullptr) {
+        if (w->TitleBarRect().Contains(at) || (w->ScrollbarY && x >= w->InnerRect.Max.x)) {
+            return false;
+        }
+        if (w->ScrollMax.y > 0.0f && !(w->Flags & ImGuiWindowFlags_NoScrollWithMouse)) {
+            if (dy != 0.0f) {
+                ImGui::SetScrollY(w, std::clamp(w->Scroll.y - dy, 0.0f, w->ScrollMax.y));
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+bool screen_up()
+{
+    return g_modal || !g_busy.empty();
+}
+
+void toggle_menu()
+{
+    if (!g_ready || screen_up()) {
+        return;
+    }
+    if (sControllerMenu) {
+        Toggle_Controller_Menu();
+    }
+    else {
+        g_menu_visible = !g_menu_visible;
+    }
+}
+
+void close_menu()
+{
+    if (g_menu_visible) {
+        toggle_menu();
+    }
+}
+
 bool Controller_Menu()
 {
     return sControllerMenu;
@@ -1348,12 +1413,10 @@ void event(const SDL_Event& e)
 #endif
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && !input::capturing() && !typing) {
         if (e.key.scancode == SDL_SCANCODE_GRAVE) {
-            if (sControllerMenu) {
-                Toggle_Controller_Menu();
-            }
-            else {
-                g_menu_visible = !g_menu_visible;
-            }
+            toggle_menu();
+        }
+        else if (e.key.scancode == SDL_SCANCODE_AC_BACK) { // (Android's Back)
+            toggle_menu();
         }
         else if (e.key.scancode == SDL_SCANCODE_F2 && !(e.key.mod & SDL_KMOD_CTRL)) g_graphics_visible = !g_graphics_visible;
 #ifdef IMOQ_UI_MODS
@@ -1529,7 +1592,7 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker) { shown = g_drawn = false; return; }
+    if (!wants_pointer() && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) { shown = g_drawn = false; return; }
 
     apply_dpi_and_scale();
     if (!shown) {
@@ -1564,6 +1627,9 @@ void frame()
         }
     }
     const bool hud_edit = settings::get().hud_edit_mode;
+    if (touch::visible()) {
+        touch::draw();
+    }
 #ifdef IMOQ_UI_MODS
     if (ui_mods_on) {
         ui_mods::frame(); // (first: the mods' parts are under the overlay's windows)

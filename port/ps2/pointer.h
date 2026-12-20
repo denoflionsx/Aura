@@ -11,4 +11,7 @@ void back();                  // the right button went down (a screen's Cancel)
 void wheel(int notches);      // the wheel turned: negative up (away from the player), positive down
 void release();               // the left button came up (a drag ends)
 
+// Whether one of the game's lists is open: they ask for wheel steps each frame.
+bool list_open();
+
 } // namespace ps2::pointer

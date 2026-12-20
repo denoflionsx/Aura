@@ -7,6 +7,7 @@
 #include "host/debug_overlay.h"
 #include <imgui.h>
 #include "host/input.h"
+#include "host/touch.h"
 #include "host/settings.h"
 #include "ps2/audio.h"
 #ifndef _WIN32
@@ -239,6 +240,8 @@ bool init(const Options& options)
     settings::load();
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
     SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0"); // (fingers: touch.cpp)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); // (Back is a key: Aura's menu)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { SDL_Log("SDL_Init failed: %s", SDL_GetError()); return false; }
 
     bool use_vk = want_vulkan_backend();
@@ -300,6 +303,7 @@ bool init(const Options& options)
 #if defined(__ANDROID__) && defined(IMOQ_VULKAN)
     SDL_AddEventWatch(app_event, nullptr);
 #endif
+    touch::init(g_window);
     input::init();
     open_audio();
     if (const char* e = std::getenv("IMOQ_GPU_SCALE"); !e || !*e || std::strcmp(e, "auto") == 0) {
@@ -368,6 +372,9 @@ bool pump_events()
         if (e.type == SDL_EVENT_DROP_FILE && g_setup_active && e.drop.data) {
             std::lock_guard<std::mutex> lock(g_setup_mutex);
             g_setup_given.push_back(e.drop.data); // (a file dropped on the window: a disc image)
+        }
+        if (touch::event(e)) {
+            continue;
         }
         overlay::event(e);
         input::event(e);
