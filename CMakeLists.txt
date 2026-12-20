@@ -146,6 +146,16 @@ if(IMOQ_ARM64 OR IMOQ_WEB)
     list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
 endif()
 
+# The in-game changelog.
+set(IMOQ_CHANGELOG "${CMAKE_CURRENT_SOURCE_DIR}/docs/changelog.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_CHANGELOG}")
+file(READ "${IMOQ_CHANGELOG}" IMOQ_CHANGELOG_TEXT)
+string(REPLACE "\\" "\\\\" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+string(REPLACE "\"" "\\\"" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+string(REPLACE "\n" "\\n\"\n    \"" IMOQ_CHANGELOG_TEXT "${IMOQ_CHANGELOG_TEXT}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/changelog_text.cpp"
+    CONTENT "// Generated from docs/changelog.md (CMakeLists.txt).\nextern const char* const imoq_changelog_text = \"@IMOQ_CHANGELOG_TEXT@\";\n" @ONLY)
+list(APPEND IMOQ_PS2_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/generated/changelog_text.cpp")
 # The holiday decorations' models (tools/make_holiday_set.py), whole, for their full-size textures.
 file(GLOB IMOQ_HOLIDAY_GLBS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/holiday/*.glb")
 foreach(glb IN LISTS IMOQ_HOLIDAY_GLBS)

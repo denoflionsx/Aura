@@ -6,6 +6,10 @@ were made (YYYY-MM-DD: add to today's section, or start one; never "Latest"). It
 after every update. Keep lines short and plain: the board shows 38 characters a line, and `#`
 can't be shown (it starts the game's colour codes).
 
+## 2026-12-20
+- Mac Anu is decorated for winter from December 1 to January 6: Christmas trees, strings of lights, wreaths, a snowman by the gate, snow on the ground and falling snow. It works with HD texture packs. To turn it off, or have it all year: PC Settings, Display, Holiday decorations, then restart.
+- The Aether interface mod is updated to 1.0.1: names over other players can show at any distance.
+
 ## 2026-12-19
 - MMO servers: plain chat reaches everyone on the server, always. Before, on a server with more than about 30 players, or between two channels of a town, some players missed lines.
 - MMO servers: a host can join the chat with a Discord channel. Players see [Discord] before the name of someone writing there. The game tells you when a server does this. Party chat and private messages never go to Discord.
