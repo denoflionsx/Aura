@@ -508,6 +508,7 @@ impl Server {
         self.staff_frame();
         self.moves_frame();
         self.hooks_frame();
+        self.bridge_frame();
         let due: Vec<(Peer, String)> = self.ops.kicks.iter().filter(|k| k.1 <= self.frame).map(|k| (k.0, k.2.clone())).collect();
         self.ops.kicks.retain(|k| k.1 > self.frame);
         for (p, why) in due {
@@ -591,7 +592,9 @@ impl Server {
         }
         self.write_metrics();
         log("saved: stories, the scripts' player data (accounts and the board are written as they change)");
+        let until = std::time::Instant::now() + super::webhook::LAST;
         self.hooks.close();
+        self.bridge.close(until);
     }
 }
 

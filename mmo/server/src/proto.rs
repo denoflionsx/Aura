@@ -979,7 +979,7 @@ pub fn untagged(name: &str) -> String {
         let close = match open { '[' => ']', '(' => ')', '<' => '>', _ => '}' };
         let Some((tag, after)) = rest.split_once(close) else { break };
         let tag: String = tag.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
-        if !["gm", "mod", "moderator", "admin", "gamemaster", "staff", "server"].contains(&tag.as_str()) {
+        if !["gm", "mod", "moderator", "admin", "gamemaster", "staff", "server", "discord"].contains(&tag.as_str()) {
             break;
         }
         n = after.trim_start();

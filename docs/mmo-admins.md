@@ -402,12 +402,53 @@ says why they were banned or muted.
 
 Keep the addresses to yourself: whoever has one can post to its channel. The server's log never
 shows them, nor do the messages ever hold a player's or admin's IP address, a link code or what
-players say in chat. Put them in the options file, not on the command line, where other programs on
+players say in chat (joining the chat with a channel is separate: below). Put them in the options file, not on the command line, where other programs on
 the machine can read them. If one gets out, delete that webhook in Discord and make another.
 
 Messages sent close together are joined in one. When Discord can't be reached, the server goes on
 and tries again later, keeping the latest 100 lines. When a webhook has been deleted, the log says
 so and the server stops using it. The server needs `curl`, as its updates do.
+
+## Chat with Discord
+
+The server can join the game's chat with a Discord channel. What players say to everyone shows in
+the channel under their character's name, and what's said in the channel shows in every player's
+chat as `[Discord] NAME`. This needs a bot of your own; webhooks can't read a channel.
+
+1. At [discord.com/developers](https://discord.com/developers/applications), choose **New
+   Application** and name it (the bot's name in the channel).
+2. Under **Bot**, turn on **Message Content Intent**. Without it the bot can't read what's said.
+   Then **Reset Token** and copy the token.
+3. Under **OAuth2**, in the URL generator, tick **bot**, then **View Channels**, **Send Messages**
+   and **Read Message History**. Open the address it makes and add the bot to your Discord server.
+4. In Discord's own settings, under **Advanced**, turn on **Developer Mode**. Right-click the
+   channel and choose **Copy Channel ID**.
+5. Put both in `imoq_mmo.ini` and restart the server:
+
+```
+discord-bot-token = ...
+discord-channel = 123456789012345678
+```
+
+| Option | |
+|---|---|
+| `discord-bot-token` | the bot's token. Nothing is joined without it |
+| `discord-channel` | the channel's ID |
+| `discord-chat` | `both`, or one way only: `to-discord` or `to-game` |
+
+- **What never goes to Discord:** party chat, private messages, mail, commands, and what a muted
+  player types. Players are told on entering The World that the chat is shown on Discord.
+- **What Discord can do in the game:** show text, nothing else. A command typed there is only text.
+  Pictures, files and links are left out, long messages are cut to two lines, letters the game can't
+  show are dropped, and of a burst only the newest few show.
+- **Game to Discord:** nobody can be pinged from the game, `@everyone` included, and links don't work.
+- **Moderation:** `mute` and `ban` work on players. People on Discord are moderated there, with the
+  channel's own permissions and slow mode.
+
+Messages from Discord take a few seconds. Whoever has the token controls the bot: keep it to
+yourself, in the options file and not on the command line. The log never shows it. If it gets out,
+use **Reset Token** again. When Discord refuses the bot, the log says why and the server goes on
+without it until it starts again.
 
 ## Characters, saves and backups
 
