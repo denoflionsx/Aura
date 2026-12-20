@@ -57,9 +57,9 @@ See [the environment reference](environment.md) for more switches.
 
 | How | Where it gets you |
 |---|---|
-| `--quick-start [N]` | Load save N (default 1) and enter The World. |
-| `--warp-to A[:F[:R]]` | From town, warp to event area A and optionally a dungeon floor and room. |
-| `IMOQ_TEST_CLICK=X,Y,START,GAP,N` | Click the overlay at window pixel X,Y on frame START and repeat GAP frames apart for N clicks. GAP must exceed 20. More after a `;`, in the order they start. |
+| `--quick-start [N]` | Skips the title, loads memory card file N (1 by default) and logs into The World (a town). Without a session it stops at The World's sign-in on the desktop for someone to click through: an unattended run adds `--host --port <spare> --name <Test>` (or `--join`). |
+| `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
+| `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1 --host --port <spare>`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
 | `IMOQ_TEST_KEYS=T@2000,Return@2060` | Press each key (SDL's name) at that frame, let go 3 frames on, whatever window has the keyboard. The log says whether the overlay took itself to be typing. |
 | `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
 | `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
