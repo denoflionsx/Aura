@@ -15,7 +15,7 @@ public:
     /* 0x1EC */ ccTexChunk* texChunk;
     /* 0x1F0 */ ccStream* wat1;
     /* 0x1F4 */ ccObj* waterObj[12];
-    HOLIDAY* holiday = nullptr; // (none in the crisis town: its story's)
+    HOLIDAY* holiday = nullptr;
 
     ROOTTOWN01();
     ~ROOTTOWN01();

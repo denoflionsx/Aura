@@ -111,9 +111,7 @@ ROOTTOWN01::ROOTTOWN01()
     b = 0x14;
 
     fogcolor = r | (g << 8) | (b << 16);
-    if (!saveData->crisis) {
-        holiday = HOLIDAY::Create(townCode);
-    }
+    holiday = HOLIDAY::Create(townCode, saveData->crisis != 0);
     if (holiday) {
         fogcolor = holiday->FogColor(fogcolor);
     }

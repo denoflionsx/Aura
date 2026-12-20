@@ -5,6 +5,7 @@
 #include "source/camera.h"
 #include "source/ccSaveData.h"
 #include "source/dungeon.h"
+#include "source/holiday.h"
 #include "source/player.h"
 #include "source/roottown.h"
 #include "source/snow.h"
@@ -120,6 +121,10 @@ ROOTTOWN02::ROOTTOWN02()
     b = 0xF0;
 
     fogcolor = r | (g << 8) | (b << 16);
+    holiday = HOLIDAY::Create(townCode, saveData->crisis != 0);
+    if (holiday) {
+        fogcolor = holiday->FogColor(fogcolor);
+    }
     cc3d->SetFog(1500.0f, 10000.0f, 0.0f, 75.0f, fogcolor);
     ccSys->SetClearColor(fogcolor);
 
@@ -239,6 +244,8 @@ ROOTTOWN02::~ROOTTOWN02()
 {
     int i;
 
+    delete holiday;
+
     delete bg2[0];
     delete bg2[1];
     delete bg2[2];
@@ -308,7 +315,9 @@ void ROOTTOWN02::DrawBG()
     dmy = GetLightPoint(ccs);
     bg2[3]->SetMatrix_PosRotZYX(dmy->pos, rot);
 
-    bg2[3]->Draw();
+    if (!holiday || !holiday->Overcast()) {
+        bg2[3]->Draw();
+    }
 
     pos[0] = 0.0f;
     pos[1] = 0.0f;
@@ -762,8 +771,15 @@ void ROOTTOWN02::Draw()
         }
     }
 
+    if (holiday) {
+        worldman->SetActiveLayer(1);
+        holiday->Draw();
+    }
+
     worldman->SetActiveLayer(3);
-    lensflare->Draw(ccs, "DMY_sr2lig_1point", 0);
+    if (!holiday || !holiday->Overcast()) {
+        lensflare->Draw(ccs, "DMY_sr2lig_1point", 0);
+    }
 
     if (cloudFlag) {
         for (i = 0; i < std::ssize(cloud); i++) {

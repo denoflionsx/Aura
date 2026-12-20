@@ -54,6 +54,10 @@ int PC_QuickStart()
     }
     saveData->LoadGame(); // as the title's Continue does (demo.cpp): names and settings from the save
 
+    // IMOQ_TEST_TOWN=N (testing): into that root town (0 Mac Anu, 1 Dun Loireag, ...), not the save's last
+    if (const char* town = getenv("IMOQ_TEST_TOWN"); town && *town >= '0' && *town <= '5') {
+        saveData->lastTown = *town - '0';
+    }
     ps2_log("[quick] loaded memory card file %d; logging into The World (town %d)", file, saveData->lastTown);
     return 1;
 }

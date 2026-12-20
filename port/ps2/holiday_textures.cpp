@@ -1,5 +1,6 @@
 // The towns' textures in the holidays' seasons (PC Settings, Display, Holiday decorations): snow on
-// Mac Anu's streets, roofs and ledges, its gold banners green, and a colder sky.
+// Mac Anu's streets, roofs and ledges, its gold banners green, and a colder sky; on Dun Loireag's
+// grass, cliffs and straw roofs, under a pale sky.
 //
 // Nothing here holds a picture: each texture is known by its key (tex_dump.h) and painted over as
 // it is first drawn, whatever draws it. A texture pack's replacement is painted just as the game's
@@ -20,28 +21,53 @@ namespace gs::holiday {
 
 namespace {
 
-enum class Surface { Roofs, Street, Banks, Planks, Ledges, Banners, Sky };
+enum class Surface {
+    Roofs, Street, Banks, Planks, Ledges, Banners, Sky, // Mac Anu's
+    Grass, Cliff, Rock, Thatch, GateSteps, GateFloor, Shop, Boards, Fence, TileRoof, DaySky, // Dun Loireag's
+};
 
 struct Painted {
-    uint64_t key;
+    uint64_t key, crisis; // the texture's, and the one the crisis town has instead (0: left as it is)
     uint16_t w, h;
     Surface surface;
 };
 
-// TOWN01.CCS's (the crisis town's, TOWN01D.CCS, are others, and stay as they are).
+// TOWN01.CCS's and TOWN01D.CCS's (the crisis town's).
 constexpr Painted kWinter[] = {
-    { 0xbb97e952c258c54bull, 256, 256, Surface::Roofs },   // sr1roo1
-    { 0x57d16ebf9371d62cull, 256, 256, Surface::Street },  // sr1roa1
-    { 0xe5185a2c5510af9cull, 256, 256, Surface::Banks },   // sr1roa2
-    { 0x777ebf88b79985feull, 256, 256, Surface::Planks },  // sr1roa3
-    { 0x3c2e89a0a56e50acull, 256, 256, Surface::Ledges },  // sr1etc1
-    { 0x26c3abf7ef632ce6ull, 256, 256, Surface::Ledges },  // sr1etc2
-    { 0x91e2bae0472fae94ull, 256, 256, Surface::Ledges },  // sr1sho1
-    { 0xa51acb48c6640dfaull, 256, 256, Surface::Ledges },  // sr1sho2
-    { 0xd8af4ec83c6c070aull, 256, 256, Surface::Ledges },  // sr1cas1
-    { 0x6c4fa6fac63cf69dull, 256, 256, Surface::Ledges },  // sr1tow1
-    { 0xc689d18f7fd5036bull, 256, 256, Surface::Banners }, // sr1obj2_1
-    { 0x86689570c9b1655aull, 512, 256, Surface::Sky },     // sr1sky1
+    { 0xbb97e952c258c54bull, 0x252b41fa374ead9bull, 256, 256, Surface::Roofs },   // sr1roo1
+    { 0x57d16ebf9371d62cull, 0xf75d0ba29c81f021ull, 256, 256, Surface::Street },  // sr1roa1
+    { 0xe5185a2c5510af9cull, 0x69e99e016943acafull, 256, 256, Surface::Banks },   // sr1roa2
+    { 0x777ebf88b79985feull, 0x94badfe8aa8672f2ull, 256, 256, Surface::Planks },  // sr1roa3
+    { 0x3c2e89a0a56e50acull, 0x0c2215ee919d70d3ull, 256, 256, Surface::Ledges },  // sr1etc1
+    { 0x26c3abf7ef632ce6ull, 0xaa60db08a32c92b8ull, 256, 256, Surface::Ledges },  // sr1etc2
+    { 0x91e2bae0472fae94ull, 0x6b3a36e0d8e1497aull, 256, 256, Surface::Ledges },  // sr1sho1
+    { 0xa51acb48c6640dfaull, 0xb14792cdc5d4f2d7ull, 256, 256, Surface::Ledges },  // sr1sho2
+    { 0xd8af4ec83c6c070aull, 0xdd60e15105a3b3aaull, 256, 256, Surface::Ledges },  // sr1cas1
+    { 0x6c4fa6fac63cf69dull, 0x3ebd34edf2876974ull, 256, 256, Surface::Ledges },  // sr1tow1
+    { 0xc689d18f7fd5036bull, 0, 256, 256, Surface::Banners }, // sr1obj2_1
+    { 0x86689570c9b1655aull, 0, 512, 256, Surface::Sky },     // sr1sky1
+    // TOWN02.CCS's and TOWN02D.CCS's
+    { 0x1e5ad680b0ef92e6ull, 0xca000a14c39cfbebull, 128, 128, Surface::Grass },     // sr2flo_1, sr2obj2_1
+    { 0xe934a8d276d60c93ull, 0x91b2f278dd6fd350ull, 128, 128, Surface::Grass },     // sr2flo_2
+    { 0x7d4a71d1ce998219ull, 0x323df46eeaaa0ee8ull, 128, 128, Surface::Grass },     // sr2flo_3
+    { 0x76b7ba7bd737f8aaull, 0x32788eb8a056847cull, 128, 128, Surface::Grass },     // sr2flo_4
+    { 0x8d48ef30069b0410ull, 0x1c1ba1bf7eeae81full, 256, 128, Surface::Grass },     // sr2flo_8
+    { 0x4d1ddbd0c2e187aeull, 0x0d8ebada9c8cb4c3ull, 256, 256, Surface::Cliff },     // sr2flo_5
+    { 0x392afe101c0c3e0dull, 0xdfb96ed4242e6c0dull, 256, 256, Surface::Cliff },     // sr2obj2_4
+    { 0xc903f8cf7206b6a4ull, 0xd38f0724dfceed4bull, 256, 128, Surface::Rock },      // sr2flo_7
+    { 0xac984dbf957124caull, 0x7e8975da26a0a39aull, 256, 128, Surface::Rock },      // sr2obj2_2
+    { 0xda5fe80e31dff87full, 0x7b4979f64b3cfc96ull, 256, 128, Surface::Rock },      // sr2obj2_3
+    { 0x94e77d184247ec7cull, 0x0d282f34e12feeb5ull, 256, 256, Surface::Rock },      // sr2obj2_5
+    { 0xd5357c4c1d12052eull, 0x97392959988f6e7full, 256, 256, Surface::Thatch },    // sr2flo_6
+    { 0x2d0ee80fb371afa3ull, 0xbfd1914a306cdadeull, 256, 256, Surface::Thatch },    // sr2obj2_6
+    { 0x23141dca763a0b8dull, 0xbca122b33345aa9eull, 256, 256, Surface::GateSteps }, // sr2flo_a
+    { 0x624a4eefcc10b9baull, 0x9329d0531906c637ull, 256, 256, Surface::GateFloor }, // sr2flo_9
+    { 0x87e5f824d7158c78ull, 0x68371475eb41a92cull, 256, 256, Surface::Shop },      // sr2obj_1
+    { 0xd3d5a8ce9ed3d7b6ull, 0x22cf748b3592ea4full, 256, 256, Surface::Ledges },    // sr2obj_2
+    { 0x24c7282c141b43aaull, 0xd7882730867c4511ull, 256, 256, Surface::Boards },    // sr2obj_4
+    { 0xafe7ccbf85c257dcull, 0x4db88d1794af37a2ull, 256, 256, Surface::Fence },     // sr2obj_5
+    { 0x15e14cfb4bc3e6b6ull, 0x366b7e883ada8fe7ull, 256, 256, Surface::TileRoof },  // sr2obj_6
+    { 0x7c48d47d7f29700eull, 0, 512, 256, Surface::DaySky },    // sr2bac_1
 };
 
 bool winter()
@@ -53,11 +79,35 @@ bool winter()
 const Painted* find(uint64_t key, uint32_t w, uint32_t h)
 {
     for (const Painted& p : kWinter) {
-        if (p.key == key && p.w == w && p.h == h) {
+        if ((p.key == key || (p.crisis && p.crisis == key)) && p.w == w && p.h == h) {
             return &p;
         }
     }
     return nullptr;
+}
+
+// What burns through the crisis towns' textures, code in holes, is fiery where everything else has
+// turned blue-green: how much of each texel is that or its charred rim (0 to 1).
+std::vector<float> burns(const uint8_t* idx, const uint32_t* palette, int w, int h)
+{
+    const int reach = h >= 256 ? 5 : 4;
+    std::vector<float> out(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const uint32_t c = palette[idx[static_cast<size_t>(y) * w + x]];
+            const uint32_t r = c & 0xFFu, b = c >> 16 & 0xFFu;
+            if (r <= 170 || b * 20 >= r * 7) {
+                continue;
+            }
+            for (int j = -reach; j <= reach; j++) {
+                for (int i = -reach; i <= reach; i++) {
+                    float& o = out[static_cast<size_t>((y + j + h) % h) * w + (x + i + w) % w];
+                    o = std::max(o, std::min(1.0f, (static_cast<float>(reach) + 0.5f - std::hypot(static_cast<float>(i), static_cast<float>(j))) / 2.0f));
+                }
+            }
+        }
+    }
+    return out;
 }
 
 float clamp01(float v)
@@ -151,7 +201,7 @@ struct Blend {
 
 bool may_paint_size(uint32_t w, uint32_t h, uint32_t bits)
 {
-    return bits == 8 && h == 256 && (w == 256 || w == 512) && winter();
+    return bits == 8 && winter() && ((w == 256 && h == 256) || std::any_of(std::begin(kWinter), std::end(kWinter), [&](const Painted& p) { return p.w == w && p.h == h; }));
 }
 
 bool paints(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
@@ -162,7 +212,7 @@ bool paints(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 bool prop_png(uint64_t key, std::vector<uint8_t>* png)
 {
     for (const auto& p : kHolidayProps) {
-        if (p.key == key) {
+        if (p.key == key || p.crisis == key) {
             if (png) {
                 png->assign(p.glb + p.at, p.glb + p.at + p.size);
             }
@@ -170,6 +220,25 @@ bool prop_png(uint64_t key, std::vector<uint8_t>* png)
         }
     }
     return false;
+}
+
+void corrupt(uint64_t key, std::vector<uint32_t>& px, uint32_t pw, uint32_t ph, uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* palette)
+{
+    if (std::none_of(std::begin(kHolidayProps), std::end(kHolidayProps), [key](const auto& p) { return p.crisis == key; })) {
+        return;
+    }
+    const std::vector<float> burn = burns(idx, palette, static_cast<int>(w), static_cast<int>(h));
+    const float s = static_cast<float>(pw) / static_cast<float>(w);
+    for (uint32_t y = 0; y < ph; y++) {
+        for (uint32_t x = 0; x < pw; x++) {
+            uint32_t& c = px[static_cast<size_t>(y) * pw + x];
+            const float r = channel(c, 0), g = channel(c, 1), b = channel(c, 2);
+            const uint32_t small = palette[idx[static_cast<size_t>(y * h / ph) * w + x * w / pw]];
+            const float m = Blend((static_cast<float>(x) + 0.5f) / s - 0.5f, (static_cast<float>(y) + 0.5f) / s - 0.5f, static_cast<int>(w), static_cast<int>(h)).of(burn);
+            auto mix = [m](float own, float burnt) { return own + (burnt - own) * m; };
+            c = colour(mix(0.60f * r + 0.05f * g, channel(small, 0)), mix(0.92f * g + 0.10f * b, channel(small, 1)), mix(8 + 0.75f * b + 0.30f * g, channel(small, 2)), c); // (tools/make_holiday_set.py: corrupted)
+        }
+    }
 }
 
 std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* palette, const std::vector<uint32_t>* over, int* scale)
@@ -188,7 +257,7 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
     for (size_t i = 0; i < texels; i++) {
         lum[i] = light(palette[idx[i]]);
     }
-    if (p->surface == Surface::Ledges) {
+    if (p->surface == Surface::Ledges || p->surface == Surface::Shop || p->surface == Surface::Fence || p->surface == Surface::TileRoof || p->surface == Surface::Rock || p->surface == Surface::Cliff || p->surface == Surface::Thatch) {
         ledge.resize(texels);
         for (int y = 0; y < ih; y++) {
             int above = std::min(y + 3, ih - 1);
@@ -198,6 +267,9 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
             }
         }
     }
+
+    const bool crisis = p->crisis == key;
+    const std::vector<float> burn = crisis ? burns(idx, palette, iw, ih) : std::vector<float>();
 
     auto out = std::make_shared<std::vector<uint32_t>>(texels * s * s);
     for (int oy = 0; oy < ih * s; oy++) {
@@ -228,6 +300,12 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
                 (*out)[at] = colour(mix(38, 104, 236) * 0.84f + r * 0.16f, mix(44, 114, 222) * 0.84f + g * 0.16f, mix(72, 150, 222) * 0.84f + b * 0.16f, c);
                 continue;
             }
+            if (p->surface == Surface::DaySky) { // high, thin cloud: pale, a little blue left overhead
+                const float up = clamp01(1.0f - y / 200.0f), t = clamp01(l / 210.0f), n = noise.at(x * 0.5f, y * 2.0f) - 0.5f;
+                const float v = 168 + 52 * t - 46 * up + 60 * n * up;
+                (*out)[at] = colour(v * 0.93f, v * 0.99f, v * 1.0f + 18 + 8 * up, c);
+                continue;
+            }
             if (p->surface == Surface::Banners) { // green cloth, its signs pale
                 if (y < 63.5f && x >= 59.5f && x < 191.5f) {
                     const float sign = clamp01((104.0f - l) / 18.0f);
@@ -237,9 +315,14 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
                 continue;
             }
 
-            const float n = noise.at(x, y);
+            // (the same at every edge, whatever the size: the small ones tile too)
+            const float n = w >= 256 && h >= 256 ? noise.at(x, y) : noise.at(x * 256.0f / static_cast<float>(w), y * 256.0f / static_cast<float>(h));
             const float dark = clamp01((78.0f - near.of(lum)) / 16.0f); // (joints between stones: snow stays there)
             auto street = [&] { return std::clamp((n - 0.36f) * 6.0f + 0.35f * dark, 0.12f, 0.96f); };
+            // (bare patches stay off a tile's edges: the next one's differ)
+            const float edge = std::min({ x, static_cast<float>(iw - 1) - x, y, static_cast<float>(ih - 1) - y }) / static_cast<float>(ih);
+            auto grass = [&] { return std::clamp(0.9f * clamp01(1.0f - edge * 9.0f) + (n - 0.30f) * 7.0f + 0.5f - 1.1f * clamp01((92.0f - near.of(lum)) / 50.0f), 0.12f, 0.97f); };
+            auto brow = [&](float rows) { return std::clamp((rows * (0.7f + 1.4f * (n - 0.2f)) - y) / 7.0f, 0.0f, 0.95f); };
             float snow = 0, tint = 0;
             switch (p->surface) {
             case Surface::Roofs: // each course of tiles whitest at its upper edge
@@ -265,9 +348,48 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
                 snow = y >= 115.5f && x < 127.5f ? std::clamp((n - 0.34f) * 4.0f, 0.1f, 0.92f) : street();
                 tint = 26.0f * (n - 0.5f);
                 break;
+            case Surface::Grass: // deep, the darkest tufts through it
+                snow = grass();
+                tint = 22.0f * (n - 0.5f);
+                break;
+            case Surface::Cliff: // its brow, then only where the rock juts out
+                snow = std::max(brow(30.0f), near.of(ledge) * 0.8f * clamp01((150.0f - y) / 60.0f));
+                break;
+            case Surface::Rock: // (the grass at its foot)
+                snow = std::max({ brow(0.13f * static_cast<float>(ih)), near.of(ledge) * 0.8f, std::clamp((y - 0.92f * static_cast<float>(ih) + 20.0f * (n - 0.5f)) / 8.0f, 0.0f, 0.85f) });
+                break;
+            case Surface::Thatch: // the straw's upper third is the roof, the painted wall under it
+                snow = y < 93.0f ? std::clamp((n - 0.30f) * 6.0f + (l - 110.0f) / 160.0f, 0.0f, 0.95f) : near.of(ledge) * 0.7f;
+                tint = 14.0f * (n - 0.5f);
+                break;
+            case Surface::GateSteps: // masonry, and grass along the bottom
+                snow = y > 188.0f ? grass() : std::clamp((n - 0.42f) * 5.0f + 0.3f * dark, 0.0f, 0.8f);
+                break;
+            case Surface::GateFloor: // swept: the circle stays clear
+                snow = std::clamp((n - 0.5f) * 5.0f, 0.0f, 0.75f) * clamp01((std::hypot(x - 127.5f, y - 127.5f) - 96.0f) / 22.0f);
+                break;
+            case Surface::Shop: // (the ground before the shops is this texture's upper left)
+                snow = y < 112.0f && x < 127.5f ? std::clamp((n - 0.36f) * 6.0f, 0.1f, 0.92f) : near.of(ledge) * 0.6f;
+                break;
+            case Surface::Boards: // (the bridges' planks are this texture's right half)
+                snow = x >= 127.5f && y < 192.0f ? std::clamp((n - 0.36f) * 4.0f, 0.05f, 0.88f) * clamp01((l - 24.0f) / 30.0f) : 0.0f;
+                tint = 22.0f * (n - 0.5f);
+                break;
+            case Surface::Fence:
+                snow = x >= 191.5f ? std::clamp((n - 0.42f) * 4.0f, 0.0f, 0.8f) : near.of(ledge) * 0.7f;
+                break;
+            case Surface::TileRoof:
+                snow = y < 45.0f && x < 127.5f ? std::clamp((n - 0.30f) * 6.0f, 0.0f, 0.95f) : near.of(ledge) * 0.7f;
+                break;
             default:
                 snow = near.of(ledge);
                 break;
+            }
+            if (crisis) { // the same snow, turned as the town is, burnt through where the town is
+                snow *= 1.0f - near.of(burn);
+                const float k = 0.78f + 0.3f * l / 255.0f;
+                (*out)[at] = colour(r + ((158 + tint) * k - r) * snow, g + ((222 + tint) * k - g) * snow, b + ((238 + tint) * k - b) * snow, c);
+                continue;
             }
             const float k = 0.82f + 0.3f * l / 255.0f; // (what's under still shows in it)
             (*out)[at] = colour(r + ((226 + tint) * k - r) * snow, g + ((236 + tint) * k - g) * snow, b + ((254 + tint) * k - b) * snow, c);

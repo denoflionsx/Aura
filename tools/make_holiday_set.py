@@ -15,6 +15,7 @@ import gzip
 import json
 import math
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -64,12 +65,14 @@ class Prop:
         self.tris = [[(up(pos[i]), up(normal[i]), uv[i]) for i in order[k:k + 3]] for k in range(0, len(order), 3)]
         view = views[g["images"][0]["bufferView"]]
         self.at, self.size = base + view.get("byteOffset", 0), view["byteLength"]
-        self.small = shrink(d[self.at:self.at + self.size], name)
+        px = reduced(d[self.at:self.at + self.size], name)
+        self.small, self.corrupt = indexed(px), indexed(corrupted(px, name))
         self.walls = wall(*solid) if solid else []
 
-    def key(self):
-        """port/ps2/tex_dump.cpp's, of the small texture (uploaded bottom row first)."""
-        m, idx = 2**64 - 1, b"".join(self.small[0][::-1])
+    @staticmethod
+    def key(small):
+        """port/ps2/tex_dump.cpp's, of a small texture (uploaded bottom row first)."""
+        m, idx = 2**64 - 1, b"".join(small[0][::-1])
         a, b = 0xCBF29CE484222325 ^ (8 << 40 | 256 << 20 | 256), 0x9E3779B97F4A7C15
         for (v,) in struct.iter_unpack("<Q", idx):
             a, b = ((a ^ v) * 0x100000001B3) & m, ((b + v) * 0xFF51AFD7ED558CCD) & m
@@ -77,8 +80,8 @@ class Prop:
         return a ^ (b >> 17) ^ ((b << 9) & m)
 
 
-def shrink(data, name):
-    """A PNG as 256 x 256 of 256 colours: its rows of indices (top first), its palette."""
+def reduced(data, name):
+    """A PNG's 256 x 256 pixels, top first."""
     at, idat = 8, b""
     while at < len(data):
         n, tag = struct.unpack_from(">I4s", data, at)
@@ -106,7 +109,50 @@ def shrink(data, name):
         rows.append(row)
         last = row
     s = w // 256
-    px = [tuple(sum(rows[y * s + j][(x * s + i) * bpp + k] for j in range(s) for i in range(s)) // (s * s) for k in range(3)) for y in range(256) for x in range(256)]
+    return [tuple(sum(rows[y * s + j][(x * s + i) * bpp + k] for j in range(s) for i in range(s)) // (s * s) for k in range(3)) for y in range(256) for x in range(256)]
+
+
+# 0 to F, 3 x 5.
+GLYPHS = [0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71122, 0o75757, 0o75717, 0o25755, 0o65656, 0o34443, 0o65556, 0o74647, 0o74644]
+
+
+def glyph(n, x, y):
+    return GLYPHS[n] >> (3 * (4 - y)) >> (2 - x) & 1
+
+
+def corrupted(px, name):
+    """As the crisis towns are: turned blue-green, code burning through. (port/ps2/holiday_textures.cpp
+    does the same to the full-size texture, and knows the burns by their colour: more than 170 red,
+    little blue, which nothing else here has.)"""
+    out = [(0.60 * r + 0.05 * g, 0.92 * g + 0.10 * b, 8 + 0.75 * b + 0.30 * g) for r, g, b in px]
+    rnd = random.Random("burns of " + name)
+    for n in range(15):
+        cx, cy, size = rnd.randrange(256), rnd.randrange(256), rnd.choice((6, 7, 8, 9, 14, 17))
+        turn, long, wave = rnd.random() * 3.14, 1 + 0.5 * rnd.random(), [rnd.random() * 6.28 for _ in range(3)]
+        text = [[rnd.randrange(16) for _ in range(16)] for _ in range(12)]
+        for dy in range(-32, 33):
+            for dx in range(-32, 33):
+                u, v = (dx * math.cos(turn) + dy * math.sin(turn)) / long, -dx * math.sin(turn) + dy * math.cos(turn)
+                a = math.atan2(v, u)
+                d = math.hypot(u, v) - size * (1 + 0.16 * math.sin(3 * a + wave[0]) + 0.10 * math.sin(5 * a + wave[1]) + 0.07 * math.sin(9 * a + wave[2]))
+                if d > 3.5:
+                    continue
+                at = (cy + dy) % 256 * 256 + (cx + dx) % 256
+                if d > -1.5:  # charred
+                    k = min(1.0, (3.5 - d) / 3)
+                    out[at] = tuple(p * (1 - k) + c * k for p, c in zip(out[at], (22, 9, 5)))
+                    continue
+                col, row = dx + 32, dy + 32
+                if col % 4 < 3 and row % 6 < 5 and glyph(text[row // 6][col // 4 % 16], col % 4, row % 6):
+                    out[at] = (255, 232, 64)
+                else:
+                    k = min(1.0, -d / size)
+                    out[at] = (190 + 55 * k, 40 + 60 * k, 8 + 12 * k)
+    return [tuple(min(255, round(c)) for c in p) for p in out]
+
+
+def indexed(px):
+    """256 x 256 pixels in 256 colours: rows of indices (top first), the palette."""
     count = {}
     for p in px:
         count[p] = count.get(p, 0) + 1
@@ -133,28 +179,32 @@ def shrink(data, name):
     return [bytes(of[p] for p in px[y * 256:(y + 1) * 256]) for y in range(256)], palette
 
 
-# Where each prop's small texture and palette go in texture memory: where the town's own groups of
-# textures take turns.
-PLACES = {"snowman": (960, 0, 896, 448), "tree": (960, 256, 912, 448), "bigtree": (960, 512, 944, 448), "wreath": (896, 768, 896, 464),
-          "lights": (960, 256, 912, 448)}  # (each is uploaded just before its model is drawn: two can share a place)
+# Where each prop's small texture and palette go in texture memory: where every root town's own groups
+# of textures take turns. (Each is uploaded just before its model is drawn: two can share a place.)
+PLACES = {"snowman": (960, 0, 896, 480), "snowbeast": (960, 0, 896, 480), "tree": (960, 256, 912, 480), "bigtree": (960, 512, 896, 496), "wreath": (896, 768, 912, 496),
+          "lights": (960, 256, 912, 480), "post": (896, 768, 912, 496)}
 
 MODELS = {
     "tree": Prop("tree", (62, 340)),
     "bigtree": Prop("bigtree", (136, 860)),
     "wreath": Prop("wreath"),
     "lights": Prop("lights"),
+    "post": Prop("post", (46, 780)),
     "snowman": Prop("snowman", (46, 190)),
+    "snowbeast": Prop("snowbeast", (80, 190)),
 }
 
 
 def texture():
-    """64 x 64, white: a soft flake and a six-armed one above."""
+    """64 x 64: a soft white flake and a six-armed one above, glowing digits below (the crisis towns')."""
     rows = []
     for y in range(64):
         row = bytearray()
         for x in range(64):
             if y >= 32:
-                row.append(0)
+                gx, gy = x % 16 // 4, (y - 32) % 32 // 5 - 1
+                lit = gx < 3 and 0 <= gy < 5 and glyph((0x0, 0x1, 0xE, 0x6)[x // 16], gx, gy)
+                row.append(255 if lit else 128 + 14 * (gx < 4 and 0 <= gy < 5))
                 continue
             dx, dy = (x % 32) - 15.5, y - 15.5
             d = math.hypot(dx, dy) / 15.5
@@ -163,9 +213,9 @@ def texture():
                 a = math.atan2(dy, dx)
                 arm = abs(d * 15.5 * math.sin(((a + math.pi / 6) % (math.pi / 3)) - math.pi / 6))
                 soft = max(max(0.0, 1 - arm / 2.2) * (d < 0.95), max(0.0, 1 - d * 2.2))
-            row.append(int(255 * min(1.0, soft)))
+            row.append(int(127 * min(1.0, soft)))
         rows.append(bytes(row))
-    return png(rows, [(255, 255, 255)] * 256, bytes(range(256)))
+    return png(rows, [(255, 255, 255)] * 128 + [(255, 96, 12)] * 128, bytes(min(255, i % 128 * 255 // 127) for i in range(256)))
 
 
 def png(rows, palette, alpha):
@@ -174,7 +224,7 @@ def png(rows, palette, alpha):
             + c(b"tRNS", alpha) + c(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows))) + c(b"IEND", b""))
 
 
-def write(folder):
+def write(folder, crisis):
     os.makedirs(folder + "/models")
     os.makedirs(folder + "/textures")
     os.makedirs(folder + "/collisions")
@@ -192,7 +242,7 @@ def write(folder):
         v = []
         k = 4096 / m.scale
         x, y, cx, cy = PLACES[name]
-        open(f"{folder}/textures/TEX_{name}.png", "wb").write(png(*m.small, b"\xff" * 256))
+        open(f"{folder}/textures/TEX_{name}.png", "wb").write(png(*(m.corrupt if crisis else m.small), b"\xff" * 256))
         uploads += [{"type": "Clut", "clut": palette, "blit": 0, "flag": 1, "cpsm": 0, "x": cx, "y": cy},
                     {"type": "Texture", "words": 16441, "texture": own, "clut": palette, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": x, "y": y, "images": [{"image": f"textures/TEX_{name}.png"}]}]
         body.append({"type": "Material", "material": skin, "texture": own, "alpha": 1.0, "crop_u": 0, "crop_v": 0, "name": "MAT_" + name})
@@ -207,24 +257,23 @@ def write(folder):
             json.dump({"hit": hit, "parent": model, "padding": 0, "groups": [{"attribute": WALL, "triangles": m.walls}]}, open(f"{folder}/collisions/HIT_{name}.json", "w"))
             body.append({"type": "Hit", "data": f"collisions/HIT_{name}.json"})
         print(f"{name}: {len(m.tris)} triangles")
-    for i in range(2):
+    for i in range(4):
         e = obj(f"EFF_flake{i}")
         body.append({"type": "Eff", "fields": {"effect": e, "texture": tex, "flags": 1, "depth_offset": 0, "alpha_reference": 0, "padding": 0, "x0": -5.0, "y0": -5.0, "x1": 5.0, "y1": 5.0,
-                                               "width": 2048, "height": 2048, "patterns": [{"u": 2048 * i, "v": 2048, "transparency": 4096, "padding": 0}]}})
+                                               "width": 2048, "height": 2048, "patterns": [{"u": 2048 * (i % 2), "v": 2048 if i < 2 else 0, "transparency": 4096, "padding": 0}]}})
     chunks = [{"type": "Header", "name": "holiday", "version": 256, "frames": 0, "scenes": [0]}, {"type": "Index", "files": ["", " holiday"], "objects": names}, {"type": "Setup", "tag": 0}] + body
     # In texture memory they go where the town's own groups of textures take turns.
-    chunks += [{"type": "Clut", "clut": clut, "blit": 0, "flag": 1, "cpsm": 0, "x": 928, "y": 480},
+    chunks += [{"type": "Clut", "clut": clut, "blit": 0, "flag": 1, "cpsm": 0, "x": 928, "y": 496},
                {"type": "Texture", "words": 1081, "texture": tex, "clut": clut, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": 960, "y": 768, "images": [{"image": "textures/TEX_holiday.png"}]},
                *uploads,
                {"type": "Frame", "v": [1], "stream": [{"frame": 4294967295}]}]
     json.dump({"chunks": chunks}, open(folder + "/ccs.json", "w"))
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
+def packed(crisis):
+    """The decorations' CCS file."""
     with tempfile.TemporaryDirectory() as t:
-        write(t + "/src/DATA/DATA.BIN/town/HOLIDAY.CCS")
+        write(t + "/src/DATA/DATA.BIN/town/HOLIDAY.CCS", crisis)
         json.dump({"categories": [{"name": "town", "files": [{"name": "HOLIDAY.CCS"}]}]}, open(t + "/src/DATA/DATA.BIN.json", "w"))
         r = subprocess.run([os.path.abspath(sys.argv[1]), "--pack", t + "/src", t + "/out"], cwd=t, capture_output=True, text=True)
         found = [os.path.join(d, f) for d, _, fs in os.walk(t + "/out") for f in fs if f.lower() == "holiday.ccs"]
@@ -233,19 +282,42 @@ def main():
         data = open(found[0], "rb").read()
     if data[:2] == b"\x1f\x8b":
         data = gzip.decompress(data)
-    size, data = len(data), zlib.compress(data, 9)
+    return data
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    data, crisis = packed(False), packed(True)
+    if len(data) != len(crisis):
+        sys.exit("the crisis towns' set isn't laid out as the other")
+    # The crisis towns' set is the same but for its textures: what differs, in runs (where, how long,
+    # the bytes), read by port/ps2/holiday_set.cpp.
+    patch, i = b"", 0
+    while i < len(data):
+        if data[i:i + 4096] == crisis[i:i + 4096]:
+            i += 4096
+            continue
+        j = i
+        while j < len(data) and data[j:j + 4096] != crisis[j:j + 4096]:
+            j = min(j + 4096, len(data))
+        patch += struct.pack("<II", i, j - i) + crisis[i:j]
+        i = j
     lines = ["// Made by tools/make_holiday_set.py: the towns' holiday decorations, a CCS file (all Aura's own), zlib.",
-             f"constexpr unsigned int kHolidaySetSize = {size};", f"const unsigned char kHolidaySet[{len(data)}] = {{"]
-    lines += ["    " + ", ".join(f"{b}" for b in data[i:i + 32]) + "," for i in range(0, len(data), 32)]
+             "// Then what the crisis towns' differs in: runs of where, how long (4 bytes each), and the bytes."]
+    for name, what in (("Set", data), ("Crisis", patch)):
+        z = zlib.compress(what, 9)
+        lines += [f"constexpr unsigned int kHoliday{name}Size = {len(what)};", f"const unsigned char kHoliday{name}[{len(z)}] = {{"]
+        lines += ["    " + ", ".join(f"{b}" for b in z[i:i + 32]) + "," for i in range(0, len(z), 32)] + ["};"]
+        print(f"{name}: {len(what)} bytes, {len(z)} packed")
     with open(os.path.join(ROOT, "port/ps2/holiday_set.inc"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines) + "\n};\n")
-    lines = ["// Made by tools/make_holiday_set.py: each .glb in port/holiday, its texture's key (tex_dump.h) and", "// where in the file its full-size PNG is."]
+        f.write("\n".join(lines) + "\n")
+    lines = ["// Made by tools/make_holiday_set.py: each .glb in port/holiday, its texture's key (tex_dump.h),", "// the crisis towns', and where in the file its full-size PNG is."]
     lines += [f"extern const unsigned char imoq_holiday_{n}[]; // (the build's, from port/holiday/{n}.glb)" for n in MODELS]
-    lines += ["constexpr struct {", "    unsigned long long key;", "    const unsigned char* glb;", "    unsigned int at, size;", "} kHolidayProps[] = {"]
-    lines += [f"    {{ 0x{m.key():016x}ull, imoq_holiday_{n}, {m.at}, {m.size} }}," for n, m in MODELS.items()]
+    lines += ["constexpr struct {", "    unsigned long long key, crisis;", "    const unsigned char* glb;", "    unsigned int at, size;", "} kHolidayProps[] = {"]
+    lines += [f"    {{ 0x{m.key(m.small):016x}ull, 0x{m.key(m.corrupt):016x}ull, imoq_holiday_{n}, {m.at}, {m.size} }}," for n, m in MODELS.items()]
     with open(os.path.join(ROOT, "port/ps2/holiday_props.inc"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n};\n")
-    print(f"port/ps2/holiday_set.inc: {size} bytes, {len(data)} packed")
 
 
 main()

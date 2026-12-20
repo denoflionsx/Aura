@@ -1028,10 +1028,60 @@ void test_door_frame()
     done = times;
 }
 
+// IMOQ_TEST_STAND=X,Y[,DEG[,Z]];... (testing): in a town, Kite stood at each place in turn, he and the
+// camera turned to DEG (0 looks south, -y; 90 east), a picture taken (SDL host: screenshotN.bmp)
+// and the next place 120 frames after.
+void test_stand_frame()
+{
+    static const char* at = getenv("IMOQ_TEST_STAND");
+    static int wait, n;
+    if (!at || !*at || !game || !worldman || !plw.pw || !activeCamPtr) {
+        return;
+    }
+    if (game->request[0] || !game->enableReset || !eventMng || eventMng->puppetShow || eventMng->GetEnablePhase() < 5 || game->area != 0) {
+        return;
+    }
+    wait++;
+    if (n && wait == 100) {
+        PC_TestShots(1);
+    }
+    if (wait < (n ? 120 : 200)) {
+        return;
+    }
+    wait = 0;
+    float x = 0.0f, y = 0.0f, deg = 0.0f, z = plw.pw->pos[2];
+    if (*at == ' ') { // (the last one's picture is taken)
+        at = nullptr;
+        return;
+    }
+    if (sscanf(at, "%f,%f,%f,%f", &x, &y, &deg, &z) < 2) {
+        ps2_log("[stand] not a place: %s", at);
+        at = nullptr;
+        return;
+    }
+    const char* next = strchr(at, ';');
+    at = next ? next + 1 : "";
+    ccPlayer* k = plw.pw;
+    k->pos[0] = x;
+    k->pos[1] = y;
+    k->pos[2] = z;
+    k->W2MPos(k->pos, k->pos);
+    ZERO_VECTOR(k->posP);
+    const float rot = (deg > 180.0f ? deg - 360.0f : deg) * 3.1415927f / 180.0f;
+    k->dirc[2] = rot;
+    activeCamPtr->deg[0] = RAD2DEG(rot);
+    activeCamPtr->rot[2] = rot;
+    ps2_log("[stand] %d: %.0f %.0f %.0f, facing %.0f", ++n, x, y, z, deg);
+    if (!*at) {
+        at = " "; // (its picture still to take)
+    }
+}
+
 // gamectrl.cpp (ccThGameCtrl), each frame.
 void PC_GameCtrlFrame()
 {
     test_order_frame();
+    test_stand_frame();
     test_rooms_frame();
     test_door_frame();
     test_spring_frame();

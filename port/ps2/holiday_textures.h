@@ -21,4 +21,8 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
 // this key). False for any other texture.
 bool prop_png(uint64_t key, std::vector<uint8_t>* png);
 
+// And when this key is the crisis towns' version of it: that texture (px, pw x ph) corrupted as the
+// small one (idx, palette) is. Both have their bottom row first.
+void corrupt(uint64_t key, std::vector<uint32_t>& px, uint32_t pw, uint32_t ph, uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* palette);
+
 } // namespace gs::holiday

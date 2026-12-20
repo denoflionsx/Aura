@@ -19,7 +19,7 @@
 #include <iterator>
 #include <vector>
 
-bool PC_HolidaySet(void* out, unsigned int* size); // port/ps2/holiday_set.cpp: the models' CCS file
+bool PC_HolidaySet(void* out, unsigned int* size, bool crisis); // port/ps2/holiday_set.cpp: the models' CCS file (the crisis towns')
 bool PC_HolidayPaints(); // port/ps2/holiday_textures.cpp: the town's textures are in season too
 
 namespace {
@@ -28,6 +28,7 @@ struct Place {
     const char* model;
     float x, y, z;
     float turn; // degrees, about z
+    float size = 1.0f;
 };
 
 // Mac Anu. The main street is 1200 wide (x -600 to 600) on ground at 300, between the gate's steps
@@ -57,6 +58,61 @@ const Place kMacAnuWinter[] = {
     { "MDL_tree", 510.0f, -2340.0f, 300.0f, 197.0f },
     { "MDL_snowman", 525.0f, 3250.0f, 300.0f, -70.0f },
     { "MDL_bigtree", 0.0f, -5300.0f, 300.0f, 0.0f },
+};
+
+// Dun Loireag: five islands, flat at 0, their edges a drop. Grunties race over it too: what's solid
+// keeps off the lines between town02's markers, which its people and the racers follow. Where a bridge
+// comes to an island, a string of lights between two posts (their collars are 700 up, at size 1). The
+// wreaths hang on the shops' fronts, either side of their signs.
+const Place kDunLoireagWinter[] = {
+    { "MDL_lights", 0.0f, 2920.0f, 602.0f, 0.0f, 0.833f },
+    { "MDL_post", -500.0f, 2920.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_post", 500.0f, 2920.0f, 0.0f, 0.0f, 0.86f },
+    { "MDL_lights", 2900.0f, 1800.0f, 602.0f, 270.0f, 0.833f },
+    { "MDL_post", 2900.0f, 1300.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_post", 2900.0f, 2300.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_lights", -1000.0f, 0.0f, 602.0f, 90.0f, 0.833f },
+    { "MDL_post", -1000.0f, -500.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_post", -1000.0f, 500.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_lights", 1000.0f, -3000.0f, 602.0f, 270.0f, 0.833f },
+    { "MDL_post", 1000.0f, -3500.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_post", 1000.0f, -2500.0f, 0.0f, 270.0f, 0.86f },
+    { "MDL_lights", -1000.0f, -6000.0f, 602.0f, 90.0f, 0.9f },
+    { "MDL_post", -1000.0f, -6540.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_post", -1000.0f, -5460.0f, 0.0f, 90.0f, 0.86f },
+    { "MDL_bigtree", 430.0f, 0.0f, 0.0f, 20.0f },
+    { "MDL_snowbeast", -1700.0f, -6230.0f, 0.0f, 65.0f },
+    { "MDL_tree", -1150.0f, 3450.0f, 0.0f, 12.0f },
+    { "MDL_tree", 1150.0f, 3450.0f, 0.0f, 338.0f },
+    { "MDL_tree", -520.0f, 5400.0f, 0.0f, 200.0f, 1.3f },
+    { "MDL_tree", 520.0f, 5400.0f, 0.0f, 25.0f, 1.3f },
+    { "MDL_tree", 4650.0f, 250.0f, 0.0f, 40.0f, 1.2f },
+    { "MDL_tree", -1350.0f, 850.0f, 0.0f, 70.0f },
+    { "MDL_tree", -2750.0f, -1700.0f, 0.0f, 310.0f, 1.2f },
+    { "MDL_tree", 1450.0f, -2150.0f, 0.0f, 300.0f },
+    { "MDL_tree", 3400.0f, -4720.0f, 0.0f, 15.0f, 1.2f },
+    { "MDL_tree", -4200.0f, -4600.0f, 0.0f, 330.0f, 1.4f },
+    { "MDL_wreath", -1300.0f, 110.0f, 425.0f, 90.0f },
+    { "MDL_wreath", -1300.0f, 490.0f, 425.0f, 90.0f },
+    { "MDL_wreath", -4090.0f, -1100.0f, 425.0f, 0.0f },
+    { "MDL_wreath", -3710.0f, -1100.0f, 425.0f, 0.0f },
+    { "MDL_wreath", 1300.0f, -2890.0f, 425.0f, 270.0f },
+    { "MDL_wreath", 1300.0f, -2510.0f, 425.0f, 270.0f },
+    { "MDL_wreath", 3710.0f, -4100.0f, 425.0f, 0.0f },
+    { "MDL_wreath", 4090.0f, -4100.0f, 425.0f, 0.0f },
+    { "MDL_wreath", 3100.0f, 1910.0f, 425.0f, 270.0f },
+    { "MDL_wreath", 3100.0f, 2290.0f, 425.0f, 270.0f },
+};
+
+// The root towns that have decorations, by their number; fog: their sky's, with snow in it (R | G << 8 | B << 16).
+struct Town {
+    const Place* places;
+    size_t count;
+    unsigned int fog;
+};
+const Town kWinterTowns[] = {
+    { kMacAnuWinter, std::size(kMacAnuWinter), 0x4C | (0x50 << 8) | (0x66 << 16) },
+    { kDunLoireagWinter, std::size(kDunLoireagWinter), 0xB8 | (0xC6 << 8) | (0xD8 << 16) },
 };
 
 struct DecorDrawScratch {
@@ -98,9 +154,19 @@ float Wrap(float v, float centre)
     return centre + d;
 }
 
+void Scale(sceVu0FMATRIX m, float size)
+{
+    m[0][0] = m[1][1] = m[2][2] = size;
+}
+
 } // namespace
 
 struct HOLIDAY::Impl {
+    const Town* town = nullptr;
+    bool crisis = false;
+    size_t torn = 0;          // the decoration out of its place for a moment (the crisis towns)
+    float tear = -120.0f;     // how long it still is, or (below 0) until the next, in frames
+    float off[3] = {};
     ccStream* ccs = nullptr;
     std::vector<Decor> decor;
     std::vector<Flake> flakes;
@@ -111,22 +177,24 @@ HOLIDAY::HOLIDAY()
 {
 }
 
-HOLIDAY* HOLIDAY::Create(int town)
+HOLIDAY* HOLIDAY::Create(int town, bool crisis)
 {
-    if (town != 0 || imoq_holiday() != PC_HOLIDAY_WINTER) {
+    if (town < 0 || town >= std::ssize(kWinterTowns) || imoq_holiday() != PC_HOLIDAY_WINTER) {
         return nullptr;
     }
     unsigned int size = 0;
-    if (!PC_HolidaySet(nullptr, &size)) {
+    if (!PC_HolidaySet(nullptr, &size, crisis)) {
         return nullptr;
     }
     char* file = static_cast<char*>(ccMemalign(0x40, size));
-    if (!PC_HolidaySet(file, &size)) {
+    if (!PC_HolidaySet(file, &size, crisis)) {
         ccFree(file);
         return nullptr;
     }
 
     HOLIDAY* h = new HOLIDAY;
+    h->impl->town = &kWinterTowns[town];
+    h->impl->crisis = crisis;
     // Decoded from memory, as a file read whole is (filelib.cpp).
     ccStreamReader* reader = new ccStreamReader;
     reader->OpenDataSize(file, size);
@@ -137,7 +205,8 @@ HOLIDAY* HOLIDAY::Create(int town)
     h->impl->ccs->readBuff = 0;
     ccFree(file);
 
-    for (const Place& p : kMacAnuWinter) {
+    for (size_t i = 0; i < h->impl->town->count; i++) {
+        const Place& p = h->impl->town->places[i];
         Decor d;
         d.model = new ccModel((ccModelChunk*)h->impl->ccs->GetChunkAdrsF(p.model, 0));
         sceVu0FVECTOR pos = { p.x, p.y, p.z, 1.0f };
@@ -145,19 +214,21 @@ HOLIDAY* HOLIDAY::Create(int town)
         if (d.model->hit) { // (upright prisms: their place is enough)
             sceVu0FMATRIX hm;
             sceVu0UnitMatrix(hm);
+            Scale(hm, p.size);
             sceVu0TransMatrix(hm, hm, pos);
             d.model->SetHitMatrix(hm);
             d.model->hit->HitEnable(0);
         }
+        Scale(d.matrix, p.size);
         sceVu0RotMatrixZ(d.matrix, d.matrix, p.turn * (3.14159265f / 180.0f));
         sceVu0TransMatrix(d.matrix, d.matrix, pos);
         h->impl->decor.push_back(d);
     }
     for (int i = 0; i < kFlakes; i++) {
         Flake f;
-        f.eff = new ccEff((ccEffChunk*)h->impl->ccs->GetChunkAdrsF(i % 3 ? "EFF_flake0" : "EFF_flake1", 0), 1);
+        f.eff = new ccEff((ccEffChunk*)h->impl->ccs->GetChunkAdrsF(crisis && i % 4 < 2 ? (i % 4 ? "EFF_flake2" : "EFF_flake3") : i % 3 ? "EFF_flake0" : "EFF_flake1", 0), 1);
         f.eff->scaleX = f.eff->scaleY = (i % 3 ? 0.7f : 1.1f) + 0.7f * Random();
-        f.eff->rotate = 6.2831853f * Random();
+        f.eff->rotate = crisis && i % 4 < 2 ? 0.0f : 6.2831853f * Random(); // (digits stand upright)
         f.pos[0] = kFlakeBox * Random();
         f.pos[1] = kFlakeBox * Random();
         f.pos[2] = (kFlakeTop + kFlakeBottom) * Random(); // (Draw brings them all around the player, who isn't there yet)
@@ -183,16 +254,38 @@ HOLIDAY::~HOLIDAY()
 
 unsigned int HOLIDAY::FogColor(unsigned int own) const
 {
-    if (!PC_HolidayPaints()) {
+    if (!Overcast()) {
         return own;
     }
-    return 0x4C | (0x50 << 8) | (0x66 << 16);
+    return impl->town->fog;
+}
+
+bool HOLIDAY::Overcast() const
+{
+    return PC_HolidayPaints() && !impl->crisis;
 }
 
 void HOLIDAY::Draw()
 {
     sceVu0FVECTOR cam;
     cameraGetPos(cam, camID);
+
+    const float dt = PC_DtScale();
+    if (impl->crisis && !impl->decor.empty()) {
+        if (impl->tear > 0.0f) {
+            impl->tear -= dt;
+            if (impl->tear <= 0.0f) {
+                impl->tear = -20.0f - 70.0f * Random();
+            }
+        }
+        else if ((impl->tear += dt) >= 0.0f) {
+            impl->torn = static_cast<size_t>(Random() * static_cast<float>(impl->decor.size())) % impl->decor.size();
+            impl->tear = 3.0f + 6.0f * Random();
+            for (float& o : impl->off) {
+                o = 60.0f * (Random() - 0.5f);
+            }
+        }
+    }
 
     for (Decor& d : impl->decor) {
         float x = cam[0] - d.matrix[3][0], y = cam[1] - d.matrix[3][1];
@@ -201,6 +294,13 @@ void HOLIDAY::Draw()
         }
         DecorDrawScratch* s = static_cast<DecorDrawScratch*>(ccSpadAlloc(sizeof(DecorDrawScratch)));
         sceVu0CopyMatrix(s->local_world, d.matrix);
+        if (impl->tear > 0.0f && &d == &impl->decor[impl->torn]) { // sheared aside
+            for (int k = 0; k < 3; k++) {
+                s->local_world[3][k] += impl->off[k] * 0.5f;
+            }
+            s->local_world[2][0] += impl->off[0] / 90.0f;
+            s->local_world[2][1] += impl->off[1] / 90.0f;
+        }
         s->param.modifier = 0;
         s->param.local_world = (float (*)[4][4])s->local_world;
         s->param.layer = ccLayer::active;
@@ -216,7 +316,6 @@ void HOLIDAY::Draw()
     if (!plw.pw) {
         return;
     }
-    const float dt = PC_DtScale();
     const float* centre = plw.pw->pos;
     for (Flake& f : impl->flakes) {
         f.phase += 0.04f * dt;

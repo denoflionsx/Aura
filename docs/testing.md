@@ -232,10 +232,15 @@ discs each text is. Run it after a text table is added, renamed or gains rows.
 
 ### Holiday decorations
 
-`holiday = winter` in `imoq.ini` decorates Mac Anu whatever the date; `holiday = off` must give the
+`holiday = winter` in `imoq.ini` decorates Mac Anu and Dun Loireag whatever the date; `holiday = off` must give the
 same pictures as a build without the feature. Run `--quick-start 1` both ways on the Vulkan renderer,
 with and without a texture pack, and walk both streets and the church square (the trees and snowman
-are solid).
+are solid). A save from the crisis (main story step 312) shows both towns and their decorations
+corrupted.
+
+`IMOQ_TEST_TOWN=N` has `--quick-start` enter root town N (0 Mac Anu, 1 Dun Loireag, ...) and
+`IMOQ_TEST_STAND=X,Y[,DEG[,Z]];...` stands Kite at each place in turn, he and the camera turned to
+DEG (0 looks south, 90 east), with a picture of each (`screenshotN.bmp`): a tour of a town in one run.
 
 ### Room changes: timing and walking
 

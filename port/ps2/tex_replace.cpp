@@ -922,6 +922,7 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
             return nullptr;
         }
         flip_rows(img->rgba.data(), img->w, img->h);
+        holiday::corrupt(key, img->rgba, img->w, img->h, w, h, idx, palette);
         *scale = static_cast<int>(img->w / w);
         v = std::shared_ptr<std::vector<uint32_t>>(img, &img->rgba);
     }
