@@ -336,8 +336,8 @@ An admin signs in with a name, a password they choose and a 6-digit code from an
 1. Sign in with the key and choose *Admins*, *Invite an admin*. Or type `panel-invite NAME` at the
    console: the code goes into `panel-invite.txt` in the data folder, not into the log.
 2. Send them the code privately. It works once, for a day.
-3. They open the panel, choose *I have an invite code*, add the key it shows to their app, and set a
-   password of 12 characters or more.
+3. They open the panel, choose *I have an invite code*, scan the QR code with their app (or
+   type the key under it), and set a password of 12 characters or more.
 
 A login can do everything on the panel except manage logins. It has nothing to do with a player's
 role in the game. *Remove* (`panel-remove NAME`) signs them out at once. For a forgotten password or

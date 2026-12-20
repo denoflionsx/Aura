@@ -11,6 +11,7 @@ mod looks;
 mod moves;
 mod panel;
 mod proto;
+mod qr;
 mod roles;
 mod saves;
 mod store;

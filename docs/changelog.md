@@ -24,6 +24,7 @@ can't be shown (it starts the game's colour codes).
 - MMO server: the new console command delete-account removes a player's whole account for good, and rename gives a character another name.
 - MMO server: the console's code command no longer writes the link code into the log, where anyone who can read the log could use it. The code goes into a file in the server's data folder.
 - MMO server: forgetting an account's devices also cancels a link code made before. Naming a character by its account and slot works for accounts with more than two characters.
+- MMO server: setting up an admin panel login shows a QR code to scan with your authenticator app, so there is no key to type.
 - MMO server: the admin panel can take the number off a character's name once its other owner is gone: rename it to the name without the number. Before, the panel did nothing.
 
 ## 2026-12-18

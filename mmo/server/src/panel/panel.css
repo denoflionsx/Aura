@@ -27,6 +27,7 @@ input, select { background: var(--bg); border: 1px solid var(--line); border-rad
 #login { max-width: 24rem; margin: 14vh auto 0; padding: 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: .7rem; }
 #login h1 { font-size: 1.3rem; }
 #login label { display: grid; gap: .25rem; }
+#login .qr { justify-self: center; max-width: 100%; border-radius: 6px; }
 #login .secret { font: 600 1.05rem ui-monospace, Consolas, monospace; letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
 #login .others { display: grid; gap: .5rem; justify-items: start; }
 #login a { color: var(--accent); }
