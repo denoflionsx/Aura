@@ -734,6 +734,7 @@ void PC_StoryFlagSetDump(); // port/game/net_saves.cpp
 void PC_StoryJump()
 {
     story_map();
+    PC_NetStoryJump(); // (online: borrowing the leader's story, catching up, progress for invitations)
     static int target = -2;
     if (target == -2) {
         const char* e = getenv("IMOQ_STORY_TO");

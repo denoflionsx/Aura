@@ -92,7 +92,7 @@ unknown option stops the server with the file's line number.
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
 | `enemies N` | 6 | field enemies per field |
-| `respawn SECONDS` | 300 | how long after a field's group is beaten it comes back, once nobody is near |
+| `respawn SECONDS` | 300 | how long after a field's wandering enemies are beaten they come back, once nobody is near. Magic portals stay cleared until everyone has left the field, as in the original |
 | `no-keep` | false | players keep their own characters instead of the server keeping them |
 | `fresh-characters` | false | a new character must be [a New Game's](#characters-saves-and-backups), not made from a save the player already has |
 | `any-content` | false | let in players whose game data differs (testing only) |

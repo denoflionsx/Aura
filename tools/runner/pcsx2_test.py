@@ -609,7 +609,8 @@ def pine_main(args):
         import story_vol1
         import story_vol4
         ctx = {'hook': hook, 'r32': r32, 'w32': w32, 'wait': wait, 'timeout': args.timeout, 'save_data': int(args.save_data, 16),
-               'play_streams': args.play_streams, 'stop_after_gate': args.stop_after_gate}
+               'play_streams': args.play_streams, 'stop_after_gate': args.stop_after_gate,
+               'gate_wait': args.gate_wait}
         story = story_vol1.Story(ctx)
         if args.side:
             import story_side
@@ -824,6 +825,8 @@ def main():
                     'the main group they first open after (tools/story_side.py)')
     ap.add_argument('--stop-after-gate', action='store_true', help='--test story (debugging): stop once a Chaos Gate transfer lands '
                     'and leave the emulator there; with --side, the last listed sidequest is replayed')
+    ap.add_argument('--gate-wait', type=float, default=0,
+                    help='seconds to wait in town before a gate: for an online party to form')
     ap.add_argument('--with-side', action='store_true', help='--test story: play each sidequest inside the chain, right after the main '
                     'group it opens after')
     ap.add_argument('--jump', action='store_true', help='--test story: mark the groups before --from complete first (a new game, no save needed)')
