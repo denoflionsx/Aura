@@ -57,7 +57,8 @@ namespace {
 // ---- Aura's logo on the title screen ----
 
 // The four volumes' logos (TITLE1-4.CCS's TEX_xgttit00-03), by texdump::key: Aura's is drawn in
-// their place, as a texture pack's replacement would be (a pack's own comes first).
+// their place, over a texture pack's too (an HD pack has the game's own logos enlarged); with the
+// setting on Original, the pack's or the game's is.
 constexpr uint32_t kLogoW = 512, kLogoH = 256, kLogoBits = 4;
 constexpr uint64_t kLogoKeys[] = { 0x2aa0b49f7efb24d8ull, 0x1dd02cc8223afe9dull, 0x23b13e17693c40dbull, 0x1d9743a7d2404417ull };
 
@@ -765,6 +766,12 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
     index_locked();
     int ncol = bits == 4 ? 16 : 256;
     uint8_t mask = bits == 4 ? 0x0F : 0xFF;
+    if (is_logo(key, w, h, bits)) {
+        if (auto logo = logo_locked(scale, id)) {
+            if (ignores_palette) *ignores_palette = true;
+            return logo;
+        }
+    }
     // The whole texture's replacement first.
     auto it = g_index.find(key);
     if (it != g_index.end()) {
@@ -804,12 +811,6 @@ std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, ui
                 }
                 return remember_locked(made_id, v, v->size() * 4);
             }
-        }
-    }
-    if (is_logo(key, w, h, bits)) {
-        if (auto logo = logo_locked(scale, id)) {
-            if (ignores_palette) *ignores_palette = true;
-            return logo;
         }
     }
     // Regions: those of this size and depth whose indices match, drawn over the texture enlarged.

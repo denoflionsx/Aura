@@ -25,7 +25,7 @@ Switch fullscreen with **Alt+Enter** or the **Display** page. The **Game** page 
 - **Auto-attack** enables R or L1 + R3 to toggle attacks on an enemy in reach. Moving pauses attacks.
 
 The title screen shows Aura's logo, contributed by sabrielkytori, in place of each volume's. Set
-**Display → Title logo** to **Original** for the game's own. The paraLLEl-GS and Built-in renderers
+**Display → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers
 always show the game's own.
 
 Tab cycles enemies, Shift+Tab cycles back and Esc releases the target. Ctrl+F1 through Ctrl+F3
