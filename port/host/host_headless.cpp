@@ -189,6 +189,11 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>&, const 
     return {};
 }
 
+DiscAnswer ask_language_discs(const std::array<bool, 4>&, std::array<std::string, 4>*, const std::string&)
+{
+    return DiscAnswer::Unavailable;
+}
+
 void show_error(const std::string&, const std::string&)
 {
 }

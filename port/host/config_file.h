@@ -23,6 +23,7 @@ std::string path(const std::string& name);
 void set_opener(bool (*open)(const std::string& path));
 bool open_folder(const std::string& path);
 std::string rebuild_marker();
+std::string language_discs_marker(); // (there: the next start asks for the language's discs)
 void request_restart();
 bool restart_requested();
 void request_quit();

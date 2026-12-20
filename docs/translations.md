@@ -6,14 +6,15 @@ European discs in French, German, Italian and Spanish (PC Settings, Game, Langua
 top: PC Settings, the pick-up and target notices, and the ImGui windows. The online branch has
 more of it (The World's sign-in, parties, trades, chat), with the same ids and files. That text is in English in the source. Its French, German, Italian
 and Spanish are built into the game and go on with PC Settings' Language; a mod can change them, or
-translate the text into another language, with two files. (Not translatable: the first start's setup window, shown before mods are read, and
+translate the text into another language, with two files. (Not translatable: the first start's window for the US discs, shown before mods are read, and
 the testing windows under Debug.)
 
 ## The languages in the game
 
 `lang/french/`, `lang/german/`, `lang/italian/` and `lang/spanish/` each hold a `game.json` and a
-`ui.json` like a mod's below. CMake builds them into the game, and `PC_LocLoadLanguage` puts them in
-when the European discs' text loads; a mod's `LANG/` goes over them string by string.
+`ui.json` like a mod's below. CMake builds them into the game, and `PC_LocLoadLanguage` puts them in:
+`ui.json` first, for the window that asks for the European discs, then `game.json` once their text is
+read (its accented letters come with it). A mod's `LANG/` goes over them string by string.
 
 To correct a translation, change its value there and run `python3 tools/gen_lang.py --check`. Use
 the official European game's words (its class names, Data Drain, Chaos Gate, SP), and call the player

@@ -2,6 +2,7 @@
 // host_sdl.cpp (default) and host_headless.cpp (CI and automated tests).
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -62,6 +63,11 @@ void show_error(const std::string& title, const std::string& message);
 // volume ([0] Infection ... [3] Quarantine), or none when the player quits (headless: none at
 // once). tried: what was found so far, by volume; why: what went wrong.
 std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why);
+// The same screen for a language's European discs, when Quarantine's isn't found or PC Settings'
+// Language discs asks for it. have: the volumes set up already; discs: the paths by volume, found so
+// far and then the player's; why: what went wrong. Unavailable: this host can't ask (headless).
+enum class DiscAnswer { Use, No, Closed, Unavailable };
+DiscAnswer ask_language_discs(const std::array<bool, 4>& have, std::array<std::string, 4>* discs, const std::string& why);
 
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
 // (0..1 across and down); false off the picture or without a window.

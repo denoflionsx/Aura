@@ -189,6 +189,12 @@ std::string rebuild_marker()
     return b.empty() ? std::string() : b + ".rebuild";
 }
 
+std::string language_discs_marker()
+{
+    std::string f = path("folder");
+    return f.empty() ? std::string() : (std::filesystem::u8path(f) / "languages" / "choose.txt").u8string();
+}
+
 void request_restart()
 {
     g_restart.store(true);

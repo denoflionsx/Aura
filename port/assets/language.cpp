@@ -356,43 +356,61 @@ void put_title(const char* table, const std::vector<uint8_t>& title)
     }
 }
 
-// The volumes a pack lacks, from the European disc images in the folders. True when any was found.
-bool add_volumes(std::map<std::string, std::vector<uint8_t>>* files, int language, const std::vector<fs::path>& folders)
+// The disc images to look at: the ones chosen, then every .iso in the folders.
+std::vector<fs::path> disc_images(const std::vector<fs::path>& folders, const std::vector<std::string>& chosen)
 {
-    bool added = false;
+    std::vector<fs::path> out;
     std::set<std::string> seen;
+    auto add = [&](const fs::path& p) {
+        std::error_code ec;
+        if (seen.insert(fs::absolute(p, ec).lexically_normal().u8string()).second) {
+            out.push_back(p);
+        }
+    };
+    for (const std::string& p : chosen) {
+        add(fs::u8path(p));
+    }
     for (const fs::path& folder : folders) {
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(folder, ec)) {
             std::string ext = e.path().extension().u8string();
             std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (ext != ".iso" || !seen.insert(fs::absolute(e.path(), ec).lexically_normal().u8string()).second) {
-                continue;
+            if (ext == ".iso") {
+                add(e.path());
             }
-            IsoImage iso;
-            int v = iso.open(e.path().u8string()) ? volume_of_european_disc(iso.boot_file()) : 0;
-            const bool pictures = v == 4 && !has_pictures(*files);
-            if (!v || (has_volume(*files, v) && !pictures)) {
-                continue;
+        }
+    }
+    return out;
+}
+
+// The volumes a pack lacks, from the European ones of these disc images. True when any was found.
+bool add_volumes(std::map<std::string, std::vector<uint8_t>>* files, int language, const std::vector<fs::path>& images)
+{
+    bool added = false;
+    for (const fs::path& image : images) {
+        IsoImage iso;
+        int v = iso.open(image.u8string()) ? volume_of_european_disc(iso.boot_file()) : 0;
+        const bool pictures = v == 4 && !has_pictures(*files);
+        if (!v || (has_volume(*files, v) && !pictures)) {
+            continue;
+        }
+        try {
+            ps2::status_set("Reading " + image.filename().u8string());
+            const std::string letter(1, kLetters[language]);
+            std::map<std::string, std::vector<uint8_t>> found;
+            for (int p = 0; p < kProgramCount; p++) {
+                std::string from = p ? "PRG_PR" + letter + "/" + kPrograms[p] + ".PRG" : "HACK.0" + std::to_string(v) + letter;
+                found["v" + std::to_string(v) + "/" + kPrograms[p]] = iso.read_file(from);
             }
-            try {
-                ps2::status_set("Reading " + e.path().filename().u8string());
-                const std::string letter(1, kLetters[language]);
-                std::map<std::string, std::vector<uint8_t>> found;
-                for (int p = 0; p < kProgramCount; p++) {
-                    std::string from = p ? "PRG_PR" + letter + "/" + kPrograms[p] + ".PRG" : "HACK.0" + std::to_string(v) + letter;
-                    found["v" + std::to_string(v) + "/" + kPrograms[p]] = iso.read_file(from);
-                }
-                if (pictures) {
-                    read_pictures(iso, language, &found);
-                }
-                files->insert(found.begin(), found.end());
-                added = true;
-                ps2_log("[language] %s: Vol. %d's %s text", e.path().filename().u8string().c_str(), v, kNames[language]);
+            if (pictures) {
+                read_pictures(iso, language, &found);
             }
-            catch (const std::exception& ex) {
-                ps2_log("[language] %s", ex.what());
-            }
+            files->insert(found.begin(), found.end());
+            added = true;
+            ps2_log("[language] %s: Vol. %d's %s text", image.filename().u8string().c_str(), v, kNames[language]);
+        }
+        catch (const std::exception& ex) {
+            ps2_log("[language] %s", ex.what());
         }
     }
     return added;
@@ -781,7 +799,42 @@ bool language_on()
     return g_on;
 }
 
-bool language_load(const std::string& name, const fs::path& pack, const std::vector<fs::path>& folders, std::string* why)
+int european_volume_of(const std::string& boot)
+{
+    return volume_of_european_disc(boot);
+}
+
+std::array<bool, 4> language_pack_volumes(const fs::path& pack)
+{
+    std::map<std::string, std::vector<uint8_t>> names; // (only its files' names)
+    std::error_code ec;
+    ps2::ZipReader zip;
+    if (fs::exists(pack, ec) && zip.open(pack)) {
+        for (const auto& e : zip.entries()) {
+            names[e.name];
+        }
+    }
+    std::array<bool, 4> have;
+    for (int v = 0; v < 4; v++) {
+        have[v] = has_volume(names, v + 1);
+    }
+    return have;
+}
+
+std::array<std::string, 4> language_find_discs(const std::vector<fs::path>& folders, const std::vector<std::string>& chosen)
+{
+    std::array<std::string, 4> found;
+    for (const fs::path& image : disc_images(folders, chosen)) {
+        IsoImage iso;
+        int v = iso.open(image.u8string()) ? volume_of_european_disc(iso.boot_file()) : 0;
+        if (v && found[v - 1].empty()) {
+            found[v - 1] = image.u8string();
+        }
+    }
+    return found;
+}
+
+bool language_load(const std::string& name, const fs::path& pack, const std::vector<fs::path>& folders, const std::vector<std::string>& chosen, std::string* why)
 {
     ps2::HostAllocScope host_alloc;
     const int language = language_index(name);
@@ -796,7 +849,7 @@ bool language_load(const std::string& name, const fs::path& pack, const std::vec
     }
     if (!complete) {
         files = read_pack(pack, true);
-        if (add_volumes(&files, language, folders)) {
+        if (add_volumes(&files, language, disc_images(folders, chosen))) {
             write_pack(pack, files);
         }
     }

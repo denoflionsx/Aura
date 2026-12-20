@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <list>
 
 // lang/<language>/ (generated/lang_text.cpp, CMakeLists.txt)
 extern const char* const imoq_lang_french_game;
@@ -121,7 +122,7 @@ std::string PC_LocGameToUi(const std::string& game)
     return game;
 }
 
-void PC_LocLoadLanguage(int language)
+void PC_LocLoadLanguage(int language, bool game)
 {
 #ifdef IMOQ_HAVE_ASSETS
     static const struct {
@@ -133,15 +134,21 @@ void PC_LocLoadLanguage(int language)
         { "Spanish", imoq_lang_spanish_game, imoq_lang_spanish_ui },
     };
     if (language < 0 || language >= static_cast<int>(std::size(kLanguages))) {
+        // (back to English: the strings handed out stay, as PC_LocUi promises)
+        static std::list<Table> gone;
+        for (bool table : { true, false }) {
+            gone.push_back(std::move(PC_LocTable(table)));
+            PC_LocTable(table).clear();
+        }
         return;
     }
     const auto& l = kLanguages[language];
     PC_LocSetLog(log_misfit);
-    int game = parse_table(l.game, l.name, true, &PC_LocTable(true));
-    int ui = parse_table(l.ui, l.name, false, &PC_LocTable(false));
-    ps2_log("[lang] %s: %d game strings, %d window strings", l.name, game, ui);
+    int count = parse_table(game ? l.game : l.ui, l.name, game, &PC_LocTable(game));
+    ps2_log("[lang] %s: %d %s strings", l.name, count, game ? "game" : "window");
 #else
     (void)language;
+    (void)game;
 #endif
 }
 

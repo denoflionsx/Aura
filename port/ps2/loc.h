@@ -5,8 +5,10 @@
 #include <vector>
 
 // The port's own text in French, German, Italian or Spanish (0-3, assets::language_index), built into
-// the game from lang/<language>/. Before PC_LocLoad, whose mods go over it.
-void PC_LocLoadLanguage(int language);
+// the game from lang/<language>/. Before PC_LocLoad, whose mods go over it. GAME: the game's
+// strings, once assets::language_load has made their accented letters known; else the windows', any
+// time. -1: English again, both.
+void PC_LocLoadLanguage(int language, bool game);
 
 // Reads every mounted mod's LANG/ (later mods over earlier), at start-up once the mods are mounted.
 void PC_LocLoad(const std::vector<std::filesystem::path>& mod_folders);

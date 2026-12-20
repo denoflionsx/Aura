@@ -4,6 +4,7 @@
 // it is) and puts it in the game's tables.
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -18,9 +19,17 @@ namespace assets {
 int language_index(const std::string& name);
 
 // Reads the language's text, before mods change the game's (language_apply puts it in after them).
-// `pack` is made, or given the volumes it lacks, from the European disc images in `folders`.
-// False, with why, when there's nothing to read.
-bool language_load(const std::string& name, const std::filesystem::path& pack, const std::vector<std::filesystem::path>& folders, std::string* why);
+// `pack` is made, or given the volumes it lacks, from the European ones of the disc images `chosen`
+// and those in `folders`. False, with why, when there's nothing to read.
+bool language_load(const std::string& name, const std::filesystem::path& pack, const std::vector<std::filesystem::path>& folders,
+    const std::vector<std::string>& chosen, std::string* why);
+
+// For the window that asks for the discs (host::ask_language_discs): which volumes the pack has,
+// the European disc image of each volume among those language_load would look at (or empty), and
+// the volume of a European disc by its executable (1 Infection ... 4 Quarantine, 0 none of them).
+std::array<bool, 4> language_pack_volumes(const std::filesystem::path& pack);
+std::array<std::string, 4> language_find_discs(const std::vector<std::filesystem::path>& folders, const std::vector<std::string>& chosen);
+int european_volume_of(const std::string& boot);
 
 // The text into the game's tables, but for what a mod changed.
 void language_apply();

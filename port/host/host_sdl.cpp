@@ -1,5 +1,6 @@
 // SDL3 host backend: DPI-aware window, Native Vulkan renderer (default) or legacy SDL_Renderer, input, and audio.
 #include "include/pc_frames.h"
+#include "include/pc_loc.h"
 #include "host/config_file.h"
 #include "host/host.h"
 
@@ -24,9 +25,11 @@
 #include <SDL3/SDL.h>
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/iso.h"
+#include "assets/language.h"
 #endif
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <map>
@@ -60,7 +63,10 @@ std::vector<std::string> g_setup_given; // (g_setup_mutex)
 int g_setup_slot = -1;                     // (g_setup_mutex: the row whose Choose button opened the dialog)
 char g_setup_paths[4][1024];
 std::string g_setup_why;
-int g_setup_result = 0; // 1 build, -1 quit
+int g_setup_result = 0; // 1 build (or use the language), 2 no language, -1 quit
+bool g_setup_language = false;          // asking for a language's European discs, not the game's
+std::array<bool, 4> g_setup_have {};    // ... the volumes set up already
+bool g_setup_ready = false;             // what's chosen is enough
 SDL_Renderer* g_renderer = nullptr;
 SDL_Texture* g_texture = nullptr;
 int g_tex_w = 0, g_tex_h = 0;
@@ -560,8 +566,10 @@ void SDLCALL setup_file_chosen(void*, const char* const* files, int)
     }
 }
 
-// Which volume a disc image is (1 Infection ... 4 Quarantine), 0 not one, -1 no such file; read
-// once per path.
+constexpr int kEuropean = 10;
+
+// Which volume a disc image is (1 Infection ... 4 Quarantine; kEuropean more: the European one's),
+// 0 not one, -1 no such file; read once per path.
 int setup_volume_of(const std::string& p)
 {
     static std::map<std::string, int> known;
@@ -576,7 +584,9 @@ int setup_volume_of(const std::string& p)
 #ifdef IMOQ_HAVE_ASSETS
         assets::IsoImage iso;
         if (iso.open(p)) {
-            v = assets::volume_of_boot_file(iso.boot_file());
+            const std::string boot = iso.boot_file();
+            const int european = assets::european_volume_of(boot);
+            v = european ? kEuropean + european : assets::volume_of_boot_file(boot);
         }
 #endif
     }
@@ -595,7 +605,7 @@ void draw_setup()
         std::lock_guard<std::mutex> lock(g_setup_mutex);
         for (const std::string& f : g_setup_given) {
             int v = setup_volume_of(f);
-            int slot = v >= 1 ? v - 1 : g_setup_slot;
+            int slot = v > kEuropean ? v - kEuropean - 1 : v >= 1 ? v - 1 : g_setup_slot;
             if (slot >= 0 && slot < 4) {
                 std::snprintf(g_setup_paths[slot], sizeof g_setup_paths[slot], "%s", f.c_str());
             }
@@ -617,23 +627,34 @@ void draw_setup()
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.7f, 0), ImGuiCond_Always);
     ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::TextColored(rgb(0xFF9900), "WELCOME TO THE WORLD");
+    ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_language ? TR("discs.language_discs", "LANGUAGE DISCS") : "WELCOME TO THE WORLD");
     ImGui::Separator();
-    ImGui::TextWrapped("The first start sets up the game data: it's built once from your disc images of the four volumes "
-                       "(US releases; about 15 GB together, several minutes). After that the disc images aren't needed to play.");
+    ImGui::TextWrapped("%s", g_setup_language
+            ? TR("discs.the_words_in_your_language", "The game's words in your language come from your own European disc images. Each is read once; after that it isn't needed to play.")
+            : "The first start sets up the game data: it's built once from your disc images of the four volumes "
+              "(US releases; about 15 GB together, several minutes). After that the disc images aren't needed to play.");
     ImGui::Spacing();
     if (!g_setup_why.empty()) {
         ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_why.c_str());
         ImGui::Spacing();
     }
-    bool all = true;
+    const char* choose = g_setup_language ? TR("discs.choose", "Choose...") : "Choose...";
+    const char* hint = g_setup_language ? TR("discs.the_disc_images_path", "the disc image's path (or drop the files on this window)") : "the disc image's path (or drop the files on this window)";
+    bool all = true;   // (every row right)
+    bool fine = true;  // (none wrong: the rest are empty)
+    bool added = false;
     for (int i = 0; i < 4; i++) {
         ImGui::PushID(i);
         ImGui::Text("%s", kVolumes[i]);
-        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Choose...").x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x);
-        ImGui::InputTextWithHint("##iso", "the disc image's path (or drop the files on this window)", g_setup_paths[i], sizeof g_setup_paths[i]);
+        if (g_setup_language && g_setup_have[i]) {
+            ImGui::TextDisabled("%s", TR("discs.already_set_up", "Already set up."));
+            ImGui::PopID();
+            continue;
+        }
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize(choose).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+        ImGui::InputTextWithHint("##iso", hint, g_setup_paths[i], sizeof g_setup_paths[i]);
         ImGui::SameLine();
-        if (ImGui::Button("Choose...")) {
+        if (ImGui::Button(choose)) {
             static const SDL_DialogFileFilter filters[] = { { "Disc images", "iso;bin;img" }, { "All files", "*" } };
             {
                 std::lock_guard<std::mutex> lock(g_setup_mutex);
@@ -642,15 +663,28 @@ void draw_setup()
             SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, filters, 2, nullptr, true);
         }
         int v = g_setup_paths[i][0] ? setup_volume_of(g_setup_paths[i]) : -2;
-        bool ok = v == i + 1;
+        bool ok = v == i + 1 + (g_setup_language ? kEuropean : 0);
         all = all && ok;
-        if (v == -2) {
+        fine = fine && (ok || v == -2);
+        added = added || ok;
+        if (g_setup_language) {
+            const int other = v > kEuropean ? v - kEuropean : 0;
+            std::string about = v == -2 ? (i == 3 ? TR("discs.needed_most_of_the_text", "Needed: most of the text is on this one.")
+                                                  : TR("discs.optional_without_it", "Optional: without it, this volume's own story stays in English."))
+                : v == -1                ? TR("discs.no_file_there", "There's no file there.")
+                : ok                     ? TR("discs.found", "Found.")
+                : other                  ? PC_LocFormat(TR("discs.thats_another_volume", "That's the disc image of {0}."), { kVolumes[other - 1] })
+                : v > 0                  ? TR("discs.thats_the_us_disc", "That's the US disc: the European one is needed here.")
+                                         : TR("discs.that_isnt_one_of_them", "That isn't a European disc image of one of the four volumes.");
+            ImGui::TextDisabled("%s", about.c_str());
+        }
+        else if (v == -2) {
             ImGui::TextDisabled("No disc image chosen yet.");
         }
         else if (v == -1) {
             ImGui::TextDisabled("There's no file there.");
         }
-        else if (v == 0) {
+        else if (v == 0 || v > kEuropean) {
             ImGui::TextDisabled("That isn't one of the four volumes' disc images (US).");
         }
         else if (!ok) {
@@ -662,23 +696,26 @@ void draw_setup()
         ImGui::PopID();
     }
     ImGui::Spacing();
-    ImGui::BeginDisabled(!all);
-    if (ImGui::Button("Build the game data")) {
+    const bool set_up = g_setup_have[3]; // (a language: in use already, the window only adds to it)
+    g_setup_ready = !g_setup_language ? all : fine && added && (set_up || setup_volume_of(g_setup_paths[3]) == kEuropean + 4);
+    ImGui::BeginDisabled(!g_setup_ready);
+    if (ImGui::Button(!g_setup_language ? "Build the game data" : set_up ? TR("discs.add_them", "Add them") : TR("discs.use_this_language", "Use this language"))) {
         g_setup_result = 1;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Quit")) {
-        g_setup_result = -1;
+    if (ImGui::Button(!g_setup_language ? "Quit" : set_up ? TR("discs.not_now", "Not now") : TR("discs.stay_in_english", "Stay in English"))) {
+        g_setup_result = g_setup_language ? 2 : -1;
     }
     ImGui::End();
     ImGui::PopStyleColor(10);
 }
 
-std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why)
+// Shows the setup screen until it's answered (g_setup_result). TRIED: the paths in its rows at first.
+void run_setup(const std::string* tried, int count, const std::string& why)
 {
     for (int i = 0; i < 4; i++) {
-        std::snprintf(g_setup_paths[i], sizeof g_setup_paths[i], "%s", i < (int)tried.size() ? tried[i].c_str() : "");
+        std::snprintf(g_setup_paths[i], sizeof g_setup_paths[i], "%s", i < count ? tried[i].c_str() : "");
     }
     g_setup_why = why;
     g_setup_result = 0;
@@ -694,8 +731,8 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, 
             break;
         }
 #ifdef IMOQ_VULKAN
-        if (test && frames == 40 && g_vk) {
-            g_vk->request_screenshot("setup-screen.bmp");
+        if (test && (frames == 40 || frames == 100) && g_vk) {
+            g_vk->request_screenshot(frames == 40 ? "setup-screen.bmp" : "setup-chosen.bmp");
         }
 #endif
         if (test && ++frames == 70) {
@@ -704,18 +741,39 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, 
                 size_t semi = list.find(';', at);
                 std::string one = list.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
                 int v = setup_volume_of(one);
+                v = v > kEuropean ? v - kEuropean : v;
                 if (v >= 1) {
                     std::snprintf(g_setup_paths[v - 1], sizeof g_setup_paths[v - 1], "%s", one.c_str());
                 }
                 at = semi == std::string::npos ? list.size() + 1 : semi + 1;
             }
-            g_setup_result = 1;
+        }
+        if (test && frames == 110) { // (a moment later: the rows' answers drawn, in a second screenshot)
+            g_setup_result = g_setup_language && !g_setup_ready ? 2 : 1;
         }
         present_status();
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
     overlay::set_modal(nullptr);
     g_setup_active = false;
+}
+
+DiscAnswer ask_language_discs(const std::array<bool, 4>& have, std::array<std::string, 4>* discs, const std::string& why)
+{
+    g_setup_language = true;
+    g_setup_have = have;
+    run_setup(discs->data(), 4, why);
+    g_setup_language = false;
+    g_setup_have = {};
+    for (int i = 0; i < 4; i++) {
+        (*discs)[i] = g_setup_paths[i];
+    }
+    return g_setup_result == 1 ? DiscAnswer::Use : g_setup_result == 2 ? DiscAnswer::No : DiscAnswer::Closed;
+}
+
+std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why)
+{
+    run_setup(tried.data(), static_cast<int>(tried.size()), why);
     std::vector<std::string> out;
     if (g_setup_result > 0) {
         for (int i = 0; i < 4; i++) {

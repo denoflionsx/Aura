@@ -332,6 +332,8 @@ screenshot. Click its widgets with `uiclick=x/y`.
 
 Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.
 
+The window for a language's European discs (`host::ask_language_discs`) has the same test variable: start with `--language french` (or `language = french` in `imoq.ini`) and no `languages/` beside the game, from a folder without those discs. The paths go in their volumes' rows, `setup-screen.bmp` shows the window before and `setup-chosen.bmp` after, and it answers **Use this language** when the discs allow it and **Stay in English** when they don't. Check no disc, the US one, Quarantine alone, all four, and a start after each (no window: `languages/discs.txt` remembers the paths). An empty `languages/choose.txt` is what PC Settings' Language discs leaves to open the window again.
+
 ### Windows
 
 Run from a writable directory with the matching DLLs. For WSL, pass `--windows` to the runner. When launching a Windows executable yourself from WSL, list the needed environment variables in `WSLENV` and use Windows paths.

@@ -7,6 +7,7 @@
 
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/language.h"
 #endif
 
 #include <algorithm>
@@ -324,9 +325,17 @@ struct Facts {
     bool fresh = false;
     bool base = false, marker = false, iso = false, iso_set = false;
     uint64_t base_size = 0;
+    bool ask_discs = false;   // (the next start asks for the language's discs)
+    int language_volumes = 0; // (the volumes the language's pack has)
 };
 Facts g_facts;
 bool g_mods_stale = true; // the mods' list to be read again
+
+bool english()
+{
+    const std::string l = config::get("language");
+    return l.empty() || l == "english";
+}
 
 const Facts& facts()
 {
@@ -338,6 +347,14 @@ const Facts& facts()
         g_facts.marker = exists(config::rebuild_marker());
         g_facts.iso = exists(config::path("iso"));
         g_facts.iso_set = set.empty() ? g_facts.iso : exists(set);
+        g_facts.ask_discs = !english() && exists(config::language_discs_marker());
+        g_facts.language_volumes = 0;
+#ifdef IMOQ_HAVE_ASSETS
+        if (const std::string language = config::get("language"); assets::language_index(language) >= 0) {
+            const auto have = assets::language_pack_volumes(std::filesystem::u8path(config::path("folder")) / "languages" / std::filesystem::u8path(language + ".zip"));
+            g_facts.language_volumes = static_cast<int>(std::count(have.begin(), have.end(), true));
+        }
+#endif
         g_facts.fresh = true;
     }
     return g_facts;
@@ -420,7 +437,7 @@ int mods_shown()
 
 bool restart_pending()
 {
-    return ini_restart_pending() || rebuild_asked() || mods_pending();
+    return ini_restart_pending() || rebuild_asked() || facts().ask_discs || mods_pending();
 }
 
 bool g_confirm_rebuild = false; // ("press again")
@@ -608,11 +625,38 @@ const Row* rows_of(int page, int* n)
     return nullptr;
 }
 
+// ---- the Game page's Language discs: the next start asks for the language's European disc images
+// (host::ask_language_discs), to add the volumes it lacks ----
+
+void language_discs_row(char* label, int label_size, char* value, int value_size)
+{
+    copy(label, label_size, TRG("options.language_discs", "Language discs"));
+    char v[48];
+    std::snprintf(v, sizeof v, TRG("options.d_of_4_volumes", "%d of 4 volumes"), facts().language_volumes);
+    copy(value, value_size, facts().ask_discs ? TRG("options.asked_on_restart", "Asked on restart") : english() ? TRG("options.not_needed", "Not needed") : v);
+}
+
+int language_discs_step()
+{
+    const std::filesystem::path marker = std::filesystem::u8path(config::language_discs_marker());
+    std::error_code ec;
+    if (facts().ask_discs) {
+        std::filesystem::remove(marker, ec); // (pressed again: not now)
+        return 1;
+    }
+    if (english() || facts().language_volumes == 4 || marker.empty()) {
+        return 0;
+    }
+    std::filesystem::create_directories(marker.parent_path(), ec);
+    std::ofstream(marker) << "The next start asks for the European disc images of the game's language.\n";
+    return 1;
+}
+
 // ---- Display and Game: a list too long for the window (16 rows) comes in pages, as the lobby's
 // games do: a last row, More, steps through them ----
 
 struct Item {
-    enum { kNone, kRow, kIni, kMore, kRestart } what = kNone;
+    enum { kNone, kRow, kIni, kDiscs, kMore, kRestart } what = kNone;
     const Row* row = nullptr;
     const IniRow* ini = nullptr;
 };
@@ -632,6 +676,9 @@ const std::vector<Item>& list_of(int page)
         };
         if (p == PC_DT_PAGE_GAME) {
             ini(game_rows(), nullptr);
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+            v.insert(v.begin() + 1, { Item::kDiscs }); // (after Language)
+#endif
             return v;
         }
         // Display: the window and the picture first, then how it's drawn.
@@ -830,7 +877,7 @@ extern "C" int imoq_dt_kind(int page, int i)
         return i < mods_shown() ? PC_DT_CHOICE : PC_DT_ACTION;
     }
     const Item it = item_at(page, i);
-    return it.what == Item::kIni ? it.ini->kind : it.what == Item::kRestart ? PC_DT_ACTION : PC_DT_CHOICE;
+    return it.what == Item::kIni ? it.ini->kind : it.what == Item::kRestart || it.what == Item::kDiscs ? PC_DT_ACTION : PC_DT_CHOICE;
 }
 
 extern "C" int imoq_dt_text_max(int, int)
@@ -900,6 +947,10 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
         restart_row(label, label_size, value, value_size);
         return;
     }
+    if (it.what == Item::kDiscs) {
+        language_discs_row(label, label_size, value, value_size);
+        return;
+    }
     if (it.what == Item::kMore) {
         copy(label, label_size, TRG("options.more", "More"));
         copy(value, value_size, PC_LocFormat(TRG("options.page_0_of_1", "page {0} of {1}"), { std::to_string(g_list_page + 1), std::to_string(split_of(page).pages) }));
@@ -956,6 +1007,9 @@ static int step_impl(int page, int i, int dir)
     if (it.what == Item::kRestart) {
         config::request_restart(); // (the host quits, and the game starts again: port/main.cpp)
         return 1;
+    }
+    if (it.what == Item::kDiscs) {
+        return language_discs_step();
     }
     if (!dir) {
         return 0;

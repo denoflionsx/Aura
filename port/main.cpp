@@ -50,6 +50,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <atomic>
 #include <chrono>
@@ -1179,26 +1180,84 @@ int main(int argc, char** argv)
 #ifdef IMOQ_BUILD_GAME
     // The text in another language: read before the mods change the tables, put in after them.
     if (disc && !args.language.empty() && args.language != "english" && args.unpack.empty()) {
-        std::string why;
-        bool ok = busy("Reading the game's text", [&] {
-            std::error_code ec;
-            const std::filesystem::path here = std::filesystem::u8path(ps2::exe_dir());
-            std::vector<std::filesystem::path> folders = { here, here / "isos" };
-            for (std::string p : args.isos.empty() ? std::vector<std::string> { args.iso } : args.isos) {
-                std::filesystem::path folder = std::filesystem::absolute(std::filesystem::u8path(p), ec).parent_path();
-                if (!ec && !folder.empty()) {
-                    folders.push_back(folder);
+        std::error_code ec;
+        const std::filesystem::path here = std::filesystem::u8path(ps2::exe_dir()), languages = here / "languages";
+        const std::filesystem::path pack = languages / std::filesystem::u8path(args.language + ".zip");
+        std::vector<std::filesystem::path> folders = { here, here / "isos" };
+        for (std::string p : args.isos.empty() ? std::vector<std::string> { args.iso } : args.isos) {
+            std::filesystem::path folder = std::filesystem::absolute(std::filesystem::u8path(p), ec).parent_path();
+            if (!ec && !folder.empty()) {
+                folders.push_back(folder);
+            }
+        }
+        // The disc images chosen in an earlier start, for the next language too.
+        const std::filesystem::path list = languages / "discs.txt";
+        std::vector<std::string> chosen;
+        std::ifstream known(list);
+        for (std::string line; std::getline(known, line);) {
+            if (!line.empty()) {
+                chosen.push_back(line);
+            }
+        }
+        known.close();
+        bool ask = std::filesystem::remove(std::filesystem::u8path(host::config::language_discs_marker()), ec); // (PC Settings, Game, Language discs)
+        const bool known_language = assets::language_index(args.language) >= 0;
+        if (known_language) {
+            PC_LocLoadLanguage(assets::language_index(args.language), false); // (the port's own text too: the windows' now, for the one below)
+        }
+        std::string why, problem; // (what language_load says, for the log; what the window says)
+        bool ok = false, declined = false;
+        while (!ok) {
+            const std::array<bool, 4> have = assets::language_pack_volumes(pack);
+            std::array<std::string, 4> discs = assets::language_find_discs(folders, chosen);
+            host::DiscAnswer answer = host::DiscAnswer::Use;
+            if (known_language && (ask || !problem.empty() || (!have[3] && discs[3].empty()))) {
+                answer = host::ask_language_discs(have, &discs, problem);
+                if (answer == host::DiscAnswer::Closed) {
+                    host::shutdown();
+                    std::fflush(nullptr);
+                    std::_Exit(0);
+                }
+                if (answer == host::DiscAnswer::No && (!have[3] || !problem.empty())) {
+                    declined = true;
+                    break;
+                }
+                if (answer == host::DiscAnswer::Use) {
+                    chosen.clear();
+                    for (const std::string& d : discs) {
+                        if (!d.empty()) {
+                            chosen.push_back(std::filesystem::absolute(std::filesystem::u8path(d), ec).u8string());
+                        }
+                    }
+                    std::filesystem::create_directories(languages, ec);
+                    std::ofstream out(list, std::ios::trunc);
+                    for (const std::string& d : chosen) {
+                        out << d << '\n';
+                    }
                 }
             }
-            return assets::language_load(args.language, here / "languages" / std::filesystem::u8path(args.language + ".zip"), folders, &why) ? 1 : 0;
-        });
+            ask = false;
+            ok = busy("Reading the game's text", [&] { return assets::language_load(args.language, pack, folders, chosen, &why) ? 1 : 0; }) == 1;
+            if (!ok) {
+                ps2_log("[language] %s", why.c_str());
+                problem = TR("discs.the_text_couldnt_be_read", "The text couldn't be read from the disc images (imoq.log says more).");
+                if (!known_language || answer == host::DiscAnswer::Unavailable) {
+                    break;
+                }
+            }
+        }
         if (!ok) {
-            ps2_log("[language] %s", why.c_str());
-            host::show_error("Aura", why + "\n\nThe game starts in English.");
+            if (declined) {
+                ps2_log("[language] no European disc chosen: the game stays in English");
+            }
+            else {
+                host::show_error("Aura", why + "\n\nThe game starts in English.");
+            }
+            PC_LocLoadLanguage(-1, false);
             host::config::set("language", "");
         }
         else {
-            PC_LocLoadLanguage(assets::language_index(args.language)); // (the port's own text too; mods' LANG/ go over it)
+            PC_LocLoadLanguage(assets::language_index(args.language), true); // (mods' LANG/ go over both)
         }
     }
 #endif
