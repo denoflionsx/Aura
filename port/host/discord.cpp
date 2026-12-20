@@ -489,10 +489,11 @@ std::string activity(const Status& s, long long since, unsigned nonce)
 {
     // (Discord shows a party only with an id: one that says nothing, this game's own)
     static const std::string party_id = "aura-" + std::to_string(std::random_device {}()) + std::to_string(std::random_device {}());
-    // (and a Join button only with a party: alone, 1 of 3)
+    // (and a Join button only with a party: alone, 1 of 3. One not said to be public may only be asked
+    // to join, and where no platform is named, an app that can't join shows no button and no reason)
     const std::string party = s.party <= 1 && s.join.empty() ? std::string()
                                                              : ",\"party\":{\"id\":" + quoted(party_id) + ",\"size\":[" + std::to_string(std::max(s.party, 1)) + ","
-            + std::to_string(std::max(s.party, online::kPartyMax)) + "]}";
+            + std::to_string(std::max(s.party, online::kPartyMax)) + "]" + (s.join.empty() ? "" : ",\"privacy\":1") + "}";
 #ifdef _WIN32
     const unsigned long pid = GetCurrentProcessId();
 #else
@@ -500,7 +501,7 @@ std::string activity(const Status& s, long long since, unsigned nonce)
 #endif
     return "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + std::to_string(pid) + ",\"activity\":{\"details\":" + quoted(s.details)
         + (s.state.empty() ? "" : ",\"state\":" + quoted(s.state)) + ",\"timestamps\":{\"start\":" + std::to_string(since) + "}"
-        + party + (s.join.empty() ? "" : ",\"secrets\":{\"join\":" + quoted(s.join) + "}") + ",\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
+        + party + (s.join.empty() ? "" : ",\"secrets\":{\"join\":" + quoted(s.join) + "},\"supported_platforms\":[\"desktop\"]") + ",\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
 }
 
 void run()
