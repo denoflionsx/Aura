@@ -185,7 +185,7 @@ SUI.DEFAULTS = {
     fct = true, fct_size = 1.4, crit_scale = 1.5, fct_time = 1.1, fct_misses = true, fct_heals = true,
     fct_party_hits = true, plates = true, plate_party = false, plate_width = 90, plate_distance = 3000,
     plate_dead = false, arrow = true, raise = 40, plate_lift = 140,
-    npc_names = true, npc_distance = 1500, npc_roles = true, player_names = true, player_info = true,
+    npc_names = true, npc_distance = 1500, player_distance = 0, npc_roles = true, player_names = true, player_info = true,
   },
   fonts = {  -- a font for each kind of text (08_fonts.lua); family 1 is the game's own
     text = { family = 1, bold = false }, names = { family = 1, bold = false },

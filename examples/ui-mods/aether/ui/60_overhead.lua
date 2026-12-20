@@ -138,15 +138,20 @@ end
 local function draw_npc_names(dl)
   local o = settings.overhead
   for _, n in ipairs(game.npcs or {}) do
+    local player = n.kind == "player"
+    -- (players have their own reach, any by default, as the party's names
+    -- have none: the people's limit is for townsfolk)
+    -- (the town's own player characters, with no peer, go by the people's)
+    local reach = (player and n.peer) and (o.player_distance or 0) or o.npc_distance
     if n.on_screen and n.x and n.y and n.name and n.name ~= ""
-      and (o.npc_distance <= 0 or (n.distance or 0) <= o.npc_distance) then
-      local player = n.kind == "player"
-      if (player and o.player_names) or (not player and o.npc_names) then draw_person(dl, n, n.x, n.y, player, n.targeted) end
+      and (reach <= 0 or (n.distance or 0) <= reach) then
+      -- (online players' names are the game's while some can't be placed)
+      if (player and o.player_names and not (n.peer and SUI.players_unplaced)) or (not player and o.npc_names) then draw_person(dl, n, n.x, n.y, player, n.targeted) end
     end
   end
   -- Party members who are online players (game.npcs leaves the party out):
   -- over their heads, with what game.players has on them.
-  if type(game.players) ~= "table" or not o.player_names then return end
+  if type(game.players) ~= "table" or not o.player_names or SUI.players_unplaced then return end
   local by = {}
   for _, p in ipairs(game.players) do if p.name then by[p.name] = p end end
   local tkey = SUI.ckey(game.target)
@@ -169,7 +174,19 @@ on("frame", function()
   local on_ = settings.global.enabled
   -- (by pcall: a runtime without the part refuses it)
   pcall((on_ and o.npc_names) and hud.hide or hud.show, "npc_names")
-  pcall((on_ and o.player_names) and hud.hide or hud.show, "player_names")
+  -- Online players in this town that game.npcs doesn't list have no
+  -- position for Aether to draw at: while there are any, the game's own
+  -- names over players stay up (all of them, so none is named twice).
+  local unplaced = false
+  if on_ and o.player_names and game.place and game.place.kind == "town" and type(game.players) == "table" then
+    local listed = {}
+    for _, n in ipairs(game.npcs or {}) do if n.name then listed[n.name] = true end end
+    for _, p in ipairs(game.players) do
+      if p.area == "town" and not p.in_party and p.name and not listed[p.name] then unplaced = true; break end
+    end
+  end
+  SUI.players_unplaced = unplaced
+  pcall((on_ and o.player_names and not unplaced) and hud.hide or hud.show, "player_names")
 end)
 
 -- The arrow: at the edge of the picture, pointing to a target that's off it.
@@ -233,8 +250,10 @@ function SUI.overhead_page(o)
   if o.npc_names then chk(o, "npc_roles", "Shops' and keepers' roles under their names") end
   chk(o, "player_names", "Names over online players (in the party or not)")
   if o.player_names then chk(o, "player_info", "Their level, class and HP") end
-  if o.npc_names or o.player_names then sldi(o, "npc_distance", "People: only within (game units, 0 = any)", 0, 10000) end
+  if o.npc_names then sldi(o, "npc_distance", "People: only within (game units, 0 = any)", 0, 10000) end
+  if o.player_names then sldi(o, "player_distance", "Players: only within (game units, 0 = any)", 0, 10000) end
   sldi(o, "raise", "Height above the character (pixels)", 0, 200)
   ui.spacing(); ui.text("Target arrow")
   chk(o, "arrow", "An arrow at the screen's edge when the target is off it")
 end
+
