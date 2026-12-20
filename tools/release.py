@@ -107,10 +107,10 @@ def smoke(out, game, server, args):
     runner_dir.mkdir()
     (runner_dir / "imoq.ini").write_text("update-check = false\ndiscord = off\n", encoding="utf-8")
     log = work / "server.log"
-    env = dict(os.environ, IMOQ_MMO_TEST_MERCY="1", IMOQ_STORY_SAVES=str(work / "saves"))
+    env = dict(os.environ, IMOQ_MMO_TEST_MERCY="1", IMOQ_NET_LOCAL="1", IMOQ_STORY_SAVES=str(work / "saves"))
     wsl = windows and os.name != "nt"
     if wsl:
-        env["WSLENV"] = env.get("WSLENV", "") + ":IMOQ_MMO_TEST_MERCY/w"
+        env["WSLENV"] = env.get("WSLENV", "") + ":IMOQ_MMO_TEST_MERCY/w:IMOQ_NET_LOCAL/w"
     command = [host / ("imoq_mmo" + suffix), "--base", "base.zip", "--data", "data", "--bind", "127.0.0.1", "--no-websocket", "--no-update-check", "--port", str(SMOKE_PORT), "--name", "Smoke"]
     with log.open("wb") as output:
         server = subprocess.Popen(command, cwd=host, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, env=env)
