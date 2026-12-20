@@ -1,6 +1,6 @@
 //! The server's messages to Discord (docs/mmo-admins.md, "Messages to Discord"): `webhook`, a channel
-//! for everyone (open and closed, the story's milestones; who comes and goes with `webhook-joins`),
-//! and `staff-webhook`, one for the staff (what they did, sign-ins to the panel, faults).
+//! for everyone (open and closed; who comes and goes with `webhook-joins`), `progress-webhook`, one for
+//! the players' milestones in the story (in everyone's when there's none), and `staff-webhook`, one for the staff (what they did, sign-ins to the panel, faults).
 //!
 //! Whoever has a webhook's address can post there, so it's a secret: no log line, error or command
 //! line of another program has it (curl reads it from its standard input). Addresses of players and
@@ -296,6 +296,7 @@ impl Channel {
 #[derive(Default)]
 pub struct Hooks {
     all: Option<Channel>,
+    progress: Option<Channel>,
     staff: Option<Channel>,
     joins: bool,
     said: BTreeMap<String, Instant>,
@@ -307,13 +308,12 @@ impl Hooks {
     pub fn open(args: &super::Args) -> Hooks {
         let all = args.webhook.as_ref().map(|a| Channel::open("webhook", a, &args.name));
         let staff = args.staff_webhook.as_ref().map(|a| Channel::open("staff webhook", a, &args.name));
-        match (&all, &staff) {
-            (None, None) => {}
-            (Some(_), None) => log("discord: messages go to the webhook"),
-            (None, Some(_)) => log("discord: messages go to the staff webhook"),
-            _ => log("discord: messages go to the webhook and the staff webhook"),
+        let progress = args.progress_webhook.as_ref().map(|a| Channel::open("progress webhook", a, &args.name));
+        let on: Vec<&str> = [(&all, "the webhook"), (&progress, "the progress webhook"), (&staff, "the staff webhook")].into_iter().filter(|c| c.0.is_some()).map(|c| c.1).collect();
+        if !on.is_empty() {
+            log(&format!("discord: messages go to {}", on.join(" and ")));
         }
-        Hooks { all, staff, joins: args.webhook_joins, ..Default::default() }
+        Hooks { all, progress, staff, joins: args.webhook_joins, ..Default::default() }
     }
 
     /// A test's: none sent, all kept.
@@ -331,6 +331,12 @@ impl Hooks {
         if let Some(c) = &self.all {
             c.say(text);
         }
+    }
+
+    /// What players got done: to its own channel, or everyone's when it has none.
+    fn progress(&mut self, text: &str) {
+        let Some(c) = &self.progress else { return self.tell(text) };
+        c.say(text);
     }
 
     /// To the staff's.
@@ -355,7 +361,7 @@ impl Hooks {
     /// The server stops: the last messages go, within a few seconds.
     pub fn close(&mut self) {
         let until = Instant::now() + LAST;
-        let ends: Vec<Receiver<()>> = [self.all.take(), self.staff.take()].into_iter().flatten().map(|c| c.done).collect(); // (their lines closed)
+        let ends: Vec<Receiver<()>> = [self.all.take(), self.progress.take(), self.staff.take()].into_iter().flatten().map(|c| c.done).collect(); // (their lines closed)
         for e in ends {
             let _ = e.recv_timeout(until.saturating_duration_since(Instant::now()));
         }
@@ -428,13 +434,13 @@ impl Server {
         let Some(last) = who.pop() else { return };
         let who = if who.is_empty() { last } else { format!("{} and {last}", who.join(", ")) };
         let boss = self.tables.bosses.get(code as usize).and_then(|p| p.base.name.clone()).map_or("a story boss".into(), |n| format!("||{}||", plain(&n)));
-        self.hooks.tell(&format!("{who} defeated {boss}"));
+        self.hooks.progress(&format!("{who} defeated {boss}"));
     }
 
     pub(super) fn told_volume(&mut self, peer: Peer, volume: i32) {
         if let Some(c) = self.conns.get(&peer) {
             let text = format!("{} finished Vol. {volume}", bold(Self::shown(c)));
-            self.hooks.tell(&text);
+            self.hooks.progress(&text);
         }
     }
 }
@@ -497,6 +503,28 @@ mod tests {
         drop(tx);
         assert!(next().ends_with("the end"));
         t.join().unwrap();
+    }
+
+    #[test]
+    fn milestones_go_to_their_own_channel_or_everyones() {
+        for own in [true, false] {
+            let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let to = |what: &'static str| {
+                let h = heard.clone();
+                Some(Channel::with(what, move |t| {
+                    h.lock().unwrap().push((what, t.to_string()));
+                    Sent::Yes
+                }))
+            };
+            let mut h = Hooks { all: to("all"), progress: if own { to("progress") } else { None }, staff: to("staff"), ..Default::default() };
+            h.tell("open");
+            h.progress("Skeith");
+            h.close();
+            let mut l = heard.lock().unwrap().clone();
+            l.sort();
+            let want: &[(&str, &str)] = if own { &[("all", "open"), ("progress", "Skeith")] } else { &[("all", "open\nSkeith")] };
+            assert_eq!(l.iter().map(|x| (x.0, x.1.as_str())).collect::<Vec<_>>(), want);
+        }
     }
 
     #[test]
