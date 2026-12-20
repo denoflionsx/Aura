@@ -425,6 +425,7 @@
   "options.window_hint": "Set the window size at startup.",
   "options.window_size": "Window size",
   "options.winter": "Winter",
+  "options.without_both": "Without both",
   "options.without_the_area": "Without the area",
   "options.without_the_server": "Without the server",
   "options.zoom_hint": "Scroll up to zoom in and down to zoom out.",
