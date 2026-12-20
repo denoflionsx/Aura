@@ -486,6 +486,23 @@ struct Joint {
     pos: V3,
 }
 
+/// The row of the chin, from how far `front` the body's middle comes at each row (up to `last`):
+/// from the throat (the furthest back between rows `a` and `b`) up, where it's come halfway out to
+/// the face, which is at most `reach` rows up, and no higher than where the jaw, once out, goes
+/// straight up for `level` rows.
+fn chin_row(front: impl Fn(usize) -> Option<usize>, a: usize, b: usize, last: usize, reach: usize, level: usize) -> Option<usize> {
+    let (jt, ft) = (a..=b.max(a)).filter_map(|j| front(j).map(|f| (j, f))).min_by_key(|&(j, f)| (f, std::cmp::Reverse(j)))?;
+    let up = || jt..=(jt + reach).min(last);
+    let face = up().filter_map(&front).max()?;
+    // (a face stands out from its throat by a few voxels at least)
+    if face < ft + 3 {
+        return None;
+    }
+    let halfway = up().find(|&j| front(j).is_some_and(|f| 2 * (f - ft.min(f)) >= face - ft))?;
+    let jaw = (jt..halfway).find(|&j| front(j).is_some_and(|f| f >= ft + 3 && (j..=j + level).all(|k| front(k).is_some_and(|n| n <= f + 1))));
+    Some(jaw.unwrap_or(halfway))
+}
+
 /// Gives `model` a skeleton and weights; returns notes on what was assumed.
 pub fn rig(model: &mut Model) -> Result<Vec<String>, String> {
     let debug = std::env::var_os("IMOQ_IMPORT_BONES").is_some();
@@ -1151,7 +1168,9 @@ pub fn rig(model: &mut Model) -> Result<Vec<String>, String> {
     // The chin, where the head turns: seen from the side, the front of the body's middle goes
     // back from the chest to the throat and comes out again at the jaw; the chin is where it has
     // come halfway out to the face. (The narrowest slice is the throat on a slim neck, but on a
-    // heavy one under a wide collar it lay across the face, at the nose.)
+    // heavy one under a wide collar it lay across the face, at the nose.) Goggles, a visor or a
+    // hood's brim stand out further than the face, and halfway out to them was above the eyes: the
+    // chin is no higher than where the jaw, once out, goes straight up.
     let chin = {
         let front = |j: usize| -> Option<usize> {
             let mut best = None;
@@ -1166,17 +1185,9 @@ pub fn rig(model: &mut Model) -> Result<Vec<String>, String> {
             best
         };
         let (a, b) = (row_of(shoulder_y + 0.02), row_of(top - 0.07));
-        let throat = (a..=b.max(a)).filter_map(|j| front(j).map(|f| (j, f))).min_by_key(|&(j, f)| (f, std::cmp::Reverse(j)));
-        throat.and_then(|(jt, ft)| {
-            let reach = ((0.12 * h / g.cell) as usize).max(2);
-            let face = (jt..=(jt + reach).min(g.n[1] - 1)).filter_map(front).max()?;
-            // (a face stands out from its throat by a few voxels at least)
-            if face < ft + 3 {
-                return None;
-            }
-            let j = (jt..=(jt + reach).min(g.n[1] - 1)).find(|&j| front(j).is_some_and(|f| 2 * (f - ft.min(f)) >= face - ft))?;
-            Some(frac_of_row(j))
-        })
+        let reach = ((0.12 * h / g.cell) as usize).max(2);
+        let level = ((0.025 * h / g.cell) as usize).max(2);
+        chin_row(front, a, b, g.n[1] - 1, reach, level).map(frac_of_row)
     };
     if debug {
         eprintln!("volrig: {} core voxels of {:?}; crotch {crotch:.3} shoulders {shoulder_y:.3} neck {neck:.3} chin {chin:?} top {top:.3} (height {h:.1})", nc, g.n);
@@ -1584,4 +1595,23 @@ pub fn rig(model: &mut Model) -> Result<Vec<String>, String> {
     }
     model.bones = joints.iter().map(|j| Bone { name: j.name.to_string(), parent: j.parent, world: math::trans(j.pos) }).collect();
     Ok(notes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chin(rows: &[usize]) -> Option<usize> {
+        chin_row(|j| rows.get(j).map(|f| f + 20), 0, rows.len() - 4, rows.len() - 1, 19, 4)
+    }
+
+    #[test]
+    fn goggles_are_not_the_face() {
+        // (two cats, measured: a bare face, and goggles far out over the brow)
+        let bare = [0, 4, 5, 6, 6, 6, 6, 6, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9, 9, 9, 8, 5, 4];
+        let goggles = [0, 2, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 4, 9, 10, 11, 11, 11, 10, 9];
+        assert_eq!(chin(&bare), Some(2));
+        assert_eq!(chin(&goggles), Some(2));
+        assert_eq!(chin(&[0, 1, 1, 2, 2, 2, 2, 2]), None);
+    }
 }
