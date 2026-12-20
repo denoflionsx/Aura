@@ -23,6 +23,7 @@
   "options.data": "Daten",
   "options.depth_of_field": "Tiefenschärfe",
   "options.disc_image": "Disc-Image",
+  "options.discord_status": "Discord-Status",
   "options.display": "Anzeige",
   "options.dynamic_timestep": "Dyn. Zeitschritt",
   "options.entering_town": "Beim Betreten",
@@ -110,6 +111,7 @@
   "options.window_and_picture": "Fenster und Bild",
   "options.window_size": "Fenstergröße",
   "options.window_x_0": "Fenster x{0}",
+  "options.without_the_area": "Ohne das Gebiet",
   "options.your_own": "Eigener",
   "saves.create_new_imoq_save_data": "Neue IMOQ-Speicherdaten anlegen?\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "Keine IMOQ-Speicherdaten gefunden.\u0000Alle vier Teile nutzen\u0000dieselben Speicherdaten.\u0000\u0000"

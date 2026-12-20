@@ -23,6 +23,7 @@
   "options.data": "Données",
   "options.depth_of_field": "Prof. de champ",
   "options.disc_image": "Image disque",
+  "options.discord_status": "Statut Discord",
   "options.display": "Affichage",
   "options.dynamic_timestep": "Pas dynamique",
   "options.entering_town": "En arrivant en ville",
@@ -110,6 +111,7 @@
   "options.window_and_picture": "fenêtre et image",
   "options.window_size": "Taille fenêtre",
   "options.window_x_0": "Fenêtre x{0}",
+  "options.without_the_area": "Sans le lieu",
   "options.your_own": "Le tien",
   "saves.create_new_imoq_save_data": "Créer une sauvegarde IMOQ ?\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "Aucune sauvegarde IMOQ trouvée.\u0000Les quatre volumes partagent\u0000les mêmes sauvegardes.\u0000\u0000"

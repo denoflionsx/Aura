@@ -3,6 +3,7 @@
 #include "ps2/packet_census.h"
 #include "ps2/gs.h"
 #include "ps2/game_hooks.h"
+#include "ps2/presence.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/kernel.h"
 #include "ps2/memory.h"
@@ -319,6 +320,7 @@ int sceGsSwapDBuff(void* dbuff, int id)
     imoq_appearance_poll();
     imoq_drain_poll();
     imoq_debug_items_poll();
+    ps2::presence_poll(); // (the player's Discord status: port/ps2/presence.cpp)
     ps2::ui_state_poll(); // (UI mods' snapshot, while they draw: port/ps2/ui_state.cpp)
     // IMOQ_HASH_SWAPS=a,b,...: logs a hash of EE RAM at those game frames (determinism checks).
     static const char* hash_swaps = std::getenv("IMOQ_HASH_SWAPS");

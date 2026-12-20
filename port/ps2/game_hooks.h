@@ -44,6 +44,8 @@ typedef struct imoq_game_hooks {
     int (*scene_report)(char* buf, int size);
     /* port/ps2/ui_state.cpp, each buffer swap while UI mods draw: the snapshot they read */
     void (*ui_state)(struct imoq_ui_state* out);
+    /* port/ps2/presence.cpp: what the player's Discord status says */
+    void (*presence)(struct imoq_presence* out);
 } imoq_game_hooks;
 
 /* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
@@ -78,6 +80,7 @@ int imoq_warp_info(int* here, int* points, int max, int* busy);
 void imoq_give_item(int category, int id, int count);
 int imoq_scene_report(char* buf, int size);
 int imoq_fill_ui_state(struct imoq_ui_state* out); /* 0 without the hook */
+int imoq_fill_presence(struct imoq_presence* out); /* ... */
 
 #ifdef __cplusplus
 }

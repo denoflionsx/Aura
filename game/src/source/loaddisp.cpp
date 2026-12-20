@@ -424,5 +424,44 @@ int ccLoadDispCheck()
     return 0;
 }
 
+// Where Kite is, as these screens name it: the server's letter, then the town or the area's keywords
+// (port/game/presence.cpp). 0: not known yet.
+int PC_PlaceName(char* out, int size)
+{
+    const char* part[4] = { "", 0, 0, 0 };
+    if (!worldman || game->server < 0 || game->server >= 6) {
+        return 0;
+    }
+    part[0] = serverNameTbl[game->server];
+    if (game->area == 0) {
+        int town = worldman->GetTownType();
+        if (town < 0 || town >= 6) {
+            return 0;
+        }
+        part[1] = townNameTbl[town * 3 + 1];
+    }
+    else {
+        const int ids[3] = { worldman->A, worldman->B, worldman->C };
+        for (int i = 0; i < 3; i++) {
+            WORDPARAM* w = worldman->wordparam && ids[i] >= 0 && ids[i] < 480 ? worldman->GetWordParamPtr(ids[i]) : 0;
+            if (!w || !w->word) {
+                return 0;
+            }
+            part[i + 1] = w->word;
+        }
+    }
+    int n = 0;
+    for (int i = 0; i < 4 && part[i]; i++) {
+        if (i && n < size - 1) {
+            out[n++] = ' ';
+        }
+        for (const char* s = part[i]; *s && n < size - 1; s++) {
+            out[n++] = *s;
+        }
+    }
+    out[n] = 0;
+    return 1;
+}
+
 #include "pc_text.h"
 #include "source/loaddisp_registry.inc" // (the asset overlay's text patching)

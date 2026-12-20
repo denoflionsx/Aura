@@ -163,6 +163,15 @@ int imoq_fill_ui_state(struct imoq_ui_state* out)
     return 1;
 }
 
+int imoq_fill_presence(struct imoq_presence* out)
+{
+    if (!HOOK(presence)) {
+        return 0;
+    }
+    g_game->presence(out);
+    return 1;
+}
+
 int imoq_warp_info(int* here, int* points, int max, int* busy)
 {
     if (HOOK(warp_info)) {

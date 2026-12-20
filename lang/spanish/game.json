@@ -23,6 +23,7 @@
   "options.data": "Datos",
   "options.depth_of_field": "Prof. de campo",
   "options.disc_image": "Imagen de disco",
+  "options.discord_status": "Estado en Discord",
   "options.display": "Pantalla",
   "options.dynamic_timestep": "Paso dinámico",
   "options.entering_town": "Al entrar al pueblo",
@@ -110,6 +111,7 @@
   "options.window_and_picture": "ventana e imagen",
   "options.window_size": "Tamaño ventana",
   "options.window_x_0": "Ventana x{0}",
+  "options.without_the_area": "Sin el lugar",
   "options.your_own": "El tuyo",
   "saves.create_new_imoq_save_data": "¿Crear datos guardados de IMOQ?\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "No hay datos guardados de IMOQ.\u0000Los cuatro volúmenes comparten\u0000los mismos datos.\u0000\u0000"

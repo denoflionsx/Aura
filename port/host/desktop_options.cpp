@@ -2,6 +2,7 @@
 #include "include/pc_loc.h"
 
 #include "host/config_file.h"
+#include "host/discord.h"
 #include "host/host.h"
 #include "host/settings.h"
 
@@ -249,6 +250,7 @@ const std::vector<IniRow>& game_rows()
         { TRGN("options.smooth_run_cycles", "Smooth run cycles"), "smooth-running", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr },
         { TRGN("options.party_orders", "Party orders"), "party-orders", { { TRGN("options.kept", "Kept"), "" }, { TRGN("options.original", "Original"), "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
         { TRGN("options.room_changes", "Room changes"), "room-changes", { { TRGN("options.original_rooms", "Original"), "" }, { TRGN("options.quick", "Quick"), "quick" }, { TRGN("options.instant", "Instant"), "instant" } }, false, PC_DT_CHOICE, nullptr },
+        { TRGN("options.discord_status", "Discord status"), "discord", { { TRGN("options.on", "On"), "" }, { TRGN("options.without_the_area", "Without the area"), "no-area" }, { TRGN("options.off", "Off"), "off" } }, false, PC_DT_CHOICE, nullptr }, // (port/host/discord.cpp)
         { TRGN("options.tester_report", "Tester report"), "gpu-report", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
     };
 #ifdef __EMSCRIPTEN__
@@ -676,6 +678,9 @@ const std::vector<Item>& list_of(int page)
         };
         if (p == PC_DT_PAGE_GAME) {
             ini(game_rows(), nullptr);
+            if (!discord::available()) {
+                v.erase(std::remove_if(v.begin(), v.end(), [](const Item& i) { return std::string_view(i.ini->key) == "discord"; }), v.end());
+            }
 #if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
             v.insert(v.begin() + 1, { Item::kDiscs }); // (after Language)
 #endif

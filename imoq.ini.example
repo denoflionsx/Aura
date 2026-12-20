@@ -28,6 +28,7 @@
 
 # quick-pickup = false         ; skip the item box when a pickup fits
 # auto-attack = false          ; toggle with R or L1 + R3
+# discord = on                 ; your status on Discord: where you are, your level and party; no-area, or off
 # party-orders = kept         ; original lets skill orders expire
 
 # Debugging

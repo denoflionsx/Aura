@@ -3,6 +3,7 @@
 #include "include/pc_frames.h"
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
+#include "host/discord.h"
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
@@ -231,7 +232,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "quick-pickup" || key == "auto-attack" || key == "party-orders" || key == "room-changes" || key == "smooth-running" || key == "title-logo") {
+        if (key == "quick-pickup" || key == "auto-attack" || key == "party-orders" || key == "room-changes" || key == "smooth-running" || key == "title-logo" || key == "discord") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
@@ -1358,6 +1359,8 @@ int main(int argc, char** argv)
     game.version = IMOQ_GAME_HOOKS_VERSION;
     imoq_game_register(&game);
     imoq_set_game(&game);
+    const bool automated = args.frames >= 0 || ps2::deterministic() || std::getenv("IMOQ_INPUT");
+    host::discord::start(automated); // (the player's status on Discord)
     ps2_log("[host] game: %s", game.name ? game.name : "?");
     if (!ps2::deterministic()) {
         ps2::kernel_boot(game.game_main);

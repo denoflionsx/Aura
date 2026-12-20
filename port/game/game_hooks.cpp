@@ -19,6 +19,7 @@ int game_warp_info(int* here, int* points, int max, int* busy);
 void game_give_item(int category, int id, int count);
 int game_scene_report(char* buf, int size); // scene_report.cpp
 void game_ui_state(struct imoq_ui_state* out); // ui_state.cpp
+void game_presence(struct imoq_presence* out); // presence.cpp
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
@@ -39,4 +40,5 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->give_item = game_give_item;
     h->scene_report = game_scene_report;
     h->ui_state = game_ui_state;
+    h->presence = game_presence;
 }

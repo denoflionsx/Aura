@@ -216,7 +216,7 @@ void test_gate()
         if (ccTestWorld->command(imoq::TestCommand::AddMember, 0) == 3) {
             return; // (the last one still loading: id 0 is refused, but asks)
         }
-        for (; next_id < 32; next_id++) {
+        for (; next_id < imoq::kTotalCharacterCount; next_id++) { // (bit 31 is an event's mark, no member)
             if ((saveData->partyMemberCall & (1 << next_id)) && ccPartyManager.CheckMemberID(next_id) == -1) {
                 const int r = ccTestWorld->command(imoq::TestCommand::AddMember, next_id);
                 ps2_log("[warp] IMOQ_TEST_PARTY_ADD: member %d: %d", next_id, r);
