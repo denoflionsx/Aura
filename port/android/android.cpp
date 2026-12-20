@@ -1,6 +1,7 @@
 #include "android/android.h"
 
 #include "log_file.h"
+#include "ps2/zip.h"
 
 #include <SDL3/SDL.h>
 #include <jni.h>
@@ -14,8 +15,38 @@ namespace host {
 
 static std::string g_folder;
 
+// A file chosen in Android's picker, opened by the activity (SDL's own opening doesn't survive a file
+// the app may no longer read). Each call opens it anew, with a place of its own.
+static std::FILE* open_content(const char* address)
+{
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) {
+        return nullptr;
+    }
+    int fd = -1;
+    jclass type = env->GetObjectClass(activity);
+    jstring text = env->NewStringUTF(address);
+    if (jmethodID open = env->GetMethodID(type, "openContent", "(Ljava/lang/String;)I"); open && text) {
+        fd = env->CallIntMethod(activity, open, text);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        fd = -1;
+    }
+    env->DeleteLocalRef(text);
+    env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    std::FILE* file = fd >= 0 ? fdopen(fd, "rb") : nullptr;
+    if (!file && fd >= 0) {
+        close(fd);
+    }
+    return file;
+}
+
 void android_start(int* argc, char** argv)
 {
+    ps2::g_open_content = open_content;
     const char* path = SDL_GetAndroidExternalStoragePath(); // Android/data/<package>/files: a computer sees it over USB
     if (!path || !*path) {
         path = SDL_GetAndroidInternalStoragePath();

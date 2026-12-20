@@ -1,6 +1,8 @@
 // See iso.h.
 #include "assets/iso.h"
 
+#include "ps2/zip.h"
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -30,11 +32,7 @@ std::string upper(std::string s)
 bool IsoImage::open(const std::string& path)
 {
     m_path = path;
-#ifdef _WIN32
-    m_file.reset(_wfopen(std::filesystem::u8path(path).c_str(), L"rb")); // (the path is UTF-8)
-#else
-    m_file.reset(std::fopen(path.c_str(), "rb"));
-#endif
+    m_file.reset(ps2::open_file(std::filesystem::u8path(path), "rb")); // (the path is UTF-8)
     m_root_lsn = 0;
     if (!m_file) {
         return false;

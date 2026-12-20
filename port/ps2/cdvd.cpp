@@ -621,7 +621,7 @@ bool cdvd_open(const std::string& iso_path)
         std::fclose(g_iso);
         g_iso = nullptr;
     }
-    g_iso = std::fopen(iso_path.c_str(), "rb");
+    g_iso = ps2::open_file(std::filesystem::u8path(iso_path), "rb");
     if (!g_iso) {
         ps2_log("[cdvd] cannot open %s", iso_path.c_str());
         return false;

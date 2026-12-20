@@ -18,6 +18,7 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 #include "ps2/timestep.h"
+#include "ps2/zip.h"
 #include "render/scene_capture.h"
 #ifdef IMOQ_VULKAN
 #include "vk/vk_renderer.h"
@@ -594,18 +595,35 @@ void SDLCALL setup_file_chosen(void*, const char* const* files, int)
 
 constexpr int kEuropean = 10;
 
+#ifdef IMOQ_ANDROID_APP
+constexpr bool kPicker = true; // (files are only chosen: there are no paths to type)
+#else
+constexpr bool kPicker = false;
+#endif
+
 // Which volume a disc image is (1 Infection ... 4 Quarantine; kEuropean more: the European one's),
-// 0 not one, -1 no such file; read once per path.
-int setup_volume_of(const std::string& p)
+// 0 not one, -1 no such file; read once per path, and AGAIN when it's chosen again.
+int setup_volume_of(const std::string& p, bool again = false)
 {
     static std::map<std::string, int> known;
     auto it = known.find(p);
-    if (it != known.end()) {
+    if (it != known.end() && !again) {
         return it->second;
     }
     std::error_code ec;
     int v = -1;
-    if (!p.empty() && std::filesystem::is_regular_file(std::filesystem::u8path(p), ec)) {
+    bool there = !p.empty();
+    if (there && ps2::is_content(p)) { // (some apps' files can only be read from start to end: no use here)
+        std::FILE* f = ps2::open_file(std::filesystem::u8path(p), "rb");
+        there = f && std::fseek(f, 0, SEEK_END) == 0;
+        if (f) {
+            std::fclose(f);
+        }
+    }
+    else if (there) {
+        there = std::filesystem::is_regular_file(std::filesystem::u8path(p), ec);
+    }
+    if (there) {
         v = 0;
 #ifdef IMOQ_HAVE_ASSETS
         assets::IsoImage iso;
@@ -630,7 +648,7 @@ void draw_setup()
         // dialog when it isn't one of the four, to show why)
         std::lock_guard<std::mutex> lock(g_setup_mutex);
         for (const std::string& f : g_setup_given) {
-            int v = setup_volume_of(f);
+            int v = setup_volume_of(f, true);
             int slot = v > kEuropean ? v - kEuropean - 1 : v >= 1 ? v - 1 : g_setup_slot;
             if (slot >= 0 && slot < 4) {
                 std::snprintf(g_setup_paths[slot], sizeof g_setup_paths[slot], "%s", f.c_str());
@@ -659,9 +677,14 @@ void draw_setup()
             ? TR("discs.the_words_in_your_language", "The game's words in your language come from your own European disc images. Each is read once; after that it isn't needed to play.")
             : "The first start sets up the game data: it's built once from your disc images of the four volumes "
               "(US releases; about 15 GB together, several minutes). After that the disc images aren't needed to play.");
+    if (kPicker && !g_setup_language) {
+        ImGui::TextWrapped("Choose them one by one, or all at once from any of the buttons. Keep Aura open while it builds.");
+    }
     ImGui::Spacing();
     if (!g_setup_why.empty()) {
-        ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_why.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, rgb(0xFF9900));
+        ImGui::TextWrapped("%s", g_setup_why.c_str());
+        ImGui::PopStyleColor();
         ImGui::Spacing();
     }
     const char* choose = g_setup_language ? TR("discs.choose", "Choose...") : "Choose...";
@@ -671,23 +694,37 @@ void draw_setup()
     bool added = false;
     for (int i = 0; i < 4; i++) {
         ImGui::PushID(i);
+        const ImVec2 row = ImGui::GetCursorPos();
         ImGui::Text("%s", kVolumes[i]);
         if (g_setup_language && g_setup_have[i]) {
             ImGui::TextDisabled("%s", TR("discs.already_set_up", "Already set up."));
             ImGui::PopID();
             continue;
         }
-        ImGui::SetNextItemWidth(-ImGui::CalcTextSize(choose).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x);
-        ImGui::InputTextWithHint("##iso", hint, g_setup_paths[i], sizeof g_setup_paths[i]);
-        ImGui::SameLine();
+        if (!kPicker) {
+            ImGui::SetNextItemWidth(-ImGui::CalcTextSize(choose).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x);
+            ImGui::InputTextWithHint("##iso", hint, g_setup_paths[i], sizeof g_setup_paths[i]);
+            ImGui::SameLine();
+        }
+        // (without the path: the button beside the name and what's below it)
+        const ImVec2 below = ImGui::GetCursorPos();
+        const float button_x = row.x + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(choose).x - ImGui::GetStyle().FramePadding.x * 2.0f;
+        if (kPicker) {
+            ImGui::SetCursorPos(ImVec2(button_x, row.y));
+        }
         if (ImGui::Button(choose)) {
             static const SDL_DialogFileFilter filters[] = { { "Disc images", "iso;bin;img" }, { "All files", "*" } };
             {
                 std::lock_guard<std::mutex> lock(g_setup_mutex);
                 g_setup_slot = i;
             }
-            SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, filters, 2, nullptr, true);
+            // (Android's knows types, not extensions, and few apps give a disc image one: all files)
+            SDL_ShowOpenFileDialog(setup_file_chosen, nullptr, g_window, kPicker ? nullptr : filters, kPicker ? 0 : 2, nullptr, true);
         }
+        if (kPicker) {
+            ImGui::SetCursorPos(below);
+        }
+        ImGui::PushTextWrapPos(kPicker ? button_x - ImGui::GetStyle().ItemSpacing.x : 0.0f);
         int v = g_setup_paths[i][0] ? setup_volume_of(g_setup_paths[i]) : -2;
         bool ok = v == i + 1 + (g_setup_language ? kEuropean : 0);
         all = all && ok;
@@ -708,7 +745,7 @@ void draw_setup()
             ImGui::TextDisabled("No disc image chosen yet.");
         }
         else if (v == -1) {
-            ImGui::TextDisabled("There's no file there.");
+            ImGui::TextDisabled("%s", kPicker ? "That file can't be read from there. Copy it to this device's storage first." : "There's no file there.");
         }
         else if (v == 0 || v > kEuropean) {
             ImGui::TextDisabled("That isn't one of the four volumes' disc images (US).");
@@ -718,6 +755,10 @@ void draw_setup()
         }
         else {
             ImGui::TextDisabled("Found.");
+        }
+        ImGui::PopTextWrapPos();
+        if (kPicker) {
+            ImGui::Spacing();
         }
         ImGui::PopID();
     }

@@ -51,6 +51,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/iso.h"
+#include "ps2/zip.h"
 #include "assets/language.h"
 #include "ps2/tex_dump.h"
 #endif
@@ -892,15 +893,6 @@ int main(int argc, char** argv)
     }
 #ifdef IMOQ_ANDROID_APP
     args.host.fullscreen = true;
-    {
-        // (choosing the disc images there comes later: they aren't files with a path)
-        const std::string base = args.base.empty() ? host::android_folder() + "base.zip" : args.base;
-        std::error_code ec;
-        if (!std::filesystem::exists(std::filesystem::u8path(base), ec)) {
-            host::show_error("Aura", "The game data isn't here yet. Set Aura up on a computer, then copy its base.zip to this device, into:\n\n" + host::android_folder());
-            return 1;
-        }
-    }
 #endif
     if (!host::init(args.host)) {
         return 1;
@@ -1128,7 +1120,12 @@ int main(int argc, char** argv)
                     }
                 }
                 if (failed || !missing.empty() || !ps2::cdvd_open(by_volume[3])) {
-                    if (why.empty() && !asked) {
+#ifdef IMOQ_ANDROID_APP
+                    const bool say = missing.empty(); // (nothing is found by itself there: the rows say it)
+#else
+                    const bool say = true;
+#endif
+                    if (why.empty() && !asked && say) {
                         why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Disc images not found yet: " + missing + ".";
                     }
                     std::vector<std::string> chosen = host::ask_disc_images(by_volume, why);
@@ -1136,7 +1133,10 @@ int main(int argc, char** argv)
                         if (setup_error.empty()) { // (else: why the last build failed)
                             setup_error = "The first launch builds the game data from your disc images of the four volumes"
                                 + std::string(missing.empty() ? "." : " (missing: " + missing + ").")
-                                + "\n\nPass --iso PATH for each of them.";
+#ifndef IMOQ_ANDROID_APP
+                                + "\n\nPass --iso PATH for each of them."
+#endif
+                                ;
                         }
                         break;
                     }
@@ -1148,6 +1148,21 @@ int main(int argc, char** argv)
                 }
                 args.iso = by_volume[3];
                 std::string volumes_why;
+                {
+                    // The archive is 6.5 GB, and the Japanese scenes' banks (0.8 GB) are built beside it first.
+                    constexpr uint64_t kNeeded = 7'500'000'000;
+                    std::error_code ec;
+                    const std::filesystem::space_info space = std::filesystem::space(std::filesystem::absolute(base, ec).parent_path(), ec);
+                    if (!ec && space.available < kNeeded) {
+                        char text[160];
+                        std::snprintf(text, sizeof text, "The game data needs 7.5 GB of free space while it's built, and there are %.1f GB. Free some, then try again.",
+                            static_cast<double>(space.available) / 1e9);
+                        why = setup_error = text;
+                        ps2_log("[host] %s", text);
+                        failed = true;
+                        continue;
+                    }
+                }
                 busy("Setting up the game data (first launch)", [&] {
                     std::filesystem::path tree = base.parent_path() / "base-build.tmp";
                     std::error_code ec;
@@ -1172,8 +1187,10 @@ int main(int argc, char** argv)
                 ps2::cdvd_close_iso();
                 if (std::filesystem::exists(base)) {
                     std::error_code ec;
-                    host::config::set("iso", args.iso);
-                    host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
+                    if (!ps2::is_content(args.iso)) { // (Android's picker: not a path)
+                        host::config::set("iso", args.iso);
+                        host::config::set_path("iso", std::filesystem::absolute(std::filesystem::u8path(args.iso), ec).u8string());
+                    }
                     break;
                 }
                 setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
@@ -1253,7 +1270,7 @@ int main(int argc, char** argv)
                     chosen.clear();
                     for (const std::string& d : discs) {
                         if (!d.empty()) {
-                            chosen.push_back(std::filesystem::absolute(std::filesystem::u8path(d), ec).u8string());
+                            chosen.push_back(ps2::is_content(d) ? d : std::filesystem::absolute(std::filesystem::u8path(d), ec).u8string());
                         }
                     }
                     std::filesystem::create_directories(languages, ec);

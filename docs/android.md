@@ -38,8 +38,13 @@ Turn on USB debugging in the phone's developer options, then:
 adb install -r build/android/Aura.apk
 ```
 
-Start the app once, so Android makes its folder; it says the game data isn't there. Copy over the
-`base.zip` a computer's Aura made (about 6 GB):
+The first start asks for your disc images of the four volumes (US) and builds the game data, as on a
+computer. Copy them to the phone, or to a USB drive plugged into it, and choose them in Android's file
+picker, all at once or one by one. It takes a few minutes and 7.5 GB of free space beside the images (about
+15 GB); keep Aura open meanwhile. Delete the images after it if you like: only the built data is read.
+
+With less space, or a computer's Aura already set up, copy its `base.zip` instead (6.5 GB). Start the app
+once first, so Android makes its folder:
 
 ```sh
 adb push base.zip /sdcard/Android/data/online.dothack.aura/files/
@@ -74,5 +79,7 @@ configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF
 - The window's surface goes while the app is in the background, and the game waits.
 - The shaders are SPIR-V 1.3, for Vulkan 1.1. Anti-aliasing needs 1.2.
 - paraLLEl-GS isn't built.
+- Files from the picker have addresses (`content://...`), not paths: `ps2::open_file` opens both, through
+  the activity. Android may take the right to read one away later: then it's as if the file was gone.
 
-Not there yet: choosing disc images on the phone, and downloads (mod updates).
+Not there yet: downloads (mod updates).

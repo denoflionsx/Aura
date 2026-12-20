@@ -47,8 +47,18 @@ size_t write_at(void* opaque, mz_uint64 at, const void* buf, size_t n)
 
 } // namespace
 
+std::FILE* (*g_open_content)(const char* address) = nullptr;
+
+bool is_content(const std::string& path)
+{
+    return g_open_content && path.compare(0, 10, "content://") == 0;
+}
+
 std::FILE* open_file(const std::filesystem::path& path, const char* mode)
 {
+    if (g_open_content && is_content(path.u8string())) {
+        return g_open_content(path.u8string().c_str());
+    }
 #ifdef _WIN32
     std::wstring m(mode, mode + std::strlen(mode));
     return _wfopen(path.wstring().c_str(), m.c_str());

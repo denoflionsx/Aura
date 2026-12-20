@@ -69,5 +69,9 @@ std::vector<uint8_t> zip_deflate(const std::vector<uint8_t>& data, int level, ui
 
 // fopen with a UTF-8 path on every platform.
 std::FILE* open_file(const std::filesystem::path& path, const char* mode);
+// Android's file picker gives addresses (content://...), not paths: open_file reads those through this,
+// set by port/android/android.cpp.
+extern std::FILE* (*g_open_content)(const char* address);
+bool is_content(const std::string& path);
 
 } // namespace ps2
