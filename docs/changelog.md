@@ -11,6 +11,7 @@ can't be shown (it starts the game's colour codes).
 - Aura's own menus, notices and online windows are in French, German, Italian and Spanish too, when the game is in that language. Corrections from native speakers are welcome (docs/translations.md).
 - Mods: Aura's own text can be translated: PC Settings, The World's sign-in, online play's menus, notices and windows. A mod's LANG/game.json and LANG/ui.json hold the translations, by string id (docs/translations.md).
 - The title screen shows Aura's own logo, made by sabrielkytori. To have the original back: PC Settings, Display, Title logo, then Restart now.
+- Aura's logo shows on the title screen with an HD texture pack too. Before, the pack's copy of the original logo covered it. Title logo on Original shows the pack's.
 - PC Settings: Widescreen, Window size, Renderer and Super-sampling are on the Display page now. Long lists come in pages: choose More at the bottom for the next one.
 - The game can be in French, German, Italian or Spanish: the story, menus, mail, news and the pictures with words. The words come from your own European discs. Put their disc images beside the game, choose PC Settings, Game, Language, and restart. Quarantine's disc is needed; each other volume's adds its own story. Players with different languages can play together.
 - Choosing a language without its European discs opens a window that asks for them, in that language, when the game restarts. Only Quarantine's is needed. PC Settings, Game, Language discs opens it again to add another volume.
