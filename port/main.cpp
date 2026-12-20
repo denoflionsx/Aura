@@ -14,6 +14,7 @@
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
+#include "net/lobby.h"
 #include "net/online_build.h"
 #include "net/online.h"
 #include "profile.h"
@@ -977,7 +978,7 @@ int main(int argc, char** argv)
         args.online.lobby.clear();
     }
     else if (args.online.lobby.empty() && !args.online.host) {
-        args.online.lobby = "dothack.online";
+        args.online.lobby = net::kPublicLobby;
     }
 #if !IMOQ_TEST_SWITCHES
     drop_test_switches();

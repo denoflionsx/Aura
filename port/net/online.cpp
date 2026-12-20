@@ -1,4 +1,5 @@
 // The game's online session: see online.h.
+#include "net/lobby.h"
 #include "net/online.h"
 #include "net/looks.h"
 #include "net/presence.h"
@@ -2393,6 +2394,33 @@ void stop()
     g_offers.clear();
 }
 
+Shown shown()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Shown s;
+    s.on = g_session && (g_config.host || g_session->connected());
+    if (s.on) {
+        s.server = g_config.host ? std::string() : g_config.listed_server;
+        s.party = g_party.in && g_party.members.size() > 1 ? (int)g_party.members.size() : 0;
+    }
+    return s;
+}
+
+// The public lobby: the one the game uses unless told otherwise. Another may be someone's own, its
+// servers' names not for everyone.
+static bool public_lobby(const std::string& lobby)
+{
+    std::string known = net::kPublicLobby;
+#if IMOQ_TEST_SWITCHES
+    // IMOQ_TEST_PUBLIC_LOBBY=ADDR: takes that one for it (the Discord status's tests).
+    if (const char* test = std::getenv("IMOQ_TEST_PUBLIC_LOBBY"); test && *test) {
+        known = test;
+    }
+#endif
+    return lobby == known || lobby == known + ":" + std::to_string(net::kLobbyPort);
+}
+
 Status status()
 {
     ps2::HostAllocScope host;
@@ -2816,6 +2844,7 @@ bool join_lobby_session(const net::LobbySession& s)
 {
     net::Config c = defaults();
     c.host = false;
+    c.listed_server = s.server && public_lobby(c.lobby) ? s.name : std::string();
 #ifdef __EMSCRIPTEN__
     // The browser has no UDP to be introduced through the lobby: it joins the session's WebSocket.
     if (s.ws.empty()) {

@@ -1,6 +1,6 @@
 // The player's status on Discord: where they are in The World, their level and class and who's with
 // them, told to the Discord app on this computer (its local pipe; the game itself sends nothing
-// over the network). imoq.ini's discord, PC Settings' Discord status: on, without the area, or off.
+// over the network). imoq.ini's discord, PC Settings' Discord status: on, without the area or the server, or off.
 #pragma once
 
 namespace host::discord {

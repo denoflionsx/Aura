@@ -21,6 +21,8 @@
   "discord.in_the_menus": "In the menus",
   "discord.in_the_world": "In The World",
   "discord.level_class": "Lv. {0} {1}",
+  "discord.on_server": "{0} on {1}",
+  "discord.online": "{0}, online",
   "discord.with_one": "{0}, with {1}",
   "discord.with_two": "{0}, with {1} and {2}",
   "keys.auto_attack_r": "Auto-attack (R)",

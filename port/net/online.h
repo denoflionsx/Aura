@@ -81,6 +81,15 @@ struct Status {
 };
 Status status();
 
+// What may be told about the session outside the game (the player's Discord status): never an
+// address, nor a name that isn't in the public lobby's list of servers.
+struct Shown {
+    bool on = false;    // hosting, or joined
+    std::string server; // its name, when it's a server the public lobby lists
+    int party = 0;      // how many players the party has, 0 in none
+};
+Shown shown();
+
 // Town channels (an mmo server, docs/wire-protocol.md 7.10b): each town is split into copies;
 // players in another channel aren't seen and don't hear our chat. From the server's latest kChannels.
 struct Channels {

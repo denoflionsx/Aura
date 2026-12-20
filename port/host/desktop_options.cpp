@@ -261,7 +261,7 @@ const std::vector<IniRow>& game_rows()
         { TRGN("options.smooth_run_cycles", "Smooth run cycles"), "smooth-running", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr },
         { TRGN("options.party_orders", "Party orders"), "party-orders", { { TRGN("options.kept", "Kept"), "" }, { TRGN("options.original", "Original"), "original" } }, false, PC_DT_CHOICE, nullptr }, // (imoq_keep_party_orders)
         { TRGN("options.room_changes", "Room changes"), "room-changes", { { TRGN("options.original_rooms", "Original"), "" }, { TRGN("options.quick", "Quick"), "quick" }, { TRGN("options.instant", "Instant"), "instant" } }, false, PC_DT_CHOICE, nullptr },
-        { TRGN("options.discord_status", "Discord status"), "discord", { { TRGN("options.on", "On"), "" }, { TRGN("options.without_the_area", "Without the area"), "no-area" }, { TRGN("options.off", "Off"), "off" } }, false, PC_DT_CHOICE, nullptr }, // (port/host/discord.cpp)
+        { TRGN("options.discord_status", "Discord status"), "discord", { { TRGN("options.on", "On"), "" }, { TRGN("options.without_the_area", "Without the area"), "no-area" }, { TRGN("options.without_the_server", "Without the server"), "no-server" }, { TRGN("options.without_both", "Without both"), "no-area-server" }, { TRGN("options.off", "Off"), "off" } }, false, PC_DT_CHOICE, nullptr }, // (port/host/discord.cpp)
         { TRGN("options.tester_report", "Tester report"), "gpu-report", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
         { TRGN("options.name", "Name"), "name", {}, false, PC_DT_TEXT, "Player" },
     };
