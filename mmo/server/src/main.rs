@@ -20,6 +20,7 @@ mod update;
 mod updates;
 mod webhook;
 mod bridge;
+mod links;
 
 use field::{Field, FloorState, Out};
 use imoq_data::stats::Gear;
@@ -210,6 +211,8 @@ struct Args {
     discord_token: Option<bridge::Token>,
     discord_channel: Option<u64>,
     discord_chat: bridge::Way,
+    /// The role linked players get there (links.rs).
+    discord_role: Option<u64>,
 }
 
 fn usage() -> ! {
@@ -224,7 +227,7 @@ fn usage() -> ! {
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
          \x20               [--panel-port N] [--panel-bind IPv4]\n\
          \x20               [--webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
-         \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game]\n\
+         \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game] [--discord-role ID]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
     );
@@ -239,7 +242,7 @@ const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "staff-webhook",
-    "discord-bot-token", "discord-channel", "discord-chat",
+    "discord-bot-token", "discord-channel", "discord-chat", "discord-role",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
 
@@ -316,6 +319,7 @@ impl Default for Args {
             discord_token: None,
             discord_channel: None,
             discord_chat: bridge::Way::Both,
+            discord_role: None,
         }
     }
 }
@@ -402,6 +406,7 @@ fn args() -> Args {
             "--webhook-joins" => a.webhook_joins = true,
             "--discord-bot-token" => a.discord_token = discord_option(&v(), bridge::Token::parse, "discord-bot-token isn't a bot's token (discord.com/developers: your application, Bot, Reset Token)"),
             "--discord-channel" => a.discord_channel = discord_option(&v(), |s| s.trim().parse().ok(), "discord-channel isn't a channel's ID, a long number (Discord's settings, Advanced, Developer Mode; then right-click the channel, Copy Channel ID)"),
+            "--discord-role" => a.discord_role = discord_option(&v(), |s| s.trim().parse().ok(), "discord-role isn't a role's ID, a long number (Developer Mode on; the Discord server's settings, Roles, Copy Role ID)"),
             "--discord-chat" => a.discord_chat = discord_option(&v(), bridge::Way::parse, "discord-chat is both, to-discord or to-game").unwrap_or(bridge::Way::Both),
             "--check-start" => a.check_start = true,
             "--log" => a.log = Some(v().into()),
@@ -572,6 +577,8 @@ struct Server {
     held_picks: Vec<(u64, Peer, u8)>,
     /// Codes that link a device to an account.
     codes: accounts::Codes,
+    /// Those that link a Discord account (links.rs).
+    discord_codes: accounts::Codes,
     host: Host,
     tables: Arc<Tables>,
     args: Args,
@@ -2792,6 +2799,7 @@ impl Server {
             moves: Vec::new(),
             held_picks: Vec::new(),
             codes: accounts::Codes::default(),
+            discord_codes: accounts::Codes::default(),
             pending_effects: Vec::new(),
             frame: 0,
             seq: 0x4000_0000,

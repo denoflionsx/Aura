@@ -3261,7 +3261,7 @@ fn chat_reaches_everyone_once_wherever_they_are() {
     step(&mut s, &mut gs, &mut evs, 20);
     assert_eq!(s.bridge.heard.as_deref().unwrap(), ["**A**\\: I am A speaking", "**B**\\: I am B speaking", "**C**\\: I am C speaking", "**D**\\: I am D speaking", "**E**\\: I am E speaking"].map(|l| l.replace("\\:", ":")));
     // what's said on Discord reaches them all, only to be read
-    discord.send(("[Discord] Mia".into(), vec!["/kick A".into()])).unwrap();
+    discord.send(bridge::Line { user: 5, name: "Mia".into(), code: None, lines: vec!["/kick A".into()] }).unwrap();
     step(&mut s, &mut gs, &mut evs, 40);
     let line = proto::said(proto::K_SAID, 0, "[Discord] Mia", "/kick A");
     assert_eq!(times(&evs, &line), [1; 5]);
@@ -3269,5 +3269,120 @@ fn chat_reaches_everyone_once_wherever_they_are() {
     // each in The World was told, once, that the chat is shown there
     assert_eq!(times(&evs, b"messages aren't."), [1, 1, 1, 1, 0]);
     assert_eq!((proto::untagged("[Discord] Kite"), proto::untagged("[Discordia] Kite")), ("Kite".into(), "[Discordia] Kite".into()));
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+#[test]
+fn a_discord_account_is_linked_with_a_code_and_shows_its_character() {
+    let mut s = server("discordlink");
+    let addr = s.host.local_addr().unwrap();
+    let start = |s: &mut Server, key: u8, name: &str| {
+        let mut g = Guest::connect(addr, name, ONLINE_BUILD, "c").unwrap();
+        let mut heard = Vec::new();
+        assert!(run(s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        g.send(BROADCAST, APP_CHANNEL, &info(name), true);
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[key; 16]].concat(), true);
+        g.send(HOST, APP_CHANNEL, &PICK_FIRST, true);
+        assert!(run(s, &mut g, &mut heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER)));
+        let f = saves::valid_save(name);
+        let parts = f.len().div_ceil(proto::CHAR_PART);
+        for (i, c) in f.chunks(proto::CHAR_PART).enumerate() {
+            g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_FIRST, i as u8, parts as u8][..], c].concat(), true);
+        }
+        assert!(run(s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == [proto::K_CHARACTER, proto::CHAR_SAVED])));
+        g
+    };
+    // what the server tells them, and the names and texts of what others say
+    let hear = |s: &mut Server, g: &mut Guest| -> (String, Vec<Vec<u8>>) {
+        let mut heard = Vec::new();
+        s.bridge_frame();
+        run(s, g, &mut heard, 60, |_, _| {}, |_| false);
+        let told = heard.iter().filter(|(_, d)| d[0] == proto::K_TELL).map(|(_, d)| String::from_utf8_lossy(&d[1..]).into_owned()).collect::<Vec<_>>().join(" ");
+        (told, heard.into_iter().map(|(_, d)| d).filter(|d| d[0] == proto::K_SAID).collect())
+    };
+    let ask = |s: &mut Server, g: &mut Guest, line: &str| {
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_CHAT][..], line.as_bytes()].concat(), true);
+        hear(s, g).0
+    };
+    let code_of = |told: &str| told.split("LINK-").nth(1).map(|c| c[..9].to_string()).unwrap();
+    let line = |user: u64, name: &str, text: &str| bridge::Line { user, name: name.into(), code: links::code_in(text), lines: vec![text.into()] };
+    let said = |name: &str, text: &str| proto::said(proto::K_SAID, 0, name, text);
+    let mut kite = start(&mut s, 1, "Kite");
+    let mut elk = start(&mut s, 2, "Elk");
+    // no channel joined: the command isn't there
+    assert!(ask(&mut s, &mut kite, "/discord").contains("no command /discord"));
+    let (bridge, discord) = bridge::Bridge::listening();
+    s.bridge = bridge;
+    assert!(ask(&mut s, &mut kite, "/discord off").contains("aren't linked"));
+    let code = code_of(&ask(&mut s, &mut kite, "/discord"));
+    // it opens no account, and a device's code links nothing
+    assert!(s.codes.account(&code).is_none());
+    let pc = hex(&[1; 16]);
+    let device = s.codes.make(&pc, 5);
+    discord.send(line(70, "mia_s", &format!("LINK-{device}"))).unwrap();
+    discord.send(line(70, "mia_s", &format!(" `link-{}`", code.to_lowercase()))).unwrap();
+    discord.send(line(70, "mia_s", "hi all")).unwrap();
+    discord.send(line(71, "Elk", "I am Elk, honest")).unwrap();
+    let (told, lines) = hear(&mut s, &mut kite);
+    assert!(told.contains("linked to mia_s on Discord"), "{told}");
+    // the codes are shown to nobody; the one linked has their character's name, and no one else's
+    assert_eq!(lines, [said("[Discord] Kite", "hi all"), said("[Discord] Elk?", "I am Elk, honest")]);
+    let heard = s.bridge.heard.take().unwrap();
+    assert!(heard.len() == 2 && heard[0].contains("isn't good") && heard[1].contains("**Kite** is linked"), "{heard:?}");
+    s.bridge.heard = Some(Vec::new());
+    assert_eq!(std::mem::take(&mut s.bridge.gave), [(70, true)]);
+    // once
+    discord.send(line(71, "elk", &format!("LINK-{code}"))).unwrap();
+    hear(&mut s, &mut kite);
+    assert_eq!(s.store.discord_of(&pc).map(|l| l.user), Some(70));
+    // muted: nothing from there either, and no way out of it by unlinking or another account
+    hear(&mut s, &mut elk); // (what came for them before)
+    s.staff_command("mute", "Kite 5m", &roles::By::console());
+    discord.send(line(70, "mia_s", "still here")).unwrap();
+    assert!(hear(&mut s, &mut elk).1.is_empty());
+    assert!(ask(&mut s, &mut kite, "/discord off").contains("while you are muted"));
+    let other = code_of(&ask(&mut s, &mut elk, "/discord"));
+    discord.send(line(70, "mia_s", &format!("LINK-{other}"))).unwrap();
+    hear(&mut s, &mut elk);
+    assert!(s.store.discord_of(&hex(&[2; 16])).is_none());
+    s.staff_command("unmute", "Kite", &roles::By::console());
+    // the same Discord account on another account leaves the first
+    let other = code_of(&ask(&mut s, &mut elk, "/discord"));
+    discord.send(line(70, "mia_s", &format!("LINK-{other}"))).unwrap();
+    hear(&mut s, &mut elk);
+    assert!(s.store.discord_of(&pc).is_none());
+    assert!(ask(&mut s, &mut elk, "/discord off").contains("any more"));
+    assert_eq!(std::mem::take(&mut s.bridge.gave), [(70, true), (70, false)]);
+    // the staff's unlink, and an account joining another brings its link
+    let code = code_of(&ask(&mut s, &mut elk, "/discord"));
+    discord.send(line(72, "el", &format!("LINK-{code}"))).unwrap();
+    hear(&mut s, &mut elk);
+    s.staff_command("unlink", "Elk", &roles::By::console());
+    assert!(s.store.discord_of(&hex(&[2; 16])).is_none());
+    let code = code_of(&ask(&mut s, &mut elk, "/discord"));
+    discord.send(line(72, "el", &format!("LINK-{code}"))).unwrap();
+    hear(&mut s, &mut elk);
+    drop((kite, elk));
+    for p in s.conns.keys().copied().collect::<Vec<_>>() {
+        s.kick_peer(p, "done");
+    }
+    for _ in 0..2000 {
+        s.frame();
+        s.ops_frame();
+        if s.conns.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    s.store.link(&hex(&[2; 16]), &pc, &[]).unwrap();
+    s.store.joined(&hex(&[2; 16]), &pc);
+    assert_eq!(s.store.discord_of(&pc).map(|l| l.user), Some(72));
+    discord.send(line(72, "el", "moved")).unwrap();
+    s.bridge_frame();
+    // and it goes with its account, and the role with it
+    s.bridge.gave.clear();
+    s.delete_account(&pc).unwrap();
+    assert!(s.store.discord_of(&pc).is_none());
+    assert_eq!(s.bridge.gave, [(72, false)]);
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
