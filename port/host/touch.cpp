@@ -101,7 +101,8 @@ void place()
     a.list = ps2::pointer::list_open();
     a.pad_x = a.list ? a.stick_x : a.l + 4.2f * u, a.pad_y = a.list ? a.stick_y : a.b - 1.1f * u; // (right of the party's bars)
     const float fx = a.r - 1.5f * u, fy = a.b - 1.5f * u, middle = a.w * 0.5f;
-    const float shoulders = std::max(a.t + 0.22f * a.h, a.stick_y - 2.5f * u); // (a tall window, such as a foldable's: within the thumb's reach)
+    const float shoulders = std::max(a.t + (online::started() ? 0.315f : 0.22f) * a.h, // (under the chat's lines)
+        a.stick_y - 2.5f * u); // (a tall window, such as a foldable's: within the thumb's reach)
     const float at[][2] = {
         { fx, fy + u }, { fx + u, fy }, { fx - u, fy }, { fx, fy - u },
         { a.l + 0.6f * u, shoulders }, { a.l + 1.9f * u, shoulders },

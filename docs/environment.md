@@ -82,6 +82,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` |  |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | DMA chains run at once, not on their own thread |
 | `IMOQ_TEST_ADD_MOD` | `port/host/debug_overlay.cpp` | IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one (see testing.md) |
+| `IMOQ_TEST_AUTOHIT` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
+| `IMOQ_TEST_AUTOHIT_WAIT` | `port/game/net_enemies.cpp` | (see mmo-server.md) |
+| `IMOQ_TEST_AUTOLOOT` | `port/game/net_enemies.cpp` | testing: need, at once (see mmo-server.md, server.md) |
 | `IMOQ_TEST_AUTOSAVE` | `port/game/autosave.cpp` | into the first town or field, with the setting as it is (or both ways when it's off) (see testing.md) |
 | `IMOQ_TEST_AUTO_ATTACK` | `port/game/auto_attack.cpp` | `1`: on at each fight's start; `2`: only logs, for the attack button held (see testing.md) |
 | `IMOQ_TEST_CLICK` | `port/host/debug_overlay.cpp` | (see testing.md) |
@@ -125,7 +128,6 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_SPAWN` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
-| `IMOQ_TEST_TALK` | `port/game/debug_tools.cpp` | (see mmo-server.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_TOUCH` | `port/host/touch.cpp` | at,x,y,frames[,x2,y2];...: scripted fingers (see test_fingers) (see testing.md) |
