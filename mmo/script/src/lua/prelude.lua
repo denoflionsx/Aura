@@ -6,6 +6,8 @@ local type, error, rawget, rawlen, next, pairs, pcall, setmetatable, getmetatabl
 
 local BODIES = { "ctu1body", "cbu3body", "cbu4body", "cbu2body", "chb2body", "cla1body", "cbu1body", "ctu3body", "cha1body",
     "cwm3body", "cwm1body", "ctu2body", "cbu5body", "cla2body", "cha2body", "chb1body", "cwm4body", "cwm2body" }
+-- The towns' shopkeepers, which no player is; the Administrator has the first one's.
+local SHOPS = { ctr1 = 200, ctr2 = 201, ctr3 = 202, ctr4 = 203, administrator = 200 }
 local ANIMS = { idle = 0, walk = 1, run = 2 }
 local WALK, RUN = 150, 400
 
@@ -70,8 +72,9 @@ function spawn_npc(t)
     local body = t.body
     if type(body) == "string" then
         for i, b in ipairs(BODIES) do if b == body then body = i - 1 end end
+        body = SHOPS[body] or body
     end
-    if math.type(body) ~= "integer" or body < 0 or body > 17 then error("spawn_npc: body is 0-17 or a body file's name (cbu4body)", 2) end
+    if math.type(body) ~= "integer" or body < 0 or body > 17 and (body < 200 or body > 203) then error("spawn_npc: body is 0-17, a body file's name (cbu4body), 'administrator' or 'ctr1' to 'ctr4'", 2) end
     local name = t.name == nil and "NPC" or t.name
     if type(name) ~= "string" and type(name) ~= "number" then error("spawn_npc: a name is text", 2) end
     name = tostring(name)

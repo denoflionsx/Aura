@@ -2348,7 +2348,7 @@ end)
         std::vector<unsigned> presses;
         input_test_presses(&presses);
         Source rep { "menus2", { { "ui/r.lua", "local n = 0\n"
-                                               "menu.replace('party_member')\n"
+                                               "menu.replace('party_member') menu.replace('npc')\n"
                                                "log('unknown', pcall(menu.replace, 'nothing'))\n"
                                                "on('frame', function()\n"
                                                "  n = n + 1\n"
@@ -2392,6 +2392,13 @@ end)
         mst.menu_root = 22;
         run_frames(1);
         check(!menu_takes_pad() && !imoq_menu_hidden(47), "an unreplaced character keeps Talk");
+        mst.menu_type = 9;
+        std::snprintf(mst.opt_page_name, sizeof mst.opt_page_name, "dialogue");
+        run_frames(1);
+        check(menu_takes_pad() && imoq_menu_hidden(9), "an NPC replacement takes server dialogue");
+        std::snprintf(mst.opt_page_name, sizeof mst.opt_page_name, "invite");
+        run_frames(1);
+        check(!menu_takes_pad() && !imoq_menu_hidden(9), "the party keeps its own questions");
         input_test_presses(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);

@@ -35,6 +35,8 @@ int PC_StoryVolume(int progress);
 void PC_StoryBorrow(const char* lender); // ... joined: play the leader's story while in the party
 int PC_DialogAsk(); // port/game/net_dialogue.cpp: a server's script NPC's line or question, asked here first
 int PC_DialogQuestion(char* str);
+int PC_DialogPage(char* text, int size, char* name, int name_size);
+extern bool g_pc_party_asked, g_pc_party_dialogue; // port/game/ui_state.cpp: for UI mods' menu.current
 int PC_DialogRows(char* rows);
 int PC_DialogAnswer(int choice);
 int PC_DialogClosed();
@@ -180,7 +182,7 @@ int PC_NetInviteResult(int id)
 
 // gamectrl.cpp, when the game would let Kite open a menu: the party menu (9) when an
 // invitation waits for him in town, once.
-int PC_InviteMenuRequest()
+static int invite_menu()
 {
     if (imoq_online_active() && game) { // a script NPC's dialogue, a trade offer or a loot roll: anywhere
         int m = PC_DialogAsk();
@@ -206,12 +208,25 @@ int PC_InviteMenuRequest()
     return 9;
 }
 
+int PC_InviteMenuRequest()
+{
+    int m = invite_menu();
+    if (m) {
+        int ask = 0, n = 0;
+        char name[32], text[640], rows[3 * 16];
+        g_pc_party_asked = true;
+        g_pc_party_dialogue = imoq_dialog_front(name, sizeof name, text, sizeof text, rows, &n, &ask) != 0;
+    }
+    return m;
+}
+
 int PC_InviteQuestion(char* str);
 extern int (*g_pc_invite_question)(char* text, int size, char* from, int from_size); // port/game/ui_state.cpp
 
 namespace {
 // UI mods (request 61): the party menu's question for another player, its words and who asks: 1 a
-// party invitation, 2 a trade offer, 0 none (menu.current()'s pages "invite", "trade_offer").
+// party invitation, 2 a trade offer, 3 a loot roll, 4 a server's character, 0 none (menu.current()'s
+// pages "invite", "trade_offer", "loot_roll", "dialogue").
 int ui_invite_question(char* text, int size, char* from, int from_size)
 {
     if (ccMenu && ccMenu->proccess == 80) { // (a loot roll, --loot-native: net_enemies.cpp)
@@ -223,6 +238,9 @@ int ui_invite_question(char* text, int size, char* from, int from_size)
         snprintf(text, size, "%s", PC_LocGameToUi(r).c_str());
         from[0] = 0;
         return 3;
+    }
+    if (imoq_online_active() && PC_DialogPage(text, size, from, from_size)) {
+        return 4;
     }
     char q[192] = {};
     if (!PC_InviteQuestion(q)) {
