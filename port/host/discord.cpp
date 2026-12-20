@@ -7,6 +7,7 @@
 #include "include/pc_loc.h"
 #include "net/online.h"
 #include "ps2/presence.h"
+#include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 
 #include <algorithm>
@@ -16,6 +17,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
@@ -27,6 +32,7 @@
 #include <cerrno>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -248,13 +254,212 @@ std::string line(std::string s)
 struct Status {
     std::string details, state; // the two lines (state: none when empty)
     int party = 0;              // the players in the party, shown after the state; 0 none
-    bool operator==(const Status& o) const { return details == o.details && state == o.state && party == o.party; }
+    std::string join;           // what a friend's Join hands their game; empty: no Join button
+    bool operator==(const Status& o) const { return details == o.details && state == o.state && party == o.party && join == o.join; }
 };
+
+// What a friend's Join hands their game: the server's number in the public lobby's list and its name
+// (in hex: nothing in it to escape), for when it has started again since and has another number. Never
+// an address: their game asks the lobby, as if they'd picked it from the list.
+constexpr const char* kJoin = "aura1-";
+
+std::string join_code(uint32_t session, const std::string& name)
+{
+    std::string s = kJoin + std::to_string(session) + "-";
+    for (unsigned char c : name) {
+        char b[4];
+        std::snprintf(b, sizeof b, "%02x", c);
+        s += b;
+    }
+    return s.size() <= kMost ? s : std::string();
+}
+
+bool read_join_code(const std::string& s, uint32_t* session, std::string* name)
+{
+    const size_t from = std::strlen(kJoin), dash = s.find('-', from);
+    if (s.size() > kMost || s.compare(0, from, kJoin) != 0 || dash == std::string::npos || dash == from || dash - from > 10) {
+        return false;
+    }
+    unsigned long long n = 0;
+    for (size_t i = from; i < dash; i++) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+        n = n * 10 + static_cast<unsigned>(s[i] - '0');
+    }
+    const std::string hex = s.substr(dash + 1);
+    if (!n || n > UINT32_MAX || hex.empty() || hex.size() % 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        return false;
+    }
+    name->clear();
+    for (size_t i = 0; i < hex.size(); i += 2) {
+        const char c = static_cast<char>(std::strtoul(hex.substr(i, 2).c_str(), nullptr, 16));
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) {
+            return false;
+        }
+        *name += c;
+    }
+    *session = static_cast<uint32_t>(n);
+    return true;
+}
+
+std::mutex g_join_mutex;
+bool g_joined = false;
+Join g_join;
+
+// The player clicked a friend's Join: finds the server in the public lobby's list (up to about two
+// seconds, on this thread) and leaves it for the overlay.
+void join_clicked(const std::string& json)
+{
+    static constexpr const char* kField = "\"secret\":\"";
+    const size_t at = json.find(kField);
+    uint32_t session = 0;
+    Join j;
+    if (at == std::string::npos) {
+        return;
+    }
+    const size_t from = at + std::strlen(kField);
+    if (!read_join_code(json.substr(from, json.find('"', from) - from), &session, &j.name)) {
+        ps2_log("[discord] a Join this version can't read");
+        return;
+    }
+    ps2::HostAllocScope host;
+    std::vector<net::LobbySession> all;
+    std::string why;
+    const net::Config mine = online::defaults();
+    if (!net::lobby_list(online::public_lobby_address(), mine.build, &all, &why)) {
+        j.error = PC_LocFormat(TR("join.no_list", "The list of servers can't be reached: {0}"), { PC_LocGameToUi(why) });
+    }
+    else {
+        const net::LobbySession* found = nullptr;
+        int named = 0;
+        for (const net::LobbySession& s : all) {
+            if (s.server && s.name == j.name) {
+                if (s.id == session) {
+                    found = &s;
+                    named = 1;
+                    break;
+                }
+                found = &s;
+                named++;
+            }
+        }
+        if (named != 1) { // (none, or which of them isn't known)
+            j.error = PC_LocFormat(TR("join.not_listed", "{0} isn't in the list of servers. It may be offline, or need another version of Aura."), { j.name });
+        }
+        else if (found->content != net::content_short(mine.content)) {
+            j.error = PC_LocFormat(TR("join.other_mods", "{0} and your game have different mods that change the game."), { j.name });
+        }
+        else if (found->players >= found->max) {
+            j.error = PC_LocFormat(TR("join.full", "{0} is full."), { j.name });
+        }
+        else {
+            j.session = *found;
+        }
+    }
+    ps2_log("[discord] a friend's Join: %s%s", j.name.c_str(), j.error.empty() ? "" : " (can't be joined)");
+    std::lock_guard<std::mutex> lock(g_join_mutex);
+    g_join = std::move(j);
+    g_joined = true;
+}
+
+// Tells this computer how Discord starts the game for a friend's Join: discord-APPLICATION:// opens
+// this copy, in the folder it runs in now (imoq.ini and the saves are found from there). For this user
+// only. Tests register only an application of their own.
+void register_game()
+{
+    const char* pipe = std::getenv("IMOQ_DISCORD_PIPE");
+    const std::string id = application();
+    if ((pipe && *pipe && id == kApplication) || id.find_first_not_of("0123456789") != std::string::npos) {
+        return;
+    }
+    const std::string scheme = "discord-" + id;
+#ifdef _WIN32
+    wchar_t exe[2048], folder[2048];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 2048), m = GetCurrentDirectoryW(2048, folder);
+    if (!n || n >= 2048 || !m || m >= 2048) {
+        return;
+    }
+    std::wstring in = folder;
+    if (in.back() == L'\\') {
+        in += L'.'; // (a \ before the closing quote would escape it)
+    }
+    const std::wstring key = L"Software\\Classes\\" + std::wstring(scheme.begin(), scheme.end());
+    auto set = [](const std::wstring& k, const wchar_t* name, const std::wstring& v) {
+        HKEY h;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, k.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &h, nullptr) != ERROR_SUCCESS) {
+            return false;
+        }
+        const bool ok = RegSetValueExW(h, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+        RegCloseKey(h);
+        return ok;
+    };
+    const bool ok = set(key, nullptr, L"URL:Aura") && set(key, L"URL Protocol", L"")
+        && set(key + L"\\shell\\open\\command", nullptr, L"\"" + std::wstring(exe, n) + L"\" --folder \"" + in + L"\"");
+#else
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path exe = fs::read_symlink("/proc/self/exe", ec), folder = fs::current_path(ec);
+    const char *data = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
+    if (exe.empty() || folder.empty() || !((data && *data) || (home && *home))) {
+        return;
+    }
+    auto argument = [](const std::string& s) { // (an Exec line's: quoted, then escaped once more as a string)
+        std::string o = "\"";
+        for (char c : s) {
+            if (c == '"' || c == '`' || c == '$') {
+                o += "\\\\";
+            }
+            else if (c == '\\') {
+                o += "\\\\\\";
+            }
+            else if (c == '%') {
+                o += '%';
+            }
+            o += c;
+        }
+        return o + "\"";
+    };
+    const fs::path apps = (data && *data ? fs::path(data) : fs::path(home) / ".local/share") / "applications";
+    const std::string name = scheme + ".desktop";
+    const std::string text = "[Desktop Entry]\nType=Application\nName=Aura\nNoDisplay=true\nExec=" + argument(exe.string()) + " --folder " + argument(folder.string())
+        + "\nMimeType=x-scheme-handler/" + scheme + ";\n";
+    std::string was;
+    {
+        std::ifstream f(apps / name, std::ios::binary);
+        was.assign(std::istreambuf_iterator<char>(f), {});
+    }
+    if (was == text) {
+        return;
+    }
+    fs::create_directories(apps, ec);
+    bool ok = false;
+    {
+        std::ofstream f(apps / name, std::ios::binary);
+        f << text;
+        f.flush();
+        ok = f.good();
+    }
+    if (ok) {
+        const std::string type = "x-scheme-handler/" + scheme;
+        const pid_t pid = fork();
+        if (pid == 0) {
+            execlp("xdg-mime", "xdg-mime", "default", name.c_str(), type.c_str(), static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        int status = -1;
+        ok = pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+#endif
+    if (!ok) {
+        ps2_log("[discord] couldn't register the game: a friend's Join works only while it runs");
+    }
+}
 
 Status status_of(const imoq_presence& p, const online::Shown& on, bool area, bool server)
 {
     if (!p.in_world) {
-        return { p.playing ? TR("discord.in_the_world", "In The World") : TR("discord.in_the_menus", "In the menus"), "" };
+        return { p.playing ? TR("discord.in_the_world", "In The World") : TR("discord.in_the_menus", "In the menus"), "", 0, "" };
     }
     Status s;
     s.details = !area ? std::string(TR("discord.in_the_world", "In The World")) : PC_LocGameToUi(p.place);
@@ -275,15 +480,18 @@ Status status_of(const imoq_presence& p, const online::Shown& on, bool area, boo
     else if (!a.empty()) {
         s.state = PC_LocFormat(TR("discord.with_one", "{0}, with {1}"), { s.state, a });
     }
-    return { line(s.details), line(s.state), on.party };
+    // (A party with no room has no Join button: Discord's own rule.)
+    const std::string join = server && on.session && on.party < online::kPartyMax ? join_code(on.session, on.server) : std::string();
+    return { line(s.details), line(s.state), on.party, join };
 }
 
 std::string activity(const Status& s, long long since, unsigned nonce)
 {
     // (Discord shows a party only with an id: one that says nothing, this game's own)
     static const std::string party_id = "aura-" + std::to_string(std::random_device {}()) + std::to_string(std::random_device {}());
-    const std::string party = s.party <= 1 ? std::string()
-                                           : ",\"party\":{\"id\":" + quoted(party_id) + ",\"size\":[" + std::to_string(s.party) + ","
+    // (and a Join button only with a party: alone, 1 of 3)
+    const std::string party = s.party <= 1 && s.join.empty() ? std::string()
+                                                             : ",\"party\":{\"id\":" + quoted(party_id) + ",\"size\":[" + std::to_string(std::max(s.party, 1)) + ","
             + std::to_string(std::max(s.party, online::kPartyMax)) + "]}";
 #ifdef _WIN32
     const unsigned long pid = GetCurrentProcessId();
@@ -292,7 +500,7 @@ std::string activity(const Status& s, long long since, unsigned nonce)
 #endif
     return "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + std::to_string(pid) + ",\"activity\":{\"details\":" + quoted(s.details)
         + (s.state.empty() ? "" : ",\"state\":" + quoted(s.state)) + ",\"timestamps\":{\"start\":" + std::to_string(since) + "}"
-        + party + ",\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
+        + party + (s.join.empty() ? "" : ",\"secrets\":{\"join\":" + quoted(s.join) + "}") + ",\"assets\":{\"large_image\":\"aura\",\"large_text\":\"Aura\"}}},\"nonce\":\"" + std::to_string(nonce) + "\"}";
 }
 
 void run()
@@ -343,10 +551,15 @@ void run()
             }
             else if (kind == kFrame && !ready) {
                 ready = true;
+                gone = !pipe.send(kFrame, "{\"cmd\":\"SUBSCRIBE\",\"evt\":\"ACTIVITY_JOIN\",\"args\":{},\"nonce\":\"join\"}");
                 if (!said) {
+                    register_game();
                     ps2_log("[discord] showing the player's status (PC Settings, Game, Discord status)");
                     said = true;
                 }
+            }
+            else if (kind == kFrame && json.find("\"evt\":\"ACTIVITY_JOIN\"") != std::string::npos && json.find("\"cmd\":\"DISPATCH\"") != std::string::npos) {
+                join_clicked(json);
             }
             else if (kind == kFrame && json.find("\"evt\":\"ERROR\"") != std::string::npos) {
                 ps2_log("[discord] %.200s", json.c_str());
@@ -388,6 +601,21 @@ void run()
 #endif
 
 } // namespace
+
+bool take_join(Join* out)
+{
+#ifndef __EMSCRIPTEN__
+    std::lock_guard<std::mutex> lock(g_join_mutex);
+    if (g_joined) {
+        g_joined = false;
+        *out = std::move(g_join);
+        return true;
+    }
+#else
+    (void)out;
+#endif
+    return false;
+}
 
 bool available()
 {

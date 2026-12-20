@@ -63,6 +63,9 @@ struct LobbyView {
 LobbyView lobby_view();
 bool host_session();                           // hosts with the defaults (listed on the lobby)
 bool join_lobby_session(const net::LobbySession& s); // joins one through the lobby
+// The public lobby's address, and joining a server it lists, whichever lobby the player's own list is from.
+std::string public_lobby_address();
+bool join_public_session(const net::LobbySession& s);
 
 struct Status {
     bool active = false;    // a session was started
@@ -86,6 +89,7 @@ Status status();
 struct Shown {
     bool on = false;    // hosting, or joined
     std::string server; // its name, when it's a server the public lobby lists
+    uint32_t session = 0; // and its number there (a friend joins by it: host/discord.cpp)
     int party = 0;      // how many players the party has, 0 in none
 };
 Shown shown();

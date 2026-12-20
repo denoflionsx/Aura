@@ -234,6 +234,7 @@ void usage(const char* exe)
         "  --lobby-join ID  join session ID on the lobby (as The World's sign-in lists them; needs --lobby)\n"
         "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
         "                 (0: ask, even with --quick-start)\n"
+        "  --folder PATH  run in this folder: imoq.ini and the saves are there (how Discord starts the game)\n"
         "  --config PATH  options file (default imoq.ini; its keys are these options without the\n"
         "                 dashes, \"key = value\", true or false for switches; options given here win)\n",
         exe);
@@ -948,7 +949,15 @@ int main(int argc, char** argv)
         std::vector<std::string> words;
         std::vector<std::string> given;
         for (int i = 1; i < argc; i++) {
-            if (std::string(argv[i]) == "--config" && i + 1 < argc) {
+            if (std::string(argv[i]) == "--folder" && i + 1 < argc) {
+                std::error_code ec; // (first: imoq.ini is there)
+                std::filesystem::current_path(std::filesystem::u8path(argv[++i]), ec);
+                if (ec) {
+                    std::fprintf(stderr, "--folder %s: %s\n", argv[i], ec.message().c_str());
+                    return 2;
+                }
+            }
+            else if (std::string(argv[i]) == "--config" && i + 1 < argc) {
                 config = argv[++i];
             }
             else {

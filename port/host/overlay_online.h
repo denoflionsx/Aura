@@ -42,5 +42,10 @@ void draw_online();
 // while the server has gone quiet, a panel when the session ends, then an "Offline" badge.
 bool connection_notice_update();
 void draw_connection_notice();
+// A friend's Join, clicked in Discord (host/discord.h): asks first if the player is in The World or in
+// a session, waits for them to log out, joins, and says how it went. True while there's something to draw.
+bool join_notice_update();
+bool join_asking(); // it waits for an answer: the pointer is needed
+void draw_join_notice();
 
 } // namespace host::overlay::online_ui
