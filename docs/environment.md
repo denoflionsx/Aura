@@ -288,6 +288,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_LOOKS_UNUSED_MS` | `port/net/looks.cpp` | (see performance-audit.md) |
 | `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). |
 | `IMOQ_MOD_UPDATES_DIR` | `port/host/mod_updates.cpp` | IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too (see testing.md) |
+| `IMOQ_NET_LOCAL` | `port/net/net.cpp` | (see testing.md) |
 | `IMOQ_NET_RELAY_ALL` | `port/net/online.cpp` | (a fresh one each session: places start unknown) (see wire-protocol.md) |
 | `IMOQ_ORACLE` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_ORACLE_THINK` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |

@@ -257,7 +257,8 @@ bool sockets_ready()
 #endif
 }
 
-// A non-blocking UDP socket bound to port (0: any), or kNoSocket.
+// A non-blocking UDP socket bound to port (0: any), or kNoSocket. IMOQ_NET_LOCAL=1 (testing): for this
+// machine only, so that Windows doesn't make firewall rules for every test copy.
 socket_t open_udp(uint16_t port)
 {
     socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -274,9 +275,13 @@ socket_t open_udp(uint16_t port)
 #else
     fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
 #endif
+    static const bool this_machine = [] {
+        const char* e = std::getenv("IMOQ_NET_LOCAL");
+        return e && *e && std::strcmp(e, "0") != 0;
+    }();
     sockaddr_in local {};
     local.sin_family = AF_INET;
-    local.sin_addr.s_addr = htonl(INADDR_ANY);
+    local.sin_addr.s_addr = htonl(this_machine ? INADDR_LOOPBACK : INADDR_ANY);
     local.sin_port = htons(port);
     if (bind(s, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) {
         close_socket(s);
