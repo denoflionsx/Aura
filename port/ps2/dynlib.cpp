@@ -8,6 +8,10 @@
 #include <dlfcn.h>
 #endif
 
+#ifdef IMOQ_ANDROID_APP
+#include "android/android.h"
+#endif
+
 namespace ps2 {
 
 std::string exe_dir()
@@ -20,6 +24,8 @@ std::string exe_dir()
     }
     buffer.resize(length);
     std::filesystem::path executable(buffer);
+#elif defined(IMOQ_ANDROID_APP)
+    return host::android_folder();
 #else
     std::error_code error;
     auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
@@ -27,7 +33,9 @@ std::string exe_dir()
         return {};
     }
 #endif
+#ifndef IMOQ_ANDROID_APP
     return executable.remove_filename().u8string();
+#endif
 }
 
 const char* dynlib_file(const char* base)
@@ -47,7 +55,11 @@ void* dynlib_open(const char* base)
 #ifdef _WIN32
     return LoadLibraryA(file.c_str()); // the executable's directory is searched first
 #else
+#ifdef IMOQ_ANDROID_APP
+    std::string path = file; // (the app's libraries are found by name)
+#else
     std::string path = exe_dir() + file;
+#endif
     return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
 }

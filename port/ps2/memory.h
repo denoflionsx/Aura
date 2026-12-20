@@ -12,7 +12,7 @@ constexpr size_t kRetailEeRamSize = 32u * 1024 * 1024;
 void memory_init();
 
 // The block that replaces EE main RAM (game heaps live here), and its size: IMOQ_EE_RAM_MB
-// megabytes (default 128; 32 to 192), less when the address range below 256 MiB can't hold that.
+// megabytes (default 128; 32 to 192), less when the address range below 2 GiB can't hold that.
 uint8_t* ee_ram();
 size_t ee_ram_size();
 uint8_t* scratchpad(); // the EE scratchpad (16 KB, 16 KB-aligned)
@@ -23,10 +23,13 @@ uint64_t process_memory();
 // Bump allocation from the arena outside EE RAM (scratchpad, textures and fonts).
 void* guest_alloc(size_t size, size_t align = 16);
 
-// The game masks DMA addresses to 28 bits, so DMA-visible memory must lie below this.
-constexpr uintptr_t kDmaLimit = 0x10000000;
+// A DMA tag's address is 31 bits, so DMA-visible memory must lie below this.
+constexpr uintptr_t kDmaLimit = 0x80000000;
+// Where the EE's segment bits start: memory goes below here when there's room (Android's Java
+// runtime can have all of it).
+constexpr uintptr_t kSegmentBits = 0x10000000;
 
-// True when `p` survives the game's 28-bit DMA address masking.
+// True when a DMA tag can hold `p`.
 inline bool is_dma_addressable(const void* p)
 {
     return reinterpret_cast<uintptr_t>(p) < kDmaLimit;

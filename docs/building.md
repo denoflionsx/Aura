@@ -22,6 +22,7 @@ Edit `game/` directly. `game/units.txt` lists the translation units.
 | Linux ARM64 | `linux-arm64` | Native AArch64 or the ARM64 sysroot below |
 | Windows x64 | `windows-clang` | Clang, Visual Studio C++ tools and Windows SDK |
 | Windows on Arm (WoA64) | `windows-clang-arm64` | Same, with the MSVC ARM64 libraries |
+| Android | none | [Aura on Android](android.md) |
 
 Use `-DIMOQ_BUILD_GAME=ON` for the game. Without it, desktop presets build the runtime tests.
 On Linux install X11 or Wayland development packages and at least one audio backend

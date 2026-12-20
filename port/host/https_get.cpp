@@ -115,9 +115,9 @@ int run(const std::vector<std::string>& args, const fs::path& err)
 
 std::string https_get(const std::string& url, const fs::path& out, size_t max_bytes, int max_seconds)
 {
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     (void)url, (void)out, (void)max_bytes, (void)max_seconds;
-    return "not in the browser";
+    return "not in this version";
 #else
     if (url.rfind("https://", 0) != 0) {
         return "not an https address";

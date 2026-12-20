@@ -27,6 +27,7 @@ public:
 
     bool init(Context& ctx, uint32_t width, uint32_t height, bool vsync);
     void shutdown();
+    void release(); // the images, before the surface goes (Android); the next frame makes them again
 
     bool recreate(uint32_t width, uint32_t height, bool vsync);
     void mark_dirty() { dirty_ = true; }

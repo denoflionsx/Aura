@@ -51,6 +51,9 @@ public:
     const VkPhysicalDeviceProperties& properties() const { return props_; }
     const VkPhysicalDeviceFeatures& enabled_features() const { return enabled_features_; }
     bool has_memory_budget() const { return has_memory_budget_; }
+    // Android takes the window's surface away while the app is in the background.
+    void release_surface();
+    bool remake_surface(SDL_Window* window);
     bool has_dual_src_blend() const { return enabled_features_.dualSrcBlend == VK_TRUE; }
     bool has_anisotropy() const { return enabled_features_.samplerAnisotropy == VK_TRUE; }
     float max_anisotropy() const { return props_.limits.maxSamplerAnisotropy; }

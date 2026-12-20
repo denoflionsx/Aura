@@ -17,7 +17,11 @@ extern "C" __declspec(dllimport) void __stdcall DeleteFiber(void* fiber);
 #include <emscripten/fiber.h>
 #else
 #include <sys/mman.h>
+#ifdef __ANDROID__
+#include "ps2/fiber_switch.h"
+#else
 #include <ucontext.h>
+#endif
 #endif
 
 namespace ps2 {
@@ -27,6 +31,8 @@ struct Fiber {
     void* handle = nullptr;
 #elif defined(__EMSCRIPTEN__)
     emscripten_fiber_t ctx;
+#elif defined(__ANDROID__)
+    void* sp = nullptr;
 #else
     ucontext_t ctx;
 #endif
@@ -125,6 +131,9 @@ Fiber* fiber_create(void (*fn)(void*), void* arg)
     f->stack = take_stack();
     char* base = static_cast<char*>(f->stack);
     emscripten_fiber_init(&f->ctx, trampoline, nullptr, base, kStackSize, base + kStackSize, kAsyncifySize);
+#elif defined(__ANDROID__)
+    f->stack = take_stack();
+    f->sp = imoq_fiber_first(f->stack, kStackSize, trampoline);
 #else
     f->stack = take_stack();
     getcontext(&f->ctx);
@@ -148,6 +157,8 @@ void fiber_switch(Fiber* to)
     SwitchToFiber(to->handle);
 #elif defined(__EMSCRIPTEN__)
     emscripten_fiber_swap(&from->ctx, &to->ctx);
+#elif defined(__ANDROID__)
+    imoq_fiber_switch(&from->sp, to->sp);
 #else
     swapcontext(&from->ctx, &to->ctx);
 #endif

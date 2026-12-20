@@ -20,6 +20,13 @@ namespace vk {
 
 namespace {
 
+// Phones with Vulkan 1.1 are common: the shaders are made for it there (CMakeLists.txt).
+#ifdef __ANDROID__
+constexpr uint32_t kLowest = VK_API_VERSION_1_1;
+#else
+constexpr uint32_t kLowest = VK_API_VERSION_1_2;
+#endif
+
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT,
     const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
 {
@@ -82,6 +89,26 @@ bool Context::init(SDL_Window* window)
     return true;
 }
 
+void Context::release_surface()
+{
+#ifdef IMOQ_VK_SDL
+    if (surface_ && instance_) { SDL_Vulkan_DestroySurface(instance_, surface_, nullptr); surface_ = VK_NULL_HANDLE; }
+#endif
+}
+
+bool Context::remake_surface(SDL_Window* window)
+{
+#ifdef IMOQ_VK_SDL
+    if (!surface_ && instance_ && !SDL_Vulkan_CreateSurface(window, instance_, nullptr, &surface_)) {
+        ps2_log("[vk] SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+        surface_ = VK_NULL_HANDLE;
+    }
+#else
+    (void)window;
+#endif
+    return surface_ != VK_NULL_HANDLE;
+}
+
 void Context::shutdown()
 {
     if (device_) {
@@ -107,7 +134,8 @@ void Context::shutdown()
 
 bool Context::create_instance(SDL_Window* window)
 {
-    api_version_ = (volkGetInstanceVersion() >= VK_API_VERSION_1_3) ? VK_API_VERSION_1_3 : VK_API_VERSION_1_2;
+    api_version_ = std::clamp(volkGetInstanceVersion(), kLowest, uint32_t(VK_API_VERSION_1_3));
+    api_version_ = VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(api_version_), 0);
 
     uint32_t ec = 0, lc = 0;
     vkEnumerateInstanceExtensionProperties(nullptr, &ec, nullptr);
@@ -170,7 +198,7 @@ bool Context::pick_physical_device()
     for (VkPhysicalDevice pd : devs) {
         VkPhysicalDeviceProperties props {};
         vkGetPhysicalDeviceProperties(pd, &props);
-        if (props.apiVersion < VK_API_VERSION_1_2) continue;
+        if (props.apiVersion < kLowest) continue;
 
         uint32_t ec = 0, qc = 0;
         vkEnumerateDeviceExtensionProperties(pd, nullptr, &ec, nullptr);
@@ -195,7 +223,7 @@ bool Context::pick_physical_device()
                          : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 500 : 0);
         if (score > best_score) { best_score = score; best_dev = pd; best_family = fam; }
     }
-    if (!best_dev) { ps2_log("[vk] no suitable Vulkan 1.2+ GPU found"); return false; }
+    if (!best_dev) { ps2_log("[vk] no suitable Vulkan 1.%u+ GPU found", VK_API_VERSION_MINOR(kLowest)); return false; }
 
     physical_device_ = best_dev;
     graphics_family_ = best_family;
@@ -270,6 +298,7 @@ bool Context::create_allocator()
 VkSampleCountFlagBits Context::max_msaa_samples() const
 {
     VkSampleCountFlags c = props_.limits.framebufferColorSampleCounts & props_.limits.framebufferDepthSampleCounts;
+    if (api_version_ < VK_API_VERSION_1_2) return VK_SAMPLE_COUNT_1_BIT; // (it resolves the depth too, 1.2's)
     return (c & VK_SAMPLE_COUNT_4_BIT) ? VK_SAMPLE_COUNT_4_BIT : (c & VK_SAMPLE_COUNT_2_BIT) ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
 }
 

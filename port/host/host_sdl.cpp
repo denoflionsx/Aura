@@ -217,6 +217,22 @@ bool open_folder_url(const std::string& path)
     return SDL_OpenURL(("file://" + std::string(p[0] == '/' ? "" : "/") + p).c_str());
 }
 
+#if defined(__ANDROID__) && defined(IMOQ_VULKAN)
+// Sent on this thread, from inside SDL's event pump, which then waits while the app is away.
+static bool SDLCALL app_event(void*, SDL_Event* e)
+{
+    if (e->type == SDL_EVENT_DID_ENTER_BACKGROUND && g_vk) {
+        ps2_log("[host] in the background");
+        g_vk->release_surface();
+    }
+    else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND && g_vk) {
+        ps2_log("[host] in front again");
+        g_vk->remake_surface(g_window);
+    }
+    return true;
+}
+#endif
+
 bool init(const Options& options)
 {
     config::set_opener(open_folder_url);
@@ -281,6 +297,9 @@ bool init(const Options& options)
         overlay::init(g_window, g_renderer);
     }
 
+#if defined(__ANDROID__) && defined(IMOQ_VULKAN)
+    SDL_AddEventWatch(app_event, nullptr);
+#endif
     input::init();
     open_audio();
     if (const char* e = std::getenv("IMOQ_GPU_SCALE"); !e || !*e || std::strcmp(e, "auto") == 0) {

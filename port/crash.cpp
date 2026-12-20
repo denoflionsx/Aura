@@ -493,6 +493,23 @@ static void report(int sig, siginfo_t* info, void* context)
 // Not started from a terminal (the launcher, a file manager): the log, crash reports included, would
 // go nowhere anyone sees; stderr goes to imoq.log next to the executable instead, as on Windows
 // (IMOQ_LOG_NAME: another name; IMOQ_NO_LOG_FILE: keep it as it is).
+#ifdef IMOQ_ANDROID_APP
+void log_file_open_in(const char* folder)
+{
+    char path[4096];
+    if (std::strlen(folder) > sizeof path - 64) {
+        return;
+    }
+    std::strcpy(path, folder);
+    char* name = path + std::strlen(path);
+    std::strcpy(name, "imoq.log");
+    log_keep_last(path);
+    if (std::freopen(path, "w", stderr)) {
+        std::strcpy(name, "version.txt");
+        log_file_opened(std::fopen(path, "r"));
+    }
+}
+#else
 static void log_to_file_without_terminal()
 {
     if (isatty(STDERR_FILENO) || std::getenv("IMOQ_NO_LOG_FILE")) {
@@ -519,10 +536,13 @@ static void log_to_file_without_terminal()
         log_file_opened(std::fopen(path, "r"));
     }
 }
+#endif
 
 __attribute__((constructor(101))) static void install_crash_handler()
 {
+#ifndef IMOQ_ANDROID_APP
     log_to_file_without_terminal();
+#endif
     // Its own stack, so stack overflows are reported too.
     static char alt_stack[64 * 1024];
     stack_t ss = {};

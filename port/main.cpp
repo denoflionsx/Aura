@@ -4,6 +4,10 @@
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
 #include "log_file.h"
+#ifdef IMOQ_ANDROID_APP
+#include "android/android.h"
+#include <SDL3/SDL_main.h>
+#endif
 #include "host/discord.h"
 #include "host/mod_install.h"
 #include "host/mod_updates.h"
@@ -280,6 +284,9 @@ void restart_self(int argc, char** argv)
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
+#elif defined(IMOQ_ANDROID_APP)
+    (void)argc, (void)argv;
+    host::android_restart();
 #else
     std::fflush(nullptr);
     pid_t pid = fork();
@@ -801,6 +808,9 @@ void drop_test_switches()
 
 int main(int argc, char** argv)
 {
+#ifdef IMOQ_ANDROID_APP
+    host::android_start(&argc, argv);
+#endif
 #ifdef IMOQ_UI_MODS
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "--ui-mods-selftest") == 0) { // (UI mods' sandbox and drawing calls, docs/ui-mods.md)
@@ -880,6 +890,18 @@ int main(int argc, char** argv)
     if (!args.import_saves.empty() || !args.export_saves.empty()) {
         return !args.import_saves.empty() ? ps2::import_saves(args.import_saves) : ps2::export_saves(args.export_saves);
     }
+#ifdef IMOQ_ANDROID_APP
+    args.host.fullscreen = true;
+    {
+        // (choosing the disc images there comes later: they aren't files with a path)
+        const std::string base = args.base.empty() ? host::android_folder() + "base.zip" : args.base;
+        std::error_code ec;
+        if (!std::filesystem::exists(std::filesystem::u8path(base), ec)) {
+            host::show_error("Aura", "The game data isn't here yet. Set Aura up on a computer, then copy its base.zip to this device, into:\n\n" + host::android_folder());
+            return 1;
+        }
+    }
+#endif
     if (!host::init(args.host)) {
         return 1;
     }
@@ -1811,7 +1833,11 @@ int main(int argc, char** argv)
 #ifdef __linux__
         static const bool mem_log = std::getenv("IMOQ_MEM_LOG") != nullptr;
         if (mem_log && frame % 1800 == 0) {
+#ifdef __ANDROID__
+            auto mi = mallinfo(); // (as wide there as mallinfo2)
+#else
             struct mallinfo2 mi = mallinfo2();
+#endif
             long rss_kb = 0;
             if (std::FILE* st = std::fopen("/proc/self/status", "r")) {
                 char line[256];

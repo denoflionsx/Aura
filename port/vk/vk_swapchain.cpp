@@ -7,6 +7,12 @@
 
 namespace vk {
 
+#ifdef __ANDROID__
+constexpr bool kRemakeSuboptimal = false; // (every frame is, while the system turns the picture)
+#else
+constexpr bool kRemakeSuboptimal = true;
+#endif
+
 Swapchain::~Swapchain() { shutdown(); }
 
 bool Swapchain::init(Context& ctx, uint32_t width, uint32_t height, bool vsync)
@@ -42,6 +48,13 @@ void Swapchain::shutdown()
     ctx_ = nullptr;
 }
 
+void Swapchain::release()
+{
+    if (!ctx_ || !ctx_->valid()) return;
+    vkDeviceWaitIdle(ctx_->device());
+    destroy_swapchain_resources();
+}
+
 void Swapchain::destroy_swapchain_resources()
 {
     if (!ctx_ || !ctx_->valid()) return;
@@ -71,8 +84,13 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     std::vector<VkSurfaceFormatKHR> fmts(fc);
     vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surf, &fc, fmts.data());
     VkSurfaceFormatKHR chosen = fmts[0];
+#ifdef __ANDROID__
+    constexpr VkFormat kWanted = VK_FORMAT_R8G8B8A8_UNORM;
+#else
+    constexpr VkFormat kWanted = VK_FORMAT_B8G8R8A8_UNORM;
+#endif
     for (const auto& f : fmts) {
-        if (f.format == VK_FORMAT_B8G8R8A8_UNORM && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { chosen = f; break; }
+        if (f.format == kWanted && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { chosen = f; break; }
     }
     bool format_changed = (!render_pass_ || chosen.format != format_);
     format_ = chosen.format; color_space_ = chosen.colorSpace;
@@ -93,10 +111,18 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     if (caps.maxImageCount > 0) img_count = std::min(img_count, caps.maxImageCount);
     supports_transfer_src_ = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
 
+    // A phone held sideways says its picture is turned: drawn upright, the system turns it.
+    VkSurfaceTransformFlagBitsKHR transform = caps.currentTransform;
+    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+#ifdef __ANDROID__
+    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    if (!(caps.supportedCompositeAlpha & alpha)) alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+#endif
+
     VkSwapchainKHR old_sc = swapchain_, new_sc = VK_NULL_HANDLE;
     VkSwapchainCreateInfoKHR sci { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, nullptr, 0, surf, img_count, format_, color_space_,
         extent_, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (supports_transfer_src_ ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u),
-        VK_SHARING_MODE_EXCLUSIVE, 0, nullptr, caps.currentTransform, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, present_mode_, VK_TRUE, old_sc };
+        VK_SHARING_MODE_EXCLUSIVE, 0, nullptr, transform, alpha, present_mode_, VK_TRUE, old_sc };
     if (VkResult res = vkCreateSwapchainKHR(dev, &sci, nullptr, &new_sc); res != VK_SUCCESS) {
         ps2_log("[vk] vkCreateSwapchainKHR failed (%d)", static_cast<int>(res));
         return false;
@@ -162,7 +188,7 @@ uint64_t g_vk_presents; // (frames presented: IMOQ_PERF_LOG's [vk] line, vk_rend
 bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
     uint32_t& out_fi, uint32_t& out_img, VkCommandBuffer& out_cmd)
 {
-    if (!ctx_ || !ctx_->valid() || !window_w || !window_h) return false;
+    if (!ctx_ || !ctx_->valid() || !ctx_->surface() || !window_w || !window_h) return false;
     if (dirty_ || !swapchain_ || vsync != vsync_ || window_w != extent_.width || window_h != extent_.height) {
         if (!recreate(window_w, window_h, vsync)) { log_fail("the swapchain wasn't remade", VK_SUCCESS); return false; }
     }
@@ -176,7 +202,7 @@ bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
     VkResult res = vkAcquireNextImageKHR(dev, swapchain_, UINT64_MAX, f.image_available, VK_NULL_HANDLE, &img_idx);
     if (res == VK_ERROR_OUT_OF_DATE_KHR) { log_fail("out of date at acquire", res); recreate(window_w, window_h, vsync); return false; }
     if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR) { log_fail("acquire failed", res); return false; }
-    if (res == VK_SUBOPTIMAL_KHR) dirty_ = true;
+    if (res == VK_SUBOPTIMAL_KHR && kRemakeSuboptimal) dirty_ = true;
 
     vkResetFences(dev, 1, &f.in_flight);
     vkResetCommandPool(dev, f.cmd_pool, 0);
@@ -201,7 +227,7 @@ bool Swapchain::end_frame(uint32_t fi, uint32_t img_idx)
         VkResult sub = vkQueueSubmit(ctx_->graphics_queue(), 1, &si, f.in_flight);
         if (sub != VK_SUCCESS) { log_fail("vkQueueSubmit failed", sub); return false; }
         VkResult pres = vkQueuePresentKHR(ctx_->graphics_queue(), &pi);
-        if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) dirty_ = true;
+        if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_ERROR_SURFACE_LOST_KHR || (pres == VK_SUBOPTIMAL_KHR && kRemakeSuboptimal)) dirty_ = true;
         if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR) {
             g_vk_presents++;
         } else {

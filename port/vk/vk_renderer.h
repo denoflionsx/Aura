@@ -44,6 +44,9 @@ public:
     Context& context() { return ctx_; }
     Swapchain& swapchain() { return swapchain_; }
     VkDescriptorPool imgui_pool() const { return imgui_pool_; }
+    // The window's surface goes while the app is in the background (Android), and comes back.
+    void release_surface() { swapchain_.release(); ctx_.release_surface(); }
+    void remake_surface(SDL_Window* window) { ctx_.remake_surface(window); swapchain_.mark_dirty(); }
     void on_resize() { swapchain_.mark_dirty(); }
     void request_screenshot(const std::string& path) { pending_screenshot_ = path; }
 

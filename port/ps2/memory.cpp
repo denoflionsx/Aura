@@ -15,6 +15,9 @@
 #include <windows.h>
 #include <psapi.h>
 #else
+#ifdef IMOQ_ANDROID_APP
+#include <android/log.h>
+#endif
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -33,7 +36,7 @@ size_t g_arena_used;
 uint8_t* g_scratchpad;
 std::mutex g_mutex;
 
-// DmaAddr masks addresses to 28 bits.
+// The lowest free block: a DMA tag's address has to reach it.
 uint8_t* reserve_low(size_t size)
 {
 #ifdef __EMSCRIPTEN__
@@ -48,7 +51,11 @@ uint8_t* reserve_low(size_t size)
     return nullptr;
 #else
     const uintptr_t step = 0x00100000;
-    for (uintptr_t hint = 0x01000000; hint + size <= kDmaLimit; hint += step) {
+    uintptr_t first = 0x01000000;
+    if (const char* at = std::getenv("IMOQ_TEST_EE_RAM_AT")) { // IMOQ_TEST_EE_RAM_AT=40000000: the memory's lowest address (hex), as where Android leaves room only higher up
+        first = std::strtoul(at, nullptr, 16);
+    }
+    for (uintptr_t hint = first; hint + size <= kDmaLimit; hint += step) {
 #ifdef _WIN32
         void* p = VirtualAlloc(reinterpret_cast<void*>(hint), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         if (p) {
@@ -67,6 +74,21 @@ uint8_t* reserve_low(size_t size)
     return nullptr;
 #endif
 }
+
+#ifdef IMOQ_ANDROID_APP
+// What has the low addresses, for logcat: this is before the game's own log is open.
+void log_low_memory()
+{
+    __android_log_print(ANDROID_LOG_FATAL, "Aura", "no room for the game's memory below 2 GiB; in use there:");
+    if (std::FILE* f = std::fopen("/proc/self/maps", "r")) {
+        char line[512];
+        while (std::fgets(line, sizeof line, f) && std::strtoull(line, nullptr, 16) < kDmaLimit) {
+            __android_log_print(ANDROID_LOG_FATAL, "Aura", "%s", line);
+        }
+        std::fclose(f);
+    }
+}
+#endif
 
 // The EE RAM asked for (IMOQ_EE_RAM_MB), in MiB.
 size_t ee_ram_wanted()
@@ -96,11 +118,14 @@ void memory_init()
         }
     }
     if (!g_arena || !is_dma_addressable(g_arena + g_arena_size - 1)) {
-        ps2_log("[ps2] could not reserve guest memory below 256 MiB (got %p)", static_cast<void*>(g_arena));
+        ps2_log("[ps2] could not reserve guest memory below 2 GiB (got %p)", static_cast<void*>(g_arena));
+#ifdef IMOQ_ANDROID_APP
+        log_low_memory();
+#endif
         std::abort();
     }
     if (g_ee_size != want * kMiB) {
-        ps2_log("[ps2] EE RAM: %zu MiB at %p (%zu asked for: no room below 256 MiB)", g_ee_size / kMiB, static_cast<void*>(g_arena), want);
+        ps2_log("[ps2] EE RAM: %zu MiB at %p (%zu asked for: no room below 2 GiB)", g_ee_size / kMiB, static_cast<void*>(g_arena), want);
     }
     else {
         ps2_log("[ps2] EE RAM: %zu MiB at %p", g_ee_size / kMiB, static_cast<void*>(g_arena));
@@ -236,8 +261,10 @@ void* dma_address_to_host(uint32_t addr)
     if (addr & 0x80000000u) {
         return g_scratchpad + (addr & (kScratchpadSize - 1));
     }
-    // Drop the EE's segment bits (0x20000000 uncached, 0x30000000 accelerated).
-    return reinterpret_cast<void*>(static_cast<uintptr_t>(addr & 0x0FFFFFFFu));
+    if (reinterpret_cast<uintptr_t>(g_arena) + g_arena_size <= kSegmentBits) {
+        addr &= kSegmentBits - 1; // the EE's segment bits (0x20000000 uncached, 0x30000000 accelerated)
+    }
+    return reinterpret_cast<void*>(static_cast<uintptr_t>(addr));
 }
 
 } // namespace ps2

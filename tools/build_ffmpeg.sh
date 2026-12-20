@@ -1,7 +1,7 @@
 #!/bin/bash
 # Static LGPL libraries for the movie decoder. See docs/building.md.
 set -euo pipefail
-target=${1:?linux, windows, linux-arm64 or windows-arm64}
+target=${1:?linux, windows, linux-arm64, windows-arm64 or android}
 case "$target" in
     linux|windows)
         if [[ $(uname -m) == aarch64 ]]; then
@@ -9,12 +9,12 @@ case "$target" in
         fi
         ;;
     windows-x64|linux-x64) target=${target%-x64} ;;
-    windows-arm64|linux-arm64) ;;
+    windows-arm64|linux-arm64|android) ;;
     *) echo "Unknown target: $target" >&2; exit 1 ;;
 esac
 arch=x86_64
 cpu_flags=-march=x86-64-v2
-if [[ $target == *-arm64 ]]; then
+if [[ $target == *-arm64 || $target == android ]]; then
     arch=aarch64
     cpu_flags=-march=armv8-a
 fi
@@ -51,6 +51,12 @@ case $target in
             extra+=(--sysroot="$IMOQ_LINUX_SYSROOT")
         fi
         extra+=(--extra-cflags="--target=$arch-linux-gnu $cpu_flags" --extra-ldflags="--target=$arch-linux-gnu -fuse-ld=lld")
+        ;;
+    android) # (tools/fetch_android.sh's NDK)
+        prefix=${ANDROID_TOOLS:-$HOME/tools/android}/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
+        extra=(--enable-cross-compile --target-os=android --arch="$arch" --cc="$prefix/aarch64-linux-android29-clang"
+            --ar="$prefix/llvm-ar" --ranlib="$prefix/llvm-ranlib" --nm="$prefix/llvm-nm" --strip="$prefix/llvm-strip"
+            --extra-cflags="$cpu_flags")
         ;;
     windows*)
         prefix=$root/tools/toolchain/llvm-mingw/bin/$arch-w64-mingw32-

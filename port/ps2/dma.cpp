@@ -163,7 +163,7 @@ void sceDmaSend(sceDmaChan* d, void* tag)
     {
         std::lock_guard<std::recursive_mutex> lock(g_mutex);
         if (!tag || !ps2::is_dma_addressable(tag)) {
-            ps2_log("[dma] invalid tag %p (expected guest memory below 256 MiB)", tag);
+            ps2_log("[dma] invalid tag %p (expected guest memory below 2 GiB)", tag);
             return;
         }
         // sceDmaSend always starts the channel in source-chain mode.
