@@ -686,7 +686,8 @@ end
 local MENUS_THAT_KEEP_THE_HUD = { target = true, chat = true, data_drain = true }
 SUI.menu_replaced = false
 function SUI.dialog_open()
-  if game.dialog then return true end
+  -- (the help line of a menu Aether draws isn't one: it would fade that menu)
+  if game.dialog and (game.dialog.speaker or not SUI.menu_replaced) then return true end
   if type(_G.menu) == "table" and menu.current then
     local cur = menu.current()
     if cur and not MENUS_THAT_KEEP_THE_HUD[cur.id] and not SUI.menu_replaced then return true end

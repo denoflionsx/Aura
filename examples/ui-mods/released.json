@@ -5,10 +5,11 @@
     "earlier": {}
   },
   "aether": {
-    "version": "1.0.1",
-    "sha256": "e8ba0f39dd750c5dcf8dcd28dc0d852abc5f828edc6840fc22cec9598d7af1cb",
+    "version": "1.0.2",
+    "sha256": "57e0f79580469965ff405ed742ecc2cf6726864e1c3d77a47e5f0f8bca13e541",
     "earlier": {
-      "1.0.0": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7"
+      "1.0.0": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7",
+      "1.0.1": "e8ba0f39dd750c5dcf8dcd28dc0d852abc5f828edc6840fc22cec9598d7af1cb"
     }
   },
   "obsidian": {

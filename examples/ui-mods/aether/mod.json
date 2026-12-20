@@ -1,6 +1,6 @@
 {
   "name": "Aether",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "update": "https://dothack.online/mods/aether.json",
-  "notes": "Names over other players: shown at any distance (Overhead > Players: only within), and the game's own names come back while some player can't be placed."
+  "notes": "Options, Save and the other game menus Aether draws are no longer nearly invisible while the game shows a help line for them."
 }
