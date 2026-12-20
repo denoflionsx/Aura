@@ -279,7 +279,18 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
 | `IMOQ_FAST` | `port/main.cpp` | (see server.md) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
+| `IMOQ_LOG_BOSS` | `game/src/source/boss.cpp`, `game/src/source/boss04.cpp`, `game/src/source/stream.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_LOG_EVENTS` | `game/src/source/evmng.cpp`, `port/game/net_story.cpp` | (see mmo-server.md, server.md) |
+| `IMOQ_LOG_KYVIA` | `game/src/source/kyviaCore.cpp` | (where its core, Kite and the disc are, every 300 ticks) (see mmo-server.md) |
+| `IMOQ_LOG_NPC` | `port/game/net_presence.cpp` | debugging: whether script NPCs can be talked to (see server-scripting.md) |
+| `IMOQ_LOG_PHASES` | `port/game/net_story.cpp` | (see server.md) |
+| `IMOQ_LOG_SCENES` | `port/game/net_presence.cpp`, `port/game/net_story.cpp` |  |
+| `IMOQ_LOOKS_UNUSED_MS` | `port/net/looks.cpp` | (see performance-audit.md) |
+| `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). |
 | `IMOQ_MOD_UPDATES_DIR` | `port/host/mod_updates.cpp` | IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too (see testing.md) |
+| `IMOQ_NET_RELAY_ALL` | `port/net/online.cpp` | (a fresh one each session: places start unknown) (see wire-protocol.md) |
+| `IMOQ_ORACLE` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_ORACLE_THINK` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
 | `IMOQ_ROOM_CHANGES` | `port/host/config_file.cpp` | `quick` or `instant`, over `imoq.ini`'s `room-changes` |
 | `IMOQ_ROOM_TIMING` | `port/game/room_timing.cpp` | (see testing.md) |
