@@ -64,6 +64,7 @@ int PC_NetMemberIs(ccChar* c); // net_members.cpp
 int PC_CastOf(int id);
 void PC_KeepSoon();                                                      // net_saves.cpp: our save to the server soon
 bool PC_StoryStateNote(int peer, int kind, const void* data, int size); // below: a borrowed story's notes
+int PC_StoryServerRuns();                                                // ... whether the server runs the story
 static void borrow_frame();                                              // ... and its frame
 void PC_StoryFactsSend(int now);                                         // evmng.cpp: the facts, to the server running the story
 
@@ -1165,6 +1166,7 @@ std::vector<bool> g_pieces;
 Bytes g_lent;        // ... complete, to take in at the next safe moment
 bool g_borrowing;    // the leader's story is in this game now
 Bytes g_stash;       // this game's own story meanwhile
+const int kInputBorrow = 3; // kStoryInput: the leader's story is in this game (1), or ours is back (0)
 std::vector<char> g_lent_keys; // the leader's key items as they were taken in
 
 // Key items anyone finds or spends while playing (virus cores, Grunty food, a Data Drain's Ryu
@@ -1330,6 +1332,18 @@ bool PC_StoryStateNote(int peer, int kind, const void* data, int size)
 // town between events, and give it back there once the party is over.
 static void borrow_frame()
 {
+    // A server running our story holds it while this game has the leader's (told again now and then:
+    // a server joined again knows nothing of it).
+    static bool told;
+    static int since;
+    if (story_mode() < 0) {
+        told = false;
+    }
+    else if (g_borrowing != told || (g_borrowing && ++since >= 300)) {
+        told = g_borrowing;
+        since = 0;
+        imoq_story_input_send(kInputBorrow, 0, 0, g_borrowing ? 1 : 0);
+    }
     bool in_party = imoq_online_active() && imoq_party_in();
     // Just joined as a member: whether this save's story agrees with the leader's (its invitation
     // told its progress). Not: borrowed, unless this game catches up to it for good (the invitation's
@@ -1341,7 +1355,15 @@ static void borrow_frame()
         int lead = imoq_party_lead_story(&lead_mask);
         int own = PC_StoryProgress(&own_mask);
         ps2_log("[story] joined a party: the leader's story %d (%llx), this save's %d (%llx)", lead, lead_mask, own, own_mask);
-        if (lead > 0 && own > 0 && !(lead == own && lead_mask == own_mask)) {
+        if (lead == own && PC_StoryServerRuns()) {
+            // The same chapter: the same point on a server running the stories. It puts what the
+            // leader has played of the chapter into ours; this game's copy takes it too.
+            if (lead_mask & ~own_mask) {
+                PC_StoryCatchUpTo(lead, lead_mask);
+            }
+            ps2_log("[story] in the leader's chapter: the story is shared");
+        }
+        else if (lead > 0 && own > 0 && !(lead == own && lead_mask == own_mask)) {
             if (g_catch_to > 0 && lead / 1000 == own / 1000) {
                 ps2_log("[story] catching up to the leader's story for good: nothing borrowed");
             }
@@ -1495,7 +1517,7 @@ void PC_StoryEventOp(int on)
 // story change it's the player's (read, opened), and the server running the story takes it.
 void PC_StoryInput(int kind, int a, int b, int value)
 {
-    if (g_story_op || story_mode() < 0) {
+    if (g_story_op || story_mode() < 0 || PC_StoryBorrowing()) { // (borrowed: the leader's, not ours)
         return;
     }
     static int logged;

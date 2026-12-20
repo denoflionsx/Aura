@@ -111,11 +111,14 @@ pub struct Runner {
     sent: BTreeSet<(i32, usize)>,
     /// ... and those that opened in the pass under way.
     opened: BTreeSet<(i32, usize)>,
+    /// The owner's game holds another player's story (a party's leader's, borrowed): no step of
+    /// theirs opens; their loads' phases still pass.
+    pub quiet: bool,
 }
 
 impl Runner {
     pub fn new(story: Story) -> Runner {
-        Runner { story, place: [i32::MIN; 9], phase_done: -1, pass: None, waiting: None, setups: Vec::new(), sent: BTreeSet::new(), opened: BTreeSet::new() }
+        Runner { story, place: [i32::MIN; 9], phase_done: -1, pass: None, waiting: None, setups: Vec::new(), sent: BTreeSet::new(), opened: BTreeSet::new(), quiet: false }
     }
 
     /// The owner's game has played the step the pass waits on, or couldn't (its moment had gone:
@@ -194,8 +197,8 @@ impl Runner {
             if !due {
                 return Vec::new();
             }
-            let groups = frame_groups(&self.story, facts.volume, true); // (400-499 decided on reaching them)
-            self.pass = Some(Pass { groups, tail_added: false, at: 0, step: None, phase, place });
+            let groups = if self.quiet { Vec::new() } else { frame_groups(&self.story, facts.volume, true) }; // (400-499 decided on reaching them)
+            self.pass = Some(Pass { groups, tail_added: self.quiet, at: 0, step: None, phase, place });
             self.opened.clear();
         }
         let mut out = Vec::new();
@@ -410,6 +413,19 @@ mod tests {
         f.field = 4;
         f.phase = 0;
         assert_eq!(r.frame(&ctx, &f, &events), vec![Note::Phase(1)]);
+        // a borrowed story in their game: their own steps wait, their loads' phases pass
+        let mut q = Runner::new(blank());
+        q.quiet = true;
+        let mut at = f.clone();
+        at.field = 3;
+        for (p, next) in [(0, 1), (2, 3), (4, 5)] {
+            at.phase = p;
+            assert_eq!(q.frame(&ctx, &at, &events), vec![Note::Phase(next)]);
+        }
+        at.phase = 5;
+        assert!(q.frame(&ctx, &at, &events).is_empty() && q.waiting.is_none());
+        q.quiet = false;
+        assert!(!q.frame(&ctx, &at, &events).is_empty() || q.waiting.is_some(), "theirs again: they open");
         // a scene step that takes the owner to another place: the old pass, done there, says
         // nothing of the new place's load, which then has its own phase-0 pass
         let mut r4 = Runner::new(blank());

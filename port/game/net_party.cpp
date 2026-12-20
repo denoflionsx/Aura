@@ -32,6 +32,7 @@ int PC_StoryProgress(unsigned long long* mask); // port/game/net_story.cpp
 int PC_StoryBehind(int a, unsigned long long amask, int b, unsigned long long bmask);
 void PC_StoryCatchUpTo(int grp, unsigned long long mask);
 int PC_StoryVolume(int progress);
+int PC_StoryServerRuns();
 void PC_StoryBorrow(const char* lender); // ... joined: play the leader's story while in the party
 int PC_DialogAsk(); // port/game/net_dialogue.cpp: a server's script NPC's line or question, asked here first
 int PC_DialogQuestion(char* str);
@@ -281,7 +282,7 @@ int PC_InviteQuestion(char* str)
     unsigned long long mine;
     int own = PC_StoryProgress(&mine);
     g_lead_story = imoq_party_invite_story(&g_lead_mask);
-    if (g_lead_story <= 0 || own <= 0 || (own == g_lead_story && mine == g_lead_mask)) {
+    if (g_lead_story <= 0 || own <= 0 || (own == g_lead_story && (mine == g_lead_mask || PC_StoryServerRuns()))) { // (a server's story: the same chapter is enough)
         g_story = kStoryAgree;
     }
     else if (PC_StoryVolume(own) != PC_StoryVolume(g_lead_story)) {
@@ -289,6 +290,9 @@ int PC_InviteQuestion(char* str)
     }
     else {
         g_story = PC_StoryBehind(own, mine, g_lead_story, g_lead_mask) ? kStoryBehind : kStoryDiffer;
+    }
+    if (g_story == kStoryBehind && PC_StoryServerRuns()) {
+        g_story = kStoryDiffer; // (our story is the server's: no catching up by flags here)
     }
     g_behind = g_story == kStoryBehind;
     g_invite_asked = true;

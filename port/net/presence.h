@@ -287,7 +287,8 @@ int imoq_story_server(void);
 /* The mmo-server branch, milestone 7d: the server running this game's story everywhere (its peer, -1
    none: the game runs its own), and what the game tells it: a section of what the conditions read
    (kStoryFacts), a step it has played or couldn't (kStoryDone), a story change made outside events
-   (kStoryInput: 0 a BBS post's state, 1 a mail's, 2 a news item's). */
+   (kStoryInput: 0 a BBS post's state, 1 a mail's, 2 a news item's, 3 whether this game has the party's leader's story
+   in place of its own). */
 int imoq_story_host(void);
 void imoq_story_facts_send(int section, const void* data, int size);
 void imoq_story_done_send(int grp, int ev, int played);

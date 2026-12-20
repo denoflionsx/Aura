@@ -434,6 +434,8 @@ would have marked your later story undone, or with someone ahead, given you chap
   volume and the same main story progress. Otherwise the member *borrows* the leader's story for
   as long as they are in the party: their own is put aside (stashed), the leader's is copied in,
   and they follow it, ahead or behind their own. When the party ends, their own comes back.
+- **On an mmo server** (docs/mmo-server.md, 7d3) the same chapter is enough: the server puts what the
+  leader has played of it into the member's story, and it syncs for good from there.
 - **What the story is:** what the events read and write: the event flags and status counters
   (with the save extension's), the keywords, the key items, the BBS posts' and mails' states,
   the volume (the save's clear flag), who has joined the party and their addresses, and the towns

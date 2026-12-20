@@ -1245,7 +1245,8 @@ impl Server {
                         }
                     } else if sent && o.shares() {
                         // a member sharing the leader's story: the step goes into theirs as played
-                        if let Some(step) = step {
+                        let had = o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev));
+                        if let Some(step) = step.filter(|_| !had) {
                             let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::Flags };
                             imoq_world::story::execute(&mut o.runner.story, &ctx, grp, ev, &step.actions, level);
                             log(&format!("story: player {peer} played their leader's {grp}.{ev}: theirs too"));
@@ -1259,6 +1260,15 @@ impl Server {
             }
             proto::K_STORY_INPUT => {
                 if let (Some((kind, a, b, v)), Some(o)) = (proto::parse_story_input(&data), self.stories.get_mut(&peer)) {
+                    if kind == proto::INPUT_BORROW {
+                        if o.borrows(v != 0) {
+                            log(&format!("story: player {peer} {}", if v != 0 { "plays their party's leader's story: their own waits" } else { "has their own story back" }));
+                        }
+                        return;
+                    }
+                    if o.runner.quiet {
+                        return; // (what they read is the leader's)
+                    }
                     match story::apply_input(&mut o.runner.story, kind, a, b, v) {
                         Some(what) => {
                             log(&format!("story: player {peer} {what}"));
@@ -2294,8 +2304,11 @@ impl Server {
     /// else their own.
     fn story_owner(&self, peer: Peer) -> Peer {
         let in_field = |p: Peer| self.conns.get(&p).and_then(|c| c.state).is_some_and(|s| s.area == 1 || s.area == 2);
+        // (their game already loading a town: where they stand is told only once it's up, and their
+        // load would wait there for phases of the leader's, who isn't coming: 30 s)
+        let to_town = self.stories.get(&peer).is_some_and(|o| o.core && o.facts.area == 0);
         let leader = self.leader_of(peer);
-        if leader != peer && in_field(peer) && in_field(leader) && self.stories.contains_key(&leader) {
+        if leader != peer && in_field(peer) && !to_town && in_field(leader) && self.stories.contains_key(&leader) {
             leader
         } else {
             peer
@@ -2329,9 +2342,43 @@ impl Server {
         self.stories.keys().copied().filter(|&p| self.story_owner(p) == owner).collect()
     }
 
+    /// The steps of their leader's chapter a member sharing the story hasn't played go into theirs.
+    fn story_fill(&mut self, peer: Peer, leader: Peer, theirs: &Story, events: &imoq_data::events::Events) {
+        let Some(o) = self.stories.get_mut(&peer) else { return };
+        let ctx = imoq_world::story::Ctx { world: &self.tables.world, parody: o.facts.parody };
+        let filled = o.fill(theirs, &ctx, events);
+        if !filled.is_empty() {
+            let steps: Vec<String> = filled.iter().map(|(g, e, _)| format!("{g}.{e}")).collect();
+            log(&format!("story: player {peer} takes what player {leader} has played of it: {}", steps.join(" ")));
+            for (grp, ev, effects) in &filled {
+                self.apply_effects(peer, *grp, *ev, effects);
+            }
+        }
+        self.keep_story(peer);
+    }
+
     /// Each owner's runner, one frame: the steps that open go to their followers.
     fn story_step(&mut self) {
         let Some(events) = self.events.clone() else { return };
+        // a member in their leader's chapter as the party forms: at the same point, so they share
+        // (their games decide the same: net_story.cpp, borrow_frame)
+        for p in self.stories.keys().copied().collect::<Vec<_>>() {
+            let l = self.leader_of(p);
+            let theirs = self.stories.get(&l).filter(|o| l != p && o.core).map(|o| o.runner.story.clone());
+            let o = self.stories.get_mut(&p).unwrap();
+            let Some(theirs) = theirs else {
+                o.agreed = None;
+                continue;
+            };
+            if o.agreed != Some(l) {
+                o.agreed = None;
+                if o.core && !o.runner.quiet && o.runner.waiting.is_none() && theirs.progress().0 == o.runner.story.progress().0 {
+                    o.agreed = Some(l);
+                    log(&format!("story: player {p} is in the same chapter as player {l}, their party's leader: the story is shared"));
+                    self.story_fill(p, l, &theirs, &events);
+                }
+            }
+        }
         let owners: Vec<Peer> = self.stories.keys().copied().filter(|&p| self.story_owner(p) == p).collect();
         let leaders: BTreeMap<Peer, (Peer, Story)> = self
             .stories
@@ -2350,8 +2397,13 @@ impl Server {
             let leader = leaders.get(p).map(|(l, s)| (*l, s));
             if let Some(shares) = o.follow(leader) {
                 let l = leader.unwrap().0;
-                log(&format!("story: player {p} follows player {l}'s story{}", if shares { ", sharing it (the same progress)" } else { ", borrowing it" }));
+                log(&format!("story: player {p} follows player {l}'s story{}", if shares { ", sharing it (the same chapter)" } else { ", borrowing it" }));
                 joined.push((*p, l));
+            }
+        }
+        for &(q, l) in &joined { // (what the leader's story played on the way)
+            if let Some(theirs) = leaders.get(&q).map(|(_, s)| s).filter(|_| self.stories.get(&q).is_some_and(|o| o.shares())) {
+                self.story_fill(q, l, theirs, &events);
             }
         }
         // a member following from now: the notes its leader's runner sent at the place the leader

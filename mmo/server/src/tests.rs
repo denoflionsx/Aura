@@ -2329,8 +2329,8 @@ fn a_trade_is_made_on_the_kept_characters() {
     assert!(has(&s, 2, item(12, 1, 1)));
 }
 
-/// IMOQ_MMO_BASE: a beaten group comes back once the respawn time is over and nobody is near: not
-/// to a player who stays where they beat it, however long.
+/// IMOQ_MMO_BASE: a portal's beaten group doesn't come back while anyone is in the field, near or
+/// far, however long; it does once everyone has left.
 #[test]
 fn a_beaten_group_waits_for_everyone_to_leave() {
     let Ok(base) = std::env::var("IMOQ_MMO_BASE") else { return };
@@ -2369,16 +2369,16 @@ fn a_beaten_group_waits_for_everyone_to_leave() {
     f.zone.enemies.retain(|e| !members.contains(&e.id));
     frames(&mut f, here, 60 * 20);
     assert!(f.spawners[i].members.is_empty(), "four times the respawn time, and the player never left");
-    // away before the time is over, and back: still not
-    f.spawners[i].due = f.zone.frame + 60 * 5;
-    frames(&mut f, away, 60);
+    // away as long again, and back: still cleared, as the game's portals are for a visit
+    frames(&mut f, away, 60 * 20);
     frames(&mut f, here, 60 * 8);
-    assert!(f.spawners[i].members.is_empty(), "left too soon");
-    // away after it, and back
-    frames(&mut f, away, 60);
-    assert!(f.spawners[i].again);
-    frames(&mut f, here, 300);
-    assert!(!f.spawners[i].members.is_empty() || f.drops.iter().any(|d| d.spawner == Some(i)), "back for a player who returns");
+    assert!(f.spawners[i].members.is_empty() && f.spawners[i].due == u64::MAX, "cleared while anyone is in the field");
+    // everyone gone from the field, and back
+    f.leave(1);
+    for _ in 0..10 {
+        f.step();
+    }
+    assert_eq!(f.enter(Player::new(&t, 1, here, 5, 500, 50, Element::default(), Gear::default())), 1, "back for whoever comes next");
 }
 
 #[test]
@@ -2657,14 +2657,17 @@ fn cleared_portals_told_to_arriving_players() {
         got.extend(told(&f.step()));
     }
     assert_eq!(got, vec![proto::loot_gone(2, [1000.0, 0.0, 0.0])], "the cleared one, once");
-    // its time up (and nobody near): it's back, and everyone there hears so, once
-    let frame = f.zone.frame;
-    f.spawners[0].due = frame + 2;
-    let mut back = Vec::new();
-    for _ in 0..10 {
-        back.extend(told(&f.step()));
+    // one that left a box nobody opened is cleared too: its circle would stand round the box
+    f.leave(1);
+    f.spawners[0].again = true;
+    f.spawners[0].due = 0;
+    f.drops.push(field::Drop { num: 1, gimmick: 0, root: 2, pos: [1000.0, 0.0, 0.0], dir: 0.0, spawner: Some(0), told: vec![2], item: None, trap: -1, disarmed: None });
+    f.enter(Player::new(&t, 1, [50_000.0, 50_000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
+    let mut got = Vec::new();
+    for _ in 0..(4 * field::ENTRY_FRAMES) {
+        got.extend(told(&f.step()));
     }
-    assert_eq!(back, vec![proto::loot_gone(3, [1000.0, 0.0, 0.0])], "back, once");
+    assert_eq!(got, vec![proto::loot_gone(2, [1000.0, 0.0, 0.0])], "the box's");
 }
 
 #[test]
@@ -2958,7 +2961,7 @@ fn a_field_nobody_was_in_has_its_cleared_portals_back() {
         {
             let s = &mut f.spawners[p];
             s.members.clear();
-            s.due = f.zone.frame + 300 * 30;
+            s.due = u64::MAX;
             s.again = false;
         }
         // downed: gated out to town, and back at once
