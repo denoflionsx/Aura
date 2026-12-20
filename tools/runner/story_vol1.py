@@ -84,6 +84,7 @@ class Story:
         self.floor = 0
         # Debugging (--stop-after-gate): stop once a Chaos Gate transfer lands, to look around there
         self.stop_after_gate = ctx.get('stop_after_gate', False)
+        self.gate_wait = ctx.get('gate_wait', 0)
 
     # -- state
     def word(self, group):
@@ -466,6 +467,10 @@ class Story:
         exchange, and declining takes several windows (clear_bag=False keeps what was just bought)."""
         w0, w1, w2 = words
         self.player_ready()
+        if self.gate_wait:
+            print(f'  waiting {self.gate_wait:.0f} s for the party', flush=True)
+            time.sleep(self.gate_wait)
+            self.player_ready()
         if clear_bag:
             # (with equipment: by Vol. 4 a bag of unsold equipment drops left 2 slots of 30, and
             # most drops were left)

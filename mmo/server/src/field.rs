@@ -1607,18 +1607,9 @@ impl Field {
                 let nearest = self.zone.players.iter().filter(|p| p.alive() && !p.unlisted && in_room(p)).map(|p| (self.wrapped_dist(p.pos, pos), p.yaw)).min_by(|a, b| a.0.total_cmp(&b.0));
                 let near = nearest.is_some_and(|n| n.0 <= OPEN_RANGE);
                 let boxed = self.drops.iter().any(|d| d.spawner == Some(i));
-                // (used: it comes back only once nobody has been near it since)
+                // (beaten: it comes back only once nobody has been near it since; a portal doesn't
+                // while anyone is in the field)
                 if empty && frame >= due && !near {
-                    let s = &mut self.spawners[i];
-                    if !s.again && kind == SpotKind::Portal && s.fixed.is_none() && s.room.is_none() && s.opens_at.is_none() {
-                        // a field's portal back: every game here gets its circle again (each lost
-                        // it as it was cleared, or as they arrived: send_used_portals)
-                        let m = proto::loot_gone(3, pos);
-                        for &o in &self.players {
-                            out.push(Out::To { peer: o, data: m.clone(), reliable: true });
-                        }
-                        out.push(Out::Log(format!("{}: the portal at {:.0},{:.0} is back", self.name(), pos[0], pos[1])));
-                    }
                     self.spawners[i].again = true;
                 }
                 if !empty || frame < due || boxed || !self.spawners[i].again {
@@ -1633,7 +1624,7 @@ impl Field {
                         } else if boxed {
                             "its box isn't opened".to_string()
                         } else if due == u64::MAX {
-                            "a dungeon room's portal, done: it doesn't open again".to_string()
+                            "cleared: it's back once everyone has left".to_string()
                         } else if frame < due {
                             format!("it opens again in {} s", (due - frame) / FRAMES_PER_SECOND as u64)
                         } else {
@@ -1683,7 +1674,7 @@ impl Field {
                                 // opener); the portal waits until it's opened
                                 self.spawners[i].filled = true;
                                 self.spawners[i].again = false;
-                                self.spawners[i].due = if room.is_some() { u64::MAX } else { frame + self.respawn_frames };
+                                self.spawners[i].due = u64::MAX; // (cleared, as below)
                                 let gimmick = (self.zone.rng.next_u64() & 1) as i16;
                                 let dir = nearest.map_or(0.0, |n| n.1);
                                 self.add_drop(gimmick, 2, pos, dir, Some(i), &mut out);
@@ -1927,7 +1918,9 @@ impl Field {
             if !s.members.is_empty() && s.members.iter().all(|id| !alive.contains(id)) {
                 s.members.clear();
                 // (a dungeon's circle is used once, as the game's)
-                s.due = if s.room.is_some() { u64::MAX } else { respawn };
+                // a portal stays cleared while anyone is in the field, as the game's do for a visit
+                // (`refresh_spawners` has them back once everyone has left)
+                s.due = if s.room.is_some() || s.kind == SpotKind::Portal { u64::MAX } else { respawn };
                 s.again = false;
             }
         }
@@ -2408,20 +2401,23 @@ impl Field {
         }
     }
 
-    /// A field's portals cleared and not ready again (`respawn_frames`, and nobody near since:
-    /// step), to each player arriving (kLoot 6, `what` 2): their game takes its circle away. When
-    /// one comes back, step tells everyone there (`what` 3), and their games make it again.
+    /// A field's portals cleared, to each player arriving (kLoot 6, `what` 2): their game, which
+    /// made the field fresh, takes its circles there away. They're back once everyone has left
+    /// (`refresh_spawners`), for games that make the field anew. (Until 2026-12-20 they came back
+    /// after `respawn_frames`, which the game never does, round an unopened box too.)
     fn send_used_portals(&mut self, out: &mut Vec<Out>) {
         let frame = self.zone.frame;
         let ready: Vec<Peer> = self.players.iter().copied().filter(|&p| !self.arriving(p) && !self.told_used.contains(&p)).collect();
         if ready.is_empty() {
             return;
         }
+        let boxed = |i: usize| self.drops.iter().any(|d| d.spawner == Some(i));
         let used: Vec<[f32; 3]> = self
             .spawners
             .iter()
-            .filter(|s| s.kind == SpotKind::Portal && s.fixed.is_none() && s.members.is_empty() && s.opens_at.is_none() && (!s.again || frame < s.due))
-            .map(|s| s.pos)
+            .enumerate()
+            .filter(|&(i, s)| s.kind == SpotKind::Portal && s.fixed.is_none() && s.members.is_empty() && s.opens_at.is_none() && (!s.again || frame < s.due || boxed(i)))
+            .map(|(_, s)| s.pos)
             .collect();
         for p in ready {
             for &pos in &used {

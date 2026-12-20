@@ -379,18 +379,18 @@ Steps, each checked against the real client before the next:
   players, whose games open their own circle there, and 50 frames on (gmcircle.cpp's 30 + 20)
   1 in 8 a box (logged until 4h), else a group turned the opener's way. The first arrival
   stands at the layout's start point. **Listed change, respawn:** a group all killed comes back
-  `--respawn` seconds on (300; 30 until 2026-12-12), only once no player is within 3000; a used
-  portal can open again after the same wait and once everyone has left it (`Spawner::again`:
-  before, it opened again under the player who had just beaten it). **A field nobody is in** has
+  `--respawn` seconds on (300; 30 until 2026-12-12), only once no player is within 3000
+  (`Spawner::again`). A used portal stays cleared while anyone is in the field, as the game never
+  brings one back in a visit (since 2026-12-20; before, it came back after the same wait, and
+  round its own box if nobody had opened it: a portal that never opened). **A field nobody is in** has
   its cleared portals and groups ready again for whoever arrives next (`Field::refresh_spawners`,
   2026-12-18), as the game makes a field anew each visit: a player downed there and back from
   town at once (before the field closed, a minute after its last player left) found the portals
   they'd cleared gone and nothing coming for 300 s; the dungeon, always a new floor, had enemies.
   Event portals, dungeon rooms and a portal whose box isn't opened stay as they are. A player
   arriving while someone else is there and a portal is cleared is told so (kLoot 6, `what` 2: `send_used_portals`), and
-  their game, which loaded the field fresh, takes that circle away (`PC_NetCircleUsed`). When a
-  cleared portal is back, everyone there hears so (`what` 3) and their games make its circle again
-  as it was (`circle_back`, from the parameters kept as it went). Without a layout (a field the tables don't know) the old ring spawners stay. Live
+  their game, which loaded the field fresh, takes that circle away (`PC_NetCircleUsed`). (`what` 3, a portal
+  back while players are there, isn't sent any more; games still take it: `circle_back`.) Without a layout (a field the tables don't know) the old ring spawners stay. Live
   (`IMOQ_TEST_GOTO`): all four portals of 0-13-26 opened, two held boxes, the others' groups and
   the free groups died with experience, and groups came back out of sight.
 - **The seams:** a field wraps every 48000 and each game reports its Kite in the copy nearest
@@ -1655,13 +1655,19 @@ player's game follows it as it follows the engine's instance.
     (`Story::write_into`): the regions written over the save's and the extension rewritten with
     the story's lists, keeping the save's own storage, enemy records and trade counts. A save the
     game uploads later keeps its own bytes; its story is never taken (7b).
-  - A member following a leader's story (a party in a field or dungeon) shares it when its
-    progress (`Story::progress`, as `PC_StoryProgress`: volume, first main group not done, its
-    steps) was the leader's when the following began: each of the leader's steps sent to it goes
-    into its own story when its game says it played it. Otherwise it borrows: its game plays the
-    steps, its story here stays as it was, and its next save handed back has its own story again.
-    Gap: until then its game keeps the borrowed flags in memory (harmless while the server
-    decides what opens; shown in the desktop's lists until the next login).
+  - A member shares its party's leader's story when it's in the leader's chapter (`Story::progress`,
+    as `PC_StoryProgress`: volume and first main group not done) as both are in the party
+    (`Owner::agreed`). Steps of the chapter the leader has played and it hasn't go into its story as
+    done (`Owner::fill`: then, and when it starts following into a field, where the leader may be
+    one chapter on). From then on each of the leader's steps sent to it goes into its own story when
+    its game says it played it. (Until 2026-12-20 the steps had to be the same too: one BBS post
+    read first, and the member borrowed.)
+  - Otherwise it borrows: its game puts its own story aside and takes the leader's in
+    (docs/online.md: A borrowed story), and says so (kStoryInput's `INPUT_BORROW`). Its story here
+    stays as it was, and none of its own steps open (`Runner::quiet`), until its game has its own
+    back. The invitation's "catch up for good" isn't offered here: the story is the server's.
+  - A member whose game is loading a town no longer follows its leader (`story_owner`): its load
+    waited there for the leader's phases, 30 s, as where it stands is told only once it's up.
   - The zone key is a struct (party, area, zone, floor, which dungeon) in place of the game
     place with the dungeon in its story byte.
   - Checked live: after a first run that left during 2.2 (2.0's story changes stand), a second

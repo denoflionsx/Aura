@@ -12,8 +12,9 @@
 //! - **Story changes outside events** a player's game makes (kStoryInput: a BBS post, mail or
 //!   news read) count when the story has that post or mail to read.
 use crate::proto;
+use imoq_data::events::Events;
 use imoq_data::story::Story;
-use imoq_world::story::{Effect, Facts};
+use imoq_world::story::{execute, step_bit, Ctx, Effect, Facts, Level};
 use imoq_world::story_runner::{Note, Runner};
 use std::collections::VecDeque;
 
@@ -30,6 +31,9 @@ pub struct Owner {
     /// leader's steps go into their own story as their game plays them; not, they borrow it
     /// (their game plays the steps, their story here stays as it was).
     pub follows: Option<(imoq_net::Peer, bool)>,
+    /// The party's leader whose chapter (the main story's group) they were in as both were in the
+    /// party: the leader's progress is theirs too from then on.
+    pub agreed: Option<imoq_net::Peer>,
     /// The event positions their steps set (0x75: floor, block, number, dirc, pos) at the place
     /// `ev_place` (the game's are cleared with the scene).
     pub ev_pos: Vec<(i32, i32, i32, i32, [i32; 3])>,
@@ -70,18 +74,58 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(story: Story) -> Owner {
-        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, agreed: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
     }
 
-    /// Following `leader` (whose story is `theirs`) from now, or no one: shares when at its progress.
+    /// Following `leader` (whose story is `theirs`) from now, or no one: shares when in its chapter,
+    /// or the next if they were together in one before (`agreed`).
     pub fn follow(&mut self, leader: Option<(imoq_net::Peer, &Story)>) -> Option<bool> {
-        let now = leader.map(|(l, theirs)| (l, theirs.progress() == self.runner.story.progress()));
+        let now = leader.map(|(l, theirs)| {
+            let (to, own) = (theirs.progress().0, self.runner.story.progress().0);
+            (l, !self.runner.quiet && (to == own || (to == own + 1 && self.agreed == Some(l))))
+        });
         if now.map(|n| n.0) == self.follows.map(|f| f.0) {
             return None;
         }
         self.follows = now;
         self.expected.clear();
         now.map(|n| n.1)
+    }
+
+    /// The steps of the main story their leader has played and they haven't, from their own chapter
+    /// to the leader's: taken as done (flags, and what they give), with the ends of the chapters.
+    /// Each step and its changes outside the story.
+    pub fn fill(&mut self, theirs: &Story, ctx: &Ctx, events: &Events) -> Vec<(i32, usize, Vec<Effect>)> {
+        let mut out = Vec::new();
+        for grp in self.runner.story.progress().0 % 1000..=theirs.progress().0 % 1000 {
+            if let Some(script) = events.scripts.get(&(grp as usize)) {
+                for (ev, step) in script.steps.iter().enumerate() {
+                    if theirs.event_bit(grp, step_bit(ev)) && !self.runner.story.event_bit(grp, step_bit(ev)) {
+                        out.push((grp, ev, execute(&mut self.runner.story, ctx, grp, ev, &step.actions, Level::Flags)));
+                    }
+                }
+            }
+            for end in [62, 63] {
+                if theirs.event_bit(grp, end) {
+                    self.runner.story.set_event_bit(grp, end, true);
+                }
+            }
+        }
+        out
+    }
+
+    /// Their game borrows its party's leader's story from now, or has its own back (kStoryInput's
+    /// INPUT_BORROW). Meanwhile nothing of theirs opens, and the leader's steps aren't theirs.
+    /// Whether that's news.
+    pub fn borrows(&mut self, on: bool) -> bool {
+        if self.runner.quiet == on {
+            return false;
+        }
+        self.runner.quiet = on;
+        if let (true, Some(f)) = (on, &mut self.follows) {
+            f.1 = false;
+        }
+        true
     }
 
     /// A step sent to them.
@@ -257,6 +301,52 @@ mod tests {
         assert_eq!(m.follow(None), None);
         assert_eq!(m.follow(Some((3, &ahead))), Some(false));
         assert!(!m.shares(), "borrowed: their story stays");
+        // their game says it holds the leader's: not shared even at the same progress
+        assert_eq!(m.follow(Some((1, &base))), Some(true));
+        assert!(m.borrows(true) && !m.borrows(true) && !m.shares());
+        m.follow(None);
+        assert_eq!(m.follow(Some((1, &base))), Some(false));
+        assert!(m.borrows(false));
+        m.follow(None);
+        assert_eq!(m.follow(Some((1, &base))), Some(true));
+    }
+
+    #[test]
+    fn a_member_in_the_leaders_chapter_takes_what_it_has_played() {
+        let mut b = vec![0u8; SLOT_SIZE];
+        b[field::MAIL_ORDER.0..field::MAIL_ORDER.0 + 1024].fill(0xFF);
+        let mut mine = Story::from_file(&b).unwrap();
+        mine.set_event_bit(1, 2, true); // a step their leader hasn't played
+        let mut leader = Story::from_file(&b).unwrap();
+        leader.set_event_bit(1, 0, true);
+        leader.set_event_bit(1, 1, true);
+        let step = || imoq_data::events::Step { actions: Vec::new(), ..Default::default() };
+        let mut events = Events::default();
+        for g in [1, 2] {
+            events.scripts.insert(g, imoq_data::events::Script { group: g, label: String::new(), table: String::new(), header: Vec::new(), steps: (0..4).map(|_| step()).collect(), len: 0 });
+        }
+        let world = Default::default();
+        let ctx = Ctx { world: &world, parody: false };
+        let mut m = Owner::new(mine);
+        assert_eq!(m.follow(Some((1, &leader))), Some(true), "the same chapter, at other steps");
+        let took: Vec<_> = m.fill(&leader, &ctx, &events).iter().map(|f| (f.0, f.1)).collect();
+        assert_eq!(took, [(1, 0), (1, 1)]);
+        assert!((0..3).all(|e| m.runner.story.event_bit(1, e)) && !m.runner.story.event_bit(1, 3), "their own step stays");
+        assert!(m.fill(&leader, &ctx, &events).is_empty(), "once");
+        // the leader ended the chapter on the way: theirs too, if they were together in it
+        m.follow(None);
+        leader.set_event_bit(1, 63, true);
+        leader.set_event_bit(2, 0, true);
+        assert_eq!(m.follow(Some((1, &leader))), Some(false), "not together");
+        m.follow(None);
+        m.agreed = Some(1);
+        assert_eq!(m.follow(Some((1, &leader))), Some(true));
+        assert_eq!(m.fill(&leader, &ctx, &events).len(), 1);
+        assert_eq!(m.runner.story.progress(), leader.progress());
+        // two chapters on: too far
+        m.follow(None);
+        leader.set_event_bit(3, 63, true);
+        assert_eq!(m.follow(Some((1, &leader))), Some(false));
     }
 
     #[test]
