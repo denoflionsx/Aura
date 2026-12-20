@@ -11,8 +11,9 @@ Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
 - In menus: tap a row to choose it, drag to scroll.
 - The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
 - Using a controller hides the controls; a touch brings them back.
-- Typing: the phone's keyboard opens for a name or a window's text box. Put away, it comes back with a tap
-  (in a window: on the box).
+- Typing: the phone's keyboard opens for a name, an address or a window's text box. Put away, it comes back
+  with a tap (in a window: on the box).
+- Online: **CHAT** at the top opens the chat; tap it again, or put the keyboard away, to close it.
 
 **Game → Controller** has their size and when they show. On a computer with a touch screen, set
 **On-screen controls** to *After any touch*.
@@ -86,6 +87,17 @@ That folder is the game's, as the executable's is on a computer: `imoq.ini`, `me
 Mods: download a mod's `.zip` on the phone, then ☰, Game, Mods, **Add a mod...**. **Remove...** deletes one at
 the next start. From a computer, they go in `mods/` by USB or `adb push` (`.zip` files or folders). The app makes that folder at its first start; don't make it yourself, or the app can't write in it.
 
+## Online
+
+Online play is the same as on a computer, on the same servers: choose The World on the desktop. Games and
+servers need the same version of Aura, so update the app when a server does. PC Settings' Updates page
+looks for a new version (`android-arm64` in `update.json`); **Download** opens it in the browser, and Android
+installs it.
+
+The connection lasts while you're briefly in another app (three minutes on a Galaxy S21). If Android stops Aura
+in the background for longer than ten seconds, the server lets you go: the game says so when you're back, and you
+sign in to The World again. There's no Discord status.
+
 ## Test
 
 ```sh
@@ -97,6 +109,13 @@ adb logcat -d -s Aura SDL libc DEBUG
 `args` takes the game's options, and `env:NAME=VALUE` for the environment's. A crash report names
 `libmain.so(+0x...)`: give that offset to the NDK's
 `llvm-symbolizer --obj=build/android/native/libmain.so`.
+
+Online, with nothing listening outside the phone: build the server for Android (`rustup target add
+aarch64-linux-android`; in `mmo/`, `cargo build --release --target aarch64-linux-android -p imoq_mmo -p
+imoq_mmo_bot`, with `CC_aarch64_linux_android`, `AR_aarch64_linux_android` and
+`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` naming the NDK's `aarch64-linux-android29-clang` and `llvm-ar`),
+push both and its small `base.zip` to `/data/local/tmp`, run it there with `--bind 127.0.0.1 --lobby none
+--no-websocket --any-content`, and start the game with `--lobby none --join 127.0.0.1:PORT`.
 
 Without a phone, the game's code runs on Android's C library under `qemu-aarch64`, with no window:
 configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF -DCMAKE_EXE_LINKER_FLAGS=-static`.
