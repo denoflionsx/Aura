@@ -171,11 +171,14 @@ transport and store in `port/net/online.cpp`):
 - **After that**, the server sends the character it keeps when they join (`kCharKept`); logging
   into The World loads it in place of the card's (as the title's Continue loads a save; quick-start
   too, and the login waits up to ten seconds for it). The card's save is kept aside and put back
-  at the desktop: the memory card never gets the server's character.
-- **Saving** in The World (the save screen's write, sdmng.cpp, and the debug F5 save) sends the
-  save to the server instead of the card; the server checks it as above, and that it's the same
+  at the desktop.
+- **Saving** in The World from the save screen (sdmng.cpp) writes the file the player picks on the
+  memory card, asking before it overwrites one, and sends the save to the server. The server's copy is
+  still the one played there; the card's loads offline like any other save. An autosave and the F5 save,
+  which overwrite without asking, go to the server alone. The server checks it as above, and that it's the same
   character (the player's name), keeps it and says so (`kCharSaved`: "Saved on the server."), or
-  refuses it (`kCharRefused`, with the reason). Saving with the server gone fails.
+  refuses it (`kCharRefused`, with the reason). With the server gone, the save screen saves to the card
+  only, and says so.
 - A player who joins while already in The World with their own save is told to log out and in
   again, and leaves the session.
 - Tested: a player's first join (the card's character taken and kept), the card then edited (50
@@ -200,8 +203,8 @@ key file. The sketch:
   server compares with its own and refuses where it differs (an item it never gave).
 - **Accounts.** A save is a player's on that server by a key their game keeps (a secret made at
   first join, in a file beside the game, sent with each join): no passwords to start with.
-- **Local play stays local.** The memory card isn't touched: a server's character lives on the
-  server, and the game shows it only in that server's sessions.
+- **Local play stays local.** The memory card changes only when the player saves to it from the save
+  screen: a server's character lives on the server, and the card's copy never goes back over it.
 - **What it costs**: the server has to follow everything that changes a save (items, money,
   experience, keywords, story flags, the many places the game writes them), or reject what it
   can't account for. A first version could keep the server's copy authoritative for items,

@@ -18,6 +18,7 @@
 #include <vector>
 
 extern "C" void imoq_save_who(char* out, int size); // port/game/net_saves.cpp
+extern "C" int imoq_save_fresh(void);                // ... whether it's a New Game's, gone nowhere yet
 
 namespace {
 
@@ -131,6 +132,14 @@ std::vector<Row> char_rows()
         char who[40] = "";
 #ifdef IMOQ_BUILD_GAME
         imoq_save_who(who, sizeof who);
+        if (s.fresh && !imoq_save_fresh()) { // (the server would refuse it)
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.new_character", "New character"), PC_LocFormat(TRG("world.slot", "Slot {0}"), { std::to_string(slot) }) });
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.this_server_starts_them_fresh", "This server starts them fresh"), "" });
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.to_start_fresh_choose_new_game", "To start fresh, choose New Game"), "" });
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.at_the_title_then_come_back", "at the title, then come back."), "" });
+            r.push_back({ PC_DT_ACTION, kBack, TRG("world.back", "Back"), "" });
+            break;
+        }
 #endif
         r.push_back({ PC_DT_INFO, kNothing, TRG("world.new_character", "New character"), PC_LocFormat(TRG("world.slot", "Slot {0}"), { std::to_string(slot) }) });
         r.push_back({ PC_DT_INFO, kNothing, TRG("world.made_from_your_save", "Made from your save"), who });
@@ -207,7 +216,7 @@ int char_step(int i)
     case kPick:
         if (!s.slots[static_cast<size_t>(i) - 1].used && s.picked != i) {
             g_slot = i;
-            show(kNew, 4); // (Create it)
+            show(kNew, 4); // (Create it, or Back without it)
             return 1;
         }
         return pick(i, s.picked && s.picked != i);

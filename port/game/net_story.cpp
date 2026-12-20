@@ -62,6 +62,7 @@ void PC_NetLeadFloors();     // net_presence.cpp
 void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
 int PC_NetMemberIs(ccChar* c); // net_members.cpp
 int PC_CastOf(int id);
+void PC_KeepSoon();                                                      // net_saves.cpp: our save to the server soon
 bool PC_StoryStateNote(int peer, int kind, const void* data, int size); // below: a borrowed story's notes
 static void borrow_frame();                                              // ... and its frame
 void PC_StoryFactsSend(int now);                                         // evmng.cpp: the facts, to the server running the story
@@ -433,6 +434,7 @@ void PC_StoryTaken(int played)
     if (story_mode() >= 0) { // the server's runner waits on it: the facts after it first
         PC_StoryFactsSend(1);
         imoq_story_done_send(g_queue[0].grp, g_queue[0].ev, played);
+        PC_KeepSoon(); // (what the step gave counts as our save has it)
     }
     g_queued--;
     memmove(g_queue, g_queue + 1, g_queued * sizeof g_queue[0]);
@@ -923,7 +925,8 @@ void PC_NetStoryJump()
 // leader's (another point in the main story) plays the leader's for as long as it is in the party:
 // its own story is stashed, the leader's copied in, and its own comes back in a town once the party
 // is over. A save written meanwhile (by hand or the autosave: sdmng.cpp, WriteSlot) holds the
-// stashed story, so nothing borrowed ever reaches the memory card.
+// stashed story, so nothing borrowed ever reaches the memory card. Virus cores, Grunty food and Ryu
+// Books the member finds (or spends) meanwhile are its own: they go to its own story's counts.
 //
 // The story is what the events read and write: the event flags and status counters (the save
 // extension's too), keywords, key items, mail, web news and BBS states, the desktop's unlocks, the
@@ -932,7 +935,9 @@ void PC_NetStoryJump()
 // player's own (levels, items, money, equipment, growth, play time).
 #include "source/savext.h"
 #include "source/spcchar.h"
+#include <algorithm>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace {
@@ -1160,6 +1165,33 @@ std::vector<bool> g_pieces;
 Bytes g_lent;        // ... complete, to take in at the next safe moment
 bool g_borrowing;    // the leader's story is in this game now
 Bytes g_stash;       // this game's own story meanwhile
+std::vector<char> g_lent_keys; // the leader's key items as they were taken in
+
+// Key items anyone finds or spends while playing (virus cores, Grunty food, a Data Drain's Ryu
+// Books), not a story's: those found while borrowing are this player's own.
+bool found_key_item(int id)
+{
+    return (id >= 0 && id <= 11) || (id >= 26 && id <= 41) || (id >= 273 && id <= 280);
+}
+
+// How many of each this player found (spent: less than 0) since borrowing the story.
+std::vector<int> keys_since()
+{
+    std::span<char> now = saveData->KeyItems();
+    std::vector<int> d(now.size());
+    for (size_t i = 0; i < d.size() && i < g_lent_keys.size(); i++) {
+        d[i] = found_key_item((int)i) ? now[i] - g_lent_keys[i] : 0;
+    }
+    return d;
+}
+
+void add_keys(const std::vector<int>& d)
+{
+    std::span<char> now = saveData->KeyItems();
+    for (size_t i = 0; i < d.size() && i < now.size(); i++) {
+        now[i] = (char)std::clamp(now[i] + d[i], 0, 99);
+    }
+}
 char g_lender[32];
 
 #pragma pack(push, 1)
@@ -1176,9 +1208,16 @@ void give_back(const char* why, bool in_town = true)
         return;
     }
     int was_volume = volumeNum;
+    std::vector<int> found = keys_since();
     bool ok = take_story(g_stash);
     ps2_log("[story] %s: this save's own story is back%s", why, ok ? "" : " (it didn't read: kept the leader's)");
     if (ok) {
+        add_keys(found);
+        for (size_t i = 0; i < found.size(); i++) {
+            if (found[i]) {
+                ps2_log("[story] key item %d: %+d meanwhile, %d now", (int)i, found[i], saveData->KeyItems()[i]);
+            }
+        }
         g_borrowing = false;
         g_stash.clear();
         imoq_party_notice(TR("story.your_own_story_is_back", "Your own story is back."));
@@ -1220,8 +1259,10 @@ void PC_SaveOwnStory(int on)
     static bool swapped;
     if (on && g_borrowing && !swapped) {
         live = capture();
+        std::vector<int> found = keys_since();
         swapped = take_story(g_stash, false);
         if (swapped) {
+            add_keys(found);
             ps2_log("[story] saving: the save takes this game's own story, not the borrowed one");
         }
     }
@@ -1334,6 +1375,8 @@ static void borrow_frame()
         if (take_story(g_lent)) {
             g_stash.swap(own);
             g_borrowing = true;
+            std::span<char> keys = saveData->KeyItems();
+            g_lent_keys.assign(keys.begin(), keys.end());
             settle_town(was_volume);
             ps2_log("[story] playing %s's story while in the party (this save's own is put aside: %d bytes)", g_lender, (int)g_stash.size());
             char line[96];
@@ -1349,6 +1392,15 @@ static void borrow_frame()
     // must come back
     static const bool test_leave = getenv("IMOQ_TEST_BORROW_LEAVE") != nullptr;
     static int test_ticks;
+    if (test_leave && g_borrowing && test_ticks == 149) { // (an item found meanwhile must stay: the first with room)
+        for (int i = 0; i < 281; i++) {
+            if (found_key_item(i) && saveData->KeyItems()[i] < 99) {
+                saveData->AddItem(0, 15, i, 1);
+                ps2_log("[story] test: key item %d found (%d now)", i, saveData->KeyItems()[i]);
+                break;
+            }
+        }
+    }
     if (test_leave && g_borrowing && in_party && ++test_ticks == 300) {
         ps2_log("[story] test: leaving the party");
         imoq_party_leave();

@@ -162,6 +162,8 @@ struct Args {
     population: usize,
     respawn_s: u32,
     keep: bool,
+    /// A new character must be a New Game's (`--fresh-characters`), not brought from a save.
+    fresh: bool,
     /// The scripts' folder (7h: `--content`; else server-content beside the server or here).
     content: Option<PathBuf>,
     /// Backups of the data folder (8a): every so many hours (0: none), the newest kept.
@@ -221,7 +223,7 @@ fn usage() -> ! {
     eprintln!(
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
-         \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--frames N] [--content <dir>]\n\
+         \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--fresh-characters] [--frames N] [--content <dir>]\n\
          \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
          \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
@@ -246,7 +248,7 @@ const CONFIG_VALUES: &[&str] = &[
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "progress-webhook", "staff-webhook",
     "discord-bot-token", "discord-channel", "discord-chat", "discord-role",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -292,6 +294,7 @@ impl Default for Args {
             population: 6,
             respawn_s: 300,
             keep: true,
+            fresh: false,
             content: None,
             backup_hours: 6.0,
             backups: 8,
@@ -382,6 +385,7 @@ fn args() -> Args {
             "--enemies" => a.population = v().parse().unwrap_or_else(|_| usage()),
             "--respawn" => a.respawn_s = v().parse().unwrap_or_else(|_| usage()),
             "--no-keep" => a.keep = false,
+            "--fresh-characters" => a.fresh = true,
             "--content" => a.content = Some(v().into()),
             "--backup-hours" => a.backup_hours = v().parse().unwrap_or_else(|_| usage()),
             "--backups" => a.backups = v().parse().unwrap_or_else(|_| usage()),
@@ -974,7 +978,9 @@ impl Server {
         let player = self.host.player(peer); // (a stand-in until their account is known)
         self.conns.insert(peer, Conn { name, player, stand_in: player, ..Default::default() });
         self.update_view(peer); // (its view at once: the party and the place's peers, none yet)
-        let flags = if self.args.keep { proto::SERVER_KEEPS | proto::SERVER_SLOTS } else { 0 } | if self.events.is_some() { proto::SERVER_STORY } else { 0 };
+        let flags = if self.args.keep { proto::SERVER_KEEPS | proto::SERVER_SLOTS } else { 0 }
+            | if self.args.keep && self.args.fresh { proto::SERVER_FRESH } else { 0 }
+            | if self.events.is_some() { proto::SERVER_STORY } else { 0 };
         let m = proto::server(flags, &self.id);
         self.send(peer, &m, true);
         // every field's peer is a server too, and says where it runs
@@ -1587,11 +1593,25 @@ impl Server {
                     log(&format!("characters: {name}'s save: {e}"));
                     Some("the save's story doesn't read")
                 }
+                Ok(theirs) if what == proto::UP_FIRST && self.args.fresh && !saves::fresh(&file, &theirs) => {
+                    Some("new characters start fresh here: choose New Game at the title, then join again")
+                }
                 Ok(theirs) => {
                     account.save = hex(&file);
-                    let kept = if what == proto::UP_FIRST { None } else { self.kept_story(&mut account) };
+                    // (the story running here first: it may be ahead of the account's)
+                    let kept = match self.stories.get(&peer) {
+                        _ if what == proto::UP_FIRST => None,
+                        Some(o) => Some(o.runner.story.clone()),
+                        None => self.kept_story(&mut account),
+                    };
                     let story = match kept {
-                        Some(kept) => {
+                        Some(mut kept) => {
+                            // what their own game changes in it: key items, protects broken...
+                            kept.take_players(&theirs);
+                            account.story = hex(&kept.capture());
+                            if let Some(o) = self.stories.get_mut(&peer) {
+                                o.runner.story = kept.clone();
+                            }
                             if kept != theirs && what != proto::UP_AUTO {
                                 log(&format!("characters: {name}'s save has a story of its own ({}): the server keeps its own ({})", story_summary(&theirs), story_summary(&kept)));
                             }
@@ -1603,6 +1623,7 @@ impl Server {
                             theirs
                         }
                     };
+                    account.own_taken = true;
                     if self.events.is_some() && !self.stories.contains_key(&peer) {
                         self.stories.insert(peer, story::Owner::new(story.clone()));
                         self.send(peer, &[proto::K_STORY_ON, 1], true);
@@ -1635,11 +1656,30 @@ impl Server {
     /// The story an account's character has here: the kept one, or, for a character kept before
     /// milestone 7b, its save's (then kept from now on).
     fn kept_story(&self, account: &mut Account) -> Option<Story> {
-        if let Some(s) = unhex(&account.story).and_then(|b| Story::from_capture(&b).ok()) {
+        if let Some(mut s) = unhex(&account.story).and_then(|b| Story::from_capture(&b).ok()) {
+            if !account.own_taken {
+                // kept before saves gave the player's own things to it: from the last save, once. A
+                // key item an event gave since that save isn't in it: the higher count of those.
+                account.own_taken = true;
+                if let Some(theirs) = unhex(&account.save).and_then(|f| Story::from_file(&f).ok()) {
+                    let was = s.clone();
+                    if s.take_players(&theirs) {
+                        let found = |id: i32| (0..=11).contains(&id) || (26..=41).contains(&id) || (273..=280).contains(&id);
+                        (0..320).filter(|&id| !found(id) && s.key_item(id) < was.key_item(id)).collect::<Vec<_>>().into_iter().for_each(|id| s.set_key_item(id, was.key_item(id)));
+                        let back: Vec<String> = (0..320).filter(|&id| s.key_item(id) != was.key_item(id)).map(|id| format!("{id}: {} -> {}", was.key_item(id), s.key_item(id))).collect();
+                        log(&format!("characters: account {}..'s own things put back from its last save (key items {})", &account.key[..8.min(account.key.len())], if back.is_empty() { "as they were".into() } else { back.join(", ") }));
+                        account.story = hex(&s.capture());
+                    }
+                }
+                if self.store.save(account).is_err() {
+                    log("characters: couldn't write the account");
+                }
+            }
             return Some(s);
         }
         let s = Story::from_file(&unhex(&account.save)?).ok()?;
         log(&format!("characters: account {}..'s story taken from the save it keeps: {}", &account.key[..8.min(account.key.len())], story_summary(&s)));
+        account.own_taken = true;
         account.story = hex(&s.capture());
         if self.store.save(account).is_err() {
             log("characters: couldn't write the account");
@@ -2690,7 +2730,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    log(&format!("{} listening on port {} (characters {})", s.args.name, s.args.port, if s.args.keep { "kept here" } else { "players' own" }));
+    log(&format!("{} listening on port {} (characters {})", s.args.name, s.args.port, match (s.args.keep, s.args.fresh) {
+        (true, false) => "kept here",
+        (true, true) => "kept here, new ones from a New Game",
+        (false, _) => "players' own",
+    }));
     if std::env::var_os("IMOQ_MMO_TEST_MERCY").is_some_and(|v| v != "0") {
         log("IMOQ_MMO_TEST_MERCY: players take no damage and their hits kill (a debug build's test runs)");
     }

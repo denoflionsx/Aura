@@ -44,6 +44,7 @@ struct Slots {
     std::string note;    // what the server said of the last choice
     std::string code;    // a code that links another device, asked for with slot_code
     int code_minutes = 0;
+    bool fresh = false;  // a new one must be a New Game's, not made from a save
 };
 Slots slots();
 bool slot_pick(int slot);  // 1 and up; one other than the one chosen joins the server again

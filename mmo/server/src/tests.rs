@@ -292,6 +292,28 @@ fn characters_and_posts_are_kept() {
         g2.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_SAVE, i as u8, parts as u8][..], c].concat(), true);
     }
     assert!(run(&mut s, &mut g2, &mut heard2, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_CHARACTER, proto::CHAR_SAVED])));
+    // ... but what their own game changes in it is theirs: a virus core and a Ryu Book found, kept in
+    // the story too, so the save handed back at the next join has them
+    let mut found = later.clone();
+    (found[0xCFC + 1], found[0xCFC + 274]) = (2, 1);
+    heard2.clear();
+    for (i, c) in found.chunks(proto::CHAR_PART).enumerate() {
+        g2.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_AUTO, i as u8, parts as u8][..], c].concat(), true);
+    }
+    assert!(run(&mut s, &mut g2, &mut heard2, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_CHARACTER, proto::CHAR_SAVED])));
+    let kept = |s: &Server| { let a = s.store.load(&key).unwrap(); imoq_data::story::Story::from_capture(&unhex(&a.story).unwrap()).unwrap() };
+    let st = kept(&s);
+    assert_eq!([st.key_item(1), st.key_item(274)], [2, 1]);
+    assert_eq!(st.event_word(12), first_story.event_word(12), "the story itself stays");
+    // an account from before that: what its last save had comes back once, at the join
+    let mut old = s.store.load(&key).unwrap();
+    (old.story, old.own_taken) = (hex(&first_story.capture()), false);
+    let mut again = old.clone();
+    assert_eq!(s.kept_story(&mut again).unwrap().key_item(274), 1);
+    assert!(again.own_taken && kept(&s).key_item(1) == 2);
+    old.own_taken = true;
+    assert_eq!(s.kept_story(&mut old).unwrap().key_item(274), first_story.key_item(274), "only once");
+    let later = found;
     // (gap 4) judged as the engine's PC_CharacterCheck: another character, or out of the game's
     // ranges, is refused, and the kept save stays
     let refused = |h: &[(Peer, Vec<u8>)], why: &str| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER && d[1] == proto::CHAR_REFUSED && d[2..] == *why.as_bytes());
@@ -307,9 +329,11 @@ fn characters_and_posts_are_kept() {
         assert_eq!(unhex(&s.store.load(&key).unwrap().save), Some(later.clone()));
     }
     let a = s.store.load(&key).unwrap();
-    assert_eq!(unhex(&a.save), Some(later));
-    assert_eq!(unhex(&a.story), Some(first_story.capture()), "the server's story stays the first save's");
-    assert!(s.conns.values().any(|c| c.story.as_ref() == Some(&first_story)));
+    assert_eq!(unhex(&a.save), Some(later.clone()));
+    let mut expected = first_story.clone();
+    expected.take_players(&imoq_data::story::Story::from_file(&later).unwrap());
+    assert!(unhex(&a.story) == Some(expected.capture()), "the server's story stays the first save's, but for the player's own things");
+    assert!(s.conns.values().any(|c| c.story.as_ref() == Some(&expected)));
     // coming back again: the later save, with the server's story written into it (7d3)
     let mut g3 = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
     let mut heard3 = Vec::new();
@@ -318,8 +342,8 @@ fn characters_and_posts_are_kept() {
     g3.send(HOST, APP_CHANNEL, &PICK_FIRST, true);
     assert!(run(&mut s, &mut g3, &mut heard3, 1200, |_, _| {}, |h| h.iter().filter(|(_, d)| d[0] == proto::K_CHARACTER && d[1] == proto::CHAR_KEPT).count() == parts));
     let back: Vec<u8> = heard3.iter().filter(|(_, d)| d[0] == proto::K_CHARACTER && d[1] == proto::CHAR_KEPT).flat_map(|(_, d)| d[4..].to_vec()).collect();
-    assert_eq!(imoq_data::story::Story::from_file(&back).unwrap(), first_story);
-    assert_eq!(back, file, "(the later save differed from the first only in its story)");
+    assert_eq!(imoq_data::story::Story::from_file(&back).unwrap(), expected);
+    assert!(back == expected.write_into(&file).unwrap(), "(the later save differed from the first only in its story)");
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
