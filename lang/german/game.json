@@ -282,6 +282,7 @@
   "options.move_windows": "Fenster verschieben",
   "options.msaa_hint": "Kantenglättung erhöht die GPU-Last.",
   "options.multiplier_hint": "PS2-Auflösung vervielfachen.",
+  "options.multiworld_randomizer": "Multiworld-Randomizer",
   "options.name": "Name",
   "options.nearest": "Nächster Nachbar",
   "options.needs_ambient": "Balken auf Umgebungslicht stellen.",

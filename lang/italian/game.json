@@ -282,6 +282,7 @@
   "options.move_windows": "Sposta le finestre",
   "options.msaa_hint": "Smussa i bordi aumentando il carico GPU.",
   "options.multiplier_hint": "Moltiplica la risoluzione della PS2.",
+  "options.multiworld_randomizer": "randomizer multiworld",
   "options.name": "Nome",
   "options.nearest": "Più vicino",
   "options.needs_ambient": "Scegli Ambiente per lo stile delle bande.",

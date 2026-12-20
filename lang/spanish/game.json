@@ -282,6 +282,7 @@
   "options.move_windows": "Mover las ventanas",
   "options.msaa_hint": "Suaviza bordes y aumenta la carga gráfica.",
   "options.multiplier_hint": "Multiplica la resolución de PS2.",
+  "options.multiworld_randomizer": "randomizer multimundo",
   "options.name": "Nombre",
   "options.nearest": "Vecino más cercano",
   "options.needs_ambient": "Elige Ambiental para las franjas.",

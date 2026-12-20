@@ -282,6 +282,7 @@
   "options.move_windows": "Move windows",
   "options.msaa_hint": "Smooth edges at higher GPU cost.",
   "options.multiplier_hint": "Scale the original PS2 resolution.",
+  "options.multiworld_randomizer": "multiworld randomizer",
   "options.name": "Name",
   "options.nearest": "Nearest",
   "options.needs_ambient": "Select Ambient for letterbox style.",

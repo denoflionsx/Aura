@@ -2,6 +2,7 @@
 #include "host/host.h"
 #include "include/pc_hud.h"
 #include "include/pc_loc.h"
+#include "net/archipelago.h"
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ui_state_host.h"
