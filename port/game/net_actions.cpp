@@ -35,6 +35,7 @@
 #include "source/world_man.h"
 #include "source/event.h"
 #include "source/gamectrl.h"
+#include "source/menu.h"
 #include "source/player.h"
 #include "string.h"
 #include "../net/presence.h"
@@ -116,6 +117,15 @@ bool in_scene() // an event scene plays here (evmng.cpp: MenuBan to MenuClr)
     return eventMng && eventMng->puppetShow;
 }
 
+// The party's conditions are set aside (common.cpp: ccStoreSpcCondition, then ClearCondition) while a
+// scene plays (evmng.cpp: MenuBan to MenuClr) and while a spring has its menu up (menu.cpp:
+// ccMenuFountain), and put back at its end. What Kite shows meanwhile isn't his: told to anyone, his
+// buffs would be taken as gone, and as given by nothing once they're back.
+bool conditions_aside()
+{
+    return in_scene() || (ccMenu && ccMenu->menu >= kMenuFountain && ccMenu->menu <= kMenuFountain3);
+}
+
 void read_conditions(ccChar* c, ccSpcParam* p, ConditionNote* n)
 {
     memset(n, 0, sizeof *n);
@@ -152,7 +162,7 @@ Signature signature(const ConditionNote& n)
 void send_conditions()
 {
     ccChar* k = kite();
-    if (!k) {
+    if (!k || conditions_aside()) {
         return;
     }
     ConditionNote n;
@@ -174,6 +184,9 @@ int g_npc_cond_frames[imoq::kTotalCharacterCount];
 
 void send_npc_conditions()
 {
+    if (conditions_aside()) {
+        return;
+    }
     ccChar* chars[2];
     int ids[2];
     int n = PC_NetLeaderNpcs(chars, ids);
@@ -292,6 +305,11 @@ void replay(int peer, const ActionNote& a)
 
 // A character's conditions as a condition note (docs/server.md: a server keeps players'), for
 // net_enemies.cpp: its size, reading one, which are on, putting one on.
+int PC_CondAside()
+{
+    return conditions_aside() ? 1 : 0;
+}
+
 int PC_CondSize()
 {
     return (int)sizeof(ConditionNote);

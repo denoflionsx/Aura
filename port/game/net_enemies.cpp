@@ -68,6 +68,7 @@ extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp: bounds f
 extern "C" int PC_NetEntryValid(int type, int id);
 
 extern "C" void ps2_log(const char* fmt, ...);
+int PC_CondAside();                                  // port/game/net_actions.cpp: a scene or a spring has them set aside
 int PC_CondSize();                                   // port/game/net_actions.cpp: condition notes
 void PC_CondRead(ccChar* c, void* out);
 unsigned long long PC_CondSig(const void* note);
@@ -1182,13 +1183,23 @@ void cond_authority()
         test_cure = b && *b && *b != '0' ? 1 : 0;
         test_buff = c && *c && *c != '0' ? 1 : 0;
     }
-    if (++tick % 150 == 0 && !kite->condition.dead) {
+    ++tick;
+    // IMOQ_TEST_SCENE=1: 300 frames into it a scene starts as the story's do (MenuBan: the party's
+    // conditions set aside), and 300 later it ends (MenuClr: they're back)
+    static const bool test_scene = getenv("IMOQ_TEST_SCENE") && atoi(getenv("IMOQ_TEST_SCENE")) > 0;
+    if (test_scene && eventMng && (tick == 300 || tick == 600)) {
+        ps2_log("[combat] IMOQ_TEST_SCENE: a scene %s", tick == 300 ? "starts" : "ends");
+        tick == 300 ? eventMng->MenuBan() : eventMng->MenuClr();
+    }
+    if (tick % 150 == 0 && !kite->condition.dead) {
         ccSpcParam* sp = (ccSpcParam*)kite->personality;
         // IMOQ_TEST_USE=ID,PLACE: Kite uses that item's skill (178 an Antidote's) on the party's
-        // member in that place (0 himself); the others' logs say on whom they show it
+        // member in that place (0 himself); the others' logs say on whom they show it. ID,PLACE,N:
+        // N times only
         static const char* use = getenv("IMOQ_TEST_USE");
-        int use_id = 0, use_on = 0;
-        if (use && sscanf(use, "%d,%d", &use_id, &use_on) >= 1 && use_on >= 0 && use_on < 3) {
+        static int used;
+        int use_id = 0, use_on = 0, use_times = 0;
+        if (use && sscanf(use, "%d,%d,%d", &use_id, &use_on, &use_times) >= 1 && use_on >= 0 && use_on < 3 && (use_times <= 0 || used++ < use_times)) {
             if (ccChar* on = use_on ? ccPartyManager.GetMemberChar(use_on) : kite) {
                 ps2_log("[combat] IMOQ_TEST_USE: skill %d on party member %d", use_id, use_on);
                 _ccSkillRequest(kite, on, use_id, 1);
@@ -1208,6 +1219,21 @@ void cond_authority()
             sp->temp.battleAbility.pAtk = 50;
             sp->time.battleAbility.pAtk = 900;
         }
+    }
+    // While a scene or a spring has his conditions set aside nothing is told or taken; back, they are
+    // told at once as given and cured: what ran out on the server meanwhile is still on here, and
+    // what the scene itself cleared (common.cpp: ccClearSpcCondition) is gone.
+    static bool aside;
+    if (PC_CondAside()) {
+        aside = true;
+        return;
+    }
+    if (aside) {
+        aside = false;
+        sent_sig = ~0ull;
+        off = 0;
+        g_claim_cond = IMOQ_COND_CURE | IMOQ_COND_SKILL;
+        g_claim_cond_age = 0;
     }
     PC_CondRead(kite, note);
     unsigned long long sig = PC_CondSig(note);
