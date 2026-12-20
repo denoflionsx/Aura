@@ -20,6 +20,7 @@
 // location group * 100000 + category * 1000 + id + 1, a statue 30000000 + area code * 10 +
 // dungeon, a chest 31000000 + area code * 1000 + dungeon * 100 + its place.
 #include "portability.h"
+#include "pc_loc.h"
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/dungeon.h"
@@ -117,12 +118,12 @@ bool ours()
         ap = {};
         ap.seed.assign(seed, seed + n);
         ps2_log("[archipelago] this save now plays room %s", seed);
-        imoq_ap_toast("This save now plays the Archipelago room");
+        imoq_ap_toast(TR("archipelago.save_joins_the_room", "This save now plays the Archipelago room"));
     }
     if (ap.seed.size() != static_cast<size_t>(n) || memcmp(ap.seed.data(), seed, n) != 0) {
         if (!g_said_other) {
             g_said_other = true;
-            imoq_ap_toast("This save belongs to another Archipelago room: its finds stay here");
+            imoq_ap_toast(TR("archipelago.save_of_another_room", "This save belongs to another Archipelago room: its finds stay here"));
         }
         return false;
     }
@@ -185,9 +186,7 @@ void found(unsigned loc, const char* what)
     int whose = imoq_ap_location_text(loc, text, sizeof text);
     ps2_log("[archipelago] %s is location %u: %s", what, loc, whose ? text : "(not known yet)");
     if (whose == 2) {
-        char line[160];
-        snprintf(line, sizeof line, "Found %s", text);
-        imoq_ap_toast(line); // (the slot's own items arrive as items: their toast is then)
+        imoq_ap_toast(PC_LocFormat(TR("archipelago.found", "Found {0}"), { text }).c_str()); // (the slot's own items arrive as items: their toast is then)
     }
 }
 
@@ -365,7 +364,7 @@ void PC_ApEnding(int grp)
     }
     saveExt.archipelago.goal = true;
     imoq_ap_goal();
-    imoq_ap_toast("Archipelago goal complete!");
+    imoq_ap_toast(TR("archipelago.goal_complete", "Archipelago goal complete!"));
 }
 
 // The milestones reached: chests and Gott Statues opened, Data Drains, magic portals sealed and
@@ -420,7 +419,7 @@ static void sprint_frame()
     }
     if (toggle) {
         g_sprinting = !g_sprinting;
-        imoq_ap_toast(g_sprinting ? "Sprint on" : "Sprint off");
+        imoq_ap_toast(g_sprinting ? TR("archipelago.sprint_on", "Sprint on") : TR("archipelago.sprint_off", "Sprint off"));
         ps2_log("[archipelago] sprint %s (level %u)", g_sprinting ? "on" : "off", ap.sprint);
     }
     ccCondition& c = plw.pw->condition;
@@ -499,7 +498,7 @@ void game_archipelago_poll()
         else if (category == kAbilities && id == 1) {
             ap.sprint = std::min(ap.sprint + 1, 2u);
             if (ap.sprint == 1) {
-                imoq_ap_toast("Sprint: press L3 (F) to run");
+                imoq_ap_toast(TR("archipelago.sprint_how", "Sprint: press L3 (F) to run"));
             }
         }
         else if (category == kTraps) {
@@ -510,9 +509,7 @@ void game_archipelago_poll()
         else {
             saveData->AddItem(0, category, id, 1);
         }
-        char line[160];
-        snprintf(line, sizeof line, "Received %s", text);
-        imoq_ap_toast(line);
+        imoq_ap_toast(PC_LocFormat(TR("archipelago.received", "Received {0}"), { text }).c_str());
     }
 }
 

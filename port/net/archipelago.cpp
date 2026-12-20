@@ -13,6 +13,7 @@
 #include "host/config_file.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "include/pc_loc.h"
 
 #if IMOQ_HAVE_MINIZ
 #include <miniz.h>
@@ -81,7 +82,12 @@ std::mutex g_mutex;
 bool g_started;
 std::atomic<int> g_state { 0 };
 std::atomic<unsigned> g_generation { 0 }; // each start (the page's Connect): an older thread stops
-std::string g_status;                     // for the desktop's page: what the connection is doing
+
+// What the connection is doing, for the desktop's page (status_text: short, to fit its row; the
+// details are in the notices and the log).
+enum Status { kNoServer, kNotConnected, kConnecting, kConnected, kReconnecting, kFailed,
+    kWrongSlot, kWrongPassword, kWrongGame, kOldVersion, kRefused };
+Status g_status = kNotConnected;
 thread_local unsigned t_generation;       // (the connection thread's start)
 
 // The connection thread's start was replaced (the page's Connect or Disconnect): what it still
@@ -691,12 +697,19 @@ std::string print_text(const Json& data)
 }
 
 std::mutex g_toasts_mutex;
-std::deque<std::string> g_toasts; // (any thread: taken by the overlay, archipelago::take_toasts)
+struct Toast {
+    PC_LocText text;
+    std::vector<std::string> args;
+    Status reason;
+};
+std::deque<Toast> g_toasts; // (any thread: taken by the overlay, archipelago::take_toasts)
 
-void toast(const std::string& text)
+// text: {0}, {1}... stand for args; put in the player's language where it's drawn (take_toasts),
+// not on this thread. reason: a refusal, its words the last argument.
+void toast(PC_LocText text, std::vector<std::string> args = {}, Status reason = kConnected)
 {
     std::lock_guard<std::mutex> lock(g_toasts_mutex);
-    g_toasts.push_back(text);
+    g_toasts.push_back({ text, std::move(args), reason });
     if (g_toasts.size() > 16) {
         g_toasts.pop_front(); // (no overlay taking them: the last few)
     }
@@ -707,11 +720,11 @@ void say(const std::string& line)
     ps2_log("[archipelago] %s", line.c_str());
 }
 
-void status(const std::string& line)
+void status(Status now)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!stale()) {
-        g_status = line;
+        g_status = now;
     }
 }
 
@@ -820,8 +833,11 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
             }
         }
         say("the room refused the slot \"" + slot + "\": " + why);
-        status("refused: " + why);
-        toast("Archipelago refused the slot: " + why);
+        auto is = [&](const char* error) { return why.find(error) != std::string::npos; };
+        Status reason = is("InvalidSlot") ? kWrongSlot : is("InvalidPassword") ? kWrongPassword : is("InvalidGame") ? kWrongGame
+            : is("IncompatibleVersion") ? kOldVersion : kRefused;
+        status(reason);
+        toast(TRN("archipelago.refused_the_slot", "Archipelago refused slot {0}: {1}"), { slot }, reason);
         set_state(3);
     }
     else if (cmd == "Connected") {
@@ -873,8 +889,8 @@ void handle(Socket& s, const Json& m, const std::string& slot, const std::string
         scout.set("create_as_hint", 0);
         s.send_text(message(std::move(scout)));
         say("connected as \"" + slot + "\" (slot " + std::to_string(g_slot) + ")");
-        status("connected as " + slot);
-        toast("Connected to Archipelago as " + slot);
+        status(kConnected);
+        toast(TRN("archipelago.connected_as", "Connected to Archipelago as {0}"), { slot });
         set_state(2);
     }
     else if (cmd == "ReceivedItems") {
@@ -958,6 +974,7 @@ void run(unsigned gen)
     std::string port = colon == std::string::npos ? "38281" : server.substr(colon + 1);
     if (!sockets_ready()) {
         say("no sockets");
+        status(kFailed);
         return;
     }
     for (int attempt = 0; g_generation == gen; attempt++) {
@@ -965,7 +982,7 @@ void run(unsigned gen)
             return; // (refused: a wrong slot or password won't come right by itself)
         }
         set_state(1);
-        status("connecting to " + host + ":" + port);
+        status(kConnecting);
         auto s = std::make_unique<Socket>();
         std::string why;
         bool secure = want != kPlain;
@@ -985,9 +1002,9 @@ void run(unsigned gen)
         if (!up) {
             if (attempt == 0) {
                 say(why + ": trying again every 10 seconds");
-                toast("Archipelago: " + why);
+                toast(TRN("archipelago.cant_connect", "Can't connect to Archipelago: {0}"), { why });
             }
-            status(why + " (trying again)");
+            status(kFailed);
             nap(10, gen);
             continue;
         }
@@ -1026,8 +1043,8 @@ void run(unsigned gen)
             return; // (the page's Connect or Disconnect: closed on purpose)
         }
         say("the connection to the room ended: connecting again");
-        toast("Archipelago: connection lost, reconnecting");
-        status("connection lost (connecting again)");
+        toast(TRN("archipelago.connection_lost", "Archipelago: connection lost, reconnecting"));
+        status(kReconnecting);
         nap(3, gen);
     }
 }
@@ -1053,11 +1070,11 @@ static void restart_locked(bool connect)
     g_slot = -1;
     if (!connect || get("archipelago-server").empty()) {
         g_state = 0;
-        g_status = get("archipelago-server").empty() ? "no server set" : "disconnected";
+        g_status = get("archipelago-server").empty() ? kNoServer : kNotConnected;
         return;
     }
     g_state = 1;
-    g_status = "connecting";
+    g_status = kConnecting;
     std::thread(run, gen).detach();
 }
 
@@ -1162,7 +1179,7 @@ extern "C" int imoq_ap_location_text(long long id, char* out, int size)
     }
     std::string line = name_of(g_item_names, player_game(p->second.player), p->second.item);
     if (p->second.player != g_slot) {
-        line += " for " + player_name(p->second.player);
+        line = PC_LocFormat(TR("archipelago.item_for_player", "{0} for {1}"), { line, player_name(p->second.player) });
     }
     std::snprintf(out, static_cast<size_t>(size), "%s", line.c_str());
     return p->second.player == g_slot ? 1 : 2;
@@ -1185,7 +1202,7 @@ extern "C" void imoq_ap_toast(const char* text)
 {
     ps2::HostAllocScope host_alloc;
     ps2_log("[archipelago] %s", text);
-    toast(text);
+    toast(PC_LOC_AS_IS("{0}"), { text }); // (the game's: in the player's language already)
 }
 
 // ---- The desktop's Archipelago page (PC Settings > Archipelago; port/host/desktop_options.cpp
@@ -1196,6 +1213,27 @@ namespace {
 
 enum ApRow { kApServer, kApSlot, kApPassword, kApStatus, kApConnect, kApDisconnect, kApRows };
 const char* const kApKeys[] = { "archipelago-server", "archipelago-slot", "archipelago-password" };
+
+// The status in the game's font: the row has room for about 21 letters.
+std::string status_text(Status s, size_t items)
+{
+    switch (s) {
+    case kNoServer: return TRG("archipelago.no_server_set", "no server set");
+    case kNotConnected: return TRG("archipelago.not_connected", "not connected");
+    case kConnecting: return TRG("archipelago.connecting", "connecting...");
+    case kConnected:
+        return items == 1 ? TRG("archipelago.connected_1_item", "connected, 1 item")
+                          : PC_LocFormat(TRG("archipelago.connected_items", "connected, {0} items"), { std::to_string(items) });
+    case kReconnecting: return TRG("archipelago.reconnecting", "reconnecting...");
+    case kFailed: return TRG("archipelago.failed_retrying", "failed, retrying");
+    case kWrongSlot: return TRG("archipelago.no_such_slot", "no such slot");
+    case kWrongPassword: return TRG("archipelago.wrong_password", "wrong password");
+    case kWrongGame: return TRG("archipelago.not_an_aura_slot", "not an Aura slot");
+    case kOldVersion: return TRG("archipelago.version_too_old", "version too old");
+    case kRefused: break;
+    }
+    return TRG("archipelago.refused", "refused");
+}
 
 void put(char* out, int size, const std::string& s)
 {
@@ -1219,29 +1257,21 @@ extern "C" int imoq_dt_ap_kind(int i)
 extern "C" void imoq_dt_ap_row(int i, char* label, int label_size, char* value, int value_size)
 {
     ps2::HostAllocScope host_alloc;
-    static const char* const kLabels[] = { "Server", "Slot name", "Password", "Status", "Connect", "Disconnect" };
-    put(label, label_size, i >= 0 && i < kApRows ? kLabels[i] : "");
+    static const PC_LocText kLabels[] = { TRGN("archipelago.server", "Server"), TRGN("archipelago.slot_name", "Slot name"),
+        TRGN("archipelago.password", "Password"), TRGN("archipelago.status", "Status"), TRGN("archipelago.connect", "Connect"),
+        TRGN("archipelago.disconnect", "Disconnect") };
+    put(label, label_size, i >= 0 && i < kApRows ? PC_LocGameText(kLabels[i]) : "");
     std::string v;
-    if (i == kApServer) {
+    if (i >= 0 && i <= kApPassword) {
         v = get(kApKeys[i]);
-        v = v.empty() ? "(none)" : v;
-    }
-    else if (i == kApSlot) {
-        v = get(kApKeys[i]);
-        v = v.empty() ? "(none)" : v;
-    }
-    else if (i == kApPassword) {
-        v = get(kApKeys[i]).empty() ? "(none)" : "****";
+        v = v.empty() ? TRG("archipelago.not_set", "(none)") : i == kApPassword ? "****" : v;
     }
     else if (i == kApStatus) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        v = g_started ? g_status : get("archipelago-server").empty() ? "no server set" : "not connected";
-        if (g_state == 2) {
-            v += g_items.size() == 1 ? " (1 item)" : " (" + std::to_string(g_items.size()) + " items)";
-        }
+        v = status_text(g_started ? g_status : get("archipelago-server").empty() ? kNoServer : kNotConnected, g_items.size());
     }
     else if (i == kApConnect) {
-        v = g_state == 2 ? "again, with these settings" : "with these settings";
+        v = TRG("archipelago.with_these_settings", "with these settings");
     }
     put(value, value_size, v);
 }
@@ -1281,8 +1311,19 @@ extern "C" int imoq_dt_ap_step(int i)
 
 std::vector<std::string> archipelago::take_toasts()
 {
-    std::lock_guard<std::mutex> lock(g_toasts_mutex);
-    std::vector<std::string> out(std::make_move_iterator(g_toasts.begin()), std::make_move_iterator(g_toasts.end()));
-    g_toasts.clear();
+    std::deque<Toast> toasts;
+    {
+        std::lock_guard<std::mutex> lock(g_toasts_mutex);
+        toasts.swap(g_toasts);
+    }
+    std::vector<std::string> out;
+    for (Toast& t : toasts) {
+        std::string text = PC_LocUiText(t.text);
+        if (t.reason != kConnected) {
+            t.args.push_back(PC_LocGameToUi(status_text(t.reason, 0)));
+        }
+        t.args.resize(2);
+        out.push_back(PC_LocFormat(text.c_str(), { t.args[0], t.args[1] }));
+    }
     return out;
 }
