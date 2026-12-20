@@ -3,6 +3,7 @@
 #include "include/pc_frames.h"
 #include "include/pc_loc.h"
 #include "ps2/loc.h"
+#include "log_file.h"
 #include "host/discord.h"
 #include "host/mod_install.h"
 #include "host/mod_updates.h"
@@ -1964,8 +1965,10 @@ int main(int argc, char** argv)
 #endif
     int code = ps2::kernel_exited() ? ps2::kernel_exit_code() : 0;
     host::shutdown();
+    log_file_closed(host::config::restart_requested() ? "starting again" : ps2::kernel_exited() ? "the game ended" : "Quit, the window or the system");
 #ifndef __EMSCRIPTEN__
     if (host::config::restart_requested()) {
+        log_file_release();
         restart_self(argc, argv); // (the desktop's Restart now: options read at startup apply)
     }
 #endif

@@ -185,7 +185,8 @@ runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --he
 | `IMOQ_SCREENSHOT=N` | `screenshotN.bmp` in the working folder at frame N (`IMOQ_SCREENSHOT_EVERY` for more). N counts rendered frames; with `IMOQ_SCREENSHOT_SWAPS=1` it counts the game's frames instead (`game.frames`), so a frame a probe mod logged can be shot. |
 | `--deterministic` with `IMOQ_DUMP_FRAME=N IMOQ_DUMP_EVERY=K` | `frameN.ppm`, then every K frames, in the working folder. |
 | `tools/contact_sheet.py DIR COLUMNS SCALE OUT.png` | One picture of a run's frame dumps, in order (pure Python). Scale 2 halves each frame. |
-| `imoq.log` | What the game did, beside the executable (or the run's `out.txt` for what went to the terminal). |
+| `imoq.log` | What the game did, beside the executable (or the run's `out.txt` for what went to the terminal). Its first line has the version and time, its last `[log] closed normally` (without it, the game crashed or was killed). |
+| `imoq.1.log` ... `imoq.5.log` | The logs of the starts before, the newest first. |
 
 A contact sheet of six to ten frames tells you at a glance whether a sequence went as planned: the
 menu opened, the cursor moved, the value changed, the screen came back.

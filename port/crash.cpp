@@ -2,13 +2,116 @@
 // Resolve the addresses with `llvm-symbolizer --obj=imoq <addr>...` (or addr2line -f -C).
 // Installed by a high-priority constructor so it also covers static initialisation.
 #include "include/pc_frames.h"
+#include "log_file.h"
 #include "ps2/game_hooks.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
+static bool g_log_file = false; // stderr is the log file
+
+static void log_time(char* out, size_t size)
+{
+    std::time_t now = std::time(nullptr);
+    std::tm* t = std::localtime(&now);
+    if (!t || !std::strftime(out, size, "%Y-%m-%d %H:%M:%S", t)) {
+        out[0] = 0;
+    }
+}
+
+// The log's first line. `version`: the package's version.txt, when there is one.
+static void log_file_opened(std::FILE* version)
+{
+    g_log_file = true;
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    char commit[80] = "", when[32];
+    if (version) {
+        if (!std::fgets(commit, sizeof commit, version)) {
+            commit[0] = 0;
+        }
+        commit[std::strcspn(commit, "\r\n")] = 0;
+        std::fclose(version);
+    }
+    log_time(when, sizeof when);
+    std::fprintf(stderr, "[log] Aura %s, started %s\n", commit[0] ? commit : "(a build without version.txt)", when);
+}
+
+void log_file_closed(const char* how)
+{
+    if (g_log_file) {
+        char when[32];
+        log_time(when, sizeof when);
+        std::fprintf(stderr, "[log] closed normally %s (%s)\n", when, how);
+    }
+}
+
+void log_file_release()
+{
+    if (g_log_file) {
+#ifdef _WIN32
+        (void)!std::freopen("NUL", "w", stderr); // (an open file can't be renamed there)
+#endif
+    }
+}
+
+#ifndef __EMSCRIPTEN__
+#ifdef _WIN32
+#include <windows.h>
+typedef wchar_t PathChar;
+static bool path_move(const PathChar* from, const PathChar* to) { return MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING) != 0; }
+#else
+typedef char PathChar;
+static bool path_move(const PathChar* from, const PathChar* to) { return std::rename(from, to) == 0; }
+#endif
+
+constexpr size_t kLogPath = 4096 + 8;
+
+// "imoq.log" -> "imoq.N.log".
+static void log_numbered(const PathChar* path, int n, PathChar* out)
+{
+    size_t end = 0, dot = 0;
+    for (; path[end]; end++) {
+        if (path[end] == '/' || path[end] == '\\') {
+            dot = 0;
+        }
+        else if (path[end] == '.') {
+            dot = end;
+        }
+    }
+    if (!dot) {
+        dot = end;
+    }
+    size_t k = 0;
+    for (; k < dot; k++) {
+        out[k] = path[k];
+    }
+    out[k++] = '.';
+    out[k++] = static_cast<PathChar>('0' + n);
+    for (size_t i = dot; i <= end; i++) {
+        out[k++] = path[i];
+    }
+}
+
+// The last logs stay as imoq.1.log (the newest) to imoq.5.log: a player who starts the game again
+// after a crash still has its log (#28).
+static void log_keep_last(const PathChar* path)
+{
+    constexpr int kKept = 5;
+    static PathChar from[kLogPath], to[kLogPath];
+    log_numbered(path, 0, to);
+    if (!path_move(path, to)) { // (none yet, or on Windows another copy of the game has it open)
+        return;
+    }
+    for (int n = kKept - 1; n >= 0; n--) {
+        log_numbered(path, n, from);
+        log_numbered(path, n + 1, to);
+        path_move(from, to);
+    }
+}
+#endif
 
 #if defined(__x86_64__)
 // Resume x86 DIV/IDIV faults with the R5900 quotient and remainder.
@@ -249,6 +352,7 @@ static void log_to_file_without_parent_console()
             slash = c + 1;
         }
     }
+    wchar_t* const folder_end = slash;
     // IMOQ_LOG_NAME overrides the log filename.
     const char* name = std::getenv("IMOQ_LOG_NAME");
     if (name && *name && std::strlen(name) < static_cast<size_t>(path + MAX_PATH - slash) && !std::strpbrk(name, "\\/:")) {
@@ -260,8 +364,10 @@ static void log_to_file_without_parent_console()
     else {
         wcscpy(slash, L"imoq.log");
     }
+    log_keep_last(path);
     if (_wfreopen(path, L"w", stderr)) {
-        std::setvbuf(stderr, nullptr, _IONBF, 0);
+        wcscpy(folder_end, L"version.txt");
+        log_file_opened(_wfopen(path, L"r"));
         drop_own_console();
     }
 }
@@ -407,8 +513,10 @@ static void log_to_file_without_terminal()
     else {
         std::strcpy(slash, "imoq.log");
     }
+    log_keep_last(path);
     if (std::freopen(path, "w", stderr)) {
-        std::setvbuf(stderr, nullptr, _IONBF, 0);
+        std::strcpy(slash, "version.txt");
+        log_file_opened(std::fopen(path, "r"));
     }
 }
 
