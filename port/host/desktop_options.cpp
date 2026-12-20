@@ -4,6 +4,10 @@
 #include "include/pc_desktop.h"
 #include "include/pc_loc.h"
 
+#if __has_include("net/online.h") // (the online branch: its pages, port/host/desktop_world.cpp, desktop_updates.cpp)
+#define IMOQ_DT_ONLINE 1
+#endif
+
 #include "host/config_file.h"
 #include "host/mod_updates.h"
 #include "host/discord.h"
@@ -259,6 +263,7 @@ const std::vector<IniRow>& game_rows()
         { TRGN("options.room_changes", "Room changes"), "room-changes", { { TRGN("options.original_rooms", "Original"), "" }, { TRGN("options.quick", "Quick"), "quick" }, { TRGN("options.instant", "Instant"), "instant" } }, false, PC_DT_CHOICE, nullptr },
         { TRGN("options.discord_status", "Discord status"), "discord", { { TRGN("options.on", "On"), "" }, { TRGN("options.without_the_area", "Without the area"), "no-area" }, { TRGN("options.off", "Off"), "off" } }, false, PC_DT_CHOICE, nullptr }, // (port/host/discord.cpp)
         { TRGN("options.tester_report", "Tester report"), "gpu-report", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
+        { TRGN("options.name", "Name"), "name", {}, false, PC_DT_TEXT, "Player" },
     };
 #ifdef __EMSCRIPTEN__
     // The browser page owns window, renderer and startup options.
@@ -972,11 +977,19 @@ static void set_text_impl(int page, int i, const char* text)
 extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size)
 {
     if (page == PC_DT_PAGE_SETTINGS) {
-        static const PC_LocText names[] = { TRGN("options.display", "Display"), TRGN("options.game", "Game"), TRGN("options.data", "Data"), TRGN("options.mods", "Mods") };
-        const int p = settings_page(i);
-        copy(label, label_size, p >= 0 ? PC_LocGameText(names[p]) : "");
-        copy(value, value_size, p == PC_DT_PAGE_DISPLAY ? TRG("options.window_and_picture", "window and picture") : p == PC_DT_PAGE_DATA ? TRG("options.game_data_and_mods", "game data and mods")
-            : p == PC_DT_PAGE_GAME ? TRG("options.play_and_autosave", "play and autosave") : "");
+        static const PC_LocText kNames[PC_DT_PAGES] = { TRGN("options.display", "Display"), TRGN("options.game", "Game"), TRGN("options.data", "Data"), TRGN("options.mods", "Mods"), TRGN("options.the_world", "The World"), TRGN("options.updates", "Updates"), PC_LOC_AS_IS("") };
+        int p = settings_page(i);
+        copy(label, label_size, p >= 0 ? PC_LocGameText(kNames[p]) : "");
+        copy(value, value_size, p == PC_DT_PAGE_UPDATES && imoq_dt_update_waiting() ? TRG("options.a_new_version", "a new version") : p == PC_DT_PAGE_DISPLAY ? TRG("options.window_and_picture", "window and picture")
+                : p == PC_DT_PAGE_GAME ? GAME_PAGE_ABOUT : p == PC_DT_PAGE_DATA ? TRG("options.game_data_and_mods", "game data and mods") : "");
+        return;
+    }
+    if (page == PC_DT_PAGE_UPDATES) {
+        imoq_dt_updates_row(i, label, label_size, value, value_size);
+        return;
+    }
+    if (page == PC_DT_PAGE_WORLD) {
+        imoq_dt_world_row(i, label, label_size, value, value_size);
         return;
     }
     if (page == PC_DT_PAGE_DATA) {

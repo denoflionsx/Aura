@@ -22,8 +22,6 @@ GitHub Actions runs these on every push to main or online and on every pull requ
 
 ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; and that `lang/french`, `german`, `italian` and `spanish` translate each one in a form that fits; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` and update those four ([translations](translations.md)).
 
-ctest's `lang_strings` checks that `lang/` lists every translatable string and that each id has one English; and that `lang/french`, `german`, `italian` and `spanish` translate each one in a form that fits; after adding or changing a `TR`/`TRG` string, run `python3 tools/gen_lang.py` and update those four ([translations](translations.md)).
-
 ## Running the game unattended
 
 From the repository root, set `IMOQ_BASE` to the absolute path of your four-disc `base.zip`.

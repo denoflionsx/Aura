@@ -2,7 +2,6 @@
 #include "include/pc_frames.h"
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
-#include "host/overlay_online.h"
 #include "host/touch.h"
 #include "host/mod_install.h"
 #include "host/mod_updates.h"
@@ -10,6 +9,7 @@
 #include "include/pc_loc.h"
 #include "include/pc_unifont.h"
 #include "ps2/loc.h"
+#include "host/overlay_online.h"
 #include "host/config_file.h"
 
 #include "host/input.h"
@@ -1198,6 +1198,9 @@ void draw_confirm()
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::TextUnformatted(g_confirm == 1 ? TR("overlay.restart_the_game_from_its_start", "Restart the game from its start? Unsaved progress is lost.") : TR("overlay.quit_the_game_unsaved_progress_is", "Quit the game? Unsaved progress is lost."));
+        if (online::started()) {
+            ImGui::TextDisabled("%s", TR("overlay.you_leave_the_online_session", "You leave the online session."));
+        }
         ImGui::Spacing();
         if (ImGui::Button(g_confirm == 1 ? TR("overlay.restart", "Restart") : TR("overlay.quit", "Quit"), ImVec2(px(100), 0))) {
             if (g_confirm == 1) {
@@ -1233,6 +1236,7 @@ void draw_menu()
         ImGui::SetNavCursorVisible(true);
         sFocusToolbar = false;
     }
+    bool online_on = online::started();
     if (ImGui::BeginMenu(TR("overlay.game", "Game###game_menu"))) {
         ImGui::MenuItem(TR("overlay.graphics_display", "Graphics & Display"), "F2", &g_graphics_visible);
         ImGui::MenuItem(TR("overlay.controller", "Controller"), nullptr, &g_controls_visible);
@@ -1268,6 +1272,30 @@ void draw_menu()
         ImGui::Separator();
         if (ImGui::MenuItem(TR("overlay.restart_the_game", "Restart the game..."))) ask_restart();
         if (ImGui::MenuItem(TR("overlay.quit_menu", "Quit..."))) ask_quit();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(TR("overlay.online", "Online###online_menu"))) {
+        ImGui::MenuItem(TR("overlay.session_and_lobby", "Session and lobby"), "F4", &g_online_visible);
+        if (ImGui::MenuItem(TR("overlay.chat", "Chat"), "T", false, online_on && !g_chat_open && !g_mail_visible && !g_bbs_visible)) {
+            open_chat();
+            g_menu_visible = sControllerMenu;
+        }
+        if (ImGui::MenuItem(TR("overlay.mail", "Mail"), "F6", g_mail_visible, online_on)) {
+            if (g_mail_visible) {
+                close_mail();
+            }
+            else {
+                open_mail();
+            }
+        }
+        if (ImGui::MenuItem(TR("overlay.board", "Board"), "F8", g_bbs_visible, online_on)) {
+            if (g_bbs_visible) {
+                close_bbs();
+            }
+            else {
+                open_bbs();
+            }
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Debug")) {
@@ -1756,13 +1784,18 @@ std::string key_use(int sc, int mods)
     bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
     if (sc == SDL_SCANCODE_GRAVE) return TR("keys.menu", "menu (`)");
     if ((sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) && (mods & SDL_KMOD_ALT)) return "full screen (Alt+Enter)";
-    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return TR("keys.auto_attack_r", "Auto-attack (R)");
-    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "Targeting (Tab)");
-    if (sc == SDL_SCANCODE_ESCAPE) return TR("keys.clear_target_esc", "Clear target (Esc)");
-    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return TR("keys.heal_target_ctrl_f1_f3", "Heal target (Ctrl+F1-F3)");
     if (sc == SDL_SCANCODE_F2 && !ctrl) return TR("keys.graphics_display_f2", "Graphics & Display (F2)");
     if (sc == SDL_SCANCODE_F5 && ctrl) return TR("keys.load_again_ctrl_f5", "Load again (Ctrl+F5)");
     if (sc == SDL_SCANCODE_F6 && ctrl) return TR("keys.move_windows_ctrl_f6", "Move windows (Ctrl+F6)");
+    // The online branch's: its windows, the chat, and targeting (input.cpp).
+    if (sc == SDL_SCANCODE_F4) return TR("keys.session_and_lobby_f4", "Session and lobby (F4)");
+    if (sc == SDL_SCANCODE_F6) return TR("keys.mail_f6", "Mail (F6)");
+    if (sc == SDL_SCANCODE_F7) return TR("keys.look_f7", "Look (F7)");
+    if (sc == SDL_SCANCODE_F8) return TR("keys.board_f8", "board (F8)");
+    if (sc == SDL_SCANCODE_T && !mods) return TR("keys.chat_t", "chat (T)");
+    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "targeting (Tab)");
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return TR("keys.heal_target_ctrl_f1_f3", "Heal target (Ctrl+F1-F3)");
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return TR("keys.auto_attack_r", "Auto-attack (R)");
     return "";
 }
 
@@ -2060,7 +2093,7 @@ void frame()
         loot_offers = online::loot_offers();
     }
     bool loot = !loot_offers.empty();
-    bool toasts = host::overlay::pickup_toasts_update();
+    bool toasts = pickup_toasts_update();
     bool connection = connection_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
@@ -2224,7 +2257,7 @@ void frame()
         draw_loot(loot_offers);
     }
     if (toasts) {
-        host::overlay::draw_pickup_toasts();
+        draw_pickup_toasts();
     }
     if (connection) {
         draw_connection_notice();

@@ -403,6 +403,7 @@ int mods_mount(const fs::path& mods)
             folder_edits(folder, &edits);
             ps2_log("[mods] %s", mod.filename().u8string().c_str());
             loaded_add(mod.filename().u8string());
+            content_add_folder(mod.filename().u8string(), folder);
             {
                 std::lock_guard<std::mutex> lock(g_loaded_mutex);
                 g_folders.push_back(folder);
