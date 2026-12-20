@@ -63,6 +63,7 @@ A modern video file named like the disc's movie (`PSS/<NAME>.mp4`, `.mkv`, `.web
 - Zip the mod's folder. A zip with the folder inside it works. Players add it with **Add a mod...** in the Mods window.
 - Leave out what didn't change. Aura Studio takes a table, folder or line back out when it's changed back to the original.
 - Don't include the game's own files. A mod made of edits is yours to share; the game's data isn't.
+- For online play, say which files are shared. See [[Mods_online]].
 
 ## Versions and updates
 

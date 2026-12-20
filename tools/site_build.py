@@ -76,10 +76,9 @@ def assemble(site, web, manifest):
     if missing:
         raise SystemExit("Missing wiki pages: " + ", ".join(missing))
     ui_mods.publish(site / "mods")  # (what the game's mod update checks read)
-    player = site / "play"
-    player.mkdir()
-    for name in PLAYER_FILES:
-        shutil.copy2(web / name, player)
+    (site / "play").mkdir()
+    for name in PLAYER:
+        shutil.copy2(web / name, site / "play")
     credits(site)
     return count
 
