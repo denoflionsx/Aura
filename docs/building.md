@@ -118,6 +118,8 @@ sh tools/fetch_rust.sh
 for target in linux-x64 windows-x64 linux-arm64 windows-arm64; do
     bash tools/build_ffmpeg.sh "$target"
 done
+bash tools/fetch_android.sh --accept-sdk-license
+bash tools/build_ffmpeg.sh android
 python3 -I tools/release.py --out dist/release --base /path/to/base.zip --server-base /path/to/server-base.zip
 ```
 
@@ -125,13 +127,17 @@ The smoke test uses the game's `base.zip` and a separate [server archive](mmo-ad
 Keep both private. It defaults to testing the Windows build on WSL. Pass `--smoke-platform linux-x64` or
 `--smoke-platform linux-arm64` to test the Linux build for your host architecture.
 The release includes the game and Studio, server tools, update manifests, licenses and a staged [website](../site/README.md).
+The Android app needs the [release key](android.md#the-app-that-ships); `--no-android` leaves it out.
 Use `--no-web` to omit the site or `--no-smoke` to package without game data. For a single development package, run
 `python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
-The archives include the SDL game, Aura Studio and third-party licenses. Use a single target such as
-`linux-arm64` in place of `all` to package only that build. Build the [browser player](web.md) separately.
-Game data stays on your machine.
-`all` leaves out the [Android app](android.md#the-app-that-ships): package it with `android-arm64`.
+Packages and the web release leave out the testing switches (`-DIMOQ_TEST_SWITCHES=OFF`): the
+`IMOQ_TEST_*` variables, the debug options (`--debug-strong`, `--debug-mode`, `--debug-items`,
+`--drain-anything`, `--debug-auto-text`, `--test-hook`, `--warp-to`, `--story-to`,
+`--replay-input`) and the Debug menu's Warp and Save anywhere. Such a build says so for each one
+it is given, and goes on without it. Development builds keep them (the option is on by default).
+The release's smoke test builds its own client with them (`tools/package.py --test-switches
+--build-dir DIR`, in `build/<preset>-test-game`), since the story runner needs them.
 
 ## Running
 

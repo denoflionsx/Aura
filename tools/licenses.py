@@ -110,7 +110,7 @@ def parallel_gs(out):
     notice(out, "RenderDoc", comment(deps / "renderdoc/renderdoc_app.h"))
 
 
-def collect(folder, target=None, *, movies=False, parallel=False, android=None):
+def collect(folder, target=None, *, server=False, movies=False, parallel=False, android=None):
     out = folder / "licenses"
     out.mkdir(parents=True, exist_ok=True)
     notice(out, "Aura", text(ROOT / "LICENSE"))

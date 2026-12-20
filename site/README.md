@@ -13,7 +13,7 @@ python3 -I tools/web_serve.py build/site --port 8090
 ```
 
 Visit <http://localhost:8090/>. Omit `--manifest` to preview without downloads.
-The builder copies the listed Windows and Linux archives for x64 and ARM64.
+The builder copies the listed Windows and Linux archives for x64 and ARM64, and the Android app.
 Keep `server-update.json` and its archives beside `update.json` to include the server downloads.
 `tools/package.py` writes its manifest to `dist/update.json` unless you pass `--out`.
 
