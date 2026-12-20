@@ -55,6 +55,8 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/iso.h"
+#include "assets/looks.h"
+#include "net/looks.h"
 #include "ps2/zip.h"
 #include "assets/language.h"
 #endif
