@@ -823,6 +823,13 @@ mod tests {
         s.rename("a", "Mia").unwrap();
         s.rename("b", "Kite").unwrap();
         assert_eq!(s.name_of("b").as_deref(), Some("Kite"));
+        // a numbered one by its own name, once the other is gone: the number goes, for good
+        put(&s, "c", "Kite");
+        assert!(s.name_of("c").as_deref() == Some("Kite#2") && s.rename("c", "Kite").is_err());
+        s.trash("b", "Kite").unwrap();
+        s.rename("c", "Kite").unwrap();
+        s.claim_own_name("c");
+        assert_eq!(s.name_of("c").as_deref(), Some("Kite"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

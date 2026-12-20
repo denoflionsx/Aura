@@ -339,7 +339,7 @@ async function character(id, slot) {
       h('button', { disabled: !on, onclick: () => give(c.name, id, c.slot) }, 'Give an item'),
       h('button', { disabled: on, onclick: async () => {
         const a = await ask({ title: `Rename ${c.name}`, text: 'The player sees the new name the next time they join.', fields: [{ name: 'name', label: 'New name', value: v.save_name, required: true, most: 14 }], ok: 'Rename' });
-        if (a && a.name !== v.save_name) act({ op: 'rename', ...me, ...a });
+        if (a && (a.name !== v.save_name || a.name !== c.name)) act({ op: 'rename', ...me, ...a });
       } }, 'Rename'),
       h('button', { disabled: on || !v.backups.length, onclick: async () => {
         const a = await ask({ title: `Roll ${c.name} back?`, text: 'The character becomes what it was in the backup. What it is now goes to the deleted characters, kept for 30 days.', fields: [{ name: 'backup', label: 'Backup', options: v.backups.map((b) => [b, stamp(b)]) }], ok: 'Roll back', danger: true });
