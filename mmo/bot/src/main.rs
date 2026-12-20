@@ -162,7 +162,7 @@ fn main() {
     let start = Instant::now();
     let mut bots: Vec<Bot> = (0..o.bots)
         .map(|i| {
-            let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ ((i as u64 + 1) * 0x2545_F491_4F6C_DD1D));
+            let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (i as u64 + 1).wrapping_mul(0x2545_F491_4F6C_DD1D));
             let mut at = || [(rng.unit() - 0.5) * o.spread, (rng.unit() - 0.5) * o.spread, 0.0];
             let (pos, goal) = (at(), at());
             Bot { name: format!("{}{:04}", o.name, i + 1), guest: None, failed: None, rng, pos, goal, introduced: false, next_state: start, next_chat: start, seen: 0, channels: Vec::new(), total: 0 }
