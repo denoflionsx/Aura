@@ -4,15 +4,19 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.view.View;
+import android.widget.RelativeLayout;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
+import org.libsdl.app.AuraTextEdit;
 import org.libsdl.app.SDLActivity;
 
 // The app: SDL's activity, running the game's library (port/android/android.cpp).
@@ -29,6 +33,18 @@ public class AuraActivity extends SDLActivity {
         String given = getIntent() == null ? null : getIntent().getStringExtra("args");
         boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         return debug && given != null && !given.trim().isEmpty() ? given.trim().split("\\s+") : new String[0];
+    }
+
+    // Our text view in the place of the one SDL makes the first time the keyboard opens (AuraInputConnection
+    // says why). Hidden until then, as SDL's is once it closes.
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (mTextEdit == null && mLayout != null) {
+            mTextEdit = new AuraTextEdit(this);
+            mTextEdit.setVisibility(View.GONE);
+            mLayout.addView(mTextEdit, new RelativeLayout.LayoutParams(0, 0));
+        }
     }
 
     // The game runs once in a process: the next start is in a new one.
