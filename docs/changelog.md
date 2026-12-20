@@ -16,6 +16,11 @@ can't be shown (it starts the game's colour codes).
 - The Aether interface mod is updated to 1.0.1: names over other players can show at any distance.
 - The Mods window has an Add a mod button: choose a mod's .zip file and the game checks it and puts it in place. If you have that mod already, it asks first and keeps your old copy. Remove takes a mod out at the next start. Both need a restart.
 - UI mods in a .zip work. Before, most zips showed in the list but their scripts never ran, unless you unpacked them.
+- Android: the first save on a new install no longer closes the game.
+- A save folder left half made, as by that crash, no longer answers every save with Load Failed. The game offers to create the save data again.
+- Android: foldable phones work. Folding or unfolding keeps the game open, also when it locks the phone, and the picture and touch controls fit both screens.
+- Android: phones with PowerVR graphics no longer show black rectangles, or solid ones round grass and other cut-out pictures.
+- Windows taller than 4:3 show bars above and below. Before, the picture was stretched.
 
 ## 2026-12-19
 - MMO servers: plain chat reaches everyone on the server, always. Before, on a server with more than about 30 players, or between two channels of a town, some players missed lines.
