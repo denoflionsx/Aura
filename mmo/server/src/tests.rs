@@ -1355,6 +1355,46 @@ fn a_boss_stage_runs_the_storys_boss() {
     assert!(format!("{out:?}").contains("refused"), "{out:?}");
 }
 
+/// A story's boss fought to its end on a real base (`IMOQ_MMO_BASE`): told once, to whom it fell,
+/// and what Discord's channel hears of it covers its name.
+#[test]
+fn a_bosss_fall_is_told_once() {
+    let Some(base) = std::env::var_os("IMOQ_MMO_BASE") else { return };
+    let t = Arc::new(Tables::load(std::path::Path::new(&base), &[]).unwrap());
+    let p = Place { area: 1, zone: -1, floor: -1, block: 0, story: 2 };
+    let mut f = Field::new(t.clone(), p, 0, 16, 3, 30, 1);
+    let elm = Element { battle_ability: imoq_data::BattleAbility { p_atk: 900, p_def: 200, p_hit: 400, p_eva: 0, m_atk: 200, m_def: 200, m_hit: 200, m_eva: 0 }, ..Default::default() };
+    f.enter(Player::new(&t, 2, [0.0, 600.0, 0.0], 50, 30000, 50, elm, Gear::default()));
+    f.spawn_boss(0, [0.0, 600.0, 0.0], 0.0);
+    let mut told = Vec::new();
+    for k in 0..22000 {
+        let b = f.zone.boss.as_ref().unwrap();
+        let (pos, count) = (b.pos, b.pp_count);
+        f.zone.players[0].pos = [pos[0], pos[1] + 150.0, 0.0];
+        f.zone.players[0].hp = f.zone.players[0].max_hp;
+        if k % 20 == 0 {
+            f.zone.player_hit_boss(2, 1);
+        }
+        if count > 0 {
+            f.zone.drain_boss(2);
+        }
+        told.extend(f.step().into_iter().filter_map(|o| if let Out::BossBeaten { code, players } = o { Some((code, players)) } else { None }));
+    }
+    assert_eq!(told, [(0, vec![2])]);
+    let mut s = server("boss_told");
+    s.tables = t;
+    s.hooks = webhook::Hooks::listening(false);
+    for (peer, name) in [(2, "Kite"), (3, "*Elk*")] {
+        s.conns.insert(peer, Conn { name: name.into(), ..Default::default() });
+    }
+    s.told_boss(0, &[2, 3]);
+    s.told_boss(0, &[]);
+    let heard = s.hooks.heard.take().unwrap();
+    assert_eq!(heard.len(), 1);
+    assert!(heard[0].1.starts_with("**Kite** and **\\*Elk\\*** defeated ||") && heard[0].1.contains("Skeith"), "{heard:?}");
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
 /// The scripts' item check (7h4) against the engine's bounds (net_valid.cpp kEquipCount,
 /// kItemCount), on a real base (`IMOQ_MMO_BASE`).
 #[test]
@@ -1511,6 +1551,10 @@ fn an_options_file_reads_as_the_command_line() {
     assert!(config_args("nme = x").unwrap_err().contains("line 1: no option nme"));
     assert!(config_args("any-content = maybe").unwrap_err().contains("true or false"));
     assert!(config_args("port 47300").unwrap_err().contains("not `key = value`"));
+    // a webhook's address is a secret: what's wrong with its line is said without it
+    for line in ["webhook https://discord.com/api/webhooks/1/secret", "webhook-joins = https://discord.com/api/webhooks/1/secret", "webhook = https://discord.com/api/webhooks/1/secret\nstaff webhook: secret"] {
+        assert!(!config_args(line).unwrap_err().contains("secret"), "{line}");
+    }
 }
 
 #[test]
@@ -1964,6 +2008,7 @@ fn a_player_has_slots_and_links_a_second_device() {
 #[test]
 fn staff_commands_follow_the_accounts_role() {
     let mut s = server("roles");
+    s.hooks = webhook::Hooks::listening(true);
     let addr = s.host.local_addr().unwrap();
     // joins a device's account and starts its character in `slot`
     let start = |s: &mut Server, key: u8, slot: u8, name: &str| {
@@ -2068,6 +2113,15 @@ fn staff_commands_follow_the_accounts_role() {
     assert!(s.console_line("role Kite player"));
     assert!(say(&mut s, &mut kite, HOST, "/kick Orca").contains("no command"));
     assert!(s.console_line("stafflog 50") && s.console_line("staff"));
+    // Discord's channels: who came and went in everyone's, what staff did in theirs and only there
+    let heard = s.hooks.heard.take().unwrap();
+    let (staff, all): (Vec<_>, Vec<_>) = heard.into_iter().partition(|h| h.0);
+    let text = |l: Vec<(bool, String)>| l.into_iter().map(|h| h.1).collect::<Vec<_>>().join("\n");
+    let (staff, all) = (text(staff), text(all));
+    assert!(all.contains("**Elk** entered The World") && all.contains("**Elk** left"), "{all}");
+    assert!(!all.contains("cheating") && !all.contains("psst") && !staff.contains("psst") && !staff.contains("hello"), "{all}\n{staff}");
+    assert!(staff.contains("**Kite** (game master): /ban Elk 7d cheating → Elk is banned for 7 days"), "{staff}");
+    assert!(!staff.contains("/players") && !staff.contains("/help") && !staff.contains("127.0.0.1"), "{staff}");
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
