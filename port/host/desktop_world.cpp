@@ -7,6 +7,7 @@
 #include "include/pc_loc.h"
 
 #include "host/config_file.h"
+#include "host/host.h"
 #include "net/online.h"
 
 #include <atomic>
@@ -373,6 +374,15 @@ int join(std::string addr)
 }
 
 } // namespace
+
+// A join started by something else (a friend's, from Discord) while the page may be open: it waits for
+// it as it does for its own. (Opened later, the page finds it by itself: imoq_dt_world_begin.)
+void host::sign_in_joining()
+{
+    g_join_from = kFromList;
+    g_screen = kSignIn;
+    g_waiting = true;
+}
 
 extern "C" void imoq_dt_world_begin(void)
 {

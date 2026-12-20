@@ -1811,7 +1811,7 @@ bool wants_pointer()
 {
     return g_ready && (g_menu_visible || (g_visible && !aura::Active()) || g_graphics_visible || g_controls_visible
         || g_party_visible || g_warp_visible || g_mods_visible || g_online_visible || g_look_visible || g_mail_visible || g_bbs_visible
-        || g_confirm || settings::get().hud_edit_mode);
+        || g_confirm || join_asking() || settings::get().hud_edit_mode);
 }
 
 bool window_at(float x, float y)
@@ -2457,6 +2457,7 @@ void frame()
     bool loot = !loot_offers.empty();
     bool toasts = pickup_toasts_update();
     bool connection = connection_notice_update();
+    bool friend_join = join_notice_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
 #ifdef IMOQ_HAVE_ASSETS
@@ -2639,6 +2640,9 @@ void frame()
     }
     if (connection) {
         draw_connection_notice();
+    }
+    if (friend_join) {
+        draw_join_notice();
     }
     if (auto_marker) {
         draw_auto_attack_marker();
