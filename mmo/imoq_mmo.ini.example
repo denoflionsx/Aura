@@ -33,6 +33,15 @@ port = 47267
 # staff-webhook: for a channel only staff see (what staff did, panel sign-ins, faults, new versions).
 # staff-webhook = https://discord.com/api/webhooks/...
 
+# The game's chat and a Discord channel, joined: what players say to everyone shows in the channel,
+# and what's said there shows in the game. It needs a bot of your own: docs/mmo-admins.md, "Chat
+# with Discord", has the steps. Whoever has the token controls the bot: keep it, and this file, to
+# yourself. discord-channel is the channel's ID.
+# discord-bot-token = ...
+# discord-channel = 123456789012345678
+# Only one way: to-discord or to-game (else both).
+# discord-chat = both
+
 # List the session on a lobby server (ADDR or ADDR:PORT, UDP 47268).
 # lobby = lobby.example.org
 # The address browsers join at, as the lobby lists it (behind a TLS proxy; see mmo-admins.md).

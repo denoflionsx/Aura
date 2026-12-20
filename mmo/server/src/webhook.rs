@@ -26,7 +26,7 @@ const PAUSE: Duration = Duration::from_millis(2500);
 /// How long a line waits for others to join it.
 const GATHER: Duration = Duration::from_secs(1);
 /// How long the server's stop waits for the last messages.
-const LAST: Duration = Duration::from_secs(8);
+pub(super) const LAST: Duration = Duration::from_secs(8);
 /// An unasked staff line that's the same as one before isn't posted again this soon.
 const AGAIN: Duration = Duration::from_secs(600);
 
@@ -67,7 +67,7 @@ impl std::fmt::Debug for Address {
 }
 
 /// Text someone else wrote, as it's shown: no formatting, no mention, no link, on one line.
-pub fn plain(s: &str) -> String {
+pub(super) fn plain(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
         match c {
@@ -83,7 +83,7 @@ pub fn plain(s: &str) -> String {
     out.replace("://", ":/\u{200b}/").trim().to_string()
 }
 
-fn bold(name: &str) -> String {
+pub(super) fn bold(name: &str) -> String {
     format!("**{}**", plain(name))
 }
 
@@ -95,7 +95,7 @@ fn sender(name: &str) -> Option<String> {
 }
 
 /// A message's body, in ASCII (curl reads it as a line of its options).
-fn body(name: Option<&str>, text: &str) -> String {
+pub(super) fn body(name: Option<&str>, text: &str) -> String {
     let mut v = serde_json::json!({ "content": text, "allowed_mentions": { "parse": [] }, "flags": 4 }); // (4: no previews)
     if let Some(n) = name {
         v["username"] = n.into();
@@ -115,7 +115,7 @@ fn body(name: Option<&str>, text: &str) -> String {
 
 /// What became of a message.
 #[derive(Debug, PartialEq)]
-enum Sent {
+pub(super) enum Sent {
     Yes,
     /// Discord asks for a pause this long.
     Wait(Duration),
@@ -126,7 +126,7 @@ enum Sent {
     Failed(String),
 }
 
-fn verdict(status: u32, answer: &str) -> Sent {
+pub(super) fn verdict(status: u32, answer: &str) -> Sent {
     match status {
         200..=299 => Sent::Yes,
         429 => {
@@ -140,31 +140,47 @@ fn verdict(status: u32, answer: &str) -> Sent {
 }
 
 fn post(to: &Address, body: &str) -> Sent {
+    match curl(&to.0, None, Some(body)) {
+        Ok((status, answer)) => verdict(status, &answer),
+        Err(why) => Sent::Failed(why),
+    }
+}
+
+/// Asks Discord through curl, with a header of ours and something to post, if any: its status and
+/// answer, or why there's none. (Neither the address nor the header is ever in that, or in curl's
+/// command line.)
+pub(super) fn curl(url: &str, header: Option<&str>, body: Option<&str>) -> Result<(u32, String), String> {
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    let options = format!("url = {}\nheader = \"Content-Type: application/json\"\ndata-raw = {}\n", quoted(&to.0), quoted(body));
+    let mut options = format!("url = {}\n", quoted(url));
+    if let Some(h) = header {
+        options += &format!("header = {}\n", quoted(h));
+    }
+    if let Some(b) = body {
+        options += &format!("header = \"Content-Type: application/json\"\ndata-raw = {}\n", quoted(b));
+    }
     let mut cmd = Command::new(update::system_tool("curl"));
-    cmd.args(["-q", "--silent", "--show-error", "--globoff", "--connect-timeout", "10", "--max-time", "20", "--user-agent", "Aura-server"]);
-    cmd.args(["--proto", if to.0.starts_with("https:") { "=https" } else { "=http" }, "--write-out", "\n%{http_code}", "--config", "-"]);
+    cmd.args(["-q", "--silent", "--show-error", "--globoff", "--connect-timeout", "10", "--max-time", "20", "--user-agent", if header.is_some() { "DiscordBot (https://dothack.online, 1)" } else { "Aura-server" }]);
+    cmd.args(["--proto", if url.starts_with("https:") { "=https" } else { "=http" }, "--write-out", "\n%{http_code}", "--config", "-"]);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match update::quiet(&mut cmd).spawn() {
         Ok(c) => c,
-        Err(e) => return Sent::Failed(format!("couldn't run curl: {e}")),
+        Err(e) => return Err(format!("couldn't run curl: {e}")),
     };
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(options.as_bytes());
     }
     let out = match child.wait_with_output() {
         Ok(o) => o,
-        Err(e) => return Sent::Failed(e.to_string()),
+        Err(e) => return Err(e.to_string()),
     };
     if !out.status.success() {
         // (curl's own words, unless they hold any of the address)
         let err = String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("").trim().to_string();
-        return Sent::Failed(if err.is_empty() || err.contains("webhooks") { format!("curl failed ({})", out.status) } else { err });
+        return Err(if err.is_empty() || err.contains("/api/") || err.contains("webhooks") { format!("curl failed ({})", out.status) } else { err });
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let (answer, status) = text.rsplit_once('\n').unwrap_or(("", &text));
-    verdict(status.trim().parse().unwrap_or(0), answer)
+    Ok((status.trim().parse().unwrap_or(0), answer.to_string()))
 }
 
 /// One webhook's thread: its lines, gathered into messages, until `lines` is closed.
@@ -219,7 +235,7 @@ fn run(what: &str, lines: Receiver<String>, mut send: impl FnMut(&str) -> Sent, 
             }
             Sent::Wait(t) => next = Instant::now() + t,
             Sent::Gone => {
-                log(&format!("discord: the {what} isn't there any more: nothing is sent to it until the server starts with another"));
+                log(&format!("discord: the {what} takes no messages any more: nothing is sent to it until the server starts with another"));
                 return;
             }
             Sent::Failed(why) => {
@@ -233,7 +249,7 @@ fn run(what: &str, lines: Receiver<String>, mut send: impl FnMut(&str) -> Sent, 
     }
 }
 
-struct Channel {
+pub(super) struct Channel {
     lines: SyncSender<String>,
     /// Closed when its thread is done.
     done: Receiver<()>,
@@ -241,19 +257,30 @@ struct Channel {
 
 impl Channel {
     fn open(what: &'static str, to: &Address, name: &str) -> Channel {
+        let (to, name) = (to.clone(), sender(name));
+        Channel::with(what, move |text| post(&to, &body(name.as_deref(), text)))
+    }
+
+    /// One whose messages `send` sends, on a thread of its own.
+    pub(super) fn with(what: &'static str, send: impl FnMut(&str) -> Sent + Send + 'static) -> Channel {
         let (tx, rx) = std::sync::mpsc::sync_channel(WAITING);
         let (end, done) = std::sync::mpsc::sync_channel::<()>(0);
-        let (to, name) = (to.clone(), sender(name));
         std::thread::spawn(move || {
             let _end = end;
-            run(what, rx, |text| post(&to, &body(name.as_deref(), text)), PAUSE, GATHER);
+            run(what, rx, send, PAUSE, GATHER);
         });
         Channel { lines: tx, done }
     }
 
-    fn say(&self, text: &str) {
+    pub(super) fn say(&self, text: &str) {
         let line = if text.chars().count() > LINE { text.chars().take(LINE).chain(['…']).collect() } else { text.to_string() };
         let _ = self.lines.try_send(line); // (full or closed: the game doesn't wait for Discord)
+    }
+
+    /// No more lines; those waiting go, by `until`.
+    pub(super) fn close(self, until: Instant) {
+        drop(self.lines);
+        let _ = self.done.recv_timeout(until.saturating_duration_since(Instant::now()));
     }
 }
 
