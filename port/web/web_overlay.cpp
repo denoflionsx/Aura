@@ -5,6 +5,8 @@
 
 #include "host/config_file.h"
 #include "host/debug_overlay.h"
+#include "include/pc_loc.h"
+#include "ps2/loc.h"
 #include "host/input.h"
 #include "host/settings.h"
 #include "host/ui_mods.h"
@@ -47,6 +49,7 @@ bool g_ready = false;
 bool g_menu = false; // (`: the UI mods window)
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f;
+size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
 unsigned g_fonts_gen = 0;
 Clock::time_point g_last;
 bool g_want_mouse = false, g_typing = false;
@@ -139,7 +142,7 @@ ImGuiKey imgui_key(int sc)
 void apply_scale(float pixel_ratio)
 {
     float total = std::clamp(pixel_ratio * host::settings::get().imgui_scale, 0.5f, 6.0f);
-    if (std::fabs(total - g_applied_scale) < 0.01f) {
+    if (std::fabs(total - g_applied_scale) < 0.01f && g_applied_font == PC_LocFont().size()) {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
@@ -151,6 +154,13 @@ void apply_scale(float pixel_ratio)
     cfg.SizePixels = std::round(13.0f * total);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
+    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
+        ImFontConfig more = cfg;
+        more.MergeMode = true;
+        more.FontDataOwnedByAtlas = false;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    }
+    g_applied_font = PC_LocFont().size();
     g_applied_scale = total;
 }
 
@@ -177,37 +187,37 @@ void draw_menu()
         return;
     }
     std::vector<host::ui_mods::Status> ui = host::ui_mods::status();
-    if (ImGui::SmallButton("Load again")) {
+    if (ImGui::SmallButton(TR("overlay.load_again", "Load again"))) {
         host::ui_mods::request_reload();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F5)");
     ImGui::SameLine();
-    if (ImGui::SmallButton(host::ui_mods::in_layout() ? "Done moving" : "Move windows")) {
+    if (ImGui::SmallButton(host::ui_mods::in_layout() ? TR("overlay.done_moving", "Done moving") : TR("overlay.move_windows", "Move windows"))) {
         host::ui_mods::toggle_layout();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F6)");
     if (ui.empty()) {
-        ImGui::TextWrapped("No mod that's on has a ui/ folder of .lua files. Choose a mods folder on the start page, and turn mods on in PC Settings (Data, Mods).");
+        ImGui::TextWrapped("%s", TR("overlay.no_mod_thats_on_has_a_2", "No mod that's on has a ui/ folder of .lua files. Choose a mods folder on the start page, and turn mods on in PC Settings (Data, Mods)."));
     }
     for (const host::ui_mods::Status& st : ui) {
-        ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
+        ImGui::Text(st.running ? TR("overlay.s_d_files_running", "%s: %d files, running") : TR("overlay.s_d_files_stopped_by_an", "%s: %d files, stopped by an error"), st.mod.c_str(), st.files);
         ImGui::PushID(st.mod.c_str());
         if (st.has_settings) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Settings")) {
+            if (ImGui::SmallButton(TR("overlay.settings", "Settings"))) {
                 host::ui_mods::open_settings(st.mod);
             }
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Reset layout")) {
+        if (ImGui::SmallButton(TR("overlay.reset_layout", "Reset layout"))) {
             host::ui_mods::reset_layout(st.mod);
         }
         ImGui::PopID();
         if (!st.hides.empty()) { // (its own line, wrapped: a long list kept the buttons off the window)
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("Hides the game's %s.", st.hides.c_str());
+            ImGui::TextDisabled(TR("overlay.hides_the_games_s", "Hides the game's %s."), st.hides.c_str());
             ImGui::PopTextWrapPos();
         }
         host::ui_mods::draw_hotkeys(st.mod);
@@ -363,11 +373,11 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
         imoq_autosave got[8];
         int n = ps2::autosave_take(got, 8);
         for (int i = 0; i < n; i++) {
-            char line[96];
+            char line[192];
             if (got[i].ok) {
-                std::snprintf(line, sizeof line, "Autosaved (file %d)", got[i].file + 1);
+                std::snprintf(line, sizeof line, TR("overlay.autosaved_file_d", "Autosaved (file %d)"), got[i].file + 1);
             } else {
-                std::snprintf(line, sizeof line, "Autosave skipped: %s", got[i].why);
+                std::snprintf(line, sizeof line, TR("overlay.autosave_skipped_s", "Autosave skipped: %s"), got[i].why);
             }
             g_autosave_notice = line;
             g_autosave_ok = got[i].ok != 0;
@@ -577,14 +587,14 @@ bool head_ready(int slot)
 std::string key_use(int sc, int mods)
 {
     bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
-    if (sc == SDL_SCANCODE_GRAVE) return "UI mods window (`)";
-    if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
-    if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
-    if (sc == SDL_SCANCODE_F9) return "Screenshot (F9)";
-    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
-    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
-    if (sc == SDL_SCANCODE_TAB) return "Targeting (Tab)";
-    if (sc == SDL_SCANCODE_ESCAPE) return "Clear target (Esc)";
+    if (sc == SDL_SCANCODE_GRAVE) return TR("keys.ui_mods_window", "UI mods window (`)");
+    if (sc == SDL_SCANCODE_F5 && ctrl) return TR("keys.load_again_ctrl_f5", "Load again (Ctrl+F5)");
+    if (sc == SDL_SCANCODE_F6 && ctrl) return TR("keys.move_windows_ctrl_f6", "Move windows (Ctrl+F6)");
+    if (sc == SDL_SCANCODE_F9) return TR("keys.screenshot_f9", "Screenshot (F9)");
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return TR("keys.heal_target_ctrl_f1_f3", "Heal target (Ctrl+F1-F3)");
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return TR("keys.auto_attack_r", "Auto-attack (R)");
+    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "Targeting (Tab)");
+    if (sc == SDL_SCANCODE_ESCAPE) return TR("keys.clear_target_esc", "Clear target (Esc)");
     return "";
 }
 

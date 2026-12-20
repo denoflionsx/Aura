@@ -135,6 +135,22 @@ if(IMOQ_ARM64 OR IMOQ_WEB)
     list(REMOVE_ITEM IMOQ_PS2_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/x86_emit.cpp")
 endif()
 
+# The port's own text in the European discs' languages (lang/<language>/, port/ps2/loc_load.cpp).
+set(IMOQ_LANG_TEXT "// Generated from lang/<language>/ (CMakeLists.txt).\n")
+foreach(language IN ITEMS french german italian spanish)
+    foreach(table IN ITEMS game ui)
+        set(IMOQ_LANG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/lang/${language}/${table}.json")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_LANG_FILE}")
+        file(READ "${IMOQ_LANG_FILE}" IMOQ_LANG_JSON)
+        string(REPLACE "\\" "\\\\" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
+        string(REPLACE "\"" "\\\"" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
+        string(REPLACE "\n" "\\n\"\n    \"" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
+        string(APPEND IMOQ_LANG_TEXT "extern const char* const imoq_lang_${language}_${table};\nconst char* const imoq_lang_${language}_${table} = \"${IMOQ_LANG_JSON}\";\n")
+    endforeach()
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/lang_text.cpp" CONTENT "@IMOQ_LANG_TEXT@" @ONLY)
+list(APPEND IMOQ_PS2_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/generated/lang_text.cpp")
+
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_options.cpp" # (the desktop's own pages: their rows)
@@ -149,6 +165,7 @@ target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-u
 target_compile_options(ps2rt PRIVATE -O3)
 find_package(Threads REQUIRED)
 target_link_libraries(ps2rt PUBLIC Threads::Threads)
+target_link_libraries(ps2rt PUBLIC imoq_loc)
 if(WIN32)
     target_link_libraries(ps2rt PUBLIC ws2_32) # the test hook's PINE server (ps2/pine_server.cpp)
 endif()
@@ -161,6 +178,12 @@ if(TARGET imoq_miniz)
 endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
+
+# The port's own text's translations (port/loc/loc.cpp, docs/translations.md): the lookups, filled
+# at start-up by port/ps2/loc_load.cpp
+add_library(imoq_loc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/loc/loc.cpp")
+target_include_directories(imoq_loc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_link_libraries(imoq_loc PUBLIC Threads::Threads)
 
 # Lua UI mods.
 set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
@@ -694,6 +717,11 @@ endif()
 # ---- tests ----
 
 enable_testing()
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    # lang/game.json and lang/ui.json list every translatable string (docs/translations.md)
+    add_test(NAME lang_strings COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_lang.py" --check)
+endif()
 if(NOT IMOQ_BUILD_GAME AND NOT IMOQ_WEB)
     add_executable(config_test tools/config_test.cpp)
     target_compile_options(config_test PRIVATE -UNDEBUG)

@@ -1,3 +1,4 @@
+#include "pc_loc.h"
 #include "source/constants.h"
 #include "source/DataControl.h"
 #include "stdio.h"
@@ -980,8 +981,8 @@ int DataLoad_Control::Main_Control()
 
     switch (m_SlotProc) {
     case 0: {
-        static constexpr const char* kSources[] = {
-            "Load IMOQ", "Import Infection clear data", "Import Mutation clear data", "Import Outbreak clear data",
+        const char* const kSources[] = {
+            TRG("dataload.load_imoq", "Load IMOQ"), TRG("dataload.import_infection_clear_data", "Import Infection clear data"), TRG("dataload.import_mutation_clear_data", "Import Mutation clear data"), TRG("dataload.import_outbreak_clear_data", "Import Outbreak clear data"),
         };
         static_assert(std::size(kSources) == imoq::kUnifiedSaveVolume);
         if (ccSys->pad[0].push & 0xA000) {
@@ -994,7 +995,7 @@ int DataLoad_Control::Main_Control()
         m_KanjiPar[0].Disp(kSources[m_ImportVolume], -1, 1.0f, 1.0f);
         m_KanjiPar[1].SetDrawPos(Par_X, Par_Y + m_hi);
         m_KanjiPar[1].SetColor(7);
-        m_KanjiPar[1].Disp("Left/Right to change source.", -1, 1.0f, 1.0f);
+        m_KanjiPar[1].Disp(TRG("dataload.left_right_to_change_source", "Left/Right to change source."), -1, 1.0f, 1.0f);
 
         Slot_Select();
         if (m_SW == -1) {

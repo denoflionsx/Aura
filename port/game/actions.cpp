@@ -28,6 +28,7 @@
 #include "system/font.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_loc.h"
 #include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
@@ -168,7 +169,7 @@ ccChar* target_for(int sid, const char** why)
             if (drainable(lock, sk)) {
                 return lock;
             }
-            *why = "Break the target's protection first.";
+            *why = TR("actions.break_the_targets_protection_first", "Break the target's protection first.");
             return 0;
         }
         for (ccChar* c = PC_SortRoot(); c; c = c->cmndSort) {
@@ -176,7 +177,7 @@ ccChar* target_for(int sid, const char** why)
                 return c;
             }
         }
-        *why = "No enemy to drain: break its protection first.";
+        *why = TR("actions.no_enemy_to_drain_break_its", "No enemy to drain: break its protection first.");
         return 0;
     }
     if (sk->targetType & 3) { // the party
@@ -195,7 +196,7 @@ ccChar* target_for(int sid, const char** why)
                     return c;
                 }
             }
-            *why = "No one to revive.";
+            *why = TR("actions.no_one_to_revive", "No one to revive.");
             return 0;
         }
         if (ally && alive(ally)) {
@@ -209,11 +210,11 @@ ccChar* target_for(int sid, const char** why)
     // A locked enemy: it alone.
     if (ccChar* lock = PC_TargetLock()) {
         if (!lock->base || !(sk->targetType & lock->GetType())) {
-            *why = "Can't use that on the target.";
+            *why = TR("actions.cant_use_that_on_the_target", "Can't use that on the target.");
             return 0;
         }
         if (lock->GetCmndDist() > sk->triggerRange + lock->base->width) {
-            *why = "Out of reach.";
+            *why = TR("actions.out_of_reach", "Out of reach.");
             return 0;
         }
         return lock;
@@ -229,7 +230,7 @@ ccChar* target_for(int sid, const char** why)
             return c;
         }
     }
-    *why = "Nothing in reach.";
+    *why = TR("actions.nothing_in_reach", "Nothing in reach.");
     return 0;
 }
 
@@ -318,11 +319,11 @@ void use(int kind, int id)
 {
     const imoq_action_entry* e = find(g_entries, g_n, kind, id);
     if (!e) {
-        say(kind == IMOQ_ACTION_ITEM ? "None left." : "Not a skill Kite has now.");
+        say(kind == IMOQ_ACTION_ITEM ? TR("actions.none_left", "None left.") : TR("actions.not_a_skill_kite_has_now", "Not a skill Kite has now."));
         return;
     }
     if (!kite_free()) {
-        say("Not now.");
+        say(TR("actions.not_now", "Not now."));
         return;
     }
     if (kind == IMOQ_ACTION_ITEM && (id >> 16) == 13) {
@@ -335,15 +336,15 @@ void use(int kind, int id)
         a.id = id & 0xFFFF;
         a.count = 1;
         if (!ps2::menu_act_queue(a)) {
-            say("Not now.");
+            say(TR("actions.not_now", "Not now."));
         }
         return;
     }
     ccSpcChar* k = (ccSpcChar*)kite();
-    const char* why = "Can't use that now.";
+    const char* why = TR("actions.cant_use_that_now", "Can't use that now.");
     if (kind == IMOQ_ACTION_SKILL) {
         if (!ccSkillCostCheck(k, id)) {
-            say("Not enough SP.");
+            say(TR("actions.not_enough_sp", "Not enough SP."));
             return;
         }
         ccChar* tp = target_for(id, &why);
@@ -443,7 +444,7 @@ int PC_DrainMenuRequest()
     ccSpcChar* k = (ccSpcChar*)kite();
     ccSkillParam* sk = ccGetSkillParam(sid);
     if (!k || !ccMenu || !ccCheckTarget(tp) || !drainable(tp, sk) || !ccSkillCostCheck(k, sid) || !kite_free()) {
-        say("Can't drain that now.");
+        say(TR("actions.cant_drain_that_now", "Can't drain that now."));
         return 0;
     }
     ccChangeCmndTarget(tp);

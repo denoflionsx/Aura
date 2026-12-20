@@ -2,6 +2,8 @@
 #include "include/pc_desktop.h"
 #include "host/debug_overlay.h"
 #include "ps2/auto_attack.h"
+#include "include/pc_loc.h"
+#include "ps2/loc.h"
 #include "host/config_file.h"
 
 #include "host/input.h"
@@ -85,6 +87,7 @@ int g_confirm = 0;             // asking to confirm: 1 restart, 2 quit (issue #1
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f, g_applied_density = 0.0f;
 bool g_dpi_dirty = true;
+size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
 
 double process_ram_mib()
 {
@@ -118,7 +121,7 @@ void apply_dpi_and_scale()
     if (pd < 0.5f || pd > 8.0f) pd = 1.0f;
 
     float total = std::clamp((ds / pd) * settings::get().imgui_scale, 0.5f, 4.0f);
-    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f) return;
+    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f && g_applied_font == PC_LocFont().size()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetStyle() = g_base_style;
@@ -129,6 +132,13 @@ void apply_dpi_and_scale()
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
+    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
+        ImFontConfig more = cfg;
+        more.MergeMode = true;
+        more.FontDataOwnedByAtlas = false;
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    }
+    g_applied_font = PC_LocFont().size();
 #if IMGUI_VERSION_NUM >= 19200
     ImGui::GetStyle().FontScaleMain = 1.0f / pd;
 #else
@@ -317,16 +327,16 @@ void draw_hud_layout_editor()
                     changed = true;
                 }
             };
-            position("Minimap position", s.hud_minimap_dx, s.hud_minimap_dy);
-            position("Party position", s.hud_party_dx, s.hud_party_dy);
+            position(TR("overlay.minimap_position", "Minimap position"), s.hud_minimap_dx, s.hud_minimap_dy);
+            position(TR("overlay.party_position", "Party position"), s.hud_party_dx, s.hud_party_dy);
         }
         else {
-            ImGui::TextUnformatted("Drag to move. Drag a corner or scroll to resize.");
+            ImGui::TextUnformatted(TR("overlay.drag_to_move_drag_a_corner", "Drag to move. Drag a corner or scroll to resize."));
         }
-        ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat("Minimap##hud_ms", &s.hud_minimap_scale, 0.4f, 1.5f, "%.2fx");
-        ImGui::SameLine(); ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat("Party##hud_ps", &s.hud_party_scale, 0.4f, 1.5f, "%.2fx");
-        ImGui::SameLine(); if (ImGui::Button("Reset")) { settings::reset_hud_layout(s); changed = true; }
-        ImGui::SameLine(); if (ImGui::Button("Done")) { s.hud_edit_mode = false; changed = true; settings::set(s); settings::save(); }
+        ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat(TR("overlay.minimap", "Minimap##hud_ms"), &s.hud_minimap_scale, 0.4f, 1.5f, "%.2fx");
+        ImGui::SameLine(); ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat(TR("overlay.party", "Party##hud_ps"), &s.hud_party_scale, 0.4f, 1.5f, "%.2fx");
+        ImGui::SameLine(); if (ImGui::Button(TR("overlay.reset", "Reset"))) { settings::reset_hud_layout(s); changed = true; }
+        ImGui::SameLine(); if (ImGui::Button(TR("overlay.done", "Done"))) { s.hud_edit_mode = false; changed = true; settings::set(s); settings::save(); }
     }
     ImGui::End();
 
@@ -412,10 +422,10 @@ void draw_hud_layout_editor()
     };
 
     float map_r = (hm.map_x + hm.map_w) / 512.0f;
-    widget_box(1, "Minimap", (hm.map_w / 512.0f) * wide, hm.map_h / 384.0f,
+    widget_box(1, TR("overlay.minimap", "Minimap"), (hm.map_w / 512.0f) * wide, hm.map_h / 384.0f,
         (anchor && wide != 1.0f) ? map_r : (0.5f + (map_r - 0.5f) * wide), hm.map_y / 384.0f, true, false,
         s.hud_minimap_dx, s.hud_minimap_dy, s.hud_minimap_scale);
-    widget_box(2, "Party", std::min(1.0f, hm.party_count * 170.0f / 512.0f) * wide, 96.0f / 448.0f,
+    widget_box(2, TR("overlay.party", "Party"), std::min(1.0f, hm.party_count * 170.0f / 512.0f) * wide, 96.0f / 448.0f,
         (anchor && wide != 1.0f) ? 0.0f : (0.5f - 0.5f * wide), 1.0f, false, true,
         s.hud_party_dx, s.hud_party_dy, s.hud_party_scale);
 
@@ -425,7 +435,7 @@ void draw_hud_layout_editor()
 void draw_graphics_window()
 {
     ImGui::SetNextWindowSize(ImVec2(px(480), 0), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Graphics & Display", &g_graphics_visible)) { ImGui::End(); return; }
+    if (!ImGui::Begin(TR("overlay.graphics_display", "Graphics & Display###Graphics & Display"), &g_graphics_visible)) { ImGui::End(); return; }
 
     RenderSettings s = settings::get();
     bool changed = false;
@@ -434,78 +444,78 @@ void draw_graphics_window()
         if (ImGui::Combo(lbl, &v, items, n)) { field = static_cast<std::decay_t<decltype(field)>>(v); changed = true; }
     };
 
-    ImGui::SeparatorText("Presets");
-    if (ImGui::Button("Modern PC")) { float ui = s.imgui_scale; s = settings::make_modern_preset(); s.imgui_scale = ui; changed = true; }
+    ImGui::SeparatorText(TR("overlay.presets", "Presets"));
+    if (ImGui::Button(TR("overlay.modern_pc", "Modern PC"))) { float ui = s.imgui_scale; s = settings::make_modern_preset(); s.imgui_scale = ui; changed = true; }
     ImGui::SameLine();
-    if (ImGui::Button("Classic PS2")) { float ui = s.imgui_scale; s = settings::make_classic_preset(); s.imgui_scale = ui; changed = true; }
+    if (ImGui::Button(TR("overlay.classic_ps2", "Classic PS2"))) { float ui = s.imgui_scale; s = settings::make_classic_preset(); s.imgui_scale = ui; changed = true; }
     ImGui::SameLine();
-    if (ImGui::Button("Save Settings")) { settings::set(s); settings::save(); }
+    if (ImGui::Button(TR("overlay.save_settings", "Save Settings"))) { settings::set(s); settings::save(); }
 
-    ImGui::SeparatorText("Resolution & Aspect Ratio");
-    const char* rm_names[] = { "Match Window", "Window Scale (%)", "PS2 Multiple (512x448 x N)" };
-    enum_combo("Resolution Mode", s.resolution_mode, rm_names, 3);
-    if (s.resolution_mode == ResolutionMode::ScalePercent) changed |= ImGui::SliderInt("Render Scale", &s.resolution_percent, 50, 200, "%d%%");
-    else if (s.resolution_mode == ResolutionMode::Ps2Multiple) changed |= ImGui::SliderInt("PS2 Multiplier", &s.ps2_scale, 1, 8, "%dx");
+    ImGui::SeparatorText(TR("overlay.resolution_aspect_ratio", "Resolution & Aspect Ratio"));
+    const char* rm_names[] = { TR("overlay.match_window", "Match Window"), TR("overlay.window_scale", "Window Scale (%)"), TR("overlay.ps2_multiple_512x448_x_n", "PS2 Multiple (512x448 x N)") };
+    enum_combo(TR("overlay.resolution_mode", "Resolution Mode"), s.resolution_mode, rm_names, 3);
+    if (s.resolution_mode == ResolutionMode::ScalePercent) changed |= ImGui::SliderInt(TR("overlay.render_scale", "Render Scale"), &s.resolution_percent, 50, 200, "%d%%");
+    else if (s.resolution_mode == ResolutionMode::Ps2Multiple) changed |= ImGui::SliderInt(TR("overlay.ps2_multiplier", "PS2 Multiplier"), &s.ps2_scale, 1, 8, "%dx");
 
-    const char* am_names[] = { "Free Aspect", "16:9", "4:3" };
-    enum_combo("Aspect Ratio", s.aspect_mode, am_names, 3);
-    const char* fb_names[] = { "Ambient Mode", "Classic Black Bars" };
-    enum_combo("Letterbox style", s.fixed_aspect_backdrop, fb_names, 2);
+    const char* am_names[] = { TR("overlay.free_aspect", "Free Aspect"), "16:9", "4:3" };
+    enum_combo(TR("overlay.aspect_ratio", "Aspect Ratio"), s.aspect_mode, am_names, 3);
+    const char* fb_names[] = { TR("overlay.ambient_mode", "Ambient Mode"), TR("overlay.classic_black_bars", "Classic Black Bars") };
+    enum_combo(TR("overlay.letterbox_style", "Letterbox style"), s.fixed_aspect_backdrop, fb_names, 2);
     if (s.fixed_aspect_backdrop == FixedAspectBackdrop::AmbientMode) {
-        changed |= ImGui::SliderFloat("Ambient Brightness", &s.ambient_brightness, 0.1f, 1.0f, "%.2f");
-        changed |= ImGui::SliderFloat("Ambient Blur", &s.ambient_blur, 0.25f, 2.0f, "%.2f");
+        changed |= ImGui::SliderFloat(TR("overlay.ambient_brightness", "Ambient Brightness"), &s.ambient_brightness, 0.1f, 1.0f, "%.2f");
+        changed |= ImGui::SliderFloat(TR("overlay.ambient_blur", "Ambient Blur"), &s.ambient_blur, 0.25f, 2.0f, "%.2f");
     }
-    const char* uf_names[] = { "Sharp Bilinear", "Bilinear", "Nearest" };
-    enum_combo("Upscale Filter", s.upscale_filter, uf_names, 3);
+    const char* uf_names[] = { TR("overlay.sharp_bilinear", "Sharp Bilinear"), TR("overlay.bilinear", "Bilinear"), TR("overlay.nearest", "Nearest") };
+    enum_combo(TR("overlay.upscale_filter", "Upscale Filter"), s.upscale_filter, uf_names, 3);
 
-    ImGui::SeparatorText("Options");
-    const char* tf_names[] = { "16x Anisotropic", "Trilinear", "Bilinear", "Classic PS2 (Per-Material)" };
-    enum_combo("Texture Filtering", s.texture_filter, tf_names, 4);
+    ImGui::SeparatorText(TR("overlay.options", "Options"));
+    const char* tf_names[] = { TR("overlay.16x_anisotropic", "16x Anisotropic"), TR("overlay.trilinear", "Trilinear"), TR("overlay.bilinear", "Bilinear"), TR("overlay.classic_ps2_per_material", "Classic PS2 (Per-Material)") };
+    enum_combo(TR("overlay.texture_filtering", "Texture Filtering"), s.texture_filter, tf_names, 4);
     {
         int ms = (s.msaa_samples >= 4) ? 2 : (s.msaa_samples >= 2) ? 1 : 0;
-        const char* ms_names[] = { "Off", "2x MSAA", "4x MSAA" };
-        if (ImGui::Combo("Anti-Aliasing (MSAA)", &ms, ms_names, 3)) { s.msaa_samples = (ms == 2) ? 4 : (ms == 1) ? 2 : 1; changed = true; }
+        const char* ms_names[] = { TR("overlay.off", "Off"), TR("overlay.2x_msaa", "2x MSAA"), TR("overlay.4x_msaa", "4x MSAA") };
+        if (ImGui::Combo(TR("overlay.anti_aliasing_msaa", "Anti-Aliasing (MSAA)"), &ms, ms_names, 3)) { s.msaa_samples = (ms == 2) ? 4 : (ms == 1) ? 2 : 1; changed = true; }
     }
-    const char* dm_names[] = { "Modern", "PS2", "Off" };
-    enum_combo("Depth of Field", s.dof_mode, dm_names, 3);
-    const char* sm_names[] = { "Full-Res Soft", "Full-Res Sharp", "PS2", "Off" };
-    enum_combo("Shadows", s.shadow_mode, sm_names, 4);
-    changed |= ImGui::Checkbox("PS2 Antiflicker", &s.ps2_anti_flicker);
+    const char* dm_names[] = { TR("overlay.modern", "Modern"), TR("overlay.ps2", "PS2"), TR("overlay.off", "Off") };
+    enum_combo(TR("overlay.depth_of_field", "Depth of Field"), s.dof_mode, dm_names, 3);
+    const char* sm_names[] = { TR("overlay.full_res_soft", "Full-Res Soft"), TR("overlay.full_res_sharp", "Full-Res Sharp"), TR("overlay.ps2", "PS2"), TR("overlay.off", "Off") };
+    enum_combo(TR("overlay.shadows", "Shadows"), s.shadow_mode, sm_names, 4);
+    changed |= ImGui::Checkbox(TR("overlay.ps2_antiflicker", "PS2 Antiflicker"), &s.ps2_anti_flicker);
 
-    ImGui::SeparatorText("Framerate");
-    if (ImGui::Checkbox("Dynamic Timestep", &s.dynamic_timestep)) {
+    ImGui::SeparatorText(TR("overlay.framerate", "Framerate"));
+    if (ImGui::Checkbox(TR("overlay.dynamic_timestep", "Dynamic Timestep"), &s.dynamic_timestep)) {
         if (s.dynamic_timestep) s.interpolation = false;
         changed = true;
     }
     ImGui::BeginDisabled(s.dynamic_timestep);
-    changed |= ImGui::Checkbox("Interpolation", &s.interpolation);
+    changed |= ImGui::Checkbox(TR("overlay.interpolation", "Interpolation"), &s.interpolation);
     ImGui::EndDisabled();
-    changed |= ImGui::Checkbox("VSync", &s.vsync);
+    changed |= ImGui::Checkbox(TR("overlay.vsync", "VSync"), &s.vsync);
     {
         char custom_cap[24];
-        const char* cap_names[] = { "Monitor Refresh", "30 FPS (Classic)", "60 FPS", "90 FPS", "120 FPS", "144 FPS", "240 FPS", custom_cap };
+        const char* cap_names[] = { TR("overlay.monitor_refresh", "Monitor Refresh"), TR("overlay.30_fps_classic", "30 FPS (Classic)"), TR("overlay.60_fps", "60 FPS"), TR("overlay.90_fps", "90 FPS"), TR("overlay.120_fps", "120 FPS"), TR("overlay.144_fps", "144 FPS"), TR("overlay.240_fps", "240 FPS"), custom_cap };
         int index = settings::FPS_Cap_Index(s.fps_cap);
         int count = IM_ARRAYSIZE(kFpsCaps);
         if (index == count) {
             std::snprintf(custom_cap, sizeof(custom_cap), "%d FPS", s.fps_cap);
             ++count;
         }
-        if (ImGui::Combo("FPS Cap", &index, cap_names, count) && index < IM_ARRAYSIZE(kFpsCaps)) {
+        if (ImGui::Combo(TR("overlay.fps_cap", "FPS Cap"), &index, cap_names, count) && index < IM_ARRAYSIZE(kFpsCaps)) {
             s.fps_cap = kFpsCaps[index];
             changed = true;
         }
     }
 
-    ImGui::SeparatorText("HUD");
-    changed |= ImGui::SliderFloat("Global HUD Scale", &s.hud_scale, 0.4f, 1.5f, "%.2fx");
-    changed |= ImGui::Checkbox("Expand HUD to edges", &s.hud_anchor_edges);
-    if (ImGui::Button(s.hud_edit_mode ? "Finish HUD Edit Mode" : "Edit HUD Layout")) { s.hud_edit_mode = !s.hud_edit_mode; changed = true; }
+    ImGui::SeparatorText(TR("overlay.hud", "HUD"));
+    changed |= ImGui::SliderFloat(TR("overlay.global_hud_scale", "Global HUD Scale"), &s.hud_scale, 0.4f, 1.5f, "%.2fx");
+    changed |= ImGui::Checkbox(TR("overlay.expand_hud_to_edges", "Expand HUD to edges"), &s.hud_anchor_edges);
+    if (ImGui::Button(s.hud_edit_mode ? TR("overlay.finish_hud_edit_mode", "Finish HUD Edit Mode") : TR("overlay.edit_hud_layout", "Edit HUD Layout"))) { s.hud_edit_mode = !s.hud_edit_mode; changed = true; }
     ImGui::SameLine();
-    if (ImGui::Button("Reset HUD Layout")) { settings::reset_hud_layout(s); changed = true; }
+    if (ImGui::Button(TR("overlay.reset_hud_layout", "Reset HUD Layout"))) { settings::reset_hud_layout(s); changed = true; }
 
-    ImGui::SeparatorText("Overlay / ImGui");
-    ImGui::TextDisabled("OS Display DPI Scale: %.0f%%", (g_window ? SDL_GetWindowDisplayScale(g_window) : 1.0f) * 100.0f);
-    if (ImGui::SliderFloat("ImGui UI Scale", &s.imgui_scale, 0.5f, 3.0f, "%.2fx")) { g_dpi_dirty = true; changed = true; }
+    ImGui::SeparatorText(TR("overlay.overlay_imgui", "Overlay / ImGui"));
+    ImGui::TextDisabled(TR("overlay.os_display_dpi_scale_0f", "OS Display DPI Scale: %.0f%%"), (g_window ? SDL_GetWindowDisplayScale(g_window) : 1.0f) * 100.0f);
+    if (ImGui::SliderFloat(TR("overlay.imgui_ui_scale", "ImGui UI Scale"), &s.imgui_scale, 0.5f, 3.0f, "%.2fx")) { g_dpi_dirty = true; changed = true; }
 
     // (saved when the control is let go: a slider being dragged changed the settings every frame,
     //  and the file was written each time)
@@ -628,15 +638,15 @@ void draw_mods()
     static std::vector<assets::ModEntry> rows, saved;
     static std::string note;
     ImGui::SetNextWindowSize(ImVec2(px(620), px(360)), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Mods", &g_mods_visible)) { ImGui::End(); return; }
+    if (!ImGui::Begin(TR("overlay.mods", "Mods###Mods"), &g_mods_visible)) { ImGui::End(); return; }
     if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); }
     auto folder = assets::mods_folder();
-    ImGui::TextDisabled("%s", folder.empty() ? "(mods are off: --no-mods)" : folder.u8string().c_str());
-    if (rows.empty()) ImGui::TextWrapped("No mods yet: put mod folders or .zip files in the folder above.");
+    ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
+    if (rows.empty()) ImGui::TextWrapped("%s", TR("overlay.no_mods_yet_put_mod_folders", "No mods yet: put mod folders or .zip files in the folder above."));
     else if (ImGui::BeginTable("mods", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
                  ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f))) {
-        ImGui::TableSetupColumn("On"); ImGui::TableSetupColumn("Order");
-        ImGui::TableSetupColumn("Mod", ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn("Kind");
+        ImGui::TableSetupColumn(TR("overlay.on", "On")); ImGui::TableSetupColumn(TR("overlay.order", "Order"));
+        ImGui::TableSetupColumn(TR("overlay.mod", "Mod"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(TR("overlay.kind", "Kind"));
         ImGui::TableHeadersRow();
         int mf = -1, mt = -1;
         for (int i = 0; i < static_cast<int>(rows.size()); i++) {
@@ -654,46 +664,46 @@ void draw_mods()
         if (mf >= 0) std::swap(rows[static_cast<size_t>(mf)], rows[static_cast<size_t>(mt)]);
         ImGui::EndTable();
     }
-    if (ImGui::Button("Save") && assets::mods_save(rows)) { saved = rows; note = "Saved (applies on restart)."; }
-    ImGui::SameLine(); if (ImGui::Button("Refresh")) { rows = saved = assets::mods_list(); note.clear(); }
+    if (ImGui::Button(TR("overlay.save", "Save")) && assets::mods_save(rows)) { saved = rows; note = TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."); }
+    ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = saved = assets::mods_list(); note.clear(); }
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", note.c_str()); }
 #ifdef IMOQ_UI_MODS
     // UI mods (docs/ui-mods.md): the mods' ui/ scripts, as loaded now.
     std::vector<ui_mods::Status> ui = ui_mods::status();
     ImGui::Separator();
-    ImGui::Text("UI scripts");
+    ImGui::Text("%s", TR("overlay.ui_scripts", "UI scripts"));
     ImGui::SameLine();
-    if (ImGui::SmallButton("Load again")) {
+    if (ImGui::SmallButton(TR("overlay.load_again", "Load again"))) {
         ui_mods::request_reload();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F5)");
     ImGui::SameLine();
-    if (ImGui::SmallButton(ui_mods::in_layout() ? "Done moving" : "Move windows")) {
+    if (ImGui::SmallButton(ui_mods::in_layout() ? TR("overlay.done_moving", "Done moving") : TR("overlay.move_windows", "Move windows"))) {
         ui_mods::toggle_layout();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F6)");
     if (ui.empty()) {
-        ImGui::TextDisabled("No mod that's on has a ui/ folder of .lua files.");
+        ImGui::TextDisabled("%s", TR("overlay.no_mod_thats_on_has_a", "No mod that's on has a ui/ folder of .lua files."));
     }
     for (const ui_mods::Status& st : ui) {
-        ImGui::Text("%s: %d file%s, %s", st.mod.c_str(), st.files, st.files == 1 ? "" : "s", st.running ? "running" : "stopped by an error");
+        ImGui::Text(st.running ? TR("overlay.s_d_files_running", "%s: %d files, running") : TR("overlay.s_d_files_stopped_by_an", "%s: %d files, stopped by an error"), st.mod.c_str(), st.files);
         ImGui::PushID(st.mod.c_str());
         if (st.has_settings) {
             ImGui::SameLine();
-            if (ImGui::SmallButton("Settings")) {
+            if (ImGui::SmallButton(TR("overlay.settings", "Settings"))) {
                 ui_mods::open_settings(st.mod);
             }
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Reset layout")) {
+        if (ImGui::SmallButton(TR("overlay.reset_layout", "Reset layout"))) {
             ui_mods::reset_layout(st.mod);
         }
         ImGui::PopID();
         if (!st.hides.empty()) { // (its own line, wrapped: a long list kept the buttons off the window)
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("Hides the game's %s.", st.hides.c_str());
+            ImGui::TextDisabled(TR("overlay.hides_the_games_s", "Hides the game's %s."), st.hides.c_str());
             ImGui::PopTextWrapPos();
         }
         ui_mods::draw_hotkeys(st.mod); // (its hotkeys: click one to give it another key)
@@ -711,16 +721,16 @@ void draw_mods()
 // Restart or Quit, asked first (issue #12).
 void draw_confirm()
 {
-    const char* id = g_confirm == 1 ? "Restart the game?##confirm" : "Quit?##confirm";
+    const char* id = g_confirm == 1 ? TR("overlay.ask_restart", "Restart the game?##confirm") : TR("overlay.ask_quit", "Quit?##confirm");
     if (!ImGui::IsPopupOpen(id)) {
         ImGui::OpenPopup(id);
     }
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted(g_confirm == 1 ? "Restart the game from its start? Unsaved progress is lost." : "Quit the game? Unsaved progress is lost.");
+        ImGui::TextUnformatted(g_confirm == 1 ? TR("overlay.restart_the_game_from_its_start", "Restart the game from its start? Unsaved progress is lost.") : TR("overlay.quit_the_game_unsaved_progress_is", "Quit the game? Unsaved progress is lost."));
         ImGui::Spacing();
-        if (ImGui::Button(g_confirm == 1 ? "Restart" : "Quit", ImVec2(px(100), 0))) {
+        if (ImGui::Button(g_confirm == 1 ? TR("overlay.restart", "Restart") : TR("overlay.quit", "Quit"), ImVec2(px(100), 0))) {
             if (g_confirm == 1) {
                 config::request_restart(); // (the host quits, then the game starts again: port/main.cpp)
             }
@@ -731,7 +741,7 @@ void draw_confirm()
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(px(100), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
+        if (ImGui::Button(TR("overlay.cancel", "Cancel"), ImVec2(px(100), 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
             g_confirm = 0;
             ImGui::CloseCurrentPopup();
             sFocusToolbar = sControllerMenu;
@@ -752,26 +762,26 @@ void draw_menu()
     if (sFocusToolbar) {
         // The main menu bar has its own navigation layer.
         ImGui::SetWindowFocus();
-        ImGui::SetFocusID(ImGui::GetID("Game"), ImGui::GetCurrentWindow());
+        ImGui::SetFocusID(ImGui::GetID(TR("overlay.game", "Game###game_menu")), ImGui::GetCurrentWindow());
         ImGui::SetNavCursorVisible(true);
         sFocusToolbar = false;
     }
-    if (ImGui::BeginMenu("Game")) {
-        ImGui::MenuItem("Graphics & Display", "F2", &g_graphics_visible);
-        ImGui::MenuItem("Controller", nullptr, &g_controls_visible);
+    if (ImGui::BeginMenu(TR("overlay.game", "Game###game_menu"))) {
+        ImGui::MenuItem(TR("overlay.graphics_display", "Graphics & Display"), "F2", &g_graphics_visible);
+        ImGui::MenuItem(TR("overlay.controller", "Controller"), nullptr, &g_controls_visible);
         bool smooth_running = imoq_smooth_running();
-        if (ImGui::MenuItem("Smooth run cycles", nullptr, &smooth_running)) {
+        if (ImGui::MenuItem(TR("overlay.smooth_run_cycles", "Smooth run cycles"), nullptr, &smooth_running)) {
             config::set("smooth-running", smooth_running ? "true" : "");
         }
 #ifdef IMOQ_HAVE_ASSETS
-        ImGui::MenuItem("Mods", nullptr, &g_mods_visible);
+        ImGui::MenuItem(TR("overlay.mods", "Mods"), nullptr, &g_mods_visible);
 #endif
         ImGui::Separator();
         RenderSettings s = settings::get();
-        if (ImGui::MenuItem("Edit HUD Layout", nullptr, &s.hud_edit_mode)) settings::set(s);
+        if (ImGui::MenuItem(TR("overlay.edit_hud_layout", "Edit HUD Layout"), nullptr, &s.hud_edit_mode)) settings::set(s);
         ImGui::Separator();
-        if (ImGui::MenuItem("Restart the game...")) ask_restart();
-        if (ImGui::MenuItem("Quit...")) ask_quit();
+        if (ImGui::MenuItem(TR("overlay.restart_the_game", "Restart the game..."))) ask_restart();
+        if (ImGui::MenuItem(TR("overlay.quit_menu", "Quit..."))) ask_quit();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Debug")) {
@@ -790,7 +800,7 @@ void draw_menu()
 #ifdef IMOQ_UI_MODS
     ui_mods::draw_menu();
 #endif
-    const char* hint = sControllerMenu ? "D-pad  Move  |  L3 + R3  Close" : "` or L3 + R3  Menu  |  F2  Graphics";
+    const char* hint = sControllerMenu ? TR("overlay.d_pad_move_l3_r3_close", "D-pad  Move  |  L3 + R3  Close") : TR("overlay.or_l3_r3_menu_f2_graphics", "` or L3 + R3  Menu  |  F2  Graphics");
     const float hint_x = ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - ImGui::GetStyle().ItemSpacing.x * 2;
     if (hint_x > ImGui::GetCursorPosX()) {
         ImGui::SameLine(hint_x);
@@ -1185,15 +1195,15 @@ void shutdown()
 std::string key_use(int sc, int mods)
 {
     bool ctrl = (mods & SDL_KMOD_CTRL) != 0;
-    if (sc == SDL_SCANCODE_GRAVE) return "menu (`)";
+    if (sc == SDL_SCANCODE_GRAVE) return TR("keys.menu", "menu (`)");
     if ((sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) && (mods & SDL_KMOD_ALT)) return "full screen (Alt+Enter)";
-    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return "Auto-attack (R)";
-    if (sc == SDL_SCANCODE_TAB) return "Targeting (Tab)";
-    if (sc == SDL_SCANCODE_ESCAPE) return "Clear target (Esc)";
-    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return "Heal target (Ctrl+F1-F3)";
-    if (sc == SDL_SCANCODE_F2 && !ctrl) return "Graphics & Display (F2)";
-    if (sc == SDL_SCANCODE_F5 && ctrl) return "Load again (Ctrl+F5)";
-    if (sc == SDL_SCANCODE_F6 && ctrl) return "Move windows (Ctrl+F6)";
+    if (sc == SDL_SCANCODE_R && !mods && imoq_auto_attack_enabled()) return TR("keys.auto_attack_r", "Auto-attack (R)");
+    if (sc == SDL_SCANCODE_TAB) return TR("keys.targeting_tab", "Targeting (Tab)");
+    if (sc == SDL_SCANCODE_ESCAPE) return TR("keys.clear_target_esc", "Clear target (Esc)");
+    if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && ctrl) return TR("keys.heal_target_ctrl_f1_f3", "Heal target (Ctrl+F1-F3)");
+    if (sc == SDL_SCANCODE_F2 && !ctrl) return TR("keys.graphics_display_f2", "Graphics & Display (F2)");
+    if (sc == SDL_SCANCODE_F5 && ctrl) return TR("keys.load_again_ctrl_f5", "Load again (Ctrl+F5)");
+    if (sc == SDL_SCANCODE_F6 && ctrl) return TR("keys.move_windows_ctrl_f6", "Move windows (Ctrl+F6)");
     return "";
 }
 
@@ -1305,12 +1315,12 @@ void frame()
         imoq_autosave got[8];
         int n = ps2::autosave_take(got, 8);
         for (int i = 0; i < n; i++) {
-            char line[96];
+            char line[192];
             if (got[i].ok) {
-                std::snprintf(line, sizeof line, "Autosaved (file %d)", got[i].file + 1);
+                std::snprintf(line, sizeof line, TR("overlay.autosaved_file_d", "Autosaved (file %d)"), got[i].file + 1);
             }
             else {
-                std::snprintf(line, sizeof line, "Autosave skipped: %s", got[i].why);
+                std::snprintf(line, sizeof line, TR("overlay.autosave_skipped_s", "Autosave skipped: %s"), got[i].why);
             }
             g_autosave_notice = line;
             g_autosave_ok = got[i].ok != 0;

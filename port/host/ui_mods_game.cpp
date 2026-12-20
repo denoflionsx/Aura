@@ -4,6 +4,7 @@
 #include "host/ui_mods_internal.h"
 
 #include "host/debug_overlay.h"
+#include "include/pc_loc.h"
 #include "host/host.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ps2.h"

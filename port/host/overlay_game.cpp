@@ -1,6 +1,7 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
 #include "include/pc_hud.h"
+#include "include/pc_loc.h"
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ui_state_host.h"
@@ -31,7 +32,8 @@ bool pickup_toasts_update()
     int n = ps2::ui_state_pickup_toast_take(p, 16);
     double now = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0.0;
     for (int i = 0; i < n; i++) {
-        std::string t = std::string("Obtained ") + p[i].name + (p[i].count > 1 ? " x" + std::to_string(p[i].count) : "") + "!";
+        std::string t = p[i].count > 1 ? PC_LocFormat(TR("windows.obtained_0_x_1", "Obtained {0} x{1}!"), { p[i].name, std::to_string(p[i].count) })
+                                   : PC_LocFormat(TR("windows.obtained_0", "Obtained {0}!"), { p[i].name });
         g_pickup_toasts.push_back({ t, -1.0 }); // (its clock starts when first drawn)
     }
     char line[160];
@@ -99,7 +101,7 @@ void draw_auto_attack_marker()
     ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
         | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
     if (ImGui::Begin("##auto_attack", nullptr, f)) {
-        ImGui::TextColored(swinging ? ImVec4(1.0f, 0.72f, 0.3f, 1.0f) : ImVec4(0.75f, 0.75f, 0.75f, 0.8f), "Auto-attack");
+        ImGui::TextColored(swinging ? ImVec4(1.0f, 0.72f, 0.3f, 1.0f) : ImVec4(0.75f, 0.75f, 0.75f, 0.8f), "%s", TR("windows.auto_attack", "Auto-attack"));
     }
     ImGui::End();
 }

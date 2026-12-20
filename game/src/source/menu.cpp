@@ -19,6 +19,7 @@ extern const char anmXdhfram1[];
 #include "source/effect.h"
 #include "source/evmng.h"
 #include "pc_hud.h"
+#include "pc_loc.h"
 // waitCount delays count ticks; returns the count before this tick's step.
 static inline int PC_MenuWait(short& wc)
 {
@@ -802,8 +803,8 @@ static int PC_ItemRefused(int ca, int id)
 static void PC_ItemLockedHelp(ccMsgData* m, int ca, int id)
 {
     if (imoq_item_protected(ca, id)) {
-        m->str[1] = "#RLocked#W by a UI mod: it stays with Kite.";
-        m->str[2] = "(Unlock it in the mod to part with it.)";
+        m->str[1] = (char*)TRG("menu.locked_by_a_ui_mod", "#RLocked#W by a UI mod: it stays with Kite.");
+        m->str[2] = (char*)TRG("menu.unlock_it_in_the_mod_to", "(Unlock it in the mod to part with it.)");
         m->str[3] = 0;
     }
 }

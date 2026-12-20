@@ -1,3 +1,4 @@
+#include "pc_loc.h"
 #include "imoq/text.h"
 #include "pc_language.h"
 #include "source/camera.h"
@@ -222,6 +223,28 @@ ccDtMenu::~ccDtMenu()
 void ccDtMenu::InitMenuList()
 {
     int i;
+    // PC: the port's pages, translated (pc_loc.h). Untranslated: as they are, or as a mod's TEXT made them.
+    static const struct {
+        int at;
+        PC_LocText str, strT;
+    } kPages[] = {
+        { 13, TRGN("options.display", "Display"), TRGN("options.title_display", "DISPLAY") },
+        { 14, TRGN("options.game", "Game"), TRGN("options.title_game", "GAME") },
+        { 15, TRGN("options.data", "Data"), TRGN("options.title_data", "DATA") },
+        { 16, TRGN("options.mods", "Mods"), TRGN("options.title_mods", "MODS") },
+        { 17, TRGN("options.the_world", "The World"), TRGN("options.title_the_world", "THE WORLD") },
+        { 18, TRGN("options.updates", "Updates"), TRGN("options.title_updates", "UPDATES") },
+        { 19, TRGN("options.pc_settings", "PC Settings"), TRGN("options.title_pc_settings", "PC SETTINGS") },
+    };
+
+    for (const auto& p : kPages) {
+        if (const char* s = PC_LocGameText(p.str); s != p.str.text) {
+            dtMenuElementData[p.at].str = (char*)s;
+        }
+        if (const char* s = PC_LocGameText(p.strT); s != p.strT.text) {
+            dtMenuElementData[p.at].strT = (char*)s;
+        }
+    }
 
     for (i = 0; i < kDtMenuCount; i++) {
         INIT_MENU_LIST_ENTRY(menuListDt[i], dtMenuElementData[i]);

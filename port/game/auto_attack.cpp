@@ -21,6 +21,7 @@
 #include "source/event.h"
 #include "source/player.h"
 #include "system/system.h"
+#include "pc_loc.h"
 #include "../ps2/auto_attack.h"
 #include "../ps2/targeting.h"
 
@@ -123,7 +124,7 @@ void set(bool on, const char* why)
     g_next_press = std::chrono::steady_clock::now();
     ps2_log("[auto-attack] %s%s%s", on ? "on" : "off", why ? ": " : "", why ? why : "");
     char line[96];
-    snprintf(line, sizeof line, "Auto-attack %s%s%s.", on ? "on" : "off", why ? ": " : "", why ? why : "");
+    snprintf(line, sizeof line, "%s", on ? TR("auto_attack.auto_attack_on", "Auto-attack on.") : !why ? TR("auto_attack.auto_attack_off", "Auto-attack off.") : PC_LocFormat(TR("auto_attack.auto_attack_off_0", "Auto-attack off: {0}."), { why }).c_str());
     PC_ActionsSay(line);
 }
 
@@ -137,7 +138,7 @@ void PC_AutoAttackFrame()
     for (int r; (r = imoq_auto_attack_take()) >= 0;) {
         bool want = r == IMOQ_AUTO_ATTACK_TOGGLE ? !g_on : r == IMOQ_AUTO_ATTACK_ON;
         if (want && !in_field()) {
-            PC_ActionsSay("Auto-attack works in fields and dungeons.");
+            PC_ActionsSay(TR("auto_attack.auto_attack_works_in_fields_and", "Auto-attack works in fields and dungeons."));
             continue;
         }
         set(want, nullptr);
@@ -168,12 +169,12 @@ void PC_AutoAttackFrame()
             }
         }
         if (!in_field() || !k) {
-            set(false, "left the field");
+            set(false, TR("auto_attack.left_the_field", "left the field"));
         }
         else if (g_saw_fight && !game->inBattle && !(g_swung && in_reach(g_swung))) {
             // (the game's fight can end while the enemy it swings at still stands beside Kite, a
             // plant that stopped fighting back: it goes on with that one)
-            set(false, "the fight is over");
+            set(false, TR("auto_attack.the_fight_is_over", "the fight is over"));
         }
         else {
             g_saw_fight |= game->inBattle != 0;

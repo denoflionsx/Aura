@@ -2,6 +2,7 @@
 enum { IMOQ_SAVEDATA_MAX = 0x10000 };
 extern "C" int imoq_savedata_file(unsigned char* out, int max);
 extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
+#include "pc_loc.h"
 #include "source/voltables.h"
 #include <vector>
 #include "source/testhook.h"
@@ -1055,6 +1056,12 @@ const char* ccSaveSys::GetMessage(int pn)
     const char* str;
 
     str = saveSysMsg[pn & 0xFFF];
+    if (str == saveSysMsgMissing) { // (PC: ours, not in the game's language files)
+        str = TRG("saves.no_imoq_save_data", "No IMOQ save data was found.\0All four volumes share the same\0save data.\0\0");
+    }
+    else if (str == saveSysMsgCreate) {
+        str = TRG("saves.create_new_imoq_save_data", "Create new IMOQ save data?\0\0\0\0");
+    }
     return str;
 }
 

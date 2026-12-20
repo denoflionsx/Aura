@@ -1,6 +1,8 @@
 // Host entry point: sets up the platform, boots the EE main thread, then runs
 // the display loop (one vblank, one present per NTSC field).
 #include "include/pc_frames.h"
+#include "include/pc_loc.h"
+#include "ps2/loc.h"
 #include "host/host.h"
 #include "host/settings.h"
 #include "games.h"
@@ -1195,12 +1197,16 @@ int main(int argc, char** argv)
             host::show_error("Aura", why + "\n\nThe game starts in English.");
             host::config::set("language", "");
         }
+        else {
+            PC_LocLoadLanguage(assets::language_index(args.language)); // (the port's own text too; mods' LANG/ go over it)
+        }
     }
 #endif
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
             int mods = have_mods ? assets::mods_mount(mods_dir) : 0;
+            PC_LocLoad(assets::mods_folders()); // (their LANG/: the port's own text translated)
             if (!args.assets.empty()) {
                 ps2::status_set("Reading " + args.assets);
                 ps2::cdvd_overlay_open(args.assets);
