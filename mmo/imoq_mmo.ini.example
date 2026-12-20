@@ -24,6 +24,15 @@ port = 47267
 # panel-port = 47270
 # panel-bind = 127.0.0.1
 
+# Messages to Discord. In a channel's settings: Integrations, Webhooks, New Webhook, Copy Webhook
+# URL. Whoever has the address can post there: keep it, and this file, to yourself.
+# webhook: for everyone (the server opening and stopping, story bosses beaten, volumes finished).
+# webhook = https://discord.com/api/webhooks/...
+# Who comes and goes too:
+# webhook-joins = true
+# staff-webhook: for a channel only staff see (what staff did, panel sign-ins, faults, new versions).
+# staff-webhook = https://discord.com/api/webhooks/...
+
 # List the session on a lobby server (ADDR or ADDR:PORT, UDP 47268).
 # lobby = lobby.example.org
 # The address browsers join at, as the lobby lists it (behind a TLS proxy; see mmo-admins.md).

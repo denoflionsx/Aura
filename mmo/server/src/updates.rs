@@ -5,7 +5,7 @@
 //! the server started again. Anything failing before that leaves the server running as it was.
 
 use super::update::{self, Release};
-use super::{log, Server};
+use super::{log, webhook, Server};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -327,6 +327,9 @@ impl Server {
             let size = if rel.size > 0 { format!(", {:.1} MB", rel.size as f64 / 1048576.0) } else { String::new() };
             let action = if going { "Downloading" } else { "Run update to install" };
             log(&format!("updates: {} available, running {}. {action} {}{size}", update::short(&rel.version), update::short(&have), rel.asset));
+            if !asked {
+                self.hooks.notice(&format!("A new server version is out ({}){}", webhook::plain(&update::short(&rel.version)), if going { ": it goes in by itself" } else { ": update installs it" }));
+            }
             for line in rel.notes.lines() {
                 log(&format!("updates: {line}"));
             }
@@ -389,6 +392,7 @@ impl Server {
             }
             Err(e) => {
                 log(&format!("updates: not installed, the server goes on: {e}"));
+                self.hooks.notice("The update couldn't be installed: the server goes on (its log says more)");
                 self.say("The update didn't work: the server goes on.");
                 self.updates.failed = ready.version;
             }

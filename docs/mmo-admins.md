@@ -85,6 +85,9 @@ unknown option stops the server with the file's line number.
 | `no-websocket` | false | take no browser players |
 | `panel-port N` | off | the [admin panel](#the-admin-panel)'s TCP port (47270 is a good one; 0: off) |
 | `panel-bind IPv4` | 127.0.0.1 | the address it listens on: this machine's alone |
+| `webhook URL` | none | a Discord webhook for [messages to everyone](#messages-to-discord) |
+| `webhook-joins` | false | who comes and goes is posted there too |
+| `staff-webhook URL` | none | a Discord webhook for the staff's channel |
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
 | `enemies N` | 6 | field enemies per field |
@@ -375,6 +378,36 @@ ssh -L 47270:127.0.0.1:47270 you@your-server
 
 `panel-bind = 0.0.0.0` opens it to your own network over plain HTTP, for logins only; use it only on a
 network you trust.
+
+## Messages to Discord
+
+The server can post to Discord channels through webhooks. No bot is needed. In Discord, open the
+channel's settings, then **Integrations > Webhooks > New Webhook > Copy Webhook URL**, and put it
+in `imoq_mmo.ini`:
+
+```
+webhook = https://discord.com/api/webhooks/...
+webhook-joins = true
+staff-webhook = https://discord.com/api/webhooks/...
+```
+
+| Option | What it posts |
+|---|---|
+| `webhook` | the server opening, stopping and restarting (with the warning before it), story bosses beaten and volumes finished, with the players' character names. A boss's name is hidden until clicked |
+| `webhook-joins` | in the same channel, who enters The World and who leaves, and how many are on |
+| `staff-webhook` | what staff did in the game's chat, on the console and on the panel, sign-ins to the panel, banned players turned away, places and scripts that failed, failed backups, new server versions |
+
+Use either or both. Give `staff-webhook` a channel only your staff can see: it names players and
+says why they were banned or muted.
+
+Keep the addresses to yourself: whoever has one can post to its channel. The server's log never
+shows them, nor do the messages ever hold a player's or admin's IP address, a link code or what
+players say in chat. Put them in the options file, not on the command line, where other programs on
+the machine can read them. If one gets out, delete that webhook in Discord and make another.
+
+Messages sent close together are joined in one. When Discord can't be reached, the server goes on
+and tries again later, keeping the latest 100 lines. When a webhook has been deleted, the log says
+so and the server stops using it. The server needs `curl`, as its updates do.
 
 ## Characters, saves and backups
 

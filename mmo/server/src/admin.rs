@@ -324,7 +324,9 @@ impl Server {
                     Some(_) => {
                         self.ops.warnings.clear();
                         log(&format!("{what} cancelled"));
-                        self.say(if update || restart { "The server's restart is cancelled." } else { "The server's stop is cancelled." });
+                        let text = if update || restart { "The server's restart is cancelled." } else { "The server's stop is cancelled." };
+                        self.say(text);
+                        self.hooks.tell(text);
                     }
                     None if update || restart => log(&format!("{what} cancelled")),
                     None => log("console: no stop, restart or update to cancel"),
@@ -473,7 +475,9 @@ impl Server {
         self.ops.stop_at = Some(self.frame + secs * FRAMES_PER_SECOND as u64);
         self.ops.warnings = [600, 300, 120, 60, 30, 10, 5].into_iter().filter(|&w| w < secs).collect();
         log(&format!("{} in {secs} s", if self.updates.counting() { "restarting for an update" } else if self.ops.restarting { "restarting" } else { "stopping" }));
-        self.say(&self.stop_text(&say_time(secs)));
+        let text = self.stop_text(&say_time(secs));
+        self.say(&text);
+        self.hooks.tell(&text);
     }
 
     /// The running side, once a frame: stop requests, warnings, kicks due, the metrics file,
@@ -503,6 +507,7 @@ impl Server {
         self.updates_frame();
         self.staff_frame();
         self.moves_frame();
+        self.hooks_frame();
         let due: Vec<(Peer, String)> = self.ops.kicks.iter().filter(|k| k.1 <= self.frame).map(|k| (k.0, k.2.clone())).collect();
         self.ops.kicks.retain(|k| k.1 > self.frame);
         for (p, why) in due {
@@ -522,8 +527,14 @@ impl Server {
         if self.ops.backing_up.as_ref().is_some_and(|h| h.is_finished()) {
             match self.ops.backing_up.take().unwrap().join() {
                 Ok(Ok(to)) => log(&format!("backup: {}", to.display())),
-                Ok(Err(e)) => log(&format!("backup failed: {e}")),
-                Err(_) => log("backup failed: its thread stopped"),
+                Ok(Err(e)) => {
+                    log(&format!("backup failed: {e}"));
+                    self.hooks.notice("A backup failed (the server's log says why)");
+                }
+                Err(_) => {
+                    log("backup failed: its thread stopped");
+                    self.hooks.notice("A backup failed (the server's log says why)");
+                }
             }
         }
         if self.args.backup_hours > 0.0 && self.ops.last_backup.is_some_and(|t| t.elapsed().as_secs_f64() >= self.args.backup_hours * 3600.0) {
@@ -571,13 +582,16 @@ impl Server {
 
     /// The clean stop: everyone told, everything kept written, a last backup waited for.
     pub(super) fn shut_down(&mut self) {
-        self.say(if self.updates.restart && self.ops.restarting { "The server restarts now." } else if self.updates.restart { "The server restarts with an update now." } else { "The server is stopping now." });
+        let text = if self.updates.restart && self.ops.restarting { "The server restarts now." } else if self.updates.restart { "The server restarts with an update now." } else { "The server is stopping now." };
+        self.say(text);
+        self.hooks.tell(text);
         self.save_all();
         if let Some(h) = self.ops.backing_up.take() {
             let _ = h.join();
         }
         self.write_metrics();
         log("saved: stories, the scripts' player data (accounts and the board are written as they change)");
+        self.hooks.close();
     }
 }
 

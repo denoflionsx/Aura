@@ -967,6 +967,7 @@ fn corbenik_seeds_then_barrier_and_goes() {
     assert!(sp_lost > 0, "its root drain draws SP");
     let (s, b, g) = (stage_b_at.expect("its second stage"), barrier_at.expect("its barrier"), gone_at.expect("it died and went"));
     assert!(s < b && b < g);
+    assert_ne!(z.boss.as_ref().unwrap().corbenik_stage(), 2, "not beaten yet: its last stage is to come");
 }
 
 /// IMOQ_MMO_BASE: Corbenik's last stage (boss08_c.cpp, table 9): its wave (boss skill 59),
@@ -1078,6 +1079,7 @@ fn corbenik_last_stage_seekers_lasers_and_goes() {
     assert!(press_hits > 0, "its Seekers dive");
     assert!(scenes.contains(&107) && scenes.contains(&88) && drained > 0, "its drain and its half's scene: {scenes:?}");
     gone_at.expect("it died and went");
+    assert_eq!(z.boss.as_ref().unwrap().corbenik_stage(), 2);
 }
 
 /// IMOQ_MMO_BASE: Tarvos (boss 6, boss07.cpp): its tables, its two defences and the transfer

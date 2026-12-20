@@ -51,7 +51,7 @@ impl Role {
             Role::Console => "console",
         }
     }
-    fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Role::GameMaster => "game master",
             r => r.id(),
@@ -151,9 +151,9 @@ impl Permits {
 /// Who gives a command.
 #[derive(Clone)]
 pub struct By {
-    name: String,
+    pub name: String,
     account: Option<String>,
-    role: Role,
+    pub role: Role,
 }
 
 impl By {
@@ -425,6 +425,7 @@ impl Server {
     pub(super) fn banned(&mut self, peer: Peer, account: &str) -> bool {
         let Some(b) = self.store.ban(account) else { return false };
         log(&format!("staff: {} (account {}) is banned {}: turned away", b.name, short(account), b.lasts()));
+        self.hooks.notice(&format!("{}, banned {}, was turned away", webhook::plain(&b.name), b.lasts()));
         self.kick_peer(peer, &format!("banned {}{}", b.lasts(), b.because()));
         true
     }
@@ -508,6 +509,7 @@ impl Server {
             self.updates.answer(by.account.clone()); // (the rest of it comes later)
         }
         let answer = copy_log(false);
+        self.staff_did(&by, &format!("/{line}"), answer.first());
         let more = answer.len().saturating_sub(ANSWER_LINES);
         for l in answer.into_iter().take(ANSWER_LINES) {
             self.tell(peer, l.strip_prefix("console: ").unwrap_or(&l));

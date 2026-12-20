@@ -18,6 +18,7 @@ mod store;
 mod story;
 mod update;
 mod updates;
+mod webhook;
 
 use field::{Field, FloorState, Out};
 use imoq_data::stats::Gear;
@@ -199,6 +200,11 @@ struct Args {
     /// The admin panel's TCP port (None: no panel) and address (panel.rs).
     panel_port: Option<u16>,
     panel_bind: std::net::Ipv4Addr,
+    /// Messages to Discord (webhook.rs): everyone's channel, the staff's, and whether the first
+    /// hears who comes and goes.
+    webhook: Option<webhook::Address>,
+    staff_webhook: Option<webhook::Address>,
+    webhook_joins: bool,
 }
 
 fn usage() -> ! {
@@ -212,6 +218,7 @@ fn usage() -> ! {
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
          \x20               [--panel-port N] [--panel-bind IPv4]\n\
+         \x20               [--webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
     );
@@ -225,9 +232,9 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
-    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind",
+    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "staff-webhook",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -239,7 +246,7 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.starts_with('[') {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`: {line}", n + 1)) };
+        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`{}", n + 1, if line.to_ascii_lowercase().contains("webhook") { String::new() } else { format!(": {line}") })) };
         let k = k.trim().trim_start_matches("--").to_ascii_lowercase();
         let v = v.trim();
         let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(v);
@@ -250,6 +257,7 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
             match v.to_ascii_lowercase().as_str() {
                 "true" | "yes" | "on" | "1" => out.push(format!("--{k}")),
                 "false" | "no" | "off" | "0" => {}
+                _ if k.contains("webhook") => return Err(format!("line {}: {k} takes true or false (a webhook's address goes in webhook or staff-webhook)", n + 1)),
                 _ => return Err(format!("line {}: {k} takes true or false, not {v}", n + 1)),
             }
         } else {
@@ -295,8 +303,22 @@ impl Default for Args {
             permits: roles::Permits::default(),
             panel_port: None,
             panel_bind: std::net::Ipv4Addr::LOCALHOST,
+            webhook: None,
+            staff_webhook: None,
+            webhook_joins: false,
         }
     }
+}
+
+/// A webhook's address, or none for nothing. One that isn't isn't repeated: the log may be public.
+fn webhook_option(name: &str, value: &str) -> Option<webhook::Address> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    Some(webhook::Address::parse(value).unwrap_or_else(|| {
+        eprintln!("imoq_mmo: {name} isn't a Discord webhook's address (https://discord.com/api/webhooks/...: the channel's settings, Integrations, Webhooks, Copy Webhook URL)");
+        std::process::exit(2)
+    }))
 }
 
 fn args() -> Args {
@@ -354,6 +376,9 @@ fn args() -> Args {
             "--admin-commands" => permits.push((roles::Role::Admin, v())),
             "--panel-port" => a.panel_port = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
             "--panel-bind" => a.panel_bind = v().parse().unwrap_or_else(|_| usage()),
+            "--webhook" => a.webhook = webhook_option("webhook", &v()),
+            "--staff-webhook" => a.staff_webhook = webhook_option("staff-webhook", &v()),
+            "--webhook-joins" => a.webhook_joins = true,
             "--check-start" => a.check_start = true,
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
@@ -454,6 +479,8 @@ struct Conn {
     told_name: Option<String>,
     /// The name last sent them in kNamed.
     named: Option<String>,
+    /// The name Discord's channel was told came in (webhook.rs).
+    told_discord: Option<String>,
     /// Their channel of the town they're in (1 and up; 0 outside towns): a copy of the town.
     channel: u8,
     /// The channel they asked for (kChannels; 0 any), for the town they're in or enter next.
@@ -506,6 +533,8 @@ struct Conn {
 }
 
 struct Server {
+    /// Its messages to Discord.
+    hooks: webhook::Hooks,
     /// kAccounts held back (IMOQ_MMO_TEST_ACCOUNT_AFTER, a test aid): (frame due, peer, key).
     held_accounts: Vec<(u64, Peer, Vec<u8>)>,
     /// Trades offered (kTrade), the newest last.
@@ -665,7 +694,14 @@ impl Server {
         let mut evals = Vec::new();
         for line in lines {
             let line = line.trim().to_string();
-            if line.is_empty() || self.console_line(&line) {
+            if line.is_empty() {
+                continue;
+            }
+            roles::copy_log(true);
+            let known = self.console_line(&line);
+            let answer = roles::copy_log(false);
+            if known {
+                self.staff_did(&roles::By::console(), &line, answer.first());
                 continue;
             }
             match (line.as_str(), self.scripts.is_some()) {
@@ -864,7 +900,8 @@ impl Server {
                 }
                 self.keep_story(peer);
                 self.stories.remove(&peer);
-                self.conns.remove(&peer);
+                let told = self.conns.remove(&peer).and_then(|c| c.told_discord);
+                self.told_left(told);
                 self.muted.forget(peer);
                 let before: BTreeMap<Peer, Peer> = self.conns.keys().map(|&p| (p, self.leader_of(p))).collect();
                 let moved = self.drop_from_parties(peer);
@@ -1156,8 +1193,12 @@ impl Server {
                         if o.runner.story.clears() != clears {
                             log(&format!("story: player {peer} cleared Vol. {}: their story is in Vol. {}", clears + 1, o.runner.story.volume()));
                         }
+                        let finished = (o.runner.story.clears() != clears).then_some(clears + 1);
                         self.apply_effects(peer, grp, ev, &effects);
                         self.keep_story(peer);
+                        if let Some(v) = finished {
+                            self.told_volume(peer, v);
+                        }
                     } else if sent && o.shares() {
                         // a member sharing the leader's story: the step goes into theirs as played
                         if let Some(step) = step {
@@ -2059,6 +2100,7 @@ impl Server {
                     }
                 }
                 Out::Log(t) => log(&t),
+                Out::BossBeaten { code, players } => self.told_boss(code, &players),
                 Out::KeyItem { peer, id } => {
                     let story = match self.stories.get_mut(&peer) {
                         Some(o) => Some(&mut o.runner.story),
@@ -2336,6 +2378,7 @@ impl Server {
             let changed = o.runner.story != before;
             if o.runner.story.clears() != before.clears() {
                 log(&format!("story: player {p} cleared Vol. {}: their story is in Vol. {}", before.clears() + 1, o.runner.story.volume()));
+                self.told_volume(p, before.clears() + 1);
             }
             let to = self.followers(p);
             for n in &notes {
@@ -2612,6 +2655,8 @@ fn main() {
         log("IMOQ_MMO_TEST_MERCY: players take no damage and their hits kill (a debug build's test runs)");
     }
     s.updates.at_start();
+    s.hooks = webhook::Hooks::open(&s.args);
+    s.hooks.tell("The server is open.");
     s.load_bbs();
     s.start_scripts();
     s.start_panel();
@@ -2698,6 +2743,7 @@ impl Server {
             }
         };
         Ok(Server {
+            hooks: webhook::Hooks::default(),
             host,
             tables,
             args,

@@ -72,7 +72,7 @@ pub fn short(commit: &str) -> String {
     format!("{commit:.7}{suffix}")
 }
 
-fn quiet(cmd: &mut Command) -> &mut Command {
+pub fn quiet(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -81,7 +81,7 @@ fn quiet(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-fn system_tool(name: &str) -> PathBuf {
+pub fn system_tool(name: &str) -> PathBuf {
     // Windows tar accepts ZIP archives.
     if cfg!(windows) {
         if let Ok(root) = std::env::var("SystemRoot") {
