@@ -241,6 +241,8 @@ endif()
 
 target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is loaded at run time
 
+# ---- online sessions (docs/online.md) ----
+
 # The port's own text's translations (port/loc/loc.cpp, docs/translations.md): the lookups, filled
 # at start-up by port/ps2/loc_load.cpp
 embed_language_data(unifont "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unifont_jp.otf")
@@ -248,6 +250,25 @@ add_library(imoq_loc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/loc/loc.cpp" "${CM
 target_include_directories(imoq_loc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_link_libraries(imoq_loc PUBLIC Threads::Threads)
 
+add_library(imoq_net STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/net/net.cpp")
+target_link_libraries(imoq_net PUBLIC imoq_loc)
+target_include_directories(imoq_net PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
+target_compile_options(imoq_net PRIVATE -Wall -Wextra)
+target_link_libraries(imoq_net PUBLIC Threads::Threads)
+# The commit, checked when games and servers meet (cmake/version.cmake: looked at every build)
+set(IMOQ_VERSION_DIR "${CMAKE_BINARY_DIR}/generated")
+add_custom_target(imoq_version
+    COMMAND "${CMAKE_COMMAND}" "-DSRC=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${IMOQ_VERSION_DIR}/imoq_version.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.cmake"
+    BYPRODUCTS "${IMOQ_VERSION_DIR}/imoq_version.h")
+add_dependencies(imoq_net imoq_version)
+target_include_directories(imoq_net PRIVATE "${IMOQ_VERSION_DIR}")
+if(EMSCRIPTEN)
+    target_link_options(imoq_net PUBLIC -lwebsocket.js) # (the browser's WebSocket in place of UDP: net.cpp)
+endif()
+if(WIN32)
+    target_link_libraries(imoq_net PUBLIC ws2_32)
+endif()
 # Lua UI mods.
 set(IMOQ_LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua")
 if(EXISTS "${IMOQ_LUA_DIR}/lua.h")
@@ -829,6 +850,8 @@ endif()
 # ---- tests ----
 
 enable_testing()
+add_test(NAME net_test COMMAND net_test 20)
+set_tests_properties(net_test PROPERTIES TIMEOUT 60)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     # lang/game.json and lang/ui.json list every translatable string (docs/translations.md)

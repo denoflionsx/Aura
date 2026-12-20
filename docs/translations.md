@@ -65,19 +65,22 @@ Keep printf codes such as `%d` and `%s` in order. Numbered fields such as `{0}` 
 
 For Aura's menus the runtime checks formatting on first use, logs invalid translations under `[lang]` and shows English. ImGui's `##` suffix is kept automatically.
 
+Text a host or server makes and sends (a host's refusal when you join, for example) is in the
+host's language. The MMO server's own messages aren't translatable yet.
+
 ## For developers
 
 Wrap player-visible text you add in `port/` or `game/` (include `port/include/pc_loc.h`):
 
-- `TR("id", "...")` for ImGui windows and notices, `TRG("id", "...")` for text the game
+- `TR("id", "...")` for ImGui and the chat and log windows, `TRG("id", "...")` for text the game
   draws (it returns the game's bytes; cast to `char*` where the game wants one). Only literals: the
   tool reads them from the source.
-- The id is lower case, `area.words`: the area is the file's part of the port (`options`, `keys`,
-  `windows`, ...), the words the English's first few (`targeting.no_enemy_near`). One id has one English
+- The id is lower case, `area.words`: the area is the file's part of the port (`party`, `world`,
+  `windows`, ...), the words the English's first few (`party.invite_sent`). One id has one English
   (the tool fails otherwise); the same English in two places with different meanings gets two ids.
   Reword the English freely; give the string a new id when its meaning changes, so old
   translations of it aren't shown.
-- Joined text: `PC_LocFormat(TR("windows.obtained_0", "Obtained {0}!"), { name })`, so a
+- Joined text: `PC_LocFormat(TR("updates.could_not_open", "could not open {0}"), { url })`, so a
   translation can reorder it. printf-style text keeps its `%` codes:
   `ImGui::Text(TR("windows.players", "%d players"), n)`.
 - ImGui window titles: `TR("windows.the_world", "The World###world")`, so the window's saved place
