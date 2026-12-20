@@ -773,6 +773,8 @@ void PC_UiDialogShown(ccMessage* m, const float* box, int narration)
 // Online (port/game/net_party.cpp sets it): the question the party menu asks for another player
 // and who asks: 1 a party invitation, 2 a trade offer; 0 none (request 61).
 int (*g_pc_invite_question)(char* text, int size, char* from, int from_size) = nullptr;
+bool g_pc_party_asked;    // net_party.cpp opened the party menu for one of its questions
+bool g_pc_party_dialogue; // ... a server's character's
 
 void PC_KanjiExtracted(ccKanji* k, const char* str)
 {
@@ -922,9 +924,14 @@ int whole_list(int t, char (*labels)[40], signed char* pages, signed char* rows,
 // Yes and No in its list text) and another player's invitation in the party menu (9, steps 50-51
 // online: a list of the game's question kind already), or a loot roll there (step 80, --loot-native:
 // request 62).
+// The party menu opened by itself for one (g_pc_party_asked), before and after the question itself (it
+// opens, closes, says the outcome): "dialogue_end" or "party_end", no words, so it isn't the Personal menu's.
 bool menu_question(int t, char* page, int page_size, char* text, int size, char* from, int from_size)
 {
     page[0] = text[0] = from[0] = 0;
+    if (t != 9) {
+        g_pc_party_asked = false; // (the Personal menu's Party page comes after its first page)
+    }
     if (!ccMenu || ccMenu->menu != t) {
         return false;
     }
@@ -945,7 +952,12 @@ bool menu_question(int t, char* page, int page_size, char* text, int size, char*
         ? g_pc_invite_question(text, size, from, from_size)
         : 0;
     if (kind) {
-        snprintf(page, page_size, kind == 3 ? "loot_roll" : kind == 2 ? "trade_offer" : "invite");
+        snprintf(page, page_size, kind == 4 ? "dialogue" : kind == 3 ? "loot_roll" : kind == 2 ? "trade_offer" : "invite");
+        g_pc_party_dialogue = kind == 4;
+        return true;
+    }
+    if (t == 9 && g_pc_party_asked) {
+        snprintf(page, page_size, g_pc_party_dialogue ? "dialogue_end" : "party_end");
         return true;
     }
     return false;

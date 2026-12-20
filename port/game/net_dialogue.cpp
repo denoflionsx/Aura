@@ -116,6 +116,26 @@ int PC_DialogQuestion(char* str)
     return 1;
 }
 
+// UI mods: the page without the "Name: " its first line starts with, and the name apart.
+int PC_DialogPage(char* text, int size, char* name, int name_size)
+{
+    char q[192] = {}, t[640], rows[3 * 16];
+    int n = 0, ask = 0;
+    if (!PC_DialogQuestion(q) || !imoq_dialog_front(name, name_size, t, sizeof t, rows, &n, &ask)) {
+        return 0;
+    }
+    size_t len = strlen(name);
+    const char* p = q;
+    if (g_page == 0 && strncmp(q, name, len) == 0 && q[len] == ':') {
+        p += len + 1;
+        while (*p == ' ' || *p == '\n') {
+            p++;
+        }
+    }
+    snprintf(text, size, "%s", p);
+    return 1;
+}
+
 // ... (PC_InviteRows): its rows (16 columns each): Next, the choices, or OK.
 int PC_DialogRows(char* rows)
 {

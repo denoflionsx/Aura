@@ -73,6 +73,21 @@ const int kPlayerSlots = IMOQ_MAX_REMOTES; // (the rest: script NPCs)
 const float kBodyTop[18] = { 129, 181, 172, 182, 172, 193, 163, 139, 187, 182, 149, 135, 157, 158, 178, 156, 156, 214 };
 const float kNameAbove = 20.0f;
 
+// A script NPC may also be one of the towns' shopkeepers (CTR1.CCS to CTR4.CCS; the first is the game's
+// Administrator too): no player's body, so no look, weapon or walk of one.
+const int kShopBody = IMOQ_NPC_SHOP_BODY;
+const float kShopTop[IMOQ_NPC_SHOP_BODIES] = { 185, 185, 185, 185 };
+
+bool body_known(int peer, int body)
+{
+    return body >= 0 && (body < 18 || (peer >= IMOQ_NPC_PEER_BASE && body >= kShopBody && body < kShopBody + IMOQ_NPC_SHOP_BODIES));
+}
+
+float body_top(int body)
+{
+    return body >= kShopBody ? kShopTop[body - kShopBody] : kBodyTop[body];
+}
+
 const int kBodyNpc[18] = { 136, 136, 136, 128, 129, 130, 131, 132, 168, 133, 134, 169, 170, 171, 172, 173, 135, 174 };
 
 struct Slot {
@@ -152,9 +167,11 @@ void drop(Slot& s)
 // game's own.
 ccStream* body_stream(int peer, int body, char* shared)
 {
-    const char* file = PC_BodyFile(body); // "cbu5body"
+    char shop[8];
+    sprintf(shop, "ctr%d", (body - kShopBody + 1) & 7);
+    const char* file = body >= kShopBody ? shop : PC_BodyFile(body); // "cbu5body"
     shared[0] = 0;
-    if (imoq_look_body(peer, body, shared, 32)) {
+    if (body < kShopBody && imoq_look_body(peer, body, shared, 32)) {
         file = shared; // "n4cbu5body": a file of its own, made by this game from its own data
     }
     ccStream* ccs = ccStream::GetCCSAdrsNE(file);
@@ -167,7 +184,7 @@ ccStream* body_stream(int peer, int body, char* shared)
     for (char* c = name; *c; c++) {
         *c = (*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c;
     }
-    fl.category = 9;
+    fl.category = body >= kShopBody ? 11 : 9;
     fl.name = name;
     ccLoadFLAddOne(&fl);
     return ccStream::GetCCSAdrsNE(file);
@@ -241,14 +258,18 @@ bool create(Slot& s, const imoq_remote& r)
         ps2_log("[presence] %s: body %d's file did not load", r.name, r.body);
         return false;
     }
-    const char* file = PC_BodyFile(r.body);
-    sprintf(s.anm[0], "ANM_%.4swal0", file);
-    sprintf(s.anm[1], "ANM_%.4srun0", file);
-    sprintf(s.anm[2], "ANM_%.4snut2", file);
+    const bool shop = r.body >= kShopBody;
+    char shop_file[8];
+    sprintf(shop_file, "ctr%d", (r.body - kShopBody + 1) & 7);
+    const char* file = shop ? shop_file : PC_BodyFile(r.body);
+    // (a shopkeeper only stands: it has no walk)
+    sprintf(s.anm[0], shop ? "ANM_%.4snut0" : "ANM_%.4swal0", file);
+    sprintf(s.anm[1], shop ? "ANM_%.4snut0" : "ANM_%.4srun0", file);
+    sprintf(s.anm[2], shop ? "ANM_%.4snut0" : "ANM_%.4snut2", file);
     for (int k = 0; k < 3; k++) {
         s.anmTbl[k] = s.anm[k];
     }
-    int id = kBodyNpc[r.body];
+    int id = shop ? 136 : kBodyNpc[r.body];
     ccEntry& e = npcTbl[id].entry;
     ccStream* saved = e.ccsc;
     e.ccsc = ccs;
@@ -296,7 +317,7 @@ bool create(Slot& s, const imoq_remote& r)
     s.param.base.name = s.name;
     // The game puts chat bubbles at 0.9 of a character's height (message.cpp: ccChatMsg::Disp):
     // put theirs over the name, which sits just above the model's top.
-    s.param.base.height = (kBodyTop[r.body] + kNameAbove + 45.0f) / 0.9f;
+    s.param.base.height = (body_top(r.body) + kNameAbove + 45.0f) / 0.9f;
     s.pc->base = &s.param.base;
     s.target = r.state;
     for (int k = 0; k < 10; k++) {
@@ -306,7 +327,7 @@ bool create(Slot& s, const imoq_remote& r)
     s.weapon = r.weapon;
     hold_weapon(s.pc, r.job, r.weapon); // first: the weapon is coloured with the rest
     // (a mod's new body, shared as its base's look, keeps its colours as on its player's game)
-    PC_AvatarLook((int)(&s - g_slots), s.pc->clump, imoq_look_own_colours(s.shared) ? -1 : r.body, s.look);
+    PC_AvatarLook((int)(&s - g_slots), s.pc->clump, shop || imoq_look_own_colours(s.shared) ? -1 : r.body, s.look);
     if (r.peer < IMOQ_NPC_PEER_BASE) {
         gate_in(s); // (a script NPC is simply there: no warp)
     }
@@ -323,7 +344,7 @@ const int kWarpStart = 20, kWarpEnd = 40, kWarpDone = 46;
 void warp_effect(Slot& s)
 {
     float h = s.param.base.height;
-    s.param.base.height = kBodyTop[s.body];
+    s.param.base.height = body_top(s.body);
     effTransfer(s.pc);
     s.param.base.height = h;
 }
@@ -382,7 +403,7 @@ void draw_tag(ccKanji*& tag, ccChar* me, ccChar* c, int body, const char* name, 
     if (dx * dx + dy * dy > 1500.0f * 1500.0f) {
         return;
     }
-    sceVu0FVECTOR ofs = { 0.0f, 0.0f, kBodyTop[body] + kNameAbove, 0.0f };
+    sceVu0FVECTOR ofs = { 0.0f, 0.0f, body_top(body) + kNameAbove, 0.0f };
     sceVu0IVECTOR hv;
     if (ccCalcTagPosChar(c, hv, ofs, 1) != 1) {
         return;
@@ -1495,7 +1516,7 @@ void net_frame()
             continue;
         }
         char shared[32];
-        if (!imoq_look_body(s.peer, s.body, shared, sizeof shared)) {
+        if (s.body >= kShopBody || !imoq_look_body(s.peer, s.body, shared, sizeof shared)) {
             shared[0] = 0;
         }
         if (strcmp(shared, s.shared) != 0) { // their shared look came in: made again with it
@@ -1532,7 +1553,7 @@ void net_frame()
         if (!rp.has_info || !rp.has_state || !game || !same_place(rp.state) || !g_entCtrl) {
             continue;
         }
-        if (rp.body < 0 || rp.body >= 18 || PC_NetMemberPeer(rp.peer)) {
+        if (!body_known(rp.peer, rp.body) || PC_NetMemberPeer(rp.peer)) {
             continue;
         }
         bool have = false;

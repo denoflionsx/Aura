@@ -176,7 +176,7 @@ struct NpcMsg {
     uint8_t type;  // kNpc
     uint8_t flags; // 1 gone, 2 every one of this server's gone (a reload)
     uint16_t id;
-    uint8_t body;  // port/game/body.cpp kBodies
+    uint8_t body;  // port/game/body.cpp kBodies, or a shopkeeper (presence.h IMOQ_NPC_SHOP_BODY)
     int8_t town;
     uint8_t act;   // standing still: 0 idle, 1 walk, 2 run
     uint8_t look;  // its server's NPC look it wears (net/looks.cpp: number + 1), 0 its body's own
@@ -2612,7 +2612,7 @@ int script_npcs(imoq_remote* out, int max)
         o.peer = kNpcPeerBase + (in.from << 16 | m.id);
         std::snprintf(o.name, sizeof o.name, "%s", m.name);
         o.has_info = 1;
-        o.body = m.body < 18 ? m.body : 0;
+        o.body = m.body < 18 || (m.body >= IMOQ_NPC_SHOP_BODY && m.body < IMOQ_NPC_SHOP_BODY + IMOQ_NPC_SHOP_BODIES) ? m.body : 0;
         static const short identity[10] = { 0, 100, 100, 0, 100, 100, 0, 100, 100, 0 };
         std::memcpy(o.look, identity, sizeof o.look);
         o.job = 0;

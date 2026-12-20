@@ -7,13 +7,13 @@
 
 local TOWN = 0                  -- 0 Mac Anu, 1 Dun Loireag, ...
 local POS = { 350, 5000, 600 }   -- beside the Chaos Gate
-local FACING = 0                -- degrees
+local FACING = 270              -- degrees (the street)
 local COST = { 10, 0, 5 }       -- category, id, how many (5 Health Drinks); nil: free
 local COST_NAME = "5 Health Drinks"
 local COOLDOWN = 24 * 3600      -- seconds between changes; 0: none
 local MIN_LEVEL = 1
 
-local npc = spawn_npc{ body = 9, name = "Class Master", town = TOWN, pos = POS, facing = FACING }
+local npc = spawn_npc{ body = "administrator", name = "Class Master", town = TOWN, pos = POS, facing = FACING }
 
 -- Two classes a page (a question has at most 3 choices).
 local PAGES = {

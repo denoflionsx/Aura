@@ -135,6 +135,23 @@ const char* id_of(int type, int root)
     return r && r->id ? r->id : "other";
 }
 
+// The open menu's type. The questions the online builds ask in the party menu (9, the Personal menu's
+// Party page: menu_question's pages) open by themselves, with no Personal menu behind them: a mod that
+// replaces that one must not take them. Another player's are "party", a server's character's "npc".
+int open_type()
+{
+    const char* q = g_menu_state_p->opt_page_name;
+    if (g_menu_state_p->menu_type == 9 && q[0]) {
+        return std::strncmp(q, "dialogue", 8) == 0 ? 23 : 68;
+    }
+    return g_menu_state_p->menu_type;
+}
+
+const char* open_id()
+{
+    return id_of(open_type(), g_menu_state_p->menu_root);
+}
+
 // menu.current(): { id, page } of the game's open menu, or nil.
 int l_current(lua_State* L)
 {
@@ -147,7 +164,7 @@ int l_current(lua_State* L)
     lua_createtable(L, 0, 3);
     lua_pushboolean(L, g_menu_state_p->menu_closing);
     lua_setfield(L, -2, "closing");
-    lua_pushstring(L, id_of(t, g_menu_state_p->menu_root));
+    lua_pushstring(L, open_id());
     lua_setfield(L, -2, "id");
     if (g_menu_state_p->opt_page_name[0]) { // (a question it asks: request 61)
         lua_pushstring(L, g_menu_state_p->opt_page_name);
@@ -1725,8 +1742,8 @@ bool publish_replacements(ps2::MenuMask hidden)
 {
     const int type = g_menu_have && g_menu_state_p->valid ? g_menu_state_p->menu_type : -1;
     const auto* page = type >= 0 ? name_of(type) : nullptr;
-    if (page && !page->id) {
-        const int root = g_menu_state_p->menu_root;
+    if (page) {
+        const int root = page->id ? open_type() : g_menu_state_p->menu_root;
         hidden.set(type, static_cast<unsigned>(root) < hidden.size() && hidden[root]);
     }
     ps2::menu_set_hidden(hidden);

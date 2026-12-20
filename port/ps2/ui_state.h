@@ -397,8 +397,9 @@ typedef struct imoq_ui_state {
     short opt_want;
     /* A question the open menu asks (request 61): its page's name in place of the menu's own
        ("invite": another player's party invitation, in the party menu; "reset": Options' Reset,
-       both its questions), empty none; its words, lines split by '\n'; who asks (an invitation's
-       player). */
+       both its questions; "dialogue": a server's character talks or asks; "dialogue_end",
+       "party_end": the menu of one opening or closing), empty none; its words, lines split by '\n'; who asks (an invitation's
+       player, the server's character). */
     char opt_page_name[16];
     char opt_question[160];
     char opt_from[32];
