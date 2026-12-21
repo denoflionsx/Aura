@@ -228,6 +228,9 @@ play instead (`has_kites_moves`). So a body needs only the shared skeleton's par
 at all. The game's skin and hair recolouring is left out on new bodies (their textures aren't the
 cast's). `bodies.json` is ignored by the content fingerprint: like `spc`, a body is only seen.
 
+A weapon a mod gave its own colours (a new material, or a repainted picture) keeps them; the game's
+weapons take the character's clothes colour (`imoq_mods_weapon`).
+
 Not shared yet: weapons' looks (`equip`), effects, battle cries (sound banks), and the party
 panel's and mail's portraits (menus). A look that comes in while a player is a party member shows
 once they're back in a town (they join again), as a change of body does.

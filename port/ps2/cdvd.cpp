@@ -1765,4 +1765,5 @@ extern "C" void imoq_mod_bodies_read(void) {}
 extern "C" int imoq_mod_body_count(void) { return 0; }
 extern "C" int imoq_mod_body(int, char*, int, char*, int, int*, int*) { return 0; }
 extern "C" int imoq_base_body_name_count(int) { return -1; } // (port/assets/looks.cpp)
+extern "C" int imoq_mods_weapon(const char*, int, int, const void*, int) { return 0; }
 #endif

@@ -28,6 +28,7 @@ int PC_BodyId();
 int PC_BodyIdFull();                          // (a mod's new body counted: 18 and up)
 const char* PC_BodyFile(int id);              // body.cpp
 extern "C" int imoq_base_body_name_count(int body); // port/assets/looks.cpp
+extern "C" int imoq_mods_weapon(const char* file, int names, int index, const void* data, int bytes); // port/assets/looks.cpp
 extern ccStream* ccscRoot;                    // libccs.cpp
 int PC_BodyIsMod(); // body.cpp: a mod's body, whose texture none of these tables know
 extern "C" int imoq_char_get(int* look, int* body_id);
@@ -723,11 +724,30 @@ int place_in_body(ccClutChunk* c, int body)
     return -1;
 }
 
+// Whether palette c is a weapon's that a mod gave its own colours. The game's weapons take the
+// clothes' colour; a mod's keep theirs.
+bool mods_weapon(ccClutChunk* c)
+{
+    if (!c || !c->index || !c->bltData || !c->bltData->dataAdrs) {
+        return false;
+    }
+    for (ccStream* s = ccscRoot; s; s = s->next) {
+        if (c->index >= s->chunkIndex && c->index < s->chunkIndex + s->chunkIndexNum) {
+            return imoq_mods_weapon(s->ccsName, (int)s->chunkIndexNum, (int)(c->index - s->chunkIndex), c->bltData->dataAdrs, (int)(c->bltData->dataSize << 4)) != 0;
+        }
+    }
+    return false;
+}
+
 // Whether palette c is one a mod added to body `body`'s file (a material of its own from Blender,
 // or a whole-model look's): its name comes after the base file's names in a stream of that body.
-// Recolouring is made for the game's palettes; a mod's keep the colours it gave them.
+// Recolouring is made for the game's palettes; a mod's keep the colours it gave them. So does
+// a mod's weapon.
 bool mods_palette(ccClutChunk* c, int body)
 {
+    if (mods_weapon(c)) {
+        return true;
+    }
     int base = imoq_base_body_name_count(body);
     return base > 0 && place_in_body(c, body) >= base;
 }
@@ -737,7 +757,7 @@ bool mods_palette(ccClutChunk* c, int body)
 // member's, its textures were recoloured as their clothes: black, for a character in black).
 bool keeps_colours(ccClutChunk* c)
 {
-    return PC_BodyIsMod() ? place_in_body(c, PC_BodyIdFull()) >= 0 : mods_palette(c, PC_BodyId());
+    return PC_BodyIsMod() ? place_in_body(c, PC_BodyIdFull()) >= 0 || mods_weapon(c) : mods_palette(c, PC_BodyId());
 }
 
 void collect(ccModel* m)
