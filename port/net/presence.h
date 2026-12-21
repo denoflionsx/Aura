@@ -95,6 +95,13 @@ void imoq_sleep_ms(int ms);
 int imoq_character_take(unsigned char* out, int size);
 int imoq_character_send(int kind, const unsigned char* file, int size);
 int imoq_character_reply(char* why, int size);
+/* A server that runs our story from our own save, which stays ours: 0 none, 1 to be shown it, 2 shown,
+   3 it answered; show (changed: what we have since then). */
+int imoq_character_show_state(void);
+int imoq_character_show(int changed, const unsigned char* file, int size);
+/* Whether a game can be hosted from where Kite is: not from a field or dungeon. */
+void imoq_host_from(int here);
+int imoq_host_session(void); /* as the overlay's button (IMOQ_TEST_HOST_AT) */
 /* The most other players a game sees at once: every local id but the server's and its own
    (net::kMaxPeers - 1: an mmo server's view, 31; a player host or the engine server has at most 15
    guests); the size for imoq_presence_remotes' lists and the town avatars. */

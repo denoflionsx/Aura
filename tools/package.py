@@ -193,8 +193,11 @@ def package(platform, args, version, commit, built):
             subprocess.run(command, cwd=ROOT, check=True)
             subprocess.run(["cmake", "--build", build], cwd=ROOT, check=True)
             subprocess.run(["sh", "tools/build_studio.sh", platform], cwd=ROOT, check=True)
+            subprocess.run(["sh", "tools/build_mmo.sh", platform], cwd=ROOT, check=True)
         binaries = game_files(build, "imoq" + suffix)
         binaries.append(ROOT / "studio/target" / target / "release" / ("imoq_studio" + suffix))
+        # (the server a player's game runs in the background to host: port/host/own_server.h)
+        binaries.append(ROOT / "mmo/target" / target / "release" / ("imoq_mmo" + suffix))
         docs = [ROOT / "imoq.ini.example"]
         name = f"Aura-{version}-{platform}"
         if windows and (build / "imoq.debug").is_file():

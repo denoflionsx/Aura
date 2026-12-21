@@ -15,6 +15,11 @@ use std::time::{Duration, Instant};
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// The players' warning when `update` names none.
 const WARNING_S: u64 = 60;
+/// `update auto`: how often it looks, how often it tries a version that wouldn't install (its files
+/// may still have been on their way to the site) and where the choice is kept, in the data folder.
+const AUTO_CHECK_EVERY: Duration = Duration::from_secs(300);
+const AUTO_TRIES: u32 = 3;
+const AUTO_FILE: &str = "update-auto.txt";
 /// Set for a server that another waits for (Windows): it exits with RESTART to be started again.
 #[cfg(not(unix))]
 const WAITED_FOR: &str = "IMOQ_MMO_WAITED_FOR";
@@ -42,6 +47,8 @@ enum When {
     Asked(Option<u64>),
     /// `--update-auto`: once nobody is on.
     Empty,
+    /// `update auto [SECONDS]`: after that warning, at once with nobody on.
+    Warned(u64),
 }
 
 pub struct Updates {
@@ -53,6 +60,8 @@ pub struct Updates {
     /// Looks by itself / installs by itself.
     looks: bool,
     auto: bool,
+    /// `update auto`: installs by itself with players on, after this many seconds' warning.
+    auto_in: Option<u64>,
     last_check: Option<Instant>,
     job: Option<Receiver<Done>>,
     /// The check under way was asked for: its result is said whatever it is.
@@ -64,6 +73,7 @@ pub struct Updates {
     /// Versions already spoken of, and one that wouldn't install: not tried again by itself.
     said: String,
     failed: String,
+    tries: u32,
     check_failed: bool,
     /// `restart`: its warning's seconds (None: WARNING_S if anyone is on), once it's known to start.
     restart_in: Option<Option<u64>>,
@@ -83,6 +93,7 @@ impl Updates {
             ca: ca.map(Path::to_path_buf),
             looks,
             auto,
+            auto_in: None,
             last_check: None,
             job: None,
             asked: false,
@@ -91,6 +102,7 @@ impl Updates {
             counting: false,
             said: String::new(),
             failed: String::new(),
+            tries: 0,
             check_failed: false,
             restart_in: None,
             answer_to: None,
@@ -99,13 +111,18 @@ impl Updates {
     }
 
     /// At start: what the last update left goes.
-    pub fn at_start(&self) {
+    pub fn at_start(&mut self, data: &Path) {
+        self.auto_in = std::fs::read_to_string(data.join(AUTO_FILE)).ok().and_then(|t| t.trim().parse().ok()).filter(|&n| n <= 86400);
+        self.looks |= self.auto_in.is_some();
         match update::installed_version(&self.dir) {
             Some(v) => {
                 update::cleanup(&self.dir);
                 log(&format!("version {}{}", update::short(&v), if self.looks { "" } else { " (no-update-check: it doesn't look for updates)" }));
             }
             None => log("updates: not a package (no version.txt beside the server): it doesn't update itself"),
+        }
+        if let Some(n) = self.auto_in {
+            log(&auto_text(n));
         }
     }
 
@@ -146,6 +163,11 @@ impl Updates {
     }
 
     #[cfg(test)]
+    pub fn auto_is(&self) -> (bool, Option<u64>) {
+        (self.looks, self.auto_in)
+    }
+
+    #[cfg(test)]
     pub fn set_program(&mut self, p: &str) {
         self.program = p.into();
     }
@@ -156,6 +178,10 @@ impl Updates {
         self.ready = None;
         self.counting = false;
     }
+}
+
+fn auto_text(secs: u64) -> String {
+    format!("updates: new versions go in by themselves, players warned {secs} seconds before (update auto off stops that)")
 }
 
 /// Whether the new program starts here, with these options and this game data: a base made by an
@@ -177,12 +203,15 @@ fn try_start(program: &Path) -> Result<(), String> {
 impl Server {
     /// The console's `update`.
     pub(super) fn update_command(&mut self, rest: &str) {
+        if let Some(how) = rest.strip_prefix("auto").filter(|h| h.is_empty() || h.starts_with(' ')) {
+            return self.update_auto_command(how.trim());
+        }
         let when = match rest {
             "" => Some(When::Asked(None)),
             "check" => None,
             n => match n.parse::<u64>() {
                 Ok(n) if n <= 86400 => Some(When::Asked(Some(n))),
-                _ => return log("console: update [SECONDS], or update check"),
+                _ => return log("console: update [SECONDS], update check, or update auto [SECONDS|off]"),
             },
         };
         if update::installed_version(&self.updates.dir).is_none() {
@@ -204,6 +233,32 @@ impl Server {
         } else {
             log("updates: one moment, already at it");
         }
+    }
+
+    /// `update auto [SECONDS|off]`: kept in the data folder, so it holds after a restart.
+    fn update_auto_command(&mut self, how: &str) {
+        let secs = match how {
+            "" => Some(WARNING_S),
+            "off" => None,
+            n => match n.parse::<u64>() {
+                Ok(n) if n <= 86400 => Some(n),
+                _ => return log("console: update auto [SECONDS|off]"),
+            },
+        };
+        let file = self.args.data.join(AUTO_FILE);
+        let kept = match secs {
+            Some(n) => std::fs::write(&file, format!("{n}\n")),
+            None if file.exists() => std::fs::remove_file(&file),
+            None => Ok(()),
+        };
+        if let Err(e) = kept {
+            log(&format!("updates: {} couldn't be written ({e}): this lasts until the server stops", file.display()));
+        }
+        self.updates.auto_in = secs;
+        self.updates.looks = secs.is_some() || self.args.update_check;
+        self.updates.last_check = None; // (looks now)
+        (self.updates.failed, self.updates.tries) = (String::new(), 0);
+        log(&secs.map_or("updates: new versions wait for update again".into(), auto_text));
     }
 
     /// `restart [SECONDS]`: the same version again (its options file, base and mods read anew), once
@@ -252,7 +307,7 @@ impl Server {
         if self.ops.stopping {
             return;
         }
-        let due = self.updates.looks && self.updates.last_check.is_none_or(|t| t.elapsed() >= CHECK_EVERY);
+        let due = self.updates.looks && self.updates.last_check.is_none_or(|t| t.elapsed() >= if self.updates.auto_in.is_some() { AUTO_CHECK_EVERY } else { CHECK_EVERY });
         if due && self.updates.job.is_none() && self.updates.when.is_none() {
             if update::installed_version(&self.updates.dir).is_some() {
                 self.updates.check();
@@ -280,8 +335,13 @@ impl Server {
             return;
         }
         match self.updates.when {
-            Some(When::Asked(secs)) => {
-                let secs = secs.unwrap_or(if self.conns.is_empty() { 0 } else { WARNING_S });
+            Some(When::Asked(_) | When::Warned(_)) => {
+                let secs = match self.updates.when {
+                    Some(When::Asked(Some(n))) => n,
+                    _ if self.conns.is_empty() => 0,
+                    Some(When::Warned(n)) => n,
+                    _ => WARNING_S,
+                };
                 if secs == 0 {
                     self.put_in_place();
                 } else {
@@ -318,8 +378,13 @@ impl Server {
             self.updates.give_up();
             return;
         }
-        if self.updates.auto && self.updates.when.is_none() && self.updates.failed != rel.version {
-            self.updates.when = Some(When::Empty);
+        if self.updates.when.is_none() {
+            let failed = self.updates.failed == rel.version;
+            self.updates.when = match self.updates.auto_in {
+                Some(n) if !failed || self.updates.tries < AUTO_TRIES => Some(When::Warned(n)),
+                None if self.updates.auto && !failed => Some(When::Empty),
+                _ => None,
+            };
         }
         let going = self.updates.when.is_some();
         if going || asked || self.updates.said != rel.version {
@@ -359,6 +424,7 @@ impl Server {
             Ok(_) => {} // (cancelled meanwhile)
             Err(e) => {
                 log(&format!("updates: not installed: {e}"));
+                self.updates.tries = if self.updates.failed == self.updates.said { self.updates.tries + 1 } else { 1 };
                 self.updates.failed = self.updates.said.clone();
                 self.updates.give_up();
             }
@@ -395,6 +461,7 @@ impl Server {
                 self.hooks.notice("The update couldn't be installed: the server goes on (its log says more)");
                 self.say("The update didn't work: the server goes on.");
                 self.updates.failed = ready.version;
+                self.updates.tries = AUTO_TRIES; // (this folder's fault, not the site's)
             }
         }
     }

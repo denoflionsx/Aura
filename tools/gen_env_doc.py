@@ -74,7 +74,6 @@ NOTES = {
     'IMOQ_INPUT': 'FRAME:WHAT[+WHAT],...: scripted presses',
     'IMOQ_INPUT_LOG': 'logs each press of `IMOQ_INPUT`',
     'IMOQ_INPUT_SWAPS': "`IMOQ_INPUT` counts the game's frames (buffer swaps) instead",
-    'IMOQ_NET_RELAY_ALL': "a host relays every player's state at full rate, wherever they are",
     'IMOQ_REPLAY_DUMP': 'N: writes the Nth displayed frame, or with `IMOQ_REPLAY_REF` the first that differs from it',
     'IMOQ_ROOM_CHANGES': "`quick` or `instant`, over `imoq.ini`'s `room-changes`",
     'IMOQ_SETUP_TEST': 'PATH;PATH;...: answers the disc window with these images, with a picture before and after',

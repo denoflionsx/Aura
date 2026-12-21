@@ -26,6 +26,8 @@ struct Opts {
     seconds: u64,
     town: u8,
     spread: f32,
+    /// The game data's fingerprint, for a server that checks it ("" for --any-content).
+    content: String,
     /// Walking speed, units a second.
     speed: f32,
     chat_s: f32,
@@ -39,14 +41,15 @@ fn usage() -> ! {
     eprintln!(
         "usage: imoq_mmo_bot --server ADDR[:PORT] [--bots N] [--seconds S] [--town T] [--spread UNITS]\n\
          \x20                   [--speed UNITS/S] [--chat SECONDS] [--join-rate N] [--name PREFIX] [--no-accounts] [--metrics FILE]\n\
-         The server needs --any-content (bots send no content fingerprint) and --max-players above\n\
+         \x20                   [--content FINGERPRINT]\n\
+         The server needs --any-content (or --content with its fingerprint) and --max-players above\n\
          the bots plus any games (its default is 15)."
     );
     std::process::exit(2)
 }
 
 fn opts() -> Opts {
-    let mut o = Opts { server: "127.0.0.1:47267".parse().unwrap(), bots: 50, seconds: 60, town: 1, spread: 2000.0, speed: 300.0, chat_s: 0.0, join_rate: 20, name: "Bot".into(), accounts: true, metrics: None };
+    let mut o = Opts { server: "127.0.0.1:47267".parse().unwrap(), bots: 50, seconds: 60, town: 1, spread: 2000.0, content: String::new(), speed: 300.0, chat_s: 0.0, join_rate: 20, name: "Bot".into(), accounts: true, metrics: None };
     let mut server = None;
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
@@ -56,6 +59,7 @@ fn opts() -> Opts {
             "--bots" => o.bots = v().parse().unwrap_or_else(|_| usage()),
             "--seconds" => o.seconds = v().parse().unwrap_or_else(|_| usage()),
             "--town" => o.town = v().parse().unwrap_or_else(|_| usage()),
+            "--content" => o.content = v(),
             "--spread" => o.spread = v().parse().unwrap_or_else(|_| usage()),
             "--speed" => o.speed = v().parse().unwrap_or_else(|_| usage()),
             "--chat" => o.chat_s = v().parse().unwrap_or_else(|_| usage()),
@@ -180,7 +184,7 @@ fn main() {
         // joins, at the join rate
         while started < bots.len() && now >= next_join {
             let b = &mut bots[started];
-            match Guest::connect(o.server, &b.name, ONLINE_BUILD, "") {
+            match Guest::connect(o.server, &b.name, ONLINE_BUILD, &o.content) {
                 Ok(g) => b.guest = Some(g),
                 Err(e) => b.failed = Some(e.to_string()),
             }

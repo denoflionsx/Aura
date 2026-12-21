@@ -336,7 +336,7 @@ holes in a sparse file (161 MB on disk; compressed it's as small). `--sound` kee
      (`net::kMaxPlayerGuests`) and up to 16 instances, in their own slots. A hub makes a random
      key each run and passes it to the instances it starts (`IMOQ_INSTANCE_KEY`); a guest that
      joins with it takes an instance slot, never a player's. Only those guests are
-     servers: the host drops anyone else's `kServer` (`guest_filter`), and the hub matches an
+     servers: the host dropped anyone else's `kServer` (its `guest_filter`, since removed), and the hub matches an
      instance's name only on a keyed join. Online build 7.
    - **Result:** a hub with 2 to 4 instances, one client gating to a field, one into a dungeon
      room. Two instances were up at boot; the field took one (the client's load waited 2.0 s), the

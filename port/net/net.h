@@ -1,7 +1,8 @@
 // Online sessions over UDP (docs/online.md).
 //
-// One player hosts; the others join the host, which relays their messages (a star, so only
-// the host needs a reachable port). Peers are numbered: the host is 0, guests 1..kMaxPeers-1.
+// The game joins a host, which relays the players' messages (a star, so only the host needs a
+// reachable port). The host is always a server (mmo/): a player who hosts runs one beside the game
+// (host/own_server.h). Peers are numbered as the host tells us: it is 0, the others 1..kMaxPeers-1.
 // A message goes to one peer or to everyone (kBroadcast), on a channel the caller picks, and
 // is either reliable (delivered once, in order per sender and receiver) or unreliable (the
 // latest state: may be lost, duplicated or reordered, so carry your own tick).
@@ -21,7 +22,7 @@ namespace net {
 
 constexpr uint16_t kDefaultPort = 47267;
 constexpr int kMaxPeers = 32;
-// The most guests a player's session takes.
+// The most other players a game sees (a server started to host takes this many guests besides).
 constexpr int kMaxPlayerGuests = 15;
 constexpr uint8_t kHost = 0;
 constexpr uint8_t kBroadcast = 0xFF;
@@ -29,7 +30,6 @@ constexpr size_t kMaxMessage = 1024; // payload bytes; larger messages are refus
 constexpr uint8_t kSystemChannel = 0xFF; // reserved
 
 struct Config {
-    bool host = false;
     std::string address;  // joining: the host's name or IPv4 address (unused through the lobby)
     uint16_t port = kDefaultPort;
     std::string name;     // this player's name, shown to the others
@@ -39,20 +39,14 @@ struct Config {
     std::string content;
     std::string content_mods;
     int timeout_ms = 10000;
+    int join_timeout_ms = 0; // joining: how long to wait for the host's first answer (0: timeout_ms)
+    bool own_server = false; // joining the server this game runs in the background (host/own_server.h)
     int loss_percent = 0; // testing: drop this share of outgoing packets
     // The lobby server (net/lobby.h; name or IPv4, optionally :port): a host lists its session
     // there; a guest with lobby_session (an id from lobby_list) joins that session through it.
     std::string lobby;
     uint32_t lobby_session = 0;
     std::string listed_server; // joining a dedicated server from the public lobby's list: its name there
-    // Host: whether an unreliable broadcast from `from` (the host's own too) goes to guest `to` (a
-    // filter for state the others needn't have at full rate). Called under the session's lock: it
-    // must take no other. Unset: everything goes.
-    std::function<bool(uint8_t from, uint8_t to, uint8_t channel, const std::vector<uint8_t>& data)> relay_filter;
-    // Host: whether a guest's message is taken (relayed and delivered here); false drops it, for
-    // messages no guest may send. Called under
-    // the session's lock: it must take no other. Unset: all are.
-    std::function<bool(uint8_t from, uint8_t channel, const std::vector<uint8_t>& data)> guest_filter;
 };
 
 struct Event {
@@ -87,17 +81,17 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    // Hosts (binds the port) or starts joining. False with error set if the socket fails.
+    // Starts joining (a host is a server: host/own_server.h, mmo/). False with error set if the socket fails.
     bool start(const Config& config, std::string* error);
     void stop(); // tells the others and closes
 
-    bool connected() const; // host: always; guest: once the host accepted
-    // Guest: how long since the host was last heard (it sends at least every 100 ms), 0 when not
+    bool connected() const; // once the host accepted
+    // How long since the host was last heard (it sends at least every 100 ms), 0 when not
     // joined; the session ends at timeout_ms.
     int quiet_ms() const;
     int timeout_ms() const;
     uint8_t self() const;
-    bool server_run() const; // guest: the host is an mmo server (per-client ids, it keeps the board, tells by id)
+    bool server_run() const; // the host is an mmo server (per-client ids, it keeps the board, tells by id)
 
     // Queues a message. Returns false if it is too large or there is no session.
     bool send(uint8_t to, uint8_t channel, const void* data, size_t size, bool reliable);
@@ -105,9 +99,6 @@ public:
     // Waits up to ms for an event to poll (returns at once when one is waiting).
     void wait(int ms);
     std::vector<PeerInfo> peers() const; // everyone else in the session
-    // Host with a lobby: the name the lobby lists the session under. Not listed until it is set.
-    void set_listing_name(const std::string& name);
-    std::string lobby_status() const;    // host with a lobby: whether it lists us; else empty
 
 private:
     struct Impl;

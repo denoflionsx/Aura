@@ -147,6 +147,8 @@ pub struct Listing {
     pub mods: String,
     /// Where browsers join it (`wss://...`; lobby protocol 3), empty: they can't.
     pub ws: String,
+    /// A player's game's own server: listed as a player's game, not a dedicated server.
+    pub hosted: bool,
 }
 
 struct Lobby {
@@ -707,7 +709,7 @@ impl Host {
         w.u32(l.listing.content);
         w.str(&l.listing.mods.chars().take(LOBBY_MODS_MAX).collect::<String>());
         w.str(&l.listing.ws);
-        w.u8(LOBBY_FLAG_SERVER); // (this Host is imoq_mmo's: a dedicated server)
+        w.u8(if l.listing.hosted { 0 } else { LOBBY_FLAG_SERVER }); // (this Host is imoq_mmo's: a dedicated server)
         let _ = self.sock.udp.send_to(&w.0, l.addr);
     }
 

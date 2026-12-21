@@ -84,6 +84,23 @@ simple, a persona can't also be invited as an AI party member in the same game.
   public address get the host's LAN address. Game traffic never goes through the lobby; a
   router that hole punching can't pass still needs the host's port forwarded.
 
+### Hosting through a server
+
+A host is always a server: hosting (The World's sign-in, F4, `--host`) runs `imoq_mmo`, which must be
+beside the game, in the background, and this game joins it as its first guest
+(`port/host/own_server.cpp`). Windows and Linux. The game has no host of its own: its network code
+only joins. When the server can't start, the log says `[host] couldn't host: WHY`. Hosting from F4
+starts from a town, not from a field or dungeon.
+
+- **Data.** The server gets the game's own `base.zip` (or disc, with `--from-iso`), mods and `--assets`
+  folder, and makes its data from them once (`hosting/server-base.zip`, a few seconds). The game
+  passes it the fingerprint guests must have (`--content-id`). Its log is `hosting/server.log`.
+- **Saves stay the players'** (`--no-keep`). Each game shows the server its save as Kite logs in, and
+  again as what he owns changes. Their stories run on the server from that copy, in memory.
+- **It ends with the game** (`--hosted`): its standard input is a pipe the game holds, so it saves and
+  stops when the hosting ends, the game quits or the game is killed.
+- **The lobby** lists it as a player's game, and introduces guests to it as it does to a game.
+
 ## Mods
 
 Players in a session must agree on everything the game shares or replays from its own data, and
@@ -324,7 +341,7 @@ once they're back in a town (they join again), as a change of body does.
    posts (and any whose text changed) are new again and the desktop marks the board.
    *Lobby server built* (`mmo/net/src/bin/imoq_mmo_lobby.rs`, see Discovery): sessions listed by host name and
    player count, for the same build only; a listing expires 8 seconds after its host's last
-   heartbeat, and a quitting host unlists at once. Tested in `net_test` over loopback.
+   heartbeat, and a quitting host unlists at once. Tested by `net_test` (`tools/net_test/run.py`) over loopback.
    *Launcher built*, then retired (docs/desktop.md): the game's desktop does its work now (The
    World's sign-in, PC Settings, Updates), and `launcher/` was removed on 2026-12-10.
 7. **NPC party members** (the leader's): a cast member the leader invites the game's own way

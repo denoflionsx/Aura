@@ -339,7 +339,7 @@ fn the_host_registers_on_a_lobby_punches_and_unregisters() {
     lobby.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
     let mut h = host(6);
     let port = h.local_addr().unwrap().port();
-    h.set_lobby(&lobby.local_addr().unwrap().to_string(), Listing { name: "My Server".into(), content: 0x5a915210, mods: "none".into(), ws: "wss://example.org/imoq".into() }).unwrap();
+    h.set_lobby(&lobby.local_addr().unwrap().to_string(), Listing { name: "My Server".into(), content: 0x5a915210, mods: "none".into(), ws: "wss://example.org/imoq".into(), hosted: false }).unwrap();
     let mut g = Guest::connect(h.local_addr().unwrap(), "Alice", 6, "c").unwrap();
     let mut buf = [0u8; 512];
     // a REGISTER (the guest counted once it's in)
@@ -811,7 +811,7 @@ fn a_host_registers_in_protocol_3_and_a_browser_lists_it() {
     let mut l = lobby::LobbyServer::bind("127.0.0.1:0").unwrap();
     let ws_at = l.listen_websocket("127.0.0.1:0").unwrap();
     let mut h = Host::bind("127.0.0.1:0", HostConfig { build: 6, max_guests: 500, ..Default::default() }).unwrap();
-    h.set_lobby(&l.local_addr().unwrap().to_string(), Listing { name: "Big".into(), content: 1, mods: String::new(), ws: "wss://example.org/imoq".into() }).unwrap();
+    h.set_lobby(&l.local_addr().unwrap().to_string(), Listing { name: "Big".into(), content: 1, mods: String::new(), ws: "wss://example.org/imoq".into(), hosted: false }).unwrap();
     for _ in 0..200 {
         h.poll();
         l.poll();

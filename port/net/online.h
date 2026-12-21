@@ -26,6 +26,10 @@ int character_state();
 int character_serial(); // another session's or slot's character has another number
 bool character_file(std::vector<uint8_t>* out);
 bool character_send(bool first, bool quiet, const std::vector<uint8_t>& file);
+// A server that runs our story from our own save, which stays ours (kServerShow): 0 none, 1 to be shown
+// it, 2 shown, 3 answered; and showing it (changed: what we own since, for the story it runs).
+int character_show_state();
+bool character_show(bool changed, const std::vector<uint8_t>& file);
 int character_reply(std::string* why);
 // Character slots (an mmo server; docs/wire-protocol.md 7.12): the characters of the account this
 // game's key opens there, one of which is chosen before entering The World.
@@ -62,7 +66,8 @@ struct LobbyView {
     std::vector<net::LobbySession> sessions;
 };
 LobbyView lobby_view();
-bool host_session();                           // hosts with the defaults (listed on the lobby)
+bool host_session();                           // hosts with the defaults (listed on the lobby): a server beside this game
+bool can_host();                               // not in a field or dungeon: a server can't take over what goes on there
 bool join_lobby_session(const net::LobbySession& s); // joins one through the lobby
 // The public lobby's address, and joining a server it lists, whichever lobby the player's own list is from.
 std::string public_lobby_address();
@@ -70,17 +75,16 @@ bool join_public_session(const net::LobbySession& s);
 
 struct Status {
     bool active = false;    // a session was started
-    bool host = false;
-    int server_peer = -1;   // guest: the session's dedicated server, -1 when the host is a player
+    bool own_server = false; // of the server this game runs in the background, to host
+    int server_peer = -1;   // the session's server, -1 until it says so
     std::vector<int> server_peers; // every dedicated server in the session (a hub and its instances)
-    bool connected = false; // host: always; guest: accepted by the host
-    std::string address;    // guest: where it is joining (through the lobby: "Name's session")
+    bool connected = false; // accepted by the host
+    std::string address;    // where it is joining (through the lobby: "Name's session")
     unsigned port = 0;      // 0 through the lobby
     std::string name;
     std::string failed;     // why the session ended, if it did
-    int quiet_ms = 0;       // guest, joined: since the host was last heard (it sends every 100 ms)
-    int timeout_ms = 0;     // guest: the silence that ends the session
-    std::string lobby;      // host: whether the lobby lists us (empty without a lobby)
+    int quiet_ms = 0;       // joined: since the host was last heard (it sends every 100 ms)
+    int timeout_ms = 0;     // the silence that ends the session
     std::vector<net::PeerInfo> peers;
 };
 Status status();

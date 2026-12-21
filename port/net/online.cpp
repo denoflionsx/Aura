@@ -3,6 +3,7 @@
 #include "net/online.h"
 #include "net/looks.h"
 #include "net/presence.h"
+#include "host/own_server.h"
 #include "include/pc_loc.h"
 
 #include "ps2/memory.h"
@@ -63,7 +64,7 @@ enum : uint8_t { kInfo = 1, kState = 2, kChat = 3, kInvite = 4, kAnswer = 5, kPa
 // conditions as the server keeps them.
 // kAssign (a hub to its instance, milestone 5): the place it is to run: on (0 none: back to town),
 // area, zone (4), floor, block, the game's server.
-const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4, kServerStory = 8, kServerSlots = 16, kServerFresh = 32;
+const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4, kServerStory = 8, kServerSlots = 16, kServerFresh = 32, kServerShow = 64;
 // kServerFresh: a new character there must be a New Game's, not one brought from a save (the server
 // judges it: --fresh-characters); the character screen says so (Slots::fresh).
 // kServerStory (the mmo-server branch, milestone 7d): the server runs every player's story, the
@@ -81,7 +82,7 @@ const uint8_t kServerHub = 1, kServerAnyArea = 2, kServerKeeps = 4, kServerStory
 // they have changes: net_saves.cpp), part (1), parts (1), bytes. Saves are the game's
 // file layout, in parts of kCharPart: Infection's (PC_SAVE_FILE_SIZE, as servers kept them before
 // the four volumes), or the four volumes' slot (PC_SAVE_SLOT_FILE_SIZE) and its extension after it.
-const uint8_t kCharNew = 0, kCharKept = 1, kCharSaved = 2, kCharRefused = 3, kUpFirst = 0, kUpSave = 1, kUpAuto = 2;
+const uint8_t kCharNew = 0, kCharKept = 1, kCharSaved = 2, kCharRefused = 3, kUpFirst = 0, kUpSave = 1, kUpAuto = 2, kUpShow = 3;
 const size_t kCharPart = 1000, kCharFile = 0x8530, kCharFileMax = 0x8530 + 0x854 + 0x8000; // (ccSaveData.h, savext.h)
 bool char_size_ok(size_t n)
 {
@@ -249,7 +250,6 @@ bool g_hp_have = false;                            // guest: the server's word o
 int g_hp_server = 0, g_hp_server_max = 0;          // ... what it says
 uint32_t g_hp_ms;                                  // ... when it came
 FieldPlace g_self_place;                           // guest: where Kite is (publish_state)
-std::atomic<int> g_refused_claims { 0 };           // guests' kServer dropped (start: guest_filter)
 FieldPlace g_no_instance;                          // a player: the place the hub said no instance can run (kNoInstance)
 uint32_t g_no_instance_ms = 0;                     //  ... when it said so
 int g_hub_flags = -1;                              // guest: the hub's kServer flags, -1 no hub
@@ -356,6 +356,7 @@ constexpr uint8_t kStoryInput = 48;
 constexpr uint8_t kStoryOn = 49;
 int g_story_host = -1; // guest: the server running our story (kServerStory, kStoryOn), -1 none
 bool g_story_server = false; // ... a server that can (kServerStory)
+int g_show = 0; // a server that runs our story from a save that stays ours (kServerShow): 1 to be shown it, 2 shown, 3 it answered
 Party g_party;
 int g_invite_from = -1;                            // a pending invitation's sender
 int g_invite_story = -1;                           // ... its main story (see story_progress), -1 not told
@@ -1252,16 +1253,11 @@ void send_bbs_all(int peer)
     }
 }
 
-// Board catch-up when a peer joins: the host sends its newest posts to the joiner, and a guest
-// sends its own to the host only (the host passes on those it didn't have). Every peer used to
-// send its 100 to every peer it saw join, and each to it: about 2,200 messages for a join into a
-// session of 12, nearly all duplicates, ahead of the joiner's own setup.
+// Board catch-up when we join: our posts go to the host only. (An mmo server keeps the board and
+// sends it at login.)
 void bbs_catch_up(int peer)
 {
-    if (g_session && g_session->server_run()) {
-        return; // (an mmo server keeps the board and sends it at login)
-    }
-    if (g_config.host || peer == net::kHost) {
+    if (g_session && !g_session->server_run() && peer == net::kHost) {
         send_bbs_all(peer);
     }
 }
@@ -1649,6 +1645,7 @@ void on_message(const net::Event& e)
         if (e.data.size() == 2 && g_story_server && (int)e.peer == g_server_peer) {
             int was = g_story_host;
             g_story_host = e.data[1] ? e.peer : -1;
+            g_show = g_show == 2 ? 3 : g_show;
             if (was != g_story_host) {
                 ps2_log(g_story_host >= 0 ? "[online] the server runs our story now: this game follows it" : "[online] the server no longer runs our story");
             }
@@ -1667,6 +1664,9 @@ void on_message(const net::Event& e)
         }
         if (e.data.size() >= 2 && (e.data[1] & kServerStory) && e.peer == g_server_peer) {
             g_story_server = true;
+        }
+        if (e.data.size() >= 2 && (e.data[1] & kServerShow) && e.peer == g_server_peer && !g_show) {
+            g_show = 1; // (it runs our story from our own save: shown as Kite logs in, net_saves.cpp)
         }
         if (e.data.size() >= 18 && (e.data[1] & kServerKeeps) && e.peer == g_server_peer && !g_char_keeps) {
             // It keeps characters: our key for it, and it sends the one it keeps (or asks for ours).
@@ -1850,14 +1850,6 @@ void on_message(const net::Event& e)
                 g_bbs.push_back(p);
                 g_bbs_dirty = true;
                 ps2_log("[bbs] %s posted in %s: %s", p.author.c_str(), p.thread.c_str(), p.title.c_str());
-                if (g_config.host && g_session) { // the others learn it from the host (bbs_catch_up)
-                    std::vector<uint8_t> m = bbs_message(p);
-                    for (const auto& [id, r] : g_remotes) {
-                        if (id != e.peer) {
-                            g_session->send((uint8_t)id, kPresenceChannel, m.data(), m.size(), true);
-                        }
-                    }
-                }
             }
         }
         return;
@@ -2121,36 +2113,33 @@ void pump()
             // IMOQ_TEST_PARTY=invite: invitations aren't accepted here; the game asks (the party
             // menu's question), for a test of answering it. IMOQ_TEST_PARTY=lead: this guest
             // invites as the host would (both guests of a dedicated server: mmo-server 6b).
+            // IMOQ_TEST_PARTY=lead2: and a second player too (a party of three).
             // IMOQ_TEST_PARTY=join: accepts, never invites, even as the host (a host waiting in
             // town for a runner's leader to join it and invite it).
             static const char* test_party_env = std::getenv("IMOQ_TEST_PARTY");
             static const bool test_party = test_party_env != nullptr;
             static const bool test_accept = test_party && std::strcmp(test_party_env, "invite") != 0;
-            static const bool test_lead = test_party && std::strcmp(test_party_env, "lead") == 0;
+            static const bool test_lead = test_party && std::strncmp(test_party_env, "lead", 4) == 0;
+            static const size_t test_invites = test_party && std::strcmp(test_party_env, "lead2") == 0 ? 2 : 1;
             static const bool test_join = test_party && std::strcmp(test_party_env, "join") == 0;
             if (test_party && g_session) {
-                static bool invited = false;
+                static std::vector<int> invited;
                 if (g_invite_from >= 0 && test_accept) {
                     send_to(g_invite_from, { kAnswer, 1 });
                     g_lead_story = g_invite_story;
                     g_lead_story_mask = g_invite_story_mask;
                     g_invite_from = -1;
                 }
-                else if (!invited && (g_config.host || test_lead) && !test_join && !g_party.in && g_have_info) {
+                else if (invited.size() < test_invites && (g_config.own_server || test_lead) && !test_join && (!g_party.in || !invited.empty()) && g_have_info) {
                     // the first player whose record has come (not a server: they send none)
                     for (auto& [peer, r] : g_remotes) {
-                        if (r.has_info && !is_server_locked(peer)) {
+                        if (r.has_info && !is_server_locked(peer) && std::find(invited.begin(), invited.end(), (int)peer) == invited.end()) {
                             invite_locked(peer);
-                            invited = true;
+                            invited.push_back(peer);
                             break;
                         }
                     }
                 }
-            }
-            static int refused_logged;
-            if (g_refused_claims != refused_logged) {
-                refused_logged = g_refused_claims;
-                ps2_log("[online] a player claimed to be a server: refused (%d so far)", refused_logged);
             }
             net::Event e;
             while (g_session && g_session->poll(&e)) {
@@ -2160,7 +2149,7 @@ void pump()
                         e.player ? (", id " + std::to_string(e.player)).c_str() : "");
                     g_remotes[e.peer].name = e.text;
                     g_remotes[e.peer].player = e.player;
-                    if (!g_config.host && e.peer == 0) {
+                    if (e.peer == 0) {
                         g_host_joined_ms = std::max<uint32_t>(1, now_ms());
                     }
                     bbs_catch_up(e.peer); // and catch up with the board
@@ -2242,64 +2231,16 @@ void pump()
 
 } // namespace
 
-// Host: players' state at full rate only to those in the same place (area, town, field or dungeon,
-// floor), and about once a second to the rest (N1: the host relayed every player's 20 a second to
-// everyone). A player's place is the one its last state message named; one not known yet gets all.
-std::function<bool(uint8_t, uint8_t, uint8_t, const std::vector<uint8_t>&)> state_relay_filter()
-{
-    struct Place {
-        bool known = false;
-        int8_t area = -1, town = -1, floor = -1;
-        int32_t zone = 0;
-    };
-    struct Table {
-        Place place[256];
-        uint32_t sent_ms[net::kMaxPeers + 1][net::kMaxPeers + 1] = {};
-    };
-    auto t = std::make_shared<Table>(); // (only touched under the session's lock)
-    return [t](uint8_t from, uint8_t to, uint8_t channel, const std::vector<uint8_t>& data) {
-        if (channel != kPresenceChannel || data.size() != sizeof(StateMsg) || data[0] != kState) {
-            return true;
-        }
-        StateMsg m;
-        std::memcpy(&m, data.data(), sizeof m);
-        Place& p = t->place[from];
-        p.known = true, p.area = m.area, p.town = m.town, p.zone = m.zone, p.floor = m.floor;
-        const Place& q = t->place[to];
-        if (!q.known || (q.area == p.area && q.town == p.town && q.zone == p.zone && q.floor == p.floor)) {
-            return true;
-        }
-        if (from > net::kMaxPeers || to > net::kMaxPeers) {
-            return true;
-        }
-        uint32_t now = now_ms(), &last = t->sent_ms[from][to];
-        if (now - last < 1000) {
-            return false;
-        }
-        last = now;
-        return true;
-    };
-}
+static void end_session();
 
 bool start(const net::Config& config_in)
 {
-    stop();
+    end_session();
+    if (!config_in.own_server) {
+        host::own_server_stop();
+    }
     ps2::HostAllocScope host;
-    net::Config config = config_in;
-    if (config.host) {
-        // No guest of a player's session is a server: a claim to be one (kServer) is dropped here, so no
-        // game takes them for one (and everything only a server may send follows from that: is_server_locked).
-        config.guest_filter = [](uint8_t, uint8_t channel, const std::vector<uint8_t>& data) {
-            if (channel == kPresenceChannel && !data.empty() && data[0] == kServer) {
-                g_refused_claims++;
-                return false;
-            }
-            return true;
-        };
-    }
-    if (config.host && !std::getenv("IMOQ_NET_RELAY_ALL")) { // (a fresh one each session: places start unknown)
-        config.relay_filter = state_relay_filter();
-    }
+    const net::Config& config = config_in;
     net::Session* s = new net::Session;
     std::string err;
     if (!s->start(config, &err)) {
@@ -2310,10 +2251,7 @@ bool start(const net::Config& config_in)
         delete s;
         return false;
     }
-    if (config.host) {
-        ps2_log("[online] hosting on UDP port %u as %s", config.port, config.name.c_str());
-    }
-    else if (!config.lobby_session) {
+    if (!config.lobby_session) {
         if (config.address.find("://") != std::string::npos) { // (a browser's ws:// URL holds its own port)
             ps2_log("[online] joining %s as %s", config.address.c_str(), config.name.c_str());
         }
@@ -2321,17 +2259,11 @@ bool start(const net::Config& config_in)
             ps2_log("[online] joining %s:%u as %s", config.address.c_str(), config.port, config.name.c_str());
         }
     }
-    if (config.host && !config.lobby.empty()) {
-        ps2_log("[online] listing the session on the lobby %s", config.lobby.c_str());
-    }
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_session = s;
         g_config = config;
         g_failed.clear();
-        if (config.host && !g_self_name.empty()) { // hosted from the Online window: a save is loaded
-            s->set_listing_name(g_self_name);
-        }
     }
     g_quit = false;
     g_pump = std::thread(pump);
@@ -2339,6 +2271,12 @@ bool start(const net::Config& config_in)
 }
 
 void stop()
+{
+    end_session();
+    host::own_server_stop(); // (after the goodbye: the others hear it from the server)
+}
+
+static void end_session()
 {
     g_quit = true;
     if (g_pump.joinable()) {
@@ -2367,6 +2305,7 @@ void stop()
     g_server_peer = -1;
     g_story_host = -1;
     g_story_server = false;
+    g_show = 0;
     g_servers.clear();
     g_char_keeps = false;
     slots_reset();
@@ -2403,9 +2342,9 @@ Shown shown()
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
     Shown s;
-    s.on = g_session && (g_config.host || g_session->connected());
+    s.on = g_session && g_session->connected();
     if (s.on) {
-        s.server = g_config.host ? std::string() : g_config.listed_server;
+        s.server = g_config.listed_server;
         s.session = s.server.empty() ? 0 : g_config.lobby_session;
         s.party = g_party.in && g_party.members.size() > 1 ? (int)g_party.members.size() : 0;
     }
@@ -2439,7 +2378,7 @@ Status status()
     std::lock_guard<std::mutex> lock(g_mutex);
     Status st;
     st.active = g_session != nullptr || !g_failed.empty();
-    st.host = g_config.host;
+    st.own_server = g_config.own_server;
     st.server_peer = g_server_peer;
     for (auto& [peer, place] : g_servers) {
         st.server_peers.push_back(peer);
@@ -2451,7 +2390,6 @@ Status status()
     if (g_session) {
         st.connected = g_session->connected();
         st.peers = g_session->peers();
-        st.lobby = g_session->lobby_status();
         st.quiet_ms = g_session->quiet_ms();
         st.timeout_ms = g_session->timeout_ms();
     }
@@ -2655,7 +2593,7 @@ int character_state()
     if (g_slots_on && !g_slots.picked) {
         return 4; // (a character is to be chosen first)
     }
-    if (g_char_state == 0 && !g_config.host && (g_host_joined_ms == 0 || now_ms() - g_host_joined_ms < 1500)) {
+    if (g_char_state == 0 && (g_host_joined_ms == 0 || now_ms() - g_host_joined_ms < 1500)) {
         return 1; // (joining: whether the host keeps characters isn't known yet)
     }
     return g_char_state;
@@ -2689,6 +2627,26 @@ bool character_send(bool first, bool quiet, const std::vector<uint8_t>& file)
     return true;
 }
 
+int character_show_state()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session && g_failed.empty() ? g_show : 0;
+}
+
+bool character_show(bool changed, const std::vector<uint8_t>& file)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_session || !g_show || g_server_peer < 0 || !char_size_ok(file.size())) {
+        return false;
+    }
+    if (!changed) {
+        g_show = 2;
+    }
+    send_parts(g_server_peer, kCharacterUp, changed ? kUpAuto : kUpShow, file);
+    return true;
+}
+
 int character_reply(std::string* why)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -2705,7 +2663,7 @@ Slots slots()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     Slots s = g_slots;
-    if (!g_session || !g_failed.empty() || g_config.host) {
+    if (!g_session || !g_failed.empty()) {
         return Slots();
     }
     s.fresh = g_slots_fresh;
@@ -2839,10 +2797,21 @@ LobbyView lobby_view()
     return g_lobby;
 }
 
+static std::atomic<bool> g_can_host { true };
+
+bool can_host()
+{
+    return g_can_host;
+}
+
 bool host_session()
 {
+    // A server of our own runs the session, and this game is its first guest (docs/online.md).
+    if (!g_can_host) {
+        ps2_log("[host] not from a field or dungeon: hosting starts from a town");
+        return false;
+    }
     net::Config c = defaults();
-    c.host = true;
     c.lobby_session = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -2850,12 +2819,20 @@ bool host_session()
             c.name = g_self_name;
         }
     }
+    end_session();
+    std::string why;
+    if (!host::own_server_start(c.port, c.name, c.lobby, &why)) {
+        ps2_log("[host] couldn't host: %s", why.c_str());
+        return false;
+    }
+    c.own_server = true;
+    c.address = "127.0.0.1";
+    c.join_timeout_ms = 60000; // (its first start reads the game's data: a few seconds, more on a slow disk)
     return start(c);
 }
 
 static bool join_session(const net::LobbySession& s, net::Config c)
 {
-    c.host = false;
     c.listed_server = s.server && public_lobby(c.lobby) ? s.name : std::string();
 #ifdef __EMSCRIPTEN__
     // The browser has no UDP to be introduced through the lobby: it joins the session's WebSocket.
@@ -2942,9 +2919,6 @@ void publish_info(int body, const int16_t* look, int job, int weapon, int level,
         std::memcpy(m.equip, equip, sizeof m.equip);
     }
     g_self_name = m.name;
-    if (g_session && g_config.host && g_self_name[0]) {
-        g_session->set_listing_name(g_self_name); // listed on the lobby once a save is loaded
-    }
     if (g_have_info && std::memcmp(&m, &g_info, sizeof m) == 0) {
         return;
     }
@@ -4582,6 +4556,27 @@ extern "C" int imoq_character_send(int kind, const unsigned char* file, int size
 {
     ps2::HostAllocScope host;
     return online::character_send(kind == 1, kind == 2, std::vector<uint8_t>(file, file + size)) ? 1 : 0;
+}
+
+extern "C" int imoq_character_show_state(void)
+{
+    return online::character_show_state();
+}
+
+extern "C" int imoq_host_session(void)
+{
+    return online::host_session();
+}
+
+extern "C" void imoq_host_from(int here)
+{
+    online::g_can_host = here != 0;
+}
+
+extern "C" int imoq_character_show(int changed, const unsigned char* file, int size)
+{
+    ps2::HostAllocScope host;
+    return online::character_show(changed != 0, std::vector<uint8_t>(file, file + size)) ? 1 : 0;
 }
 
 extern "C" int imoq_character_reply(char* why, int size)

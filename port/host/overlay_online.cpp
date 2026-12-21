@@ -2,6 +2,7 @@
 // (F8), loot rolls and the session and lobby window (F4). Shared by the native overlay
 // (debug_overlay.cpp: its keys, its Online menu and the drawing calls) and the browser build's own
 // overlay: nothing here uses SDL or Vulkan, only ImGui, the overlay's scale (px) and the online code.
+#include "host/own_server.h"
 #include "host/overlay_online.h"
 
 #include "host/debug_overlay.h"
@@ -718,13 +719,22 @@ void draw_lobby(bool ended)
     if (ImGui::Button(v.busy ? TR("windows.looking", "Looking...###refresh") : TR("windows.refresh", "Refresh###refresh"))) {
         online::refresh_lobby();
     }
-#ifndef __EMSCRIPTEN__ // (a browser can't host)
-    ImGui::SameLine();
-    if (ImGui::Button(TR("windows.host_a_game", "Host a game"))) {
-        online::host_session();
-    }
-#endif
     ImGui::EndDisabled();
+    if (host::own_server_there()) { // (not in a browser or on a phone)
+        static bool failed = false;
+        ImGui::SameLine();
+        ImGui::BeginDisabled(v.busy || !online::can_host());
+        if (ImGui::Button(TR("windows.host_a_game", "Host a game"))) {
+            failed = !online::host_session();
+        }
+        ImGui::EndDisabled();
+        if (!online::can_host()) {
+            ImGui::TextDisabled("%s", TR("windows.hosting_starts_from_a_town", "Hosting starts from a town."));
+        }
+        else if (failed) {
+            ImGui::TextDisabled("%s", TR("windows.couldnt_host_the_log_says_why", "Couldn't host (the log says why)."));
+        }
+    }
     if (!v.error.empty()) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", PC_LocGameToUi(v.error).c_str());
     }
@@ -769,11 +779,8 @@ void draw_online()
         draw_lobby(false);
     }
     else {
-        if (st.host) {
+        if (st.own_server && st.connected) {
             ImGui::Text(TR("windows.hosting_on_udp_port_as", "Hosting on UDP port %u as %s"), st.port, st.name.c_str());
-            if (!st.lobby.empty()) {
-                ImGui::TextDisabled("%s", st.lobby.c_str());
-            }
         }
         else if (st.connected) {
             ImGui::Text(st.port ? TR("windows.joined_as", "Joined %s:%u as %s") : TR("windows.joined_as_no_port", "Joined %s%.0u as %s"), st.address.c_str(), st.port, st.name.c_str());
@@ -818,7 +825,7 @@ void draw_online()
             players += is_server(p.id) ? 0 : 1;
         }
         if (players == 0 && st.failed.empty()) {
-            ImGui::TextDisabled("%s", st.host ? TR("windows.waiting_for_players_to_join", "Waiting for players to join.") : TR("windows.no_one_else_here_yet", "No one else here yet."));
+            ImGui::TextDisabled("%s", st.own_server ? TR("windows.waiting_for_players_to_join", "Waiting for players to join.") : TR("windows.no_one_else_here_yet", "No one else here yet."));
         }
         // An invitation waiting for an answer.
         int from = -1;
@@ -988,21 +995,20 @@ double g_ended_at = -1.0;
 bool connection_notice_update()
 {
     online::Status st = online::status();
-    bool guest = st.active && !st.host;
-    if (guest && st.connected && st.failed.empty()) {
+    if (st.active && st.connected && st.failed.empty()) {
         g_was_joined = true;
         g_ended_seen = false;
         g_ended_at = -1.0;
     }
     Conn was = g_conn;
     g_conn = Conn::None;
-    if (guest && st.connected && st.failed.empty() && st.quiet_ms >= kQuietWarnMs) {
+    if (st.active && st.connected && st.failed.empty() && st.quiet_ms >= kQuietWarnMs) {
         g_conn = Conn::Quiet;
     }
-    else if (guest && g_was_joined && !st.failed.empty()) {
+    else if (st.active && g_was_joined && !st.failed.empty()) {
         g_conn = Conn::Ended;
     }
-    else if (!st.active || st.host) {
+    else if (!st.active) {
         g_was_joined = false;
     }
     if (g_conn != was) {
