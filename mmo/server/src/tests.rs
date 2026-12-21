@@ -963,7 +963,7 @@ fn a_party_shares_a_dungeon_floor_and_strangers_get_their_own() {
     let party_key = s.conns[&kite].field.unwrap();
     s.fields.get_mut(&party_key).unwrap().used.boxes.insert(3);
     let floor3 = Key { floor: 3, ..party_key }.of(kite);
-    s.floors_used.insert(floor3, field::FloorState { boxes: Default::default(), statue: true });
+    s.floors_used.insert(floor3, field::FloorState { statue: true, ..Default::default() });
     // BlackRose leaves the party: back to a copy of their own, keeping what the party opened
     gs[1].send(kite_at_rose, APP_CHANNEL, &[proto::K_LEAVE], true);
     for h in heard.iter_mut() {
@@ -1675,6 +1675,87 @@ fn an_event_box_gives_its_own_item_and_a_key_item_isnt_rolled_for() {
     let mut f = field(-31, 2);
     let out = f.take_loot(1, &[], open());
     assert!(!out.iter().any(|o| matches!(o, Out::Log(l) if l.contains("Key 54"))), "{out:?}");
+}
+
+/// A statue's items are rolled for by the party's players in its room; an event statue's own goes
+/// to each player on a quest that wants it, one who comes to the floor later too, and with nobody
+/// on it is rolled for (a key item: its user's).
+#[test]
+fn a_statues_items_are_rolled_for_and_a_quests_goes_to_each_on_it() {
+    use imoq_world::dungeon::{Dungeon, Floor, Gim, GimKind};
+    let mut t = (*tables()).clone();
+    t.items[0] = vec![imoq_data::Item { name: Some("Spiral Edge".into()), code: Some("R000".into()), ..Default::default() }];
+    t.items[5] = vec![imoq_data::Item { name: Some("Demonic Sword".into()), code: Some("E000".into()), ..Default::default() }];
+    let t = Arc::new(t);
+    let at = [3000.0, 3000.0, 0.0];
+    let player = |t: &Arc<Tables>, id: u8, pos| Player::new(t, id as PlayerId, pos, 5, 500, 50, Element::default(), Gear::default());
+    // 1 and 2 in the statue's room, 3 in another, 4 a stranger to their party in the room
+    let field = |code: &[u8; 4]| {
+        let mut f = Field::new(t.clone(), Place { area: 2, zone: -35, floor: 0, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.party = Some(1);
+        f.dungeon = Some(Dungeon {
+            ty: 0,
+            index: 0,
+            volume: 1,
+            floors: vec![Floor { rooms: Vec::new(), up: 0, down: None, cells: Vec::new(), start: [None, None] }],
+            statue: Some((0, 1)),
+            gims: vec![Gim { kind: GimKind::Statue, floor: 0, room: 1, pos: at, dir: 0.0, item: u32::from_be_bytes(*code) }],
+            breaks: Vec::new(),
+            rand: imoq_world::fieldgen::FieldRand { seed: 1, count: 0 },
+        });
+        for (id, room) in [(1u8, 1i8), (2, 1), (3, 0), (4, 1)] {
+            f.enter(player(&t, id, at));
+            f.rooms.insert(id as Peer, room);
+        }
+        for _ in 0..field::ENTRY_FRAMES {
+            f.step();
+        }
+        f
+    };
+    let asked = |out: &[Out]| out.iter().find_map(|o| if let Out::StatueItem { item, name, players, used } = o { Some((*item, name.clone(), players.clone(), used.clone())) } else { None });
+    let offers = |out: &[Out]| -> Vec<Peer> { out.iter().filter_map(|o| match o { Out::To { peer, data, .. } if data[..2] == [proto::K_LOOT, proto::LOOT_OFFER] => Some(*peer), _ => None }).collect() };
+    let won = |out: &[Out]| -> Vec<Peer> { out.iter().filter_map(|o| match o { Out::Naming { peer, data, .. } if data[..2] == [proto::K_LOOT, proto::LOOT_RESULT] => Some(*peer), _ => None }).collect() };
+    let used = || proto::Loot::Statue { pos: at, items: vec![] };
+
+    let mut f = field(b"R000");
+    let out = f.take_loot(1, &[2, 3], used());
+    let (item, name, players, by) = asked(&out).expect("the statue's own item asked about");
+    assert_eq!((name.as_str(), players), ("Spiral Edge", vec![1, 2, 3]), "all the party on the floor");
+    // 2 and 3 are on the quest: one each, no roll, and none for the one who used it
+    let out = f.give_statue_item(item, &name, &[2, 3], by);
+    assert_eq!((won(&out), offers(&out)), (vec![2, 3], vec![]));
+    assert!(won(&f.give_statue_item(item, &name, &[2], None)).is_empty(), "once");
+    // used again: nothing
+    assert!(asked(&f.take_loot(2, &[1, 3], used())).is_none());
+    // 5 comes to the floor after: asked about then, for them alone
+    f.enter(player(&t, 5, at));
+    f.rooms.insert(5, 0);
+    let mut late = Vec::new();
+    for _ in 0..field::ENTRY_FRAMES + 2 {
+        late.extend(f.step());
+    }
+    let (_, _, players, by) = asked(&late).expect("asked about for the late one");
+    assert_eq!((players, &by), (vec![5], &None));
+    assert!(f.give_statue_item(item, &name, &[], None).is_empty(), "not on the quest: nothing");
+
+    // nobody on the quest: rolled for by those of the party in the room
+    let mut f = field(b"R000");
+    let (item, name, _, by) = asked(&f.take_loot(1, &[2, 3], used())).unwrap();
+    let out = f.give_statue_item(item, &name, &[], by);
+    assert_eq!((won(&out), offers(&out)), (vec![], vec![1, 2]));
+    // a key item nobody's quest wants: its user's, and in their story's copy
+    let mut f = field(b"E000");
+    let (item, name, _, by) = asked(&f.take_loot(1, &[2, 3], used())).unwrap();
+    let out = f.give_statue_item(item, &name, &[], by);
+    assert_eq!((won(&out), offers(&out)), (vec![1], vec![]));
+    assert!(out.iter().any(|o| matches!(o, Out::KeyItem { peer: 1, id: 0 })));
+    // the statue's listed items: a roll among the room's party, or the one player's there
+    let mut out = Vec::new();
+    f.start_statue_roll(1, "Steel Blades".into(), at, vec![1, 2], vec![1, 2, 3], &mut out);
+    assert_eq!((won(&out), offers(&out)), (vec![], vec![1, 2]));
+    let mut out = Vec::new();
+    f.start_statue_roll(1, "Steel Blades".into(), at, vec![1], vec![1, 2, 3], &mut out);
+    assert_eq!((won(&out), offers(&out)), (vec![1], vec![]));
 }
 
 /// Protocol 4 (milestone 10 step 2): views by place and distance, kSaid for those in the same

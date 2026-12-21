@@ -98,6 +98,56 @@ struct PhaseNote {
 PhaseNote g_lead = { -9, -9, -9, -9, -9 };
 int g_held;
 
+// The places the leader's load has gone all the way through while this member was elsewhere: it may
+// be done there, or gone on, before this member's own load starts (a leader's game that loads
+// faster), and says so once. A place this member leaves is off it: next time the leader's next load.
+const int kPassed = 8;
+PhaseNote g_passed[kPassed];
+int g_passed_n;
+
+int passed_find(int area, int field, int dungeon, int part)
+{
+    for (int i = 0; i < g_passed_n; i++) {
+        const PhaseNote& n = g_passed[i];
+        if (n.area == area && n.field == field && n.dungeon == dungeon && n.part == part) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void passed_drop(int i)
+{
+    if (i >= 0) {
+        g_passed_n--;
+        memmove(g_passed + i, g_passed + i + 1, (g_passed_n - i) * sizeof g_passed[0]);
+    }
+}
+
+void passed_add(const PhaseNote& n)
+{
+    passed_drop(passed_find(n.area, n.field, n.dungeon, n.part));
+    if (g_passed_n == kPassed) {
+        passed_drop(0);
+    }
+    g_passed[g_passed_n++] = n;
+}
+
+void lead_note(const PhaseNote& n)
+{
+    bool same = n.area == g_lead.area && n.field == g_lead.field && n.dungeon == g_lead.dungeon && n.part == g_lead.part;
+    if (!same && g_lead.area >= 0 && g_lead.phase <= 4) {
+        passed_add(g_lead); // (it left in the middle of that load: the rest of it isn't coming)
+    }
+    g_lead = n;
+    if (n.phase > 4) {
+        passed_add(n);
+    }
+    else {
+        passed_drop(passed_find(n.area, n.field, n.dungeon, n.part)); // (a new load there isn't through yet)
+    }
+}
+
 // The leader's side: the event playing in full now, and whether it has gone to the party.
 int g_cur_grp = -1, g_cur_ev = -1;
 bool g_sent;
@@ -332,8 +382,16 @@ int PC_StoryFollowing()
     if (source() == -1) {
         forget();
         g_at[0] = -9;
+        g_lead = { -9, -9, -9, -9, -9 };
+        g_passed_n = 0;
         return 0;
     }
+    static bool was_in_field;
+    if (was_in_field && !in_field() && story_mode() < 0) { // (a leader without the server says nothing of towns:
+        g_lead = { -9, -9, -9, -9, -9 };                   // the next field is a new visit, the same one too)
+        g_passed_n = 0;
+    }
+    was_in_field = in_field();
     if (!in_field() && story_mode() < 0) {
         return 0; // the leader's events wait (PC_StoryNext) while this game is on its way
     }
@@ -346,6 +404,7 @@ int PC_StoryFollowing()
         g_arrived = true; // following from here: the scene is this one
     }
     else if (memcmp(at, g_at, sizeof at) != 0) {
+        passed_drop(passed_find(g_at[0], g_at[1], g_at[2], g_at[3]));
         g_arrived = phase <= 1; // moved: seen as the new scene loads, or still in the old one
         if (!g_arrived && g_queued) {
             ps2_log("[story] moved (phase %d): the leader's events wait for the scene here to start", phase);
@@ -463,10 +522,16 @@ int PC_StoryHold()
 {
     // A new scene at the place the leader last said (the top page, then the desktop): its phases
     // from that one are the last load's, so this load waits for the leader's own.
+    // (Not a member following the leader's own load: the leader's game is often the faster, and has
+    // said all it will before this load starts. Forgetting it held each such load three times 15 s,
+    // on a black screen: a party of 3 leaving a dungeon by a Sprite Ocarina, 2026-12-21.)
     static int scenes = -1;
+    bool follows = imoq_party_in() && !imoq_party_leading() && (story_mode() >= 0 || instance_source() == -1);
     if (PC_StorySceneStarts() != scenes) {
         scenes = PC_StorySceneStarts();
-        g_lead = { -9, -9, -9, -9, -9 };
+        if (!follows) {
+            g_lead = { -9, -9, -9, -9, -9 };
+        }
     }
     int phase = eventMng->GetEnablePhase();
     if (!g_arrived || (phase != 0 && phase != 2 && phase != 4)) {
@@ -498,6 +563,13 @@ int PC_StoryHold()
         g_held = 0; // past it; or a dungeon's room the leader isn't in (members walk its rooms freely)
         return 0;
     }
+    if (follows && !same && passed_find(game->area, game->GetField(), game->area == 2 ? game->GetDungeon() : -1, part()) >= 0) {
+        if (phase == 0) {
+            ps2_log("[story] the leader has been through this place's load and gone on: not waiting");
+        }
+        g_held = 0;
+        return 0;
+    }
     // An instance that hasn't come for this place in the time all the waits for it share
     // (net_presence.cpp): not waited for again here.
     if (instance && !same && story_mode() < 0 && PC_NetServerWaitOver()) {
@@ -522,6 +594,9 @@ int PC_StoryHold()
     if (imoq_clock_ms() - since > limit) {
         ps2_log("[story] the leader hasn't come past phase %d here: going on", phase);
         g_held = 0;
+        if (follows) { // (once a load, not at each of its phases)
+            g_lead = { (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part(), 99 };
+        }
         g_lead.phase = 99; // until it says otherwise
         return 0;
     }
@@ -704,7 +779,9 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         g_party_wait_at = imoq_clock_ms() | 1;
     }
     else if (kind == kStoryPhase && size == (int)sizeof(PhaseNote)) {
-        memcpy(&g_lead, data, sizeof g_lead);
+        PhaseNote n;
+        memcpy(&n, data, sizeof n);
+        lead_note(n);
         if (getenv("IMOQ_LOG_PHASES")) {
             ps2_log("[story] leader's phase %d (area %d field %d dungeon %d part %d); here area %d field %d part %d", g_lead.phase, g_lead.area, g_lead.field,
                 g_lead.dungeon, g_lead.part, game ? game->area : -9, game ? game->GetField() : -9, game ? part() : -9);

@@ -1858,6 +1858,9 @@ void take_affects()
 }
 
 // ---- Drops and loot rolls ----
+}
+int PC_QuickTakeWon(int code); // menu.cpp
+namespace {
 
 float g_box_pos[3]; // the box being opened (menu.cpp: ItemBoxMenu)
 
@@ -2240,7 +2243,13 @@ void take_loot()
                 snprintf(line, sizeof line, TRG("enemies.roll_line", "%s! (%s %d)"), e.name, choice == 1 ? TRG("enemies.need", "need") : TRG("enemies.greed", "greed"), roll);
                 PC_NetBubble(who, line);
             }
-            if (e.winner == self && g_won_n < kWon && PC_NetItemValid(e.item >> 16, e.item & 0xFFFF)) { // (an item this game has)
+            // An item that is only this player's (a statue's for their quest) at once: the quest's next
+            // step can follow in the same moment, and takes it from the bag.
+            bool won = e.winner == self && PC_NetItemValid(e.item >> 16, e.item & 0xFFFF);
+            if (won && e.n == 1 && imoq_owner_is_server() && PC_QuickTakeWon(e.item)) {
+                break;
+            }
+            if (won && g_won_n < kWon && PC_NetItemValid(e.item >> 16, e.item & 0xFFFF)) { // (an item this game has)
                 g_won[g_won_n++] = e.item; // the game's own item menu, as from a box (menu.cpp: GetItemMenu)
             }
             for (int i = 0; i < g_rolls_n; i++) { // decided before Kite chose (time up): not asked any more
@@ -2754,13 +2763,16 @@ void PC_NetIdolTarget(ccChar* statue)
     }
 }
 
-void PC_NetIdolItems(const int* items, int n)
+// 1 on a server's field: what the statue gives comes from the server, rolled for as a box's (a
+// quest's item to each player on it), and the menu gives nothing.
+int PC_NetIdolItems(const int* items, int n)
 {
     if (!imoq_online_active() || !in_field() || !imoq_owner_is_server()) {
-        return;
+        return 0;
     }
-    ps2_log("[loot] the statue gave %#x %#x %#x: told the server", n > 0 ? items[0] : 0, n > 1 ? items[1] : 0, n > 2 ? items[2] : 0);
+    ps2_log("[loot] the statue is used: told the server");
     imoq_statue_used(g_statue_pos, items, n);
+    return 1;
 }
 
 // menu.cpp (ItemObjMenu): the breakable being broken, then the item it gave (its 1 in 3), for a
@@ -2923,7 +2935,6 @@ void PC_NetRollChoose(int choice)
 
 // gamectrl.cpp: the item menu (29) for an item won in a roll, once Kite is free. With quick pickup
 // (always on a server's field: mmo-server 5c) the item goes straight into Kite's, no menu.
-int PC_QuickTakeWon(int code); // menu.cpp
 int PC_LootMenuRequest()
 {
     if (g_won_n == 0 || !ccMenu) {

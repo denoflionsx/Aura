@@ -61,6 +61,10 @@ pub enum Out {
     /// A key item the server gave a player (a box's, won): into their story's copy, whose
     /// conditions ask for it (G22's remedies: `ccEvItem` 15:54-57)
     KeyItem { peer: Peer, id: u16 },
+    /// An event statue's own item, for whichever of `players` is on a quest that wants it: the
+    /// server answers with `give_statue_item`. `used`: the statue was used just now (none: a
+    /// player who came to its floor after).
+    StatueItem { item: i32, name: String, players: Vec<Peer>, used: Option<StatueUse> },
     /// The story's boss fell to these players.
     BossBeaten { code: i32, players: Vec<Peer> },
 }
@@ -189,6 +193,18 @@ pub struct Drop {
 pub struct FloorState {
     pub boxes: std::collections::BTreeSet<usize>,
     pub statue: bool,
+    /// Who has had their own copy of the statue's quest item (`give_statue_item`).
+    pub copies: std::collections::BTreeSet<Peer>,
+}
+
+/// A statue just used: by whom, the party's players in its room (who roll), the party (who hears
+/// how it went), and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatueUse {
+    pub by: Peer,
+    pub rollers: Vec<Peer>,
+    pub party: Vec<Peer>,
+    pub pos: [f32; 3],
 }
 
 /// A roll for a box's item among its opener's party here (online.cpp: LootRoll).
@@ -2074,7 +2090,7 @@ impl Field {
                 out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}) for {} player(s)", self.name(), d.num, players.len())));
                 self.start_roll(item, name, d.pos, players, with, &mut out);
             }
-            proto::Loot::Statue { pos, items } => self.use_statue(peer, pos, &items, &mut out),
+            proto::Loot::Statue { pos, .. } => self.use_statue(peer, party, pos, &mut out),
             proto::Loot::Broke { item, pos } => self.break_object(peer, item, pos, &mut out),
             proto::Loot::Food { item, pos } => self.pick_food(peer, item, pos, &mut out),
             proto::Loot::Spring { item, thrown, pos } => self.spring_gift(peer, thrown, item, pos, &mut out),
@@ -2173,48 +2189,97 @@ impl Field {
         self.start_roll(item, name, pos, players, with, out);
     }
 
-    /// A player used the floor's statue (`ItemIdolMenu`): once for the party. Its items are their
-    /// game's rolls; each counts as a gain (5e1) when it is one the statue can give on this floor
-    /// (`AreaItem`: the third from `idolItemList`, the first two from `idolSubItemList`, each
-    /// one of five at the dungeon's rank).
-    fn use_statue(&mut self, peer: Peer, at: [f32; 3], items: &[i32], out: &mut Vec<Out>) {
+    /// A player used the floor's statue (`ItemIdolMenu`): once for the party. What it gives is
+    /// the server's draw (`AreaItem`: the third from `idolItemList`, the first two from
+    /// `idolSubItemList`), and the party's players in its room roll for each, as for a box. An
+    /// event statue's own third item may be one a quest wants: the server knows who is on that
+    /// quest (`Out::StatueItem`), and each of them gets one.
+    fn use_statue(&mut self, peer: Peer, party: &[Peer], at: [f32; 3], out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let f = self.place.floor as usize;
         let here = self.rooms.get(&peer).copied();
-        let found = self.dungeon.as_ref().and_then(|d| d.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue && dist2d(g.pos, at) < STATUE_NEAR && in_reach(g.pos, g.room, me, here)).map(|g| (g.pos, g.item)));
-        let Some((pos, own)) = found else {
+        let found = self.dungeon.as_ref().and_then(|d| d.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue && dist2d(g.pos, at) < STATUE_NEAR && in_reach(g.pos, g.room, me, here)).map(|g| (g.pos, g.room)));
+        let Some((pos, room)) = found else {
             out.push(Out::Log(format!("{}: player {peer} used a statue at {:.0},{:.0} where the floor has none: refused", self.name(), at[0], at[1])));
             return;
         };
         if self.used.statue {
-            out.push(Out::Log(format!("{}: player {peer} used the statue again: refused (its items aren't theirs)", self.name())));
+            out.push(Out::Log(format!("{}: player {peer} used the statue again: refused", self.name())));
             out.push(Out::To { peer, data: proto::loot_gone(1, pos), reliable: true });
             return;
         }
         self.used.statue = true;
-        let floor = self.place.floor as i32;
-        let n = items.len();
-        let mut took = Vec::new();
-        for (k, &item) in items.iter().enumerate() {
-            // (the game's drainItem order: [0] and [1] from the sub list, [2] from the statue's)
-            let list = if k + 1 == n && n == 3 { 4 } else { 5 };
-            let own = (list == 4 && own != 0).then(|| self.zone.tables.item_by_edit_code(own)).flatten();
-            let may: Vec<i32> = match own {
-                Some((code, _)) => vec![code], // (an event statue's own: `AreaItem(itemNum, 4)` with its room's item)
-                None => self.code.as_ref().map_or(Vec::new(), |c| (0..5).filter_map(|roll| c.box_item(&self.zone.tables.world, list, floor, roll).map(|b| b.code)).collect()),
-            };
-            match item_key(item).filter(|_| may.contains(&item)) {
-                Some(key) => {
-                    self.credit(peer, vec![key], "the statue");
-                    took.push(format!("{item:#x}"));
-                }
-                None => out.push(Out::Log(format!("{}: player {peer}'s statue item {item:#x} isn't one it gives here ({may:x?}): not counted", self.name()))),
-            }
-        }
-        out.push(Out::Log(format!("{}: player {peer} used the statue: {} counted ({})", self.name(), took.len(), took.join(", "))));
+        let with = with_party(peer, party);
+        let rollers: Vec<Peer> = with.iter().copied().filter(|p| self.has(*p) && self.rooms.get(p) == Some(&(room as i8))).take(4).collect();
+        out.push(Out::Log(format!("{}: player {peer} used the statue, for {} player(s)", self.name(), rollers.len())));
         for &p in &self.players {
             out.push(Out::To { peer: p, data: proto::loot_gone(1, pos), reliable: true });
         }
+        // (the third first, as the game's menu gives them)
+        match self.statue_item() {
+            Some((item, name)) => {
+                let players = with.iter().copied().filter(|&p| self.has(p) && !self.arriving(p)).collect();
+                out.push(Out::StatueItem { item, name, players, used: Some(StatueUse { by: peer, rollers: rollers.clone(), party: with.clone(), pos }) });
+            }
+            None => self.roll_statue(4, &rollers, &with, pos, out),
+        }
+        for _ in 0..2 {
+            self.roll_statue(5, &rollers, &with, pos, out);
+        }
+    }
+
+    /// The floor's statue's own item, an event dungeon's (`SetIDOL`: its room's `itemID`).
+    fn statue_item(&self) -> Option<(i32, String)> {
+        let f = self.place.floor as usize;
+        let g = self.dungeon.as_ref()?.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue && g.item != 0)?;
+        self.zone.tables.item_by_edit_code(g.item)
+    }
+
+    /// One of the statue's items from list `ltype`, rolled for.
+    fn roll_statue(&mut self, ltype: u8, rollers: &[Peer], party: &[Peer], pos: [f32; 3], out: &mut Vec<Out>) {
+        match self.roll_list(ltype) {
+            Some((item, name)) => self.start_statue_roll(item, name, pos, rollers.to_vec(), party.to_vec(), out),
+            None => out.push(Out::Log(format!("{}: the statue has no list {ltype} here: nothing from it", self.name()))),
+        }
+    }
+
+    /// `start_roll` for an item of the statue's (alone, it's theirs: no box to open).
+    pub fn start_statue_roll(&mut self, item: i32, name: String, pos: [f32; 3], players: Vec<Peer>, party: Vec<Peer>, out: &mut Vec<Out>) {
+        match players[..] {
+            [] => {}
+            [one] => self.give_one(one, item, name, out),
+            _ => self.start_roll(item, name, pos, players, party, out),
+        }
+    }
+
+    /// An item that is one player's, with no roll to choose in.
+    fn give_one(&mut self, peer: Peer, item: i32, name: String, out: &mut Vec<Out>) {
+        let id = self.next_roll;
+        self.next_roll = ((self.next_roll + 1) & 0x7FFF).max(1);
+        let r = Roll { id, item, name, players: vec![peer], party: vec![peer], choices: std::iter::once((peer, 1)).collect(), started: self.zone.frame };
+        self.decide(r, out);
+    }
+
+    /// `Out::StatueItem` answered (main.rs): `wanting` of its players are on a quest that wants
+    /// the item, and each gets one, once. With none of them on it, it is rolled for as the
+    /// statue's others; a key item is its user's then (as a box's: passed on, it would be gone).
+    pub fn give_statue_item(&mut self, item: i32, name: &str, wanting: &[Peer], used: Option<StatueUse>) -> Vec<Out> {
+        let mut out = Vec::new();
+        let mut to: Vec<Peer> = wanting.to_vec();
+        if let (true, Some(u)) = (to.is_empty(), used) {
+            if item >> 16 != 15 {
+                self.start_statue_roll(item, name.to_string(), u.pos, u.rollers, u.party, &mut out);
+                return out;
+            }
+            to.push(u.by);
+        }
+        for p in to {
+            if self.has(p) && self.used.copies.insert(p) {
+                out.push(Out::Log(format!("{}: {name} from the statue is player {p}'s own", self.name())));
+                self.give_one(p, item, name.to_string(), &mut out);
+            }
+        }
+        out
     }
 
     /// A player broke a breakable (`ItemObjMenu`) and their game gave them `item`: a gain (5e1)
@@ -2387,6 +2452,9 @@ impl Field {
             if self.used.statue {
                 if let Some(g) = d.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue) {
                     out.push(Out::To { peer: p, data: proto::loot_gone(1, g.pos), reliable: true });
+                }
+                if let Some((item, name)) = self.statue_item().filter(|_| !self.used.copies.contains(&p)) {
+                    out.push(Out::StatueItem { item, name, players: vec![p], used: None });
                 }
             }
             if !self.used.boxes.is_empty() || self.used.statue {

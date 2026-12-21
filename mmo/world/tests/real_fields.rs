@@ -373,3 +373,28 @@ fn event_statues_and_boxes_hold_their_own_items() {
     assert_eq!(boxes.len(), 4, "{boxes:?}");
     assert!(boxes.iter().all(|b| b.contains("Remedy")), "{boxes:?}");
 }
+
+/// The statues' items the event scripts want (`wanted_items`), and who is on such a quest: S61's
+/// Spiral Edge once Natsume's quest has begun and until it's done; the plain ones nobody's.
+#[test]
+fn quests_want_their_statues_items() {
+    let Ok(base) = std::env::var("IMOQ_MMO_BASE") else { return };
+    let t = Tables::load(base.as_ref(), &[]).unwrap();
+    let (events, _) = imoq_data::events::Events::load(&[std::path::PathBuf::from(&base)]).unwrap();
+    let wanted = imoq_world::story::wanted_items(&events);
+    let mut got = std::collections::BTreeMap::new();
+    for ev in 0..200 {
+        for i in 0..6 {
+            let Some(e) = imoq_world::dungeon::edit_dungeon(ev, i) else { continue };
+            for g in imoq_world::dungeon::Dungeon::event(&t.world, e, i, 1, 2).gims.iter().filter(|g| g.kind == imoq_world::dungeon::GimKind::Statue) {
+                if let Some((code, _)) = t.item_by_edit_code(g.item) {
+                    if let Some(of) = wanted.get(&code) {
+                        got.insert(ev, of.clone());
+                    }
+                }
+            }
+        }
+    }
+    let list: Vec<(i32, Vec<i32>)> = got.into_iter().collect();
+    assert_eq!(list, [(32, vec![58]), (35, vec![61]), (60, vec![157]), (63, vec![160]), (88, vec![260]), (89, vec![261]), (114, vec![355])]);
+}

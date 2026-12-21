@@ -838,7 +838,7 @@ int PC_NetChatMember(int i); // ... the chat menus' place of party place i among
 extern "C" float PC_Widescreen2DScale(void); // port/ps2/display_opts.cpp: 2D compression (1: none)
 void PC_NetLootBox(ccChar* box); // port/game/net_enemies.cpp: the box being opened
 void PC_NetIdolTarget(ccChar* statue);         // ... the statue being used (mmo-server 6d)
-void PC_NetIdolItems(const int* items, int n); // ... and what it gave, for a server owner
+int PC_NetIdolItems(const int* items, int n);  // ... and used: 1 when a server gives what it holds
 void PC_NetBreakTarget(ccChar* obj);           // ... a breakable being broken (mmo-server 6f)
 void PC_NetBrokeItem(int item);                // ... and what it gave
 void PC_NetFoodPicked(ccChar* food, int item);  // ... Grunty food on the field and what it gave
@@ -15761,7 +15761,11 @@ void ccMenuCtrl::Disp()
                 drainItem[0] = AreaItem(-1, 5);
                 {
                     const int gave[3] = { drainItem[0], drainItem[1], drainItem[2] };
-                    PC_NetIdolItems(gave, 3);
+                    if (PC_NetIdolItems(gave, 3)) { // (rolled for, or each player's own: net_enemies.cpp)
+                        drainItemCnt = 0;
+                        CloseMenu();
+                        break;
+                    }
                 }
                 ChangeMenu(kMenuDataDrainSub);
                 break;

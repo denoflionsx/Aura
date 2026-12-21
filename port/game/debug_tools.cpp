@@ -323,14 +323,14 @@ void test_into_dungeon()
     game->ChangeArea(2, 0);
 }
 
-// IMOQ_TEST_DUNGEON_HOPS=F:R,F:R,... (testing, mmo-server 6b): in a keyword dungeon, every 20
+// IMOQ_TEST_DUNGEON_HOPS=F:R,F:R,... (testing, mmo-server 6b): in a dungeon, every 20
 // seconds (IMOQ_TEST_DUNGEON_HOPS_S) the next of these: to floor F's room R (R -1: as its stairs leave Kite), as the
 // overlay's warp does.
 void test_dungeon_hops()
 {
     static const char* hops = getenv("IMOQ_TEST_DUNGEON_HOPS");
     static int wait;
-    if (!hops || !*hops || !game || !worldman || game->area != 2 || game->GetField() != 0 || game->request[0] || !game->enableReset || worldman->flag != 2) {
+    if (!hops || !*hops || !game || !worldman || game->area != 2 || game->request[0] || !game->enableReset || worldman->flag != 2) {
         wait = 0;
         return;
     }
@@ -342,7 +342,7 @@ void test_dungeon_hops()
     int f, r;
     if (sscanf(hops, "%d:%d", &f, &r) == 2) {
         ps2_log("[warp] IMOQ_TEST_DUNGEON_HOPS: to floor %d room %d", f, r);
-        game_warp_to(0, f, r);
+        game_warp_to(game->GetField(), f, r);
     }
     const char* comma = strchr(hops, ',');
     hops = comma ? comma + 1 : "";
