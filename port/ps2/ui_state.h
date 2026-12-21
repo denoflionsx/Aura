@@ -326,6 +326,7 @@ typedef struct imoq_ui_state {
     } gate_words[200];
     char gate_records[20][3][24];
     char gate_events[64][3][24];
+    char gate_event_notes[64][160]; /* Word List's help for each: where the keywords come from */
     short gate_record_ids[20][3], gate_event_ids[64][3]; /* their words' ids (menu.act "gate") */
     short gate_towns; /* Other Servers' root towns Kite may warp to now (bit n: server n), 0 while the story keeps him */
     /* Each word's priority and the gate STATUS rows it affects (bit n: Field Type, Dungeon, Weather,
@@ -520,6 +521,33 @@ typedef struct imoq_ui_quests {
 int imoq_ui_quests_wanted(void);                      /* the game: a mod read it within a second */
 void imoq_ui_quests_set(const imoq_ui_quests* q);     /* the game's */
 int imoq_ui_quests_get(imoq_ui_quests* out);          /* the host's: asks for it, and 1 with the latest */
+
+/* The town's traders (game.town_traders): the wandering player characters the game drew for this
+   visit, in view or not, and what each offers now. Filled like the quest log. */
+#define IMOQ_UI_TRADERS 16
+typedef struct imoq_ui_trader {
+    short id;         /* its npcTbl entry (30-79, 120, 121, 180-183) */
+    short in_view;    /* near enough to be shown */
+    short fixed;      /* a fixed trade: each offer wants certain items */
+    short offer_count;
+    unsigned key;     /* 0 while it's nowhere yet (pos and distance unset): it walks in when Kite is near */
+    float pos[3], distance;
+    char name[40];
+    struct {
+        short category, id, count, affordable;
+        int worth;
+        short need_category[3], need_id[3], need_count[3];
+        char name[40], need_name[3][40];
+    } offers[16];
+} imoq_ui_trader;
+typedef struct imoq_ui_traders {
+    int valid; /* a character is loaded */
+    int count; /* 0 outside the towns */
+    imoq_ui_trader list[IMOQ_UI_TRADERS];
+} imoq_ui_traders;
+int imoq_ui_traders_wanted(void);
+void imoq_ui_traders_set(const imoq_ui_traders* t);
+int imoq_ui_traders_get(imoq_ui_traders* out);
 
 #ifdef __cplusplus
 }

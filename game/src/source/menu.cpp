@@ -17178,16 +17178,23 @@ void ccMenuCtrl::Disp()
             }
 
             // The offers shown (ts): their rows in the list; how many.
-            int PcTradeSlots(ccChar* t, ccItemList* tsil, TraderOffers trader_offers, short* ts)
+            int PcTradeSlots(int trader, ccItemList* tsil, TraderOffers trader_offers, short* ts)
             {
                 int n = 0;
                 for (int i = 0; i < (trader_offers ? 3 : 16); i++) {
                     ccItemList* il = trader_offers ? trader_offers[i] : &tsil[i];
-                    if (il->category >= 0 && il->category != 15 && il->id >= 0 && (!trader_offers || TpcTradeSW(saveData, BaseOf(t)->id - 66, i))) {
+                    if (il->category >= 0 && il->category != 15 && il->id >= 0 && (!trader_offers || TpcTradeSW(saveData, trader - 66, i))) {
                         ts[n++] = (short)i;
                     }
                 }
                 return n;
+            }
+
+            // An item's worth to a town NPC (count of them).
+            int PcNpcTradeWorth(int npc, int code, int count)
+            {
+                int ca = code >> 16, id = code & 0xFFFF;
+                return count * ccGetItemPrice(ca, id) * ccGetItemTradeRate(npcTradeRateTbl[saveData->GetNpcTradeIndex(npc)], ca, id);
             }
 
             // An item's worth to the partner, as TradeSubMenu weighs an offer (price x its rate; what Kite
@@ -17209,7 +17216,7 @@ void ccMenuCtrl::Disp()
                     }
                 }
                 else if (base->type & 0x02000018) {
-                    rate = ccGetItemTradeRate(npcTradeRateTbl[saveData->GetNpcTradeIndex(base->id)], ca, id);
+                    return PcNpcTradeWorth(base->id, code, count);
                 }
                 return count * pr * rate;
             }
@@ -17260,7 +17267,7 @@ void ccMenuCtrl::Disp()
                 return 0;
             }
             short ts[16];
-            int n = PcTradeSlots(cmndTargetPrev, tsil, trader_offers, ts);
+            int n = PcTradeSlots(BaseOf(cmndTargetPrev)->id, tsil, trader_offers, ts);
             for (int k = 0; k < n; k++) {
                 ccItemList* il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];
                 codes[k] = (il->category << 16) | (il->id & 0xFFFF);
@@ -17274,6 +17281,56 @@ void ccMenuCtrl::Disp()
             }
             *stage = t == 48 ? 1 : 2;
             *partner = cmndTargetPrev;
+            *fixed = trader_offers != nullptr;
+            return n;
+        }
+
+        // game.town_traders: what town NPC `npc` offers Kite now, whether they're near or not (the lists
+        // TradeMenu would open on), and whether his bag could pay for each: a fixed trade's items, or the
+        // three kinds worth most to them. How many offers (16 at most); 0 for one who doesn't trade.
+        int PC_UiTraderOffers(int npc, int* codes, int* counts, int* worths, int (*needs)[3][2], int* affordable, int* fixed)
+        {
+            ccNpcParam* param = ccGetNpcParam(npc);
+            if (!saveData || !(param->base.type & 0x02000018)) {
+                return 0;
+            }
+            TraderOffers trader_offers = npc >= 66 && npc < 80 ? tpcTradeListVol()[npc - 66] : nullptr;
+            ccItemList* tsil = trader_offers ? trader_offers[0] : saveData->GetNpcTradeList(npc);
+            short ts[16];
+            int n = PcTradeSlots(npc, tsil, trader_offers, ts);
+            ccItemList* bag = saveData->GetItemList(0);
+            for (int k = 0; k < n; k++) {
+                ccItemList* il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];
+                codes[k] = (il->category << 16) | (il->id & 0xFFFF);
+                counts[k] = il->num;
+                worths[k] = trader_offers ? 0 : PcNpcTradeWorth(npc, codes[k], il->num);
+                affordable[k] = 1;
+                for (int i = 0; i < 3; i++) {
+                    ccItemList* w = trader_offers ? &il[i + 1] : 0;
+                    bool wanted = w && w->category >= 0 && w->id >= 0 && w->num > 0;
+                    needs[k][i][0] = wanted ? ((w->category << 16) | (w->id & 0xFFFF)) : -1;
+                    needs[k][i][1] = w ? w->num : 0;
+                    if (wanted && saveData->GetItemNum(0, w->category, w->id) < w->num) {
+                        affordable[k] = 0;
+                    }
+                }
+                if (!trader_offers) {
+                    int best[3] = {};
+                    for (int i = 0; i < 40; i++) {
+                        int code = (bag[i].category << 16) | (bag[i].id & 0xFFFF);
+                        if (bag[i].category < 0 || bag[i].category == 15 || bag[i].id < 0 || bag[i].num <= 0 || code == codes[k]) {
+                            continue;
+                        }
+                        int worth = PcNpcTradeWorth(npc, code, bag[i].num);
+                        for (int& b : best) {
+                            if (worth > b) {
+                                std::swap(worth, b);
+                            }
+                        }
+                    }
+                    affordable[k] = best[0] + best[1] + best[2] >= worths[k];
+                }
+            }
             *fixed = trader_offers != nullptr;
             return n;
         }
@@ -17295,7 +17352,7 @@ void ccMenuCtrl::Disp()
             TraderOffers trader_offers = nullptr;
             ccItemList* tsil = PcTradeList(cmndTargetPrev, trader_offers);
             short ts[16];
-            int n = tsil ? PcTradeSlots(cmndTargetPrev, tsil, trader_offers, ts) : 0;
+            int n = tsil ? PcTradeSlots(BaseOf(cmndTargetPrev)->id, tsil, trader_offers, ts) : 0;
             int row = -1, getn = 0;
             for (int k = 0; k < n; k++) {
                 ccItemList* il = trader_offers ? trader_offers[ts[k]] : &tsil[ts[k]];

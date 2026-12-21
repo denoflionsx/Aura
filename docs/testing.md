@@ -63,6 +63,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
 | `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
 | `IMOQ_LOG_QUESTS=1` | Logs `game.quests` (`[quests]`: each open quest and its tasks) whenever it changes, with no mod reading it. |
+| `IMOQ_LOG_TRADERS=1` | Logs `game.town_traders` (`[traders]`: who's in town, what they offer, `+` what the bag could pay for) when it changes, with no mod reading it. |
 | `IMOQ_TEST_QUEST_SAVES=FILE` | Once a character is loaded, the quests of every save FILE lists (a line each: `.../volN_gGGG/dhdata01`, the runner's story saves), logged after `[quests] SAVE`, up to `every save done`. A UI mod must be on; `--quick-start 1 --frames 60` is enough. |
 | `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
 | `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |

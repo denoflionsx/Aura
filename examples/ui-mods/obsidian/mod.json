@@ -1,6 +1,6 @@
 {
   "name": "Obsidian",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "New: a quest log (O) and a tracker with what the story wants next."
+  "notes": "New: the town's traders (N), who is here and what they offer; the Word List says where its keywords come from."
 }

@@ -16,7 +16,7 @@ settings.default{
   minimap = true, hotbar = true, databar = true, combat_text = true, nameplates = true,
   meter = true, toasts = true, zone_text = true, chat = true,
   replace_personal = true, replace_gate = true, replace_options = true, replace_tutorial = true, model_portraits = true, status_effects = false, hidden_effects = "", merchant = true, gate = true,
-  dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, spring = true, questions = true, loot = true, status_glow = true, register = true, replace_menus = true, effects_enemies_only = false, combat_ids = false, quest_tracker = true,
+  dialog = true, dialog_scenes = true, storage = true, save_window = true, box_window = true, bubbles = true, trade_window = true, orders = true, tutorial = true, grunty = true, spring = true, questions = true, loot = true, status_glow = true, register = true, replace_menus = true, effects_enemies_only = false, combat_ids = false, quest_tracker = true, trader_offers = true, traders_affordable = false,
   -- parts' own options
   map_zoom = 1.6, map_size = 200, map_square = true,
   text_size = 18, text_crits = 1.6,
@@ -470,4 +470,4 @@ function O.toast(text, color, icon)
 end
 
 -- The windows' shown/hidden toggles that the data bar and menus flip (not saved: they start closed).
-O.open = { bags = false, character = false, log = false, options = false, quests = false }
+O.open = { bags = false, character = false, log = false, options = false, quests = false, traders = false }

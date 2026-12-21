@@ -51,6 +51,9 @@ local function micro_items()
     { "Restart", function() game.restart() end, false, "Restart the game from its start (the game asks first)" },
     { "Quit", function() game.quit() end, false, "Quit the game (the game asks first)" },
   }
+  if game.place and game.place.kind == "town" then
+    table.insert(items, 3, { "Traders", function() O.open.traders = not O.open.traders end, O.open.traders, "Who trades in this town, and what for" .. hk("traders") })
+  end
   return items
 end
 

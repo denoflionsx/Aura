@@ -544,6 +544,7 @@ local function keyword_line(g, w, color)
   if ui.is_item_hovered() then
     if ui.begin_tooltip() then
       ui.text("Warp to " .. (g.server_name or "") .. " " .. table.concat(w, " "))
+      if w.note then ui.text_colored(settings.accent, w.note) end
       status_grid(w, O.s)
       ui.end_tooltip()
     end
@@ -731,7 +732,15 @@ local function gate_menu()
         end
       elseif gate_tab == 3 then
         if #g.events == 0 then ui.text_disabled("No keywords from the story yet.") end
-        for _, w in ipairs(g.events) do keyword_line(g, w, O.C.drain) end
+        for _, w in ipairs(g.events) do
+          keyword_line(g, w, O.C.drain)
+          if w.note then -- (where the keywords come from, as the game's Word List tells)
+            ui.push_text_wrap(0)
+            ui.text_colored(O.C.dim, w.note)
+            ui.pop_text_wrap()
+            ui.spacing()
+          end
+        end
       elseif gate_tab == 4 then
         if #g.recent == 0 then ui.text_disabled("No warps from this server yet.") end
         for _, w in ipairs(g.recent) do keyword_line(g, w) end

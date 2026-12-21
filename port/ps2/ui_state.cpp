@@ -95,6 +95,35 @@ extern "C" int imoq_ui_quests_get(imoq_ui_quests* out)
 }
 
 namespace {
+std::atomic<long long> g_traders_wanted { 0 };
+std::shared_ptr<const imoq_ui_traders> g_traders; // (g_mutex)
+} // namespace
+
+extern "C" int imoq_ui_traders_wanted(void)
+{
+    return now_ms() - g_traders_wanted.load(std::memory_order_relaxed) <= 1000;
+}
+
+extern "C" void imoq_ui_traders_set(const imoq_ui_traders* t)
+{
+    HostAllocScope host_alloc;
+    std::shared_ptr<const imoq_ui_traders> next = std::make_shared<imoq_ui_traders>(*t);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_traders.swap(next); // (the old one freed after the lock)
+}
+
+extern "C" int imoq_ui_traders_get(imoq_ui_traders* out)
+{
+    g_traders_wanted.store(now_ms(), std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_traders || !g_traders->valid) {
+        return 0;
+    }
+    *out = *g_traders;
+    return 1;
+}
+
+namespace {
 std::atomic<unsigned> g_hud_hidden { 0 };
 std::atomic<unsigned long long> g_fx_hidden { 0 }, g_fx_hidden_party { 0 };
 std::atomic<int> g_dialog_req { 0 };

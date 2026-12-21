@@ -247,7 +247,7 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
             lua_rawseti(L, -2, col + 1);
         }
         lua_setfield(L, -2, "words");
-        auto triples = [&](const char (*rows)[3][24], int count, const char* field) {
+        auto triples = [&](const char (*rows)[3][24], int count, const char* field, const char (*notes)[160] = nullptr) {
             lua_createtable(L, count, 0);
             for (int k = 0; k < count; k++) {
                 lua_createtable(L, 3, 0);
@@ -255,12 +255,15 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
                     lua_pushstring(L, rows[k][w]);
                     lua_rawseti(L, -2, w + 1);
                 }
+                if (notes && notes[k][0]) {
+                    set_str(L, "note", notes[k]);
+                }
                 lua_rawseti(L, -2, k + 1);
             }
             lua_setfield(L, -2, field);
         };
         triples(s.gate_records, s.gate_record_count < 20 ? s.gate_record_count : 20, "recent");
-        triples(s.gate_events, s.gate_event_count < 64 ? s.gate_event_count : 64, "events");
+        triples(s.gate_events, s.gate_event_count < 64 ? s.gate_event_count : 64, "events", s.gate_event_notes);
         lua_newtable(L); // (Other Servers: the root towns Kite may warp to now)
         for (int k = 0, n = 0; k < 5; k++) {
             if (s.gate_towns >> k & 1) {
@@ -887,6 +890,65 @@ void build_quests(lua_State* L, const imoq_ui_state&)
     lua_setfield(L, -2, "quests");
 }
 
+// game.town_traders (port/game/ui_state.cpp traders_poll): empty outside a town, and at the first read.
+void build_town_traders(lua_State* L, const imoq_ui_state&)
+{
+    static imoq_ui_traders t; // (one thread: the overlay's)
+    if (!imoq_ui_traders_get(&t)) {
+        t.count = 0;
+    }
+    lua_createtable(L, t.count, 0);
+    for (int i = 0; i < t.count; i++) {
+        const imoq_ui_trader& o = t.list[i];
+        lua_createtable(L, 0, 8);
+        set_int(L, "id", o.id);
+        set_str(L, "name", o.name);
+        set_bool(L, "in_view", o.in_view != 0);
+        set_bool(L, "fixed", o.fixed != 0);
+        if (o.key) {
+            set_int(L, "key", o.key);
+            set_num(L, "distance", o.distance);
+            lua_createtable(L, 0, 3);
+            set_num(L, "x", o.pos[0]);
+            set_num(L, "y", o.pos[1]);
+            set_num(L, "z", o.pos[2]);
+            lua_setfield(L, -2, "pos");
+        }
+        lua_createtable(L, o.offer_count, 0);
+        for (int k = 0; k < o.offer_count; k++) {
+            const auto& f = o.offers[k];
+            lua_createtable(L, 0, 6);
+            set_str(L, "name", f.name);
+            set_int(L, "category", f.category);
+            set_int(L, "id", f.id);
+            set_int(L, "count", f.count);
+            set_bool(L, "affordable", f.affordable != 0);
+            if (o.fixed) {
+                lua_createtable(L, 3, 0);
+                int w = 0;
+                for (int n = 0; n < 3; n++) {
+                    if (f.need_category[n] >= 0) {
+                        lua_createtable(L, 0, 4);
+                        set_str(L, "name", f.need_name[n]);
+                        set_int(L, "category", f.need_category[n]);
+                        set_int(L, "id", f.need_id[n]);
+                        set_int(L, "count", f.need_count[n]);
+                        lua_rawseti(L, -2, ++w);
+                    }
+                }
+                lua_setfield(L, -2, "wants");
+            }
+            else {
+                set_int(L, "worth", f.worth);
+            }
+            lua_rawseti(L, -2, k + 1);
+        }
+        lua_setfield(L, -2, "offers");
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "town_traders");
+}
+
 void build_shop_gate(lua_State* L, const imoq_ui_state& s)
 {
     push_shop_gate(L, s);
@@ -912,6 +974,7 @@ const Section kSections[] = {
     { "area_info", build_key_items },
     { "members", build_members },
     { "quests", build_quests },
+    { "town_traders", build_town_traders },
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
     { "map", build_map },

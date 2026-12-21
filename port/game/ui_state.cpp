@@ -27,6 +27,7 @@
 #include "pc_input.h"
 #include "source/skilltbl.h"
 #include "source/enemy.h"
+#include "source/enetable.h"
 #include "source/boss.h"
 
 ccChar* PC_SortRoot(); // below: the sorted target list, or null while out of date
@@ -54,6 +55,7 @@ int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party sl
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
 int PC_UiTradeWorth(int code); // menu.cpp: one of Kite's items' worth to the trade's partner
+int PC_UiTraderOffers(int npc, int* codes, int* counts, int* worths, int (*needs)[3][2], int* affordable, int* fixed); // menu.cpp: what a town NPC offers now
 int PC_UiTutorialStep(int* button, int* row, int* page); // port/game/ui_actions.cpp: the tutorial's step
 extern "C" int imoq_mc_card_info(int port, int* free_kb); // port/ps2/libmc.cpp
 int PC_UiGruntyFill(ccChar** who, short* growth, int* foods, int* counts, short (*effects)[6]); // menu.cpp: game.grunty
@@ -224,6 +226,9 @@ void short_text(char* dst, const char* src)
     dst[23] = 0;
 }
 
+void message_utf8(char* out, int cap, const char* m, int count); // below
+constexpr int kGateNotes = 133; // gateWordListMsg's length (menumsg_text.inc): by event area
+
 // The Chaos Gate's lists (menu.cpp GtNewMenu, GtRecordMenu, GtListMenu).
 // A word's gate STATUS rows (bit n: Field Type, Dungeon, Weather, Ground Level, Structures, Area
 // Level, Monsters, Items, Magic Portals: its parameter isn't 0xFF) and its priority.
@@ -298,6 +303,17 @@ void fill_gate(imoq_ui_state* s)
         s->gate_event_ids[n][0] = (short)worldman->GetWordParamID(e->wordA);
         s->gate_event_ids[n][1] = (short)worldman->GetWordParamID(e->wordB);
         s->gate_event_ids[n][2] = (short)worldman->GetWordParamID(e->wordC);
+        // (its help, three lines in a row, as one sentence; the table's first 13 are place holders)
+        char* note = s->gate_event_notes[n];
+        note[0] = 0;
+        const char* line = a >= 13 && a < kGateNotes ? gateWordListMsg[a] : 0;
+        for (int l = 0, at = 0; line && l < 3 && *line; l++, line += strlen(line) + 1) {
+            if (at && note[at - 1] != ' ' && at < (int)sizeof s->gate_event_notes[n] - 1) {
+                note[at++] = ' ';
+            }
+            message_utf8(note + at, (int)sizeof s->gate_event_notes[n] - at, line, -1);
+            at += (int)strlen(note + at);
+        }
     }
 }
 
@@ -1378,6 +1394,89 @@ void PC_UiPickup(int code, int source, int quick)
     imoq_ui_pickup_push(&p);
 }
 
+// game.town_traders, while a mod reads it: whom the game drew for this visit (evmng.cpp
+// ccRegisterRandomNpc), by number. Those walking about are on Action's lists only while Kite is near
+// (rtownnpc.cpp normalMode: 4400), before that they have no place worth telling; those who stand
+// talking in a group are on them at any distance.
+static void traders_poll(ccChar* kite)
+{
+    static const bool log = getenv("IMOQ_LOG_TRADERS") != nullptr;
+    static int wait;
+    static imoq_ui_traders t, last;
+    if (!log && !imoq_ui_traders_wanted()) {
+        wait = 0;
+        return;
+    }
+    if (--wait > 0) {
+        return;
+    }
+    wait = 10;
+    t = {};
+    t.valid = saveData && game && eventMng && kite;
+    for (int i = 0; t.valid && game->area == 0 && i < 16; i++) {
+        int id = eventMng->registNpc[i];
+        if (id < 0) {
+            continue;
+        }
+        imoq_ui_trader& o = t.list[t.count++];
+        o.id = (short)id;
+        copy_name(o.name, ccGetNpcParam(id)->base.name);
+        ccChar* roots[2] = { cmndPcRoot, cmndObjRoot };
+        for (ccChar* root : roots) {
+            for (ccChar* c = root; c && !o.key; c = c->GetCmndLink()) {
+                if (c->base && c->base->id == id && (c->base->type & 0x02000018)) {
+                    float dx = c->pos[0] - kite->pos[0], dy = c->pos[1] - kite->pos[1], dz = c->pos[2] - kite->pos[2];
+                    o.key = imoq_ui_key(c);
+                    memcpy(o.pos, c->pos, sizeof o.pos);
+                    o.distance = sqrtf(dx * dx + dy * dy + dz * dz);
+                    o.in_view = o.distance < 4400.0f;
+                }
+            }
+        }
+        int codes[16], counts[16], worths[16], needs[16][3][2], affordable[16], fixed = 0;
+        o.offer_count = (short)PC_UiTraderOffers(id, codes, counts, worths, needs, affordable, &fixed);
+        o.fixed = (short)fixed;
+        for (int k = 0; k < o.offer_count; k++) {
+            auto& f = o.offers[k];
+            f.category = (short)(codes[k] >> 16);
+            f.id = (short)(codes[k] & 0xFFFF);
+            f.count = (short)counts[k];
+            f.worth = worths[k];
+            f.affordable = (short)affordable[k];
+            copy_name(f.name, ccGetItemName(f.category, f.id));
+            for (int n = 0; n < 3; n++) {
+                bool want = needs[k][n][0] >= 0;
+                f.need_category[n] = (short)(want ? needs[k][n][0] >> 16 : -1);
+                f.need_id[n] = (short)(want ? needs[k][n][0] & 0xFFFF : -1);
+                f.need_count[n] = (short)needs[k][n][1];
+                if (want) {
+                    copy_name(f.need_name[n], ccGetItemName(f.need_category[n], f.need_id[n]));
+                }
+            }
+        }
+    }
+    if (memcmp(&t, &last, sizeof t) == 0) {
+        return;
+    }
+    bool drawn = t.count != last.count;
+    for (int i = 0; i < t.count && !drawn; i++) {
+        drawn = t.list[i].id != last.list[i].id || t.list[i].in_view != last.list[i].in_view || t.list[i].offer_count != last.list[i].offer_count;
+    }
+    last = t;
+    imoq_ui_traders_set(&t);
+    if (log && drawn) {
+        printf("[traders] %d in town\n", t.count);
+        for (int i = 0; i < t.count; i++) {
+            const imoq_ui_trader& o = t.list[i];
+            printf("[traders]   %d %s%s%s:", o.id, o.name, o.in_view ? " (in view)" : "", o.fixed ? " (fixed)" : "");
+            for (int k = 0; k < o.offer_count; k++) {
+                printf(" %s x%d %d%s", o.offers[k].name, o.offers[k].count, o.offers[k].worth, o.offers[k].affordable ? "+" : "");
+            }
+            printf("\n");
+        }
+    }
+}
+
 void game_ui_state(imoq_ui_state* s)
 {
     g_cond_pass++;
@@ -1518,6 +1617,7 @@ void game_ui_state(imoq_ui_state* s)
     if (!pcLivePlayer || kite != static_cast<ccChar*>(pcLivePlayer)) {
         kite = 0;
     }
+    traders_poll(kite);
     for (int i = 0; i < IMOQ_UI_PARTY; i++) {
         ccChar* c = i == 0 ? kite : ccPartyManager.memberChar[i];
         if (!c) {

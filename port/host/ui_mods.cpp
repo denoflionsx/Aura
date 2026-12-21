@@ -2131,7 +2131,7 @@ end)
                                              "      if clicks == 3 then log('sell here', menu.act('sell', drink, 2)) end\n"
                                              "      if clicks == 4 then log('sell', menu.act('sell', drink, 2)) end\n"
                                              "      if clicks == 5 then log('gate page', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
-                                             "      if clicks == 6 then log('gate unknown', menu.act('gate', 'Hidden', 'Nowhere', 'Holy Ground')) end\n"
+                                             "      if clicks == 6 then log('gate note', #game.gate.events[1], game.gate.events[1].note) log('gate unknown', menu.act('gate', 'Hidden', 'Nowhere', 'Holy Ground')) end\n"
                                              "      if clicks == 7 then log('gate', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
                                              "      if clicks == 8 then log('gate event', menu.act('gate', 'Lonely', 'Silent', 'Field')) end\n"
                                              "      if clicks == 9 then log('town no', menu.act('gate_town', 2)) end\n"
@@ -2164,6 +2164,7 @@ end)
                                              " log('storage over', menu.can('withdraw', last, 8)) end\n"
                                              "      if clicks == 22 then local m = game.members log('members', #m, m[20].id, m[20].name, menu.can('party_add', m[19])) log('member', menu.can('party_add', 20)) end\n"
                                              "      if clicks == 23 then local q = game.quests local t = q[1].tasks log('quests', #q, #q.done, q[1].kind, q[1].title, #t, t[1].kind, t[1].text, t[1].done, t[2].server_name, t[2].words[3], q[2].title, q.done[1].id) end\n"
+                                             "      if clicks == 24 then local t = game.town_traders local a, b = t[1], t[2] log('traders', #t, a.name, a.in_view, a.distance, a.offers[1].name, a.offers[1].worth, a.offers[1].affordable, b.in_view, b.distance, b.fixed, b.offers[1].wants[1].name, b.offers[1].wants[1].count, b.offers[1].worth) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2222,12 +2223,14 @@ end)
             std::snprintf(ast.gate_events[0][k], sizeof ast.gate_events[0][k], "%s", event[k]);
             ast.gate_event_ids[0][k] = (short)(101 * (k + 1));
         }
+        std::snprintf(ast.gate_event_notes[0], sizeof ast.gate_event_notes[0], "From a mail.");
         ast.gate_event_count = 1;
         click();
         check(logged("acts: gate page\tfalse\tnot on the first page") && queued.size() == 2, "menu.act(\"gate\"): only from the gate's first page");
         ast.menu_type = 28;
         ast.menu_parent = -1;
         click();
+        check(logged("acts: gate note\t3\tFrom a mail."), "game.gate.events: the story's keywords, with where they come from");
         check(logged("acts: gate unknown\tfalse\tunknown words") && queued.size() == 2, "menu.act(\"gate\"): only words the gate lists");
         click();
         check(logged("acts: gate\ttrue") && queued.size() == 3 && queued[2].kind == IMOQ_ACT_GATE && queued[2].words[0] == 10 && queued[2].words[1] == 20
@@ -2431,6 +2434,25 @@ end)
                 "game.quests: the open ones with their tasks, and the finished ones");
             tq = {};
             imoq_ui_quests_set(&tq);
+            static imoq_ui_traders tt; // (the game's part: port/game/ui_state.cpp)
+            tt = {};
+            tt.valid = 1, tt.count = 2;
+            for (int i = 0; i < 2; i++) {
+                std::snprintf(tt.list[i].name, sizeof tt.list[i].name, "Trader%d", i + 1);
+                std::snprintf(tt.list[i].offers[0].name, sizeof tt.list[i].offers[0].name, "Offer%d", i + 1);
+                tt.list[i].offer_count = tt.list[i].offers[0].count = 1;
+            }
+            tt.list[0].in_view = 1, tt.list[0].key = 7, tt.list[0].distance = 2.5f, tt.list[0].offers[0].worth = 900, tt.list[0].offers[0].affordable = 1;
+            tt.list[1].fixed = 1;
+            tt.list[1].offers[0].need_category[1] = tt.list[1].offers[0].need_category[2] = -1;
+            tt.list[1].offers[0].need_category[0] = 3, tt.list[1].offers[0].need_count[0] = 2;
+            std::snprintf(tt.list[1].offers[0].need_name[0], sizeof tt.list[1].offers[0].need_name[0], "Axe");
+            imoq_ui_traders_set(&tt);
+            click();
+            check(logged("acts: traders\t2\tTrader1\ttrue\t2.5\tOffer1\t900\ttrue\tfalse\tnil\ttrue\tAxe\t2\tnil") && imoq_ui_traders_wanted(),
+                "game.town_traders: who's in town, what they offer and want");
+            tt = {};
+            imoq_ui_traders_set(&tt);
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

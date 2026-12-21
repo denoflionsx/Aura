@@ -13,12 +13,13 @@
     }
   },
   "obsidian": {
-    "version": "1.0.3",
-    "sha256": "a8a2b43713b914dfb054ec92409a1c3a8e32aff170b4845a6cd8ef24127d13d3",
+    "version": "1.0.4",
+    "sha256": "cf01a8e828ab15439bd6be2b9f977aec95f7c1aed4628e7304cbe9a5034ba80b",
     "earlier": {
       "1.0.0": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27",
       "1.0.1": "782753289bb3cec8c1367565d16041eca70a7064925f5ac9ef765f2433befcdc",
-      "1.0.2": "276564d8325e17cccb9e18c0fa7cee85e6cd250c4a2f7e54be60cad334c70f4c"
+      "1.0.2": "276564d8325e17cccb9e18c0fa7cee85e6cd250c4a2f7e54be60cad334c70f4c",
+      "1.0.3": "a8a2b43713b914dfb054ec92409a1c3a8e32aff170b4845a6cd8ef24127d13d3"
     }
   }
 }
