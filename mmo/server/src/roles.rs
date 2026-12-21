@@ -107,7 +107,7 @@ const COMMANDS: [(&str, Role, &str); 27] = [
     ("backup", Role::Admin, "backs the data up now"),
     ("stop", Role::Admin, "[SECONDS]"),
     ("restart", Role::Admin, "[SECONDS] (stops and starts again; a minute's warning unless you say)"),
-    ("update", Role::Admin, "check (looks for a newer version), or [SECONDS] (installs it and restarts)"),
+    ("update", Role::Admin, "check (looks for a newer version), [SECONDS] (installs it and restarts), or auto [SECONDS|off] (new versions go in by themselves)"),
     ("cancel", Role::Admin, "takes a stop, restart or update back"),
 ];
 

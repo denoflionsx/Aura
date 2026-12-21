@@ -8,6 +8,7 @@
 
 #include "host/config_file.h"
 #include "host/host.h"
+#include "host/own_server.h"
 #include "net/online.h"
 
 #include <atomic>
@@ -33,7 +34,7 @@ std::atomic<bool> g_waiting { false }; // a join started, not yet accepted: the 
 // A join under way: started (here, --join, the overlay), neither accepted nor ended yet.
 bool joining(const online::Status& st)
 {
-    return st.active && !st.host && !st.connected && st.failed.empty();
+    return st.active && !st.connected && st.failed.empty();
 }
 
 // The sign-in's rows, in order: offline; Online now (the lobby's list: the official server first,
@@ -44,7 +45,7 @@ const int kFixedRows = 5;
 const int kMaxGames = 16 - kFixedRows; // all of them when they fit; past that a page of one fewer, and More
 std::atomic<int> g_first { 0 }; // the list's first game shown (More moves it on a page)
 // Where the last join came from (the list, or an address): that row's value shows how it went.
-enum JoinFrom { kFromList, kFromAddress };
+enum JoinFrom { kFromList, kFromAddress, kFromHost };
 std::atomic<int> g_join_from { kFromList };
 int join_cursor(); // (the row of the last join, to put the cursor back on)
 
@@ -327,7 +328,7 @@ int sign_in_index(SignIn what)
 
 int join_cursor()
 {
-    return sign_in_index(g_join_from.load() == kFromAddress ? kAddress : kList);
+    return sign_in_index(g_join_from.load() == kFromAddress ? kAddress : g_join_from.load() == kFromHost ? kHost : kList);
 }
 
 // The lobby the sign-in lists games from: imoq.ini's (none when the player cleared it), else the
@@ -349,7 +350,7 @@ std::string join_status(JoinFrom from)
         return g_join_note;
     }
     online::Status st = online::status();
-    return joining(st) ? std::string(TRG("world.joining", "Joining...")) : !st.host && !st.failed.empty() ? st.failed : "";
+    return joining(st) ? (from == kFromHost ? std::string(TRG("world.starting", "Starting...")) : std::string(TRG("world.joining", "Joining..."))) : !st.failed.empty() ? st.failed : "";
 }
 
 // Joins a server by its address (Join by address's value shows how it goes): the default port
@@ -362,7 +363,6 @@ int join(std::string addr)
         g_join_note.clear();
     }
     net::Config c = online::defaults();
-    c.host = false;
     c.lobby_session = 0;
     c.port = net::kDefaultPort;
     size_t colon = addr.find("://") == std::string::npos ? addr.rfind(':') : std::string::npos;
@@ -407,7 +407,7 @@ extern "C" void imoq_dt_world_begin(void)
     online::Status st = online::status();
     online::Slots s = online::slots();
     g_screen = kSignIn;
-    if (st.active && !st.host) { // (--join or the overlay's join: its status on its row, the list's for a lobby game)
+    if (st.active) { // (--join or the overlay's join: its status on its row, the list's for a lobby game)
         const bool lobby = st.port == 0 && st.address.find("://") == std::string::npos; // ("Name's session")
         g_join_from = lobby ? kFromList : kFromAddress;
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -416,7 +416,7 @@ extern "C" void imoq_dt_world_begin(void)
         }
     }
     // (--join's session still trying, or its characters not here yet: wait for it here)
-    g_waiting = joining(st) || (st.connected && !st.host && st.failed.empty() && s.state == 1);
+    g_waiting = joining(st) || (st.connected && st.failed.empty() && s.state == 1);
     if (s.state >= 2) {
         if (s.state == 3) {
             online::slot_list(); // (its levels as they are now)
@@ -440,11 +440,12 @@ extern "C" int imoq_dt_world_skip(void)
     if (slots == 1 || slots == 2 || (slots == 3 && !by_itself())) {
         return 0;
     }
-    if (g_alone.load()) {
+    static const bool test_alone = std::getenv("IMOQ_TEST_ALONE") != nullptr; // (testing: Offline chosen)
+    if (g_alone.load() || test_alone) {
         return 1;
     }
     online::Status st = online::status();
-    return st.active && st.failed.empty() && (st.host || st.connected) ? 1 : 0; // (ended: failed says why)
+    return st.active && st.failed.empty() && st.connected ? 1 : 0; // (ended: failed says why)
 }
 
 // Go on to The World: chosen, or a join waited for has been accepted (one that ends instead stays
@@ -466,6 +467,12 @@ extern "C" int imoq_dt_world_result(void)
         }
         else if (!joining(st)) {
             g_waiting = false;
+        }
+        else if (g_join_from.load() == kFromHost && !host::own_server_running()) { // (it ended: its log says why)
+            g_waiting = false;
+            online::stop();
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
         }
     }
     return g_result.load();
@@ -543,8 +550,13 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
         copy(label, label_size, TRG("world.host_a_game", "Host a game"));
 #ifdef __EMSCRIPTEN__
         copy(value, value_size, TRG("world.not_in_a_browser", "not in a browser")); // (no UDP: the Windows or Linux game hosts)
+#elif defined(__ANDROID__)
+        copy(value, value_size, TRG("world.not_on_a_phone", "not on a phone")); // (no server runs beside the app)
 #else
-        copy(value, value_size, !g_note.empty() ? g_note : std::string(TRG("world.from_this_pc", "from this PC")));
+        {
+            std::string status = join_status(kFromHost);
+            copy(value, value_size, !g_note.empty() ? g_note : !status.empty() ? status : std::string(TRG("world.from_this_pc", "from this PC")));
+        }
 #endif
         return;
     case kAddress: {
@@ -685,12 +697,17 @@ extern "C" int imoq_dt_world_step(int i)
         return 1;
     }
     case kHost:
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_note.clear();
+        }
         if (!online::host_session()) {
             std::lock_guard<std::mutex> lock(g_mutex);
             g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
             return 1;
         }
-        g_result = 1;
+        g_join_from = kFromHost; // (in once the server takes us)
+        g_waiting = true;
         return 1;
     case kAddress:
     case kLobby:

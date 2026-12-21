@@ -1,11 +1,26 @@
 //! `imoq_mmo --build-base DISC [OUT]`: the server's base (its game data) from the admin's own
-//! disc image, a zip of only what the server reads (imoq_data::disc).
+//! disc image (or the game's own base.zip, unpacked from it), a zip of only what the server reads (imoq_data::disc).
 
 use imoq_data::{disc, files, Tables};
 use std::path::Path;
 
 /// The base a server started without `--base` reads.
 pub const DEFAULT: &str = "base.zip";
+
+/// The base to read: a player's own game's base.zip has one made from it beside the server's data
+/// (once: a few seconds), any other is used as it is.
+pub fn usable(base: &Path, data: &Path) -> Result<std::path::PathBuf, String> {
+    let iso = base.extension().is_some_and(|e| e.eq_ignore_ascii_case("iso"));
+    if !base.is_file() || !iso && disc::GameBase::open(base).is_none() {
+        return Ok(base.to_path_buf());
+    }
+    let made = data.join("server-base.zip");
+    if disc::check(&made).is_err() {
+        std::fs::create_dir_all(data).map_err(|e| format!("{}: {e}", data.display()))?;
+        run(base, &made)?;
+    }
+    Ok(made)
+}
 
 pub fn run(from: &Path, out: &Path) -> Result<(), String> {
     if !out.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
@@ -15,9 +30,9 @@ pub fn run(from: &Path, out: &Path) -> Result<(), String> {
     if out.exists() && !files::Zip::open(out).is_ok_and(|z| z.names().any(|n| n == disc::MARK)) {
         return Err(format!("{} is there already and isn't a server's base: name another file", out.display()));
     }
-    let (path, mut iso) = disc::find(from)?;
+    let (path, mut source) = disc::Source::find(from)?;
     println!("reading {}", path.display());
-    let made = disc::build(&mut iso, &imoq_world::boss::archives(), &mut |line| println!("{line}"))?;
+    let made = disc::build(&mut source, &imoq_world::boss::archives(), &mut |line| println!("{line}"))?;
     // written beside it, read back, then put in its place
     let new = out.with_extension(format!("{}.zip", std::process::id()));
     let written = (|| {

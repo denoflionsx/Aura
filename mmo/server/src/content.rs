@@ -121,7 +121,8 @@ pub fn of(base: &Path, mods: &[std::path::PathBuf]) -> Option<Content> {
         if files.is_empty() {
             continue;
         }
-        names.push(m.file_name().map_or_else(|| m.display().to_string(), |n| n.to_string_lossy().into_owned()));
+        let name = m.file_name().map_or_else(|| m.display().to_string(), |n| n.to_string_lossy().into_owned());
+        names.push(name);
         let folder: String = files.iter().map(|(p, h, _)| format!("{p}\t{h}\n")).collect();
         let zip: String = files.iter().map(|(p, _, z)| format!("{p}\t{z}\n")).collect();
         // (each mod either way: 2^n, n the server's shared mods, few)

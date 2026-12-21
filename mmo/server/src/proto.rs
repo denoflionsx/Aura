@@ -98,6 +98,8 @@ pub const SERVER_STORY: u8 = 8;
 pub const SERVER_SLOTS: u8 = 16;
 /// A new character must be a New Game's (`--fresh-characters`): their game says so beforehand.
 pub const SERVER_FRESH: u8 = 32;
+/// Players keep their own saves, and their games show them: their stories run here from those.
+pub const SERVER_SHOW: u8 = 64;
 
 /// A party's note (kind, then its record): the story's are the server's to its players (7d).
 pub const K_MEMBER: u8 = 19;
@@ -209,6 +211,8 @@ pub const UP_FIRST: u8 = 0;
 pub const UP_SAVE: u8 = 1;
 /// A save the game sends by itself as what the character has changes.
 pub const UP_AUTO: u8 = 2;
+/// Their own save, shown to a server that keeps none (`SERVER_SHOW`), for their story to run there.
+pub const UP_SHOW: u8 = 3;
 /// A save: Infection's file (0x8530 bytes) plus the port's extensions, in parts of 1000.
 pub const CHAR_PART: usize = 1000;
 pub const CHAR_FILE_MIN: usize = 0x8530;

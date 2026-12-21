@@ -2832,8 +2832,13 @@ from scripts, nor `on("chat")`.
    load has passed it (flags only); a member's hit landing on a boss, and heals or conditions
    from one player on another, live (the test runs need the server's mercy, so nobody is hurt).
 3. **Story coverage, live:** G2-G4 and G30-G317 passed against it; G1 and G5-G29 too
-   since (8g above, 2026-12-10), but not the Super-ROM side quests past Vol. 1 (`port_test.py`'s side-quest tests; Vol. 1's passed, 8g),
-   which the engine server plays as the game does.
+   since (8g above, 2026-12-10), and the Super-ROM side quests past Vol. 1
+   on 2026-12-21 (S360 with its high-evasion enemies made hittable: the runner only uses a sword;
+   S267-S275 with Vol. 2's key items from `give`).
+   Found by them: a story kept only by its player wasn't run with `no-keep` (kServerShow), and an
+   event's portal made while a scene warps went to the place being left (S163's ghost town:
+   `story_moved_on`), and a given key item reached the story only with the next save (`key_item_gained`). A PASS of the runner doesn't show a reward taken back: look for "taken back" in the
+   server's log.
 4. ~~**Saves judged less**~~: done 2026-12-10 (8f below): uploads are judged as the engine's
    `PC_CharacterCheck` judges them.
 5. ~~**One process:** a panic anywhere ends every player's session~~: done 2026-12-10 (8e

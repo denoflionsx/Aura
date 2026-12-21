@@ -297,7 +297,7 @@ std::string report_context()
     out += scene;
     online::Status st = online::status();
     if (st.active) {
-        out += std::string("Online: ") + (st.host ? "hosting" : st.connected ? "joined" : "joining") + (st.failed.empty() ? "" : " (ended: " + st.failed + ")") + "; " +
+        out += std::string("Online: ") + (st.own_server ? "hosting" : st.connected ? "joined" : "joining") + (st.failed.empty() ? "" : " (ended: " + st.failed + ")") + "; " +
             std::to_string(st.peers.size()) + " other(s):";
         for (const net::PeerInfo& p : st.peers) {
             out += " " + std::to_string(p.id) + " " + p.name + (p.rtt_ms >= 0 ? " " + std::to_string(p.rtt_ms) + " ms" : "") + ";";

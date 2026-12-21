@@ -13,9 +13,9 @@
 // packet seen from the other side plus the 32 before it (ack bits). A reliable message is
 // resent until a packet carrying it is acknowledged, and is delivered in id order.
 //
-// With a lobby (Config::lobby), the same socket also talks to the lobby server (net/lobby.h): a
-// host lists its session there, a guest asks it for the host's address before connecting. The
-// lobby server itself is mmo/net (imoq_mmo_lobby).
+// The game only joins: hosts are servers (mmo/net's Host, in imoq_mmo; a player who hosts has one
+// running beside the game: host/own_server.h). With a lobby (Config::lobby), the same socket also
+// asks the lobby server (net/lobby.h; mmo/net's imoq_mmo_lobby) for the host's address first.
 #include "net/net.h"
 #include "net/lobby.h"
 #include "imoq_version.h" // (generated: cmake/version.cmake)
@@ -62,19 +62,6 @@ using socket_t = int;
 constexpr socket_t kNoSocket = -1;
 #endif
 
-
-// Versions: games and servers meet only those built from the same commit (an older or newer one
-// is refused at CONNECT, with both named). A build without one (no git, or a game from before this
-// was sent) isn't checked here: the online build (net.h Config::build) turns those away.
-static bool version_meets(const std::string& theirs)
-{
-    return theirs.empty() || std::string(IMOQ_VERSION).empty() || theirs == IMOQ_VERSION;
-}
-static std::string version_refusal(const char* who, const std::string& theirs)
-{
-    return PC_LocFormat(TRG("net.different_game_version_yours_is_update", "different game version: {0} {1}, yours is {2}. Update the game (in a browser, reload the page)"),
-        { who, std::string(IMOQ_VERSION).substr(0, 7), theirs.substr(0, 7) });
-}
 namespace net {
 
 #ifdef __EMSCRIPTEN__
@@ -313,23 +300,6 @@ bool resolve(const std::string& text, uint16_t default_port, sockaddr_in* out)
     return true;
 }
 
-// The address of this machine on the network that reaches to (its LAN address), 0 if unknown.
-uint32_t local_address_toward(const sockaddr_in& to)
-{
-    socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == kNoSocket) {
-        return 0;
-    }
-    uint32_t ip = 0;
-    sockaddr_in me {};
-    socklen_t len = sizeof(me);
-    if (connect(s, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) == 0 && getsockname(s, reinterpret_cast<sockaddr*>(&me), &len) == 0) {
-        ip = ntohl(me.sin_addr.s_addr);
-    }
-    close_socket(s);
-    return ip;
-}
-
 sockaddr_in make_addr(uint32_t ip, uint16_t port)
 {
     sockaddr_in a {};
@@ -360,7 +330,7 @@ struct Session::Impl {
     bool connected = false;
     uint8_t self = 0;
     bool server_run = false; // guest: the host is an mmo server (ACCEPT's kAcceptServerRun)
-    Link links[kMaxPeers]; // host: by guest id; guest: links[0] is the host
+    Link link; // to the host
     std::map<uint8_t, std::string> names; // everyone else in the session, by id
     std::deque<Event> events;
     std::condition_variable event_cv; // Session::wait
@@ -369,11 +339,7 @@ struct Session::Impl {
     // The lobby (cfg.lobby set)
     bool use_lobby = false;
     sockaddr_in lobby_addr {};
-    uint32_t lan_ip = 0;          // host: ours, for players behind the same router
     int64_t last_lobby_ms = 0;    // host: last REGISTER; guest: last JOIN
-    int64_t lobby_seen_ms = -1;   // host: last REGISTERED
-    uint32_t lobby_id = 0;        // host: our listing's id
-    std::string listing_name;     // host: the name listed (set_listing_name); unlisted until set
 #ifdef __EMSCRIPTEN__
     // The browser has no UDP: a guest reaches the server over a WebSocket (the mmo server's
     // ws://host:port/imoq, docs/web.md), one binary message carrying one datagram, both ways. The
@@ -487,24 +453,6 @@ struct Session::Impl {
 
     // ---- links ----
 
-    Link* link_for_peer(uint8_t id)
-    {
-        if (cfg.host) {
-            return id < kMaxPeers && id != kHost && links[id].active ? &links[id] : nullptr;
-        }
-        return links[0].active ? &links[0] : nullptr;
-    }
-
-    Link* link_from(const sockaddr_in& a)
-    {
-        for (Link& l : links) {
-            if (l.active && sockaddr_equal(l.addr, a)) {
-                return &l;
-            }
-        }
-        return nullptr;
-    }
-
     void queue(Link& l, Msg m)
     {
         if (m.reliable) {
@@ -522,46 +470,7 @@ struct Session::Impl {
         event_cv.notify_all();
     }
 
-    // SYS_JOIN: then player u32 (0: a player host has no lasting ids), flags u8 (bit 0: already
-    // in the session, not just arrived)
-    void system_to(Link& l, uint8_t what, uint8_t id, const std::string& name, bool already = false)
-    {
-        Msg m;
-        m.reliable = true;
-        m.from = kHost;
-        m.to = l.id;
-        m.channel = kSystemChannel;
-        Writer w;
-        w.u8(what);
-        w.u8(id);
-        w.str(name);
-        if (what == SYS_JOIN) {
-            w.u32(0);
-            w.u8(already ? 1 : 0);
-        }
-        m.data = std::move(w.b);
-        queue(l, std::move(m));
-    }
-
-    // Host: a guest left (or timed out).
-    void drop_guest(Link& l, const char* why)
-    {
-        uint8_t id = l.id;
-        l = Link {};
-        names.erase(id);
-        for (Link& o : links) {
-            if (o.active) {
-                system_to(o, SYS_LEAVE, id, why);
-            }
-        }
-        Event e;
-        e.type = Event::Left;
-        e.peer = id;
-        e.text = why;
-        emit(std::move(e));
-    }
-
-    // Guest: the session is over.
+    // The session is over.
     void fail(const std::string& why)
     {
         for (auto& [id, name] : names) {
@@ -571,7 +480,7 @@ struct Session::Impl {
             emit(std::move(e));
         }
         names.clear();
-        links[0] = Link {};
+        link = Link {};
         connected = false;
         Event e;
         e.type = Event::Failed;
@@ -585,9 +494,6 @@ struct Session::Impl {
     void deliver(Msg&& m)
     {
         if (m.channel == kSystemChannel) {
-            if (cfg.host) {
-                return; // guests don't send these
-            }
             Reader r { m.data.data(), m.data.size() };
             uint8_t what = r.u8();
             uint8_t id = r.u8();
@@ -623,36 +529,6 @@ struct Session::Impl {
         e.channel = m.channel;
         e.data = std::move(m.data);
         emit(std::move(e));
-    }
-
-    // A message arrived from link l (in order, for reliable ones).
-    void route(Link& l, Msg&& m)
-    {
-        if (cfg.host) {
-            m.from = l.id; // guests can't speak for others
-            if (cfg.guest_filter && !cfg.guest_filter(l.id, m.channel, m.data)) {
-                return; // (neither relayed nor taken here)
-            }
-            uint8_t to = m.to;
-            if (to == kBroadcast || (to != kHost && to < kMaxPeers)) {
-                bool filtered = to == kBroadcast && !m.reliable && cfg.relay_filter;
-                for (Link& o : links) {
-                    if (o.active && &o != &l && (to == kBroadcast || o.id == to) && (!filtered || cfg.relay_filter(m.from, o.id, m.channel, m.data))) {
-                        Msg f;
-                        f.reliable = m.reliable;
-                        f.from = m.from;
-                        f.to = to;
-                        f.channel = m.channel;
-                        f.data = m.data;
-                        queue(o, std::move(f));
-                    }
-                }
-            }
-            if (to != kHost && to != kBroadcast) {
-                return;
-            }
-        }
-        deliver(std::move(m));
     }
 
     void on_ack(Link& l, uint16_t seq, int64_t t)
@@ -725,17 +601,17 @@ struct Session::Impl {
             r.p += len;
             r.n -= len;
             if (!m.reliable) {
-                route(l, std::move(m));
+                deliver(std::move(m));
                 continue;
             }
             if (m.id == l.next_expected) {
                 l.next_expected++;
-                route(l, std::move(m));
+                deliver(std::move(m));
                 for (auto it = l.reliable_in.find(l.next_expected); it != l.reliable_in.end(); it = l.reliable_in.find(l.next_expected)) {
                     Msg next = std::move(it->second);
                     l.reliable_in.erase(it);
                     l.next_expected++;
-                    route(l, std::move(next));
+                    deliver(std::move(next));
                 }
             }
             else if (seq_newer(m.id, l.next_expected)) {
@@ -744,30 +620,10 @@ struct Session::Impl {
         }
     }
 
-    void on_lobby(Reader& r, int64_t t)
+    void on_lobby(Reader& r)
     {
         uint8_t type = r.u8();
-        if (cfg.host) {
-            if (type == LOBBY_REGISTERED) {
-                uint32_t id = r.u32();
-                if (r.ok) {
-                    lobby_id = id;
-                    lobby_seen_ms = t;
-                }
-            }
-            else if (type == LOBBY_PUNCH) {
-                uint32_t ip = r.u32();
-                uint16_t port = r.u16();
-                if (r.ok && !link_from(make_addr(ip, port))) {
-                    Writer w = header(PUNCH);
-                    for (int i = 0; i < 2; i++) {
-                        raw_send(make_addr(ip, port), w.b);
-                    }
-                }
-            }
-            return;
-        }
-        if (connected || links[0].active) {
+        if (connected || link.active) {
             return;
         }
         if (type == LOBBY_JOININFO) {
@@ -775,7 +631,7 @@ struct Session::Impl {
             uint32_t ip = r.u32();
             uint16_t port = r.u16();
             if (r.ok && id == cfg.lobby_session) {
-                Link& h = links[0];
+                Link& h = link;
                 h.active = true;
                 h.id = kHost;
                 // 0: the host is where the lobby is (the lobby runs on its machine or network).
@@ -796,111 +652,14 @@ struct Session::Impl {
         Reader r { p, n };
         uint32_t magic = r.u32();
         if (magic == kLobbyMagic && use_lobby && sockaddr_equal(from, lobby_addr)) {
-            on_lobby(r, t);
+            on_lobby(r);
             return;
         }
         if (magic != kMagic) {
             return;
         }
         uint8_t type = r.u8();
-        Link* l = link_from(from);
-        if (cfg.host) {
-            if (type == CONNECT) {
-                uint16_t proto = r.u16();
-                uint32_t build = r.u32();
-                std::string name = r.str();
-                std::string content, content_mods, version;
-                if (proto == kProtocol) {
-                    content = r.str();
-                    content_mods = r.str();
-                    version = r.str(); // (the commit; once the retired C++ server's instance key)
-                    r.u8(); // ids: how many local ids the guest takes (ours are the session's, < kMaxPeers)
-                }
-                if (!r.ok && proto == kProtocol) {
-                    return;
-                }
-                if (l) { // our ACCEPT was lost
-                    Writer w = header(ACCEPT);
-                    w.u8(l->id);
-                    w.u16(kProtocol);
-                    w.u8(0);
-                    raw_send(from, w.b);
-                    return;
-                }
-                const char* reject = nullptr;
-                std::string reject_text;
-                if (proto != kProtocol || build != cfg.build) {
-                    reject = TRG("net.different_game_version_update_the_game", "different game version: update the game (in a browser, reload the page)");
-                }
-                else if (!version_meets(version)) {
-                    reject_text = version_refusal(TRG("net.the_host_plays", "the host plays"), version);
-                    reject = reject_text.c_str();
-                }
-                else if (content != cfg.content) {
-                    // (named both ways: which mods change the game for whom)
-                    auto named = [](const std::string& m) { return m.empty() ? std::string(TRG("net.none", "none")) : m; };
-                    reject_text = PC_LocFormat(TRG("net.different_game_data_mods_the_host", "different game data: mods the host plays with: {0}; yours: {1}"), { named(cfg.content_mods), named(content_mods) });
-                    reject = reject_text.c_str();
-                }
-                int id = -1, guests = 0;
-                for (int i = 1; i < kMaxPeers; i++) {
-                    if (links[i].active) {
-                        guests++;
-                    }
-                    else if (id < 0) {
-                        id = i;
-                    }
-                }
-                if (!reject && (id < 0 || guests >= kMaxPlayerGuests)) {
-                    reject = TRG("net.the_session_is_full", "the session is full");
-                }
-                if (reject) {
-                    Writer w = header(REJECT);
-                    w.str(reject);
-                    raw_send(from, w.b);
-                    return;
-                }
-                Link& nl = links[id];
-                nl = Link {};
-                nl.active = true;
-                nl.addr = from;
-                nl.id = static_cast<uint8_t>(id);
-                nl.name = name;
-                nl.last_recv_ms = t;
-                Writer w = header(ACCEPT);
-                w.u8(nl.id);
-                w.u16(kProtocol);
-                w.u8(0); // (not server-run: everyone sees everyone, ids are the session's)
-                raw_send(from, w.b);
-                // Tell the newcomer who is here, and everyone else about the newcomer.
-                system_to(nl, SYS_JOIN, kHost, cfg.name, true);
-                for (Link& o : links) {
-                    if (o.active && &o != &nl) {
-                        system_to(nl, SYS_JOIN, o.id, o.name, true);
-                        system_to(o, SYS_JOIN, nl.id, nl.name);
-                    }
-                }
-                names[nl.id] = name;
-                Event e;
-                e.type = Event::Joined;
-                e.peer = nl.id;
-                e.text = name;
-                emit(std::move(e));
-                return;
-            }
-            if (!l) {
-                return;
-            }
-            if (type == DATA) {
-                on_data(*l, r, t);
-            }
-            else if (type == DISCONNECT) {
-                drop_guest(*l, "left");
-            }
-            return;
-        }
-        // Guest
-        if (!sockaddr_equal(from, links[0].addr)) {
+        if (!sockaddr_equal(from, link.addr)) {
             return;
         }
         if (type == ACCEPT) {
@@ -911,7 +670,7 @@ struct Session::Impl {
                 connected = true;
                 self = id;
                 server_run = (flags & kAcceptServerRun) != 0;
-                links[0].last_recv_ms = t;
+                link.last_recv_ms = t;
             }
         }
         else if (type == REJECT) {
@@ -919,7 +678,7 @@ struct Session::Impl {
             fail(PC_LocFormat(TRG("net.the_host_refused", "the host refused: {0}"), { why }));
         }
         else if (type == DATA && connected) {
-            on_data(links[0], r, t);
+            on_data(link, r, t);
         }
         else if (type == DISCONNECT && connected) {
             fail(TRG("net.the_host_left", "the host left"));
@@ -1011,32 +770,12 @@ struct Session::Impl {
 
     void tick(int64_t t)
     {
-        if (cfg.host && use_lobby && !listing_name.empty() && (last_lobby_ms == 0 || t - last_lobby_ms >= kLobbyRegisterMs)) {
-            last_lobby_ms = t;
-            Writer w = lobby_header(LOBBY_REGISTER);
-            w.u16(kLobbyProtocol);
-            w.u32(cfg.build);
-            w.str(listing_name);
-            int players = 1; // (the host, and the guests)
-            for (int i = 1; i < kMaxPeers; i++) {
-                players += links[i].active ? 1 : 0;
-            }
-            w.u16(static_cast<uint16_t>(players));
-            w.u16(static_cast<uint16_t>(1 + kMaxPlayerGuests));
-            w.u32(lan_ip);
-            w.u16(cfg.port);
-            w.u32(content_short(cfg.content));
-            w.str(cfg.content_mods.substr(0, kLobbyModsMax));
-            w.str(""); // ws: a game host takes no browser players
-            w.u8(0);   // flags: a player's game, not a server
-            raw_send(lobby_addr, w.b);
-        }
-        if (!cfg.host && !connected) {
-            if (t - started_ms > cfg.timeout_ms) {
-                fail(links[0].active ? TRG("net.no_answer_from_the_host", "no answer from the host") : TRG("net.no_answer_from_the_lobby", "no answer from the lobby"));
+        if (!connected) {
+            if (t - started_ms > (cfg.join_timeout_ms ? cfg.join_timeout_ms : cfg.timeout_ms)) {
+                fail(link.active ? TRG("net.no_answer_from_the_host", "no answer from the host") : TRG("net.no_answer_from_the_lobby", "no answer from the lobby"));
                 return;
             }
-            if (!links[0].active) { // joining through the lobby: where is the host?
+            if (!link.active) { // joining through the lobby: where is the host?
                 if (t - last_lobby_ms >= kConnectRetryMs) {
                     last_lobby_ms = t;
                     Writer w = lobby_header(LOBBY_JOIN);
@@ -1056,32 +795,23 @@ struct Session::Impl {
                 w.str(cfg.content_mods.substr(0, 200));
                 w.str(IMOQ_VERSION); // the commit (once the retired C++ server's instance key)
                 w.u8(static_cast<uint8_t>(kMaxPeers)); // ids
-                raw_send(links[0].addr, w.b);
+                raw_send(link.addr, w.b);
             }
             return;
         }
-        for (Link& l : links) {
-            if (!l.active) {
-                continue;
-            }
-            if (t - l.last_recv_ms > cfg.timeout_ms) {
-                if (cfg.host) {
-                    drop_guest(l, "timed out");
-                    continue;
-                }
-                fail(TRG("net.lost_the_connection_to_the_host", "lost the connection to the host"));
-                return;
-            }
-            if (!l.reliable_out.empty() && l.reliable_out.front().first_ms >= 0 && t - l.reliable_out.front().first_ms > cfg.timeout_ms) {
-                if (cfg.host) {
-                    drop_guest(l, "stopped answering");
-                    continue;
-                }
-                fail(TRG("net.the_host_stopped_answering", "the host stopped answering"));
-                return;
-            }
-            flush(l, t, false);
+        if (!link.active) {
+            return;
         }
+        if (t - link.last_recv_ms > cfg.timeout_ms) {
+            fail(TRG("net.lost_the_connection_to_the_host", "lost the connection to the host"));
+            return;
+        }
+        const std::deque<Msg>& out = link.reliable_out;
+        if (!out.empty() && out.front().first_ms >= 0 && t - out.front().first_ms > cfg.timeout_ms) {
+            fail(TRG("net.the_host_stopped_answering", "the host stopped answering"));
+            return;
+        }
+        flush(link, t, false);
     }
 
 #ifdef __EMSCRIPTEN__
@@ -1104,7 +834,7 @@ struct Session::Impl {
                 last_connect_ms = 0; // CONNECT right away
             }
             for (const std::vector<uint8_t>& p : got) {
-                on_packet(links[0].addr, p.data(), p.size(), t);
+                on_packet(link.addr, p.data(), p.size(), t);
                 if (quit) {
                     break;
                 }
@@ -1125,8 +855,8 @@ struct Session::Impl {
             }
         }
         std::lock_guard<std::mutex> lock(mutex);
-        if (links[0].active) {
-            raw_send(links[0].addr, header(DISCONNECT).b); // (one is enough: the socket is reliable)
+        if (link.active) {
+            raw_send(link.addr, header(DISCONNECT).b); // (one is enough: the socket is reliable)
         }
         running = false;
     }
@@ -1173,16 +903,8 @@ struct Session::Impl {
         // Say goodbye (a few times: UDP)
         std::lock_guard<std::mutex> lock(mutex);
         Writer w = header(DISCONNECT);
-        Writer unlist = lobby_header(LOBBY_UNREGISTER);
-        for (int i = 0; i < 3; i++) {
-            for (Link& l : links) {
-                if (l.active) {
-                    raw_send(l.addr, w.b);
-                }
-            }
-            if (cfg.host && use_lobby && !listing_name.empty()) {
-                raw_send(lobby_addr, unlist.b);
-            }
+        for (int i = 0; i < 3 && link.active; i++) {
+            raw_send(link.addr, w.b);
         }
         running = false;
     }
@@ -1214,19 +936,14 @@ bool Session::start(const Config& config, std::string* error)
     }
     s.cfg = config;
     s.quit = false;
-    s.connected = config.host;
-    s.self = config.host ? kHost : 0;
-    for (Link& l : s.links) {
-        l = Link {};
-    }
+    s.connected = false;
+    s.self = 0;
+    s.link = Link {};
     s.names.clear();
     s.events.clear();
 #ifdef __EMSCRIPTEN__
     // The browser joins a server over a WebSocket: config.address is its ws:// or wss:// URL, or a
     // host name, then ws://host:port/imoq (wss://host/imoq from a page on https).
-    if (config.host) {
-        return failed(TRG("net.a_browser_cant_host_a_session", "a browser can't host a session: join a server"));
-    }
     if (!config.lobby.empty() && config.lobby_session != 0) {
         return failed("the browser joins a lobby's server by its WebSocket address (online::join_lobby_session)");
     }
@@ -1266,7 +983,7 @@ bool Session::start(const Config& config, std::string* error)
         emscripten_websocket_set_onmessage_callback_on_thread(ws, &s, &Impl::ws_on_message, main_thread);
         emscripten_websocket_set_onclose_callback_on_thread(ws, &s, &Impl::ws_on_close, main_thread);
         emscripten_websocket_set_onerror_callback_on_thread(ws, &s, &Impl::ws_on_error, main_thread);
-        Link& h = s.links[0];
+        Link& h = s.link;
         h.active = true;
         h.id = kHost;
         h.addr = make_addr(0x7F000001u, config.port); // (a stand-in: every packet comes from the server)
@@ -1278,22 +995,18 @@ bool Session::start(const Config& config, std::string* error)
         return true;
     }
 #endif
-    s.sock = open_udp(config.host ? config.port : 0);
+    s.sock = open_udp(0);
     if (s.sock == kNoSocket) {
-        return failed(PC_LocFormat(TRG("net.could_not_use_udp_port_in", "could not use UDP port {0} (in use?)"), { std::to_string(config.host ? config.port : 0) }));
+        return failed(PC_LocFormat(TRG("net.could_not_use_udp_port_in", "could not use UDP port {0} (in use?)"), { "0" }));
     }
-    s.use_lobby = !config.lobby.empty() && (config.host || config.lobby_session != 0);
+    s.use_lobby = !config.lobby.empty() && config.lobby_session != 0;
     s.last_lobby_ms = 0;
-    s.lobby_seen_ms = -1;
-    s.lobby_id = 0;
-    s.listing_name.clear();
     if (s.use_lobby) {
         if (!resolve(config.lobby, kLobbyPort, &s.lobby_addr)) {
             return failed(PC_LocFormat(TRG("net.could_not_find_the_lobby", "could not find the lobby '{0}'"), { config.lobby }));
         }
-        s.lan_ip = local_address_toward(s.lobby_addr);
     }
-    if (!config.host && !s.use_lobby) {
+    if (!s.use_lobby) {
         addrinfo hints {};
         hints.ai_family = AF_INET;
         hints.ai_socktype = SOCK_DGRAM;
@@ -1301,7 +1014,7 @@ bool Session::start(const Config& config, std::string* error)
         if (getaddrinfo(config.address.c_str(), nullptr, &hints, &res) != 0 || !res) {
             return failed(PC_LocFormat(TRG("net.could_not_find_the_host", "could not find the host '{0}'"), { config.address }));
         }
-        Link& h = s.links[0];
+        Link& h = s.link;
         h.active = true;
         h.id = kHost;
         std::memcpy(&h.addr, res->ai_addr, sizeof(sockaddr_in));
@@ -1342,10 +1055,10 @@ bool Session::connected() const
 int Session::quiet_ms() const
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
-    if (!m_impl->running || !m_impl->connected || m_impl->cfg.host || !m_impl->links[0].active) {
+    if (!m_impl->running || !m_impl->connected || !m_impl->link.active) {
         return 0;
     }
-    return static_cast<int>(now_ms() - m_impl->links[0].last_recv_ms);
+    return static_cast<int>(now_ms() - m_impl->link.last_recv_ms);
 }
 
 int Session::timeout_ms() const
@@ -1382,22 +1095,10 @@ bool Session::send(uint8_t to, uint8_t channel, const void* data, size_t size, b
     m.to = to;
     m.channel = channel;
     m.data.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size);
-    if (s.cfg.host) {
-        bool any = false;
-        bool filtered = to == kBroadcast && !reliable && s.cfg.relay_filter;
-        for (Link& l : s.links) {
-            if (l.active && (to == kBroadcast || l.id == to) && (!filtered || s.cfg.relay_filter(m.from, l.id, channel, m.data))) {
-                Msg copy = m;
-                s.queue(l, std::move(copy));
-                any = true;
-            }
-        }
-        return any || to == kBroadcast;
-    }
     if (to == s.self) {
         return false;
     }
-    s.queue(s.links[0], std::move(m));
+    s.queue(s.link, std::move(m));
     return true;
 }
 
@@ -1420,32 +1121,6 @@ bool Session::poll(Event* out)
     return true;
 }
 
-void Session::set_listing_name(const std::string& name)
-{
-    Impl& s = *m_impl;
-    std::lock_guard<std::mutex> lock(s.mutex);
-    if (name != s.listing_name) {
-        s.listing_name = name;
-        s.last_lobby_ms = 0; // register (again) now
-    }
-}
-
-std::string Session::lobby_status() const
-{
-    Impl& s = *m_impl;
-    std::lock_guard<std::mutex> lock(s.mutex);
-    if (!s.use_lobby || !s.cfg.host) {
-        return {};
-    }
-    if (s.listing_name.empty()) {
-        return TR("net.listed_on_the_lobby_once_a", "listed on the lobby once a save is loaded");
-    }
-    if (s.lobby_seen_ms >= 0 && now_ms() - s.lobby_seen_ms < kLobbyRegisterMs * 3) {
-        return PC_LocFormat(TR("net.listed_on_the_lobby_session", "listed on the lobby (session {0})"), { std::to_string(s.lobby_id) });
-    }
-    return s.lobby_seen_ms < 0 ? TR("net.waiting_for_the_lobby", "waiting for the lobby") : TR("net.the_lobby_stopped_answering", "the lobby stopped answering");
-}
-
 std::vector<PeerInfo> Session::peers() const
 {
     Impl& s = *m_impl;
@@ -1455,8 +1130,7 @@ std::vector<PeerInfo> Session::peers() const
         PeerInfo p;
         p.id = id;
         p.name = name;
-        Link* l = s.cfg.host ? (id < kMaxPeers && s.links[id].active ? &s.links[id] : nullptr) : (s.links[0].active ? &s.links[0] : nullptr);
-        p.rtt_ms = l ? l->rtt_ms : -1;
+        p.rtt_ms = s.link.active ? s.link.rtt_ms : -1;
         v.push_back(p);
     }
     return v;

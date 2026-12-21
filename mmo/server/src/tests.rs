@@ -1242,6 +1242,42 @@ fn a_players_story_runs_on_the_server() {
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
+/// A scene that warps from a dungeon to another event map (G163): its portal, made by a step their
+/// game plays before the server has seen them arrive, waits for the new place.
+#[test]
+fn an_events_portal_waits_for_the_place_a_warp_leads_to() {
+    use imoq_world::story::Effect;
+    let (mut s, _g, _heard) = story_server("portal_warp");
+    let peer = *s.conns.keys().next().unwrap();
+    let key = crate::Key::new(Place { area: 2, zone: -66, floor: 2, block: -1, story: -1 }, 0, peer);
+    s.fields.insert(key, Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1));
+    s.conns.get_mut(&peer).unwrap().field = Some(key);
+    let portal = [Effect::Portal { ty: 0, code: 262, marker: 0, param: 1 }];
+    let counts = |s: &Server| (s.fields[&key].spawners.len(), s.stories[&peer].held_entries.len());
+    s.stories.get_mut(&peer).unwrap().ev_pos.push((-1, -1, 0, 0, [0, 0, 0]));
+    for (place, want) in [([1, 67, -1, 0], (0, 1)), ([2, 65, 0, 0], (0, 2)), ([2, 66, 0, 515], (1, 2))] {
+        s.stories.get_mut(&peer).unwrap().ev_place = place;
+        s.apply_effects(peer, 163, 2, &portal);
+        assert_eq!(counts(&s), want, "{place:?}");
+    }
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+/// A key item from the staff is in the player's story at once: its steps can ask for it.
+#[test]
+fn a_given_key_item_is_in_the_story() {
+    let (mut s, _g, _heard) = story_server("give_key");
+    let peer = *s.conns.keys().next().unwrap();
+    let has = |s: &Server| s.stories[&peer].runner.story.key_item(287);
+    let was = has(&s);
+    let by = roles::By::console();
+    s.give(peer, "Kite", (15, 287, "E287".into(), "M:Wavemaster".into()), 1, &by);
+    assert_eq!(has(&s), was + 1);
+    s.give(peer, "Kite", (12, 30, "R030".into(), "an ordinary item".into()), 1, &by);
+    assert_eq!(has(&s), was + 1);
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
 /// Everyone down in a story fight: the game gates them out to town (net_presence.cpp), which
 /// leaves the field. The step whose enemy still lives plays again when they come back, as when
 /// they drop out; the scene's change seen first doesn't forget the fight.
@@ -3493,4 +3529,60 @@ fn a_discord_account_is_linked_with_a_code_and_shows_its_character() {
     assert!(s.store.discord_of(&pc).is_none());
     assert_eq!(s.bridge.gave, [(72, false)]);
     let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+#[test]
+fn a_story_runs_from_a_save_that_stays_the_players() {
+    let mut s = server("shown");
+    s.args.keep = false;
+    s.events = Some(Arc::new(story_events()));
+    let mut g = Guest::connect(s.host.local_addr().unwrap(), "Kite", ONLINE_BUILD, "c").unwrap();
+    let mut heard = Vec::new();
+    assert!(run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER && d[1] & proto::SERVER_SHOW != 0 && d[1] & proto::SERVER_KEEPS == 0)));
+    let mut file = saves::valid_save("Kite");
+    file[0x2464..0x2464 + 1024].fill(0xFF); // (no mail yet)
+    let show = |g: &mut Guest, what: u8, file: &[u8]| {
+        let parts = file.len().div_ceil(proto::CHAR_PART);
+        for (i, c) in file.chunks(proto::CHAR_PART).enumerate() {
+            g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, what, i as u8, parts as u8][..], c].concat(), true);
+        }
+    };
+    show(&mut g, proto::UP_SHOW, &file);
+    assert!(run(&mut s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_STORY_ON, 1])));
+    // it runs: the load's first step comes
+    g.send(HOST, APP_CHANNEL, &facts_core(5, 1, 17, 0), true);
+    assert!(run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d.len() == 14 && d[0] == proto::K_MEMBER && d[1] == proto::NOTE_STEP)));
+    // what they own since is known to it, and its own progress stays
+    file[0xCFC + 54] = 1;
+    show(&mut g, proto::UP_AUTO, &file);
+    for _ in 0..10 {
+        run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
+    }
+    let story = &s.stories.values().next().unwrap().runner.story;
+    assert!(story.event_bit(50, 0) && story.key_item(54) == 1);
+    // nothing is kept
+    assert_eq!(s.store.accounts(), 0);
+    // a save that doesn't read leaves the story to their game
+    heard.clear();
+    show(&mut g, proto::UP_SHOW, &vec![0; proto::CHAR_FILE_MIN - 1]);
+    assert!(run(&mut s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_STORY_ON, 0])));
+    assert!(s.stories.is_empty());
+}
+
+#[test]
+fn update_auto_is_kept_over_a_restart() {
+    let mut s = server("update_auto");
+    let data = s.args.data.clone();
+    let kept = || std::fs::read_to_string(data.join("update-auto.txt")).ok();
+    assert!(s.console_line("update auto 90"));
+    assert_eq!(kept().as_deref(), Some("90\n"));
+    assert!(s.updates.auto_is() == (true, Some(90)));
+    // another start reads it, though its options say not to look
+    let mut again = updates::Updates::new(None, None, false, false);
+    again.at_start(&data);
+    assert!(again.auto_is() == (true, Some(90)));
+    assert!(s.console_line("update auto nonsense") && kept().is_some());
+    assert!(s.console_line("update auto") && s.updates.auto_is().1 == Some(60));
+    assert!(s.console_line("update auto off") && kept().is_none() && s.updates.auto_is().1.is_none());
+    let _ = std::fs::remove_dir_all(&data);
 }
