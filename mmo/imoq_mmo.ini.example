@@ -73,8 +73,8 @@ data = mmo-data
 
 # What each role's players may type in the chat (/kick ...), in place of its usual commands; give roles
 # at the console: role NAME moderator|gm|admin (mmo-admins.md, "Staff").
-# moderator-commands = players, warn, kick, mute, unmute, mutes
-# gm-commands = say, ban, unban, bans, item, give
+# moderator-commands = players, warn, kick, mute, unmute, mutes, unlink
+# gm-commands = say, ban, unban, bans, item, give, chest, teleport, summon
 
 # Backups of the data folder every H hours, keeping N; metrics.json every N seconds.
 # backup-hours = 6

@@ -52,7 +52,7 @@ The Lua API is what [[UI_mods]] are written in. Every mod gets the same globals,
 | `"chat"` | `fn(line)` | Online builds: each new chat line, a table like the entries of `chat.log()` ([[Lua_chat]]). |
 | `"menu_claimed"` | `fn(id)` | The player pressed the button of a menu this mod claims (`menu.claim`) on a field a server runs, so the game's menu didn't open. |
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([[Lua_menu#menuact|menu.act]]). |
-| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With the online builds' quick pickup too. |
+| `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. With quick pickup too. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
 | `"party_invite"` | `fn(ev)` | Online builds: a player answered Kite's party invitation (`menu.act("party_invite", peer)`): `{ peer, name, accepted, reason }`. |
 | `"trade_request"` | `fn(ev)` | Online builds: a player answered Kite's request to trade (`menu.act("trade_request", peer)`): `{ peer, name, accepted, reason }`. |

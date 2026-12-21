@@ -121,7 +121,7 @@ impl Inner {
             return Some(format!("account_{a}"));
         }
         let mut f = String::from("name_");
-        for b in p.name.bytes() {
+        for b in p.first_name.bytes() {
             if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
                 f.push(b as char);
             } else {

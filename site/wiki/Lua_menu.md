@@ -28,12 +28,17 @@
 
 Some questions a menu asks have pages of their own in `menu.current()`:
 
-- `"invite"`: online builds, another player's party invitation. In a town it opens the Personal menu's party page by itself.
+- `"invite"`: online builds, another player's party invitation. In a town it opens by itself.
 - `"trade_offer"`: online builds, another player's offer to trade, asked the same way.
 - `"loot_roll"`: online builds started with `--loot-native`, a loot roll (Need, Greed or Pass).
+- `"dialogue"`: online builds, what a server's own character says or asks.
 - `"reset"`: Options' Reset, which goes back to the title. It asks its question first, then "are you sure".
 
 `menu.options()` then has the question's words and its choices.
+
+The online pages open by themselves, so a mod that replaces the Personal menu doesn't get them. Their
+`id` is `"party"`, or `"npc"` for `"dialogue"`. While one opens, closes or says how it went, its page is
+`"party_end"` or `"dialogue_end"`, with no question.
 
 While a menu has handed the screen to a scene of its own, `menu.current()` is nil. At the Springs of
 Myst, for example, it's nil during Monsieur's scene after a piece is thrown in (`game.cutscene`
@@ -69,7 +74,8 @@ nil when the open menu isn't a list of choices (an item list, a status page, a k
 - `items` is `{ { label, enabled }, ... }`, in the game's order and words. `enabled` is false
   where the game greys the choice out. `selected` is the game's cursor, counted from 1.
 - **Questions.** On the [[#question-pages-and-scenes|question pages]], `question` holds the
-  question's words (lines split by `\n`), and for a party invitation `from` is the player who asks.
+  question's words (lines split by `\n`), and `from` is who asks: the player for a party invitation, or the server's
+  character for a `"dialogue"`.
   `menu.choose(1)` answers with the first choice: Yes, or, for a party later in the story, its
   first way to join.
 - **Tabbed lists** (the party chat's menu: Skill Usage, Strategy, Members; a town's Strategy and

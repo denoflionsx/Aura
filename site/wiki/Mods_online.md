@@ -8,7 +8,7 @@ Players in an online session must agree on everything the game shares or replays
 |---|---|---|
 | **Shared** | The world (fields, dungeons, towns, their objects and people, the Chaos Gate's keywords), the story (events, cutscenes), the gameplay tables (enemies, bosses, skills, items, equipment, levels, shops, drops, trade rates, characters' data), and anything not known to be personal. | Must match: everyone in the session needs the same shared mods, in the same order. |
 | **Visual** | Characters (`pc`, `spc`), equipment's models (`equip`), effects (`effect`). | Each player sees their own. Your character's body and voice reach the others as a shared look (below). |
-| **Personal** | The interface (`desktop`, `menu`, `toppage`), voices, sound banks, movies, the English font sheets, the wording (dialogue, menus, mail and board text), [[Texture_packs|texture packs]], [[UI_mods|UI mods]]. | Yours alone. No one else needs them. |
+| **Personal** | The interface (`desktop`, `menu`, `toppage`), voices, sound banks, movies, the English font sheets, the wording (dialogue, menus, mail and board text), translations (`LANG/`), [[Texture_packs|texture packs]], [[UI_mods|UI mods]]. | Yours alone. No one else needs them. |
 | **Ignored** | Files the game doesn't read, such as a mod's readme. | Not compared. |
 
 ## The content fingerprint

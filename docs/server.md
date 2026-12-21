@@ -10,9 +10,9 @@ as in a traditional MMO: the world's simulation (enemies, combat, loot) runs on 
 and the players' games show it and send what their players do. It builds on the online mode
 ([online.md](online.md)), whose model this replaces.
 
-Status: milestones 1 to 3 are built (the field owner split, a dedicated session host, the simulation core), and milestone 4's combat (clients follow the server). The
-simulation design below was chosen after two feasibility spikes (results below); the rest is
-design.
+Status when it was removed: milestones 1 to 6 were built (the field owner split, a dedicated session
+host, the simulation core, clients following the server, instances, and the story's fights with
+Skeith). The simulation design below was chosen after two feasibility spikes (results below).
 
 ## Today: the leader's game is the server
 

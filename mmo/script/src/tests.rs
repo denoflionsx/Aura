@@ -667,3 +667,32 @@ fn npcs_wear_the_servers_looks() {
     h.reload();
     assert_eq!(h.take_looks(), Some(vec![]));
 }
+
+#[test]
+fn a_player_is_heard_of_by_their_characters_name() {
+    let mut h = host("names", &[("a.lua", r#"
+on("join", function(p) who = p; p.data.seen = 1; log("join " .. p.name) end)
+on("enter", function(p, place) log("enter " .. p.name .. " " .. place.kind .. " " .. tostring(p == who)) end)
+on("leave", function(p) log("leave " .. p.name) end)
+"#)]);
+    h.take_log();
+    h.player_coming(2);
+    h.player_at(2, [0, 0, -1, -1, -1], 0, [0.0; 3]);
+    h.frame(Instant::now());
+    assert!(h.take_log().is_empty(), "nothing before their character's name is known");
+    h.player_named(2, "Kite");
+    h.player_named(2, "Kite");
+    h.player_at(2, [0, 0, -1, -1, -1], 0, [0.0; 3]);
+    h.frame(Instant::now());
+    assert_eq!(h.take_log(), vec!["a.lua:2: join Kite", "a.lua:3: enter Kite town true"]);
+    // renamed: the same player, no second join
+    h.player_named(2, "Rena");
+    h.player_at(2, [0, 1, -1, -1, -1], 0, [0.0; 3]);
+    h.frame(Instant::now());
+    assert_eq!(h.take_log(), vec!["a.lua:3: enter Rena town true"]);
+    h.player_left(2);
+    h.player_coming(3);
+    h.player_left(3); // (never named: no leave either)
+    h.frame(Instant::now());
+    assert_eq!(h.take_log(), vec!["a.lua:4: leave Rena"]);
+}

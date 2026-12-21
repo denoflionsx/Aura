@@ -132,10 +132,11 @@ end
 local data_of -- (below)
 local function player(peer, name)
     local h = players[peer]
-    if not h or h.name ~= name then
+    if not h then
         h = setmetatable({ peer = peer, name = name, data = data_of(peer, name) }, PlayerMeta)
         players[peer] = h
     end
+    h.name = name -- (another since, if their character was renamed)
     return h
 end
 
