@@ -629,6 +629,38 @@ def pine_main(args):
             return 1
         return result
 
+    if args.test == 'floors':
+        # A floor left and come back to (an mmo server closes it a minute after): from the desktop
+        # into The World (--host, or --join a server with the character there), through the Chaos
+        # Gate to --words and into the dungeon, B1's portals cleared, down to B2, FLOORS_AWAY
+        # seconds (75) there, then back up and through B1 again. Its portals stay gone (the
+        # server's log: none opens on floor 0 the second time).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import story_vol1
+        story = story_vol1.Story({'hook': hook, 'r32': r32, 'w32': w32, 'wait': wait, 'timeout': args.timeout, 'save_data': int(args.save_data, 16)})
+        if hook['scene'] != 6:
+            story.log_in()
+        story.player_ready()
+        # (IMOQ_TEST_INTO_DUNGEON: the game goes into the dungeon itself, no field fights first)
+        serial = hook['sceneSerial']
+        story.gate([int(w) for w in args.words.split(',')])
+        story.until('into the dungeon', lambda: hook['sceneSerial'] > serial + 1 and hook['playerReady'] == 1, 120)
+        story.leave_floor()
+        story.take_stairs(False)
+        story.floor = 1
+        away = time.time() + int(os.environ.get('FLOORS_AWAY', '75'))
+        while time.time() < away:
+            time.sleep(1)
+        story.take_stairs(True)
+        story.floor = 0
+        print('  back on B1')
+        story.leave_floor()
+        print('  B1 walked again')
+        stay = time.time() + 30  # (anything opening late shows in the server's log)
+        while time.time() < stay:
+            time.sleep(1)
+        return 0
+
     if args.test == 'bbs':
         pad = int(args.pad, 16)
 
@@ -799,7 +831,7 @@ def pine_main(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pcsx2')
-    ap.add_argument('--test', choices=('desktop', 'saveext', 'town', 'field', 'dungeon', 'portal', 'drain', 'bbs', 'relogin', 'story'), default='desktop')
+    ap.add_argument('--test', choices=('desktop', 'saveext', 'town', 'field', 'dungeon', 'portal', 'drain', 'bbs', 'relogin', 'story', 'floors'), default='desktop')
     ap.add_argument('--timeout', type=int, default=180)
     ap.add_argument('--test-card', action='store_true', help='load from the test save directory')
     ap.add_argument('--require-drain', action='store_true', help='require a completed Data Drain during the story run')
