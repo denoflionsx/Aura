@@ -2113,3 +2113,62 @@ extern "C" int imoq_base_body_name_count(int body)
     }
     return counts[body];
 }
+
+// port/game/appearance.cpp: whether weapon file `file` ("cw2hsw00", under equip/) as loaded has a
+// mod's colours: more names than the game's own (`names`: a new material's, as above), or, at
+// name `index`, a palette of other colours (`data`: a picture repainted in place). 0 too for a file
+// that isn't one of the game's weapons. Game thread; each file read once.
+extern "C" int imoq_mods_weapon(const char* file, int names, int index, const void* data, int bytes)
+{
+    struct Base {
+        int names = -1;
+        std::map<int, assets::looks::Bytes> palettes; // by the palette's own name's place
+    };
+    static std::map<std::string, Base> files;
+    ps2::HostAllocScope host_alloc;
+    auto at = files.find(file);
+    if (at == files.end()) {
+        Base b;
+        try {
+            assets::looks::Bytes d;
+            if (ps2::cdvd_read_base(std::string("data/equip/") + file + ".ccs", &d)) {
+                d = assets::looks::plain(std::move(d));
+                for (const assets::CcsChunk& c : assets::ccs_chunks(d)) {
+                    if (c.kind == 0x0002 && b.names < 0) {
+                        b.names = static_cast<int>(assets::looks::rd32(d, c.offset + 12));
+                    }
+                    else if (c.kind == 0x0400) {
+                        assets::looks::Bytes p = assets::looks::chunk_bytes(d, c); // (its header, its name's place, the colours last)
+                        b.palettes[static_cast<int>(assets::looks::rd32(p, 8))] = std::move(p);
+                    }
+                }
+            }
+        }
+        catch (const std::exception&) {
+            b = Base();
+        }
+        at = files.emplace(file, std::move(b)).first;
+    }
+    const Base& b = at->second;
+    if (b.names < 0) {
+        return 0;
+    }
+    if (names > b.names) {
+        return 1;
+    }
+    auto p = b.palettes.find(index);
+    if (p == b.palettes.end() || bytes <= 0 || p->second.size() < static_cast<size_t>(bytes)) {
+        return 0;
+    }
+    // A palette of 256 is loaded in the GS's order: entries 8-15 of each 32 change places with 16-23.
+    const uint8_t* base = p->second.data() + p->second.size() - bytes;
+    const uint8_t* now = static_cast<const uint8_t*>(data);
+    for (int i = 0; i + 4 <= bytes; i += 4) {
+        int e = i / 4;
+        int from = bytes == 1024 ? (e & ~0x18) | (e & 0x08) << 1 | (e & 0x10) >> 1 : e;
+        if (std::memcmp(now + i, base + from * 4, 4) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}

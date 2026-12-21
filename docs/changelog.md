@@ -20,6 +20,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: mod windows leaving out some storage items, party members and portraits.
 - Server scripts identify players by character name.
 - Characters added by mods attack at their class's speed.
+- Weapons changed by mods keep their own colours.
 
 ## 2026-12-20
 - New: Android version (Android 10 and newer) with touch controls, gamepad support, online play and mods.
