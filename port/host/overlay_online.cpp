@@ -505,7 +505,7 @@ uint16_t loot_pad(uint16_t buttons)
     if (!shown) {
         g_roll_pad = false;
     }
-    else if ((pressed & ps2::PAD_R3) && !(buttons & (ps2::PAD_L1 | ps2::PAD_L3))) { // (L1 + R3 is auto-attack's, L3 + R3 the toolbar's)
+    else if ((pressed & ps2::PAD_R3) && !(buttons & ps2::PAD_L3)) { // (L3 + R3 is the toolbar's)
         g_roll_pad = !g_roll_pad;
         g_roll_held |= ps2::PAD_R3;
         g_roll_id = g_roll_open[0];

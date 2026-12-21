@@ -353,9 +353,10 @@ once they're back in a town (they join again), as a change of body does.
    Cross), and skills used without a menu go to it alone ("Out of reach." rather than another
    enemy). It lets go when the enemy dies or leaves the list, or on Esc. Ctrl+F1-F3 choose who heals
    go to: Kite, the first or the second member.
-   *Auto-attack* (`port/game/auto_attack.cpp`, 2026-12-15), an MMO-style toggle: with PC Settings'
-   Game page Auto-attack row on (off by default), R or the gamepad's L1 + R3 turns it on and off
-   in a field (a UI mod: `input.auto_attack`, whatever the row says). While it's on, each frame it
+   *Auto-attack* (`port/game/auto_attack.cpp`, 2026-12-15, held since 2026-12-20): with PC Settings'
+   Game page Auto-attack row on Hold attack (off by default), holding the attack button down keeps
+   Kite attacking until it's let go, walking or not. R, or the touch screen's AUTO, turns the same on
+   and off as a toggle in a field (a UI mod: `input.auto_attack`, whatever the row says). While it's on, each frame it
    presses Action as the player would, at a steady rhythm (about 5 a second), when Kite is in a
    fight, free (no menu or scene, no skill or item but his normal attack, the stick and D-pad left
    alone) and his target is a live enemy within a normal attack's reach; it never walks him there.

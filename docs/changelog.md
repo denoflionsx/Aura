@@ -43,6 +43,7 @@ can't be shown (it starts the game's colour codes).
 - Importing a character in Studio: big goggles or a visor over the brow no longer warp the head.
 - Fixed: on dedicated servers, speed charms and other buffs were taken from you after a story scene or after using a Spring of Myst. Ailments no longer come back that way either.
 - Windows: control settings are saved also when the game's folder has a long dash, Japanese letters or other special characters in its name.
+- Auto-attack works by holding the attack button: set PC Settings, Game, Auto-attack to Hold attack, and Kite keeps attacking until you let go. On a keyboard R still turns it on and off by itself. L1 + R3 on a gamepad no longer does.
 
 ## 2026-12-19
 - MMO servers: plain chat reaches everyone on the server, always. Before, on a server with more than about 30 players, or between two channels of a town, some players missed lines.
