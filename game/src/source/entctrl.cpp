@@ -609,8 +609,11 @@ ccEntryObj::ccEntryObj()
 
 }
 
+void PC_NetEntryObjGone(ccEntryObj* obj); // port/game/net_presence.cpp
+
 ccEntryObj::~ccEntryObj()
 {
+    PC_NetEntryObjGone(this);
     if (ccs2Flag) {
         delete anm2;
         delete clump2;
