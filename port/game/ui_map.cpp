@@ -15,7 +15,9 @@
 #include "system/syslayer.h"
 #include "system/sysview.h"
 #include "string.h"
+#include <stdlib.h>
 
+#include "../ps2/ps2_log.h"
 #include "../ps2/ui_state.h"
 
 namespace {
@@ -39,6 +41,20 @@ int g_quiet = 0;       // fills since the last draw
 // The drawing code starts the map (kind: 1 town, 2 field, 3 dungeon).
 void PC_UiMapBegin(int kind)
 {
+    // IMOQ_TEST_MAP_PORTALS=1 (testing): every 300 map draws, how many portals a dungeon's map
+    // shows (the floors runner test: none once the server has them all cleared)
+    static int test = -1;
+    if (test < 0) {
+        const char* e = getenv("IMOQ_TEST_MAP_PORTALS");
+        test = e && atoi(e) > 0;
+    }
+    if (test && g_map.kind == 3 && g_drawn % 300 == 0) {
+        int portals = 0;
+        for (int i = 0; i < g_map.icons; i++) {
+            portals += g_map.icon[i].kind == 1;
+        }
+        ps2_log("[map] IMOQ_TEST_MAP_PORTALS: the dungeon map shows %d portal(s)", portals);
+    }
     memset(&g_map, 0, sizeof g_map);
     g_map.kind = (short)kind;
     g_drawn++;

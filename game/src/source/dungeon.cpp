@@ -7963,6 +7963,7 @@ void PC_UiMapBegin(int kind); // port/game/ui_map.cpp: UI mods' game.map
 void PC_UiMapKite(float x, float y, float sx, float sy);
 void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const float* pos, int faded);
 void PC_UiMapRoom(float x, float y);
+int PC_NetCircleUsedAt(const float* pos); // port/game/net_enemies.cpp: a portal the mmo server has cleared
 
 void DUNGEON::DrawMap()
 {
@@ -8023,7 +8024,8 @@ void DUNGEON::DrawMap()
         map1->SetTexelSize(4, 4);
         map1->SetDrawSize(4.0f, 4.0f);
         while (temp) {
-            if (temp->entParam.floor == level && minimap[level][temp->entParam.block].flag == 1) {
+            // (one the mmo server has cleared isn't drawn: its room may not be loaded to take it away)
+            if (temp->entParam.floor == level && minimap[level][temp->entParam.block].flag == 1 && !PC_NetCircleUsedAt(temp->entParam.pos)) {
                 tx = temp->entParam.pos[0];
                 ty = temp->entParam.pos[1];
                 x = mapPixels - tx / kMapPixelUnits;

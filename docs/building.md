@@ -127,7 +127,7 @@ Keep both private. It defaults to testing the Windows build on WSL. Pass `--smok
 `--smoke-platform linux-arm64` to test the Linux build for your host architecture.
 The release includes the game and Studio, server tools, update manifests, licenses and a staged [website](../site/README.md).
 The Android app needs the [release key](android.md#the-app-that-ships); `--no-android` leaves it out.
-Use `--no-web` to omit the site or `--no-smoke` to package without game data. For a single development package, run
+Use `--no-web` to omit the site or `--no-smoke` to package without game data. The game packages, the Android app and the web build are built at the same time, each in its own build folder with its own log (`build/release-COMMIT-NAME.log`); `--parallel N` sets how many at once (default a quarter of the cores, each given its share of them, so memory holds; `--parallel 1` builds one at a time). For a single development package, run
 `python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
 ### Deploying one

@@ -137,6 +137,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_LOBBY` | `port/main.cpp` | (see web.md) |
 | `IMOQ_TEST_LOOT` | `port/game/net_enemies.cpp` | in a field, as if Kite opened a box (docs/testing.md). (see testing.md) |
 | `IMOQ_TEST_LOOT_WRAP` | `port/game/net_enemies.cpp` | next field or dungeon does (each numbers its own from 1) (see testing.md) |
+| `IMOQ_TEST_MAP_PORTALS` | `port/game/ui_map.cpp` | (see testing.md) |
 | `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -164,6 +165,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | ID,PLACE[,N]: Kite uses that item's skill on the party's member in that place, N times if given (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
+| `IMOQ_TEST_WEAPON` | `port/game/oracle.cpp` | IMOQ_TEST_WEAPON=cw2hsw00_3: the first of his class's weapons with that model instead. (see testing.md) |
 | `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |
