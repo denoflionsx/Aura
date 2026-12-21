@@ -372,7 +372,7 @@ const char* precheck(const imoq_ui_action& a)
         if (s.area != 0) {
             return "only in town";
         }
-        for (int i = 0; i < s.member_count && i < 18; i++) {
+        for (int i = 0; i < s.member_count && i < IMOQ_UI_MEMBERS; i++) {
             if (s.members[i].id == a.id) {
                 if (s.members[i].in_party) {
                     return "already in the party";
@@ -475,7 +475,7 @@ const char* precheck(const imoq_ui_action& a)
             have = it ? it->count : 0;
         }
         else {
-            for (int i = 0; i < s.storage_count && i < 40; i++) {
+            for (int i = 0; i < s.storage_count && i < IMOQ_UI_STORAGE; i++) {
                 if (s.storage[i].category == a.category && s.storage[i].id == a.id) {
                     have = s.storage[i].count;
                 }

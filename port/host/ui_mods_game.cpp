@@ -335,7 +335,7 @@ void push_face(lua_State* L, int face)
 
 void push_portrait(lua_State* L, int face, int head)
 {
-    if (face < 0 || face > 18) {
+    if (face < 0 || face > 21) { // (TEX_xwin_f00 to f21)
         return;
     }
     lua_createtable(L, 0, 8);
@@ -801,7 +801,7 @@ void build_key_items(lua_State* L, const imoq_ui_state& s)
 void build_members(lua_State* L, const imoq_ui_state& s)
 {
     lua_createtable(L, s.member_count, 0); // game.members: the Member Address list (request 27)
-    for (int i = 0; i < s.member_count && i < 18; i++) {
+    for (int i = 0; i < s.member_count && i < IMOQ_UI_MEMBERS; i++) {
         lua_createtable(L, 0, 7);
         set_int(L, "id", s.members[i].id);
         set_str(L, "name", s.members[i].name);
@@ -1012,7 +1012,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
                 lua_rawseti(L, -2, i + 1);
             }
             lua_setfield(L, -2, "items");
-            set_int(L, "capacity", 40);
+            set_int(L, "capacity", IMOQ_UI_STORAGE);
             lua_setfield(L, -2, "storage");
         }
         lua_createtable(L, s->bubble_count, 0); // game.bubbles (request 39): the speech bubbles up now, oldest first

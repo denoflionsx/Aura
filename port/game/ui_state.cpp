@@ -48,6 +48,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "source/message.h"
 #include "source/ccSaveData.h"
 
+static_assert(IMOQ_UI_STORAGE == imoq::kSharedStorageSlots && IMOQ_UI_MEMBERS == imoq::kTotalCharacterCount);
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade

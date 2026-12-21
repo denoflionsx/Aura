@@ -27436,8 +27436,8 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             const int id = ccPartyManager.GetMemberID(num);
             return id == -1 ? 0 : ccMenuFace(id);
         }
-        // port/game/ui_state.cpp (UI mods' portraits): the face row party slot num's panel shows (its
-        // texture TEX_xwin_f<row>), or -1.
+        // port/game/ui_state.cpp (UI mods' portraits): the number of the face party slot num's panel
+        // shows (its texture TEX_xwin_f<number>), or -1.
         int PC_MenuFaceTblRow(const char* const* entry); // menuwin.cpp
         int PC_MenuFaceRow(int num)
         {

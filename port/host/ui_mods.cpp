@@ -1579,7 +1579,7 @@ end)
         st.party[0].dir[1] = 1;
         chr(st.party[2], "Mistral", 40, 80); // (slot 1 empty: the table skips it)
         st.party[2].job = 5;
-        st.party[2].face = 16;
+        st.party[2].face = 21;
         st.party[2].id = 16;
         st.party[2].cond[13] = 120; // poison
         st.party[2].cond_total[13] = 300;
@@ -1704,7 +1704,7 @@ end)
         check(logged("reader: map\tdungeon\t0.5\t0.40 0.70\tobject\tTreasure Box\t0.25\ttrue\t2"), "game.map and game.map_to_picture: the minimap's icons and a world point on its picture");
         check(logged("reader: drain\t150\ttrue\tnil\tfalse\t65\t100\twarning"), "protect_break, drainable and Kite's infection");
         check(logged("reader: acting\t32\tRepth\tacting\tnil\tnil\tnil"), "character.acting: the skill a character is using, nil when none");
-        check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f16\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
+        check(logged("reader: portrait\tmenu/XWIN_F00.CCS\tTEX_xwin_f21\t0.75\t0.75\tnil\tnil"), "character.portrait: the face panel's picture; none for enemies");
         check(logged("reader: enemies\t2\tBat\titems\t1\tHealth Drink\t5"), "game.enemies and game.items");
         check(logged("reader: place\tfield\t17\tfalse\t1234\ttrue\ttrue\t1.0"), "game.place, game.battle, frames and the screen");
         check(logged("other sees\t50"), "a mod changing its copy of the game changes nothing for another");
@@ -2160,6 +2160,9 @@ end)
                                              "      if clicks == 19 then local n = game.name_entry log('name', n.stage, n.field, n.user, n.character, n.max.user, n.message[1],"
                                              " menu.act('name_enter', 'Kite!')) log('name again', menu.act('name_enter', 'x')) end\n"
                                              "      if clicks == 20 then log('name bad', menu.act('name_set', 'user', 'K#te')) log('name late', menu.act('name_confirm', true)) end\n"
+                                             "      if clicks == 21 then local s = game.storage local last = s.items[#s.items] log('storage', #s.items, s.capacity, last.count, menu.can('withdraw', last, 7))"
+                                             " log('storage over', menu.can('withdraw', last, 8)) end\n"
+                                             "      if clicks == 22 then local m = game.members log('members', #m, m[20].id, m[20].name, menu.can('party_add', m[19])) log('member', menu.can('party_add', 20)) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2376,6 +2379,34 @@ end)
                 "menu.act(\"name_set\"): only the grid's characters; name_confirm only at the question");
             name_test(nullptr);
             ast.name_open = 0;
+            // game.storage and game.members to their last entries, and the actions on those.
+            ast.menu_type = 55, ast.menu_root = ast.menu_parent = 55;
+            ast.storage_open = 1;
+            ast.storage_count = IMOQ_UI_STORAGE;
+            for (int i = 0; i < IMOQ_UI_STORAGE; i++) {
+                ast.storage[i].category = static_cast<short>(i / 60);
+                ast.storage[i].id = static_cast<short>(i % 60);
+                ast.storage[i].count = 7;
+                std::snprintf(ast.storage[i].name, sizeof ast.storage[i].name, "Thing %d", i);
+            }
+            click();
+            check(logged("acts: storage\t198\t198\t7\ttrue") && logged("acts: storage over\tfalse\tnot that many"),
+                "game.storage: all 198 kinds, and menu.act(\"withdraw\") for the last");
+            ast.storage_open = 0;
+            ast.menu_type = ast.menu_root = ast.menu_parent = 0;
+            ast.area = 0;
+            ast.personal_ready = 1;
+            ast.party[1].present = ast.party[2].present = 0;
+            ast.member_count = IMOQ_UI_MEMBERS - 1; // (all but Kite)
+            for (int i = 0; i < ast.member_count; i++) {
+                ast.members[i].id = static_cast<short>(i + 1);
+                ast.members[i].available = 1;
+                ast.members[i].in_party = 0;
+                std::snprintf(ast.members[i].name, sizeof ast.members[i].name, "Member %d", i + 1);
+            }
+            click();
+            check(logged("acts: members\t20\t20\tMember 20\ttrue") && logged("acts: member\ttrue"),
+                "game.members: all 20, and menu.act(\"party_add\") for the last two");
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

@@ -1333,10 +1333,11 @@ const char* const* ccMenuFace(int id)
     return menuFaceTbl[id];
 }
 
-// The row of menuFaceTbl a ccMenuFace entry is (its panel texture TEX_xwin_f<row>), or -1
+// The number of a ccMenuFace entry's panel texture (TEX_xwin_f<number>: not its row, the last four
+// are out of order), or -1
 int PC_MenuFaceTblRow(const char* const* entry)
 {
-    return entry ? (int)((entry - menuFaceTbl[0]) / 2) : -1;
+    return entry ? atoi(entry[1] + sizeof "TEX_xwin_f" - 1) : -1;
 }
 
 ccFacePanel::ccFacePanel(ccLayer* layer)

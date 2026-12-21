@@ -14,6 +14,8 @@ extern "C" {
 #define IMOQ_UI_PARTY 3
 #define IMOQ_UI_ENEMIES 16
 #define IMOQ_UI_ITEMS 40
+#define IMOQ_UI_STORAGE 198 /* the shared storage: imoq::kSharedStorageSlots (game/include/source/constants.h) */
+#define IMOQ_UI_MEMBERS 21  /* the cast: imoq::kTotalCharacterCount */
 #define IMOQ_UI_CONDITIONS 16
 #define IMOQ_UI_NPCS 24
 #define IMOQ_OPT_ROWS 40 /* menu.options rows (a bag's worth: the Springs of Myst lists every piece) */
@@ -391,7 +393,7 @@ typedef struct imoq_ui_state {
     struct {
         short id, job, level, in_party, available;
         char name[24];
-    } members[21]; // (imoq::kTotalCharacterCount)
+    } members[IMOQ_UI_MEMBERS];
     /* The game's Personal menu could open now (gamectrl.cpp's checks for its button, out of battle):
        the Personal actions run without it (request 27). */
     short personal_ready;
@@ -413,9 +415,9 @@ typedef struct imoq_ui_state {
     char dialog_text[4][160];
     char dialog_choice[2][80];
     /* Storage (game.storage, request 36): what's kept in it, while its menu is open (storage_open);
-       40 slots, 99 of each. */
+       IMOQ_UI_STORAGE slots, 99 of each. */
     short storage_open, storage_count;
-    imoq_ui_item storage[198]; // (the shared storage: imoq::kSharedStorageSlots)
+    imoq_ui_item storage[IMOQ_UI_STORAGE];
     /* Saving (game.saves, request 36): the save screen's twelve files on the chosen card, while its
        file list is up (saves_ready); each file's level, playtime (frames), name, and whether it's
        used, cleared (a volume's end) or a parody (the game's colours). */
