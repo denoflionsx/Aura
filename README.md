@@ -36,6 +36,7 @@ see [Building Aura](docs/building.md).
 - [Architecture](docs/porting-plan.md) and [the four volumes](docs/series.md)
 - [Tests](docs/testing.md) and [environment variables](docs/environment.md)
 - [UI mods](docs/ui-mods.md), [Lua API](docs/ui-mods-api.md) and [custom player models](docs/custom-models.md)
+- [Changelog](docs/changelog.md)
 
 Aura's original code is released under [CC0 1.0 Universal](LICENSE).
 The game, upstream code and third-party components retain their own rights and licenses.

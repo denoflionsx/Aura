@@ -131,7 +131,7 @@ Use `--no-web` to omit the site or `--no-smoke` to package without game data. Fo
 `python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
 Packages and the web release leave out the testing switches (`-DIMOQ_TEST_SWITCHES=OFF`): the
-`IMOQ_TEST_*` variables, the debug options (`--debug-strong`, `--debug-mode`, `--debug-items`,
+`IMOQ_TEST_*` and `IMOQ_DEBUG_SAVE_*` variables, the debug options (`--debug-strong`, `--debug-mode`, `--debug-items`,
 `--drain-anything`, `--debug-auto-text`, `--test-hook`, `--warp-to`, `--story-to`,
 `--replay-input`) and the Debug menu's Warp and Save anywhere. Such a build says so for each one
 it is given, and goes on without it. Development builds keep them (the option is on by default).
@@ -187,9 +187,9 @@ F7 opens Kite's appearance settings (`imoq_look.txt`). In **PC Settings → Game
 
 On such a server, and with the server shown, friends get Discord's **Join** button (until the party is full: Discord offers none then). It hands their game the server's name and its number in the lobby's list; their game looks it up there and joins as if they had picked it. A game that's in The World asks first, and joins once the player has logged out; one in another session asks before leaving it. So that Discord can start a game that isn't running, Aura registers `discord-APPLICATION://` for the current user when it first reaches the Discord app (Windows: `HKCU\Software\Classes`; Linux: `~/.local/share/applications` and `xdg-mime`), with `--folder` giving the folder it ran in. With `IMOQ_DISCORD_PIPE` set it registers nothing, unless `IMOQ_DISCORD_APP` gives a test's own ID.
 
-The debugging options and tools below are in development builds only, not in packages (see [Releases](#releases)). Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
+The debugging options and tools below, except `--quick-start` and **Party members**, are in development builds only, not in packages (see [Releases](#releases)). Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
 
-- `--quick-start [N]` loads slot N (default 1) and logs in. A failed load returns to the title.
+- `--quick-start [N]` loads slot N (default 1) and opens The World's sign-in. With `--host` or `--join` it logs in by itself. A failed load returns to the title.
 - `--story-to G` sets earlier story flags once in town. `--warp-to A[:F[:R]]` takes the gate to event area A, then dungeon floor F and room R. The online party follows its leader.
 - `--debug-strong` and `--debug-auto-text` speed up battles and dialogue. `--drain-anything` skips the Protect Break requirement.
 - **Debug → Party members** adds member addresses. Invite members from a town.

@@ -992,7 +992,7 @@ impl Server {
         // the scripts' NPCs (7h2), and on("join") (when the server keeps characters, once their
         // account is known: their data is the account's)
         if let (Some(h), false) = (&mut self.scripts, self.args.keep) {
-            h.player_joined(peer, &self.conns[&peer].name);
+            h.player_coming(peer); // (named by their game's kInfo: script_name)
         }
         for m in self.scripts.as_ref().map(|h| h.greeting()).unwrap_or_default() {
             self.send(peer, &m, true);
@@ -1115,6 +1115,7 @@ impl Server {
                     if changed {
                         self.send_info(peer);
                     }
+                    self.script_name(peer);
                     // a new record: their stats in the field change with it
                     if self.conns[&peer].field.is_some() {
                         self.leave_field(peer);
@@ -1453,6 +1454,13 @@ impl Server {
         (1..).map(|n| proto::tagged_name(wanted, n)).find(|n| !taken(n)).unwrap()
     }
 
+    /// The scripts' name for a player: their character's, as the others see it (on("join") at the first).
+    fn script_name(&mut self, peer: Peer) {
+        if let (Some(h), Some(i)) = (&mut self.scripts, self.conns.get(&peer).and_then(|c| c.info.as_ref())) {
+            h.player_named(peer, &i.name);
+        }
+    }
+
     /// What a game hears first of a player who comes into its view: their latest kInfo, and the
     /// looks they share.
     fn set_intro(&mut self, peer: Peer) {
@@ -1513,7 +1521,7 @@ impl Server {
         let Some(c) = self.conns.get_mut(&peer) else { return };
         c.springs = springs;
         if let (Some(h), None) = (&mut self.scripts, &c.key) {
-            h.player_joined(peer, &c.name);
+            h.player_coming(peer);
             h.player_account(peer, &key);
         }
         c.key = Some(key.clone());
@@ -1526,6 +1534,7 @@ impl Server {
                 c.info.as_mut().unwrap().name = shown;
                 self.send_info(peer);
             }
+            self.script_name(peer);
         }
         let Some(c) = self.conns.get_mut(&peer) else { return };
         if let Some(id) = self.store.player_id(&key) {

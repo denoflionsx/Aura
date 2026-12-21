@@ -1,9 +1,11 @@
 # Server scripting
 
-For running a server and the scripting API as an admin uses it, see [server-admins.md](server-admins.md).
+For running a server, see [mmo-admins.md](mmo-admins.md); for the scripting API as an admin uses it, see
+[server-admins.md](server-admins.md).
 
-*Where this speaks of `imoq_server`, hubs, instances or `--scripts-selftest`, it records the C++ server
-removed on 2026-12-12; `imoq_mmo` runs the same API ([below](#on-the-mmo-server)).*
+*Where this speaks of `imoq_server`, hubs, instances, `--server-saves` or `--scripts-selftest`, it
+records the C++ server removed on 2026-12-12; `imoq_mmo` runs the same API
+([below](#on-the-mmo-server)).*
 
 Custom content for dedicated servers (docs/server.md): the people running a server write scripts
 that add NPCs, dialogue, quests, shops and encounters players meet in The World. Scripts run on the
@@ -41,8 +43,8 @@ hard to confine. Lua's source is built into the server (the `third_party/lua` su
 
 `server-content/` beside the server (or `--content DIR`): `*.lua` files, loaded in name order into
 one state per process. The hub's state runs town and session scripts; each instance's runs those
-for its field or room (a script asks which it is: `server.role()`, `server.place()`). `/reload`
-(the server's console, or an admin player's chat command) loads them all again: NPCs a script made
+for its field or room (a script asks which it is: `server.role()`, `server.place()`). `reload`
+at the server's console loads them all again: NPCs a script made
 are removed first, the per-player storage kept.
 
 ## The API
@@ -67,7 +69,7 @@ between frames, each within its budget.
 
 | Action | What |
 |---|---|
-| `spawn_npc{ body=, npc=, name=, town=, pos=, facing=, anim= }` | a character from the game data (a body file, `cbu1body`, `administrator`, or a shopkeeper, `ctr1` to `ctr4`) in a town; returns its handle (`:move_to`, `:face`, `:anim`, `:remove`) |
+| `spawn_npc{ body=, name=, town=, pos=, facing=, anim=, look= }` | a character from the game data (a body file, `cbu1body`, `administrator`, or a shopkeeper, `ctr1` to `ctr4`) in a town; returns its handle (`:move_to`, `:face`, `:anim`, `:position`, `:remove`) |
 | `npc:say(player, text)` | a line in the game's message window, as an NPC's |
 | `npc:ask(player, text, choices, fn)` | the game's own question (the window party invitations use); `fn(choice)` |
 | `player:give_item(cat, id, n)`, `:take_item`, `:has_item`, `:item_count` | items, checked against the game's tables (`net_valid.cpp`) |
@@ -111,10 +113,12 @@ The from-scratch mmo server (`mmo/`, docs/mmo-server.md 7h) runs the same API fr
   `server.places()` lists them; `server.enemy_kinds(place)` and `spawn_enemy{ place = p, kind =,
   pos = }` take a place (its table or its `id`); `on("kill", fn(kind, player, pos, place))`. An
   `enter` place carries `id` when the server runs it. There's no instance's `server.place()`.
-- **`player.data` is the account's** (id `account_<key>`) when the server keeps characters, and
-  `on("join")` waits for the account; by character name otherwise. From mmo-server 9b it's a row
-  of the server's database (`<data>/mmo.db`, table `script_data`), not `<data>/players/<id>.json`
-  (those files are taken in once).
+- **`player.data` is the character's** (id `account_<key>`, the key of its slot) when the server keeps
+  characters, and `on("join")` waits until one is chosen and its name is known; by the character's
+  name otherwise. From
+  mmo-server 9b it's a row of the server's database (`<data>/mmo.db`, table `script_data`), not
+  `<data>/players/<id>.json` (those files are taken in once).
+- **`player.name`** is their character's name, as the other players see it.
 - **Gifts** in a field the server runs count as a source for its bag check, so they stay.
 - **Story reads** (read only): `player:story()` (`volume`, `clears`, `completed`),
   `player:event_done(group)`, `event_bit(group, bit)`, `event_status(id)`, `keyword_known(id)`,
@@ -133,7 +137,7 @@ The from-scratch mmo server (`mmo/`, docs/mmo-server.md 7h) runs the same API fr
   trade, or another change waiting). Charge for it in `fn`, when `ok`. The example,
   `examples/server-content/class_change.lua`, is a whole NPC: copy it into `server-content`.
 - `server.time()`: seconds since 1970, for waits that outlast a restart.
-- Not yet: `warp`, `post_bbs`/`send_mail`.
+- Not built: `warp`, `post_bbs`/`send_mail`, `on("chat")`, `on("item")`.
 
 ## Players' games
 
@@ -143,7 +147,7 @@ The from-scratch mmo server (`mmo/`, docs/mmo-server.md 7h) runs the same API fr
 - **Talking**: Kite's action button on a script NPC sends a talk message; the server's replies
   (lines, questions, shops) show in the game's own windows, as party invitations and the story's
   questions do online.
-- **Messages** (channel 3, reliable): `kNpc` (spawn or update: id, body or NPC entry, name, place,
+- **Messages** (channel 1, reliable): `kNpc` (spawn or update: id, body or NPC entry, name, place,
   position, facing, animation), `kNpcGone`, `kTalk` (player to server), `kSay`, `kAsk`, `kAnswer`,
   `kShop`. A new online build; games without them see no script NPCs.
 
@@ -153,8 +157,10 @@ Once the server has storage of its own (milestone 4), the same storage can hold 
 a server can play only with characters it has kept: a player's save edited at home has no effect
 there.
 
-*Built, a first version* (`--server-saves`; online build 6; `port/game/net_saves.cpp`, the
-transport and store in `port/net/online.cpp`):
+*Built, a first version*, in the removed server (`--server-saves`; online build 6;
+`port/game/net_saves.cpp`, the transport and store in `port/net/online.cpp`). `imoq_mmo` keeps
+characters unless told not to (`no-keep`), in `<data>/mmo.db`, with accounts of 8 characters and
+linked devices: [mmo-admins.md](mmo-admins.md#characters-saves-and-backups). As first built:
 
 - **Accounts.** A server that keeps characters makes an id once (`<data>/characters/server-id`)
   and sends it in `kServer` (flag `kServerKeeps`). The player's game makes a random key for that
@@ -186,10 +192,10 @@ transport and store in `port/net/online.cpp`):
   in The World kept by the server and the card unchanged, and a new player's card with 150 of an
   item refused.
 
-Not yet (the sketch below): the server following what changes a character as it happens, so a
-save is judged against what the server gave rather than only the game's ranges (a modified game
-could still save in-range values it never earned), and characters kept by account rather than by
-key file. The sketch:
+Not in that version (the sketch below): the server following what changes a character as it
+happens, so a save is judged against what the server gave rather than only the game's ranges (a
+modified game could still save in-range values it never earned), and characters kept by account
+rather than by key file (`imoq_mmo` has accounts). The sketch:
 
 - **The server keeps the character.** On a player's first join the server takes their save (the
   game's memory card file, in the PS2's layout: `PC_SaveDataUnpack`'s) as their character on that
@@ -212,9 +218,9 @@ key file. The sketch:
 
 ## Limits and open questions
 
-- A player's save is their own unless the server keeps characters (`--server-saves`), and even
-  then it's checked only against the game's ranges: anything that must not be faked belongs in
-  `player.data`.
+- A player's save is their own unless the server keeps characters (`imoq_mmo` does, unless
+  `no-keep`), and even then a save is checked only against the game's ranges: anything that must not
+  be faked belongs in `player.data`.
 - Script NPCs in towns need the hub to keep a town scene loaded; the server's own refresh ("work
   without a Kite", docs/server.md) is on the same path.
 - Field encounters run on instances only (they simulate the field); a player-hosted session has

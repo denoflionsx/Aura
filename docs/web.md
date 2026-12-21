@@ -105,11 +105,11 @@ address. A close or error ends the session with a reason. The page's "Online ser
 `?server=`, kept in `localStorage`; the official `wss://dothack.online/imoq` until the player
 chooses another or clears it, an empty choice kept too) passes `--join URL`: `ws://`/`wss://` URLs are kept whole
 (`main.cpp`, `desktop_world.cpp`), a bare host becomes `wss://HOST/imoq` on an https page. A
-browser can't host (`host` refuses with a reason), and `spawn.cpp` (a hub's instance processes)
-does nothing. The lobby (`imoq_mmo_lobby`, docs/wire-protocol.md 7.9) is asked over its
-WebSocket too (TCP on its port, `/lobby`): `lobby_list` sends lobby protocol 3's LIST, a page at a
+browser can't host (`host` refuses with a reason). The lobby (`imoq_mmo_lobby`, docs/wire-protocol.md 7.9) is asked over its
+WebSocket too (TCP on its port, `/lobby`): `lobby_list` sends lobby protocol 4's LIST, a page at a
 time from `from` until the LISTING's `total`, over a short-lived socket (a `ws://`/`wss://` URL as
-given, `host:port` as `ws://host:port/lobby`, a bare host as `wss://host/lobby`). Each entry
+given, `host:port` as `ws://host:port/lobby` (`wss://` from an https page), a bare host as
+`wss://host/lobby`). Each entry
 carries the address browsers join it at (`ws`, from the server's `public-ws`), and
 `join_lobby_session` joins that directly, without the lobby's UDP introduction; entries without
 one show "No browsers". The page's `?lobby=` passes `--lobby`. `IMOQ_TEST_LOBBY=1` logs the

@@ -40,7 +40,7 @@
 
 # quick-pickup = false         ; skip the item box when a pickup fits
 # auto-attack = false          ; true: hold the attack button to keep attacking; R turns it on and off
-# discord = on                 ; your status on Discord: where you are, your level and party; no-area, or off
+# discord = on                 ; your status on Discord: where you are, your level, server and party; no-area, no-server, no-area-server, or off
 # party-orders = kept         ; original lets skill orders expire
 # room-changes = original     ; or quick, instant
 # smooth-running = false      ; no jerk in some characters' run cycles

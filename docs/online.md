@@ -111,7 +111,7 @@ mods ("different game data: mods the host plays with: …; yours: …"). The lob
 session's fingerprint (its first 32 bits) and shared mods; the Online window (F4) greys out sessions
 whose game data differs, and The World's sign-in shows their mods. A game run with `--assets` (a whole
 unpacked tree, a developer's) matches only itself. Mods load at start-up, so a session's never
-change. The online build is 4 from this.
+change. The host also refuses a game with another online build (8 now) or built from another commit.
 
 Whatever comes in is also kept within this game's tables (port/game/net_valid.cpp): items and
 equipment (trades, loot), entities the leader made (drops), enemy kinds, bodies, classes, weapons,
@@ -182,7 +182,7 @@ Sandboxed, and nothing that runs:
 allowed edits rebuilt byte for byte, and refused ones (a vertex count, a material, a strip, a
 texture's header, the name table, a chunk of another kind or past the end, cut-short and oversized
 looks, voice stretches past a bank's end, the other language's bank), and a whole model on each
-body (a new material, texture and palette and a part using them, rebuilt byte for byte) with 17
+body (a new material, texture and palette and a part using them, rebuilt byte for byte) with 21
 kinds of refused ones (a part naming a texture as its material, a weight on no bone, six weights
 on a vertex, counts that disagree, an oversized or misplaced texture or one over the body's own,
 a 300-colour palette, a material naming no texture, new names that aren't new or aren't a
@@ -224,7 +224,7 @@ once they're back in a town (they join again), as a change of body does.
    avatars (persona model and name), walking and idling smoothly.
    *Built, awaiting a two-player test.* The persona is the player's body (character creation).
    Each game sends its look (reliably, and to newcomers) and Kite's area, town, position,
-   facing and walk/run state about 30 times a second on channel 1 (`port/net/online.cpp`,
+   facing and walk/run state 20 times a second on channel 1 (`port/net/online.cpp`,
    `net/presence.h` for the game's C++98 code). Others are drawn 100 ms behind and
    interpolated. `port/game/net_presence.cpp` keeps one town avatar per player in your town:
    the cast member's event NPC entry (`EVSPC..`; Kite, Mia and Orca borrow Aura's) built from
@@ -236,7 +236,9 @@ once they're back in a town (they join again), as a change of body does.
    the game's own chat display.
    *Built and tested with two players.* T opens a chat box (overlay); Enter sends the line
    reliably on channel 1. It shows as the game's chat bubble over the speaker and in a short
-   log under the box. Orders from the game's chat menu ("First Aid!") go to the players in Kite's
+   log under the box. `/p text` goes to the party only and `/tell name text` (or `/t`) to one player;
+   on a server with town channels, `/ch` says which you're in, `/ch N` moves and `/ch new` opens one.
+   Orders from the game's chat menu ("First Aid!") go to the players in Kite's
    party, as party chat, and to nobody else (`PC_ChatOpened`, `imoq_chat_order`). Lines are
    printable ASCII, at most 70 characters (the bubble's size).
 4. **Parties.** Invite a nearby real player and gate out together. The leader sends the
@@ -258,7 +260,7 @@ once they're back in a town (they join again), as a change of body does.
    debugging aid.
 5. **Field combat.** Enemies are owned by the leader. Members' attacks, skills and items go
    through the leader, and HP, deaths, drops, experience and Data Drain come back.
-   In `port/game/net_enemies.cpp`: the leader sends its 30 enemies nearest any player 20 times a second; a member in the
+   In `port/game/net_enemies.cpp`: the leader sends its 29 enemies nearest any player 20 times a second; a member in the
    same place shows them as puppets (same enemy table entry, AI skipped, the leader's position,
    facing, animation and HP), makes none of its own, and opens its magic circles when the
    leader's do without spawning. The leader's world wakes, draws and opens circles by the
@@ -318,8 +320,8 @@ once they're back in a town (they join again), as a change of body does.
    *The changelog on the board* (`port/ps2/changelog.cpp`): `docs/changelog.md` is built in and
    shown first among the players' threads, online or not, as "IMOQ Online changelog": a post per
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with
-   a stamp of the changelog and the package's version.txt, so after an update every post is new
-   again and the desktop marks the board.
+   a stamp of the changelog and the package's version.txt, so after an update the newest section's
+   posts (and any whose text changed) are new again and the desktop marks the board.
    *Lobby server built* (`mmo/net/src/bin/imoq_mmo_lobby.rs`, see Discovery): sessions listed by host name and
    player count, for the same build only; a listing expires 8 seconds after its host's last
    heartbeat, and a quitting host unlists at once. Tested in `net_test` over loopback.
@@ -334,7 +336,7 @@ once they're back in a town (they join again), as a change of body does.
    tolerance changes show on the copies too, and their chat lines as bubbles. In a party only the
    leader invites the cast, and players are only invited while the leader's game has room (its
    NPCs count).
-   *A body in the party twice:* players' members join under alias ids (18 on, PC_CastOf gives
+   *A body in the party twice:* players' members join under alias ids (21 on, PC_CastOf gives
    the cast member back), so a player can look like a cast member who is also in the party (the
    leader's NPC, or another player). Each cast member's fellow code keeps its body per thread,
    not in one static (fellowNN.cpp), loads its own record (PC_FellowRecordId) and clears only
@@ -412,8 +414,9 @@ once they're back in a town (they join again), as a change of body does.
    earlier ones missing. The invitation carries the leader's progress (the first main script group,
    1 to 49, not done, and which of its events are), and a save behind it is warned in the question:
    *Catch up, join* marks the groups before the leader's done as `--story-to` does and takes the
-   leader's events of its current group, flags only, without their scenes; *Join as is* joins
-   without it (the gap is the player's choice); *Decline*. An older build's invitation, without the
+   leader's events of its current group, flags only, without their scenes; *Borrow, join* joins and
+   plays the leader's story while in the party (below, A borrowed story); *Decline*. On a server that
+   runs the story there's no catching up, only borrowing. An older build's invitation, without the
    progress, asks the plain question.
 
    **Solo areas.** The story closes some areas to a party: Mia's "come alone" (ML0110), the Gob

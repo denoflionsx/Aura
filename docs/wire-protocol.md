@@ -16,7 +16,8 @@ Conventions in this document:
 - `str8` = `u8` length + that many bytes, no terminator (`net.cpp:89-94`, `net.cpp:120-130`).
   Longer strings are cut to 255 bytes on writing.
 - "Host" = peer 0, the process every guest connects to. The Rust server is the host.
-- The game uses protocol 4 and the lobby uses protocol 3. Online build 8 also checks the game commit.
+- The game and the lobby both use protocol 4 (the lobby still answers 3). Online build 8 also checks
+  the game commit.
 
 ---
 
@@ -30,7 +31,6 @@ Conventions in this document:
 | Lobby port | UDP 47268 | `lobby.h:32` |
 | Peers per session | 32 (`kMaxPeers`): host 0, guests 1..31 | `net.h:23` |
 | Player guests at most | 15 (`kMaxPlayerGuests`) | `net.h:25` |
-| Instance guests at most | 16 (`kMaxInstanceGuests` = 32 - 1 - 15) | `net.h:26` |
 | Host id | 0 (`kHost`) | `net.h:27` |
 | Broadcast address | 0xFF (`kBroadcast`) | `net.h:28` |
 | Largest message payload | **1024** bytes (`kMaxMessage`; larger sends are refused) | `net.h:29`, `net.cpp:1063` |
@@ -69,7 +69,7 @@ magic are ignored, except the lobby's (`net.cpp:631-639`).
 **CONNECT fields** as the client writes them (`net.cpp:879-886`):
 
 1. `protocol u16` = 4.
-2. `build u32` = 6 (`main.cpp:1487`).
+2. `build u32` = 8 (`IMOQ_ONLINE_BUILD`, `port/net/online_build.h`).
 3. `name str8`: the session name (`--name`; default `"Player"`, a dedicated server's `"Server"`,
    `main.cpp:1484-1486`; from the Online window, the save's character name, `online.cpp:3061-3072`).
    The host shows it until the player's `kInfo` gives the character's name (`online.cpp:1778-1780`).
@@ -123,7 +123,7 @@ the host"` (`net.cpp:862-866`).
 ### 1.3 DATA and messages
 
 ```
-DATA:   magic u32 | type u8 = 4 | seq u16 | ack u16 | ack_bits u32 | message*      (11-byte header)
+DATA:   magic u32 | type u8 = 4 | seq u16 | ack u16 | ack_bits u32 | message*      (13-byte header)
 message: flags u8 | from u8 | to u8 | channel u8 | [id u16 if flags&1] | len u16 | payload[len]
 ```
 
@@ -226,7 +226,7 @@ CONNECT, or the host's own `Config::name`); SYS_LEAVE's is the reason (`"left"`,
   emits `Left` (`net.cpp:444-451`).
 - The host ignores system messages from guests (`net.cpp:431-433`).
 - On a join the host queues, in this order (`net.cpp:705-712`): to the newcomer SYS_JOIN(0,
-  host name); then for every other active link `o` (players and instances alike): SYS_JOIN(o.id,
+  host name); then for every other active link `o`: SYS_JOIN(o.id,
   o.name) to the newcomer and SYS_JOIN(newcomer.id, newcomer.name) to `o`.
 - On a guest leaving or timing out: SYS_LEAVE(id, reason) to every remaining link
   (`net.cpp:390-405`).
@@ -240,7 +240,7 @@ For a message arriving from guest `g` (`route`, `net.cpp:464-491`):
 
 1. `from := g` (`net.cpp:467`).
 2. If `guest_filter` refuses it, it is neither relayed nor delivered (`net.cpp:468-470`). The game's
-   filter drops a `kServer` message from any guest that isn't one of the hub's own instances
+   filter drops a `kServer` message from any guest
    (`online.cpp:2426-2437`).
 3. `to == 0xFF`: queued to **every other active link** with the same reliability, channel and
    `to`; for an **unreliable** broadcast only, `relay_filter(from, to_peer, channel, data)` may skip
@@ -301,8 +301,9 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
 - A browser shows every session, greys out those with an empty `ws` ("can't be joined from a
   browser"), and joins the others at `ws` directly, with no JOIN/PUNCH.
 
-A dedicated host registers `players` = player guests (instances excluded) and its `max`
-(`net.cpp:848-855`), and lists under its own name from the start (`online.cpp:2468-2470`).
+The mmo server registers `players` = the connected players and `max` = its `--max-players`, and
+lists under its own name from the start. A game hosting registers itself and its guests, of 16, and
+is listed once a save is loaded, under the character's name (`set_listing_name`).
 
 ---
 
@@ -318,8 +319,7 @@ or a hand-built one (`online.cpp:43-47`). `send_to(peer, m)` = reliable on chann
 
 The receiver dispatches in this order (`on_message`, `online.cpp:1124-1830`): `kTell` (41) first,
 then `kPartyChat` (42), then `kChat` (3), then a `switch` over the rest, then `kInfo` and `kState`.
-**`kTell` and `kNoInstance` share the value 41** (`online.cpp:47`, `online.cpp:317`): every 41 is
-taken as a tell, so the `kNoInstance` case (`online.cpp:1208-1219`) is unreachable. See
+**`kTell` and `kNoInstance` share the value 41**: who sent it says which it is. See
 [Gotchas](#6-gotchas).
 
 Message type values (`online.cpp:47`, `online.cpp:317-347`, `mmo/server/src/proto.rs`). **This is
@@ -345,10 +345,13 @@ a new type is added here first, with the next free number (41 was given twice on
 | 43 | kFieldKinds (mmo) | 47 | kStoryDone (mmo) | 51 | kTellTo (server-run) |
 | 44 | kSp (mmo) | 48 | kStoryInput (mmo) | 52 | kChannels (server-run, step 3) |
 | 45 | kSpDelta (mmo) | 49 | kStoryOn (mmo) | 53 | kMailTo (server-run) |
-| 46 | kStoryFacts (mmo) | 50 | kSaid (server-run) | 54 | kNamed (server-run); 55 next free |
+| 46 | kStoryFacts (mmo) | 50 | kSaid (server-run) | 54 | kNamed (server-run) |
+| 55 | kSlots (mmo) | 58 | kStaff (mmo) | 60 | kAi (mmo) |
+| 56 | kSlotDo (mmo) | 59 | kMove (mmo) | 61 | kClass (mmo); 62 next free |
+| 57 | kLinkCode (mmo) | | | | |
 
-(41: since the server branch's 348e711 the client takes a 41 from a known server as kNoInstance
-and from anyone else as kTell.)
+(41: from the mmo server running the session the client shows it as the server's own private line;
+from any other known server it's kNoInstance, and from a player kTell.)
 
 ### 2.2 Message reference
 
@@ -499,7 +502,10 @@ The party leader's `kParty` includes the field owner (`online.cpp:644-658`); the
 `[20, flags, server_id u8[16]]` when flags has `kServerKeeps` (`online.cpp:2242-2249`). Flags
 (`online.cpp:65`): `kServerHub = 1` (its instances run fields; clients send `kHeading` and hold
 their loading screens), `kServerAnyArea = 2` (its instances run event areas too), `kServerKeeps = 4`
-(it keeps characters; id follows).
+(it keeps characters; id follows), `kServerStory = 8` (it runs every player's story),
+`kServerSlots = 16` (character slots, [7.10c](#710c-character-slots-and-linked-devices-implementation)),
+`kServerFresh = 32` (new characters must be a New Game's: `--fresh-characters`). The mmo server
+never sends the first two.
 
 - Sent by every dedicated process (host, hub, instance) to each peer as that peer's `Joined`
   arrives (`online.cpp:2242-2253`). The host sends it to the newcomer; an instance sends it
@@ -509,7 +515,7 @@ their loading screens), `kServerAnyArea = 2` (its instances run event areas too)
   hides it from every player list (`remote_players`, `online.cpp:4293-4295`); the lowest server id
   becomes `g_server_peer` (`online.cpp:1471-1473`); with the hub flag records `g_hub_flags`
   (`online.cpp:1474-1476`); with `kServerKeeps` from `g_server_peer`, answers `kAccount`.
-- Only from a hub's own instances among guests (`guest_filter`, `online.cpp:2430-2436`).
+- Never from a guest: the host drops it (`guest_filter`, [1.7](#17-how-the-host-relays)).
 - There is no "not a server any more": the mark goes only when the peer leaves
   (`online.cpp:2273`).
 
@@ -576,7 +582,8 @@ story i8]` = 11 (`online.cpp:1937-1953`), on assignment, on the instance's joini
 Not needed by a server without real instances.
 
 **kNoInstance (41)**: hub → broadcast, `[41, area i8, zone i32, floor i8, block i8]` = 8
-(`online.cpp:2150-2154`). **Broken**: clients read it as a tell ([2.1](#21-framing)). Don't send it.
+(`online.cpp:2150-2154`). Taken from the host only, and not from an mmo server, whose 41 is a line
+to the player ([2.1](#21-framing)). No current server sends it.
 
 **kStoryState (28)**: `[28, story i8, part u8, parts u8, bytes ≤ 960]`. Leader C → hub (when a hub
 is present and the place is an event area), hub → instance (`online.cpp:1914-1935`,
@@ -602,6 +609,11 @@ its own (`online.cpp:1594-1601`). Ignorable outside event areas.
 | kGiveItem / kTakeItem (35/36) | `[t, category u8, id u16, count u8]` = 5 | S → C (`online.cpp:2742-2753`) | from a server (`online.cpp:1300-1306`) |
 | kShop (37) | `[37, npc u16, kind u8, n u8 ≤ 24, (category u8, id u16)×n]` | S → C (`online.cpp:2776-2790`) | from a server (`online.cpp:1307-1320`) |
 | kClass (61) | `[61, class u8, ticket u16]`; the answer `[61, ticket u16, result u8 (0 done, 1 no room in the bag, 2 already it, 3 not in a town, 4 busy), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
+| kStoryFacts (46) | `[46, section u8, …]`: 0 core, 1 event points, 2 markers, 3 Kite's bag, 4 enemies, 5 gimmicks (laid out at `parse_story_facts`, `mmo/server/src/proto.rs`) | C → the server running the story | mmo server |
+| kStoryDone (47) | `[47, group i16, step i16, played u8]` | C → the server running the story | mmo server |
+| kStoryInput (48) | `[48, kind u8 (0 a BBS post, 1 a mail, 2 a news item, 3 whether the game holds its party leader's story), a i16, b i16, value i8]` | C → the server running the story | mmo server |
+| kStoryOn (49) | `[49, on u8]`: the server runs this player's story from now, or no longer | S → C | from a server |
+| kAi (60) | `[60, n u8, n × 68 bytes]`: the player's AI party members, each slot u8, job i8, weapon, level, HP, most HP and SP i16, elm i16[16], equip i16[4], pos f32[3], the way it faces f32 | C → the field's server | mmo server |
 | kAccount (38) | `[38, key u8[16]]` | C → `g_server_peer`, on a kServer with kServerKeeps (`online.cpp:1477-1487`) | dedicated keeping (`online.cpp:1321-1341`) |
 | kCharacter (39) | `[39, what u8, …]`: 0 new, 1 kept (`part u8, parts u8, ≤ 1000 bytes`), 2 saved, 3 refused (`text`) | S → C (`online.cpp:502-518`) | from `g_server_peer` (`online.cpp:1366-1406`) |
 | kCharacterUp (40) | `[40, what u8 (0 first, 1 save, 2 a save the game sends by itself), part u8, parts u8, ≤ 1000 bytes]` | C → S (`online.cpp:2997-3007`) | (`online.cpp:1342-1365`) |
@@ -617,7 +629,7 @@ within that time.
 
 #### Shared looks (channel 2)
 
-Channel 2, reliable OFFER(1)/REQUEST(2) and **unreliable** DATA(3) chunks of 960 bytes, between
+Channel 2, reliable OFFER(1)/REQUEST(2) and **unreliable** DATA(3) chunks of 1000 bytes, between
 players (`looks.h:9-11`, `looks.cpp:35`, `looks.cpp:612-630`). Each game offers its look to each
 peer that joins (`looks.cpp:488-496`). Nothing waits for the host's offer; a server may stay silent
 on channel 2 but must relay it, or players won't see each other's modded bodies.
@@ -671,7 +683,7 @@ the host before `kServer`.
 
 ### 3.3 Content and build matching
 
-Only the host checks: `protocol == 3`, `build == 6`, and `content` byte-equal to its own
+Only the host checks: `protocol == 4`, `build == 8`, `version` the same commit (when both sides have one), and `content` byte-equal to its own
 ([1.2](#12-packets)). The guest checks nothing about the host. A from-scratch server can choose its
 policy: hold a fingerprint (the 40-hex SHA-1 of the base archive and shared mods, from
 `assets::content_id`) and refuse others with the same text, or accept any and rely on players
@@ -749,7 +761,7 @@ and switches to the owner's when `kServe` matches (it deletes its own then, `net
 #### kEnemies (10): the snapshot
 
 Unreliable, owner → **each** field player individually (`send_owned`, `online.cpp:634-642`;
-`send_enemies`, `online.cpp:3592-3606`), 20 a second (`imoq_net_pace(IMOQ_PACE_ENEMIES)`, 50 ms,
+`send_enemies`, `online.cpp:3592-3606`), 20 a second from a game, 15 from the mmo server (`imoq_net_pace(IMOQ_PACE_ENEMIES)`, 50 ms,
 `net_enemies.cpp:1880-1882`, `online.cpp:4336-4350`), and only while some player is in the place
 (`net_enemies.cpp:1880`). Layout (`#pragma pack(1)`, `online.cpp:99-119`; `imoq_enemy` mirrors the
 entry, `presence.h:111-123`, static_assert `online.cpp:4588`):
@@ -868,6 +880,15 @@ affect types are from `ccChar::EntryAffect`, `common.cpp:171-211`):
 | 5000 | `kShield`: enemy `id` shrugged a hit off (p0: 0 physical, 1 magic) | owner → players |
 | 6000 | `kBossState` (id 9999): p0 boss HP, p1 most HP, p2 1 = alive | owner → players, every 10 frames |
 | 6001 | `kBossPos` (id 9999): p0, p1, p2 = boss x, y, z as **int16** | owner → players |
+| 6002 | `kBossAct` (id 9999): its new action p0, p1 1 with its animation | mmo server → players |
+| 6003 | `kBossDrain` (id 9999): its Data Drain on that player; p0 the scene's stream (0: Skeith's) | mmo server → player |
+| 6004 | `kBossSkill` (id 9999): it casts skill p0 on player p1 (-1: itself; 0xFE: one out of view; -2 - n: its part n); p2 over 0: its part p2 - 1 casts it | mmo server → players |
+| 6005 | `kBossFace` (id 9999): the way it faces, p0 in 1/10430 radians | mmo server → players |
+| 6006 | `kBossGauge` (id 9999): its protection gauge and count | mmo server → players |
+| 6007 | `kBossHint` (id 9999): a decision for the copy to show, p0 the kind, p1 its value | mmo server → players |
+| 6008 | `kBossLeaf` (id 9999): Magus's leaf p0 took order p1; hits on part n go to id 9999 + 1 + n | mmo server → players |
+| 6009 | `kBossPart` (id 9999 + 1 + n): where the boss's part n is, x, y, z; sent unreliably | mmo server → players |
+| 7000 + t | `kOnAi`: enemy `id`'s affect `t` on the player's AI party member in party slot p2 | mmo server → player |
 
 **A player's hit on an owner enemy** (`PC_NetAffect`, `net_enemies.cpp:1600-1626`): when the client
 lands a hit on a puppet, the game has already worked out the damage locally (against its copy of
@@ -931,8 +952,9 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
 - kind 3, C → owner: `choice u8` (1 need, 2 greed, 3 pass), 5 bytes.
 - kind 4, owner → players: `item i32, winner i8, n u8, (player u8, choice u8, roll u8)×n, name str8`.
 - kind 5, owner → players: `n u8, (player u8, choice u8)×n` (who rolls and what each chose so far).
-- kind 6, owner → player (mmo server, dungeon floors, 6d): `what i32 (0 a box, 1 the statue), pos
-  f32[3]` = 20 bytes: that box is open or the statue used already. The client remembers it for
+- kind 6, owner → player (mmo server, 6d): `what i32, pos f32[3]` = 20 bytes. `what`: 2 a field's
+  portal there is cleared, 3 it's back, 4 a box just opened that the receiver isn't asked about
+  (its copy opens once, nothing kept); 0 a box, 1 the statue: that box is open or the statue used already. The client remembers it for
   the floor and opens its own copy (affect 11, no menu) whenever that room is loaded.
 - kind 7, C → owner (mmo server, 6d): `0 i32, pos f32[3], n u8 (≤ 3), item i32 × n`: the player
   used the statue at `pos` and its menu gave these (`drainItem[0..2]`); the server counts the ones
@@ -944,6 +966,10 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
   player used the Zeit Statue at `pos`, `frames` after leaving town (`gameCnt[2]`), and its menu
   gave these (`TimeIdolMenu`). The server judges the prizes from its own copy of the player's
   best times, with the time no shorter than it saw.
+- kind 10, C → owner (mmo server): `item i32, pos f32[3]` = 20 bytes: the Grunty food at `pos` gave
+  this (`FoodMenu`).
+- kind 11, C → owner (mmo server): `item i32, pos f32[3], thrown i32` = 24 bytes: the Spring of Myst
+  at `pos` took `thrown` and gave `item` (`FountainMenu`).
 
 Rolls close after 30 seconds. The dedicated server uses the same rules for its boxes
 (see [server design](mmo-server.md), section 4h). A client that opens a box asks its owner
@@ -998,7 +1024,7 @@ The C++ server sends `kCond` only after the player's first `kCondUp` (`server_wo
 ### 5.1 Transport core (both milestones)
 
 - [ ] UDP socket on 47267 (or the configured port); parse `magic, type`.
-- [ ] CONNECT: protocol 4, build 6, content policy, slots; ACCEPT or REJECT with the exact strings
+- [ ] CONNECT: protocol 4, build 8, the same commit, content policy, slots; ACCEPT or REJECT with the exact strings
       players expect ([1.2](#12-packets)); re-send ACCEPT to a known address.
 - [ ] Per link: packet seq, ack and 32 ack bits, reliable ids, in-order delivery with a reorder
       buffer, resend after `max(50, 1.5·rtt + 20)` ms (200 before an RTT), window 256, packets
@@ -1025,7 +1051,7 @@ Beyond the transport and relaying:
 4. Optionally: lobby REGISTER every 2 s; `kNpc` town NPCs (after `kServer`); the `kState` relay filter.
 5. Expect and ignore: `kInventory` (sent to every server peer on change), `kHeading` (only with a
    hub flag), `kAccount`/`kCharacterUp` (only with `kServerKeeps`).
-6. Never send `kNoInstance` (shows up as a junk tell).
+6. Don't send `kNoInstance`: no current server has instances.
 
 ### 5.3 (b) The owner of one field (milestone 3)
 
@@ -1056,7 +1082,7 @@ With the hub flag (`kServer [20, 1]`) the client also sends `kHeading` before it
 server can send `kServe` for that place first and the player's game starts with only the owner's
 enemies (no own enemies flashing in, then deleted). Then every place any player heads to must get a
 `kServe` from some server peer, or that player waits 15 s on its loading screen there, every time
-(there is no working "no instance" message).
+(only a host that isn't server-run could send `kNoInstance` to end the wait).
 
 What the server must know from the game's data (not from the protocol): which enemy kinds field F
 loads (only those can be shown, [4.4](#kenemies-10-the-snapshot)); each kind's animation indices
@@ -1068,10 +1094,10 @@ its own tables.
 
 ## 6. Gotchas
 
-1. **kTell and kNoInstance are both 41** (`online.cpp:47`, `online.cpp:317`). The tell check runs
-   first (`online.cpp:1130-1137`), so a hub's `kNoInstance` broadcast is logged on every client as
-   a tell of `?` characters from the host and `place_unserved()` never becomes true. Never send 41
-   except as a tell.
+1. **kTell and kNoInstance are both 41.** The client goes by the sender: in an mmo server's session
+   a 41 from the server is its private line to the player (why it sends them away, say); from
+   another known server it's `kNoInstance`, taken from the host only and at exactly 8 bytes; from a
+   player it's a tell. So an mmo server can't send `kNoInstance`.
 2. **False acknowledgement of packet 0.** A DATA always carries `ack = remote_seq`, which is 0
    before anything was received (`net.cpp:154`, `net.cpp:787`), and the receiver applies `ack`
    before looking at anything else (`net.cpp:519-525`). A client that sends DATA before it has
@@ -1165,7 +1191,7 @@ view is dropped.
 ### 7.2 CONNECT and ACCEPT
 
 As [1.2](#12-packets): CONNECT's `ids` says how many local ids the client can hold (its
-`kMaxPeers`: 32 now, more after milestone 10's step 4); the mmo server refuses fewer than 3
+`kMaxPeers`: 32); the mmo server refuses fewer than 3
 ("the game holds too few players"). Its ACCEPT is `your_id` = **1**, protocol 4, `flags` bit 0
 set (server-run). The server's own id is 0 (`HOST`), as always.
 
@@ -1178,11 +1204,9 @@ lays them out, at 32:
 | --- | --- |
 | 0 | the server itself (`kServer` from it, as now) |
 | 1 | the client itself |
-| 2 .. 16 | players in view (15, `IMOQ_MAX_REMOTES`) |
-| 17 .. 31 | the server's own peers this client needs: the field or floor serving its place, the town's script-NPC peers (today's virtual peers 16-31, now per client) |
+| 2 .. 31 | whoever is in the client's view, each given the lowest free id: players, and the server's own peers this client needs (the field or floor serving its place, the town's script-NPC peers) |
 
-With more `ids` (step 4) the player range grows first; a client may assume nothing about the
-ranges beyond "0 the server, 1 me": the system messages (7.4) and `kServer` say who is what.
+A client may assume nothing about the ids beyond "0 the server, 1 me": the system messages (7.4) and `kServer` say who is what.
 A local id names one player or server peer until its `Left`; after it, the same id may name
 someone else.
 
@@ -1240,6 +1264,8 @@ rule), so a party's own messages never need 0xFE.
 | kParty (6) | `leader u8`, `member u8 × n`, `owner u8` (0xFF kept as "the leader") |
 | kServe (21), kStoryState (28) | `story i8` (-1 kept as "shared") |
 | kLoot (14) kind 4 | `winner i8`, `player u8` in each `(player, choice, roll)` (the name str8 already says who won) |
+| kLoot (14) kind 5 | `player u8` in each `(player, choice)` |
+| kAffect (12) 1000 + t | p1's low byte, when it's 0x100 + a player |
 | kMember (19) kind 1 (an action's note), target kind 2 (a player) | the target's number, `data[6]`. An enemy's or an NPC's is the same for everyone and stays. Left as it was, "myself" (1) read as each other game's own Kite: an Antidote cured them |
 
 In 7.6's fields a player out of view is 0xFE, which is **-2** as an `i8`: kept distinct from -1
@@ -1271,15 +1297,15 @@ reach in a server-run session:
 | --- | --- | --- | --- |
 | kSaid (50) | `[50, player u32, name str8, text str8]` | S → C | a chat line from someone not in view, wherever they are; `player` 0: from no player ("The World", or `[Discord] NAME`). The client shows it as chat under `name` |
 | kTellTo (51) | `[51, player u32, text str8]` C → S; `[51, player u32, name str8, text str8]` S → C | C → S → C | a tell to anyone in the session by lasting id, in view or not; the server delivers it (or answers kTellTo with `player` 0 and the text "not here") |
-| kChannels (52) | S → C `[52, town i8, channel u8, count u8, players u16 × count, total u16, cap u16, why u8]`; C → S `[52, channel u8]` | S ↔ C | town channels (7.10b). S → C: the player's town (-1 outside towns), their channel (1 and up; 0 outside), the town's channels' populations, the server's total (the game's "N online", which would otherwise count only those in view), the channel size, and `why`: 0 periodic or done, 1 the channel asked for is full, 2 kept with the party, 3 kept as the wish (not in a town, or for a named town), 4 a listing of another town (channel 0). Sent on entering or leaving a town, after a move (after its SYS_JOINs), on a request, and every 5 s to everyone. C → S: a channel of the current town (0 any with room; one past the last: a new one), kept as the wish for the next town too; `[52, 0xFF, town i8]` lists that town's channels (the gate; answered with why 4); `[52, channel u8, town i8]` is a wish for that town only, never a move (answered with why 3) |
+| kChannels (52) | S → C `[52, town i8, channel u8, count u8, players u16 × count, total u16, cap u16, why u8]`; C → S `[52, channel u8]` | S ↔ C | town channels (7.10b). S → C: the player's town (-1 outside towns), their channel (1 and up; 0 outside), the town's channels' populations, the server's total (the game's "N online", which would otherwise count only those in view), the channel size, and `why`: 0 periodic or done, 1 the channel asked for is full, 2 kept with the party, 3 kept as the wish (not in a town, or for a named town), 4 a listing of another town (channel 0). Sent on entering or leaving a town, after a move (after its SYS_JOINs), on a request, and every 2.5 s to everyone. C → S: a channel of the current town (0 any with room; one past the last: a new one), kept as the wish for the next town too; `[52, 0xFF, town i8]` lists that town's channels (the gate; answered with why 4); `[52, channel u8, town i8]` is a wish for that town only, never a move (answered with why 3) |
 | kNamed (54) | `[54, name str8]` | S → C | the name the player goes by on this server (unique: `NAME#2` when another account has theirs); sent when first set and on each change. A client uses it wherever it compares a name with its own (a tell to "me") |
 | kMailTo (53) | `[53, player u32, face u8, title str8, body_len u16, body]` (title ≤ 24, body ≤ 400 as kMail's) | C → S | mail to anyone with an account on the server, by lasting id; delivered as kMail (7.6); kept for an offline player; answered with a kTellTo `player` 0 "no such player" when there's no such account |
 
 ### 7.8 What stays the same
 
 Packets, DATA, acks, reliability and the 1024-byte message limit; channels; every message layout
-not named above; field ownership (`kServer`/`kServe` from the server's peers, now on local ids
-17 and up); the HP and condition authority; looks on channel 2 (offers come from the server's
+not named above; field ownership (`kServer`/`kServe` from the server's peers, now on
+per-client local ids); the HP and condition authority; looks on channel 2 (offers come from the server's
 cache per 7.4).
 
 ### 7.9 The lobby
