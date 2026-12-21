@@ -1,4 +1,4 @@
-// Bodies that mods add (docs/modding.md, "New bodies"): a mod folder's bodies.json lists them, each
+// Bodies that mods add (the site's wiki, "New bodies"): a mod folder's bodies.json lists them, each
 // a body file the mod brings (DATA/DATA.BIN/spc/<file>/, any name the disc doesn't use) with the
 // built-in body it stands in for (its base: whose voice, face, height and place in the story it
 // takes) and its class. port/game/body.cpp numbers them after the 18 built-in bodies, in the mods'

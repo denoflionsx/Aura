@@ -33,7 +33,7 @@
 | `"condition_glow"` | The tint a condition gives a character (poison's purple, paralysis' and sleep's, charm's, confusion's, curse's), on everyone; the conditions and their effects stay. Hiding one kind with `hud.hide_effect` takes its tint with it (the tint follows the effect drawn). |
 | `"npc_names"` | The name plate of a person Kite targets (one of the people `game.npcs` lists), and Monsieur's name tag at the Springs of Myst. Enemies' and party members' target panels stay; `"target"` hides those. |
 | `"player_names"` | Online builds: the names over the other players' heads, in Kite's party or not (staff tags too). `game.players` and `game.npcs` (which leaves the party out) have what a mod needs to draw its own. Elsewhere there are none, and hiding it does nothing. |
-| `"auto_attack"` | Online builds: the Auto-attack label in the picture's bottom-right corner while auto-attack is on (bright while it swings). `game.auto_attack` has what a mod needs to draw its own. |
+| `"auto_attack"` | The Auto-attack label in the picture's bottom-right corner while auto-attack is on (bright while it swings). `game.auto_attack` has what a mod needs to draw its own. |
 | `"loot_roll"` | The online builds' loot roll window (Need, Greed, Pass and the results). The rolls go on: `game.loot` has them and `game.loot_choose` answers. Elsewhere there's no window, and hiding it does nothing. |
 | `"map_arrow"` | Kite's arrow on the minimap, on the screen and in `ui.map_image`'s picture. The game turns it by `-game.map.kite.facing`: at 0 it points up in fields and dungeons, and down in towns. |
 

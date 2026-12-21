@@ -5,16 +5,15 @@ Historical design and implementation log. For current setup, options and updates
 On the `online` branch since 2026-12-11; built on the `mmo-server` branch before that, which is what
 "this branch" and "the mmo-server branch" mean below.
 
-A design for a dedicated server that doesn't run the game. Today's server ([server.md](server.md))
-is the game itself, headless: one game process per field and per occupied dungeon room, its rules
-the decomp's own code. This branch plans a server written from scratch, laid out like a
+A design for a dedicated server that doesn't run the game. The server it replaced ([server.md](server.md),
+removed on 2026-12-12) was the game itself, headless: one game process per field and per occupied dungeon
+room, its rules the decomp's own code. This branch planned a server written from scratch, laid out like a
 traditional MMO's. The game becomes its client: it draws, plays sound and reads the pad, and the
 server decides everything that matters.
 
-Status: milestone 0 (the rules oracle) checks the damage rule clean on real fights; milestone 1's
-parameter tables are read; milestones 2 and 3 run with the real game as the client: `imoq_mmo`
-hosts players, keeps characters and the board, and owns the fields they stand in, with enemies
-it runs and hits it works out itself.
+Status: in use. `imoq_mmo` is Aura's dedicated server: it runs towns, fields, dungeons and the
+story's bosses, and keeps characters, accounts and the board in a database. Milestones 0 to 9 and
+the raised player cap are built; what each left open is noted in its section.
 
 ## Why leave the engine
 
@@ -2439,7 +2438,7 @@ Browsers can't send UDP, so the server also takes WebSocket clients (`mmo/net/sr
   turns it off. The server logs `WebSocket clients: ws://<this host>:PORT/imoq` at start.
 - **What:** one binary message carries exactly one datagram's bytes, both ways, in the same
   packet format as UDP: protocol 4 (`PROTOCOL`), the game's `port/net/net.cpp` packets (CONNECT
-  with the online build, 6, and the content fingerprint; then DATA with its sequencing, acks and
+  with the online build, 6 then and 8 now, and the content fingerprint; then DATA with its sequencing, acks and
   resends, left as they are: redundant on TCP, harmless). Text messages are ignored; ping gets
   pong; a close (or the TCP connection ending) ends the guest at once ("left"). A subprotocol is
   optional (`imoq` is echoed if offered; otherwise the first offered, as browsers require one back).
@@ -2473,7 +2472,8 @@ Browsers can't send UDP, so the server also takes WebSocket clients (`mmo/net/sr
 - **Limits:** 64 connections at once, a handshake within 10 s, messages up to 64 KB, a megabyte
   queued to a client that stops reading before it is dropped. Other requests on the port get
   404 (another path) or 426 (`/imoq` without an upgrade).
-- **No lobby yet** (gap 1): players need the address, for UDP and WebSocket alike.
+- **Lobby:** none at first; since then `lobby` in `imoq_mmo.ini` lists the server, and
+  `public-ws` gives browsers their address ([mmo-admins.md](mmo-admins.md#a-lobby-listing)).
 - Tests: `ws::tests` (the handshake answer, RFC 6455's example; frames; stand-in addresses),
   `a_guest_over_a_websocket_plays_as_one_over_udp` (a test guest's datagrams carried over a real
   WebSocket: the join, reliable messages both ways, a UDP guest's relayed to it, the origin from
@@ -2778,8 +2778,8 @@ from scripts, nor `on("chat")`.
 1. **Running it without the source** (blocks retiring the engine server):
    - ~~Not in the packages~~, ~~no options file~~, ~~no lobby listing~~, ~~no admin guide~~: done
      2026-12-10 (8d below): `imoq_mmo` in the server packages and their updater, `imoq_mmo.ini`,
-     `--lobby`, docs/mmo-admins.md. Still open: a lobby list browsers can read (the lobby is the
-     engine's `imoq_lobby`, UDP only).
+     `--lobby`, docs/mmo-admins.md. The lobby list browsers can read came
+     after it (`imoq_mmo_lobby`, WebSocket `/lobby`).
 2. **The story with two players, live.** Two games were run live before: a party sharing a
    dungeon copy (6b, 6e), a drop rolled between both players and
    boxes and the statue shut for both (6e), boxes the server filled showing in both games (5e2);
@@ -2906,7 +2906,7 @@ client's session, 2026-12-10: browsers can't speak UDP). Since done here: 8c.
 ## Raising the player cap
 
 Planned 2026-12-10 (milestone 10 above). **Progress:** the wire spec is
-[wire-protocol.md section 7](wire-protocol.md#7-server-run-sessions-more-players-than-15-mmo-server);
+[wire-protocol.md section 7](wire-protocol.md#7-dedicated-sessions-with-more-than-15-players);
 steps 1 and 2 server side done 2026-12-10 (`mmo/net`: 16-bit connection ids, local ids per
 game, payload rewriting, views, intros, presence pacing; `mmo/server`: views by party, place
 and distance, lasting player ids, kSaid, kTellTo, kMailTo with kept mail); live-tested with the
@@ -3015,7 +3015,7 @@ per player with a line each 30 s. Town channels are what splits it.
 the web branch follows for the browser path (the WebSocket bridge and the lobby listing); step 4
 is client work on the online line; step 5 needs the web build and this branch.
 
-The engine server stays until this one matches it, and can keep running anything not ported yet.
+The engine server was to stay until this one matched it; it was removed on 2026-12-12.
 
 ## Decisions (2026-12-06, before milestone 4)
 

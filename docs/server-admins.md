@@ -1,10 +1,9 @@
 # The server scripting API
 
 The Lua API a server's scripts use to add NPCs, dialogue, shops, items, spawned enemies and custom
-looks. Starting a server, its folders, console, saves and updates are in [mmo-admins.md](mmo-admins.md);
-what `imoq_mmo` does differently from the text here is in its [Scripts](mmo-admins.md#scripts) section.
-The API was first written for the C++ server removed on 2026-12-12: where this page says "instance" or
-"hub", that server is meant, and `imoq_mmo`, one process, is neither.
+looks, as `imoq_mmo` runs it. Starting a server, its folders, console, saves and updates are in
+[mmo-admins.md](mmo-admins.md). The API was first written for a C++ server removed on 2026-12-12;
+its design and history are in [server-scripting.md](server-scripting.md).
 
 Contents:
 
@@ -12,7 +11,7 @@ Contents:
 - [API reference](#api-reference)
   - [Globals](#globals) · [server](#the-server-table) · [Events](#events) · [NPCs](#npcs) ·
     [Dialogue](#dialogue) · [Items and shops](#items-and-shops) · [Player data](#player-data) ·
-    [Enemies (instances)](#enemies-instances) · [NPC looks](#npc-looks)
+    [Classes](#classes) · [Their story](#their-story) · [Enemies](#enemies) · [NPC looks](#npc-looks)
 - [Reference tables](#reference-tables)
 - [Examples](#examples)
 - [Limits](#limits)
@@ -23,9 +22,9 @@ Contents:
 
 ## Scripting basics
 
-Scripts are **Lua 5.5** files in `server-content/`. Every `.lua` file is loaded in name order into
-one state per process: the hub (or the server on its own) runs one, and each instance runs its own
-copy of the same files. A script asks where it is running with `server.role()`.
+Scripts are **Lua 5.5** files in `server-content/` beside the server, else in the folder it starts
+in (or `--content DIR`). Every `.lua` file is loaded in name order into one state, which serves
+every town, field and dungeon the server runs.
 
 A script does its work by **registering handlers** for events (`on`), **starting timers**
 (`every`) and **calling actions** (spawning NPCs, giving items, opening shops). The file's top
@@ -35,13 +34,14 @@ frames.
 ```lua
 -- server-content/10_hello.lua
 log("hello from", server.role())
+local started = server.time()
 
 on("join", function(player)
   log(player.name, "joined")
 end)
 
 every(60, function()
-  log("still running after", math.floor(server.time()), "seconds")
+  log("still running after", server.time() - started, "seconds")
 end)
 ```
 
@@ -72,7 +72,10 @@ network. `load` takes text only (no precompiled chunks).
 - **NPCs your scripts made are removed** from players' games first, then made again by the files.
 - **NPC looks** are taken back and offered again.
 - Questions waiting for answers are forgotten. A player's answer to one then does nothing.
-- **Player data is saved first, and kept.** It comes back from disk as players are seen again.
+- Players who are on aren't announced again: `join` doesn't run for them. `place` does, for each
+  place already running.
+- **Player data is saved first, and kept.** It comes back from the server's database as players are
+  seen again.
 
 So write scripts to set everything up from their top level and their `load` handler, and to keep
 anything lasting in `player.data`.
@@ -93,53 +96,53 @@ Below, `player` is a player handle, `npc` an NPC handle, and `place` a place tab
 
 | Function | What |
 |---|---|
-| `log(...)` / `print(...)` | write the values to the server's log, tab-separated (`[script] file.lua:LINE: ...`) |
-| `on(event, fn)` | call `fn` on `event` (see [Events](#events)). Any number per event, run in the order registered |
+| `log(...)` / `print(...)` | write the values to the server's log, tab-separated (`scripts: file.lua:LINE: ...`) |
+| `on(event, fn)` | call `fn` on `event` (see [Events](#events)). Any number per event, run in the order registered (4096 handlers in all) |
 | `every(seconds, fn)` | call `fn` every `seconds` (at least 0.05). Returns a timer id. At most 1024 timers |
 | `cancel(id)` | stop a timer. Returns `true` if there was one |
 | `load(text [, name [, mode [, env]]])` | Lua's `load`, text only |
 | `spawn_npc{...}` | make an NPC in a town . See [NPCs](#npcs) |
-| `spawn_enemy{...}` | make an enemy in an instance's place. See [Enemies](#enemies-instances) |
+| `spawn_enemy{...}` | make an enemy in a field or dungeon floor. See [Enemies](#enemies) |
 
 ### The `server` table
 
 | Function | What |
 |---|---|
-| `server.role()` | `"hub"`, `"instance"` or `"own"` (a server with no instances) |
-| `server.time()` | seconds since the scripts were (re)loaded |
-| `server.place()` | an instance's place (a place table); `nil` on a hub or a server on its own, and on an instance before the hub gives it one |
-| `server.enemy_kinds()` | the enemy kinds an instance's place has loaded, as a list of numbers. Empty elsewhere, and until the place's scene has loaded (ask in `enter`, not in `place`) |
+| `server.role()` | always `"own"`: one server runs every place |
+| `server.time()` | the time in seconds since 1970, for waits that outlast a restart |
+| `server.places()` | the fields and dungeon floors the server runs now, as a list of place tables with their `id` |
+| `server.enemy_kinds(place)` | the enemy kinds that place (its table or its `id`) has loaded, as a list of numbers. Empty until the first player's game there has said (wait for `place`); an error for a place the server doesn't run |
 
 ### Events
 
 Register with `on(event, fn)`. The handler's arguments:
 
-| Event | Arguments | Where | When |
-|---|---|---|---|
-| `"load"` | — | all | every file has loaded (also after a reload) |
-| `"join"` | `player` | all | a player's game first reports their character (name known) |
-| `"leave"` | `player` | all | a player left the session. Their `player.data` is saved right after |
-| `"enter"` | `player, place` | all | a player arrived somewhere new (a town, a field, a dungeon room). On an instance, only arrivals at its own place |
-| `"talk"` | `player, npc` | hub, own | a player used the action button on one of your NPCs (after the NPC's own `on_talk`) |
-| `"place"` | `place` | instance | the hub gave this instance a place to run |
-| `"kill"` | `kind, player or nil, pos` | instance | an enemy died. `kind` is its enemy kind, `player` the last player to hit it (if a player), `pos` where it died |
+| Event | Arguments | When |
+|---|---|---|
+| `"load"` | — | every file has loaded (also after a reload) |
+| `"join"` | `player` | a player came on and their character's name is known |
+| `"leave"` | `player` | a player left the server. Their `player.data` is saved right after |
+| `"enter"` | `player, place` | a player arrived somewhere new (a town, a field, a dungeon room). `place.id` is set when the server runs the place |
+| `"talk"` | `player, npc` | a player used the action button on one of your NPCs (after the NPC's own `on_talk`) |
+| `"place"` | `place` | a field or dungeon floor the server runs knows its enemy kinds: once for each |
+| `"kill"` | `kind, player or nil, pos, place` | an enemy died. `kind` is its enemy kind, `player` the last player to hit it (if a player), `pos` where it died |
 
 `enter` fires when a player's game reports a different area, town, field or room, so it also
-fires when they come back to the hub's town from a field.
+fires when they come back to a town from a field.
 
 ### NPCs
 
-NPCs live in **towns**, so only a hub or a server on its own can make them.
+NPCs live in **towns**.
 
 ```lua
 local elder = spawn_npc{
-  body   = "cbu4body",       -- or a number 0-17 (see Bodies)
+  body   = "cbu4body",       -- or a number 0-17, or a shopkeeper (see Bodies)
   name   = "Old Wiseman",    -- printable ASCII, up to 23 characters (default "NPC")
   town   = 0,                -- 0-4 (see Towns; default 0)
   pos    = {-120, 5250, 600},
   facing = 180,              -- degrees (default 0)
   anim   = "idle",           -- "idle", "walk" or "run" while standing (default "idle")
-  look   = "redcoat",        -- optional: looks/redcoat.ccs (see NPC looks)
+  look   = "redcoat",        -- optional: looks/redcoat.look (see NPC looks)
 }
 ```
 
@@ -167,7 +170,8 @@ At most 64 NPCs per server. A handle's methods can't be replaced (its metatable 
 on("talk", function(p) log(p.name, "is at", p:position()) end)
 ```
 
-A player's F3 report (Copy) also lists Kite's position.
+The game's **Debug > Performance** window (menu key `` ` ``), **Copy report**, also lists Kite's
+position.
 
 ### Dialogue
 
@@ -220,7 +224,7 @@ shopkeep:open_shop(player, "equipment", { {0, 1}, {0, 2}, {1, 1} })
 
 ### Player data
 
-`player.data` is a table kept per **character name**, saved between sessions and restarts.
+`player.data` is a table kept per **character**, saved between sessions and restarts.
 
 ```lua
 npc.on_talk = function(p)
@@ -229,32 +233,55 @@ npc.on_talk = function(p)
 end
 ```
 
-- It's saved as JSON in `server-data/players/NAME.json` every 30 seconds, when the player leaves,
-  and when the scripts reload or the server stops.
+- It's saved as JSON in the server's database (`mmo-data/mmo.db`) every 30 seconds, when the player
+  leaves, and when the scripts reload or the server stops.
 - It keeps strings, numbers, booleans and tables of those: keys that are strings, or lists
   (`1..n`), up to 16 tables deep and 256 KB a player. Anything else (functions, for one) is left
   out, and the log says so.
 - Every handle for the same character shares the same table.
-- Only a hub or a server on its own writes it. An instance keeps its scripts' `player.data` in
-  memory only.
-- Two players whose characters have the same name share it.
+- Each of an account's characters has its own. With `no-keep` there are no accounts: it's kept by
+  the name of the character they came on with, so two characters with the same name can get each
+  other's.
 
-### Enemies (instances)
+### Classes
 
-An instance runs one field or dungeon room, simulates its enemies, and its players' games show
-them. Its scripts can add enemies there:
+| Method | What |
+|---|---|
+| `player:class()` | `"Twin Blade"`, `"Blademaster"`, `"Heavy Blade"`, `"Heavy Axeman"`, `"Long Arm"` or `"Wavemaster"`; `nil` before their game has said |
+| `player:level()` | their level; `nil` before their game has said |
+| `player:set_class(class [, fn(ok, why, slots, player)])` | have their game change their class, in a town. Their weapon, and armour the new class can't wear, go into their bag. `fn` runs once it's done (`ok` true) or refused with nothing changed: `why` is `"bag"` (`slots`: how many more to free), `"same"`, `"place"` (not in a town) or `"busy"` |
+
+`examples/server-content/class_change.lua` in Aura's source is a whole class change NPC.
+
+### Their story
+
+Read only, from the server's own copy. All are `nil` before it has one.
+
+| Method | What |
+|---|---|
+| `player:story()` | `{ volume = 1-4, clears = volumes cleared, completed = {event groups} }` |
+| `player:event_done(group)` | whether that event group is complete |
+| `player:event_bit(group, bit)` | whether one step of it is done |
+| `player:event_status(id)` | an event status counter |
+| `player:keyword_known(id)` | whether they know that Chaos Gate keyword |
+| `player:key_item(id)` | how many of that key item they have |
+
+### Enemies
+
+The server runs the fields and dungeon floors players are in, and their enemies. Scripts can add
+enemies there:
 
 ```lua
 on("enter", function(p, place)
-  if server.role() ~= "instance" then return end
+  if not place.id then return end    -- a town, or a place the server doesn't run
   local x, y, z = p:position()
-  local kinds = server.enemy_kinds()
+  local kinds = server.enemy_kinds(place)    -- empty for the first player there, until "place"
   if x and #kinds > 0 then
-    spawn_enemy{ kind = kinds[1], pos = { x + 200, y + 150, z } }
+    spawn_enemy{ place = place, kind = kinds[1], pos = { x + 200, y + 150, z } }
   end
 end)
 
-on("kill", function(kind, p, pos)
+on("kill", function(kind, p, pos, place)
   if p then
     p.data.kills = (p.data.kills or 0) + 1
     if p.data.kills % 10 == 0 then p:give_item(10, 0) end
@@ -264,17 +291,16 @@ end)
 
 | Function | What |
 |---|---|
-| `spawn_enemy{ kind = N, pos = {x, y, z} }` | make one enemy of kind N, set on the ground at `pos`. Returns `true` if made, `false` if the instance isn't at its place right now. An error if `kind` isn't loaded there, or on a hub |
-| `server.enemy_kinds()` | the kinds this place has loaded: the only ones that can be made |
+| `spawn_enemy{ place = P, kind = N, pos = {x, y, z} }` | make one enemy of kind N in place P (its table or its `id`), set on the ground at `pos`. Returns `true`, or `false` past the place's 64. An error if `kind` isn't loaded there, or the server doesn't run P |
+| `server.enemy_kinds(place)` | the kinds that place has loaded: the only ones that can be made |
 | `player:position()` | `x, y, z` where their game last said they were (`nil` before it has) |
 
 - Only kinds the place has loaded can be made, since players' games have to have them loaded too.
   Each field loads its own few kinds.
-- At most 64 script enemies per place (the count starts again when the instance gets a new place).
-- A spawned enemy is made the way the game makes a field's enemies, and the instance simulates it
-  like the place's own: it goes for the players there. Its death reaches `on("kill")` through
-  the same path as theirs. (Not yet confirmed in a live test: a kill of a script's enemy, and
-  every player's game showing it. Try it on your server before relying on it.)
+- At most 64 script enemies per place (the count starts again when the place has closed and opens
+  anew).
+- The server runs a spawned enemy like the place's own: it goes for the players there, and its
+  death reaches `on("kill")`.
 
 ### NPC looks
 
@@ -282,15 +308,21 @@ An NPC can wear a look of your own: a body file edited the way a body mod edits 
 textures, new palettes, reshaped models on one of the game's 18 bodies).
 
 ```
-server-content/looks/redcoat.ccs     a modded copy of the body's file (here cbu4body's)
+server-content/looks/redcoat.look    made from a modded copy of the body's file (here cbu4body's)
+```
+
+Make the `.look` once, with the game (from the file, or a mod's unpacked folder of it):
+
+```
+imoq --npc-look CBU4BODY.CCS server-content/looks/redcoat.look
 ```
 
 ```lua
 spawn_npc{ body = "cbu4body", name = "Redcoat", pos = {-120, 5250, 600}, look = "redcoat" }
 ```
 
-- The file must be a modded version of the **NPC's body**. A look used with another body is an
-  error.
+- The look must be made from the **NPC's body**. A look used with another body is an error, and
+  shopkeepers take none.
 - It's shared under the [shared looks](online.md) rules: only models, textures and palettes can
   change, with the same vertices and the same file structure as the game's. Nothing in it runs:
   players' games rebuild it on their own data.
@@ -298,8 +330,8 @@ spawn_npc{ body = "cbu4body", name = "Redcoat", pos = {-120, 5250, 600}, look = 
 - Players' games fetch a look when they first need it (`[looks] fetching player 0's NPC look` in
   their log). Until it arrives, and for players with `--looks off` or `send`, the NPC wears its
   body's own look.
-- If a look can't be shared, `spawn_npc` errors and says why (for instance, a model with different
-  vertices).
+- If a look can't be shared (a model with different vertices, for instance), `imoq --npc-look` says
+  why. `spawn_npc` errors when the `.look` is missing or for another body.
 
 ---
 
@@ -310,10 +342,11 @@ spawn_npc{ body = "cbu4body", name = "Redcoat", pos = {-120, 5250, 600}, look = 
 | Field | What |
 |---|---|
 | `player.peer` | their number in the session |
-| `player.name` | their character's name |
+| `player.name` | their character's name, as the other players see it |
 | `player.data` | their [player data](#player-data) table |
 
-Methods: `give_item`, `take_item`, `has_item`, `item_count`, `position`.
+Methods: `give_item`, `take_item`, `has_item`, `item_count`, `position`, `class`, `level`,
+`set_class`, `story`, `event_done`, `event_bit`, `event_status`, `keyword_known`, `key_item`.
 
 A handle is given to your handlers. Make your own (`{peer = 1}`) and the API refuses it.
 
@@ -333,6 +366,7 @@ A handle is given to your handlers. Make your own (`{peer = 1}`) and the API ref
 | `zone` | fields and dungeons: the keywords' seed (A×1,000,000 + B×1,000 + C); an event area's field is its negative number (area 17 is `-17`) |
 | `floor`, `block` | dungeons: the floor and room |
 | `server` | the game's server (Δ, Θ, ...) |
+| `id` | the place's number while the server runs it, for `server.enemy_kinds` and `spawn_enemy`; not set in towns |
 
 ### Towns
 
@@ -357,8 +391,9 @@ A handle is given to your handlers. Make your own (`{peer = 1}`) and the API ref
 | 4 | `chb2body` | 10 | `cwm1body` | 16 | `cwm4body` |
 | 5 | `cla1body` | 11 | `ctu2body` | 17 | `cwm2body` |
 
-These are the player character bodies (0 is Kite's). NPC-only models from the game's NPC tables
-aren't available yet.
+These are the player character bodies (0 is Kite's). `"ctr1"` to `"ctr4"` are the towns' shopkeepers
+and `"administrator"` the Administrator. They have no walk (one that moves slides) and take no
+`look`. The game's other NPC models aren't available yet.
 
 ### Item categories
 
@@ -381,8 +416,8 @@ and read the "Received ..." line.
 
 ### Enemy kinds
 
-Enemy kinds are indexes into the game's enemy table (0-302). Use `server.enemy_kinds()` on an
-instance to see which its place has loaded.
+Enemy kinds are indexes into the game's enemy table (0-302). Use `server.enemy_kinds(place)` to see
+which a place has loaded.
 
 ---
 
@@ -441,30 +476,29 @@ every(6, function()
 end)
 ```
 
-### Field events on instances
+### Field events
 
 ```lua
 -- server-content/40_fields.lua
-if server.role() == "instance" then
-  on("place", function(place)
-    log("now running", place.kind, place.zone)
-  end)
+on("place", function(place)
+  log("now running", place.kind, place.zone, table.concat(server.enemy_kinds(place), " "))
+end)
 
-  on("enter", function(p, place)
-    p.data.fields = (p.data.fields or 0) + 1    -- (in memory only on an instance)
-    local x, y, z = p:position()
-    local kinds = server.enemy_kinds()
-    if x and #kinds > 0 and math.random() < 0.3 then
-      for i = 1, 3 do
-        spawn_enemy{ kind = kinds[math.random(#kinds)], pos = { x + 150 * i, y + 300, z } }
-      end
+on("enter", function(p, place)
+  if not place.id then return end    -- a town, or a place the server doesn't run
+  p.data.fields = (p.data.fields or 0) + 1
+  local x, y, z = p:position()
+  local kinds = server.enemy_kinds(place)
+  if x and #kinds > 0 and math.random() < 0.3 then
+    for i = 1, 3 do
+      spawn_enemy{ place = place, kind = kinds[math.random(#kinds)], pos = { x + 150 * i, y + 300, z } }
     end
-  end)
+  end
+end)
 
-  on("kill", function(kind, p)
-    if p and math.random() < 0.1 then p:give_item(10, 0) end
-  end)
-end
+on("kill", function(kind, p)
+  if p and math.random() < 0.1 then p:give_item(10, 0) end
+end)
 ```
 
 ---
@@ -475,6 +509,7 @@ end
 |---|---|
 | Instructions per call | 20,000,000 (`IMOQ_SCRIPT_BUDGET`) |
 | Script memory | 64 MB (`IMOQ_SCRIPT_MEMORY`) |
+| Handlers | 4096 |
 | Timers | 1024, each at least 0.05 s apart |
 | NPCs | 64 per server |
 | NPC names | 23 characters, printable ASCII |
@@ -484,7 +519,7 @@ end
 | Shop lists | 1-24 items |
 | Item counts | 1-99 per call |
 | Player data | 256 KB, 16 levels deep, per character |
-| Script enemies | 64 per instance place |
+| Script enemies | 64 per place |
 | NPC looks | 24 per server, 4 MB each |
 
 ## Not available yet
@@ -494,24 +529,22 @@ These are planned in [server-scripting.md](server-scripting.md) but not built:
 - chat commands (`on("chat")`), and scripts sending chat lines
 - `player:warp(...)`, board posts and mail from scripts
 - an `on("item")` event for items used
-- NPCs from the game's NPC tables (only the 18 player bodies)
+- NPCs from the game's NPC tables (only the 18 player bodies, the shopkeepers and the Administrator)
 - custom voice lines for NPCs
-- characters kept by account (they're kept by the key file in each player's game folder)
 
 ## Troubleshooting
 
-- **"this build has no Lua"**: the build was made without `third_party/lua`. Use a package, or run
-  `git submodule update --init third_party/lua` and build again.
-- **"no scripts in ..."**: the folder has no `.lua` files. Check `--content` and the path in that
-  log line.
-- **An NPC doesn't appear**: it must be in a town (`town` 0-4) and spawned by the hub, not an
-  instance. Players see it once they're in that town.
-- **Talking does nothing**: players must be within 400 units of the NPC, in its town. Check the
-  log for "from too far".
-- **`spawn_enemy` errors "isn't loaded in this place"**: use a kind from `server.enemy_kinds()`,
-  and call it after the place's scene is up (in `enter`, not `place`).
+- **"no scripts in ..."**: the folder has no `.lua` files. **"no content folder"**: there's no
+  `server-content/` beside the server or where it starts. Check `--content` and the path in that log
+  line.
+- **An NPC doesn't appear**: it must be in a town (`town` 0-4). Players see it once they're in that
+  town.
+- **Talking does nothing**: players must be within 400 units of the NPC, in its town. A talk from
+  farther off is ignored.
+- **`spawn_enemy` errors "isn't loaded in that place"**: use a kind from
+  `server.enemy_kinds(place)`, once the place knows its kinds (from `place` on).
 - **A look doesn't show**: check the log for `NPC look NAME: ...` (offered) or the error. Players
-  with `--looks off` see the NPC's own body.
-- **Players can't join**: same package build, same game data and mods, and the UDP port open.
-- **A player's character was refused** (`--server-saves`): the log says why
-  (`[characters] NAME's character refused: ...`). A save edited past the game's limits can't join.
+  with `--looks off` or `send` see the NPC's own body.
+- **Players can't join, or a character is refused**: see
+  [Troubleshooting](mmo-admins.md#troubleshooting) in the admin's guide. For a refused save the log
+  has `characters: NAME's save refused:` and why.

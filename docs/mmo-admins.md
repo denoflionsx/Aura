@@ -79,7 +79,10 @@ unknown option stops the server with the file's line number.
 | `name NAME` | `Aura` | the session's name in the lobby and players' games |
 | `bind IPv4` | `0.0.0.0` | local address for the game's UDP listener |
 | `port N` | 47267 | UDP port players join on |
+| `max-players N` | 15 | the most players at once |
+| `channel-size N` | 50 | players per copy of a town ([below](#a-lobby-listing)) |
 | `lobby ADDR[:PORT]` | none | list the session on a lobby server (UDP 47268 unless given) |
+| `public-ws URL` | none | the address browsers join at, as the lobby shows it ([below](#a-lobby-listing)) |
 | `ws-bind IPv4` | `bind` | local address for the WebSocket listener |
 | `ws-port N` | `port` | TCP port for browser players |
 | `no-websocket` | false | take no browser players |
@@ -89,6 +92,7 @@ unknown option stops the server with the file's line number.
 | `webhook-joins` | false | who comes and goes is posted there too |
 | `progress-webhook URL` | `webhook` | a Discord webhook for story bosses beaten and volumes finished |
 | `staff-webhook URL` | none | a Discord webhook for the staff's channel |
+| `discord-bot-token`, `discord-channel`, `discord-chat`, `discord-role` | none (`discord-chat`: `both`) | the game's chat joined with a Discord channel ([below](#chat-with-discord)) |
 | `data DIR` | `mmo-data` | what the server writes: the database, backups, its identity |
 | `content DIR` | `server-content` | the Lua scripts' folder |
 | `enemies N` | 6 | field enemies per field |
@@ -133,15 +137,17 @@ player's game: their keys for it stop matching and they start again from their o
 
 ## Players joining
 
-Players run the same package build as the server (the online build has to match) with the same
+Players run exactly the server's version (games and servers built from the same commit) with the same
 game data and mods. They join from the game's The World menu: by address (`ADDR` or
-`ADDR:PORT`), or from a lobby's list; or with `imoq --join ADDR[:PORT]`. A player whose game
-data differs is turned away with what differs ("different game data: mods the server plays
-with: ...; yours: ...").
+`ADDR:PORT`), or from a lobby's list; or with `imoq --join ADDR[:PORT]`. A player with another
+version is turned away with both versions named ("different game version: the server runs ..., yours
+is ..."), and one whose game data differs with what differs ("different game data: mods the server
+plays with: ...; yours: ...").
 
 ## A lobby listing
 
-`lobby = ADDR` lists the session on a lobby server (UDP 47268 unless `ADDR:PORT`). The server
+`lobby = ADDR` lists the session on a lobby server (UDP 47268 unless `ADDR:PORT`). Players' games
+look at `dothack.online` unless they set another. The server
 registers every 2 seconds from its game socket, so the lobby learns the address the internet
 sees, and opens its router toward each player the lobby introduces (UDP hole punching). The log
 says `lobby: listed (session N)` once the lobby has answered.
@@ -230,7 +236,7 @@ The server reads commands from its standard input (the terminal it runs in):
 | `delete-account WHO` | delete the whole account of a character for good, at once: every character (those deleted before too), its devices, role and mute. Its player must be off. Only a backup has them after. A banned account keeps its ban and devices, so its player can't come back as someone new |
 | `deleted`, `restore NUMBER` | the deleted ones, and putting one back (in its slot, or the account's first free one) |
 | `rollback WHO [BACKUP]` | the character as a backup has it (the newest, or the one named); as it was goes to the deleted ones |
-| `code WHO` | a code that opens the character's account on one more device, for a day: for a player who lost their key. It goes into `link-code.txt` in the data folder, not into the log |
+| `code WHO` | a code that opens the character's account on one more device, for a day or until the server stops: for a player who lost their key. It goes into `link-code.txt` in the data folder, not into the log |
 | `forget WHO` | no device opens that account any more (a stolen key): give its player a `code` after |
 | `panel-admins`, `panel-invite NAME`, `panel-remove NAME` | the [admin panel's logins](#admins-own-logins): list, add or start over, take away |
 | `help` | list these |
@@ -267,7 +273,7 @@ role Orca player        (takes it away)
   lifted.
 - ITEM is an item's name or its code: `/give Elk Wrist Band 2`.
 - Nobody can act on someone of their own rank or above, or give a role as high as their own: only
-  the console makes admins.
+  the console and the [admin panel](#the-admin-panel) make admins.
 - **`chest`** puts a box 300 in front of a player in a field or dungeon the server runs, as an
   enemy leaves one: a Risky Treasure whose trap is the explosion (the default), trap `1` or `2`
   (its spells), or `any` (rolled as usual), or `treasure` for a plain one. It holds what a box
@@ -285,8 +291,8 @@ role Orca player        (takes it away)
   someone set on it can still come back from another address.
 - What staff did is kept: `stafflog` at the console (the last 20,000 commands), and the log.
 
-`code`, `forget`, `delete`, `delete-account`, `rename`, `restore`, `rollback`, `reload` and `lua`
-are console-only.
+`code`, `forget`, `delete`, `delete-account`, `deleted`, `rename`, `restore`, `rollback`, `rolls`,
+`reload`, `lua` and the `panel-...` commands are console-only (the admin panel does some of them).
 `update` installs releases from the configured `update-url`. Omit `update` or `restart` from
 `admin-commands` to reserve it for the console.
 
@@ -494,7 +500,7 @@ it never goes back over the server's, but a new slot can be started from it, lik
 by itself, within seconds of items, GP or equipment changing, and the server makes both halves of a
 trade itself, so leaving without saving brings nothing back. Their story is the server's too:
 it runs each player's (and a party's leader's) story itself. `no-keep` lets players bring their
-own characters each time instead. A save is checked as the engine server checks it: items the
+own characters each time instead. A save is checked: items the
 game has, 1 to 99 of each, levels, GP and equipment in the game's ranges, and, after the first, the
 same character; a refused save tells the player why and the kept one stays.
 
@@ -532,15 +538,15 @@ is counting down. A frame is 1/60 s; frames over 16 ms mean the machine is too s
 
 ## Scripts
 
-`server-content/*.lua` runs as on the engine server, with the same sandbox, budgets, reload and
-API ([server-admins.md](server-admins.md#scripting-basics)): events (`load`, `join`, `enter`,
-`leave`, `talk`), `every`, NPCs in towns, dialogue, items and shops, `player.data` (kept in
-`mmo.db`), enemies spawned in fields, and NPC looks (below).
-Neither server has gold, towns' shops and storage, `warp`, board posts or mail from scripts, or
+`server-content/*.lua` runs in one sandboxed state, with budgets and reload. The API is in
+[server-admins.md](server-admins.md#scripting-basics): events (`load`, `join`, `enter`,
+`leave`, `talk`, `place`, `kill`), `every`, NPCs in towns, dialogue, items and shops, `player.data`
+(kept in `mmo.db`), players' class, level and story, enemies spawned in fields, and NPC looks (below).
+There's no gold, towns' shops and storage, `warp`, board posts or mail from scripts, nor
 `on("chat")`. Script lines go to the log as `scripts: ...`.
 
-**NPC looks.** `spawn_npc{ ..., look = "redcoat" }` works as on the engine server, but the file is
-`server-content/looks/redcoat.look`, not `.ccs`: this server can't read the game's data to work
+**NPC looks.** `spawn_npc{ ..., look = "redcoat" }` wears
+`server-content/looks/redcoat.look`: this server can't read the game's data to work
 out a look, so you make the look once with the game, from your modded copy of the NPC's body
 file, or from a mod's unpacked folder of it:
 
@@ -558,7 +564,7 @@ The server updates itself, as the game does. At start, and every 6 hours, it loo
 version and says so in the log:
 
 ```
-updates: 5dbccfe is out (this server is 0382f54, 8.1 MB): update installs it
+updates: 5dbccfe available, running 0382f54. Run update to install Aura-server-5dbccfe-linux-x64.tar.gz, 8.1 MB
 ```
 
 `update` at the console installs it:
@@ -570,7 +576,7 @@ updates: 5dbccfe is out (this server is 0382f54, 8.1 MB): update installs it
 3. Players are told, a minute before (`update 300`: five minutes; `update 0`: at once; nobody on:
    at once). `cancel` takes it back.
 4. The new files go in place, the data folder is backed up, and the server stops cleanly and starts
-   again with the options it had. Players join again; they need the same online build, so they may
+   again with the options it had. Players join again; they need the same version, so they may
    have to update their game first (its PC Settings, Updates).
 
 `imoq_mmo.ini`, `mmo-data/`, `server-content/`, `mods/`, `base.zip` and the logs stay as they are. If
@@ -607,6 +613,8 @@ first update manually if the current package predates `built.txt`.
 - **`WebSocket clients: can't listen on TCP port ...`** Check that `ws-bind` is a local address
   and `ws-port` is free. Set `no-websocket = true` to disable browser connections.
 - **`panel: none: can't listen on ...`**: something else has `panel-port`: choose another.
+- **Players are turned away with "different game version"**: their game and the server aren't the same
+  version. Update whichever is older (`update` here; their PC Settings, Updates).
 - **Players are turned away with "different game data"**: they run other mods (or another game
   version's data) than the server. The message names both sides' mods.
 - **Players can't reach it.** Open UDP 47267 or list the game on a lobby. For browser

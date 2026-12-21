@@ -34,7 +34,7 @@ impl Inner {
         }
         for (id, kind, by, pos) in std::mem::take(&mut self.kills) {
             let refs: Vec<c_int> = self.handlers.iter().filter(|(e, _)| e == "kill").map(|&(_, r)| r).collect();
-            let name = by.and_then(|p| self.players.get(&p)).map(|p| p.name.clone());
+            let name = by.and_then(|p| self.players.get(&p)).filter(|p| !p.name.is_empty()).map(|p| p.name.clone());
             for r in refs {
                 self.push_api(c"kill_event");
                 lua_rawgeti(self.l, LUA_REGISTRYINDEX, r as i64);

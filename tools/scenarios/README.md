@@ -1,7 +1,8 @@
 # Input scenarios
 
 `IMOQ_INPUT` scripts for headless regression runs. Each needs the memory card it was
-recorded with (`IMOQ_MEMCARD`); timings are in frames from boot.
+recorded with (`IMOQ_MEMCARD`); timings are in frames from boot. The two field scripts were recorded
+without The World's sign-in, where an offline run stops: add `--host --port 47950` to their commands.
 
 | Script | Card | Reaches |
 | --- | --- | --- |

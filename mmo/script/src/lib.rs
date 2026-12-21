@@ -108,7 +108,10 @@ struct Inner {
 /// A player as the server last heard of them.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Player {
+    /// Their character's name, as the others see it; empty until it's known (`player_named`)
     pub name: String,
+    /// The name they came on with: their data's, when the server keeps no characters
+    pub first_name: String,
     /// area (0 town, 1 field, 2 dungeon), town, zone, floor, block; None before their game says
     pub place: Option<[i32; 5]>,
     pub server: i32,
@@ -707,17 +710,37 @@ impl Host {
         }
     }
 
-    /// A player came on (`on("join")` at the next frame).
-    pub fn player_joined(&mut self, peer: Peer, name: &str) {
+    /// A player is coming on: the scripts hear of them once their character's name is known.
+    pub fn player_coming(&mut self, peer: Peer) {
+        self.inner.players.insert(peer, Player::default());
+    }
+
+    /// Their character's name: at first `on("join")` (at the next frame), later their new name.
+    pub fn player_named(&mut self, peer: Peer, name: &str) {
         let s = &mut *self.inner;
-        s.players.insert(peer, Player { name: name.into(), ..Default::default() });
-        s.events.push(PlayerEvent::Join(peer, name.into()));
+        let Some(p) = s.players.get_mut(&peer) else { return };
+        if name.is_empty() || p.name == name {
+            return;
+        }
+        let first = p.name.is_empty();
+        p.name = name.into();
+        if first {
+            p.first_name = name.into();
+            s.events.push(PlayerEvent::Join(peer, name.into()));
+        }
+    }
+
+    /// A player whose name is known came on.
+    #[cfg(test)]
+    pub fn player_joined(&mut self, peer: Peer, name: &str) {
+        self.player_coming(peer);
+        self.player_named(peer, name);
     }
 
     /// Where a player's game says they are; a new place is `on("enter")` at the next frame.
     pub fn player_at(&mut self, peer: Peer, place: [i32; 5], server: i32, pos: [f32; 3]) {
         let s = &mut *self.inner;
-        let Some(p) = s.players.get_mut(&peer) else { return };
+        let Some(p) = s.players.get_mut(&peer).filter(|p| !p.name.is_empty()) else { return }; // (join first)
         p.pos = Some(pos);
         p.server = server;
         if p.place != Some(place) {
@@ -729,7 +752,7 @@ impl Host {
     /// A player went (`on("leave")` at the next frame).
     pub fn player_left(&mut self, peer: Peer) {
         let s = &mut *self.inner;
-        if let Some(p) = s.players.remove(&peer) {
+        if let Some(p) = s.players.remove(&peer).filter(|p| !p.name.is_empty()) {
             s.events.push(PlayerEvent::Leave(peer, p.name.clone()));
             s.leaving.insert(peer, p);
         }
