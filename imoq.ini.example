@@ -15,7 +15,7 @@
 # anti-flicker = false         ; Vulkan renderer: keep the game's anti-flicker filter (softer, as on a TV)
 # interp = false               ; Vulkan renderer: 30 fps scenes shown at the display's rate
 # title-logo = aura            ; original: each volume's own logo on the title screen
-# holiday =                    ; The root towns but Lia Fail decorated in season (December 1 to January 6); off: never, winter: always
+# holiday =                    ; The root towns but Lia Fail decorated in season (December 1 to January 6); off: never, winter: always, new-year: always, with New Year's
 # gpu-report = false           ; Vulkan renderer, for testers: logs what it still reads the old way (imoq.log)
 
 # Game data
@@ -30,9 +30,14 @@
 # coop = false                 ; a second gamepad controls the first party member
 
 # quick-pickup = false         ; skip the item box when a pickup fits
-# auto-attack = false          ; toggle with R or L1 + R3
+# auto-attack = false          ; true: hold the attack button to keep attacking; R turns it on and off
 # discord = on                 ; your status on Discord: where you are, your level and party; no-area, or off
 # party-orders = kept         ; original lets skill orders expire
+# room-changes = original     ; or quick, instant
+# smooth-running = false      ; no jerk in some characters' run cycles
+# autosave = off              ; leave, enter or both: saves by itself at a town's gate
+# autosave-files = 3          ; how many of the card's last files it uses: 2, 3 or 4
+# language = english          ; french, german, italian or spanish, from your European discs
 
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World

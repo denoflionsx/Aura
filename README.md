@@ -1,6 +1,6 @@
 # Aura
 
-Aura is an unofficial source port of the four US PlayStation 2 *.hack* games for Windows, Linux and the web.
+Aura is an unofficial source port of the four US PlayStation 2 *.hack* games for Windows, Linux, Android and the web.
 It builds on the four-volume Super-ROM from [IMOQ_Decomp](https://github.com/denoflionsx/IMOQ_Decomp), the separate decompilation project.
 
 ## Play
@@ -9,7 +9,7 @@ Use your own US disc images of **Infection**, **Mutation**, **Outbreak** and **Q
 The game builds `base.zip` (about 6.5 GB) locally. Keep it beside `imoq.exe` or `imoq` and back up your `memcard` folder.
 No game data is included.
 
-- Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux.
+- Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux. For a phone, see [Aura on Android](docs/android.md).
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
 - The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
 - Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
@@ -35,7 +35,7 @@ see [Building Aura](docs/building.md).
 
 - [Architecture](docs/porting-plan.md) and [the four volumes](docs/series.md)
 - [Tests](docs/testing.md) and [environment variables](docs/environment.md)
-- [UI mods](docs/ui-mods.md) and [Lua API](docs/ui-mods-api.md)
+- [UI mods](docs/ui-mods.md), [Lua API](docs/ui-mods-api.md) and [custom player models](docs/custom-models.md)
 
 Aura's original code is released under [CC0 1.0 Universal](LICENSE).
 The game, upstream code and third-party components retain their own rights and licenses.

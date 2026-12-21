@@ -65,6 +65,7 @@ The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.pn
 - Decoded images are kept within 512 MB, and the coloured copies made from them for each palette within 384 MB. The least recently used are dropped and decoded again when needed.
 - Each replacement gets mip levels, so it doesn't shimmer when it's drawn small.
 - `IMOQ_TEX_REPLACE=0` turns packs off.
+- Aura's logo is drawn over a pack's title logo too, unless **Title logo** in PC Settings is on Original.
 
 ## See also
 

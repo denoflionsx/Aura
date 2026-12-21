@@ -1,8 +1,12 @@
 # Performance audit (December 2026)
 
 An audit of the whole port for performance improvements, done on 2026-12-05 against the `server`
-branch at `11258c2` (which contains `main` and `online`). **Nothing listed here is fixed yet.** When
-a finding is fixed, note the commit beside it (a **Fixed** line under its heading).
+branch at `11258c2` (which contains `main` and `online`). Most of it has been fixed since: a **Fixed**
+line under a finding's heading names the commit. Still open are N9, N11, T4 and R4, and what the lines
+of N1, N3, S4, S6, U7 and M3 say is left. The rest of each finding, and the summary, describe the port
+as it was on that day. The dedicated server it measured (`--server`, hubs and instances) is gone,
+replaced by the Rust server in `mmo/` on online. The online and server branches have been rebased since,
+so their commits named here aren't in today's history.
 
 - **Line numbers** are as of `server` `11258c2`. Each finding names the branch its code lives on.
 - **Evidence** is one of:
@@ -59,7 +63,7 @@ In the steady state no new textures or meshes are uploaded.
 
 ### N1. Send rates follow the frame rate
 
-**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). Still open: sending only to peers in the same place. Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
+**Fixed** on online in `331aca7`: presence, enemy snapshots and NPC members are paced at 20 a second by the clock (`imoq_net_pace`). In `423cff0` the host sends players' state at full rate only to those in the same place and once a second to the rest (tested: three players, one warped to a dungeon, got one a second from each in town; those in town still had each other's at full rate). Left: newest-wins queueing. The unreliable channel carries more than replaceable state (one-off events share it), so the queue cannot tell which message a newer one replaces; at 20 a second the queue no longer backs up.
 
 Branch: online. Evidence: measured at low frame rates, extrapolated above them.
 

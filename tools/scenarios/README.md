@@ -11,12 +11,12 @@ recorded with (`IMOQ_MEMCARD`); timings are in frames from boot.
 
 ```sh
 IMOQ_MEMCARD=memcard IMOQ_INPUT="$(cat tools/scenarios/first_field.txt)" \
-    IMOQ_DUMP_FRAME=11500 build/linux-game/imoq --iso game.iso --frames 12000
+    IMOQ_DUMP_FRAME=11500 build/linux/imoq --base base.zip --frames 12000
 ```
 
 Benchmark (game frames 7945-8190, the camera tutorial in the first field):
 
 ```sh
 IMOQ_MEMCARD=memcard IMOQ_INPUT_SWAPS=1 IMOQ_INPUT="$(cat tools/scenarios/camera_tutorial_swaps.txt)" \
-    IMOQ_BENCH_SWAPS=1 IMOQ_BENCH_FROM=7945 IMOQ_BENCH_FRAMES=245 build/linux-game/imoq --iso game.iso --frames 30000
+    IMOQ_BENCH_SWAPS=1 IMOQ_BENCH_FROM=7945 IMOQ_BENCH_FRAMES=245 build/linux/imoq --base base.zip --frames 30000
 ```

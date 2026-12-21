@@ -98,6 +98,7 @@ deliver the right number and set the limit to match. A split that worked for 12,
 
 **Pieces.** Separate named objects (`head`, `torso`, `legs`, `cape`) help the importer tell a cape from the body under it.
 
+- Use 24 objects at most. With more, an `.obj` is read as one piece.
 - Where two pieces are joined, they can share one loop of points, at identical positions. They shouldn't share points anywhere
   else: a fingertip that shares points with a thigh may be treated as joined to it.
 - A join doesn't have to be welded. A hood that simply overlaps a cape works.

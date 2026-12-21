@@ -3,7 +3,7 @@
 A complete HUD for the game in one UI mod, in the spirit of World of Warcraft's big interface
 replacements: flat dark panels with thin black borders, one accent colour, class colours, its own
 icons and fonts. It is also the showpiece of the UI mod API: almost every call in
-[docs/ui-mods-api.md](../../docs/ui-mods-api.md) is used somewhere in it, and each file's header says
+[docs/ui-mods-api.md](../../../docs/ui-mods-api.md) is used somewhere in it, and each file's header says
 which.
 
 To try it, copy this folder into the game's `mods/` folder and turn it on in the Mods window (then

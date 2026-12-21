@@ -67,6 +67,8 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
+| `IMOQ_TEST_AUTO_ATTACK=1` | Auto-attack goes on as each fight starts, as if the player pressed R, and picks a target as Tab does. `=2` presses nothing and only logs, for holding the attack button: put `auto-attack = true` in `imoq.ini` and hold it with a recorded pad (`--record-input`, then `--replay-input`). Both log `[auto-attack] test:` lines: what holds it back, and each swing with the target's HP. |
+| `IMOQ_TEST_TOUCH=AT,X,Y,FRAMES[,X2,Y2];...` | Fingers for the touch screen's buttons: from frame AT, held for FRAMES frames, sliding to X2, Y2 if given. Places are shares of the window (0 to 1). |
 | `tools/scenarios/to_desktop.txt` | Input that loads the card's first save from the title: the desktop is up by about frame 3500. |
 | `tools/scenarios/first_field.txt` | Input from a fresh save through the first tutorial field. |
 
@@ -86,6 +88,7 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `look=yaw/pitch` | The mouse camera turns by that much (the game's angle units, 65536 a turn) each frame of the press, as a right-button drag. |
 | `camzoom=N` | N notches of the wheel to the mouse camera (negative: nearer). `wheelup`/`wheeldown` go to the game's screens instead. |
 | `release` | The left button up (ends a drag `click=` began). |
+| `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it), let go two frames on. SDL builds only. |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
 | `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
 
@@ -222,8 +225,8 @@ runs need no disc. The log says how many texts it found, and names any table it 
   then the pictures stay English. Check the title's fade-in, a news article, BATTLE MODE, a dungeon's map
   (UP, DOWN), the login page, the game over screen, and the Epitaph in a new game's first scene.
 - A pack isn't rebuilt by itself: delete `languages/` after changing what `port/assets/language.cpp` reads.
-- Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 10 status, 28 the gate, 53 save),
-  screenshot at 700. Some menus (32, 36) need a shopkeeper and crash this way in every build.
+- Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 8 status, 10 gate out, 28 the gate, 53 save),
+  screenshot at 700. Some menus (32 a box's, 36 a statue's) need what they belong to and crash this way in every build.
 - Desktop: `to_desktop.txt` with `--deterministic`. Name entry: `1900:start,2000:up,2100:cross,
   2500:start,2700:start,3200:cross,3600:cross,3900:cross,4200:cross`, the grid up at 4300.
 - Party chat: `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 --debug-auto-text`.

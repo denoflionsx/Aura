@@ -1,7 +1,8 @@
 # UI mods
 
 The API reference for mod authors is [ui-mods-api.md](ui-mods-api.md); this page is the design
-and its milestones.
+and its milestones. Its own reference sections are as each milestone left them, and miss what came
+later (`menu`, `dialog`, `savedata`, hotkeys, most HUD parts).
 
 Client-side mods that add to, change or replace the game's interface with Dear ImGui parts, written
 in Lua. The end goal: a mod can be a whole custom HUD, in the spirit of FFXIV's DelvUI. That means
@@ -154,10 +155,8 @@ end)
 
 ## Open questions
 
-- **Online.** Can UI mods be on in online sessions? They're presentation-only, so the default
-  would be yes, as for looks-only mods.
-- **Hidden information.** Which hidden numbers may the API show: an enemy's exact HP, its level,
-  resistances?
+- **Online.** Settled: UI mods work in online sessions, as looks-only mods do.
+- **Hidden information.** Settled for HP and level: a character has its exact HP and its level.
 - **The Vulkan PR (#1).** Merged: the overlay draws with Vulkan (or SDL's renderer), ImGui 1.93.
   Mods' images are Vulkan textures there, each taking one of the ImGui backend's 128 descriptor
   sets, so a mod with very many images can run out.
@@ -367,9 +366,11 @@ A mod can press the pad's buttons the way the player would (through `PC_PadPress
 own mouse support does). It never writes the game's state.
 
 **The rule:** a mod acts only for the player.
-- `input.press` works only in the call where the player clicked one of that mod's widgets:
-  `ui.button`, `small_button`, `invisible_button`, `selectable`, or `is_item_clicked` returning true.
-- Each click allows one press.
+- `input.press` works only in a call where the player acted on that mod: clicked one of its widgets
+  (`ui.button`, `small_button`, `invisible_button`, `selectable`, `menu_item`, or `is_item_clicked`
+  returning true), pressed Enter in one of its text boxes, dropped something on it, or pressed one
+  of its hotkeys.
+- Each action allows one press.
 - Nothing is pressed in layout mode, or without a scene.
 
 So a mod can make a skill bar or a clickable frame, but it can't play by itself.

@@ -21,7 +21,7 @@ the official European game's words (its class names, Data Drain, Chaos Gate, SP)
 "tu" or "du" as it does. `ui.json` can only use the built-in font's letters (Latin-1: no œ, curly
 quotes or `…`), and `game.json` Windows-1252's. PC Settings' names have room for about 20 characters and
 their values for about 21, and lines on these pages without a value for 32. The
-window captions (`options.title_*`) have capitals, digits and spaces only.
+window captions (`options.title_*`, but not `options.title_logo`, a row's name) have capitals, digits and spaces only.
 
 ## The files for a mod
 

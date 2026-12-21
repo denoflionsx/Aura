@@ -178,9 +178,9 @@ Use the binary's matching symbols and module-relative offsets with `tools/symbol
 
 `IMOQ_EE_RAM_MB` requests 32–192 MiB (default 128) for guest memory. The startup log shows the actual size. Guest DMA addresses must fit below 256 MiB. Host stacks and pointers use the native address space.
 
-For Linux sanitizer runs, see [testing.md](testing.md#sanitizers). For profiling, open **Debug → Performance** or set `IMOQ_PERF_LOG=1`. `IMOQ_PROFILE=file` samples CPU time on Linux and `IMOQ_PROFILE_WALL=file` samples the game thread including waits. Read either with `python3 tools/profile_report.py file --stacks`.
+For Linux sanitizer runs, see [testing.md](testing.md#sanitizers). For profiling, open **Debug → Performance** or set `IMOQ_PERF_LOG=1`. `IMOQ_PROFILE=file` samples CPU time on Linux and `IMOQ_PROFILE_WALL=file` samples the game thread including waits. Read the first with `python3 tools/profile_report.py file --exe build/linux/imoq`, and add `--stacks` for the second.
 
-SDL outputs 48 kHz stereo. Set `IMOQ_AUDIO=0` to mute, `IMOQ_AUDIO_DUMP=file.wav` to record the mix or `IMOQ_TRACE_SND=1` to log sound commands. The mixer plays PS-ADPCM, sequenced music, voice and movie audio. Reverb and LFOs are missing.
+SDL outputs 48 kHz stereo. Set `IMOQ_AUDIO=0` to mute or `IMOQ_TRACE_SND=1` to log sound commands. In a headless build, `IMOQ_AUDIO_DUMP=file.wav` records the mix. The mixer plays PS-ADPCM, sequenced music, voice and movie audio. Reverb and LFOs are missing.
 
 ### Graphics and VU replay
 

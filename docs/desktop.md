@@ -1,6 +1,6 @@
 # The desktop
 
-Start `imoq.exe` or `imoq`. On the first run, select all four US disc images to build `base.zip`. Subsequent launches go to the title and then the desktop. Quick Start skips those screens.
+Start `imoq.exe` or `imoq`. On the first run, select all four US disc images to build `base.zip`. Subsequent launches go to the title and then the desktop. **PC Settings → Game → Start in The World** skips those screens.
 
 ## Settings
 
@@ -9,7 +9,7 @@ Click the desktop's **Start** button or press Start on the controller to open **
 | Page | Settings |
 | --- | --- |
 | Display | Window, widescreen, renderer, title logo, holiday decorations, HUD size and graphics |
-| Game | Gameplay, autosave and startup options |
+| Game | Language, gameplay, autosave, Discord status and startup options |
 | Data | Game data, saves folder, rebuild and Mods |
 | Mods | Enable, disable and reorder installed mods |
 
@@ -18,7 +18,7 @@ A list longer than the window ends with **More**, which steps through its pages.
 Use the mouse or controller. Select **Restart now** when a change requires it. The desktop saves game
 settings in `imoq.ini`. See [the web build](web.md) for browser storage and controls.
 
-Switch fullscreen with **Alt+Enter** or the **Display** page. The **Game** page offers three live settings.
+Switch fullscreen with **Alt+Enter** or the **Display** page. These **Game** page settings, among others, apply at once.
 
 - **Quick pickup** skips confirmation for items that fit in the bag.
 - **Party orders** keeps skill orders between fights and areas by default. Select **Original** to let them expire.

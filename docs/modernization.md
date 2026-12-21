@@ -1,6 +1,6 @@
 # Modernization history
 
-This design log describes the old `modern` branch and its original runtime. For the current port, see [Aura architecture](porting-plan.md) and [Building Aura](building.md).
+This design log describes the old `modern` branch and its original runtime. For the current port, see [Aura architecture](porting-plan.md) and [Building Aura](building.md). For making mods, see the wiki's [Models](../site/wiki/Models.md) and [Texture packs](../site/wiki/Texture_packs.md), and [custom player models](custom-models.md).
 
 The port runs the decompiled game on a PC by emulating what it expected of a PS2: 32 MB of EE
 RAM below 2 GiB with 32-bit guest pointers, EE threads and interrupts, DMA chains through VIF1,
@@ -1041,7 +1041,7 @@ before going on with the whole conversion.
    an object list only through live heap blocks now: a list rebuilt just after a load can hold a
    freed entry for a frame (the game doesn't walk it then).
 8. **Modern rendering**, with a classic mode that reproduces the original look.
-   *Texture replacement* (planned, GPU renderer): higher-resolution textures swapped in where the
+   *Texture replacement* (built, below; the Vulkan renderer draws it too): higher-resolution textures swapped in where the
    texture cache decodes a texture, drawn at their scale through the shader's scaled sampling
    (`wrap_scaled`, as render targets at `--gpu-scale` already are). The game's own files can't hold
    larger textures (GS memory is 4 MB). Steps: dumping (built), a pack's loading (`textures/` in

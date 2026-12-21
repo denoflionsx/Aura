@@ -7,6 +7,7 @@ Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
 
 - Left thumb: the stick appears where it lands. The D-pad is beside it, and takes its place in menus.
 - Right thumb: the PS2 buttons. Drag anywhere else to turn the camera, pinch to zoom.
+- With **PC Settings → Game → Auto-attack** on, an **AUTO** button turns the attacking on and off.
 - In menus: tap a row to choose it, drag to scroll.
 - The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
 - Using a controller hides the controls; a touch brings them back.

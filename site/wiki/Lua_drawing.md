@@ -46,15 +46,15 @@ ui.dummy(w, h)
 
 **The mod's own images:** any `.png` under `ui/`, named by its path from there
 (`"icons/hp.png"`). Supported: non-interlaced PNGs, 8-bit grey, grey + alpha, RGB and RGBA, and
-indexed (1–8 bits) with transparency.
+indexed (1–8 bits) with transparency, up to 4096×4096.
 
 | Function | |
 |---|---|
 | `ui.image(name [, w, h, tint, u0, v0, u1, v1])` | Its own size unless given. `u0, v0, u1, v1` pick part of it (0–1). |
 | `ui.image_size(name)` → `w, h` | |
 
-A PNG that doesn't decode is reported when the mod loads. A missing name draws an outline and
-reports an error.
+A PNG that doesn't decode is reported when the mod loads. A missing name is an
+error.
 
 **The game's pictures:** any texture in the game's CCS files (mods' replacements included), named
 by CCS file and texture name. It's drawn with its own palette and the right way up.

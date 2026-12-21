@@ -1,6 +1,6 @@
 # Example mods
 
-Three UI mods come with Aura's source as examples, from small to complete. Each is made only with the [[Lua_API]], and each is a good place to see how the calls fit together.
+Four UI mods come with Aura's source as examples, from small to complete. Each is made only with the [[Lua_API]], and each is a good place to see how the calls fit together.
 
 > **Note** Find these examples in [the source repository](https://github.com/denoflionsx/Aura/tree/main/examples/ui-mods). To try one, copy its folder into the `mods` folder and turn it on in the Mods window, or point `IMOQ_UI_MOD` at it.
 
@@ -34,6 +34,10 @@ Its own `tools/make_icons.py` (pure Python) draws its icon atlas and interface t
 ## Aero
 
 Another whole interface in the game's own look, using the game's own icons, for keyboard and mouse or a controller.
+
+## Aether
+
+A whole interface with movable windows, themes and a setup guide: unit frames, a hotbar you build by drag and drop, a minimap, a chat window, a combat log and damage meter, and replacements for the game's menus and message window.
 
 ## A first mod of your own
 

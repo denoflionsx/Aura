@@ -88,7 +88,7 @@ The Studio's **Motions** panel previews a kit on the body. The **Universal** kit
 | 64 bones | The game's skeleton format. |
 | 512 KB of textures for a body | The PS2's texture memory, which the game lays its textures out in. Full-size images beside them have no such limit. |
 
-There's no fixed limit on vertices otherwise. Very large meshes cost frame time, since skinning runs on the CPU.
+There's no fixed limit on vertices otherwise. Very large meshes cost frame time.
 
 ## See also
 

@@ -1,6 +1,6 @@
 # Super-ROM issues
 
-[Issue #4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) covers items 1–11 and [#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) covers 12–13. Upstream fixed these by `3b0b02aa` and kept the `ccSaveDataEx` layout.
+[Issue #4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) covers items 1–11 and [#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) covers 12–13. Upstream fixed these by `3b0b02aa` and kept the `ccSaveDataEx` layout. Neither issue covers items 14 and 15. At `c543df0a`, item 14 is still there; for item 15, upstream has put back each volume's trades (`0281c44e`) and shops (`a215e9bf`), but not its item boxes or the fountain's ranks.
 
 Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
 what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not

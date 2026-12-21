@@ -41,7 +41,8 @@ aren't the port's to replace.
 
 ## Building
 
-`tools/build_studio.sh` (Linux and Windows x64; Rust and, for Windows, llvm-mingw). Tests:
+`tools/build_studio.sh` (Linux and Windows for this computer's CPU, or `all` for x64 and ARM64;
+Rust, Clang and, for Windows, llvm-mingw). Tests:
 `cargo test --release`, with `IMOQ_STUDIO_BASE=<an unpacked tree>` for the ones that need the
 game's data; they render the screens offscreen (wgpu) into `target/ui-shots/`. With
 `IMOQ_STUDIO_E2E=<a mods folder>` two of them write mods to check in the game (a recoloured Kite,
@@ -60,6 +61,7 @@ a font of blocks).
 | `src/pictures.rs`, `src/pictures_ui.rs` | Textures and palettes; indexed PNGs read and written, fitting to a palette, new palettes, mip levels. |
 | `src/sound.rs`, `src/sound_ui.rs` | Sound groups, WAV reading, conversion and writing, playback. |
 | `src/models_ui.rs` | The Blender round trip through the game's export. |
+| `src/charimp/`, `src/charimp_ui.rs` | **Import a character...**: reading models, matching bones, fitting, motion kits, new bodies; its screen. |
 | `src/json.rs` | JSON as the unpacked tree writes it (read and written back byte for byte). |
 | `src/project.rs` | The game's folder, the base tree, the mod, unpacking and starting the game. |
 | `src/fonts.rs` | A system Japanese font as a fallback (some of the game's text has Japanese). |
