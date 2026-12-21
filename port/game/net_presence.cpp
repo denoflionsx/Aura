@@ -873,6 +873,21 @@ void server_items()
 
 } // namespace
 
+// entctrl.cpp (~ccEntryObj): an avatar goes with its scene, or an event deletes it. Forgotten at
+// once: while the next scene loads, no net_frame runs to notice, but UI mods still read game.npcs.
+void PC_NetEntryObjGone(ccEntryObj* obj)
+{
+    if (g_shop_pc && static_cast<ccEntryObj*>(g_shop_pc) == obj) {
+        g_shop_pc = 0;
+    }
+    for (Slot& s : g_slots) {
+        if (s.pc && static_cast<ccEntryObj*>(s.pc) == obj) {
+            s.pc = 0;
+            s.peer = -1;
+        }
+    }
+}
+
 // menu.cpp (BuyMenu): a script NPC's shop's stock in place of the town's, while it is open.
 int* PC_ShopList()
 {
