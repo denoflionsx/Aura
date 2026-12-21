@@ -32,7 +32,7 @@ local function shop_window(shop)
       end })
       if it then
         local price, have = it.price or 0, O.owned(game.items, it)
-        local max = math.min(99 - have, price > 0 and gold // price or 99)
+        local max = it.category == 16 and 1 or math.min(99 - have, price > 0 and gold // price or 99)
         local _, why = menu.can("buy", it, 1)
         d = { verb = "Buy", unit = price, count = have, max = max, why = price > gold and "Not enough GP" or have >= 99 and "Kite has 99, no room for more" or why,
           act = function(e, n) if O.act("Buy", "buy", e, n) then O.toast("Bought " .. n .. " " .. e.name, O.C.gold, O.item_icon(e)) end end }
