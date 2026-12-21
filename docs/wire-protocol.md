@@ -957,8 +957,9 @@ the client's field at that spot, while mirroring (`net_enemies.cpp:1924-1953`).
   (its copy opens once, nothing kept); 0 a box, 1 the statue: that box is open or the statue used already. The client remembers it for
   the floor and opens its own copy (affect 11, no menu) whenever that room is loaded.
 - kind 7, C → owner (mmo server, 6d): `0 i32, pos f32[3], n u8 (≤ 3), item i32 × n`: the player
-  used the statue at `pos` and its menu gave these (`drainItem[0..2]`); the server counts the ones
-  the statue can give as gains (5e1).
+  used the statue at `pos`, whose menu would have given these (`drainItem[0..2]`; the server ignores
+  them). The server draws the items: kinds 2 to 5 for those rolled for, and for a quest's item a
+  kind 4 with one player to each on the quest.
 - kind 8, C → owner (mmo server, 6f): `item i32, pos f32[3]` = 20 bytes: breaking the breakable
   at `pos` gave this (`ItemObjMenu`'s 1 in 3). The server counts it once per breakable per room
   entry when `areaItemList` gives it on the floor.

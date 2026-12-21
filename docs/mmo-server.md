@@ -1207,10 +1207,18 @@ is open.
   within 80 of it). The server marks it open in the floor's `FloorState`, rolls what it holds
   (5e2's `ItemBoxList`, with the floor), tells every player on the floor it is gone (kLoot 6,
   `LOOT_GONE`) and starts a roll for the players in its room.
-- **Statue:** `ItemIdolMenu` sends the three items its game drew (kLoot 7, `LOOT_STATUE`). The
-  server counts each one the statue can give on this floor as a gain (5e1): `drainItem[2]` is
-  `AreaItem` list 4 (`idolItemList`, server x 6 + attribute), `[0]` and `[1]` list 5
-  (`idolSubItemList`), each one of five ranks from the dungeon's. Everyone hears it is used.
+- **Statue:** `ItemIdolMenu` says it is used (kLoot 7, `LOOT_STATUE`) and gives nothing itself.
+  The server draws its three items, one from `AreaItem` list 4 (`idolItemList`, server x 6 +
+  attribute) and two from list 5 (`idolSubItemList`), each one of five ranks from the dungeon's,
+  and the party's players in its room roll for each (since 2026-12-21; before, its user got all
+  three). Everyone hears it is used.
+- **A quest's item:** an event dungeon's statue may hold its room's own item in place of the
+  list 4 one. When an event script asks Kite for that item or takes it (`story::wanted_items`),
+  every party member on the floor whose own story is on that event gets a copy, with no roll:
+  the event's header lets it run, a step of it is done and it isn't finished
+  (`story::on_event`). A member who reaches the floor after the statue is used gets theirs then.
+  With nobody on the event the item is rolled for, or is its user's if it is a key item. The
+  statues that hold one: events 58, 61, 157, 160, 260, 261 and 355.
 - **Reach:** an opening counts when the opener's last position is within 800 of the place or
   the room their game last reported is the place's room. Positions lag a warp or a run-up; the
   room is told on entry.
@@ -1226,7 +1234,6 @@ is open.
 **Limits:**
 - Whether a place held a box or food in each game (`SetItemBox`'s draw after the rooms' own)
   isn't mirrored: any box place takes an opening.
-- The opener's game gives the statue's items; others in the party get none.
 - Breakables (per room entry) and the time statue (gimmick 44) aren't served yet.
 
 **Checked:**
@@ -1261,8 +1268,6 @@ party does inside it.
   player-hosted parties have the same code.
 
 **Limits:**
-- The statue's items go to whoever uses it; the others get none (as in the game, where only
-  one player uses it).
 - Breakables and the time statue still aren't served.
 
 **Checked:**

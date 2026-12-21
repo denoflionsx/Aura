@@ -12,6 +12,8 @@ and leave reasons, instructions and details to the docs and the commit.
 - New: Obsidian has a quest log (O) and a quest tracker. Mods can read quests.
 - New: Obsidian lists a town's traders and their offers (N), and shows the Word List's hints. Mods can read both.
 - Fixed: a crash when changing areas online with a UI mod on and other players nearby.
+- Gott Statue items are rolled for on servers. Quest items go to each member on the quest.
+- Fixed: members stuck on a black screen or sent to another field when following the leader.
 - Fixed: the screen staying dark after using a book from Obsidian.
 - Fixed: mod windows leaving out some storage items, party members and portraits.
 - Server scripts identify players by character name.

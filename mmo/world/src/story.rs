@@ -102,6 +102,39 @@ pub fn gains(actions: &[Command]) -> Vec<(i32, i32, i32)> {
         .collect()
 }
 
+/// The items the event scripts want of Kite, and the events that do: a step waits for him to hold
+/// one (condition 33) or takes one from him (0x5f). By item code (category << 16 | id).
+pub fn wanted_items(events: &Events) -> std::collections::BTreeMap<i32, Vec<i32>> {
+    use imoq_data::events::Kind;
+    let mut out: std::collections::BTreeMap<i32, Vec<i32>> = Default::default();
+    for (&grp, script) in &events.scripts {
+        for c in script.steps.iter().flat_map(|s| s.conditions.iter().chain(&s.actions)) {
+            let wants = match c.kind {
+                // (`item_condition`: at least one, or exactly so many)
+                Kind::Condition => c.tag == 33 && arg(c, "num") >= 1 && arg(c, "comp") != 2,
+                Kind::Action => c.tag == 0x5f,
+                Kind::Context => false,
+            };
+            if wants && arg(c, "code") == 0 {
+                let of = out.entry(arg(c, "category") << 16 | arg(c, "id")).or_default();
+                if !of.contains(&(grp as i32)) {
+                    of.push(grp as i32);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether a story is on an event: its header lets it run, a step of it is done, and it isn't.
+pub fn on_event(story: &Story, ctx: &Ctx, facts: &Facts, events: &Events, grp: i32) -> bool {
+    let Some(script) = events.scripts.get(&(grp as usize)) else { return false };
+    !story.event_bit(grp, COMPLETE)
+        && !story.event_bit(grp, FINISHED)
+        && (0..script.steps.len()).any(|ev| story.event_bit(grp, step_bit(ev)))
+        && check_open(story, ctx, facts, &CurrentOpen::default(), grp, -1, &script.header)
+}
+
 /// `ccEvent::Execute` of one step's actions (`grp`, step `ev`) at a level. Returns the effects
 /// outside the story. The step's own flag is set unless an action says it repeats (0x4).
 pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Command], level: Level) -> Vec<Effect> {
