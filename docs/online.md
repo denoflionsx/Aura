@@ -205,7 +205,9 @@ data in the save's spare bytes), and loads as its base when the mod is gone. The
 named after its file's first four letters (`ANM_cmalnut2`, as a swap renames them); any it lacks
 come from its base's file (stand, walk, run, hit...) or its class's stand-in (attacks, spells,
 skills), retargeted to its bones by part name as class moves are, and those files are loaded
-with it. So a body needs only the shared skeleton's part names (`OBJ_t0 head` ...) and no motions
+with it. A body Studio made from Kite's keeps his attacks and skills
+(a shared look needs all of them), so when all five are as long as his the class's stand-in's
+play instead (`has_kites_moves`). So a body needs only the shared skeleton's part names (`OBJ_t0 head` ...) and no motions
 at all. The game's skin and hair recolouring is left out on new bodies (their textures aren't the
 cast's). `bodies.json` is ignored by the content fingerprint: like `spc`, a body is only seen.
 

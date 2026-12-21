@@ -474,6 +474,9 @@ pub fn cli(args: &[String]) -> Result<(), String> {
                 let file = newbody::file_for(name, &mod_root, &|f| spc.join(format!("{}.CCS", f.to_ascii_uppercase())).exists());
                 let path = newbody::make(ccs, &mod_root, &file, name, base, class)?;
                 println!("new body {name}: {file}, standing in for {}", newbody::CAST[base]);
+                if let Some(why) = newbody::silent_skills(base, class) {
+                    println!("{why}");
+                }
                 let mut nt = gltf::read_target(&path)?;
                 proportion(&model, &mut nt, &map, own)?;
                 if let Some(spec) = &kit_spec {

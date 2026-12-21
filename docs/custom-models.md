@@ -213,6 +213,9 @@ A face that's fine from the front can fall apart from everywhere else.
 A new body needs a name of up to 23 characters, a class, and a cast member it **stands in for**. That cast member supplies the
 voice, portrait and place in the story, and is who you become if the mod is removed.
 
+Pick a stand-in of the same class: cast members only have skill lines for their own class, so a Heavy Blade with Mia's voice says
+nothing when using skills. Attacks and skills are always the class's own, whichever body the model was fitted to.
+
 The same from a command line. `--dry` changes nothing and only writes the preview pictures:
 
 ```bash

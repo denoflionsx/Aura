@@ -1062,8 +1062,20 @@ const char* const kClassDonor[6] = { "ctu1body", "cbu1body", "chb1body", "cha1bo
 const char* const kClassPrefix[6] = { "tu", "bu", "hb", "ha", "la", "wm" };
 
 // The class of a body file ("cbu3body": Blademaster; a mod's as its bodies.json says), -1 not known.
+// (another player's shared look, "n1chb1body", is a look of the body named after its number:
+// port/assets/looks.cpp).
+const char* look_base(const char* file)
+{
+    if (file && file[0] == 'n' && file[1] >= '0' && file[1] <= '9') {
+        for (file++; *file >= '0' && *file <= '9'; file++) {
+        }
+    }
+    return file;
+}
+
 int body_class(const char* file)
 {
+    file = look_base(file);
     for (int id = 18; file && mod_body(id); id++) {
         if (strcmp(mod_body(id)->file, file) == 0) {
             return mod_body(id)->cls;
@@ -1091,6 +1103,27 @@ const char* class_suffix(int cls, int act)
     static const char* const kMelee[7] = { "atc0", "atc1", "mag0", "mag1", "ski2", "ski3", "ski4" };
     static const char* const kCaster[7] = { "atc0", "atc1", "mag0", "mag1", "mag2", "mag3", "mag3" };
     return act >= 15 && act <= 21 ? (cls == 5 ? kCaster : kMelee)[act - 15] : 0;
+}
+
+// Whether a mod's new body (or a shared look of one) has Kite's own attacks and skills: Studio
+// makes a new body from his, whatever class it's for, and all his motions come along (a shared look
+// must keep them: port/assets/looks.cpp, full_diff). A Heavy Blade then swung in a Twin Blade's 21
+// frames, not 51. Told by their lengths, all five; his file stays loaded for every scene.
+bool has_kites_moves(const char* file, ccStream* own)
+{
+    ccStream* kite = ccStream::GetCCSAdrsNE("ctu1body");
+    if (!kite || !own || own == kite || !file) {
+        return false;
+    }
+    for (const char* suffix : { "atc0", "atc1", "ski2", "ski3", "ski4" }) {
+        char buf[32];
+        ccAnmChunk* k = find_anim(kite, anim_name_of(buf, "ctu1body", suffix));
+        ccAnmChunk* o = find_anim(own, anim_name_of(buf, look_base(file), suffix));
+        if (!k || !o || k->frameMax != o->frameMax) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -1277,7 +1310,7 @@ ccAnmChunk* PC_RetargetAnim(ccAnmChunk* src, ccStream* own, const char* own_file
     // move it plays, sets them; a body without one (a mod's) takes the motion's lengths, its
     // base's: else every bone would sit at its parent's place.
     char idle[40];
-    bool own_pose = own_file && find_anim(own, anim_name_of(idle, own_file, "nut2"));
+    bool own_pose = own_file && find_anim(own, anim_name_of(idle, look_base(own_file), "nut2"));
     for (unsigned int i = 0; i < n; i++) {
         ccChunkIndex* si = src->indexTbl[i].index;
         ccChunkIndex* sr = ccGetExternalIndex(si);
@@ -1390,9 +1423,15 @@ ccAnmChunk* PC_RetargetAnim(ccAnmChunk* src, ccStream* own, const char* own_file
 ccAnmChunk* PC_ClassAnim(int cls, const char* body_file, int act, ccStream* own)
 {
     const char* donor = donor_of(cls, body_file);
-    const char* suffix = donor ? class_suffix(cls, act) : 0;
+    const char* suffix = class_suffix(cls, act);
     if (!suffix) {
         return 0;
+    }
+    if (!donor) {
+        if (cls < 1 || cls > 5 || !has_kites_moves(body_file, own)) {
+            return 0;
+        }
+        donor = kClassDonor[cls];
     }
     ccStream* d = ccStream::GetCCSAdrsNE(donor);
     char name[24];
@@ -1495,7 +1534,11 @@ const char* PC_BodyExtraFile(int spcID, int k)
         }
     }
     else {
-        const char* d = donor_of(p->job, PC_BodyName(spcID, const_cast<char*>(p->base.ccsname)));
+        const char* file = PC_BodyName(spcID, const_cast<char*>(p->base.ccsname));
+        const char* d = donor_of(p->job, file);
+        if (!d && look_base(file) != file && p->job >= 0 && p->job < 6) {
+            d = kClassDonor[p->job]; // (a shared look may have Kite's moves: has_kites_moves)
+        }
         if (d && strcmp(d, kBodies[0]) != 0) {
             files[n++] = d;
         }
