@@ -22,7 +22,7 @@ local PARTS = {
   { "storage", "The storage window at the keeper" }, { "save_window", "The save window at a save point" },
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
-  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" }, { "spring", "The Springs of Myst" }, { "questions", "Party invitations and Reset's questions" }, { "loot", "Loot rolls (online)" }, { "status_glow", "The tint conditions give characters" },
+  { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" }, { "spring", "The Springs of Myst" }, { "questions", "Questions: invitations, trades, a server's characters, Reset" }, { "loot", "Loot rolls (online)" }, { "status_glow", "The tint conditions give characters" },
   { "register", "New game registration (replaced)" }, { "replace_menus", "Every other game menu (replaced)" }, { "combat_ids", "Ids in the combat log" }, { "quest_tracker", "The quest tracker" }, { "trader_offers", "What each trader offers, in the town's list" },
 }
 
