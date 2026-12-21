@@ -1443,8 +1443,17 @@ void net_frame();
 
 extern "C" void imoq_test_p4_frame(int frame); // port/net/online.cpp: IMOQ_TEST_P4 (a test aid)
 
+void PC_HostPlace(); // net_saves.cpp
+
 void PC_NetFrame()
 {
+    PC_HostPlace();
+    // IMOQ_TEST_HOST_AT=N (testing): "Host a game" pressed in the F4 window, N frames in.
+    static const char* host_at = getenv("IMOQ_TEST_HOST_AT");
+    static int host_frame;
+    if (host_at && ++host_frame == atoi(host_at)) {
+        ps2_log("[test] host a game: %s", imoq_host_session() ? "started" : "no");
+    }
     if (!imoq_online_active()) {
         return;
     }

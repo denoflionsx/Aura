@@ -89,6 +89,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_INTO_DUNGEON=1` | With `IMOQ_TEST_GATE`: once Kite is free in the keyword field, into its first dungeon. |
 | `IMOQ_TEST_DUNGEON_HOPS=F:R,...` | In a dungeon, every 20 s to the next floor F, room R (R -1: as the stairs leave Kite). |
 | `IMOQ_TEST_DUNGEON_HOPS_S=N` | Seconds between those hops (default 20), for a room's fight to play out. |
+| (hosting through a server) | A folder with `imoq.exe` and `imoq_mmo.exe` (every host needs it): the runner with `--game-args="--host --port P --lobby none"` plays a story group or side quest hosted this way. The log says `[host] the server is starting` and `the server runs our story now`; `hosting/server.log` must have no `taken back` for a quest's reward. Two games: a second one with `--join 127.0.0.1 --port P`. Killing the host's game must stop its server. `IMOQ_TEST_HOST_AT=N` presses Host a game (F4) N frames in: `[test] host a game: started` in a town, `no` in a field; `IMOQ_TEST_ALONE=1` with it goes past the sign-in offline. A full session: `imoq_mmo_bot --bots 16 --content ID` (the `--content-id` on the server's command line; the 16th is told `the session is full`). |
 | (a member's load and the leader's) | A fresh `imoq_mmo`; a member with `IMOQ_TEST_PARTY=1`; a leader with `IMOQ_TEST_PARTY=lead IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_INTO_DUNGEON=1 IMOQ_TEST_UI_CLICKS=1`, `--debug-items` and a test mod that calls `menu.act("use_item", { category = 13, id = 1 })` in the dungeon. The server logs both back in the field within a second or two. `the leader hasn't come past phase N here` in the member's log means its load waited 15 s on a black screen for word the leader had already sent. |
 | `IMOQ_TEST_FOLLOW_IN_BATTLE=1` | A party member follows the leader into the dungeon and between floors even in a fight. With `IMOQ_TEST_PARTY=lead` on one guest of a dedicated server (it invites the first player, as a host would) and `IMOQ_TEST_PARTY=1` on the other: a party on the mmo server. `IMOQ_TEST_GATE` waits for the party and takes it along. |
 | `IMOQ_TEST_DUNGEONTOUR=A,B,C;...` | From a town, to each keyword field and into its first dungeon, logging each layout the game makes (`[dungeon]` lines), then back to the town for the next. With `--quick-start 1 --host --port 47950 --debug-auto-text`. `cargo run -p imoq_world --example dungeon_dump -- <base> <server> <volume> A,B,C ...` prints the mmo server's layouts for the same keywords, and `tools/mmo_dungeon_check.py GAME_LOG DUMP` compares the two. The game's server and volume come from the save (quick-start 1: server 3, volume 4). |
@@ -212,7 +213,7 @@ No" and "it waits for a press here".
 
 ## Story and gameplay tests
 
-`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. The following examples use the paths from [the unattended run](#running-the-game-unattended). For a chapter played by a party, give the runner (the leader) `--gate-wait 20`: it waits that long in town before each gate, so the other game has joined the party by then.
+`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. To run several at once, give each its own `--pine-port`, `--work` and `IMOQ_STORY_SAVES`. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. The following examples use the paths from [the unattended run](#running-the-game-unattended). For a chapter played by a party, give the runner (the leader) `--gate-wait 20`: it waits that long in town before each gate, so the other game has joined the party by then.
 
 ```bash
 runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless --game-args="--host --port 47950")
@@ -430,11 +431,11 @@ imoq --base ... --no-mods --quick-start 1 --host --port 47432 --name Host --fram
 imoq --base ... --no-mods --quick-start 1 --join 127.0.0.1:47432 --name Guest --frames 4000
 ```
 
-Each needs its own working folder, memory card copy and port (pick one no other test uses).
+The host needs `imoq_mmo` beside its `imoq`. Each needs its own working folder, memory card copy and port (pick one no other test uses).
 `IMOQ_TEST_PARTY=1` on both makes a party: the host invites the first player once both are in The
 World, and the invitation is accepted (`IMOQ_TEST_PARTY=invite` on the guest: not accepted for it, the game asks the
 question in the party menu as for a player; `IMOQ_TEST_PARTY=join`: accepted, but this game never invites, even
-as the host). A party member through a runner's story: the member hosts and waits in town (`IMOQ_TEST_PARTY=join`,
+as the host; `IMOQ_TEST_PARTY=lead2` on the host: a second player is invited too). A party member through a runner's story: the member hosts and waits in town (`IMOQ_TEST_PARTY=join`,
 `--host --port P`), then the runner's game joins and leads (`IMOQ_TEST_PARTY=lead WSLENV=IMOQ_TEST_PARTY/w`,
 `"--game-args=--join 127.0.0.1:P"`): it invites at once, and the hook's gate takes the party along as the
 Chaos Gate menu's does (G14 with a member: `--from-save 13 --from 14 --to 14`; no `[crash] integer division`
@@ -451,7 +452,7 @@ whose last town is on that server (area 17: the first; the runner's `vol1_g12`),
 alone in another server's field. A party fight that a player hosts: the runner hosts and leads
 (`IMOQ_TEST_PARTY=lead`, `--game-args="--host --port P --name Lead"`, `--from-save 106 --from 107 --to 107
 --play-streams`), and a guest with `IMOQ_TEST_PARTY=1 IMOQ_TEST_FOLLOW_IN_BATTLE=1 IMOQ_TEST_AUTOHIT=1` and a
-copy of the G106 save joins as soon as the host's log says `hosting on UDP port`. The stage passes; the guest's log
+copy of the G106 save joins as soon as `hosting/server.log` says `joined as player 1`. The stage passes; the guest's log
 has `a hit on the owner's boss sent: type 1, N` with N above 0 (-1 is a miss), and `no hit possible` says why
 it couldn't swing (a scene has Kite off the target list, Innis hides: both normal). The
 lobby server is `imoq_mmo_lobby` (`--lobby host:port` on both). Check both logs: `[online]` lines say

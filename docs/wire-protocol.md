@@ -84,22 +84,19 @@ magic are ignored, except the lobby's (`net.cpp:631-639`).
 7. `ids u8`: how many peer ids the client can hold (its `kMaxPeers`, 32). A server-run session
    numbers peers per client within this (section 7); a host refuses fewer than 3.
 
-**ACCEPT fields:** `your_id u8`: the guest's own peer id (a player host: its connection id, the
-same numbering for everyone; the mmo server: 1, since it numbers peers per client); `protocol u16`
+**ACCEPT fields:** `your_id u8`: the guest's own peer id (1: the server numbers peers per client); `protocol u16`
 = 4; `flags u8`, bit 0 **server-run session**: the host numbers peers per client, keeps the board,
-sends kSaid/kTellTo and takes kMailTo (the mmo server sets it; a player host and the C++
-hub/dedicated server send 0). The client switches the board, tell and mail behaviour on this bit.
+sends kSaid/kTellTo and takes kMailTo (the mmo server sets it). The client switches the board, tell and mail behaviour on this bit.
 
-**What the host checks** (`net.cpp:643-720`), in this order:
+**What the host checks** (`on_packet`, `mmo/net/src/lib.rs`), in this order:
 
-1. It reads the fields; a truncated datagram (reader failed) is dropped silently
-   (`net.cpp:653-655`).
+1. It reads the fields; a truncated datagram (reader failed) is dropped silently.
 2. A CONNECT from an address that already has a link: the host re-sends ACCEPT with that link's id
-   and does nothing else (the ACCEPT was lost) (`net.cpp:656-661`).
+   and does nothing else (the ACCEPT was lost).
 3. `protocol != 4 || build != host's build` → REJECT `"different game version: update the game (in
    a browser, reload the page)"`. Then, when both the host's and the guest's `version` are known and
    differ → REJECT `"different game version: the server runs <host's 7 digits>, yours is <guest's>.
-   Update the game (in a browser, reload the page)"` (a player host says "the host plays"). Older
+   Update the game (in a browser, reload the page)"`. Older
    and newer builds are both refused; the host composes the text, so even a game from before
    this shows why.
 4. `content != host's content` (exact string compare) → REJECT
@@ -214,7 +211,7 @@ SYS_JOIN   what=1 | peer_id u8 | name str8 | player u32 | flags u8
 SYS_LEAVE  what=2 | peer_id u8 | reason str8
 ```
 
-`player` is the lasting player id (0 from a player host or for a server peer); `flags` bit 0
+`player` is the lasting player id (0 for a server peer); `flags` bit 0
 **in view**: already in the session (no arrival notice). See [7.4](#74-system-messages).
 
 (`enum SystemMessage`, `net.cpp:69`.) SYS_JOIN's text is the peer's session name (from its
@@ -224,43 +221,31 @@ CONNECT, or the host's own `Config::name`); SYS_LEAVE's is the reason (`"left"`,
 - A guest ignores system messages about itself (`id == self`) and malformed ones
   (`net.cpp:438-440`). SYS_JOIN records the name and emits `Joined`; anything else erases it and
   emits `Left` (`net.cpp:444-451`).
-- The host ignores system messages from guests (`net.cpp:431-433`).
-- On a join the host queues, in this order (`net.cpp:705-712`): to the newcomer SYS_JOIN(0,
+- The host ignores system messages from guests.
+- On a join the host queues, in this order: to the newcomer SYS_JOIN(0,
   host name); then for every other active link `o`: SYS_JOIN(o.id,
   o.name) to the newcomer and SYS_JOIN(newcomer.id, newcomer.name) to `o`.
 - On a guest leaving or timing out: SYS_LEAVE(id, reason) to every remaining link
-  (`net.cpp:390-405`).
+  (`forget`, `mmo/net/src/lib.rs`).
 
 This is the only way a guest learns who is in the session. The game then reacts to `Joined`
 itself ([2.3](#23-what-every-peer-does-on-joined-and-left)).
 
 ### 1.7 How the host relays
 
-For a message arriving from guest `g` (`route`, `net.cpp:464-491`):
+Every host is a server (`mmo/net`'s `Host`; the game's own host code was removed on 2026-12-21, and
+`port/net/net.cpp` only joins). For a message arriving from guest `g`:
 
-1. `from := g` (`net.cpp:467`).
-2. If `guest_filter` refuses it, it is neither relayed nor delivered (`net.cpp:468-470`). The game's
-   filter drops a `kServer` message from any guest
-   (`online.cpp:2426-2437`).
-3. `to == 0xFF`: queued to **every other active link** with the same reliability, channel and
-   `to`; for an **unreliable** broadcast only, `relay_filter(from, to_peer, channel, data)` may skip
-   a receiver (`net.cpp:472-485`). Then also delivered to the host's own application
-   (`net.cpp:486-490`).
-4. `to` = another guest id (< 32): queued to that link only (unfiltered), not delivered to the host
-   (`net.cpp:472-488`).
-5. `to == 0`: delivered to the host only.
+1. `from := g`, as each receiver numbers them ([7](#7-dedicated-sessions-with-more-than-15-players)).
+2. `to == 0xFF`: queued to every other guest that has `g` in view, with the same reliability and
+   channel, and given to the server.
+3. `to` = another guest's id: queued to that guest only; the server sees it pass.
+4. `to == 0`: given to the server only.
 
-The host's own sends (`Session::send`, `net.cpp:1060-1087`) go to one link or to all, the same
-`relay_filter` applying to its own unreliable broadcasts.
+The server drops what no guest may send (`relay_filter`, `mmo/server/src/main.rs`: `kServer` and the
+other server-only messages) and rewrites peer ids inside payloads (7.6).
 
-The game's `relay_filter` (`state_relay_filter`, `online.cpp:2362-2399`; installed unless
-`IMOQ_NET_RELAY_ALL` is set, `online.cpp:2438-2440`) only touches unreliable channel-1 `kState`
-messages of exactly `sizeof(StateMsg)` (44) bytes: it remembers each sender's last place (area,
-town, zone, floor) and passes a state to a receiver whose last known place is the same (or unknown)
-at full rate, otherwise at most once a second per (from, to) pair. A compatible server may relay
-everything; the filter is only a bandwidth saving.
-
-### 1.8 The lobby (optional)
+## 1.8 The lobby (optional)
 
 Separate magic `0x4C514D49` ("IMQL"), lobby protocol **4** (the lobby still takes **3**, the
 same without the flags bytes, and answers a protocol 3 LIST in its own form; anything else is
@@ -302,8 +287,8 @@ LISTING, JOIN, JOININFO, NOSESSION, PUNCH=9):
   browser"), and joins the others at `ws` directly, with no JOIN/PUNCH.
 
 The mmo server registers `players` = the connected players and `max` = its `--max-players`, and
-lists under its own name from the start. A game hosting registers itself and its guests, of 16, and
-is listed once a save is loaded, under the character's name (`set_listing_name`).
+lists under its own name from the start. The server of a game that
+hosts registers with `max` 16, under the host's character's name, without the server flag (`hosted`).
 
 ---
 
@@ -504,7 +489,10 @@ The party leader's `kParty` includes the field owner (`online.cpp:644-658`); the
 their loading screens), `kServerAnyArea = 2` (its instances run event areas too), `kServerKeeps = 4`
 (it keeps characters; id follows), `kServerStory = 8` (it runs every player's story),
 `kServerSlots = 16` (character slots, [7.10c](#710c-character-slots-and-linked-devices-implementation)),
-`kServerFresh = 32` (new characters must be a New Game's: `--fresh-characters`). The mmo server
+`kServerFresh = 32` (new characters must be a New Game's: `--fresh-characters`), `kServerShow = 64`
+(players keep their own saves, and it runs their stories from them: each time Kite logs in, a client
+sends its save as `kCharacterUp` with `what` 3 and waits for `kStoryOn`; as what he owns changes, with
+`what` 2. No `kCharacter` answers these). The mmo server
 never sends the first two.
 
 - Sent by every dedicated process (host, hub, instance) to each peer as that peer's `Joined`
@@ -515,7 +503,7 @@ never sends the first two.
   hides it from every player list (`remote_players`, `online.cpp:4293-4295`); the lowest server id
   becomes `g_server_peer` (`online.cpp:1471-1473`); with the hub flag records `g_hub_flags`
   (`online.cpp:1474-1476`); with `kServerKeeps` from `g_server_peer`, answers `kAccount`.
-- Never from a guest: the host drops it (`guest_filter`, [1.7](#17-how-the-host-relays)).
+- Never from a guest: the server drops it ([1.7](#17-how-the-host-relays)).
 - There is no "not a server any more": the mark goes only when the peer leaves
   (`online.cpp:2273`).
 
@@ -1144,7 +1132,7 @@ its own tables.
     player's HP (its own hits, the player's `kHpDelta`) or the client's HP is overwritten.
 13. **Joins come with a BBS flood:** each client sends the host up to 100 `kBbs` right after
     connecting (`online.cpp:1117-1122`), and the C++ host sends each joiner up to 100.
-14. **Reconnecting from the same address** gets the old link back (`net.cpp:656-661`): sequence
+14. **Reconnecting from the same address** gets the old link back: sequence
     numbers and reliable ids continue from the old session, which a restarted client doesn't
     expect. Clients bind an ephemeral port (`net.cpp:997`), so this is rare.
 15. **Unreliable messages that don't fit are dropped** at the end of a flush (`net.cpp:837`); the
@@ -1250,9 +1238,6 @@ Every message from a client has `from` = its own local id (1) and `to` one of it
    by, lower farther away (a server setting; the client already draws others 100 ms behind and
    copes with gaps).
 
-The `relay_filter` of [1.7](#17-how-the-host-relays) has no part in a server-run session: the
-server's view does that job.
-
 ### 7.6 Payloads that name players
 
 Rewritten by the server per receiver, local id for local id. A player the receiver doesn't have in
@@ -1277,13 +1262,11 @@ Messages that only travel between two players (kInvite, kAnswer, kTrade, kTell, 
 carry no peer ids inside: their `from`/`to` translation is enough. Three kinds of message change
 reach in a server-run session:
 
-- **Chat (kChat, 3): the whole session's, as with a player host.** With a player host everyone in the
-  session hears every line. In a server-run session those who have the speaker in view get it
+- **Chat (kChat, 3): the whole session's.** Those who have the speaker in view get it
   relayed, and everyone else, wherever they are, gets it from the server as kSaid (7.7): each
   once. (Until 2026-12-19 only those in the same place did, so past a view's 30 or so players, or
   in another channel of a town, some lines were missed.)
-- **The board (kBbs, 18): the server keeps it.** With a player host each client broadcasts a post
-  and sends its newest 100 to every newcomer (`send_bbs_all` on `Joined`). Server-run, a client
+- **The board (kBbs, 18): the server keeps it.** A client
   sends its post `to` the server (0) only; the server keeps it and sends it to **everyone in the
   session** (not view-limited), `from` 0. At login (after ACCEPT, before or after the first
   SYS_JOINs) the server sends its newest 100 posts, once. A client in a server-run session sends no catch-up,

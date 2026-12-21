@@ -12,6 +12,7 @@
 #include "host/mod_install.h"
 #include "host/mod_updates.h"
 #include "host/host.h"
+#include "host/own_server.h"
 #include "host/settings.h"
 #include "games.h"
 #include "net/lobby.h"
@@ -133,6 +134,7 @@ struct Args {
     host::Options host;
     net::Config online;    // --host / --join
     bool online_on = false;
+    bool online_host = false; // --host
 };
 
 void set_env(const char* name, const char* value)
@@ -711,7 +713,7 @@ bool parse(int argc, char** argv, Args& args)
         }
         else if (a == "--host") {
             args.online_on = true;
-            args.online.host = true;
+            args.online_host = true;
         }
         else if (a == "--join") {
             const char* v = value();
@@ -719,7 +721,7 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             args.online_on = true;
-            args.online.host = false;
+            args.online_host = false;
             std::string addr = v;
             size_t colon = addr.find("://") == std::string::npos ? addr.rfind(':') : std::string::npos; // (a ws:// URL, the browser's, as it is)
             if (colon != std::string::npos) {
@@ -762,7 +764,7 @@ bool parse(int argc, char** argv, Args& args)
                 return false;
             }
             args.online_on = true;
-            args.online.host = false;
+            args.online_host = false;
             args.online.lobby_session = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
             args.online.address = "the lobby's session";
         }
@@ -988,7 +990,7 @@ int main(int argc, char** argv)
     if (args.online.lobby == "none" || args.online.lobby == "off") {
         args.online.lobby.clear();
     }
-    else if (args.online.lobby.empty() && !args.online.host) {
+    else if (args.online.lobby.empty() && !args.online_host) {
         args.online.lobby = net::kPublicLobby;
     }
 #if !IMOQ_TEST_SWITCHES
@@ -996,7 +998,7 @@ int main(int argc, char** argv)
 #endif
     std::string copy; // online: which window is which, with two copies on one desktop
     if (args.online_on) {
-        std::string role = args.online.host ? "Host" : "Guest", name = args.online.name;
+        std::string role = args.online_host ? "Host" : "Guest", name = args.online.name;
         copy = " - " + role + (name.empty() || name == role ? "" : " (" + name + ")"); // "Host (Host)" says it twice
         args.host.title += copy;
     }
@@ -1582,8 +1584,10 @@ int main(int argc, char** argv)
             }
         }
     }
+    host::own_server_data(args.assets.empty() ? std::string() : std::filesystem::absolute(std::filesystem::u8path(args.assets)).u8string(),
+        args.from_iso ? std::filesystem::absolute(std::filesystem::u8path(args.iso)).u8string() : std::string());
     if (args.online_on) {
-        online::start(args.online);
+        args.online_host ? online::host_session() : online::start(args.online);
     }
     ps2::sound_rpc_init();
     // The game (or the self test) gives its entry point and hooks in one call (game_hooks.h).

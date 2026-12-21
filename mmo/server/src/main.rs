@@ -173,6 +173,12 @@ struct Args {
     metrics_s: u64,
     /// Players whose game data differs from the server's let in anyway (8b: `--any-content`).
     any_content: bool,
+    /// `--content-id`, `--content-mods`: the game data a hosting game plays with, in its own words.
+    content_id: Option<String>,
+    content_mods: String,
+    /// A player's game runs this one while it hosts: it stops when standard input closes, and the
+    /// lobby lists it as a player's game.
+    hosted: bool,
     /// A log file besides standard output (8b), rotated at so many MB, so many old ones kept.
     log: Option<PathBuf>,
     log_mb: u64,
@@ -248,7 +254,7 @@ const CONFIG_VALUES: &[&str] = &[
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "progress-webhook", "staff-webhook",
     "discord-bot-token", "discord-channel", "discord-chat", "discord-role",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -300,6 +306,9 @@ impl Default for Args {
             backups: 8,
             metrics_s: 60,
             any_content: false,
+            content_id: None,
+            content_mods: String::new(),
+            hosted: false,
             log: None,
             log_mb: 10,
             logs: 5,
@@ -391,6 +400,8 @@ fn args() -> Args {
             "--backups" => a.backups = v().parse().unwrap_or_else(|_| usage()),
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
+            "--content-id" => a.content_id = Some(v()),
+            "--content-mods" => a.content_mods = v(),
             "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--ws-bind" => a.ws_bind = Some(v().parse().unwrap_or_else(|_| usage())),
             "--ws-port" => a.ws_port = Some(v().parse().unwrap_or_else(|_| usage())),
@@ -417,6 +428,7 @@ fn args() -> Args {
             "--discord-role" => a.discord_role = discord_option(&v(), |s| s.trim().parse().ok(), "discord-role isn't a role's ID, a long number (Developer Mode on; the Discord server's settings, Roles, Copy Role ID)"),
             "--discord-chat" => a.discord_chat = discord_option(&v(), bridge::Way::parse, "discord-chat is both, to-discord or to-game").unwrap_or(bridge::Way::Both),
             "--check-start" => a.check_start = true,
+            "--hosted" => a.hosted = true,
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
             "--config" => {
@@ -847,6 +859,9 @@ impl Server {
 
     /// An item given to a player: in a field this server runs, its bag check is told the source.
     fn credit_gift(&mut self, peer: Peer, item: (u8, u16), n: u8, what: &'static str) {
+        if item.0 == 15 {
+            self.key_item_gained(peer, item.1, n);
+        }
         if let Some(f) = self.conns.get(&peer).and_then(|c| c.field).and_then(|k| self.fields.get_mut(&k)) {
             for _ in 0..n {
                 f.credit_for(peer, vec![item], what, field::CREDIT_FRAMES);
@@ -884,12 +899,16 @@ impl Server {
             None => log("scripts: no content folder (--content, or server-content beside the server): no scripts run"),
         }
         let (tx, rx) = std::sync::mpsc::channel();
+        let stop_with = self.args.hosted;
         std::thread::spawn(move || {
             let mut line = String::new();
             while std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
                 if tx.send(std::mem::take(&mut line)).is_err() {
-                    break;
+                    return;
                 }
+            }
+            if stop_with {
+                let _ = tx.send("stop\n".into()); // (the game that started this one is gone, however it went)
             }
         });
         self.console = Some(rx);
@@ -980,7 +999,7 @@ impl Server {
         let player = self.host.player(peer); // (a stand-in until their account is known)
         self.conns.insert(peer, Conn { name, player, stand_in: player, ..Default::default() });
         self.update_view(peer); // (its view at once: the party and the place's peers, none yet)
-        let flags = if self.args.keep { proto::SERVER_KEEPS | proto::SERVER_SLOTS } else { 0 }
+        let flags = if self.args.keep { proto::SERVER_KEEPS | proto::SERVER_SLOTS } else if self.events.is_some() { proto::SERVER_SHOW } else { 0 }
             | if self.args.keep && self.args.fresh { proto::SERVER_FRESH } else { 0 }
             | if self.events.is_some() { proto::SERVER_STORY } else { 0 };
         let m = proto::server(flags, &self.id);
@@ -1331,7 +1350,7 @@ impl Server {
                     h.inventory(peer, &l);
                 }
             }
-            proto::K_CHARACTER_UP if data.len() >= 4 && self.args.keep => self.character_up(peer, &data),
+            proto::K_CHARACTER_UP if data.len() >= 4 => self.character_up(peer, &data),
             _ => {}
         }
     }
@@ -1576,7 +1595,10 @@ impl Server {
 
     fn character_up(&mut self, peer: Peer, d: &[u8]) {
         let Some(c) = self.conns.get_mut(&peer) else { return };
-        let Some(key) = c.key.clone() else { return };
+        let key = c.key.clone();
+        if key.is_none() && self.args.keep {
+            return;
+        }
         let (what, part, parts) = (d[1], d[2], d[3]);
         let u = &mut c.upload;
         if part == 0 {
@@ -1594,6 +1616,7 @@ impl Server {
         u.on = false;
         let file = std::mem::take(&mut u.data);
         let name = c.name.clone();
+        let Some(key) = key.filter(|_| self.args.keep) else { return self.save_shown(peer, what, &file) };
         let mut account = self.store.load(&key).unwrap_or(Account { key: key.clone(), ..Default::default() });
         let had = !account.save.is_empty();
         // (gap 4) judged as the engine server's PC_CharacterCheck: the game's ranges, and the same
@@ -1671,6 +1694,46 @@ impl Server {
                 }
                 self.send(peer, &proto::character_reply(proto::CHAR_SAVED, ""), true);
             }
+        }
+    }
+
+    /// `--no-keep`: a player's own save, shown as they enter The World (`UP_SHOW`) and as what they
+    /// have changes (`UP_AUTO`). Their story runs here from it, in memory: the save stays theirs,
+    /// and their game writes what the story does into it as it plays it.
+    fn save_shown(&mut self, peer: Peer, what: u8, file: &[u8]) {
+        if self.events.is_none() {
+            return;
+        }
+        let name = self.conns.get(&peer).map_or(String::new(), |c| c.name.clone());
+        let theirs = if (proto::CHAR_FILE_MIN..=proto::CHAR_FILE_MAX).contains(&file.len()) { Story::from_file(file).map_err(|e| e.to_string()) } else { Err("it isn't whole".into()) };
+        let story = match theirs {
+            Ok(t) if what == proto::UP_SHOW => {
+                // (the story running here already, when nothing in it differs: what it waits for goes on)
+                if self.stories.get(&peer).is_none_or(|o| o.runner.story != t) {
+                    log(&format!("story: {name}'s own save: {}", story_summary(&t)));
+                    self.stories.insert(peer, story::Owner::new(t.clone()));
+                }
+                t
+            }
+            Ok(t) => {
+                let Some(o) = self.stories.get_mut(&peer) else { return };
+                o.runner.story.take_players(&t);
+                o.runner.story.clone()
+            }
+            Err(e) => {
+                log(&format!("story: {name}'s own save doesn't read ({e}): their game runs their story"));
+                if what == proto::UP_SHOW {
+                    self.stories.remove(&peer);
+                    self.send(peer, &[proto::K_STORY_ON, 0], true);
+                }
+                return;
+            }
+        };
+        if let Some(c) = self.conns.get_mut(&peer) {
+            c.story = Some(story);
+        }
+        if what == proto::UP_SHOW {
+            self.send(peer, &[proto::K_STORY_ON, 1], true);
         }
     }
 
@@ -2218,18 +2281,22 @@ impl Server {
                         self.deliver(outs);
                     }
                 }
-                Out::KeyItem { peer, id } => {
-                    let story = match self.stories.get_mut(&peer) {
-                        Some(o) => Some(&mut o.runner.story),
-                        None => self.conns.get_mut(&peer).and_then(|c| c.story.as_mut()),
-                    };
-                    if let Some(st) = story {
-                        let n = st.key_item(id as i32);
-                        st.set_key_item(id as i32, (n + 1).min(99));
-                        log(&format!("story: player {peer}'s key item {id} now {}", (n + 1).min(99)));
-                    }
-                }
+                Out::KeyItem { peer, id } => self.key_item_gained(peer, id, 1),
             }
+        }
+    }
+
+    /// A key item a player got outside the events: in their story here at once (its steps ask for
+    /// them), not only with their next save.
+    fn key_item_gained(&mut self, peer: Peer, id: u16, more: u8) {
+        let story = match self.stories.get_mut(&peer) {
+            Some(o) => Some(&mut o.runner.story),
+            None => self.conns.get_mut(&peer).and_then(|c| c.story.as_mut()),
+        };
+        if let Some(st) = story {
+            let n = (st.key_item(id as i32) + more as i32).min(99);
+            st.set_key_item(id as i32, n);
+            log(&format!("story: player {peer}'s key item {id} now {n}"));
         }
     }
 
@@ -2636,9 +2703,11 @@ impl Server {
                     }
                     let in_field = self.conns.get(&peer).and_then(|c| c.field).is_some_and(|k| self.fields.contains_key(&k));
                     let ownable_here = self.conns.get(&peer).and_then(|c| c.state).is_some_and(|s| s.area != 0);
-                    if in_field {
+                    // (a boss has a wait of its own, `make_entry`)
+                    let moved_on = !matches!(*e, Effect::Entry { ty: 7, .. }) && self.story_moved_on(peer);
+                    if in_field && !moved_on {
                         self.make_entry(peer, grp, ev, e);
-                    } else if ownable_here || self.stories.get(&peer).is_some_and(|o| o.facts.area != 0) {
+                    } else if moved_on || ownable_here || self.stories.get(&peer).is_some_and(|o| o.facts.area != 0) {
                         // (the field may open here in a moment: its load's first steps come first)
                         if let Some(o) = self.stories.get_mut(&peer) {
                             o.held_entries.push((grp, ev, e.clone()));
@@ -2649,6 +2718,15 @@ impl Server {
                 _ => log(&format!("story: player {peer}'s {grp}.{ev} gives {} (not applied yet)", story::effect_text(e))),
             }
         }
+    }
+
+    /// Their game is already in another place than the field the server has them in (it says so
+    /// before its first kState from there): a scene that warps, as G163's dungeon to its ghost town.
+    /// What a step makes then is for the place they're going to.
+    fn story_moved_on(&self, peer: Peer) -> bool {
+        let Some(here) = self.conns.get(&peer).and_then(|c| c.field).and_then(|k| self.fields.get(&k)).map(|f| f.place) else { return false };
+        let Some([area, event, ..]) = self.stories.get(&peer).map(|o| o.ev_place) else { return false };
+        (area == 1 || area == 2) && (area != here.area as i32 || event > 0 && here.zone < 0 && event != -(here.zone as i32))
     }
 
     /// An event's portal or enemies, made in the field the server runs for the story's owner.
@@ -2773,12 +2851,19 @@ fn main() {
         }
         return;
     }
-    let args = args();
+    let mut args = args();
     if let Some(p) = args.log.as_ref().filter(|_| !args.check_start) {
         admin::open_log(p, args.log_mb, args.logs);
     }
     guard::log_panics();
     admin::catch_stop_signals(); // (a stop asked while it loads is taken at its first frame)
+    match build_base::usable(&args.base, &args.data) {
+        Ok(b) => args.base = b,
+        Err(e) => {
+            eprintln!("imoq_mmo: {e}");
+            std::process::exit(1);
+        }
+    }
     if let Err(e) = imoq_data::disc::check(&args.base) {
         eprintln!("imoq_mmo: can't use the base {}: {e}\nMake it from your Quarantine disc image: imoq_mmo --build-base DISC.iso {}", args.base.display(), build_base::DEFAULT);
         std::process::exit(1);
@@ -2817,7 +2902,8 @@ fn main() {
     if std::env::var_os("IMOQ_MMO_TEST_MERCY").is_some_and(|v| v != "0") {
         log("IMOQ_MMO_TEST_MERCY: players take no damage and their hits kill (a debug build's test runs)");
     }
-    s.updates.at_start();
+    let data = s.args.data.clone();
+    s.updates.at_start(&data);
     s.hooks = webhook::Hooks::open(&s.args);
     s.bridge = bridge::Bridge::open(&s.args);
     s.hooks.tell("The server is open.");
@@ -2848,7 +2934,11 @@ impl Server {
         }
         // The same online build, and (8b) the same game data: the base and the mods' shared files
         // (a player's game reading other tables than the server's would show other numbers).
-        let content = content::of(&args.base, &args.mods);
+        let content = match &args.content_id {
+            // (what it plays with may be nothing a server reads: packed archives, an --assets folder)
+            Some(id) => Some(content::Content { fingerprints: vec![id.clone()], mods: args.content_mods.split(", ").filter(|m| !m.is_empty()).map(str::to_string).collect() }),
+            None => content::of(&args.base, &args.mods),
+        };
         match &content {
             Some(c) => log(&format!("content {:.12}: mods players must have: {}{}", c.fingerprints[0], if c.mods.is_empty() { "none".into() } else { c.mods.join(", ") }, if args.any_content { " (not checked: --any-content)" } else { "" })),
             None => log("content: the base has no SYSTEM.CNF: players' game data isn't checked"),
@@ -2860,6 +2950,7 @@ impl Server {
                 content: content.as_ref().and_then(|c| u32::from_str_radix(c.fingerprints[0].get(..8)?, 16).ok()).unwrap_or(0),
                 mods: content.as_ref().map(|c| c.mods.join(", ")).unwrap_or_default(),
                 ws: if args.websocket { args.public_ws.clone().unwrap_or_default() } else { String::new() },
+                hosted: args.hosted,
             };
             match host.set_lobby(lobby, listing) {
                 Ok(at) => log(&format!("lobby: listing \"{}\" on {at}", args.name)),

@@ -49,8 +49,10 @@ The archive includes `imoq_mmo` (`imoq_mmo.exe` on Windows), `imoq_mmo_lobby`,
    other discs aren't needed, nor is the disc image once it's made. Another name or place:
    `imoq_mmo --build-base quarantine.iso OTHER.zip`, with `base` set to it.
 
-   This isn't the game's own `base.zip` (gigabytes, made by the game): neither works in the
-   other's place. Keep it to yourself: it's made from your disc.
+   It can be made from the game's own `base.zip` too (gigabytes, made by the game):
+   `imoq_mmo --build-base GAME/base.zip base.zip`. Given that one as its `base`, the server makes
+   its own from it, as `server-base.zip` in the data folder. The game can't use the server's.
+   Keep both to yourself: they're made from your disc.
 2. **Options.** Copy `imoq_mmo.ini.example` to `imoq_mmo.ini` and set at least `name` (and
    `lobby` to be listed). `base = base.zip` is already there.
 3. **Start it** from that folder:
@@ -97,8 +99,9 @@ unknown option stops the server with the file's line number.
 | `content DIR` | `server-content` | the Lua scripts' folder |
 | `enemies N` | 6 | field enemies per field |
 | `respawn SECONDS` | 300 | how long after a field's wandering enemies are beaten they come back, once nobody is near. Magic portals stay cleared until everyone has left the field, as in the original |
-| `no-keep` | false | players keep their own characters instead of the server keeping them |
+| `no-keep` | false | players keep their own characters instead of the server keeping them. Their stories still run here, from the save their game shows when they enter The World |
 | `fresh-characters` | false | a new character must be [a New Game's](#characters-saves-and-backups), not made from a save the player already has |
+| `hosted` | false | run by a player's game while it hosts: stops when its standard input closes, and the lobby lists it as a player's game |
 | `any-content` | false | let in players whose game data differs (testing only) |
 | `log-rolls` | false | every player hit's roll in the log: the draw, the bonus and its parts (hit, the skill's, the enemy's evasion), hit or miss. For checking miss streaks; the console's `rolls on` and `rolls off` switch it while running |
 | `backup-hours H` | 6 | back up the data folder every H hours (0: never) |
@@ -228,6 +231,7 @@ The server reads commands from its standard input (the terminal it runs in):
 | `restart [SECONDS]` | validate and reload options, base and mods on restart. Warns players 60 seconds ahead by default. Restarts immediately if empty and no delay was specified. `cancel` aborts a pending restart |
 | `update [SECONDS]` | install the newest version and start again with it ([Updating](#updating)): players are warned a minute before, or the time given; `cancel` takes it back |
 | `update check` | only look for a newer version |
+| `update auto [SECONDS]` | look every 5 minutes and install new versions by itself, players warned that long before (60 seconds if not given; at once with nobody on). Kept in the data folder. `update auto off` stops it |
 | `reload` | load every script again, from a fresh state |
 | `lua CODE` | run a line of Lua in the scripts' state; an expression's value is logged |
 | `characters [NAME]` | the characters kept here (the 50 last saved, or those whose name or account starts so): `ACCOUNT/SLOT`, name, level, class, volume, last saved, the account's devices |
@@ -264,7 +268,7 @@ role Orca player        (takes it away)
 |---|---|
 | `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes`, `unlink WHO` (from their [Discord account](#linked-accounts)) |
 | `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
-| `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `cancel` |
+| `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `update auto`, `cancel` |
 
 - `/help` lists a player's own commands; `/help mute` says how one is used. A player without a
   role is told there's no such command.
@@ -581,6 +585,11 @@ updates: 5dbccfe available, running 0382f54. Run update to install Aura-server-5
 
 `imoq_mmo.ini`, `mmo-data/`, `server-content/`, `mods/`, `base.zip` and the logs stay as they are. If
 the files can't be put in place, the old ones are put back and the server goes on.
+
+`update auto` (an admin can type `/update auto` in the game) has it look every 5 minutes and install a
+new version without waiting for the server to empty: players are warned 60 seconds before, or the
+time given. A version that doesn't install is tried 3 times, 5 minutes apart. `cancel` stops one
+that's on its way until the next look.
 
 With `update-auto = true` it installs new versions by itself, as soon as nobody is on: for a server
 without a console (a service). `no-update-check = true` stops the looking; `update` still works.

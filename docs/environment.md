@@ -83,6 +83,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` |  |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | DMA chains run at once, not on their own thread |
 | `IMOQ_TEST_ADD_MOD` | `port/host/debug_overlay.cpp` | IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one (see testing.md) |
+| `IMOQ_TEST_ALONE` | `port/host/desktop_world.cpp` | (testing: Offline chosen) (see testing.md) |
 | `IMOQ_TEST_AUTOHIT` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_AUTOHIT_WAIT` | `port/game/net_enemies.cpp` | (see mmo-server.md) |
 | `IMOQ_TEST_AUTOLOOT` | `port/game/net_enemies.cpp` | testing: need, at once (see mmo-server.md, server.md) |
@@ -127,6 +128,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_GEAR` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_GOTO` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_HITDUMP` | `port/game/fieldgen_dump.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_HOST_AT` | `port/game/net_presence.cpp` | IMOQ_TEST_HOST_AT=N (testing): "Host a game" pressed in the F4 window, N frames in. (see testing.md) |
 | `IMOQ_TEST_HP` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_IGNOREHITS` | `port/game/net_enemies.cpp` | (see server.md) |
 | `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
@@ -144,6 +146,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_PARTY` | `port/game/debug_tools.cpp`, `port/net/online.cpp` | with IMOQ_TEST_PARTY, the party first: the members follow the gate only once they're in it (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
 | `IMOQ_TEST_PUBLIC_LOBBY` | `port/net/online.cpp` | IMOQ_TEST_PUBLIC_LOBBY=ADDR: takes that one for it (the Discord status's tests). (see testing.md) |
+| `IMOQ_TEST_QUEST_SAVES` | `port/game/quests.cpp` | (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
 | `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_SCENE` | `port/game/net_enemies.cpp` | on a server's field, a scene from frame 300 to 600 (see testing.md) |
@@ -318,12 +321,13 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_LOG_KYVIA` | `game/src/source/kyviaCore.cpp` | (where its core, Kite and the disc are, every 300 ticks) (see mmo-server.md) |
 | `IMOQ_LOG_NPC` | `port/game/net_presence.cpp` | debugging: whether script NPCs can be talked to (see server-scripting.md) |
 | `IMOQ_LOG_PHASES` | `port/game/net_story.cpp` | (see server.md) |
+| `IMOQ_LOG_QUESTS` | `port/game/quests.cpp` | (see testing.md) |
 | `IMOQ_LOG_SCENES` | `port/game/net_presence.cpp`, `port/game/net_story.cpp` |  |
+| `IMOQ_LOG_TRADERS` | `port/game/ui_state.cpp` | (see testing.md) |
 | `IMOQ_LOOKS_UNUSED_MS` | `port/net/looks.cpp` | (see performance-audit.md) |
 | `IMOQ_LOOK_DUMP` | `port/game/appearance.cpp` | IMOQ_LOOK_DUMP=1: its texture and palette as slot 9 (tools/look_dump.py). |
 | `IMOQ_MOD_UPDATES_DIR` | `port/host/mod_updates.cpp` | IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too (see testing.md) |
-| `IMOQ_NET_LOCAL` | `port/net/net.cpp` | (see testing.md) |
-| `IMOQ_NET_RELAY_ALL` | `port/net/online.cpp` | a host relays every player's state at full rate, wherever they are (see wire-protocol.md) |
+| `IMOQ_NET_LOCAL` | `port/host/own_server.cpp`, `port/net/net.cpp` | (see testing.md) |
 | `IMOQ_ORACLE` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_ORACLE_THINK` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |

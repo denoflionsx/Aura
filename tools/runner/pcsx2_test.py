@@ -834,12 +834,14 @@ def main():
     ap.add_argument('--shot', metavar='PNG', help='save a screenshot of the screen when the test ends')
     ap.add_argument('--pine', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--pine-probe', action='store_true', help=argparse.SUPPRESS)
+    ap.add_argument('--pine-port', type=int, default=PINE_PORT, help=argparse.SUPPRESS)
     ap.add_argument('--pointer-size', type=int, choices=(4, 8), default=4, help=argparse.SUPPRESS)
     ap.add_argument('--hook', help=argparse.SUPPRESS)
     ap.add_argument('--pad', help=argparse.SUPPRESS)
     ap.add_argument('--entry', help=argparse.SUPPRESS)
     ap.add_argument('--entry-word', help=argparse.SUPPRESS)
     args = ap.parse_args()
+    globals()['PINE_PORT'] = args.pine_port
     if args.test == 'relogin' and not 4 <= args.cycles <= 65535:
         ap.error('--cycles must be between 4 and 65535 for the allocation census')
     if args.words is None:

@@ -656,7 +656,7 @@ else()
     add_executable(imoq)
 endif()
 target_sources(imoq PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/crash.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/profile.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_world.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_updates.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/looks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/writable_rodata.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/online.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_world.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_updates.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/own_server.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/updater.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/net/looks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/games.cpp")
 target_link_libraries(imoq PRIVATE imoq_host ps2rt imoq_net)
 # The in-game updater's default source (port/host/updater.cpp; imoq.ini's update-url wins): the
 # project's site unless the build says otherwise (IMOQ_UPDATE_URL).
@@ -828,9 +828,13 @@ endif()
 # ---- tests ----
 
 enable_testing()
-add_test(NAME net_test COMMAND net_test 20)
-set_tests_properties(net_test PROPERTIES TIMEOUT 60)
 find_package(Python3 COMPONENTS Interpreter)
+find_program(IMOQ_CARGO cargo HINTS "$ENV{HOME}/.cargo/bin")
+if(Python3_Interpreter_FOUND AND IMOQ_CARGO)
+    # the game's network code against the servers' (mmo/net, built by the test)
+    add_test(NAME net_test COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/net_test/run.py" "$<TARGET_FILE:net_test>" 20)
+    set_tests_properties(net_test PROPERTIES TIMEOUT 300)
+endif()
 if(Python3_Interpreter_FOUND)
     # lang/game.json and lang/ui.json list every translatable string (docs/translations.md)
     add_test(NAME lang_strings COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_lang.py" --check)

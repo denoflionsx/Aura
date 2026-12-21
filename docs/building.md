@@ -130,6 +130,22 @@ The Android app needs the [release key](android.md#the-app-that-ships); `--no-an
 Use `--no-web` to omit the site or `--no-smoke` to package without game data. For a single development package, run
 `python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
+### Deploying one
+
+`tools/deploy.py` puts a finished release on the website through a site saved in WinSCP (Windows or
+WSL), which keeps the login: packages first, `update.json` and `server-update.json` last. It checks
+the files against the manifests, asks before it sends, checks the site, and then waits for the
+server's public log to say the new version. Its settings go in `~/.config/aura/deploy.ini`; the top of the
+script lists them. `--dry-run` sends nothing.
+
+```sh
+python3 tools/deploy.py --dry-run dist/release-COMMIT
+python3 tools/deploy.py dist/release-COMMIT
+```
+
+The server installs it by itself once an admin has typed `/update auto` in the game
+([mmo-admins.md](mmo-admins.md#updating)).
+
 Packages and the web release leave out the testing switches (`-DIMOQ_TEST_SWITCHES=OFF`): the
 `IMOQ_TEST_*` and `IMOQ_DEBUG_SAVE_*` variables, the debug options (`--debug-strong`, `--debug-mode`, `--debug-items`,
 `--drain-anything`, `--debug-auto-text`, `--test-hook`, `--warp-to`, `--story-to`,
@@ -152,7 +168,7 @@ Switch languages in **PC Settings → Game → Language** or **Game → Language
 For another region's text and artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in PC Settings and restart.
 See [Translations](translations.md).
 
-- `--host` hosts a session. Use `--port N` to change the UDP port from 47267.
+- `--host` hosts a session: it needs `imoq_mmo` beside the game (`cargo build --release -p imoq_mmo` in `mmo/`). Use `--port N` to change the UDP port from 47267.
 - `--join ADDRESS[:PORT]` joins a session. `--name NAME` sets your display name.
 - `--coop` gives a second controller a party member in fields and dungeons. Cross attacks, Square uses a skill, Circle stops attacking and Triangle restores AI control.
 - Use `--widescreen` for a wider 3D view. The default is 4:3. Movies, the title screen and desktop retain their original aspect ratio.

@@ -48,7 +48,7 @@ def pine_up(timeout, windows=False):
     end = time.time() + timeout
     while time.time() < end:
         if windows:
-            probe = subprocess.run(['python.exe', winpath(DRIVER), '--pine-probe'], capture_output=True)
+            probe = subprocess.run(['python.exe', winpath(DRIVER), '--pine-probe', '--pine-port', str(PINE_PORT)], capture_output=True)
             if probe.returncode == 0:
                 return True
         else:
@@ -137,6 +137,7 @@ def main():
     ap.add_argument('--headless', action='store_true', help='no window, no sound')
     ap.add_argument('--debug-mode', choices=('on', 'off', 'auto'), default='auto',
                     help="auto protects the party during story and drain runs")
+    ap.add_argument('--pine-port', type=int, default=PINE_PORT, help='the test hook\'s port; another for each game run at once (each with its own --work and IMOQ_STORY_SAVES)')
     ap.add_argument('--keep', action='store_true', help='leave the game running at the end')
     ap.add_argument('--game-args', default='', help='additional game arguments')
     ap.add_argument('--test', default='desktop', help='drain runs the first Data Bug fight unless --load or --words selects a field test')
@@ -149,6 +150,7 @@ def main():
     ap.add_argument('--side')
     ap.add_argument('--stop-after-gate', action='store_true')
     args, rest = ap.parse_known_args()
+    globals()['PINE_PORT'] = args.pine_port
     args.exe = (args.exe or default_exe(args.windows)).resolve()
     args.base = args.base or Path(os.environ.get('IMOQ_BASE', args.exe.parent / 'base.zip'))
     args.work = args.work or (args.exe.parent / 'runner' if args.windows else ROOT / 'build/runner')
@@ -247,7 +249,7 @@ def main():
         return 1
 
     python = ['python.exe', '-u', winpath(DRIVER)] if args.windows else [sys.executable, '-u', str(DRIVER)]
-    cmd = python + ['--pine', '--pointer-size', '8', '--hook', hex(HOOK_VA), '--pad', hex(PAD_VA),
+    cmd = python + ['--pine', '--pine-port', str(PINE_PORT), '--pointer-size', '8', '--hook', hex(HOOK_VA), '--pad', hex(PAD_VA),
            '--entry', hex(SAVE_CELL_VA), '--entry-word', hex(SAVE_VA), '--save-data', hex(SAVE_CELL_VA)] + driver
     drv = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
 

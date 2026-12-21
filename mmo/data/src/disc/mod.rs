@@ -110,6 +110,147 @@ impl Iso {
     }
 }
 
+/// The game's own base (base.zip, unpacked from the same disc: port/host's), read a file at a time:
+/// it's gigabytes, past what a plain zip's 32-bit places hold.
+pub struct GameBase {
+    f: std::fs::File,
+    /// By path: how it's packed, its two sizes, its checksum, and its local header's place.
+    files: BTreeMap<String, (u16, u64, u64, u32, u64)>,
+}
+
+impl GameBase {
+    /// None for any other file.
+    pub fn open(path: &Path) -> Option<GameBase> {
+        let mut f = std::fs::File::open(path).ok()?;
+        let long = f.metadata().ok()?.len();
+        let tail = long.min(65557 + 20);
+        let mut d = vec![0; tail as usize];
+        f.seek(SeekFrom::Start(long - tail)).ok()?;
+        f.read_exact(&mut d).ok()?;
+        let end = (0..=d.len().checked_sub(22)?).rev().find(|&i| d[i..].starts_with(b"PK\x05\x06"))?;
+        let (mut size, mut at) = (le32(&d, end + 12)? as u64, le32(&d, end + 16)? as u64);
+        let locator = end.checked_sub(20).filter(|&l| d[l..].starts_with(b"PK\x06\x07"));
+        if let Some(l) = locator {
+            let mut e = [0; 56];
+            f.seek(SeekFrom::Start(le64(&d, l + 8)?)).ok()?;
+            f.read_exact(&mut e).ok()?;
+            if !e.starts_with(b"PK\x06\x06") {
+                return None;
+            }
+            (size, at) = (le64(&e, 40)?, le64(&e, 48)?);
+        }
+        if size > 64 << 20 {
+            return None;
+        }
+        let mut d = vec![0; size as usize];
+        f.seek(SeekFrom::Start(at)).ok()?;
+        f.read_exact(&mut d).ok()?;
+        let mut files = BTreeMap::new();
+        let mut p = 0;
+        while d.get(p..)?.starts_with(b"PK\x01\x02") {
+            let short = |at: usize| Some(u16::from_le_bytes(d.get(at..at + 2)?.try_into().ok()?));
+            let (name, extra, comment) = (short(p + 28)? as usize, short(p + 30)? as usize, short(p + 32)? as usize);
+            let text = String::from_utf8_lossy(d.get(p + 46..p + 46 + name)?).replace('\\', "/");
+            // (what doesn't fit in 32 bits is in the zip64 extra, in this order)
+            let mut places = [le32(&d, p + 24)? as u64, le32(&d, p + 20)? as u64, le32(&d, p + 42)? as u64];
+            let more = d.get(p + 46 + name..p + 46 + name + extra)?;
+            let mut x = 0;
+            while x + 4 <= more.len() {
+                let (id, n) = (u16::from_le_bytes([more[x], more[x + 1]]), u16::from_le_bytes([more[x + 2], more[x + 3]]) as usize);
+                if id == 1 {
+                    let mut v = x + 4;
+                    for q in places.iter_mut().filter(|q| **q == 0xFFFF_FFFF) {
+                        *q = le64(more, v)?;
+                        v += 8;
+                    }
+                }
+                x += 4 + n;
+            }
+            files.insert(text, (short(p + 10)?, places[1], places[0], le32(&d, p + 16)?, places[2]));
+            p += 46 + name + extra + comment;
+        }
+        files.contains_key(GAME_MARK).then_some(GameBase { f, files })
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        let &(method, packed, size, crc, at) = self.files.get(path).ok_or_else(|| format!("the game's base has no {path}"))?;
+        let bad = |e: &dyn std::fmt::Display| format!("the game's base: {path}: {e}");
+        if size > 64 << 20 || packed > 64 << 20 {
+            return Err(bad(&"too large"));
+        }
+        let mut head = [0; 30];
+        self.f.seek(SeekFrom::Start(at)).and_then(|_| self.f.read_exact(&mut head)).map_err(|e| bad(&e))?;
+        let skip = u16::from_le_bytes([head[26], head[27]]) as i64 + u16::from_le_bytes([head[28], head[29]]) as i64;
+        let mut d = vec![0; packed as usize];
+        self.f.seek(SeekFrom::Current(skip)).and_then(|_| self.f.read_exact(&mut d)).map_err(|e| bad(&e))?;
+        if method == 8 {
+            let mut v = Vec::with_capacity(size as usize);
+            flate2::read::DeflateDecoder::new(&d[..]).take(size + 1).read_to_end(&mut v).map_err(|e| bad(&e))?;
+            d = v;
+        }
+        let mut c = flate2::Crc::new();
+        c.update(&d);
+        if !matches!(method, 0 | 8) || d.len() as u64 != size || c.sum() != crc {
+            return Err(bad(&"damaged"));
+        }
+        Ok(d)
+    }
+}
+
+fn le64(d: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(d.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// The file that says a zip is the game's own base.
+const GAME_MARK: &str = "imoq-base.json";
+
+/// Where the server's base is made from: the disc, or the game's own base made from it.
+pub enum Source {
+    /// The image, with DATA.BIN and where its archives are once one is asked for.
+    Disc(Iso, Option<(Vec<u8>, HashMap<String, usize>)>),
+    Game(GameBase),
+}
+
+impl Source {
+    /// The disc image (or a folder with it), or the game's base.zip.
+    pub fn find(path: &Path) -> Result<(PathBuf, Source), String> {
+        if let Some(mut g) = path.is_file().then(|| GameBase::open(path)).flatten() {
+            return match boot_file(&g.read("SYSTEM.CNF")?) {
+                Some(b) if b == BOOT => Ok((path.to_path_buf(), Source::Game(g))),
+                b => Err(format!("{} is another disc's ({})", path.display(), b.unwrap_or_default())),
+            };
+        }
+        find(path).map(|(p, iso)| (p, Source::Disc(iso, None)))
+    }
+
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Source::Disc(iso, _) => iso.read(path),
+            Source::Game(g) => g.read(path),
+        }
+    }
+
+    /// An archive (`enemy/E1F1`), unpacked.
+    fn archive(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        let mut ccs = Vec::new();
+        let packed = match self {
+            Source::Game(g) => &g.read(&format!("DATA/{path}.CCS"))?[..],
+            Source::Disc(iso, data) => {
+                if data.is_none() {
+                    let d = iso.read("DATA/DATA.BIN")?;
+                    let m = members(&d);
+                    *data = Some((d, m));
+                }
+                let (d, members) = data.as_ref().unwrap();
+                let name = path.rsplit('/').next().unwrap_or(path);
+                &d[*members.get(&name.to_uppercase()).ok_or_else(|| format!("the disc's DATA.BIN has no {path}"))?..]
+            }
+        };
+        flate2::read::GzDecoder::new(packed).read_to_end(&mut ccs).map_err(|e| format!("{path}: {e}"))?;
+        Ok(ccs)
+    }
+}
+
 /// SYSTEM.CNF's BOOT2, as `cdvd_boot_file` has it: without the device, its backslashes and spaces,
 /// up to the `;`.
 pub fn boot_file(system_cnf: &[u8]) -> Option<String> {
@@ -404,14 +545,14 @@ fn members(data: &[u8]) -> HashMap<String, usize> {
 
 /// The base's files from the disc: the tables and what `archives` asks for. `bosses` is what the
 /// rules read beside the tables' own (imoq_world::boss::archives). `say` gets a line now and then.
-pub fn build(iso: &mut Iso, bosses: &Archives, say: &mut dyn FnMut(&str)) -> Result<BTreeMap<String, Vec<u8>>, String> {
+pub fn build(from: &mut Source, bosses: &Archives, say: &mut dyn FnMut(&str)) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let spec = Spec::parse(include_str!("tables.txt")).ok_or("tables.txt")?;
     let mut out = BTreeMap::new();
-    out.insert("SYSTEM.CNF".to_string(), iso.read("SYSTEM.CNF")?);
+    out.insert("SYSTEM.CNF".to_string(), from.read("SYSTEM.CNF")?);
     out.insert(MARK.to_string(), json!({ "version": VERSION }).to_string().into_bytes());
     let mut memory = Memory(Vec::new());
     for &(file, at, skip, size) in &spec.files {
-        let d = iso.read(file)?;
+        let d = from.read(file)?;
         memory.0.push((at, d.get(skip..).unwrap_or(&[]).iter().take(size).copied().collect()));
     }
     let units = tables(&spec, &memory)?;
@@ -439,14 +580,9 @@ pub fn build(iso: &mut Iso, bosses: &Archives, say: &mut dyn FnMut(&str)) -> Res
         out.insert(format!("TEXT/{unit}.json"), serde_json::to_vec(&t).map_err(|e| e.to_string())?);
     }
 
-    let data = iso.read("DATA/DATA.BIN")?;
-    let members = members(&data);
     archives.retain(|path, _| !NOWHERE.contains(&path.as_str()));
     for (path, needs) in &archives {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        let at = *members.get(&name.to_uppercase()).ok_or_else(|| format!("the disc's DATA.BIN has no {path}"))?;
-        let mut ccs = Vec::new();
-        flate2::read::GzDecoder::new(&data[at..]).read_to_end(&mut ccs).map_err(|e| format!("the disc's {path}: {e}"))?;
+        let ccs = from.archive(path)?;
         let files = ccs::extract(&ccs, needs).ok_or_else(|| format!("the disc's {path} doesn't read: is it a damaged image?"))?;
         for (file, v) in files {
             out.insert(format!("DATA/DATA.BIN/{path}.CCS/{file}"), serde_json::to_vec(&v).map_err(|e| e.to_string())?);

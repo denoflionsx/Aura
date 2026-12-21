@@ -42,6 +42,7 @@ int g_local_size;
 bool g_first;               // ours was sent as the server's first: a refusal ends the session
 int g_wait;                 // frames waited for the server's character
 bool g_said_wait;
+bool g_showing;             // our own save was shown to the server (show_save): waiting for its word
 std::deque<bool> g_sent_quiet; // the saves sent and not answered yet: by itself (no notice), or the player's
 unsigned long long g_kept;     // what the character has (belongings) as last sent
 bool g_kept_known;
@@ -301,6 +302,24 @@ static void card_back()
     }
 }
 
+// Our own save, shown to a server that runs our story from it (changed: again, as what we own changes).
+static bool show_save(bool changed)
+{
+    int n;
+    PC_SaveOwnStory(1);
+    unsigned char* f = pack_current(&n);
+    PC_SaveOwnStory(0);
+    const bool sent = imoq_character_show(changed, f, n) != 0;
+    ps2_free(f);
+    if (sent) {
+        g_seen = g_kept = belongings();
+        g_kept_known = true;
+        g_changed_ms = 0;
+        g_last_ms = imoq_clock_ms();
+    }
+    return sent;
+}
+
 // toppage.cpp, as Kite logs into The World: 1 to wait (the server's character isn't here yet),
 // else 0 and go on, with the server's character in place if it keeps one.
 int PC_WorldEnter()
@@ -309,6 +328,19 @@ int PC_WorldEnter()
         card_back(); // (another character chosen since, or the session gone)
     }
     int state = imoq_character_state();
+    if (state == 0 && !g_active) {
+        // A server that runs our story from this save (it keeps nothing): shown each time Kite logs in.
+        const int show = imoq_character_show_state();
+        if (show && !g_showing && show_save(false)) {
+            g_showing = true;
+            g_wait = 0;
+            return 1;
+        }
+        if (g_showing && show == 2 && ++g_wait < 600) {
+            return 1;
+        }
+        g_showing = false;
+    }
     if (state == 0 || g_active) {
         g_wait = 0;
         g_in_world = true;
@@ -505,7 +537,8 @@ void PC_KeepSoon()
 // most after the first change); the rest (the story's lists, records, time) each minute.
 static void PC_KeepUp()
 {
-    if (!g_in_world || !held() || g_first || !saveData) {
+    const bool shown = !g_active && imoq_character_show_state() == 3;
+    if (!g_in_world || !(held() || shown) || g_first || !saveData) {
         return;
     }
     if (PC_NetTradeOffering()) {
@@ -542,7 +575,7 @@ static void PC_KeepUp()
         g_changed_ms = now ? now : 1;
     }
     if ((g_changed_ms && (now - g_seen_ms >= 2000 || now - g_changed_ms >= 5000)) || now - g_last_ms >= 60000) {
-        send_save(true);
+        shown ? show_save(true) : send_save(true);
         g_last_ms = now; // (also when it couldn't be sent: not tried each frame)
     }
 }
@@ -573,6 +606,12 @@ int PC_ServerSave(int card)
     }
     ps2_log("[characters] the save went to the server%s", card == 1 ? " and the memory card" : "");
     return 0x101C;
+}
+
+// Each frame, in a session or not (net_presence.cpp).
+void PC_HostPlace()
+{
+    imoq_host_from(!(g_in_world && game && (game->area == 1 || game->area == 2)));
 }
 
 // Each frame (net_presence.cpp): what the server said of what we sent.
@@ -615,6 +654,11 @@ void PC_CharacterFrame()
         }
     }
     PC_KeepUp();
+    // Hosted, or joined, while already in The World: our story runs there from the next town we stand in
+    // (a field's events are half played: they end here first).
+    if (g_in_world && !g_active && !g_showing && game && game->area == 0 && imoq_character_show_state() == 1) {
+        show_save(false);
+    }
     if (g_active && held() && ++g_mods_frame >= 120) { // (every two seconds or so)
         g_mods_frame = 0;
         mods_keep();
