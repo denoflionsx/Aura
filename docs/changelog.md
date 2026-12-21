@@ -9,6 +9,7 @@ post, two at most: fold a change into the line it belongs with, say what players
 the details to the docs and the commit.
 
 ## 2026-12-21
+- Fixed: a crash while loading a new place online, with other players near you and an interface mod such as Obsidian on.
 - Fixed: windows made by mods now show everything in storage, every party member you can invite and all their portraits.
 - Server scripts now know players by their character's name.
 - Mods: characters added by mods attack at their class's own speed, on your screen and on others'.
