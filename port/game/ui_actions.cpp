@@ -1058,7 +1058,7 @@ void PC_UiActions()
                 // dimmed background) is let go as CloseMenu lets it go, and Kite is free to move
                 // again (ccUseItemRequest pauses him; gamectrl.cpp frees him when a menu it saw
                 // open closes, and none was).
-                if (ccMenu->still || ccMenu->bgStatus == 1) {
+                if (ccMenu->still || ccMenu->bgStatus == 1 || ccMenu->bgStatus == 2) { // (2: dimmed all the way, a book's notice)
                     ccMenu->CloseMenu();
                 }
                 if (plw.pw) {
