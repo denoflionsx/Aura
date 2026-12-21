@@ -699,8 +699,8 @@ if(WIN32)
     # The Aura mark (tools/make_aura_icon.py). Icon 1 is also the window's (host_sdl.cpp:
     # SDL_HINT_WINDOWS_INTRESOURCE_ICON); elsewhere the window's is port/host/aura_icon.inc.
     set(icon "${CMAKE_CURRENT_SOURCE_DIR}/port/host/aura.ico")
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest\"\n")
-    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon};${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc\"\n")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon};${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest;${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc")
     target_sources(imoq PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc")
 endif()
 

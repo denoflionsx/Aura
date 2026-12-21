@@ -1,0 +1,24 @@
+// The name and details Windows shows for imoq.exe, in Task Manager and the file's Properties.
+// No real version numbers: a package's commit is in version.txt. (FileVersion must say something, or
+// .NET programs, PowerShell too, read every line here as empty.)
+1 VERSIONINFO
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Aura"
+            VALUE "FileVersion", "0.0.0.0"
+            VALUE "ProductName", "Aura"
+            VALUE "InternalName", "Aura"
+            VALUE "OriginalFilename", "imoq.exe"
+            VALUE "Comments", "Aura, a native PC version of .hack Infection, Mutation, Outbreak and Quarantine"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
