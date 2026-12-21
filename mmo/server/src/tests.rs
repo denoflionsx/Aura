@@ -3586,3 +3586,52 @@ fn update_auto_is_kept_over_a_restart() {
     assert!(s.console_line("update auto off") && kept().is_none() && s.updates.auto_is().1.is_none());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[test]
+fn a_floor_made_again_keeps_its_opened_portals_shut() {
+    // A party back on a floor it left (closed meanwhile, a minute after): its games keep the
+    // portals that opened gone, so the server opened them again unseen, its enemies and boxes
+    // coming out of nothing (2026-12-21). The floor's FloorState has them, as its boxes.
+    use imoq_world::dungeon::{Dungeon, Floor};
+    let t = tables();
+    let at = [1000.0, 1000.0, 0.0];
+    let floor = |used: field::FloorState| {
+        let mut f = Field::new(t.clone(), Place { area: 2, zone: 1, floor: 0, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+        f.party = Some(1);
+        f.dungeon = Some(Dungeon {
+            ty: 0,
+            index: 0,
+            volume: 4,
+            floors: vec![Floor { rooms: Vec::new(), up: 0, down: None, cells: Vec::new(), start: [None, None] }],
+            statue: None,
+            gims: Vec::new(),
+            breaks: Vec::new(),
+            rand: imoq_world::fieldgen::FieldRand { seed: 1, count: 0 },
+        });
+        f.spawners.push(field::Spawner { pos: at, kind: field::SpotKind::Portal, members: Vec::new(), due: 0, opens_at: None, filled: false, again: true, room: Some(0), fixed: None });
+        f.kinds = vec![(0, 0x7FF)];
+        f.used = used;
+        f.enter(Player::new(&t, 1, [1200.0, 1000.0, 0.0], 5, 500, 60, Element::default(), Gear::default()));
+        f.rooms.insert(1, 0);
+        f
+    };
+    let opened = |out: &[Out]| out.iter().any(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::circle(at)));
+    // the first stay: it opens, and the floor remembers it
+    let mut f = floor(Default::default());
+    let mut open = false;
+    for _ in 0..field::ENTRY_FRAMES + field::PORTAL_FRAMES + 2 {
+        open |= opened(&f.step());
+    }
+    assert!(open, "it opens for the player beside it");
+    assert!(f.used.portals.contains(&0));
+    // made again with what the party used: it stays shut, and the arriving game hears it's gone
+    let mut f = floor(f.used.clone());
+    let (mut open, mut gone) = (false, 0);
+    for _ in 0..4 * field::ENTRY_FRAMES + field::PORTAL_FRAMES {
+        let out = f.step();
+        open |= opened(&out);
+        gone += out.iter().filter(|o| matches!(o, Out::To { peer: 1, data, .. } if *data == proto::loot_gone(2, at))).count();
+    }
+    assert!(!open && f.spawners[0].members.is_empty() && f.spawners[0].opens_at.is_none(), "opened once a visit");
+    assert_eq!(gone, 1, "told once");
+}
