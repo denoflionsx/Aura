@@ -37,6 +37,7 @@ local function micro_items()
   end
   local items = {
     { "Character", function() O.open.character = not O.open.character end, O.open.character, "Your character, equipment, skills and party" .. hk("character") },
+    { "Quests", function() O.open.quests = not O.open.quests end, O.open.quests, "What the story and the side quests want next" .. hk("quests") },
     { "Bags", function() O.open.bags = not O.open.bags end, O.open.bags, "Your items and key items" .. hk("bags") },
     { "Log", function() O.open.log = not O.open.log end, O.open.log, "The combat log (the damage meter shows itself in battle)" .. hk("log") },
     { "Menu", function() input.press("personal") end, false, "The game's Personal menu" .. key("personal") },

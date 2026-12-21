@@ -15,6 +15,7 @@ extern "C" {
 #define IMOQ_UI_ENEMIES 16
 #define IMOQ_UI_ITEMS 40
 #define IMOQ_UI_STORAGE 198 /* the shared storage: imoq::kSharedStorageSlots (game/include/source/constants.h) */
+#define IMOQ_UI_QUEST_TASKS 5
 #define IMOQ_UI_MEMBERS 21  /* the cast: imoq::kTotalCharacterCount */
 #define IMOQ_UI_CONDITIONS 16
 #define IMOQ_UI_NPCS 24
@@ -483,6 +484,42 @@ typedef struct imoq_ui_state {
         int worth;
     } trade_values[40];
 } imoq_ui_state;
+
+/* The quest log (game.quests): port/game/quests.cpp works it out from the event scripts, a few times
+   a second while a mod reads it. */
+enum { /* a task's kind (ui_mods_game.cpp kTaskKinds) */
+    IMOQ_TASK_MAIL, IMOQ_TASK_BOARD, IMOQ_TASK_NEWS, IMOQ_TASK_DESKTOP, IMOQ_TASK_LOGIN, IMOQ_TASK_TOWN,
+    IMOQ_TASK_FIELD, IMOQ_TASK_DUNGEON, IMOQ_TASK_SEARCH, IMOQ_TASK_TALK, IMOQ_TASK_GATE, IMOQ_TASK_PARTY,
+    IMOQ_TASK_ITEM, IMOQ_TASK_FIGHT,
+};
+typedef struct imoq_ui_quest_task {
+    short kind, done;
+    short known;     /* field, dungeon, gate: Kite knows its keywords (else words is empty) */
+    short server;    /* the server (town, field, dungeon, gate), else -1 */
+    short id;        /* the cast member (party, talk to one), else -1 */
+    short count;     /* item: how many */
+    char name[64];   /* the mail's or post's subject, the town, the character, the item */
+    char from[32];   /* mail: who from */
+    char words[3][24];
+    char text[224];  /* the task in a sentence, in the player's language */
+} imoq_ui_quest_task;
+typedef struct imoq_ui_quest {
+    short id, side, volume, task_count;
+    char title[64];
+    imoq_ui_quest_task tasks[IMOQ_UI_QUEST_TASKS];
+} imoq_ui_quest;
+typedef struct imoq_ui_quests {
+    int valid; /* a character is loaded */
+    int open_count, done_count;
+    imoq_ui_quest open[32];
+    struct {
+        short id, side, volume;
+        char title[64];
+    } done[256];
+} imoq_ui_quests;
+int imoq_ui_quests_wanted(void);                      /* the game: a mod read it within a second */
+void imoq_ui_quests_set(const imoq_ui_quests* q);     /* the game's */
+int imoq_ui_quests_get(imoq_ui_quests* out);          /* the host's: asks for it, and 1 with the latest */
 
 #ifdef __cplusplus
 }

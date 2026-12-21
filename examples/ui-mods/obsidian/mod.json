@@ -1,6 +1,6 @@
 {
   "name": "Obsidian",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "The auto-attack button's tip tells the new way: hold the attack button."
+  "notes": "New: a quest log (O) and a tracker with what the story wants next."
 }

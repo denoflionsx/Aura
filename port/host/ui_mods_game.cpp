@@ -817,6 +817,76 @@ void build_members(lua_State* L, const imoq_ui_state& s)
     lua_setfield(L, -2, "members");
 }
 
+// game.quests (port/game/quests.cpp): the open ones, the story's first, and the finished ones in
+// .done. Worked out by the game only while a mod reads it: empty at the first read.
+void push_quest(lua_State* L, int id, int side, int volume, const char* title)
+{
+    lua_createtable(L, 0, 5);
+    set_int(L, "id", id);
+    set_str(L, "kind", side ? "side" : "story");
+    set_int(L, "volume", volume);
+    if (title[0]) {
+        set_str(L, "title", title);
+    }
+}
+
+void build_quests(lua_State* L, const imoq_ui_state&)
+{
+    static const char* const kTaskKinds[] = { "mail", "board", "news", "desktop", "login", "town", "field", "dungeon", "search", "talk", "gate", "party", "item", "fight" };
+    static const char* const kServers[] = { "Delta", "Theta", "Lambda", "Sigma", "Omega" };
+    static imoq_ui_quests q; // (one thread: the overlay's)
+    if (!imoq_ui_quests_get(&q)) {
+        q.open_count = q.done_count = 0;
+    }
+    lua_createtable(L, q.open_count, 1);
+    for (int i = 0; i < q.open_count; i++) {
+        const imoq_ui_quest& o = q.open[i];
+        push_quest(L, o.id, o.side, o.volume, o.title);
+        lua_createtable(L, o.task_count, 0);
+        for (int k = 0; k < o.task_count; k++) {
+            const imoq_ui_quest_task& t = o.tasks[k];
+            lua_createtable(L, 0, 8);
+            set_str(L, "kind", kTaskKinds[t.kind]);
+            set_str(L, "text", t.text);
+            set_bool(L, "done", t.done != 0);
+            if (t.name[0]) {
+                set_str(L, "name", t.name);
+            }
+            if (t.from[0]) {
+                set_str(L, "from", t.from);
+            }
+            if (t.id >= 0) {
+                set_int(L, "id", t.id);
+            }
+            if (t.count > 0) {
+                set_int(L, "count", t.count);
+            }
+            if (t.server >= 0 && t.server < 5) {
+                set_int(L, "server", t.server);
+                set_str(L, "server_name", kServers[t.server]);
+            }
+            if (t.words[0][0]) {
+                lua_createtable(L, 3, 0);
+                for (int w = 0; w < 3; w++) {
+                    lua_pushstring(L, t.words[w]);
+                    lua_rawseti(L, -2, w + 1);
+                }
+                lua_setfield(L, -2, "words");
+            }
+            lua_rawseti(L, -2, k + 1);
+        }
+        lua_setfield(L, -2, "tasks");
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_createtable(L, q.done_count, 0);
+    for (int i = 0; i < q.done_count; i++) {
+        push_quest(L, q.done[i].id, q.done[i].side, q.done[i].volume, q.done[i].title);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "done");
+    lua_setfield(L, -2, "quests");
+}
+
 void build_shop_gate(lua_State* L, const imoq_ui_state& s)
 {
     push_shop_gate(L, s);
@@ -841,6 +911,7 @@ const Section kSections[] = {
     { "options", build_key_items },
     { "area_info", build_key_items },
     { "members", build_members },
+    { "quests", build_quests },
     { "shop", build_shop_gate },
     { "gate", build_shop_gate },
     { "map", build_map },

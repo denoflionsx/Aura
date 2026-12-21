@@ -49,6 +49,7 @@ int PC_UiMemberCallable(int id); // ... would come now
 #include "source/ccSaveData.h"
 
 static_assert(IMOQ_UI_STORAGE == imoq::kSharedStorageSlots && IMOQ_UI_MEMBERS == imoq::kTotalCharacterCount);
+void PC_QuestsPoll();       // quests.cpp: game.quests, while a mod reads it
 int PC_MenuFaceRow(int num); // menu.cpp: the face panel's portrait for party slot num
 int PC_UiBoxFind(int* code); // menu.cpp: a full bag at a box: the find, while the game asks
 int PC_UiTradeFill(int* stage, ccChar** partner, int* codes, int* counts, int* worths, int (*needs)[3][2], int* fixed); // menu.cpp: game.trade
@@ -86,6 +87,12 @@ void copy_name(char* dst, const char* src)
 {
     copy_name(dst, src, 40);
 }
+
+} // namespace
+
+void PC_UiCopyName(char* dst, const char* src, int size) { copy_name(dst, src, size); }
+
+namespace {
 
 // Each condition's length as applied (for conditions_total): its time left when it came on or
 // was put on again (rose), kept per character while the snapshot runs. A few dozen characters.
@@ -1491,6 +1498,7 @@ void game_ui_state(imoq_ui_state* s)
         memcpy(s->name_user, n.user, sizeof s->name_user);
         memcpy(s->name_char, n.chr, sizeof s->name_char);
     }
+    PC_QuestsPoll();
     s->shop_count = s->gate_word_count = s->gate_record_count = s->gate_event_count = 0;
     if (s->menu_root == 24 || s->menu_type == 24) { // a shop (the vendor menu and its pages)
         int kind = 0;

@@ -23,17 +23,17 @@ local PARTS = {
   { "box_window", "A full bag at a box" }, { "bubbles", "Speech bubbles (replaced)" },
   { "trade_window", "Trades and presents" }, { "orders", "The party's orders (chat menu)" },
   { "tutorial", "The tutorial's steps" }, { "model_portraits", "Portraits from the 3D models (Vulkan)" }, { "status_effects", "Buff and condition effects on characters" }, { "replace_tutorial", "The tutorial's menus (replaced)" }, { "grunty", "Feeding the Grunty" }, { "spring", "The Springs of Myst" }, { "questions", "Party invitations and Reset's questions" }, { "loot", "Loot rolls (online)" }, { "status_glow", "The tint conditions give characters" },
-  { "register", "New game registration (replaced)" }, { "replace_menus", "Every other game menu (replaced)" }, { "combat_ids", "Ids in the combat log" },
+  { "register", "New game registration (replaced)" }, { "replace_menus", "Every other game menu (replaced)" }, { "combat_ids", "Ids in the combat log" }, { "quest_tracker", "The quest tracker" },
 }
 
 -- The windows whose places the player may have moved, by title (for "put it back").
 local WINDOWS = {
   "Obsidian: player", "Obsidian: target", "Obsidian: party", "Obsidian: enemies", "Obsidian: map",
-  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat",
+  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat", "Obsidian: quests",
 }
 
 -- Hotkeys for the windows (taken only where the game, the overlay and other mods leave the key).
-local HOTKEYS = { { "character", "Obsidian: Character", "P" }, { "bags", "Obsidian: Bags", "B" }, { "log", "Obsidian: Combat log", "U" } }
+local HOTKEYS = { { "character", "Obsidian: Character", "P" }, { "bags", "Obsidian: Bags", "B" }, { "log", "Obsidian: Combat log", "U" }, { "quests", "Obsidian: Quest log", "O" } }
 for _, h in ipairs(HOTKEYS) do
   local key, why = input.bind(h[1], h[2], h[3])
   if not key then log(h[2] .. ": no hotkey (" .. why .. ")") end

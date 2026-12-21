@@ -2163,6 +2163,7 @@ end)
                                              "      if clicks == 21 then local s = game.storage local last = s.items[#s.items] log('storage', #s.items, s.capacity, last.count, menu.can('withdraw', last, 7))"
                                              " log('storage over', menu.can('withdraw', last, 8)) end\n"
                                              "      if clicks == 22 then local m = game.members log('members', #m, m[20].id, m[20].name, menu.can('party_add', m[19])) log('member', menu.can('party_add', 20)) end\n"
+                                             "      if clicks == 23 then local q = game.quests local t = q[1].tasks log('quests', #q, #q.done, q[1].kind, q[1].title, #t, t[1].kind, t[1].text, t[1].done, t[2].server_name, t[2].words[3], q[2].title, q.done[1].id) end\n"
                                              "      if clicks == 15 then log('dialog none', dialog.next()) local b = game.bubbles[1] log('bubbles', #game.bubbles, b.name, b.text, b.key, b.time, b.x ~= nil) end\n"
                                              "    end\n"
                                              "  end\n"
@@ -2407,6 +2408,29 @@ end)
             click();
             check(logged("acts: members\t20\t20\tMember 20\ttrue") && logged("acts: member\ttrue"),
                 "game.members: all 20, and menu.act(\"party_add\") for the last two");
+            static imoq_ui_quests tq; // (the game's part: port/game/quests.cpp)
+            tq = {};
+            tq.valid = 1;
+            tq.open_count = 2;
+            tq.done_count = 1;
+            tq.done[0].id = 1;
+            imoq_ui_quest& story = tq.open[0];
+            story.id = 5, story.volume = 1, story.task_count = 2;
+            std::snprintf(story.title, sizeof story.title, "A mail");
+            story.tasks[0] = {}, story.tasks[1] = {};
+            story.tasks[0].kind = IMOQ_TASK_MAIL, story.tasks[0].done = 1, story.tasks[0].server = -1;
+            std::snprintf(story.tasks[0].text, sizeof story.tasks[0].text, "Read it");
+            story.tasks[1].kind = IMOQ_TASK_FIELD, story.tasks[1].server = 1;
+            for (int w = 0; w < 3; w++) {
+                std::snprintf(story.tasks[1].words[w], sizeof story.tasks[1].words[w], "Word%d", w + 1);
+            }
+            tq.open[1].id = 50, tq.open[1].side = 1; // (no title, no task)
+            imoq_ui_quests_set(&tq);
+            click();
+            check(logged("acts: quests\t2\t1\tstory\tA mail\t2\tmail\tRead it\ttrue\tTheta\tWord3\tnil\t1") && imoq_ui_quests_wanted(),
+                "game.quests: the open ones with their tasks, and the finished ones");
+            tq = {};
+            imoq_ui_quests_set(&tq);
             dialog_test(nullptr);
         }
         menu_act_test(nullptr);

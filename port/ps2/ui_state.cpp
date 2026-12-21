@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -62,6 +63,35 @@ void ui_state_poll()
     }
     HostAllocScope host_alloc;
     old.reset(); // (freed here when the host has let go of it)
+}
+
+namespace {
+std::atomic<long long> g_quests_wanted { 0 };
+std::shared_ptr<const imoq_ui_quests> g_quests; // (g_mutex)
+} // namespace
+
+extern "C" int imoq_ui_quests_wanted(void)
+{
+    return now_ms() - g_quests_wanted.load(std::memory_order_relaxed) <= 1000;
+}
+
+extern "C" void imoq_ui_quests_set(const imoq_ui_quests* q)
+{
+    HostAllocScope host_alloc;
+    std::shared_ptr<const imoq_ui_quests> next = std::make_shared<imoq_ui_quests>(*q);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_quests.swap(next); // (the old one freed after the lock)
+}
+
+extern "C" int imoq_ui_quests_get(imoq_ui_quests* out)
+{
+    g_quests_wanted.store(now_ms(), std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_quests || !g_quests->valid) {
+        return 0;
+    }
+    *out = *g_quests;
+    return 1;
 }
 
 namespace {
