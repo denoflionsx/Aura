@@ -2157,7 +2157,7 @@ impl Server {
         if states.is_empty() {
             return;
         }
-        log(&format!("player {peer}'s copy of dungeon {} keeps {} floor(s)' opened boxes and statue", key.zone, states.len()));
+        log(&format!("player {peer}'s copy of dungeon {} keeps {} floor(s)' opened boxes, portals and statue", key.zone, states.len()));
         for (k, st) in states {
             let into = match self.fields.get_mut(&k.of(to)) {
                 Some(f) => &mut f.used,
@@ -2165,6 +2165,7 @@ impl Server {
             };
             into.boxes.extend(st.boxes);
             into.statue |= st.statue;
+            into.portals.extend(st.portals);
             into.copies.extend(st.copies);
         }
     }

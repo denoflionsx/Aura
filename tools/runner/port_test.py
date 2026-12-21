@@ -223,7 +223,7 @@ def main():
     driver += ['--stop-after-gate'] if args.stop_after_gate else []
     driver += rest
 
-    debug = args.debug_mode == 'on' or (args.debug_mode == 'auto' and args.test in ('story', 'drain'))
+    debug = args.debug_mode == 'on' or (args.debug_mode == 'auto' and args.test in ('story', 'drain', 'floors'))
     base = winpath(args.base.resolve()) if args.windows else str(args.base.resolve())
     game = [str(args.exe), '--base', base, '--no-mods', '--test-hook', str(PINE_PORT)]
     game += ['--debug-mode'] if debug else []

@@ -187,11 +187,15 @@ pub struct Drop {
 }
 
 /// What a dungeon floor's party has used of it (mmo-server 6d): its boxes opened (by their
-/// index in the layout's `gims`) and its statue. The server keeps it across the floor closing
+/// index in the layout's `gims`), its statue, and its portals opened (by spawner index). The server keeps it across the floor closing
 /// while the dungeon has a floor open (main.rs), as one visit of the game's keeps its dungeon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FloorState {
     pub boxes: std::collections::BTreeSet<usize>,
+    /// Portals that have opened: the game keeps them gone for the visit, so a floor closed and
+    /// made again (its party back from another floor) opens none of them again (2026-12-21: they
+    /// came out unseen, the games having no portal there).
+    pub portals: std::collections::BTreeSet<usize>,
     pub statue: bool,
     /// Who has had their own copy of the statue's quest item (`give_statue_item`).
     pub copies: std::collections::BTreeSet<Peer>,
@@ -1618,6 +1622,9 @@ impl Field {
                 if fixed.is_none() && self.kinds.is_empty() {
                     continue;
                 }
+                if kind == SpotKind::Portal && self.used.portals.contains(&i) {
+                    continue; // (opened on an earlier stay on this floor)
+                }
                 // (a dungeon floor's: only players in its room)
                 let in_room = |p: &Player| room.is_none() || self.rooms.get(&(p.id as Peer)).is_some_and(|&b| b >= 0 && Some(b as usize) == room);
                 let nearest = self.zone.players.iter().filter(|p| p.alive() && !p.unlisted && in_room(p)).map(|p| (self.wrapped_dist(p.pos, pos), p.yaw)).min_by(|a, b| a.0.total_cmp(&b.0));
@@ -1661,6 +1668,9 @@ impl Field {
                     SpotKind::Portal => match opens_at {
                         None if near => {
                             self.spawners[i].opens_at = Some(frame + PORTAL_FRAMES);
+                            if self.is_floor() {
+                                self.used.portals.insert(i);
+                            }
                             let m = proto::circle(pos);
                             for &o in &self.players {
                                 out.push(Out::To { peer: o, data: m.clone(), reliable: true });
@@ -2449,6 +2459,12 @@ impl Field {
             for &i in &self.used.boxes {
                 out.push(Out::To { peer: p, data: proto::loot_gone(0, d.gims[i].pos), reliable: true });
             }
+            for &i in &self.used.portals {
+                // (one opened but not cleared yet is still there for this game)
+                if let Some(s) = self.spawners.get(i).filter(|s| s.members.is_empty() && s.opens_at.is_none() && !self.drops.iter().any(|d| d.spawner == Some(i))) {
+                    out.push(Out::To { peer: p, data: proto::loot_gone(2, s.pos), reliable: true });
+                }
+            }
             if self.used.statue {
                 if let Some(g) = d.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue) {
                     out.push(Out::To { peer: p, data: proto::loot_gone(1, g.pos), reliable: true });
@@ -2457,11 +2473,12 @@ impl Field {
                     out.push(Out::StatueItem { item, name, players: vec![p], used: None });
                 }
             }
-            if !self.used.boxes.is_empty() || self.used.statue {
+            if !self.used.boxes.is_empty() || self.used.statue || !self.used.portals.is_empty() {
                 out.push(Out::Log(format!(
-                    "{}: told player {p} box(es) {:?} open{}",
+                    "{}: told player {p} box(es) {:?} open, portal(s) {:?} used{}",
                     self.name(),
                     self.used.boxes,
+                    self.used.portals,
                     if self.used.statue { ", the statue used" } else { "" }
                 )));
             }

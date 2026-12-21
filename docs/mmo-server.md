@@ -1229,6 +1229,11 @@ is open.
   (`floors_used`, keyed as the floor). Reopened, the floor gets it back and arriving players
   hear it again. When none of the dungeon's floors is open, its states are dropped: a new visit
   is a new dungeon, as in the game.
+- **Portals once a visit:** `FloorState.portals` holds the floor's portals that have opened (by
+  spawner index; the layout is the same each time). A reopened floor opens none of them again,
+  and arriving players hear them as cleared (kLoot 6, what 2). The games keep a visit's cleared
+  circles gone, so before 2026-12-21 a party back from another floor met enemies and boxes coming
+  out of portals it couldn't see.
 - Drops on floors go only to players in the drop's room, and again when a player comes back to it.
 
 **Limits:**
@@ -1283,7 +1288,7 @@ party does inside it.
   - The leader opened room 2's box. When the member came back to that room, their game logged
     "the box at 31650 42300 is open already".
   - When the leader quit, the server logged "player 2's copy of dungeon 13026 keeps 2 floor(s)'
-    opened boxes and statue".
+    opened boxes, portals and statue".
   - Before the client fix, the member crashed entering the dungeon.
 
 ### 6f: breakables, the Zeit Statue and a field's second dungeon (2026-12-08)

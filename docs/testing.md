@@ -227,7 +227,7 @@ runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --he
 
 - `--test story --from 1 --to 317` covers all four volumes. For a volume handoff, include the ending group and the next volume's opening in the same run. For example, resume G30 from a G29 save and run through G100.
 - `--from-save G` selects a stored save. `--card PATH --load VOL:SLOT` loads a separate card. Use `--work PATH` for the run directory.
-- Other scenarios include `town`, `field`, `dungeon`, `portal`, `bbs` and `saveext`. `--test drain` normally plays G14. Supply `--words A,B,C` to try a particular field.
+- Other scenarios include `town`, `field`, `dungeon`, `portal`, `bbs` and `saveext`. `--test floors` (with `--host` in `--game-args` and `IMOQ_TEST_INTO_DUNGEON=1`) clears B1's portals, goes down, waits `FLOORS_AWAY` seconds (75: past a floor's close), comes back up and walks B1 again: the server's log must show no portal opening the second time. `--test drain` normally plays G14. Supply `--words A,B,C` to try a particular field.
 - Under WSL, `--windows --exe PATH` runs a Windows build. Use `--exe` for cross-built or custom output paths.
 
 ### Dedicated server
