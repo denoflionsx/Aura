@@ -11,6 +11,7 @@ the details to the docs and the commit.
 ## 2026-12-21
 - New: Obsidian has a quest log (O) and a tracker with what the story and side quests want next. Mods can read it too.
 - Fixed: a crash while loading a new place online, with other players near you and an interface mod such as Obsidian on.
+- Fixed: using a book, such as Piros' Diary, from Obsidian no longer leaves the screen dark.
 - Fixed: windows made by mods now show everything in storage, every party member you can invite and all their portraits.
 - Server scripts now know players by their character's name.
 - Mods: characters added by mods attack at their class's own speed, on your screen and on others'.
