@@ -366,6 +366,19 @@ void test_gear()
             ps2_log("[oracle] IMOQ_TEST_GEAR: %s %d (Lv. %d) on Kite (level %d)", type < 6 ? "weapon" : "armour", best, best_lv, level);
         }
     }
+    // IMOQ_TEST_WEAPON=cw2hsw00_3: the first of his class's weapons with that model instead.
+    const char* model = getenv("IMOQ_TEST_WEAPON");
+    if (model && *model) {
+        std::span<ccEquipmentParam> table = ccGetEquipTable(sp->job);
+        size_t i = 0;
+        while (i < table.size() && !(table[i].name && table[i].ccsname && strcmp(table[i].ccsname, model) == 0)) {
+            i++;
+        }
+        if (i < table.size()) {
+            saveData->ChangeEquipment(0, sp->job, (int)i);
+        }
+        ps2_log("[oracle] IMOQ_TEST_WEAPON: %s is %s", model, i < table.size() ? table[i].name : "no weapon of his class");
+    }
 }
 
 int PC_TestRegisteredKind(int n); // entctrl.cpp
