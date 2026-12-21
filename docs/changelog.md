@@ -10,7 +10,7 @@ the details to the docs and the commit.
 
 ## 2026-12-20
 - New: Aura on Android 10 and newer, with touch controls or a gamepad, online play and mods. Get it from the download page.
-- New: the towns and some characters dress up for winter, December 1 to January 6. PC Settings, Display, Holiday decorations turns it off or keeps it all year.
+- New: the towns and some characters dress up for winter, December 1 to January 6, with confetti and fireworks for New Year's. PC Settings, Display, Holiday decorations turns it off or keeps it all year.
 - Auto-attack: set it to Hold attack (PC Settings, Game), then hold the attack button. R still toggles it on a keyboard; L1 + R3 is gone.
 - Mods: Add a mod and Remove buttons in the Mods window, UI mods work from a .zip, and Aether 1.0.2 and imported characters have fixes.
 - Servers that keep your character: saving also puts a copy on your own memory card.
