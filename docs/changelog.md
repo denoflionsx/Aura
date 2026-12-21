@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what players notice, and leave
 the details to the docs and the commit.
 
+## 2026-12-21
+- Mods: characters added by mods attack at their class's own speed, on your screen and on others'.
+
 ## 2026-12-20
 - New: Aura on Android 10 and newer, with touch controls or a gamepad, online play and mods. Get it from the download page.
 - New: the towns and some characters dress up for winter, December 1 to January 6, with confetti and fireworks for New Year's. PC Settings, Display, Holiday decorations turns it off or keeps it all year.

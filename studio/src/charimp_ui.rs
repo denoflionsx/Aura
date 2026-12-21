@@ -447,6 +447,9 @@ impl Importer {
                         });
                         ui.end_row();
                     });
+                    if let Some(why) = newbody::silent_skills(self.new_base, self.new_class) {
+                        ui.label(why);
+                    }
                     if let Some(f) = self.new_file().filter(|_| !self.new_name.trim().is_empty()) {
                         ui.weak(format!("A copy of this body's file as {f}, with all its moves, listed in the mod's bodies.json. Writing again under the same name replaces it."));
                     }

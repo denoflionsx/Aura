@@ -13,6 +13,16 @@ pub const CAST: [&str; 18] = [
     "Terajima Ryoko", "BlackRose", "Mistral", "Helba",
 ];
 pub const CLASSES: [&str; 6] = ["Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster"];
+/// The cast's classes (indices of CLASSES), by cast member (port/assets/mod_bodies.cpp: kCastClass).
+pub const CAST_CLASS: [usize; 18] = [0, 1, 1, 1, 2, 4, 1, 0, 3, 5, 5, 0, 1, 4, 3, 2, 5, 5];
+
+/// What to say when stand-in `base` has no voice for class `class` (None: the base's): a cast
+/// member's skill lines are only for their own class's skills.
+pub fn silent_skills(base: usize, class: Option<usize>) -> Option<String> {
+    let c = class.filter(|&c| c != CAST_CLASS[base])?;
+    let who: Vec<&str> = (0..CAST.len()).filter(|&i| CAST_CLASS[i] == c).map(|i| CAST[i]).collect();
+    Some(format!("{} only has skill lines for a {}, so a {} says nothing when using skills. Voices for a {}: {}.", CAST[base], CLASSES[CAST_CLASS[base]], CLASSES[c], CLASSES[c], who.join(", ")))
+}
 /// The cast's body files, by cast member (port/game/body.cpp: kBodies).
 pub const CAST_FILES: [&str; 18] = [
     "ctu1body", "cbu3body", "cbu4body", "cbu2body", "chb2body", "cla1body", "cbu1body", "ctu3body", "cha1body", "cwm3body", "cwm1body", "ctu2body", "cbu5body",
@@ -150,4 +160,18 @@ pub fn make(from: &Path, mod_root: &Path, file: &str, name: &str, base: usize, c
 /// The mod's root from a body's Blender export (`<mod>/DATA/DATA.BIN/spc/X.CCS/blender/X.gltf`).
 pub fn mod_root_of(gltf: &Path) -> Option<PathBuf> {
     gltf.ancestors().nth(6).map(Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stand_in_of_another_class_has_no_skill_lines() {
+        let at = |n: &str, l: &[&str]| l.iter().position(|x| *x == n).unwrap();
+        assert_eq!(silent_skills(at("BlackRose", &CAST), Some(at("Heavy Blade", &CLASSES))), None);
+        assert_eq!(silent_skills(at("Mia", &CAST), None), None);
+        let s = silent_skills(at("Mia", &CAST), Some(at("Heavy Blade", &CLASSES))).unwrap();
+        assert!(s.contains("Mia only has skill lines for a Blademaster") && s.ends_with("Sanjuro, BlackRose."), "{s}");
+    }
 }
