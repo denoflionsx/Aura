@@ -453,6 +453,7 @@ int RunCommand(imoq::TestCommand command, int arg)
     case imoq::TestCommand::GotoMarker:
     case imoq::TestCommand::Ascend:
     case imoq::TestCommand::GotoPortal:
+    case imoq::TestCommand::GotoSpot:
     case imoq::TestCommand::GotoGlyph:
     case imoq::TestCommand::OpenGimmick:
     case imoq::TestCommand::ActionButton:

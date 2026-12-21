@@ -24,6 +24,7 @@ PINE part ("--pine" mode).
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -654,6 +655,39 @@ def pine_main(args):
         story.take_stairs(True)
         story.floor = 0
         print('  back on B1')
+        # FLOORS_SERVER_LOG (the hosted server's log): to each portal that opened on B1 the first
+        # time; none may stand there now
+        # (under --windows this driver is Windows Python: WSLENV needs FLOORS_SERVER_LOG/p)
+        log = os.environ.get('FLOORS_SERVER_LOG')
+        if not log or not Path(log).is_file():
+            print(f'  FLOORS_SERVER_LOG ({log}) isn\'t the hosted server\'s log')
+            return 1
+        spots = []
+        for line in Path(log).read_text(errors='replace').splitlines():
+            m = re.search(r'floor 0 \(party[^:]*: a portal at (\d+),(\d+) opens', line)
+            if m and (int(m[1]), int(m[2])) not in spots:
+                spots.append((int(m[1]), int(m[2])))
+        if not spots:
+            print('  no B1 portal in the server log')
+            return 1
+        for x, y in spots:
+            arg = x // 10 | y // 10 << 16
+            end = time.time() + 60
+            while True:
+                story.player_ready()
+                r = story.cmd('goto_spot', arg)
+                if r in (1, 4):
+                    time.sleep(2)  # (the room's circle has its frames to go)
+                    story.player_ready()
+                    r = story.cmd('goto_spot', arg)
+                    break
+                if r not in (2, 3) or time.time() > end:
+                    print(f'  couldn\'t reach the portal at {x},{y} ({r})')
+                    return 1
+                time.sleep(0.5)
+            print(f'  the portal at {x},{y}: {"still there" if r == 4 else "gone"}')
+            if r == 4:
+                return 1
         story.leave_floor()
         print('  B1 walked again')
         stay = time.time() + 30  # (anything opening late shows in the server's log)

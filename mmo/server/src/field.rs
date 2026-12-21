@@ -1622,8 +1622,8 @@ impl Field {
                 if fixed.is_none() && self.kinds.is_empty() {
                     continue;
                 }
-                if kind == SpotKind::Portal && self.used.portals.contains(&i) {
-                    continue; // (opened on an earlier stay on this floor)
+                if kind == SpotKind::Portal && opens_at.is_none() && empty && !filled && self.used.portals.contains(&i) {
+                    continue; // (opened on an earlier stay on this floor; one opening now still fills)
                 }
                 // (a dungeon floor's: only players in its room)
                 let in_room = |p: &Player| room.is_none() || self.rooms.get(&(p.id as Peer)).is_some_and(|&b| b >= 0 && Some(b as usize) == room);

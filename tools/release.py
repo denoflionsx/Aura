@@ -2,6 +2,8 @@
 """Build matching Aura game, Studio, server, Android and web packages from a clean checkout."""
 
 import argparse
+import concurrent.futures
+import json
 import os
 import platform
 import re
@@ -71,10 +73,71 @@ def preflight(web, android):
         raise SystemExit("Missing release dependencies (see docs/building.md):\n  " + "\n  ".join(missing))
 
 
-def build_web(out, log):
+def web_commands():
     prefix = [] if shutil.which("emcc") else ["bash", "-c", 'source tools/emsdk/emsdk_env.sh && exec "$@"', "emsdk"]
-    run([*prefix, "cmake", "--preset", "web-release", f"-DIMOQ_SLANGC={shutil.which('slangc')}", "-DIMOQ_TEST_SWITCHES=OFF"], log)
-    run([*prefix, "cmake", "--build", "--preset", "web-release"], log)
+    return [
+        [*prefix, "cmake", "--preset", "web-release", f"-DIMOQ_SLANGC={shutil.which('slangc')}", "-DIMOQ_TEST_SWITCHES=OFF"],
+        [*prefix, "cmake", "--build", "--preset", "web-release"],
+    ]
+
+
+def build_parts(out, android, web, log, workers):
+    """The game packages (and the Android app, and the web build) at once, each in its own build
+    folder and its own part of out (out/.parts/NAME: nothing written twice), with its own log. The
+    cores are shared out among them: CMAKE_BUILD_PARALLEL_LEVEL, CARGO_BUILD_JOBS (a build of all
+    of them at full width would run out of memory)."""
+    parts = out / ".parts"
+    symbols = ROOT / "dist/symbols"
+    jobs = {t: [[sys.executable, "-I", "tools/package.py", t, "--out", parts / t, "--symbols", symbols]] for t in TARGETS}
+    if android:
+        jobs[ANDROID] = [[sys.executable, "-I", "tools/package.py", ANDROID, "--out", parts / ANDROID, "--symbols", symbols]]
+    if web:
+        jobs["web"] = web_commands()
+    workers = max(1, min(workers, len(jobs)))
+    width = str(max(2, (os.cpu_count() or 4) // workers))
+    env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=width, CARGO_BUILD_JOBS=width)
+    logs = {name: log.with_name(f"{log.stem}-{name}.log") for name in jobs}
+
+    def build(name):
+        logs[name].write_bytes(b"")
+        with open(logs[name], "ab") as f:
+            for cmd in jobs[name]:
+                f.write(("+ " + " ".join(map(str, cmd)) + "\n").encode())
+                f.flush()
+                if subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, env=env).returncode:
+                    return False
+        return True
+
+    print(f"+ building {', '.join(jobs)}: {workers} at once, {width} jobs each (logs: {log.stem}-NAME.log)", flush=True)
+    started = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        done = dict(zip(jobs, pool.map(build, jobs)))
+    failed = [name for name, ok in done.items() if not ok]
+    for name in failed:
+        print(f"--- {logs[name]}")
+        print("\n".join(logs[name].read_text(errors="replace").splitlines()[-30:]))
+    if failed:
+        raise SystemExit(f"Build failed: {', '.join(failed)}. See {', '.join(str(logs[n]) for n in failed)}")
+    print(f"  built in {time.monotonic() - started:.0f} s", flush=True)
+    # the parts into out: archives, licenses, one update.json
+    manifest = None
+    for name in jobs:
+        part = parts / name
+        if name == "web":
+            continue
+        data = read_manifest(part / "update.json")
+        if manifest is None:
+            manifest = {k: data[k] for k in ("commit", "built", "notes")}
+        elif data["commit"] != manifest["commit"]:
+            raise SystemExit(f"{name} was built from {data['commit']}, the others from {manifest['commit']}")
+        manifest[name] = data[name]
+        (part / data[name]["url"]).replace(out / data[name]["url"])
+        shutil.copytree(part / "licenses", out / "licenses", dirs_exist_ok=True)
+    (out / "update.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(parts)
+
+
+def build_site(out, log):
     run([sys.executable, "-I", "tools/site_build.py", "--out", out / "web-site", "--manifest", out / "update.json"], log)
 
 
@@ -173,6 +236,7 @@ def main():
     parser.add_argument("--base", type=Path, default=os.environ.get("IMOQ_BASE"))
     parser.add_argument("--server-base", type=Path, default=os.environ.get("IMOQ_MMO_BASE"))
     parser.add_argument("--work", type=Path, default=ROOT / "build", help="parent directory for a new smoke test folder")
+    parser.add_argument("--parallel", type=int, default=max(1, (os.cpu_count() or 4) // 4), help="package builds at once (default: a quarter of the cores), each with its share of the cores")
     args = parser.parse_args()
     commit = git("describe", "--tags", "--always").replace("/", "-")
     out = (args.out or ROOT / "dist" / f"release-{commit}").resolve()
@@ -189,11 +253,9 @@ def main():
         log = ROOT / "build" / f"release-{commit}.log"
         log.parent.mkdir(exist_ok=True)
         log.write_bytes(b"")
-        command = [sys.executable, "-I", "tools/package.py", "all", "--out", out]
-        run([*command, "--symbols", ROOT / "dist/symbols"], log)
-        if not args.no_android:
-            run([sys.executable, "-I", "tools/package.py", ANDROID, "--out", out, "--symbols", ROOT / "dist/symbols"], log)
-        run([*command, "--server"], log)
+        build_parts(out, not args.no_android, not args.no_web, log, args.parallel)
+        # (the servers' programs were built with the games: build_mmo.sh)
+        run([sys.executable, "-I", "tools/package.py", "all", "--out", out, "--server"], log)
         shutil.copytree(ROOT / "examples/ui-mods/obsidian", out / "obsidian")
     game = read_manifest(out / "update.json")
     server = read_manifest(out / "server-update.json")
@@ -205,7 +267,7 @@ def main():
     if ANDROID not in game and not args.no_android and not args.smoke_only:
         raise SystemExit(f"Missing {ANDROID} release package")
     if not args.no_web and not args.smoke_only:
-        build_web(out, log)
+        build_site(out, log)
     lines = [f"Aura {game['commit']}", f"Online build {build}", ""]
     if args.no_smoke:
         lines.append("Smoke test skipped.")
