@@ -1157,28 +1157,20 @@ void update()
         target_was[i] = down;
     }
     // Auto-attack (port/game/auto_attack.cpp), with the Game page's Auto-attack row on: R toggles it
-    // (unless the controls gave R to a pad button), and so does L1 + R3 on the gamepad (R3 is a
-    // button the game never reads).
+    // (unless the controls gave R to a pad button). Holding Action down needs nothing here.
     {
-        static bool key_was, pad_was;
-        bool enabled = imoq_auto_attack_enabled() != 0;
+        static bool key_was;
         bool r_bound = false;
         for (int c = 0; c < C_COUNT && !r_bound; c++) {
             for (const Source& s : g_bind.src[c]) {
                 r_bound = r_bound || (s.kind == Source::KEY && s.index == SDL_SCANCODE_R);
             }
         }
-        bool key_down = enabled && bar && !r_bound && keys[SDL_SCANCODE_R] && !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI));
+        bool key_down = imoq_auto_attack_enabled() && bar && !r_bound && keys[SDL_SCANCODE_R] && !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI));
         if (key_down && !key_was) {
             imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
         }
         key_was = key_down;
-        bool pad_down = enabled && actions_on && !controller_menu && controller && SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
-            && SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_RIGHT_STICK) && !SDL_GetGamepadButton(controller, SDL_GAMEPAD_BUTTON_LEFT_STICK);
-        if (pad_down && !pad_was) {
-            imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
-        }
-        pad_was = pad_down;
     }
     SDL_Gamepad* p = controller;
     // Co-op: port 2 gets a gamepad other than port 1's; with only one, port 1 keeps the

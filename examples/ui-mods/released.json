@@ -13,8 +13,10 @@
     }
   },
   "obsidian": {
-    "version": "1.0.0",
-    "sha256": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27",
-    "earlier": {}
+    "version": "1.0.1",
+    "sha256": "782753289bb3cec8c1367565d16041eca70a7064925f5ac9ef765f2433befcdc",
+    "earlier": {
+      "1.0.0": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27"
+    }
   }
 }

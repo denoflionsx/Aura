@@ -1,6 +1,6 @@
 {
   "name": "Obsidian",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "The first version with a number."
+  "notes": "The auto-attack button's tip tells the new way: hold the attack button."
 }

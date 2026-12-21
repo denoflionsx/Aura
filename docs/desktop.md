@@ -22,7 +22,8 @@ Switch fullscreen with **Alt+Enter** or the **Display** page. The **Game** page 
 
 - **Quick pickup** skips confirmation for items that fit in the bag.
 - **Party orders** keeps skill orders between fights and areas by default. Select **Original** to let them expire.
-- **Auto-attack** enables R or L1 + R3 to toggle attacks on an enemy in reach. Moving pauses attacks.
+- **Auto-attack** set to **Hold attack** keeps Kite attacking an enemy in reach for as long as you hold the attack button.
+  On a keyboard R also turns it on and off, so you don't have to hold; moving pauses that one.
 
 The title screen shows Aura's logo, contributed by sabrielkytori, in place of each volume's. Set
 **Display → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers

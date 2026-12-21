@@ -153,7 +153,7 @@ local function auto_attack_button(size)
     end
     ui.text_wrapped("Kite swings his weapon by himself while his target is in reach. Click to turn it "
       .. (on and "off" or "on") .. ".")
-    ui.text_disabled("R or L1 + R3 too, with PC Settings > Game > Auto-attack on.")
+    ui.text_disabled("With PC Settings > Game > Auto-attack: hold the attack button, or R.")
     ui.end_tooltip()
   end
   if clicked and not input.auto_attack(not on) then

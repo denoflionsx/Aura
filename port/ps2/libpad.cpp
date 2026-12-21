@@ -188,6 +188,36 @@ extern "C" void PC_PadPress(unsigned int bits)
     g_press_fixed_at = PC_FixedTickCount();
 }
 
+// The player's own pad on port 1 (not PC_PadPress's presses), for a button kept down
+// (port/game/auto_attack.cpp), bits as PC_PadPress takes them. PC_PadDown: whether any is down.
+// PC_PadSwallow: reported released until it's let go, so PC_PadPress can press it again and the end
+// of its use is no press either; 1 when that's new.
+namespace {
+uint16_t port1_buttons() // (g_mutex held)
+{
+    return g_swapped ? g_pads[1].buttons : pad1(g_pads[0]).buttons;
+}
+
+uint16_t wire(unsigned int bits)
+{
+    return static_cast<uint16_t>(((bits & 0xff) << 8) | ((bits >> 8) & 0xff));
+}
+} // namespace
+
+extern "C" int PC_PadDown(unsigned int bits)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return (port1_buttons() & wire(bits)) != 0;
+}
+
+extern "C" int PC_PadSwallow(unsigned int bits)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const uint16_t fresh = static_cast<uint16_t>(port1_buttons() & wire(bits) & ~g_held[0]);
+    g_held[0] |= fresh;
+    return fresh != 0;
+}
+
 // Fills the 32-byte DMA buffer the same way the pad driver does for an analog controller.
 int scePadRead(int port, int slot, unsigned char* rdata)
 {
