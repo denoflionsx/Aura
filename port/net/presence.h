@@ -208,7 +208,7 @@ void imoq_bbs_read(int i);
 int imoq_self_id(void);
 void imoq_loot_start(int id, int item, const float* pos, const char* name, const int* players, int n);
 void imoq_loot_request(int id, int item, const float* pos, const char* name);
-/* A dungeon statue used at pos and the n (<= 3) items it gave, for a server owner to count (kLoot 7). */
+/* A dungeon statue used at pos (and the n <= 3 items this game drew), for a server owner to roll for (kLoot 7). */
 void imoq_statue_used(const float* pos, const int* items, int n);
 /* A breakable broken at pos gave item (kLoot 8), and a Zeit Statue used at pos, frames after
    leaving town, gave n (<= 5) prizes (kLoot 9): for a server owner to count. */

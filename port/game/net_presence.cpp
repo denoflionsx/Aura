@@ -1126,9 +1126,6 @@ void follow_gate()
             ps2_log(to_town ? "[party] already in town: not following the leader's gate" : "[party] not in town: not following the leader's gate");
             return;
         }
-        if (!to_town && game->GetServer() != g_follow_w[3]) {
-            ps2_log("[party] the leader gated out from another server (%d, here %d): following anyway", g_follow_w[3], game->GetServer());
-        }
         g_follow = 2;
         g_follow_wait = 0;
     }
@@ -1156,6 +1153,16 @@ void follow_gate()
         return;
     }
     ps2_log("[party] following the leader to %d %d %d", g_follow_w[0], g_follow_w[1], g_follow_w[2]);
+    // The same keywords are another field on another server, and the server is the town Kite is in
+    // (mother.cpp: ChangeScene): a leader who gated from another town takes him by that one, which
+    // is also where he comes back to.
+    int server = g_follow_w[3];
+    if (server >= 0 && server <= 4 && server != game->GetServer()) {
+        ps2_log("[party] the leader gated out from server %d's town (this is %d's): following by that one", server, game->GetServer());
+        game->town = server;
+        game->server = server;
+        saveData->lastTown = server;
+    }
     saveData->SetGateRecord(game->GetServer(), g_follow_w[0] * 1000000 + g_follow_w[1] * 1000 + g_follow_w[2]);
     saveData->areaCount = saveData->areaCount < 10000 ? saveData->areaCount + 1 : 10000;
     worldman->SetGenerateCode(g_follow_w[0], g_follow_w[1], g_follow_w[2]);

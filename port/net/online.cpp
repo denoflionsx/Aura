@@ -3866,8 +3866,8 @@ void loot_start(int id, int item, const float* pos, const std::string& name, con
     send_picks(r);
 }
 
-// A dungeon statue used here, and the items its menu gave (the field's owner, a server, counts
-// them as gains: mmo-server 6d).
+// A dungeon statue used here (the field's owner, a server, draws its items and rolls for them:
+// mmo-server 6d).
 void statue_used(const float* pos, const int* items, int n)
 {
     ps2::HostAllocScope host;

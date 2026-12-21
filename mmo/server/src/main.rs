@@ -604,6 +604,8 @@ struct Server {
     /// The event scripts, when the base has them (7a): without, the players' games run their own
     /// story.
     events: Option<Arc<Events>>,
+    /// The items the event scripts want, and which events do (`wanted_items`).
+    wanted: BTreeMap<i32, Vec<i32>>,
     /// Each player's story as it runs here (7d), by player.
     stories: BTreeMap<Peer, story::Owner>,
     /// Effects of steps that played at once this frame, applied after the owners' passes.
@@ -2100,6 +2102,7 @@ impl Server {
             };
             into.boxes.extend(st.boxes);
             into.statue |= st.statue;
+            into.copies.extend(st.copies);
         }
     }
 
@@ -2177,6 +2180,13 @@ impl Server {
         true
     }
 
+    /// Whether a player's own story is on an event that wants `item` (a quest's sword).
+    fn wants_item(&self, peer: Peer, item: i32) -> bool {
+        let (Some(events), Some(o)) = (&self.events, self.stories.get(&peer)) else { return false };
+        let ctx = imoq_world::story::Ctx { world: &self.tables.world, parody: o.facts.parody };
+        self.wanted.get(&item).is_some_and(|g| g.iter().any(|&grp| imoq_world::story::on_event(&o.runner.story, &ctx, &o.facts, events, grp)))
+    }
+
     fn deliver(&mut self, outs: Vec<Out>) {
         for o in outs {
             match o {
@@ -2200,6 +2210,14 @@ impl Server {
                 }
                 Out::Log(t) => log(&t),
                 Out::BossBeaten { code, players } => self.told_boss(code, &players),
+                Out::StatueItem { item, name, players, used } => {
+                    let wanting: Vec<Peer> = players.iter().copied().filter(|&p| self.wants_item(p, item)).collect();
+                    let key = used.as_ref().map(|u| u.by).or(players.first().copied()).and_then(|p| self.conns.get(&p)).and_then(|c| c.field);
+                    if let Some(f) = key.and_then(|k| self.fields.get_mut(&k)) {
+                        let outs = f.give_statue_item(item, &name, &wanting, used);
+                        self.deliver(outs);
+                    }
+                }
                 Out::KeyItem { peer, id } => {
                     let story = match self.stories.get_mut(&peer) {
                         Some(o) => Some(&mut o.runner.story),
@@ -2901,6 +2919,7 @@ impl Server {
             floors_used: BTreeMap::new(),
             parties: BTreeMap::new(),
             bbs: Vec::new(),
+            wanted: events.as_ref().map_or(BTreeMap::new(), |e| imoq_world::story::wanted_items(e)),
             events,
             stories: BTreeMap::new(),
             held_accounts: Vec::new(),
