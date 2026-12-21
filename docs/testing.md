@@ -240,6 +240,11 @@ with and without a texture pack, and walk both streets and the church square (th
 are solid). A save from the crisis (main story step 312) shows these towns and their decorations
 corrupted.
 
+`holiday = new-year` has confetti and fireworks whatever the date.
+`IMOQ_TEST_CLOCK="2026-12-31 23:59:40"` starts the game's holiday clock there: a finale of 40 seconds
+at midnight, once a run. `IMOQ_TEST_STAND=0,4700,0` is a clear place in Mac Anu. A story scene stops
+new fireworks and their bangs, and a town in the crisis has none.
+
 The spirits of the Springs of Myst wear hats in season, Monsieur a red one and Grandpa a green one. `IMOQ_TEST_GATE=0,13,28` with
 `IMOQ_TEST_SPRING=1` and `--debug-auto-text` goes to Monsieur's spring and plays his scene (`7,15,28`:
 Grandpa's, in areas of level 4 and 5): the hat must follow every turn and bounce, with nothing of him

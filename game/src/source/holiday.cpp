@@ -1,5 +1,6 @@
 #include <cstring>
 #include "source/holiday.h"
+#include "source/new_year.h"
 
 #include "source/camera.h"
 #include "source/player.h"
@@ -349,6 +350,7 @@ struct HOLIDAY::Impl {
     ccStream* ccs = nullptr;
     std::vector<Decor> decor;
     std::vector<Flake> flakes;
+    NEW_YEAR* new_year = nullptr;
 };
 
 HOLIDAY::HOLIDAY()
@@ -408,11 +410,15 @@ HOLIDAY* HOLIDAY::Create(int town, bool crisis)
         f.phase = 6.2831853f * Random();
         h->impl->flakes.push_back(f);
     }
+    if (!crisis) {
+        h->impl->new_year = new NEW_YEAR((ccEffChunk*)h->impl->ccs->GetChunkAdrsF("EFF_flake0", 0));
+    }
     return h;
 }
 
 HOLIDAY::~HOLIDAY()
 {
+    delete impl->new_year;
     for (Flake& f : impl->flakes) {
         delete f.eff;
     }
@@ -494,6 +500,9 @@ void HOLIDAY::Draw()
             f.pos[2] -= span * floorf(up / span);
         }
         f.eff->Draw(f.pos, 0);
+    }
+    if (impl->new_year) {
+        impl->new_year->Draw();
     }
 }
 

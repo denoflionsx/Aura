@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -257,19 +258,51 @@ extern "C" int imoq_title_logo()
     return host::config::get("title-logo") != "original";
 }
 
+namespace {
+// The player's clock; IMOQ_TEST_CLOCK="2026-12-31 23:59:30" starts it there instead.
+std::tm holiday_clock()
+{
+    static const std::time_t ahead = [] {
+        std::tm d {};
+        const char* e = std::getenv("IMOQ_TEST_CLOCK");
+        if (!e || std::sscanf(e, "%d-%d-%d %d:%d:%d", &d.tm_year, &d.tm_mon, &d.tm_mday, &d.tm_hour, &d.tm_min, &d.tm_sec) != 6) {
+            return std::time_t { 0 };
+        }
+        d.tm_year -= 1900;
+        d.tm_mon -= 1;
+        d.tm_isdst = -1;
+        return std::mktime(&d) - std::time(nullptr);
+    }();
+    const std::time_t t = std::time(nullptr) + ahead;
+    if (const std::tm* d = std::localtime(&t)) {
+        return *d;
+    }
+    std::tm none {};
+    none.tm_mon = 5; // (no clock: a day of no holiday)
+    return none;
+}
+} // namespace
+
+extern "C" bool imoq_new_year(int* since_midnight)
+{
+    static const bool always = host::config::get("holiday") == "new-year";
+    const std::tm d = holiday_clock();
+    *since_midnight = d.tm_mon == 0 && d.tm_mday == 1 ? d.tm_hour * 3600 + d.tm_min * 60 + d.tm_sec : -1;
+    return always || PC_NewYearOn(d.tm_mon + 1, d.tm_mday);
+}
+
 extern "C" int imoq_holiday()
 {
     static const int now = [] {
         const std::string s = host::config::get("holiday");
-        if (s == "winter") {
+        if (s == "winter" || s == "new-year") {
             return PC_HOLIDAY_WINTER;
         }
         if (s == "off" || s == "false" || s == "no") {
             return PC_HOLIDAY_NONE;
         }
-        const std::time_t t = std::time(nullptr);
-        const std::tm* d = std::localtime(&t);
-        return d ? PC_HolidayOn(d->tm_mon + 1, d->tm_mday) : PC_HOLIDAY_NONE;
+        const std::tm d = holiday_clock();
+        return PC_HolidayOn(d.tm_mon + 1, d.tm_mday);
     }();
     return now;
 }

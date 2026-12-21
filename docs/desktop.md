@@ -34,6 +34,9 @@ wreaths, snowmen or a snow Grunty, falling snow and snow on the ground, laid ove
 pictures too. While the story has a town corrupted, its decorations are corrupted with it. At the
 Springs of Myst, Monsieur wears a red Christmas hat and Grandpa a green one, and Aura, the girl of the story, wears one in her cutscenes. **Display
 → Holiday decorations** turns it **Off** or keeps it on all year (**Winter**), from the next start.
+On December 31 and January 1 they celebrate New Year's as well: confetti falls with the snow, and
+fireworks go off over the roofs, with a finale at midnight by your own clock (or when you first come to a
+town within the hour after it). Not in the corrupted towns. **New Year's** has them on all year.
 The paraLLEl-GS and Built-in renderers show the decorations and falling snow, without the snowy
 ground and grey sky.
 

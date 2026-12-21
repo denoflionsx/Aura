@@ -944,8 +944,8 @@ void ccBufferSampling::MakePacket(ccLayer* layer)
     }
 }
 
-// The original 0x5000-byte pool held 1024 nodes with 32-bit pointers.
-static ccDLSortNode sSortNodes[1024];
+// The original 0x5000-byte pool held 1024 nodes with 32-bit pointers. (PC: room for the holidays' sprites.)
+static ccDLSortNode sSortNodes[2048];
 static usize sSortCount;
 
 void ccDLSort::Reset()
