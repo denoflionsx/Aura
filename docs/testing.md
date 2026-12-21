@@ -61,14 +61,9 @@ See [the environment reference](environment.md) for more switches.
 | `--warp-to A[:F[:R]]` | From the town: event area A (17 is a field), floor F of its dungeon, room R. Takes a minute or so of frames; with `--quick-start`. |
 | `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1 --host --port <spare>`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
 | `IMOQ_TEST_KEYS=T@2000,Return@2060` | Press each key (SDL's name) at that frame, let go 3 frames on, whatever window has the keyboard. The log says whether the overlay took itself to be typing. |
-| `IMOQ_TEST_UI_CLICKS=1` | Allow menu actions in a test mod without a physical click. |
-| `IMOQ_TEST_ORDER=N` | Give party members order N in the first fight and log subsequent skill usage. `IMOQ_TEST_ORDER_ADD=A,B` adds cast members in town first. |
 | `IMOQ_LOG_QUESTS=1` | Logs `game.quests` (`[quests]`: each open quest and its tasks) whenever it changes, with no mod reading it. |
 | `IMOQ_LOG_TRADERS=1` | Logs `game.town_traders` (`[traders]`: who's in town, what they offer, `+` what the bag could pay for) when it changes, with no mod reading it. |
 | `IMOQ_TEST_QUEST_SAVES=FILE` | Once a character is loaded, the quests of every save FILE lists (a line each: `.../volN_gGGG/dhdata01`, the runner's story saves), logged after `[quests] SAVE`, up to `every save done`. A UI mod must be on; `--quick-start 1 --frames 60` is enough. |
-| `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
-| `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
-| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_NET_LOCAL=1` | The game's network socket is for this machine only (127.0.0.1). Use it in every test with all its games and servers on one machine, with `--bind 127.0.0.1` on `imoq_mmo` and `imoq_mmo_lobby`: Windows makes firewall rules for each copy of a program that listens on the network. No one else can join, and a lobby or server elsewhere can't be reached. |
 | `IMOQ_TEST_PUBLIC_LOBBY=ADDR` | Takes that lobby (as `--lobby` names it) for the public one, whose servers the Discord status may name. Without it, a server joined through a local lobby shows as "online". |
