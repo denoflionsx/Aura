@@ -2460,6 +2460,24 @@ void PC_NetCircleGone(ccEntryObj* c)
     }
 }
 
+// dungeon.cpp (DUNGEON::DrawMap): whether the circle at pos is one the mmo server has cleared
+// (kLoot 6, 2), so the map leaves it out. A floor's circles go when their room is loaded
+// (PC_NetCircleUsed); the map shows the explored rooms' others too.
+int PC_NetCircleUsedAt(const float* pos)
+{
+    if (!pos || !imoq_online_active() || !in_field() || !imoq_owner_is_server() || imoq_field_owning() || !used_floor_here()) {
+        return 0;
+    }
+    for (int i = 0; i < g_used_n; i++) {
+        float dx = g_used[i].pos[0] - pos[0], dy = g_used[i].pos[1] - pos[1];
+        wrap_delta(&dx, &dy);
+        if (g_used[i].what == 2 && dx * dx + dy * dy < 200.0f * 200.0f) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // gmcircle.cpp: whether this field's circle is one the mmo server has cleared (kLoot 6, 2: the
 // field it keeps has it used, waiting out its time; this game loaded the field fresh): it goes
 // at once, as a cleared one does, without counting as cleared again.

@@ -540,6 +540,64 @@ int GotoPortal(int which)
     return kResultOk;
 }
 
+// TestCommand::GotoSpot: toward a spot on this dungeon floor, then beside it, and whether an
+// unopened portal stands there (a floor's cleared ones stay gone when a party comes back up)
+int GotoSpot(int arg)
+{
+    constexpr int kPortalThere = 4;
+    DUNGEON* dungeon = worldman->Current_Dungeon();
+    if (!g_entCtrl || !plw.pw || game->GetArea() != 2 || !dungeon) {
+        return 0;
+    }
+    if (!PlayerFree()) {
+        return kPortalBusy;
+    }
+    sceVu0FVECTOR spot = { (arg & 0xFFFF) * 10.0f, ((arg >> 16) & 0xFFFF) * 10.0f, 0.0f, 1.0f };
+    int here = RoomUnderPlayer(dungeon);
+    if (here < 0) {
+        here = LoadedRoom(dungeon);
+    }
+    const int target = RoomAt(dungeon, spot);
+    if (here < 0 || target < 0) {
+        return 0;
+    }
+    if (here == target) {
+        spot[2] = plw.pw->pos[2];
+        MoveBeside(spot);
+        bool there = false;
+        ForEachPortalEntry([&](ccEntryObj* obj) {
+            const float dx = obj->pos[0] - spot[0], dy = obj->pos[1] - spot[1];
+            if (OnThisFloor(dungeon, obj) && IsClosedPortal(obj) && dx * dx + dy * dy < 300.0f * 300.0f) {
+                there = true;
+            }
+        });
+        return there ? kPortalThere : kResultOk;
+    }
+    const auto doors = FloorDoors(dungeon);
+    const auto event = EventRooms(dungeon);
+    std::vector<int> from(dungeon->NoRoom(), -1);
+    std::vector<int> queue { here };
+    from[here] = here;
+    for (int q = 0; q < std::ssize(queue); q++) {
+        const int room = queue[q];
+        if (room == target) {
+            int step = room;
+            while (from[step] != here) {
+                step = from[step];
+            }
+            EnterThroughDoor(dungeon, here, step);
+            return 2;
+        }
+        for (const int next : doors[room]) {
+            if (next >= 0 && next < std::ssize(from) && from[next] < 0 && !event[next]) {
+                from[next] = room;
+                queue.push_back(next);
+            }
+        }
+    }
+    return 0;
+}
+
 // Story actions (see TestCommand); each mirrors the game's menu for the same choice
 
 int TalkTo(int type, int code)
@@ -1214,6 +1272,8 @@ int RunWorldCommand(imoq::TestCommand command, int arg)
         return Ascend();
     case imoq::TestCommand::GotoPortal:
         return GotoPortal(arg);
+    case imoq::TestCommand::GotoSpot:
+        return GotoSpot(arg);
     case imoq::TestCommand::DataDrain:
         return StartDataDrain();
     default:

@@ -3624,6 +3624,8 @@ fn a_floor_made_again_keeps_its_opened_portals_shut() {
     }
     assert!(open, "it opens for the player beside it");
     assert!(f.used.portals.contains(&0));
+    let s = &f.spawners[0];
+    assert!(s.opens_at.is_none() && (s.filled || !s.members.is_empty()), "...and something comes out");
     // made again with what the party used: it stays shut, and the arriving game hears it's gone
     let mut f = floor(f.used.clone());
     let (mut open, mut gone) = (false, 0);

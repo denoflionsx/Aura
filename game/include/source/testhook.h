@@ -60,6 +60,10 @@ enum class TestCommand : int {
     GotoGlyph = 34, // Cubia's last form: stand on the lit floor glyph that calls its next core; 0 when none is lit
     OpenGimmick = 35, // as OpenChest for the nearest gimmick of type arg (0x4000 item box, 0x10000 item object, 0x40000 symbol, 0x100000 item idol, 0x200000 time idol)
     MakeRoom = 36, // throw bag items a shop sells away (the cheapest first) until arg slots are empty, as the item menu does; result: the empty slots
+    // In a dungeon: walk room by room toward the spot (x / 10 | y / 10 << 16) on this floor, then
+    // stand beside it. 2 walked one room, 1 there with no unopened magic portal within 300 of it,
+    // 4 there with one, 0 not possible, 3 not free.
+    GotoSpot = 38,
     ActionButton = 37, // the action button on target (type << 16 | code) when no event takes it: opens its menu (a party member's Talk/Trade/Present, a shop's Talk/Buy/Sell); 0 if an event takes it or there is none, 3 not free
 };
 
