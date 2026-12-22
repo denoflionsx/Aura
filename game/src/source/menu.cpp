@@ -9570,6 +9570,9 @@ void ccMenuCtrl::Disp()
             if (drainItemCnt) {
                 drainItemCnt--;
                 itemNum = drainItem[drainItemCnt];
+                if (PcQuickTake(itemNum, 0)) { // (quick pickup: its toast, no item menu)
+                    return; // (the next one on the next pass)
+                }
                 ChangeMenu(kMenuGetItem);
             }
             else {

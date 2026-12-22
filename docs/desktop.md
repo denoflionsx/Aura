@@ -22,7 +22,7 @@ Switch fullscreen with **Alt+Enter** or the **Display** page. These **Game** pag
 
 - **Language** switches text and available artwork. The SDL toolbar also has **Game → Language**.
   To import more [localized artwork](translations.md), select **Language discs** and restart.
-- **Quick pickup** skips confirmation for items that fit in the bag.
+- **Quick pickup** skips confirmation for items that fit in the bag, Data Drain's included.
 - **Party orders** keeps skill orders between fights and areas by default. Select **Original** to let them expire.
 - **Auto-attack** set to **Hold attack** keeps Kite attacking an enemy in reach for as long as you hold the attack button.
   On a keyboard R also turns it on and off, so you don't have to hold; moving pauses that one.
