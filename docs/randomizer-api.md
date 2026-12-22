@@ -334,7 +334,7 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 |---|---|
 | Server, new `randomizer.rs` | The listener on a thread of its own, as the admin panel's is, talking to the server's step through a queue. JSON in text frames; the players' WebSocket carries one binary datagram per message and stays separate. |
 | Server's story copy | Already holds events, Word Lists, key items, members, servers and mail. Needs change detection, `skip`, and to be told of gifts. |
-| Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. (Message numbers 62 and 63 are taken.) |
+| Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. |
 | Game | Rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the question before binding. |
 | Save | A new section in the save extension: binding, `applied`, rules, counter bases, `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
