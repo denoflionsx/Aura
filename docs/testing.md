@@ -487,6 +487,12 @@ Start an SDL build in a clean installation without `base.zip`. Select the four d
 
 Select **Language discs** in Aura Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
 
+### Updates
+
+Use disposable copies of the game and server. Serve a newer release with `python3 tools/update_server.py --dir dist/release --port 8443`. Set `update-ca` to the printed certificate and `update-url` to the local HTTPS URL in each copy. Use `update.json` in `imoq.ini` and `server-update.json` in `imoq_mmo.ini`.
+
+Check that the client and server pick the correct architecture. Install the update, wait for the restart, compare installed files with the archive and verify saves, mods, configurations and the server database survive. Check that an older package is refused.
+
 ### Windows
 
 Run from a writable directory with the matching DLLs. From WSL, list variables in `WSLENV` and convert paths with `wslpath -w`. Use the matching Windows Python interpreter for the runner.

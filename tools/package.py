@@ -37,6 +37,9 @@ Aura is a source port of the four .hack games with optional online play.
    mods. Choose Game > Language discs and restart to import more languages.
 4. Open the toolbar with the backtick key or press both sticks (L3 + R3).
 
+Choose The World to play alone, host or join a session. Hosting requires
+a US base and uses UDP port 47267. Use matching builds and mods.
+
 Use {studio} to create mods. Put folders or ZIPs in mods/.
 See licenses/ for Aura and third-party notices. Disc images are not included.
 """
