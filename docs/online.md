@@ -100,6 +100,8 @@ starts from a town, not from a field or dungeon.
   again as what he owns changes. Their stories run on the server from that copy, in memory.
 - **It ends with the game** (`--hosted`): its standard input is a pipe the game holds, so it saves and
   stops when the hosting ends, the game quits or the game is killed.
+- **Archipelago** (`--keep-gains`, passed when `archipelago-server` is set): the server lets items it
+  knows no source for stay, as the room's come past it. On any other server they wait for a town.
 - **The lobby** lists it as a player's game, and introduces guests to it as it does to a game.
 
 ## Mods

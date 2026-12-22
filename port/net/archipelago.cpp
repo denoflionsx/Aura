@@ -11,6 +11,7 @@
 #include "assets/json.h"
 #include "net/tls.h"
 #include "host/config_file.h"
+#include "host/own_server.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "include/pc_loc.h"
@@ -1196,6 +1197,12 @@ extern "C" int imoq_ap_locations(long long* out, int max)
         n++;
     }
     return n;
+}
+
+// The server the player's own game runs lets the room's items stay in a field (own_server.h).
+extern "C" int imoq_ap_server_keeps()
+{
+    return host::own_server_keeps_gains() ? 1 : 0;
 }
 
 extern "C" void imoq_ap_toast(const char* text)

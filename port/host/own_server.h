@@ -16,6 +16,10 @@ bool own_server_start(uint16_t port, const std::string& name, const std::string&
 // Started and not ended by itself.
 bool own_server_running();
 bool own_server_randomizer(); // it serves the randomizer API (imoq.ini's randomizer-api)
+// It runs, but with another Archipelago room (or password) than imoq.ini has now.
+bool own_server_other_room();
+// It ended by itself: what it said last, for the log.
+std::string own_server_last_words();
 void own_server_stop();
 
 } // namespace host

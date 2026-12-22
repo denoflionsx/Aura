@@ -145,7 +145,21 @@ Test aids: `IMOQ_TEST_STATUE`, `IMOQ_TEST_CHEST` and `IMOQ_TEST_SPRINT`
 ([docs/testing.md](../docs/testing.md)). The game logs every step it takes under
 `[archipelago]`.
 
+## Playing through a server
+
+The game always plays The World through a server: the one it runs itself when the player hosts,
+or one they join. A server checks what players gain in its fields, and knows nothing of the room.
+
+- The game's own server is started with `--keep-gains` when `archipelago-server` is set, so the
+  room's items can arrive anywhere.
+- On any other server, or if Archipelago is set up after hosting began, items wait until the
+  player is in a town. In a field they would be taken back and lost.
+- A Gott Statue that is a location is reported with two items instead of three, and the server
+  leaves its own treasure out for that player.
+
 ## Not verified yet
+
+- More than one Archipelago player in the same party.
 
 - Saving and reloading a save that holds the newest AP01 fields (milestone bases, Data
   Drain and Sprint).

@@ -15849,7 +15849,7 @@ void ccMenuCtrl::Disp()
                 }
                 {
                     const int gave[3] = { drainItem[0], drainItem[1], drainItem[2] };
-                    if (PC_NetIdolItems(gave, 3)) { // (rolled for, or each player's own: net_enemies.cpp)
+                    if (PC_NetIdolItems(gave, drainItemCnt)) { // (rolled for, or each player's own: net_enemies.cpp)
                         drainItemCnt = 0;
                         CloseMenu();
                         break;

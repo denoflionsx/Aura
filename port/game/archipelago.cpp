@@ -5,7 +5,9 @@
 //  - an event's gift to Kite (evmng.cpp 0x5d, 0x5e) that is one of the slot's locations isn't
 //    given: it's a find, told to the server, and the toast says what it was ("Sword for Friend");
 //  - the items the room sends (the slot's own finds too) go into Kite's items at a calm moment
-//    (no menu, no scene), each once: the save counts how many it has;
+//    (no menu, no scene), each once: the save counts how many it has. A server takes back what a
+//    player gains in its fields from nothing it knows: on one that isn't the game's own (started
+//    with --keep-gains, own_server.cpp) they wait for the next town;
 //  - an area keyword the room holds (the slot has a location for it: an event's 0x5a) isn't given
 //    by any event (0x59, 0x5a): the shown one is a find; the room sends the keyword as an item;
 //  - a member address the room holds (an event's 0x50 for it is a location) isn't given by any
@@ -51,6 +53,8 @@ extern "C" long long imoq_ap_item(int i, char* text, int size);
 extern "C" int imoq_ap_location_text(long long id, char* out, int size);
 extern "C" int imoq_ap_locations(long long* out, int max);
 extern "C" void imoq_ap_toast(const char* text);
+extern "C" int imoq_ap_server_keeps();
+extern "C" int imoq_owner_is_server(void); // (port/net/presence.h)
 extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 
 namespace {
@@ -476,6 +480,9 @@ void game_archipelago_poll()
         return;
     }
     milestones();
+    if ((game->area == 1 || game->area == 2) && imoq_owner_is_server() && !imoq_ap_server_keeps()) {
+        return; // (its fields take back what it doesn't know of: in the next town)
+    }
     int count = imoq_ap_item_count();
     for (int given = 0; ap.applied < static_cast<unsigned>(count) && given < 4; given++) { // (a few a frame)
         char text[128];

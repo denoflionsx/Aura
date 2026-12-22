@@ -118,7 +118,7 @@ To check the packed file, put `build/aura.apworld` in `src/custom_worlds/` in pl
 ### With the game
 
 ```
-SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python MultiServer.py --host 0.0.0.0 --port 38281 --disable_save ../out/AP_<seed>.zip
+SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python MultiServer.py --host 127.0.0.1 --port 38281 --disable_save ../out/AP_<seed>.zip
 ```
 
 For TLS, give the server `--cert cert.pem --cert_key key.pem` (a self-signed pair:
@@ -130,7 +130,8 @@ Put `archipelago-server = localhost:38281` and `archipelago-slot = <name>` in th
 test folder's `imoq.ini`, then run the story runner from a kept save so events give
 items, for example `tools/runner/port_test.py --windows --test story --resume --from 10 --to 11
 "--game-args=--host --port 47950"` with `IMOQ_STORY_SAVES` pointing at a copy of the
-kept saves (the runner keeps new ones, bound to the room). The game's log shows each
+kept saves (the runner keeps new ones, bound to the room). `--host` runs the game's own server, so
+`imoq_mmo.exe` (`tools/build_mmo.sh`) goes beside the game; its log is `hosting/server.log`. The game's log shows each
 step under `[archipelago]`. Another slot's finds can be sent with a few lines of
 Python over the same protocol (a `Connect`, then `LocationChecks`).
 

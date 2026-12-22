@@ -100,6 +100,10 @@ fn in_reach(gim: [f32; 3], room: usize, me: [f32; 3], here: Option<i8>) -> bool 
 pub const MOST_DROPS: usize = 64;
 /// How long a skill's payment covers its hits (a spell's cast and its hits after).
 pub const PAID_FRAMES: u64 = 600;
+/// `--keep-gains`: items with no source here stay the player's (a hosting game's Archipelago room
+/// sends them past this server), for the fields opened from then on.
+pub static KEEP_GAINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// `--log-rolls` (and the console's `rolls on|off`): every player hit's roll in the log.
 pub static LOG_ROLLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// kAffect p2 flag: a hit by the player's AI party member (a cast member in their own party),
@@ -337,6 +341,8 @@ pub struct Field {
     boss_gone_sent: bool,
     /// Per player: their items (mmo-server 5e).
     pub bags: std::collections::BTreeMap<Peer, Bag>,
+    /// `--keep-gains`: an item gained from nothing here stays (`KEEP_GAINS`).
+    pub keep_gains: bool,
     population: usize,
     respawn_frames: u64,
     pub drops: Vec<Drop>,
@@ -508,6 +514,7 @@ impl Field {
             hp: std::collections::BTreeMap::new(),
             boss_gone_sent: false,
             bags: std::collections::BTreeMap::new(),
+            keep_gains: KEEP_GAINS.load(std::sync::atomic::Ordering::Relaxed),
             population,
             respawn_frames: respawn_s as u64 * FRAMES_PER_SECOND as u64,
             drops: Vec::new(),
@@ -2116,7 +2123,7 @@ impl Field {
                 out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}{trap}) for {} player(s)", self.name(), d.num, players.len())));
                 self.start_roll(item, name, d.pos, players, with, &mut out);
             }
-            proto::Loot::Statue { pos, .. } => self.use_statue(peer, party, pos, &mut out),
+            proto::Loot::Statue { pos, items } => self.use_statue(peer, party, pos, items.len() == 2, &mut out),
             proto::Loot::Broke { item, pos } => self.break_object(peer, item, pos, &mut out),
             proto::Loot::Food { item, pos } => self.pick_food(peer, item, pos, &mut out),
             proto::Loot::Spring { item, thrown, pos } => self.spring_gift(peer, thrown, item, pos, &mut out),
@@ -2220,7 +2227,11 @@ impl Field {
     /// `idolSubItemList`), and the party's players in its room roll for each, as for a box. An
     /// event statue's own third item may be one a quest wants: the server knows who is on that
     /// quest (`Out::StatueItem`), and each of them gets one.
-    fn use_statue(&mut self, peer: Peer, party: &[Peer], at: [f32; 3], out: &mut Vec<Out>) {
+    ///
+    /// `without_own`: the user's game gave two items, not three. The statue's own is a find of their
+    /// Archipelago room's (port/game/archipelago.cpp): not theirs, now or later, nor rolled for;
+    /// others on a quest that wants it still get one.
+    fn use_statue(&mut self, peer: Peer, party: &[Peer], at: [f32; 3], without_own: bool, out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let f = self.place.floor as usize;
         let here = self.rooms.get(&peer).copied();
@@ -2244,9 +2255,14 @@ impl Field {
         // (the third first, as the game's menu gives them)
         match self.statue_item() {
             Some((item, name)) => {
-                let players = with.iter().copied().filter(|&p| self.has(p) && !self.arriving(p)).collect();
-                out.push(Out::StatueItem { item, name, players, used: Some(StatueUse { by: peer, rollers: rollers.clone(), party: with.clone(), pos }) });
+                if without_own {
+                    self.used.copies.insert(peer);
+                }
+                let players = with.iter().copied().filter(|&p| self.has(p) && !self.arriving(p) && !(without_own && p == peer)).collect();
+                let used = (!without_own).then(|| StatueUse { by: peer, rollers: rollers.clone(), party: with.clone(), pos });
+                out.push(Out::StatueItem { item, name, players, used });
             }
+            None if without_own => {}
             None => self.roll_statue(4, &rollers, &with, pos, out),
         }
         for _ in 0..2 {
@@ -2610,7 +2626,9 @@ impl Field {
                     None => refused += 1,
                 }
             }
-            if refused > 0 {
+            if refused > 0 && self.keep_gains {
+                out.push(Out::Log(format!("{zone}: player {peer} gained item {}:{} x{refused} from nothing here: kept (--keep-gains)", k.0, k.1)));
+            } else if refused > 0 {
                 out.push(Out::Log(format!("{zone}: player {peer} gained item {}:{} x{refused} from nothing here: taken back", k.0, k.1)));
                 out.push(Out::To { peer, data: proto::take_item(k, refused), reliable: true });
                 kept.insert(k, n - refused);

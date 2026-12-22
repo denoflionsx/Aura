@@ -45,6 +45,9 @@ typedef struct imoq_game_hooks {
     int (*scene_report)(char* buf, int size);
     /* port/ps2/ui_state.cpp, each buffer swap while UI mods draw: the snapshot they read */
     void (*ui_state)(struct imoq_ui_state* out);
+    /* port/ps2/libgraph.cpp, each buffer swap on the game thread: Archipelago's items and finds
+       (port/game/archipelago.cpp) */
+    void (*archipelago_poll)(void);
     /* port/ps2/presence.cpp: what the player's Discord status says */
     void (*presence)(struct imoq_presence* out);
 } imoq_game_hooks;

@@ -34,6 +34,7 @@ namespace {
 std::mutex g_mutex;
 std::string g_assets; // the --assets folder in use
 std::string g_disc;   // the disc image the game runs from (--from-iso)
+bool g_keeps_gains;   // (own_server_keeps_gains)
 
 #ifdef _WIN32
 const char* const kProgram = "imoq_mmo.exe";
@@ -296,6 +297,11 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
     }
     args.insert(args.end(), { "--content-id", content.fingerprint, "--content-mods", names });
 #endif
+    // An Archipelago room's items come to the game past the server, which would take them back.
+    g_keeps_gains = !host::config::get("archipelago-server").empty();
+    if (g_keeps_gains) {
+        args.push_back("--keep-gains");
+    }
     if (!lobby.empty()) {
         args.push_back("--lobby");
         args.push_back(lobby);
@@ -337,6 +343,17 @@ bool host::own_server_running()
     ps2::HostAllocScope scope;
     std::lock_guard<std::mutex> lock(g_mutex);
     return running();
+#else
+    return false;
+#endif
+}
+
+bool host::own_server_keeps_gains()
+{
+#if defined(_WIN32) || defined(OWN_SERVER_POSIX)
+    ps2::HostAllocScope scope;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_keeps_gains && running();
 #else
     return false;
 #endif

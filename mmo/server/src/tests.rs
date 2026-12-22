@@ -835,6 +835,13 @@ fn items_gained_in_a_field_need_a_source() {
     let out = f.take_inventory(1, &[(herb, 4), ((6, 2), 1)]);
     assert_eq!(takes(&out), vec![proto::take_item(herb, 2)]);
     assert_eq!(f.bags[&1].items[&herb], 2);
+    // (with --keep-gains it stays)
+    f.keep_gains = true;
+    let out = f.take_inventory(1, &[(herb, 3), ((6, 2), 1)]);
+    assert!(takes(&out).is_empty());
+    assert_eq!(f.bags[&1].items[&herb], 3);
+    f.keep_gains = false;
+    f.take_inventory(1, &[(herb, 2), ((6, 2), 1)]);
     // a roll won covers its item, once
     f.credit(1, vec![herb], "a roll won");
     let out = f.take_inventory(1, &[(herb, 4), ((6, 2), 1)]);
@@ -1796,6 +1803,15 @@ fn a_statues_items_are_rolled_for_and_a_quests_goes_to_each_on_it() {
     let (_, _, players, by) = asked(&late).expect("asked about for the late one");
     assert_eq!((players, &by), (vec![5], &None));
     assert!(f.give_statue_item(item, &name, &[], None).is_empty(), "not on the quest: nothing");
+
+    // an Archipelago player's (two items): its own item isn't theirs, then or as they come back
+    let mut f = field(b"R000");
+    let out = f.take_loot(1, &[2, 3], proto::Loot::Statue { pos: at, items: vec![0x60, 0x61] });
+    let (item, name, players, by) = asked(&out).expect("the others asked about");
+    assert_eq!((players, &by), (vec![2, 3], &None));
+    assert!(f.used.copies.contains(&1));
+    assert!(f.give_statue_item(item, &name, &[], None).is_empty(), "nor rolled for");
+    assert_eq!(won(&f.give_statue_item(item, &name, &[2], None)), vec![2]);
 
     // nobody on the quest: rolled for by those of the party in the room
     let mut f = field(b"R000");

@@ -16,7 +16,6 @@ mod randomizer;
 mod roles;
 mod safety;
 mod saves;
-mod share;
 mod store;
 mod story;
 mod update;
@@ -176,10 +175,6 @@ struct Args {
     metrics_s: u64,
     /// Players whose game data differs from the server's let in anyway (8b: `--any-content`).
     any_content: bool,
-    /// Whether players without the server's mods can get them from it, and how fast (KB a second,
-    /// for all together).
-    mod_sharing: bool,
-    mod_sharing_speed: u64,
     /// `--content-id`, `--content-mods`: the game data a hosting game plays with, in its own words.
     content_id: Option<String>,
     content_mods: String,
@@ -240,7 +235,7 @@ fn usage() -> ! {
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--fresh-characters] [--frames N] [--content <dir>]\n\
-         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls] [--no-mod-sharing] [--mod-sharing-speed KB]\n\
+         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls] [--keep-gains]\n\
          \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
@@ -262,9 +257,9 @@ const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "randomizer-api", "randomizer-bind", "webhook", "progress-webhook", "staff-webhook",
-    "discord-bot-token", "discord-channel", "discord-chat", "discord-role", "mod-sharing-speed",
+    "discord-bot-token", "discord-channel", "discord-chat", "discord-role", "archipelago", "archipelago-password", "archipelago-ca", "mod-sharing-speed",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-mod-sharing", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted", "keep-gains"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -316,8 +311,6 @@ impl Default for Args {
             backups: 8,
             metrics_s: 60,
             any_content: false,
-            mod_sharing: true,
-            mod_sharing_speed: 2000,
             content_id: None,
             content_mods: String::new(),
             hosted: false,
@@ -341,6 +334,9 @@ impl Default for Args {
             panel_bind: std::net::Ipv4Addr::LOCALHOST,
             randomizer_api: None,
             randomizer_bind: std::net::Ipv4Addr::LOCALHOST,
+            archipelago: None,
+            archipelago_password: archipelago::Password(std::env::var("IMOQ_MMO_ARCHIPELAGO_PASSWORD").unwrap_or_default()), // (a hosting game's way)
+            archipelago_ca: None,
             webhook: None,
             progress_webhook: None,
             staff_webhook: None,
@@ -414,8 +410,6 @@ fn args() -> Args {
             "--backups" => a.backups = v().parse().unwrap_or_else(|_| usage()),
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
-            "--no-mod-sharing" => a.mod_sharing = false,
-            "--mod-sharing-speed" => a.mod_sharing_speed = v().parse().ok().filter(|n| (50..=100_000).contains(n)).unwrap_or_else(|| usage()),
             "--content-id" => a.content_id = Some(v()),
             "--content-mods" => a.content_mods = v(),
             "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -447,6 +441,7 @@ fn args() -> Args {
             "--discord-chat" => a.discord_chat = discord_option(&v(), bridge::Way::parse, "discord-chat is both, to-discord or to-game").unwrap_or(bridge::Way::Both),
             "--check-start" => a.check_start = true,
             "--hosted" => a.hosted = true,
+            "--keep-gains" => field::KEEP_GAINS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
             "--config" => {
@@ -565,9 +560,6 @@ struct Conn {
     player: u32,
     /// Their stand-in id (games that saw them before their account was known still use it).
     stand_in: u32,
-    /// What they're owed from the place they left, and story gifts sent while on their way (each with the server's frame it runs
-    /// out at): credited in the next place the server runs for them.
-    gifts: Vec<(field::Credit, u64)>,
     /// The place the server last put them in (its field's key), whether or not it runs it.
     place_key: Option<Key>,
     state: Option<State>,
@@ -692,9 +684,6 @@ fn element(elm: &[i32; 16]) -> Element {
 fn item_in_tables(t: &Tables, c: u8, id: u16) -> bool {
     const GAME: [usize; 16] = [82, 77, 97, 75, 74, 76, 69, 68, 67, 68, 24, 72, 34, 3, 22, 291];
     let e = &t.equipment;
-    if e.added.weapons.contains_key(&(c as i32, id as i32)) {
-        return true; // (a mod's, which the players' games have too: the content fingerprint)
-    }
     let n = match c {
         0..=5 => e.weapons[c as usize].len(),
         6 => e.head.len(),
@@ -705,32 +694,6 @@ fn item_in_tables(t: &Tables, c: u8, id: u16) -> bool {
         _ => 0,
     };
     (id as usize) < n.min(GAME.get(c as usize).copied().unwrap_or(0))
-}
-
-/// An item's name in the game's tables.
-fn item_name(t: &Tables, c: u8, id: u16) -> Option<&str> {
-    let e = &t.equipment;
-    let i = id as usize;
-    let name = match c {
-        0..=5 => &e.weapon(c as i32, id as i32)?.name,
-        6 => &e.head.get(i)?.name,
-        7 => &e.body.get(i)?.name,
-        8 => &e.arm.get(i)?.name,
-        9 => &e.leg.get(i)?.name,
-        10..=15 => &t.items[c as usize - 10].get(i)?.name,
-        _ => return None,
-    };
-    name.as_deref().filter(|n| !n.is_empty())
-}
-
-/// The items with that name (any case).
-fn items_called(t: &Tables, name: &str) -> Vec<(u8, u16)> {
-    let name = name.trim();
-    (0..16u8)
-        .flat_map(|c| (0..=u16::MAX).take_while(move |&id| item_in_tables(t, c, id)).map(move |id| (c, id)))
-        .chain(t.equipment.added.weapons.keys().map(|&(c, id)| (c as u8, id as u16)))
-        .filter(|&(c, id)| item_name(t, c, id).is_some_and(|n| n.trim().eq_ignore_ascii_case(name)))
-        .collect()
 }
 
 /// A story in a few words, for the log.
@@ -770,10 +733,6 @@ impl Server {
     fn frame(&mut self) {
         for ev in self.host.poll() {
             self.guarded_event(ev);
-        }
-        match self.host.take_shared() {
-            (_, 0) => {}
-            (_, n) => log(&format!("mods: sent to {n} player{} without them", if n == 1 { "" } else { "s" })),
         }
         if let Some(id) = self.host.lobby_id().filter(|&id| self.lobby_id != Some(id)) {
             log(&format!("lobby: listed (session {id})"));
@@ -920,23 +879,11 @@ impl Server {
     /// An item given to a player: in a field this server runs, its bag check is told the source.
     fn credit_gift(&mut self, peer: Peer, item: (u8, u16), n: u8, what: &'static str) {
         if item.0 == 15 {
-            self.key_item_gained(peer, item.1, n as i32);
+            self.key_item_gained(peer, item.1, n);
         }
         if let Some(f) = self.conns.get(&peer).and_then(|c| c.field).and_then(|k| self.fields.get_mut(&k)) {
             for _ in 0..n {
                 f.credit_for(peer, vec![item], what, field::CREDIT_FRAMES);
-            }
-        }
-    }
-
-    /// What a script's exchange, or a class change's cost, took and gave, once their game has
-    /// made it (before its next report of what they carry).
-    fn credit_changes(&mut self, peer: Peer, changes: Vec<imoq_script::Change>) {
-        for (item, n) in changes {
-            if n > 0 {
-                self.credit_gift(peer, item, n as u8, "a script's exchange");
-            } else if item.0 == 15 {
-                self.key_item_gained(peer, item.1, n as i32);
             }
         }
     }
@@ -955,8 +902,6 @@ impl Server {
                 Some(mut h) => {
                     let t = self.tables.clone();
                     h.set_item_check(move |c, id| item_in_tables(&t, c, id));
-                    let (t, t2) = (self.tables.clone(), self.tables.clone());
-                    h.set_item_names(move |name| items_called(&t, name), move |c, id| item_name(&t2, c, id).map(str::to_string));
                     // (players' data in the database, milestone 9; its files if it can't be opened)
                     match self.store.script_data() {
                         Ok(d) => h.set_data_store(Box::new(d)),
@@ -1314,7 +1259,7 @@ impl Server {
             proto::K_STORY_FACTS => {
                 if let Some(o) = self.stories.get_mut(&peer) {
                     if proto::parse_story_facts(&data, &mut o.facts) == Some(proto::FACTS_CORE) {
-                        o.core_came();
+                        o.core = true;
                         if o.facts.unlisted {
                             o.banned = None; // (what their game says counts from here)
                         }
@@ -1325,7 +1270,7 @@ impl Server {
             proto::K_STORY_DONE => {
                 if let (Some((grp, ev, played)), Some(o), Some(events)) = (proto::parse_story_done(&data), self.stories.get_mut(&peer), self.events.clone()) {
                     let ctx = imoq_world::story::Ctx { world: &self.tables.world, parody: o.facts.parody };
-                    let theirs = o.take_sent(grp, ev);
+                    let sent = o.take_sent(grp, ev);
                     let unbanned = o.banned == Some((grp, ev));
                     if unbanned {
                         o.banned = None;
@@ -1343,11 +1288,11 @@ impl Server {
                         if let Some(v) = finished {
                             self.told_volume(peer, v);
                         }
-                    } else if theirs {
-                        // a member sharing the leader's story (or who did as it was sent): the step goes into theirs as played
+                    } else if sent && o.shares() {
+                        // a member sharing the leader's story: the step goes into theirs as played
                         let had = o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev));
                         if let Some(step) = step.filter(|_| !had) {
-                            let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::CatchUp };
+                            let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::Flags };
                             imoq_world::story::execute(&mut o.runner.story, &ctx, grp, ev, &step.actions, level);
                             log(&format!("story: player {peer} played their leader's {grp}.{ev}: theirs too"));
                             self.keep_story(peer);
@@ -1359,6 +1304,7 @@ impl Server {
                 }
             }
             proto::K_RANDOMIZER => self.randomizer_told(peer, &data),
+            proto::K_ROOM => self.slot_message(peer, &data),
             proto::K_STORY_INPUT => {
                 if let (Some((kind, a, b, v)), Some(o)) = (proto::parse_story_input(&data), self.stories.get_mut(&peer)) {
                     if kind == proto::INPUT_BORROW {
@@ -1421,14 +1367,7 @@ impl Server {
             }
             proto::K_CLASS if data.len() == 5 => {
                 if let Some(h) = &mut self.scripts {
-                    let changes = h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
-                    self.credit_changes(peer, changes);
-                }
-            }
-            proto::K_EXCHANGE if data.len() == 5 => {
-                if let Some(h) = &mut self.scripts {
-                    let changes = h.exchange_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
-                    self.credit_changes(peer, changes);
+                    h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
                 }
             }
             proto::K_INVENTORY => {
@@ -1708,7 +1647,7 @@ impl Server {
         // (gap 4) judged as the engine server's PC_CharacterCheck: the game's ranges, and the same
         // character as the one kept
         let before = had.then(|| unhex(&account.save)).flatten();
-        let judged = saves::check(&self.tables.equipment.added, &file, before.as_deref());
+        let judged = saves::check(&file, before.as_deref());
         let why = if !(proto::CHAR_FILE_MIN..=proto::CHAR_FILE_MAX).contains(&file.len()) {
             Some("the save isn't whole")
         } else if what == proto::UP_FIRST && had {
@@ -1729,22 +1668,19 @@ impl Server {
                 Ok(theirs) => {
                     account.save = hex(&file);
                     // (the story running here first: it may be ahead of the account's)
-                    let events = self.events.clone();
-                    let kept = match self.stories.get_mut(&peer) {
+                    let kept = match self.stories.get(&peer) {
                         _ if what == proto::UP_FIRST => None,
-                        // what their own game changes in it: key items, protects broken...
-                        Some(o) => {
-                            o.take_players(&theirs, events.as_deref());
-                            Some(o.runner.story.clone())
-                        }
-                        None => self.kept_story(&mut account).map(|mut kept| {
-                            kept.take_players(&theirs);
-                            kept
-                        }),
+                        Some(o) => Some(o.runner.story.clone()),
+                        None => self.kept_story(&mut account),
                     };
                     let story = match kept {
-                        Some(kept) => {
+                        Some(mut kept) => {
+                            // what their own game changes in it: key items, protects broken...
+                            kept.take_players(&theirs);
                             account.story = hex(&kept.capture());
+                            if let Some(o) = self.stories.get_mut(&peer) {
+                                o.runner.story = kept.clone();
+                            }
                             if kept != theirs && what != proto::UP_AUTO {
                                 log(&format!("characters: {name}'s save has a story of its own ({}): the server keeps its own ({})", story_summary(&theirs), story_summary(&kept)));
                             }
@@ -1806,7 +1742,7 @@ impl Server {
             }
             Ok(t) => {
                 let Some(o) = self.stories.get_mut(&peer) else { return };
-                o.take_players(&t, self.events.as_deref());
+                o.runner.story.take_players(&t);
                 o.runner.story.clone()
             }
             Err(e) => {
@@ -1910,9 +1846,6 @@ impl Server {
             }
             f.reported.insert(peer, s.pos);
             c.field = Some(key);
-            for (g, until) in c.gifts.drain(..).filter(|g| g.1 > self.frame) {
-                f.credit_for(peer, g.any_of, g.why, (until - self.frame).div_ceil(FRAMES_PER_STEP));
-            }
             log(&format!("{} is in {} ({} there)", c.name, f.name(), f.players.len()));
             // what their story's steps made here before the field opened
             let held = self.stories.get_mut(&peer).map(|o| std::mem::take(&mut o.held_entries)).unwrap_or_default();
@@ -1990,8 +1923,6 @@ impl Server {
         if let Some(key) = c.field.take() {
             if let Some(f) = self.fields.get_mut(&key) {
                 let room = f.rooms.get(&peer).copied();
-                // (G22.29's Resurrect, sent as a member went from floor 3 to the leader's 0, was taken back)
-                c.gifts.extend(f.gifts_left(peer).into_iter().map(|(g, left)| (g, self.frame + left * FRAMES_PER_STEP)));
                 f.leave(peer);
                 log(&format!("{} left {} ({} there)", c.name, f.name(), f.players.len()));
                 // a dungeon floor's peer runs nothing for them now (the room may be another copy's)
@@ -2208,7 +2139,7 @@ impl Server {
             Some(&proto::TRADE_OFFER) => {
                 let key = |p: Peer| self.conns.get(&p).and_then(|c| c.key.clone());
                 self.offers.retain(|o| (o.from, o.to) != (peer, to));
-                if let (Some((want, give)), Some(from_key)) = (saves::parse_offer(&self.tables.equipment.added, d), key(peer)) {
+                if let (Some((want, give)), Some(from_key)) = (saves::parse_offer(d), key(peer)) {
                     self.offers.push(Offer { from: peer, to, from_key, want, give });
                 }
             }
@@ -2397,15 +2328,15 @@ impl Server {
         }
     }
 
-    /// A key item a player got (or a script took: below 0) outside the events: in their story here at once (its steps ask for
+    /// A key item a player got outside the events: in their story here at once (its steps ask for
     /// them), not only with their next save.
-    fn key_item_gained(&mut self, peer: Peer, id: u16, more: i32) {
+    fn key_item_gained(&mut self, peer: Peer, id: u16, more: u8) {
         let story = match self.stories.get_mut(&peer) {
             Some(o) => Some(&mut o.runner.story),
             None => self.conns.get_mut(&peer).and_then(|c| c.story.as_mut()),
         };
         if let Some(st) = story {
-            let n = (st.key_item(id as i32) + more).clamp(0, 99);
+            let n = (st.key_item(id as i32) + more as i32).min(99);
             st.set_key_item(id as i32, n);
             log(&format!("story: player {peer}'s key item {id} now {n}"));
         }
@@ -2508,13 +2439,7 @@ impl Server {
     /// Whose story a player follows: their party's leader's in a field or dungeon (both there),
     /// else their own.
     fn story_owner(&self, peer: Peer) -> Peer {
-        // (where they stand, told only once a place is up and no scene plays; or where their game's story
-        // says it is, from the first moment of the load: G313.14 takes the party from a town to the boss,
-        // and the member's load went through without the leader's scenes)
-        let in_field = |p: Peer| {
-            self.conns.get(&p).and_then(|c| c.state).is_some_and(|s| s.area == 1 || s.area == 2)
-                || self.stories.get(&p).is_some_and(|o| o.core && (o.facts.area == 1 || o.facts.area == 2))
-        };
+        let in_field = |p: Peer| self.conns.get(&p).and_then(|c| c.state).is_some_and(|s| s.area == 1 || s.area == 2);
         // (their game already loading a town: where they stand is told only once it's up, and their
         // load would wait there for phases of the leader's, who isn't coming: 30 s)
         let to_town = self.stories.get(&peer).is_some_and(|o| o.core && o.facts.area == 0);
@@ -2620,14 +2545,14 @@ impl Server {
         // a member following from now: the notes its leader's runner sent at the place the leader
         // is (the member is on its way there, or there behind it), so its game plays them too
         for (q, l) in joined {
-            let (place, notes) = self.stories.get(&l).map(|o| (o.ev_place, o.place_notes.clone())).unwrap_or_default();
+            let notes = self.stories.get(&l).map(|o| o.place_notes.clone()).unwrap_or_default();
             let steps = notes.iter().filter(|n| n.0.is_some()).count();
             if steps > 0 {
                 log(&format!("story: player {q} gets the {steps} step(s) player {l}'s story played where they are"));
             }
             for (step, m) in notes {
                 if let (Some((grp, ev)), Some(f)) = (step, self.stories.get_mut(&q)) {
-                    f.sent(grp, ev, place);
+                    f.sent(grp, ev);
                     if let Some(st) = events.scripts.get(&(grp as usize)).and_then(|s| s.steps.get(ev)) {
                         let gains = imoq_world::story::gains(&st.actions);
                         self.credit_gains(q, grp, ev, &gains);
@@ -2732,11 +2657,6 @@ impl Server {
                     let label = events.scripts.get(&(*grp as usize)).map_or("", |s| s.label.as_str());
                     log(&format!("story: player {p}'s {grp}.{ev} ({label}) plays{} for {to:?}", if *waits { ", waiting for it" } else { "" }));
                     self.pending_effects.push((p, *grp, *ev, effects.clone()));
-                    // (the gate's words: seen once, as in the game: 23.9 may open any number of times)
-                    let asks = events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)).is_some_and(|st| st.conditions.iter().any(|c| c.tag == 0xC));
-                    if let Some(o) = self.stories.get_mut(&p).filter(|_| asks) {
-                        o.words = None;
-                    }
                 }
                 let m = story::note_message(n, &facts);
                 if let Some(o) = self.stories.get_mut(&p) {
@@ -2747,7 +2667,7 @@ impl Server {
                 }
                 for &q in &to {
                     if let (imoq_world::story_runner::Note::Step { grp, ev, .. }, Some(f)) = (n, self.stories.get_mut(&q)) {
-                        f.sent(*grp, *ev, story::note_place(&facts));
+                        f.sent(*grp, *ev);
                         if events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)).is_some_and(|st| imoq_world::story::begins_banned(&st.actions)) {
                             f.banned = Some((*grp, *ev));
                         }
@@ -2933,21 +2853,12 @@ impl Server {
         }
         let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else {
             log(&format!("story: player {peer}'s {grp}.{ev} gives {gains:?} outside a field run here: their game's"));
-            // (between two floors, the gift comes in the next: a short while only, as in a town it's theirs already)
-            let until = self.frame + field::CREDIT_FRAMES * FRAMES_PER_STEP;
-            if let Some(c) = self.conns.get_mut(&peer) {
-                for &(cat, id, num) in gains {
-                    for _ in 0..num.clamp(0, 99) {
-                        c.gifts.push((field::Credit { any_of: vec![(cat as u8, id as u16)], until: 0, why: field::EVENT_GIFT }, until));
-                    }
-                }
-            }
             return;
         };
         let Some(f) = self.fields.get_mut(&key) else { return };
         for &(cat, id, num) in gains {
             for _ in 0..num.min(99) {
-                f.credit_for(peer, vec![(cat as u8, id as u16)], field::EVENT_GIFT, field::STORY_CREDIT_FRAMES);
+                f.credit_for(peer, vec![(cat as u8, id as u16)], "an event", field::STORY_CREDIT_FRAMES);
             }
         }
         log(&format!("story: player {peer}'s {grp}.{ev} gives {gains:?}: credited in {}", f.name()));
@@ -3010,14 +2921,6 @@ fn main() {
         return; // (it could start; the data folder and the port are the running server's)
     }
     log(&format!("tables: {} skills, {} enemies, {} bosses", tables.skills.len(), tables.enemies.len(), tables.bosses.len()));
-    let added = &tables.equipment.added;
-    if !added.weapons.is_empty() {
-        let names: Vec<&str> = added.weapons.values().filter_map(|w| w.name.as_deref()).collect();
-        log(&format!("weapons from mods: {}: {}", names.len(), names.join(", ")));
-    }
-    for n in &added.notes {
-        log(&format!("weapons from mods: {n}"));
-    }
     let store = match Store::open(&args.data) {
         Ok(s) => s,
         Err(e) => {
@@ -3060,37 +2963,6 @@ fn main() {
 }
 
 impl Server {
-    /// The mods made ready to send, if they can be. A game that got them has its own fingerprint (they're
-    /// folders there): taken from then on too.
-    fn shared_mods(args: &Args, content: Option<&mut content::Content>) -> Option<imoq_net::share::Share> {
-        let with = content::of(&args.base, &args.mods)?.fingerprints.swap_remove(0);
-        let (share, notes) = match share::pack(&args.mods, &with, args.mod_sharing_speed * 1000) {
-            Ok(s) => s,
-            Err(why) => {
-                log(&format!("mods can't be sent to players: {why}. Players put them in themselves"));
-                return None;
-            }
-        };
-        for n in notes {
-            log(&format!("mods for players: {n}"));
-        }
-        let mut share = share?;
-        let content = content?;
-        if args.content_id.is_some() {
-            // (a player hosting: the mods by the names they have there, if these are all of them)
-            if share.mods.split(", ").count() != content.mods.len() {
-                log("mods can't be sent to players: one is a zip of packed files. Players put them in themselves");
-                return None;
-            }
-            share.mods = content.mods.join(", ");
-        }
-        if !content.fingerprints.contains(&with) {
-            content.fingerprints.push(with);
-        }
-        log(&format!("mods for players without them: {} ({:.1} MB), at up to {} KB a second", share.mods, share.archive.len() as f64 / 1e6, args.mod_sharing_speed));
-        Some(share)
-    }
-
     fn new(tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
         let id = server_id(&args.data);
         let cfg = HostConfig { name: args.name.clone(), build: ONLINE_BUILD, max_guests: args.max_players, ..Default::default() };
@@ -3105,7 +2977,7 @@ impl Server {
         }
         // The same online build, and (8b) the same game data: the base and the mods' shared files
         // (a player's game reading other tables than the server's would show other numbers).
-        let mut content = match &args.content_id {
+        let content = match &args.content_id {
             // (what it plays with may be nothing a server reads: packed archives, an --assets folder)
             Some(id) => Some(content::Content { fingerprints: vec![id.clone()], mods: args.content_mods.split(", ").filter(|m| !m.is_empty()).map(str::to_string).collect() }),
             None => content::of(&args.base, &args.mods),
@@ -3114,9 +2986,6 @@ impl Server {
             Some(c) => log(&format!("content {:.12}: mods players must have: {}{}", c.fingerprints[0], if c.mods.is_empty() { "none".into() } else { c.mods.join(", ") }, if args.any_content { " (not checked: --any-content)" } else { "" })),
             None => log("content: the base has no SYSTEM.CNF: players' game data isn't checked"),
         }
-        // Players without the mods can get them here (share.rs).
-        let share = if args.mod_sharing && !args.mods.is_empty() { Self::shared_mods(&args, content.as_mut()) } else { None };
-        host.set_share(share, random_id());
         // (gap 1) listed on a lobby server, as the engine server is: The World's sign-in lists it
         if let Some(lobby) = &args.lobby {
             let listing = Listing {
