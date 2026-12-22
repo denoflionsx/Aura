@@ -16,8 +16,7 @@ location IDs and Archipelago connection. Only its game layer (`DotHackInterface.
 - A lost connection, a restart or an older save never loses or doubles an item.
 - Works the same alone, hosting, in a party and on a dedicated server.
 
-**Not goals:** running a world without an outside client, replacing Aura's built-in Archipelago support, or
-general remote control of the game.
+**Not goals:** running a world without an outside client, or general remote control of the game.
 
 ## Terms
 
@@ -35,8 +34,8 @@ general remote control of the game.
 
 - The proposed port is 47271 (TCP), at `ws://127.0.0.1:47271/randomizer`.
 - If the port is taken, the server logs it and runs without the API.
-- The game always plays through a server, so playing alone works too: the game passes the setting to the server
-  it starts.
+- Hosting starts a server on the player's PC, and the game passes the setting to it. Playing alone doesn't start one
+  today; with this setting on, it would, for that PC only.
 - A browser or phone player can use it only through a dedicated server, because neither runs a server of its own.
 
 ## Security
@@ -99,7 +98,6 @@ client                          server
 | `unbound` | a save that belongs to no seed |
 | `bound` | bound to this `world`, `seed` and `slot`; `state` follows at once |
 | `other` | bound to another seed: nothing is reported or changed |
-| `room` | plays Aura's built-in Archipelago support: nothing is reported or changed |
 
 When the player loads another save, the server sends `{"type": "save", "save": {...}}` with its status.
 
@@ -162,8 +160,8 @@ are sent whole.
 - **Timing:** changes are sent within half a second. Several may come together.
 - **Older saves:** loading one sends `state` with lower numbers. The client keeps what it already told Archipelago, and
   gives again from `applied`.
-- **Parties:** story steps count for a member while they play the leader's story, as with the built-in support. Each
-  player's client sees only its own player.
+- **Parties:** story steps count for a member while they play the leader's story. Each player's client
+  sees only its own player.
 
 ## Rules
 
@@ -336,11 +334,12 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 | Server's story copy | Already holds events, Word Lists, key items, members, servers and mail. Needs change detection, `skip`, and to be told of gifts. |
 | Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. |
 | Game | Rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the question before binding. |
+| Playing alone | Start a server for this PC only, in no lobby, when the setting is on. |
 | Save | A new section in the save extension: binding, `applied`, rules, counter bases, `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
 
-It belongs on the `online` branch, since it isn't tied to Aura's own Archipelago world.
+It belongs on the `online` branch, with the server.
 
 ## Phases
 
@@ -359,7 +358,7 @@ It belongs on the `online` branch, since it isn't tied to Aura's own Archipelago
 - A gift received inside a server's field stays in the bag.
 - With the client closed, locked servers and members stay locked.
 - Two players in a party, each with a client: neither sees or gets anything of the other's.
-- A save bound to another seed, or to the built-in support, is left alone.
+- A save bound to another seed is left alone.
 - Vol. 1 is played from a new game to Skeith with a real Archipelago room and the author's client.
 
 ## Open questions
@@ -376,4 +375,3 @@ It belongs on the `online` branch, since it isn't tied to Aura's own Archipelago
 
 1. Should a bound save stop at the end of its volume? The PINE experiment does that.
 2. Does the PINE experiment (Aura answering the client's PINE calls itself) get finished for use in the meantime, or dropped for this?
-3. Should the built-in Archipelago support move onto the same game messages later, so there is one way to give items?
