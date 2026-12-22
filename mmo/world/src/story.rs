@@ -102,6 +102,15 @@ pub fn gains(actions: &[Command]) -> Vec<(i32, i32, i32)> {
         .collect()
 }
 
+/// The key items a step gives Kite or takes from him (0x5d, 0x5e, 0x5f): the story's own counts.
+pub fn key_items(actions: &[Command]) -> impl Iterator<Item = i32> + '_ {
+    actions
+        .iter()
+        .filter(|c| c.kind == imoq_data::events::Kind::Action && matches!(c.tag, 0x5d..=0x5f))
+        .filter(|c| arg(c, "code") == 0 && arg(c, "category") == 15)
+        .map(|c| arg(c, "id"))
+}
+
 /// The items the event scripts want of Kite, and the events that do: a step waits for him to hold
 /// one (condition 33) or takes one from him (0x5f). By item code (category << 16 | id).
 pub fn wanted_items(events: &Events) -> std::collections::BTreeMap<i32, Vec<i32>> {
