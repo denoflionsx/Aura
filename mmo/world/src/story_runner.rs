@@ -238,7 +238,10 @@ impl Runner {
                 None if facts.phase < 0 => break,
                 None => {
                     let w = self.story.event_word(grp);
-                    let skip = w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
+                    let done = |g| self.story.event_word(g) >> COMPLETE & 1 != 0;
+                    // (evmng.cpp eventSub: SIGN-02 to SIGN-05 wait for Vol. 3's M304, in the same cathedral)
+                    let waits = (165..=168).contains(&grp) && done(203) && !done(204);
+                    let skip = waits || w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
                     let script = events.scripts.get(&(grp as usize));
                     match script {
                         Some(sc) if !skip && check_open(&self.story, ctx, facts, &CurrentOpen::default(), grp, -1, &sc.header) => (0, CurrentOpen::default()),

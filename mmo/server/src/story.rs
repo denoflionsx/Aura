@@ -18,6 +18,9 @@ use imoq_world::story::{execute_held, step_bit, Ctx, Effect, Facts, Level};
 use imoq_world::story_runner::{Note, Runner};
 use std::collections::VecDeque;
 
+/// How long the Chaos Gate's words wait for the story to look (it doesn't while a step plays).
+const WORDS_FRAMES: u32 = imoq_world::FRAMES_PER_SECOND;
+
 /// One player's story as the server runs it.
 pub struct Owner {
     pub runner: Runner,
@@ -26,6 +29,10 @@ pub struct Owner {
     pub core: bool,
     /// Actions their game tried, each for one pass: (num, target type bits, target story id).
     pub operates: VecDeque<(i32, i32, i32)>,
+    /// The Chaos Gate's words they last entered: kept apart from the facts (the next report, often
+    /// here before a frame has looked, has none). Until a step that asks for them opens, they go
+    /// elsewhere, or `WORDS_FRAMES` have gone: the words, their area and server, the frames left.
+    pub words: Option<([i32; 3], (i32, i32), u32)>,
     /// Whose story they follow while it isn't their own (a party's leader in a field or dungeon),
     /// and whether they share it: at the leader's progress when they began following, the
     /// leader's steps go into their own story as their game plays them; not, they borrow it
@@ -78,7 +85,7 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(story: Story) -> Owner {
-        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, agreed: None, expected: VecDeque::new(), late: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), words: None, follows: None, agreed: None, expected: VecDeque::new(), late: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
     }
 
     /// Following `leader` (whose story is `theirs`) from now, or no one: shares when in its chapter,
@@ -210,6 +217,15 @@ impl Owner {
         Some((pos, dirc))
     }
 
+    /// A report of the core facts came: the gate's words in it are kept for the story to see.
+    pub fn core_came(&mut self) {
+        self.core = true;
+        if self.facts.words.iter().all(|&w| w >= 0) {
+            self.words = Some((self.facts.words, (self.facts.area, self.facts.server), WORDS_FRAMES));
+        }
+        self.facts.words = [-1; 3];
+    }
+
     /// The facts for this frame's pass: the last reported, with the next action tried (while a
     /// step plays the actions wait: the game's thread is inside it).
     pub fn frame_facts(&mut self) -> Facts {
@@ -221,6 +237,10 @@ impl Owner {
                 f.operate_set = num;
                 f.target = (num == 9 && code >= 0).then_some((t, code));
             }
+        }
+        self.words = self.words.filter(|w| w.1 == (f.area, f.server) && w.2 > 0).map(|w| (w.0, w.1, w.2 - 1));
+        if let Some((words, ..)) = self.words {
+            f.words = words;
         }
         f
     }
@@ -303,6 +323,25 @@ mod tests {
         o.banned = Some((3, 5));
         o.settling = None;
         assert!(o.unlisted());
+    }
+
+    #[test]
+    fn gate_words_outlast_the_next_report() {
+        let mut o = Owner::new(Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap());
+        let report = |o: &mut Owner, area, words| {
+            (o.facts.area, o.facts.words) = (area, words);
+            o.core_came();
+        };
+        report(&mut o, 0, [8, 21, 34]);
+        report(&mut o, 0, [-1; 3]); // (before a frame looked)
+        assert_eq!(o.frame_facts().words, [8, 21, 34]);
+        for _ in 1..WORDS_FRAMES {
+            o.frame_facts();
+        }
+        assert_eq!(o.frame_facts().words, [-1; 3], "not for ever");
+        report(&mut o, 0, [8, 21, 34]);
+        report(&mut o, 1, [-1; 3]);
+        assert_eq!(o.frame_facts().words, [-1; 3], "not in the field they lead to");
     }
 
     #[test]
