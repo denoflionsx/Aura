@@ -311,6 +311,9 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
         args.push_back("--mods");
         args.push_back(fs::absolute(m, ec).u8string());
     }
+    if (!g_assets.empty()) {
+        args.push_back("--no-mod-sharing"); // (a whole unpacked disc: not ours to hand out)
+    }
 #ifdef IMOQ_HAVE_ASSETS
     // The game data players must have: what this game says it plays with, packed files and all.
     const assets::ContentId content = assets::content_id();
