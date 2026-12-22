@@ -59,6 +59,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
 int PC_EventGroupExists(int grp); // evmng.cpp: whether a script group has a script
 void PC_NetLeadFloors();     // net_presence.cpp
+void PC_NetLootBeforeStory(); // net_enemies.cpp: items the server gave, into the bag now
 void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
 int PC_NetMemberIs(ccChar* c); // net_members.cpp
 int PC_CastOf(int id);
@@ -468,6 +469,9 @@ int PC_StoryNext(int* grp, int* ev)
     }
     *grp = g_queue[0].grp;
     *ev = g_queue[0].ev;
+    if (story_mode() >= 0) {
+        PC_NetLootBeforeStory();
+    }
     static int tried_grp = -1, tried_ev = -1, tried_phase = -9;
     int phase = eventMng->GetEnablePhase();
     if (*grp != tried_grp || *ev != tried_ev || phase != tried_phase) {

@@ -18,6 +18,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: a crash in towns after changing weapons with another player using the same one nearby.
 - Fixed: party members losing a story step on servers when the leader moved on or left first.
 - Fixed: story lines at the Chaos Gate not playing on servers, such as Kite's about too few Virus Cores.
+- Fixed: quest items staying in the bag on servers after the story used them, such as Piros's remedies.
 - Fixed: Kyvia fights on servers could stop, with ailments coming back again and again or Kite unable to act. Ailments also stay gone after a boss is beaten.
 - Fixed: on servers, Data Bugs took ten times the damage they should and could be killed by hits. They need a Data Drain, as offline.
 
