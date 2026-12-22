@@ -21,6 +21,7 @@
 #include "net/online_build.h"
 #include "net/online.h"
 #include "profile.h"
+#include "ps2/infection_ap.h"
 #include "ps2/pine_server.h"
 #ifdef IMOQ_BUILD_GAME
 extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
@@ -273,7 +274,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders" || key == "title-logo" || key == "holiday" || key == "discord" || key == "mod-updates" || key == "mod-updates-off" || key == "randomizer-api") {
+        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders" || key == "title-logo" || key == "holiday" || key == "discord" || key == "mod-updates" || key == "mod-updates-off" || key == "archipelago-infection" || key == "randomizer-api") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {
@@ -1655,6 +1656,7 @@ int main(int argc, char** argv)
     imoq_game_register(&game);
     imoq_set_game(&game);
     const bool automated = args.frames >= 0 || ps2::deterministic() || std::getenv("IMOQ_INPUT");
+    ps2::infection_ap_start(); // (Archipelago-Infection's client: port/ps2/infection_ap.h)
     host::discord::start(automated); // (the player's status on Discord)
     host::mod_updates::start(automated); // (mods' own update checks)
     host::mod_link::start(automated, host::to_front); // (the website's Add to Aura)

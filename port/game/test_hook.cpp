@@ -77,6 +77,16 @@ void* SaveAt(uint32_t offset, uint32_t n)
     return &g_zero;
 }
 
+} // namespace
+
+// port/game/infection_ap.cpp reads the same layout at its own address.
+void* PC_Ps2SaveAt(uint32_t offset, uint32_t n)
+{
+    return SaveAt(offset, n);
+}
+
+namespace {
+
 [[maybe_unused]] const bool mapped = [] {
     pine::map(kHookVa, sizeof(imoq::TestHook), HookAt);
     pine::map(kPadVa, sizeof(ccPadInject), PadAt);

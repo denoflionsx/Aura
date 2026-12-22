@@ -549,6 +549,16 @@ static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 ccMenuCtrl* ccMenu;
 
 static ccMenuList menuList[std::size(menuElementData)];
+ccMenuList* PC_MenuList(int n) // port/game/infection_ap.cpp: the shop's kind and cursor
+{
+    return &menuList[std::clamp(n, 0, static_cast<int>(std::size(menuList)) - 1)];
+}
+bool PC_InfectionKeyTrades(); // ... Archipelago-Infection has key items on offer
+// A partner's offer the trade menus show: not a key item, as in retail.
+static bool OfferShown(const ccItemList* il)
+{
+    return il->category >= 0 && (il->category != 15 || PC_InfectionKeyTrades()) && il->id >= 0;
+}
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
 // merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-64).
@@ -17833,7 +17843,7 @@ void ccMenuCtrl::Disp()
                 int n = 0;
                 for (int i = 0; i < (trader_offers ? 3 : 16); i++) {
                     ccItemList* il = trader_offers ? trader_offers[i] : &tsil[i];
-                    if (il->category >= 0 && il->category != 15 && il->id >= 0 && (!trader_offers || TpcTradeSW(saveData, trader - 66, i))) {
+                    if (trader_offers ? il->category >= 0 && il->category != 15 && il->id >= 0 && TpcTradeSW(saveData, trader - 66, i) : OfferShown(il)) {
                         ts[n++] = (short)i;
                     }
                 }
@@ -18176,7 +18186,7 @@ void ccMenuCtrl::Disp()
                     il = tsil;
                     for (i = 0; i < 16; il++, i++) {
                         ts[i] = -1;
-                        if (il->category >= 0 && il->category != 15 && il->id >= 0) {
+                        if (OfferShown(il)) {
                             ts[tsn] = i;
                             tsn++;
                         }
@@ -18476,7 +18486,7 @@ void ccMenuCtrl::Disp()
                     il = tsil;
                     for (i = 0; i < std::ssize(ts); i++) {
                         ts[i] = -1;
-                        if (il->category >= 0 && il->category != 15 && il->id >= 0) {
+                        if (OfferShown(il)) {
                             ts[tsn] = i;
                             tsn++;
                         }
@@ -19302,7 +19312,7 @@ void ccMenuCtrl::Disp()
                         il = tsil;
                         for (i = 0; i < std::ssize(ts); i++) {
                             ts[i] = -1;
-                            if (il->category >= 0 && il->category != 15 && il->id >= 0) {
+                            if (OfferShown(il)) {
                                 ts[tsn] = i;
                                 tsn++;
                             }

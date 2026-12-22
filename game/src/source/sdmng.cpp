@@ -1220,6 +1220,9 @@ ccSaveDataEx* saveDataEx;
 static char ccsNameList[21][32];
 static char spcNameList[20][24];
 
+bool PC_InfectionSave(); // port/game/infection_ap.cpp: a save that plays Archipelago-Infection
+void PC_InfectionNewGame(ccSaveData* data);
+
 void ccSaveData::Init(int flag)
 {
     int i;
@@ -1443,6 +1446,7 @@ void ccSaveData::Init(int flag)
                 raceRankFlag[i][j] = 0;
             }
         }
+        PC_InfectionNewGame(this);
         saveDataEx->ClearFlag();
         if (this == saveData) {
             ccSyncExtensionToSave();
@@ -1585,9 +1589,10 @@ void ccSaveData::Init(int flag)
         char* nl;
         int j;
 
-        const bool stay = !next_volume && ccSaveBetweenVolumes(this);
-        volumeNum = stay ? clearFlag : ccGetVolumeFromClearFlag(clearFlag);
-        PC_AskNextVolume(1); // (on the desktop, when it stays)
+        const bool infection = PC_InfectionSave();
+        const bool stay = infection || (!next_volume && ccSaveBetweenVolumes(this));
+        volumeNum = infection ? kMinVolume : stay ? clearFlag : ccGetVolumeFromClearFlag(clearFlag);
+        PC_AskNextVolume(!infection);
         const int first_event = clearFlag * imoq::kEventBankStride;
         const bool start_volume = !stay && clearFlag >= 1 && clearFlag < kMaxVolume && !(eventFlag[first_event] & imoq::kEventCompleteBit);
         if (start_volume) {

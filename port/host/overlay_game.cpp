@@ -4,6 +4,7 @@
 #include "include/pc_loc.h"
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
+#include "ps2/infection_ap.h"
 #include "ps2/ui_state_host.h"
 #include "imgui.h"
 
@@ -22,6 +23,7 @@ struct PickupToast {
     std::string text;
     double t0;
     int notice = 0;
+    unsigned rgb = 0x8CFF8C;
 };
 std::vector<PickupToast> g_pickup_toasts;
 constexpr double kToastLife = 3.0;
@@ -43,6 +45,9 @@ bool pickup_toasts_update()
     }), g_pickup_toasts.end());
     if (notice && line[0]) {
         g_pickup_toasts.push_back({ line, -1.0, notice });
+    }
+    for (ps2::ApNotice& a : ps2::take_ap_notices()) { // (Archipelago-Infection's messages: port/ps2/infection_ap.h)
+        g_pickup_toasts.push_back({ std::move(a.text), -1.0, IMOQ_NOTICE_ACTION, a.rgb });
     }
     while (g_pickup_toasts.size() > 5) {
         g_pickup_toasts.erase(g_pickup_toasts.begin());
@@ -78,7 +83,7 @@ void draw_pickup_toasts()
         ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing
             | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin(id, nullptr, f)) {
-            ImGui::TextColored(ImVec4(0.55f, 1.0f, 0.55f, 1.0f), "%s", t.text.c_str());
+            ImGui::TextColored(ImVec4((t.rgb >> 16 & 255) / 255.0f, (t.rgb >> 8 & 255) / 255.0f, (t.rgb & 255) / 255.0f, 1.0f), "%s", t.text.c_str());
             if (!target) {
                 y -= ImGui::GetWindowHeight() + px(4);
             }

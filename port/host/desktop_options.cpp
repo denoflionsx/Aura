@@ -136,6 +136,9 @@ const std::vector<IniRow>& Ini_Rows(int page)
             }, false, TRGN("options.room_changes_hint", "Set the speed of room transitions.") },
         };
 #ifndef __EMSCRIPTEN__
+#ifndef __ANDROID__
+        options.push_back(Ini_Toggle(TRGN("options.infection_archipelago", "Infection Archipelago"), "archipelago-infection", {}, true));
+#endif
         options.push_back({ TRGN("options.name", "Name"), "name", {}, false, {} });
         if (discord::available()) {
             options.push_back({ TRGN("options.discord_status", "Discord status"), "discord", {

@@ -52,6 +52,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: Kyvia fights on servers stopping, with ailments that kept coming back or Kite unable to act. Ailments stay gone after a boss is beaten.
 - Fixed server boss fights: crashes, stuck attack names, stray brothers.
 - Fixed: on servers, Data Bugs took ten times the damage they should and could be killed by hits. They need a Data Drain, as offline.
+- New: works with the Archipelago-Infection randomizer's client (Aura Settings, Game).
 
 ## 2026-12-21
 - New: Obsidian has a quest log (O) and a quest tracker. Mods can read quests.

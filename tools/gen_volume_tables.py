@@ -31,6 +31,13 @@ UNITS = {
     'itemlist': ['ItemBoxList', 'idolItemList', 'idolSubItemList'],
     'fetbl': ['feTbl'],
 }
+# Asked first: an Archipelago-Infection save's own lists (port/game/infection_ap.cpp), or null.
+FIRST = {
+    'itemShopItemList': 'PC_InfectionShops(0)',
+    'equipShopItemList': 'PC_InfectionShops(1)',
+    'magicShopItemList': 'PC_InfectionShops(2)',
+    'spcDefTradeList': 'PC_InfectionPartyTrades()',
+}
 BEGIN = '// ---- Vol. 1-3 tables (tools/gen_volume_tables.py: generated, edit the volN_ tables in mods) ----'
 END = '// ---- end of the Vol. 1-3 tables ----'
 
@@ -191,6 +198,10 @@ def generate(unit):
         lines.append(f'// {name} for the current volume (volumeNum): its own if it had one in retail, else the next one\'s.')
         lines.append(f'{ret} {name}Vol()')
         lines.append('{')
+        if name in FIRST:
+            lines.append(f'    if (auto infection = {FIRST[name]}) {{')
+            lines.append('        return infection;')
+            lines.append('    }')
         lines.append('    switch (volumeNum) {')
         for vol in (1, 2, 3):
             pick = next((v for v in range(vol, 4) if name in copies[v]), None)

@@ -47,6 +47,10 @@ typedef struct imoq_game_hooks {
     void (*ui_state)(struct imoq_ui_state* out);
     /* port/ps2/presence.cpp: what the player's Discord status says */
     void (*presence)(struct imoq_presence* out);
+    /* port/ps2/libgraph.cpp, each buffer swap: Archipelago-Infection's client (port/ps2/infection_ap.h) */
+    void (*infection_poll)(void);
+    /* ... and the `n` bytes at a PS2 address of Infection (US), on the PINE server's threads */
+    unsigned char* (*infection_memory)(unsigned int va, unsigned int n, bool write);
 } imoq_game_hooks;
 
 /* The game's (port/game/game_hooks.cpp) or the self test's: fills in its hooks. */
@@ -65,6 +69,9 @@ void imoq_appearance_poll(void);
 void imoq_drain_poll(void);
 void imoq_debug_items_poll(void);
 void imoq_randomizer_poll();
+void imoq_infection_poll(void);
+int imoq_infection_there(void); /* 0 without the hooks */
+unsigned char* imoq_infection_memory(unsigned int va, unsigned int n, bool write);
 void imoq_body_change(int id);
 int imoq_body_change_pending(void);
 void imoq_look_set(const int* look);

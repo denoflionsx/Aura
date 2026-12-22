@@ -80,6 +80,23 @@ void imoq_debug_items_poll()
     }
 }
 
+void imoq_infection_poll()
+{
+    if (HOOK(infection_poll)) {
+        g_game->infection_poll();
+    }
+}
+
+int imoq_infection_there()
+{
+    return HOOK(infection_memory) ? 1 : 0;
+}
+
+unsigned char* imoq_infection_memory(unsigned int va, unsigned int n, bool write)
+{
+    return g_game->infection_memory(va, n, write);
+}
+
 void imoq_body_change(int id)
 {
     if (HOOK(body_change)) {

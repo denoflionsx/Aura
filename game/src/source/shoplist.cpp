@@ -157,6 +157,9 @@ int* vol3_equipShopItemList[imoq::kServerCount] = {
 // itemShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
 decltype(&itemShopItemList[0]) itemShopItemListVol()
 {
+    if (auto infection = PC_InfectionShops(0)) {
+        return infection;
+    }
     switch (volumeNum) {
     case 1:
         return vol1_itemShopItemList;
@@ -169,6 +172,9 @@ decltype(&itemShopItemList[0]) itemShopItemListVol()
 // equipShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
 decltype(&equipShopItemList[0]) equipShopItemListVol()
 {
+    if (auto infection = PC_InfectionShops(1)) {
+        return infection;
+    }
     switch (volumeNum) {
     case 1:
         return vol1_equipShopItemList;
@@ -183,6 +189,9 @@ decltype(&equipShopItemList[0]) equipShopItemListVol()
 // magicShopItemList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
 decltype(&magicShopItemList[0]) magicShopItemListVol()
 {
+    if (auto infection = PC_InfectionShops(2)) {
+        return infection;
+    }
     switch (volumeNum) {
     case 1:
         return vol1_magicShopItemList;

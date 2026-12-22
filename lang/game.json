@@ -228,6 +228,7 @@
   "options.import": "Import",
   "options.import_hint": "Add another region on restart.",
   "options.in_season": "In season",
+  "options.infection_archipelago": "Infection Archipelago",
   "options.inner_hint": "Ignore small stick movements.",
   "options.instant": "Instant",
   "options.interpolate": "Interpolation",

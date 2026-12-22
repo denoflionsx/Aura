@@ -56,6 +56,8 @@ extern "C" void PC_OverlayLoaded(bool world);
 const imoq::TestWorldHooks* PC_TestWorldHooks();
 void PC_RefreshLayerScreens();
 void PC_LeaveWorld();
+void PC_InfectionOverlay(GameOverlay overlay); // port/game/infection_ap.cpp
+bool PC_InfectionSave(); // ... a save that plays Archipelago-Infection
 
 static void ccThMotherDelete(void* data);
 static void ccSetupDemo();
@@ -370,7 +372,7 @@ int ccGetVolumeFromSave(const ccSaveData* save)
 void ccSyncVolumeFromSave()
 {
     if (saveData) {
-        volumeNum = ccGetVolumeFromSave(saveData);
+        volumeNum = PC_InfectionSave() ? kMinVolume : ccGetVolumeFromSave(saveData);
     }
 }
 
@@ -618,6 +620,7 @@ void ccLoadOverlay(GameOverlay overlay)
     // Keep the original one-frame handoff between overlays.
     ccBreathThread(1);
     sWorldLoaded = world;
+    PC_InfectionOverlay(overlay);
     if (world) {
         ccTestWorld = PC_TestWorldHooks();
     }

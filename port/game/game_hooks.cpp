@@ -28,6 +28,8 @@ void game_give_item(int category, int id, int count);
 int game_scene_report(char* buf, int size); // scene_report.cpp
 void game_ui_state(struct imoq_ui_state* out); // ui_state.cpp
 void game_presence(struct imoq_presence* out); // presence.cpp
+void game_infection_poll(); // infection_ap.cpp
+unsigned char* game_infection_memory(unsigned int va, unsigned int n, bool write);
 
 extern "C" void imoq_game_register(imoq_game_hooks* h)
 {
@@ -57,4 +59,6 @@ extern "C" void imoq_game_register(imoq_game_hooks* h)
     h->scene_report = game_scene_report;
     h->ui_state = game_ui_state;
     h->presence = game_presence;
+    h->infection_poll = game_infection_poll;
+    h->infection_memory = game_infection_memory;
 }

@@ -6,8 +6,10 @@
 #include "ps2/ps2_log.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -25,9 +27,11 @@ static void close_socket(socket_t s)
 }
 #else
 #include <arpa/inet.h>
+#include <cerrno>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 using socket_t = int;
 static constexpr socket_t kNoSocket = -1;
@@ -115,8 +119,14 @@ void put_string(std::vector<uint8_t>& out, const char* s)
     out.insert(out.end(), s, s + std::strlen(s) + 1);
 }
 
+// What a listener answers for: the test hook's regions (at null), or another machine.
+struct Machine {
+    std::string id;
+    Memory at;
+};
+
 // Runs the commands of one message; false when one fails (the whole reply is then a failure).
-bool run(const uint8_t* p, size_t n, std::vector<uint8_t>& out)
+bool run(const Machine& m, const uint8_t* p, size_t n, std::vector<uint8_t>& out)
 {
     static const int kWidth[8] = { 1, 2, 4, 8, 1, 2, 4, 8 };
     while (n) {
@@ -129,10 +139,10 @@ bool run(const uint8_t* p, size_t n, std::vector<uint8_t>& out)
                 return false;
             }
             uint32_t va = le32(p);
-            if (va & (w - 1)) {
+            if (!m.at && (va & (w - 1))) {
                 return false;
             }
-            uint8_t* h = host(va, static_cast<uint32_t>(w));
+            uint8_t* h = m.at ? m.at(va, static_cast<uint32_t>(w), write) : host(va, static_cast<uint32_t>(w));
             if (!h) {
                 return false;
             }
@@ -154,7 +164,7 @@ bool run(const uint8_t* p, size_t n, std::vector<uint8_t>& out)
             put_string(out, "IMOQ PC port");
         }
         else if (op == kTitle || op == kId || op == kUuid || op == kGameVersion) {
-            put_string(out, op == kTitle ? ".hack//IMOQ" : op == kId ? "SLUS-20564" : "");
+            put_string(out, op == kTitle ? ".hack//IMOQ" : op == kId ? m.id.c_str() : "");
         }
         else {
             return false;
@@ -163,9 +173,9 @@ bool run(const uint8_t* p, size_t n, std::vector<uint8_t>& out)
     return true;
 }
 
-void serve(socket_t client)
+void serve(const Machine& m, socket_t client)
 {
-    int one = 1;
+    int one = 1; // (a Unix socket has no TCP_NODELAY: refused, harmless)
     setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
     std::vector<uint8_t> msg, out;
     for (;;) {
@@ -182,7 +192,7 @@ void serve(socket_t client)
             return;
         }
         out.assign(5, 0);
-        if (!run(msg.data(), msg.size(), out)) {
+        if (!run(m, msg.data(), msg.size(), out)) {
             out.assign(5, 0);
             out[4] = 0xFF;
         }
@@ -202,42 +212,136 @@ void map(uint32_t va, uint32_t size, Resolve at)
     regions().push_back({ va, size, at });
 }
 
-bool start(int port)
+namespace {
+
+bool sockets_ready()
 {
 #ifdef _WIN32
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        return false;
-    }
+    static const bool ok = [] {
+        WSADATA wsa;
+        return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+    }();
+    return ok;
+#else
+    return true;
 #endif
+}
+
+socket_t listen_tcp(int port)
+{
     socket_t listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listener == kNoSocket) {
-        return false;
+        return kNoSocket;
     }
     int one = 1;
+#ifdef _WIN32
+    setsockopt(listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&one), sizeof(one)); // (SO_REUSEADDR there shares a port in use)
+#else
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+#endif
     sockaddr_in addr {};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // (this machine only)
     if (bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(listener, 4) != 0) {
-        ps2_log("[test] the test hook can't listen on 127.0.0.1:%d (in use?)", port);
         close_socket(listener);
-        return false;
+        return kNoSocket;
     }
-    ps2_log("[test] test hook: PINE on 127.0.0.1:%d", port);
-    std::thread([listener] {
+    return listener;
+}
+
+#ifndef _WIN32
+// PCSX2's own socket file. One left behind by a program that's gone is replaced; one that answers isn't.
+socket_t listen_unix(const std::string& path)
+{
+    sockaddr_un addr {};
+    addr.sun_family = AF_UNIX;
+    if (path.size() >= sizeof(addr.sun_path)) {
+        return kNoSocket;
+    }
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    const auto* to = reinterpret_cast<const sockaddr*>(&addr);
+    socket_t probe = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (probe == kNoSocket) {
+        return kNoSocket;
+    }
+    const bool taken = connect(probe, to, sizeof(addr)) == 0;
+    const bool stale = !taken && errno == ECONNREFUSED;
+    close_socket(probe);
+    if (taken) {
+        return kNoSocket;
+    }
+    if (stale) {
+        unlink(path.c_str());
+    }
+    socket_t listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (listener == kNoSocket) {
+        return kNoSocket;
+    }
+    if (bind(listener, to, sizeof(addr)) != 0 || listen(listener, 4) != 0) {
+        close_socket(listener);
+        return kNoSocket;
+    }
+    return listener;
+}
+#endif
+
+void serve_all(socket_t listener, Machine machine)
+{
+    std::thread([listener, machine] {
         for (;;) {
             socket_t client = accept(listener, nullptr, nullptr);
             if (client == kNoSocket) {
                 continue;
             }
-            std::thread([client] { // (one thread each: a probe can look while the runner holds its connection)
-                serve(client);
+            std::thread([client, machine] { // (one thread each: a probe can look while the runner holds its connection)
+                serve(machine, client);
                 close_socket(client);
             }).detach();
         }
     }).detach();
+}
+
+} // namespace
+
+bool start(int port)
+{
+    socket_t listener = sockets_ready() ? listen_tcp(port) : kNoSocket;
+    if (listener == kNoSocket) {
+        ps2_log("[test] the test hook can't listen on 127.0.0.1:%d (in use?)", port);
+        return false;
+    }
+    ps2_log("[test] test hook: PINE on 127.0.0.1:%d", port);
+    serve_all(listener, { "SLUS-20564", nullptr });
+    return true;
+}
+
+bool start(int port, const char* game_id, Memory at)
+{
+    if (!sockets_ready()) {
+        return false;
+    }
+    socket_t listener;
+    std::string where;
+#ifndef _WIN32
+    if (port <= 0) {
+        const char* dir = std::getenv("XDG_RUNTIME_DIR");
+        where = std::string(dir && *dir ? dir : "/tmp") + "/pcsx2.sock";
+        listener = listen_unix(where);
+    }
+    else
+#endif
+    {
+        port = port > 0 ? port : 28011;
+        where = "127.0.0.1:" + std::to_string(port);
+        listener = listen_tcp(port);
+    }
+    if (listener == kNoSocket) {
+        ps2_log("[pine] can't listen on %s (PCSX2 or another copy of the game is using it?)", where.c_str());
+        return false;
+    }
+    ps2_log("[pine] %s answers on %s", game_id, where.c_str());
+    serve_all(listener, { game_id, at });
     return true;
 }
 

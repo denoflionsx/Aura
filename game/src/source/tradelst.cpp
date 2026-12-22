@@ -2057,6 +2057,9 @@ decltype(&npcDefTradeList[0]) npcDefTradeListVol()
 // spcDefTradeList for the current volume (volumeNum): its own if it had one in retail, else the next one's.
 decltype(&spcDefTradeList[0]) spcDefTradeListVol()
 {
+    if (auto infection = PC_InfectionPartyTrades()) {
+        return infection;
+    }
     switch (volumeNum) {
     case 1:
         return vol1_spcDefTradeList;

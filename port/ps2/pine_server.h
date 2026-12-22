@@ -17,4 +17,11 @@ void map(uint32_t va, uint32_t size, Resolve at);
 // Listens on 127.0.0.1:port in a thread of its own; each connection gets a thread. False if it can't listen.
 bool start(int port);
 
+// Another machine to answer for, with its own memory and game (port/ps2/infection_ap.cpp). `at`
+// gives the `n` host bytes at `va`, never null: every address is there, aligned or not, as on a PS2.
+using Memory = uint8_t* (*)(uint32_t va, uint32_t n, bool write);
+// port > 0: 127.0.0.1:port. 0: where PCSX2 itself listens for its first copy (127.0.0.1:28011 on
+// Windows, the pcsx2.sock socket elsewhere).
+bool start(int port, const char* game_id, Memory at);
+
 } // namespace pine
