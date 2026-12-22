@@ -351,10 +351,13 @@ fn dialogue_checks_its_text() {
     for (code, why) in [
         ("elder:say(p, 'caf\\u{e9}')", "printable ASCII"),
         ("elder:say(p, string.rep('x', 601))", "at most 600"),
-        ("elder:ask(p, 'q', {}, print)", "1 to 3 choices"),
-        ("elder:ask(p, 'q', {'a', 'b', 'c', 'd'}, print)", "1 to 3 choices"),
+        ("elder:ask(p, 'q', {}, print)", "1 to 24 choices"),
+        ("local t = {} for i = 1, 25 do t[i] = 'a' end elder:ask(p, 'q', t, print)", "1 to 24 choices"),
         ("elder:ask(p, 'q', {'sixteen letters!'}, print)", "at most 15"),
-        ("elder:ask(p, 'q', {'a'})", "is a function"),
+        ("elder:ask(p, 'q', {'a'}, 3)", "is a function"),
+        ("elder:ask(p, 'q', {'a'})", "only a conversation"),
+        ("coroutine.wrap(function() elder:ask(p, 'q', {'a'}) end)()", "only a conversation"),
+        ("p:exchange({ take = { 10, 0 } })", "only a conversation"),
         ("elder:say({ peer = 2 }, 'hi')", "a player"),
     ] {
         h.eval(code);
@@ -433,7 +436,7 @@ fn a_class_change_is_asked_and_answered_once() {
 fn the_class_change_example_charges_only_for_a_change() {
     let script = include_str!("../../../examples/server-content/class_change.lua");
     let mut h = host("class_example", &[("class_change.lua", script)]);
-    h.set_item_check(|c, id| c == 10 && id < 24);
+    names(&mut h);
     h.player_joined(2, "Kite");
     h.player_at(2, [0, 0, 0, -1, -1], 0, [350.0, 5100.0, 600.0]);
     h.player_class(2, 0, 10);
@@ -441,11 +444,10 @@ fn the_class_change_example_charges_only_for_a_change() {
     h.frame(Instant::now());
     h.take_out();
     let mut ask = 0;
-    // to the third page, Wavemaster, yes
     let mut walk = |h: &mut Host| {
         h.talk(2, 1);
         h.frame(Instant::now());
-        for c in [3, 3, 2, 1] {
+        for c in [6, 1] { // Wavemaster, yes
             ask += 1;
             h.answer(2, ask, c);
             h.frame(Instant::now());
@@ -453,18 +455,144 @@ fn the_class_change_example_charges_only_for_a_change() {
         to(&h.take_out(), 2)
     };
     let m = walk(&mut h);
-    assert_eq!(m.last(), Some(&vec![61, 5, 1, 0]), "{:?}", h.take_log());
-    h.class_answer(2, 1, 1, 2);
+    assert_eq!(m[0][m[0].len() - 3..], [1, 0, 0], "their own class is greyed");
+    let order = |ticket: u8| Some(vec![61, 5, ticket, 0, 1, 10, 0, 0, 5]);
+    assert_eq!(m.last().cloned(), order(1), "the cost goes with it: {:?}", h.take_log());
+    // refused: told why, nothing taken
+    for (ticket, result, need, said) in [(1, 1, 2, "Free 2 slots"), (2, 5, 0, "Come back with 5 Health Drinks")] {
+        assert!(h.class_answer(2, ticket, result, need).is_empty());
+        h.frame(Instant::now());
+        let m = to(&h.take_out(), 2);
+        assert!(m.len() == 1 && String::from_utf8_lossy(&m[0]).contains(said), "{m:?}");
+        assert_eq!(walk(&mut h).last().cloned(), order(ticket as u8 + 1));
+    }
+    assert_eq!(h.class_answer(2, 3, 0, 0), vec![((10, 0), -5)]);
     h.frame(Instant::now());
-    let m = to(&h.take_out(), 2);
-    assert!(m.len() == 1 && String::from_utf8_lossy(&m[0]).contains("Free 2 slots"), "told, nothing taken: {m:?}");
-    assert_eq!(walk(&mut h).last(), Some(&vec![61, 5, 2, 0]));
-    h.class_answer(2, 2, 0, 0);
-    h.frame(Instant::now());
-    assert_eq!(to(&h.take_out(), 2), vec![vec![36, 10, 0, 0, 5]], "the cost");
+    assert!(String::from_utf8_lossy(&to(&h.take_out(), 2)[0]).contains("It is done"));
     h.talk(2, 1);
     h.frame(Instant::now());
     assert!(String::from_utf8_lossy(&to(&h.take_out(), 2)[0]).contains("24 hours"), "the cooldown");
+}
+
+/// Items 10:0 (Health Drink), 10:3 (Antidote) and two called Twin.
+fn names(h: &mut Host) {
+    const N: [((u8, u16), &str); 4] = [((10, 0), "Health Drink"), ((10, 3), "Antidote"), ((11, 1), "Twin"), ((11, 2), "Twin")];
+    h.set_item_check(|c, id| c == 10 && id < 24 || c == 11 && id < 3 || c == 15);
+    h.set_item_names(
+        |n| N.iter().filter(|x| x.1.eq_ignore_ascii_case(n)).map(|x| x.0).collect(),
+        |c, id| N.iter().find(|x| x.0 == (c, id)).map(|x| x.1.to_string()),
+    );
+}
+
+#[test]
+fn a_conversation_waits_for_its_answers() {
+    let mut h = town_host("waits", r#"
+function elder.on_talk(p)
+    local c = elder:ask(p, "One?", { "a", { "b", enabled = false }, "c", "d" })
+    local d = elder:ask(p, "Two?", { "a", "b" })
+    log("chose " .. c .. " and " .. d)
+    if c == 4 then error("on purpose") end
+    if c == 3 then while true do end end
+end
+"#);
+    let mut ask = 0u16;
+    let mut talk = |h: &mut Host, c: u8, d: u8| {
+        h.talk(2, 1);
+        h.frame(Instant::now());
+        for x in [c, d] {
+            ask += 1;
+            h.answer(2, ask, x);
+            h.frame(Instant::now());
+        }
+        h.take_log()
+    };
+    assert_eq!(talk(&mut h, 1, 2), vec!["a.lua:6: chose 1 and 2"]);
+    let m = to(&h.take_out(), 2);
+    assert_eq!(m[0][m[0].len() - 12..], [4, 1, b'a', 1, b'b', 1, b'c', 1, b'd', 2, 0, 0], "four choices, the second greyed");
+    assert_eq!(*m[1].last().unwrap(), b'b', "nothing after the choices when none is greyed");
+    // a greyed row, or one that isn't there, is as backing out
+    assert_eq!(talk(&mut h, 2, 9), vec!["a.lua:6: chose 0 and 0"]);
+    // errors and endless loops after a wait end only that conversation
+    let log = talk(&mut h, 4, 1);
+    assert!(log.len() == 2 && log[1].contains("a.lua:7: on purpose"), "{log:?}");
+    let log = talk(&mut h, 3, 1);
+    assert!(log.len() == 2 && log[1].contains("took too long"), "{log:?}");
+    assert_eq!(talk(&mut h, 1, 1), vec!["a.lua:6: chose 1 and 1"]);
+    // they leave in the middle: it never goes on
+    h.talk(2, 1);
+    h.frame(Instant::now());
+    h.player_left(2);
+    h.frame(Instant::now());
+    h.answer(2, 11, 1);
+    h.frame(Instant::now());
+    assert!(h.take_log().is_empty());
+}
+
+#[test]
+fn an_exchange_is_all_or_nothing() {
+    let mut h = town_host("exchange", r#"
+function elder.on_talk(p)
+    _G.p = p
+    log(p:exchange{ take = { "health drink", 5 }, give = { { "Antidote", 2 }, { 15, 7 }, "Antidote" } })
+end
+"#);
+    names(&mut h);
+    h.inventory(2, &[((10, 0), 6)]);
+    let go = |h: &mut Host, ticket: u8, result: u8, need: u8| {
+        h.talk(2, 1);
+        h.frame(Instant::now());
+        assert_eq!(to(&h.take_out(), 2), vec![vec![63, ticket, 0, 1, 2, 10, 0, 0, 5, 10, 3, 0, 3, 15, 7, 0, 1]], "{:?}", h.take_log());
+        assert!(h.exchange_answer(3, ticket as u16, 0, 0).is_empty(), "someone else's");
+        let changes = h.exchange_answer(2, ticket as u16, result, need);
+        h.frame(Instant::now());
+        (changes, h.take_log())
+    };
+    assert_eq!(go(&mut h, 1, 2, 1), (vec![], vec!["a.lua:5: false\tbag\t1".to_string()]));
+    assert_eq!(go(&mut h, 2, 1, 0), (vec![], vec!["a.lua:5: false\tmissing\t0".to_string()]));
+    h.eval("p:item_count('Health Drink')");
+    assert_eq!(h.take_log(), vec!["= 6"]);
+    let (changes, log) = go(&mut h, 3, 0, 0);
+    assert_eq!(changes, vec![((10, 0), -5), ((10, 3), 3), ((15, 7), 1)]);
+    assert_eq!(log, vec!["a.lua:5: true\tnil\t0"]);
+    assert!(h.exchange_answer(2, 3, 0, 0).is_empty(), "once");
+    h.eval("p:item_count('Health Drink'), p:item_count(10, 3), p:item_count(15, 7)");
+    assert_eq!(h.take_log(), vec!["= 1\t3\t1"]);
+    // an answer after a reload still counts what changed hands
+    h.talk(2, 1);
+    h.frame(Instant::now());
+    h.take_out();
+    h.reload();
+    assert_eq!(h.exchange_answer(2, 4, 0, 0).len(), 3);
+    h.frame(Instant::now());
+}
+
+#[test]
+fn items_go_by_name() {
+    let mut h = town_host("names", "function elder.on_talk(p) _G.p = p end");
+    names(&mut h);
+    h.inventory(2, &[((10, 0), 6)]);
+    h.talk(2, 1);
+    h.frame(Instant::now());
+    h.eval("p:give_item('antidote', 2)");
+    h.eval("elder:open_shop(p, 'item', { 'Antidote', { 'Health Drink' }, { 10, 5 } })");
+    assert_eq!(to(&h.take_out(), 2), vec![vec![35, 10, 3, 0, 2], vec![37, 1, 0, 0, 3, 10, 3, 0, 10, 0, 0, 10, 5, 0]]);
+    h.eval("p:has_item('Health Drink', 6), p:has_item('Health Drink', 7), p:take_item('Health Drink', 7), server.item('ANTIDOTE')");
+    h.eval("server.item_name(10, 0), server.item_name(10, 1), server.item('Twin'), server.item('Nothing')");
+    assert_eq!(h.take_log(), vec!["= true\tfalse\tfalse\t10\t3", "= Health Drink\tnil\tnil\tnil"]);
+    for (code, why) in [
+        ("p:give_item('Nothing')", "give_item: no item is called \"Nothing\""),
+        ("p:give_item('Twin')", "2 items are called"),
+        ("p:give_item('Antidote', 100)", "1 to 99"),
+        ("p:exchange({ give = { 'Nothing', 1 } }, print)", "exchange: no item is called"),
+        ("p:exchange({ give = { { 'Antidote', 60 }, { 'Antidote', 60 } } }, print)", "1 to 99"),
+        ("p:exchange({}, print)", "nothing to take or give"),
+        ("p:set_class(1, { cost = 5 })", "items are"),
+    ] {
+        h.eval(code);
+        let log = h.take_log();
+        assert!(log.len() == 1 && log[0].contains(why), "{code}: {log:?}");
+    }
+    assert!(h.take_out().is_empty());
 }
 
 #[test]

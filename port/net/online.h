@@ -233,6 +233,7 @@ struct Dialog {
     uint16_t ask = 0, npc = 0;
     std::string name, text;
     std::vector<std::string> choices;
+    uint32_t greyed = 0; // choices that can't be chosen, a bit each
 };
 void npc_talk(int avatar_peer);
 bool dialog_front(Dialog* out);
@@ -240,7 +241,14 @@ void dialog_answer(int choice);
 
 void inventory_send(const std::vector<std::array<int, 3>>& items);
 bool take_item_order(int* category, int* id, int* count);
-bool take_class_order(int* server, int* cls, int* ticket);
+// cost: what the change takes with it (category, id, count each)
+bool take_class_order(int* server, int* cls, int* ticket, std::vector<std::array<int, 3>>* cost);
+struct Exchange {
+    int server = -1, ticket = 0;
+    std::vector<std::array<int, 3>> take, give; // (category, id, count) each
+};
+bool take_exchange(Exchange* out);
+void exchange_answer(int server, int ticket, int result, int need);
 void class_answer(int server, int ticket, int result, int need);
 bool take_shop_order(uint16_t* npc, int* server, int* kind, std::vector<int>* items);
 constexpr int kNpcPeerBase = 1 << 24;

@@ -158,7 +158,7 @@ and is in the action button's list, so players can talk to it.
 | `npc:anim(name)` | `"idle"`, `"walk"` or `"run"` while standing |
 | `npc:position()` | its position now, as three numbers `x, y, z` (moving NPCs included) |
 | `npc:say(player, text)` | a line in that player's dialogue window (see [Dialogue](#dialogue)) |
-| `npc:ask(player, text, choices, fn)` | a question (see [Dialogue](#dialogue)) |
+| `npc:ask(player, text, choices [, fn])` | a question (see [Dialogue](#dialogue)) |
 | `npc:open_shop(player, kind, items)` | a shop (see [Items and shops](#items-and-shops)) |
 | `npc:remove()` | take it away. Its handle then errors with "that NPC was removed" |
 
@@ -178,36 +178,64 @@ position.
 ```lua
 npc:say(player, "Welcome to Mac Anu.\nMind the canals.")
 
-npc:ask(player, "Will you help an old man?", {"Gladly", "Not now"}, function(choice, who)
-  if choice == 1 then npc:say(who, "Bless you.") end
-end)
+if npc:ask(player, "Will you help an old man?", {"Gladly", "Not now"}) == 1 then
+  npc:say(player, "Bless you.")
+end
 ```
 
 - Lines show in the game's own window as `"Name: text"`, wrapped at 30 characters and three lines
   a page. Longer text gets a Next row between pages.
 - `say` text and `ask` questions: up to **600 characters**.
-- `ask` takes **1 to 3 choices** of up to **15 characters** each.
-- The callback gets `choice` (1 for the first choice, 0 if the player backed out) and the player.
-  It runs once, and only for that player's answer.
+- `ask` takes **1 to 24 choices** of up to **15 characters** each. More than seven go in pages of
+  six with a "More..." row; backing out goes back a page, and from the first page out.
+- A choice is its text, or `{ "Text", enabled = false }`: shown grey, and can't be chosen.
+- `ask` waits for the answer and returns it: 1 for the first choice, 0 if the player backed out.
+  The rest of the server goes on meanwhile. If the player leaves first, the rest of the
+  conversation never runs.
+- Waiting works in `on_talk`, in `on(...)` handlers (but `"load"`) and in callbacks. Elsewhere (a timer,
+  the console), or to go on without waiting, give a function: `npc:ask(player, text, choices,
+  function(choice, who) ... end)`. It runs once, and only for that player's answer.
 - At most 1024 questions may wait for answers at once.
 - `say` and `ask` take only a player handle your script was given (from an event, `on_talk` or a
   callback).
 
 ### Items and shops
 
-Items are `(category, id)` pairs from the game's own tables (see [Item categories](#item-categories)).
-Every call checks them: an item the game doesn't have, or a count outside 1-99, is an error.
+An item is its name (`"Health Drink"`, in any case) or a `category, id` pair from the game's own
+tables (see [Item categories](#item-categories)). Every call checks them: an item the game doesn't
+have, or a count outside 1-99, is an error. Six names belong to two items (Demonic Sword, Marine
+Spear, Moon Knife, Spark Sword, Steelblade, Tonosama Sword): give those by category and id.
 
 | Method | What |
 |---|---|
-| `player:give_item(category, id [, count])` | add `count` (default 1) to their inventory. Their game says "Received NAME xN." in the chat log |
-| `player:take_item(category, id [, count])` | if they carry at least `count`, take them and return `true`; otherwise take nothing and return `false` |
-| `player:has_item(category, id [, count])` | whether they carry at least `count` (default 1) |
-| `player:item_count(category, id)` | how many they carry; `nil` before their game has reported its inventory |
+| `player:exchange({ take = items, give = items } [, fn])` | take and give all of it, or nothing (see below) |
+| `player:give_item(item [, count])` | add `count` (default 1) to their inventory. Their game says "Received NAME xN." in the chat log. What has no room in their bag is lost: `exchange` checks first |
+| `player:take_item(item [, count])` | if they carry at least `count`, take them and return `true`; otherwise take nothing and return `false` |
+| `player:has_item(item [, count])` | whether they carry at least `count` (default 1) |
+| `player:item_count(item)` | how many they carry; `nil` before their game has reported its inventory |
 | `npc:open_shop(player, kind, items)` | open the game's vendor menu on that NPC for that player |
+| `server.item_name(category, id)` | the item's name; `nil` if there's none |
+| `server.item(name)` | its category and id; `nil` if no item, or more than one, has that name |
 
 What a player carries is what their game last reported. It reports when its inventory changes, at
 most once a second. `give_item` and `take_item` update the server's copy at once.
+
+`exchange` is for trades and prices. The player's game checks that they carry everything in `take`
+and have room for everything in `give`, then does both, or neither:
+
+```lua
+local ok, why, slots = player:exchange{
+  take = { "Health Drink", 5 },                   -- one item and its count,
+  give = { { "Antidote", 2 }, { 15, 11, 1 } },    -- or a list of up to 8
+}
+```
+
+- Without a function it waits for their game's answer, as `ask` does, and returns it; with one,
+  `fn(ok, why, slots, player)`.
+- When not `ok`, nothing changed and `why` is `"missing"` (they don't carry it), `"bag"` (no room:
+  `slots` is how many more to free, 0 when they'd have over 99 of something) or `"busy"` (they're
+  trading).
+- What they wear isn't in their bag, so it can't be taken.
 
 `open_shop`:
 
@@ -216,7 +244,7 @@ shopkeep:open_shop(player, "equipment", { {0, 1}, {0, 2}, {1, 1} })
 ```
 
 - `kind` is `"item"`, `"equipment"` or `"magic"`: which of the game's menus it is.
-- `items` is a list of 1 to 24 `{category, id}` pairs.
+- `items` is a list of 1 to 24 items: names, or `{category, id}` pairs.
 - The menu opens on that NPC once the player's Kite is free (after the dialogue window closes).
   Buy shows your list at the game's own prices; Sell is the game's usual one. Talk goes back to
   the menu (there's no vendor greeting).
@@ -249,7 +277,7 @@ end
 |---|---|
 | `player:class()` | `"Twin Blade"`, `"Blademaster"`, `"Heavy Blade"`, `"Heavy Axeman"`, `"Long Arm"` or `"Wavemaster"`; `nil` before their game has said |
 | `player:level()` | their level; `nil` before their game has said |
-| `player:set_class(class [, fn(ok, why, slots, player)])` | have their game change their class, in a town. Their weapon, and armour the new class can't wear, go into their bag. `fn` runs once it's done (`ok` true) or refused with nothing changed: `why` is `"bag"` (`slots`: how many more to free), `"same"`, `"place"` (not in a town) or `"busy"` |
+| `player:set_class(class [, { cost = items }] [, fn(ok, why, slots, player)])` | have their game change their class, in a town. Their weapon, and armour the new class can't wear, go into their bag. `cost` (as `exchange`'s `take`) is taken with the change, never without it. Returns, or calls `fn` with, `ok` once it's done, or why not, with nothing changed: `"bag"` (`slots`: how many more to free), `"missing"` (the cost), `"same"`, `"place"` (not in a town) or `"busy"` |
 
 `examples/server-content/class_change.lua` in Aura's source is a whole class change NPC.
 
@@ -345,7 +373,7 @@ spawn_npc{ body = "cbu4body", name = "Redcoat", pos = {-120, 5250, 600}, look = 
 | `player.name` | their character's name, as the other players see it |
 | `player.data` | their [player data](#player-data) table |
 
-Methods: `give_item`, `take_item`, `has_item`, `item_count`, `position`, `class`, `level`,
+Methods: `exchange`, `give_item`, `take_item`, `has_item`, `item_count`, `position`, `class`, `level`,
 `set_class`, `story`, `event_done`, `event_bit`, `event_status`, `keyword_known`, `key_item`.
 
 A handle is given to your handlers. Make your own (`{peer = 1}`) and the API refuses it.
@@ -433,18 +461,17 @@ local elder = spawn_npc{ body = "cbu4body", name = "Old Wiseman", town = 0,
 function elder.on_talk(p)
   local q = p.data.antidotes
   if not q then
-    elder:ask(p, "My medicine ran out. Bring me 3 Antidotes?", {"Gladly", "Not now"},
-      function(c, who)
-        if c == 1 then
-          who.data.antidotes = "asked"
-          elder:say(who, "Thank you, traveller.")
-        end
-      end)
+    if elder:ask(p, "My medicine ran out. Bring me 3 Antidotes?", {"Gladly", "Not now"}) == 1 then
+      p.data.antidotes = "asked"
+      elder:say(p, "Thank you, traveller.")
+    end
   elseif q == "asked" then
-    if p:take_item(10, 3, 3) then
-      p:give_item(0, 2)        -- a weapon as the reward
+    local ok, why = p:exchange{ take = { "Antidote", 3 }, give = { 0, 2, 1 } }  -- a weapon as the reward
+    if ok then
       p.data.antidotes = "done"
       elder:say(p, "Bless you! Take this blade.")
+    elseif why == "bag" then
+      elder:say(p, "Make room in your bag for a blade first.")
     else
       elder:say(p, "Three Antidotes, please.")
     end

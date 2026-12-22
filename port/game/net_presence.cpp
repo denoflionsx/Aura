@@ -758,6 +758,91 @@ void PC_CharacterFrame(); // net_saves.cpp
 // ---- A server's items and shops (docs/server-scripting.md, milestone 4) ----
 
 extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp
+int PC_NetTradeOffering(); // net_trade.cpp
+
+// "Received NAME xN." (n > 0) or "Handed over NAME xN." in the chat log.
+void PC_NetItemLine(int category, int id, int n)
+{
+    const char* name = ccGetItemName(category, id);
+    char line[96];
+    if (n > 0) {
+        snprintf(line, sizeof(line), TR("presence.received_x", "Received %s x%d."), name ? name : TR("presence.an_item", "an item"), n);
+    }
+    else {
+        snprintf(line, sizeof(line), TR("presence.handed_over_x", "Handed over %s x%d."), name ? name : TR("presence.an_item", "an item"), -n);
+    }
+    imoq_party_notice(line);
+}
+
+// Items as (category, id, count) triples against Kite's bag: a script's exchange, or a class
+// change's cost (body.cpp). Whether Kite carries all of them (what he wears isn't in the bag):
+bool PC_NetItemsCarried(const int* items, int n)
+{
+    for (int i = 0; i < n; i++, items += 3) {
+        if (!PC_NetItemValid(items[0], items[1]) || saveData->GetItemNum(0, items[0], items[1]) < items[2]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ... taken out of a copy of the bag (40 slots; key items aren't in it):
+void PC_NetBagTake(ccItemList* bag, const int* items, int n)
+{
+    for (int i = 0; i < n; i++, items += 3) {
+        for (int k = 0; items[0] != 15 && k < 40; k++) {
+            if (bag[k].id == items[1] && bag[k].category == items[0]) {
+                bag[k].num -= items[2];
+                if (bag[k].num <= 0) {
+                    bag[k].id = -1;
+                    bag[k].category = -1;
+                    bag[k].num = 0;
+                }
+                break;
+            }
+        }
+    }
+}
+
+// ... and put in: whether all of it fits; if not, need: how many more slots it takes (0: there'd be
+// over 99 of something).
+bool PC_NetBagGive(ccItemList* bag, const int* items, int n, int* need)
+{
+    *need = 0;
+    bool fits = true;
+    for (int i = 0; i < n; i++, items += 3) {
+        if (!PC_NetItemValid(items[0], items[1])) {
+            fits = false;
+            continue;
+        }
+        if (items[0] == 15) {
+            fits = fits && saveData->GetItemNum(0, 15, items[1]) + items[2] <= 99;
+            continue;
+        }
+        int slot = -1, empty = -1;
+        for (int k = 0; k < 40; k++) {
+            if (bag[k].id < 0) {
+                empty = empty < 0 ? k : empty;
+            }
+            else if (bag[k].id == items[1] && bag[k].category == items[0]) {
+                slot = k;
+            }
+        }
+        if (slot >= 0) {
+            fits = fits && bag[slot].num + items[2] <= 99;
+        }
+        else if (empty >= 0) {
+            bag[empty].id = items[1];
+            bag[empty].category = items[0];
+            bag[empty].num = items[2];
+        }
+        else {
+            fits = false;
+            ++*need;
+        }
+    }
+    return fits;
+}
 
 namespace {
 
@@ -771,6 +856,42 @@ unsigned short g_shop_type; // the NPC's own type, put back once the shop closes
 unsigned int g_inv_hash;
 int g_inv_frame;
 
+// The exchanges a server's scripts ask for (player:exchange): all of one, or nothing.
+void server_exchanges()
+{
+    int server, ticket, take[IMOQ_EXCHANGE_ITEMS * 3], give[IMOQ_EXCHANGE_ITEMS * 3], nt, ng;
+    while (imoq_exchange_order(&server, &ticket, take, &nt, give, &ng)) {
+        int need = 0, result = IMOQ_EXCHANGE_DONE;
+        if (PC_NetTradeOffering()) { // (what is offered must stay as it is)
+            result = IMOQ_EXCHANGE_BUSY;
+        }
+        else if (!PC_NetItemsCarried(take, nt)) {
+            result = IMOQ_EXCHANGE_MISSING;
+        }
+        else {
+            ccItemList bag[40];
+            memcpy(bag, saveData->GetItemList(0), sizeof bag);
+            PC_NetBagTake(bag, take, nt);
+            if (!PC_NetBagGive(bag, give, ng, &need)) {
+                result = IMOQ_EXCHANGE_BAG;
+            }
+        }
+        if (result == IMOQ_EXCHANGE_DONE) {
+            for (int i = 0; i < nt; i++) {
+                saveData->DelItem(0, take[i * 3], take[i * 3 + 1], take[i * 3 + 2]);
+                PC_NetItemLine(take[i * 3], take[i * 3 + 1], -take[i * 3 + 2]);
+            }
+            for (int i = 0; i < ng; i++) {
+                saveData->AddItem(0, give[i * 3], give[i * 3 + 1], give[i * 3 + 2]);
+                PC_NetItemLine(give[i * 3], give[i * 3 + 1], give[i * 3 + 2]);
+            }
+        }
+        ps2_log("[items] a script's exchange (%d taken, %d given): %s", nt, ng,
+            result == IMOQ_EXCHANGE_DONE ? "done" : result == IMOQ_EXCHANGE_MISSING ? "not carried" : result == IMOQ_EXCHANGE_BAG ? "no room in the bag" : "busy");
+        imoq_exchange_answer(server, ticket, result, need);
+    }
+}
+
 // Each frame: the server's item orders applied to the save, what Kite carries reported (when it
 // changes, at most once a second), shops asked for.
 void server_items()
@@ -783,11 +904,8 @@ void server_items()
         if (!PC_NetItemValid(ca, iid) || count == 0) {
             continue;
         }
-        const char* name = ccGetItemName(ca, iid);
-        char line[96];
         if (count > 0) {
             saveData->AddItem(0, ca, iid, count);
-            snprintf(line, sizeof(line), TR("presence.received_x", "Received %s x%d."), name ? name : TR("presence.an_item", "an item"), count);
         }
         else {
             int have = saveData->GetItemNum(0, ca, iid);
@@ -796,10 +914,11 @@ void server_items()
                 continue;
             }
             saveData->DelItem(0, ca, iid, n);
-            snprintf(line, sizeof(line), TR("presence.handed_over_x", "Handed over %s x%d."), name ? name : TR("presence.an_item", "an item"), n);
+            count = -n;
         }
-        imoq_party_notice(line);
+        PC_NetItemLine(ca, iid, count);
     }
+    server_exchanges();
     // (every 10 frames: a server that judges items matches an item's use to the claim for it,
     // mmo-server 5e3)
     if (++g_inv_frame >= 10) {

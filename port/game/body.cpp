@@ -277,6 +277,9 @@ int game_body_change_pending() // the game's hook (game_hooks.cpp registers it; 
 void PC_KiteClass();
 int PC_NetTradeOffering(); // net_trade.cpp
 void PC_KeepNow();         // net_saves.cpp
+bool PC_NetItemsCarried(const int* items, int n); // net_presence.cpp: a change's cost
+void PC_NetBagTake(ccItemList* bag, const int* items, int n);
+void PC_NetItemLine(int category, int id, int n);
 
 namespace {
 
@@ -286,6 +289,7 @@ const int kArmourMax[6] = { 2, 3, 3, 3, 2, 1 }; // the heaviest armour each wear
 struct ClassChange {
     bool on;
     int server, cls, ticket;
+    int cost[IMOQ_EXCHANGE_ITEMS * 3], ncost; // the items it takes with it (category, id, count each)
 } g_class;
 bool g_class_loading; // its area is being entered again
 bool g_class_made;    // made: to be saved, then answered, once the area is in
@@ -351,6 +355,7 @@ ClassSwap class_swap(int cls)
 {
     ClassSwap s;
     memcpy(s.bag, saveData->GetItemList(0), sizeof s.bag);
+    PC_NetBagTake(s.bag, g_class.cost, g_class.ncost);
     const ccSpcParam* d = &saveData->spcParam[0];
     const int worn[4] = { d->equipment.head, d->equipment.body, d->equipment.arm, d->equipment.leg };
     // the weapon he left with that class before bags kept them (it's in no bag), else one he carries
@@ -391,7 +396,7 @@ void class_answer(int result, int need)
 {
     ps2_log("[class] the server's change to %s: %s", kClassNames[g_class.cls],
         result == IMOQ_CLASS_DONE ? "done" : result == IMOQ_CLASS_BAG ? "no room in the bag" : result == IMOQ_CLASS_SAME ? "already that class"
-            : result == IMOQ_CLASS_PLACE ? "not in a town" : "busy");
+            : result == IMOQ_CLASS_PLACE ? "not in a town" : result == IMOQ_CLASS_MISSING ? "the cost isn't carried" : "busy");
     imoq_class_answer(g_class.server, g_class.ticket, result, need);
     g_class.on = false;
 }
@@ -428,6 +433,10 @@ bool class_ok()
         class_answer(IMOQ_CLASS_SAME, 0);
         return false;
     }
+    if (!PC_NetItemsCarried(g_class.cost, g_class.ncost)) {
+        class_answer(IMOQ_CLASS_MISSING, 0);
+        return false;
+    }
     int need = class_swap(g_class.cls).need;
     if (need > 0) {
         class_answer(IMOQ_CLASS_BAG, need);
@@ -458,7 +467,13 @@ static void class_apply()
         imoq_char_create(saved_body(false), old, look);
         body();
     }
-    memcpy(saveData->GetItemList(0), s.bag, sizeof s.bag);
+    memcpy(saveData->GetItemList(0), s.bag, sizeof s.bag); // (without the cost)
+    for (int i = 0; i < g_class.ncost; i++) {
+        const int* q = &g_class.cost[i * 3];
+        if (q[0] == 15) { // (key items aren't in the bag)
+            saveData->DelItem(0, 15, q[1], q[2]);
+        }
+    }
     for (int k = 0; k < 4; k++) {
         if (s.armour[k] >= 0) {
             saveData->ChangeEquipment(0, 6 + k, s.armour[k]); // (its skills too)
@@ -484,7 +499,7 @@ void PC_BodyFrame()
     if (g_changing) {
         return;
     }
-    if (!g_class.on && imoq_class_order(&g_class.server, &g_class.cls, &g_class.ticket)) {
+    if (!g_class.on && imoq_class_order(&g_class.server, &g_class.cls, &g_class.ticket, g_class.cost, &g_class.ncost)) {
         g_class.on = true;
     }
     if (g_class_made) { // (kept by the server before its script hears of it, and charges for it)
@@ -492,6 +507,9 @@ void PC_BodyFrame()
             return;
         }
         g_class_made = false;
+        for (int i = 0; i < g_class.ncost; i++) {
+            PC_NetItemLine(g_class.cost[i * 3], g_class.cost[i * 3 + 1], -g_class.cost[i * 3 + 2]);
+        }
         PC_KeepNow();
         class_answer(IMOQ_CLASS_DONE, 0);
         return;

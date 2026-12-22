@@ -134,8 +134,20 @@ The from-scratch mmo server (`mmo/`, docs/mmo-server.md 7h) runs the same API fr
   others any). What goes on instead is the best usable piece in the bag, else the game's first
   (the game has no empty slots). The game checks the bag first and changes all or nothing: `why`
   is `"bag"` (`slots`: how many more to free), `"same"`, `"place"` (not in a town) or `"busy"` (a
-  trade, or another change waiting). Charge for it in `fn`, when `ok`. The example,
-  `examples/server-content/class_change.lua`, is a whole NPC: copy it into `server-content`.
+  trade, or another change waiting). With `{ cost = items }` before `fn`, the game takes those with
+  the change (`why` `"missing"` without them). The example, `examples/server-content/class_change.lua`,
+  is a whole NPC: copy it into `server-content`.
+- **Conversations wait** (2026-12-22): the host's calls into scripts (`on_talk`, handlers, answers)
+  each run in a coroutine, so `ask`, `exchange` and `set_class` without a function wait for the
+  answer and return it. The instruction budget starts again with each answer.
+- **Choices**: 1 to 24, each its text or `{ text, enabled = false }` (grey). The game shows seven rows,
+  or six and "More..." (`port/game/net_dialogue.cpp`). The server takes an answer that names a
+  grey row, or none that there is, as backing out.
+- **`player:exchange{ take =, give = }`** (`kExchange`): up to 8 items each way, all or nothing, checked
+  and made by the player's game (`net_presence.cpp`: `server_exchanges`). Its answer comes before
+  its next `kInventory`, so the server credits the bag check and the story's key items with it.
+- **Items by name**: wherever an item goes, `"Health Drink"` in place of its category and id;
+  `server.item(name)`, `server.item_name(category, id)`. Six names are two items' and are refused.
 - `server.time()`: seconds since 1970, for waits that outlast a restart.
 - Not built: `warp`, `post_bbs`/`send_mail`, `on("chat")`, `on("item")`.
 

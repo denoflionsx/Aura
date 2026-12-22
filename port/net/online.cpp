@@ -210,8 +210,19 @@ struct ItemOrder {
 std::deque<ItemOrder> g_item_orders;  // a player: items the server gives or takes
 struct ClassOrder {
     int server, cls, ticket;
+    std::vector<std::array<int, 3>> cost;
 };
 std::deque<ClassOrder> g_class_orders; // a player: the class changes the server's scripts ask for
+std::deque<Exchange> g_exchanges;      // ... and exchanges
+// n of (category u8, id u16, count u8) at q
+std::vector<std::array<int, 3>> read_items(const uint8_t* q, size_t n)
+{
+    std::vector<std::array<int, 3>> v;
+    for (size_t i = 0; i < n; i++, q += 4) {
+        v.push_back({ q[0], q[1] | q[2] << 8, q[3] });
+    }
+    return v;
+}
 struct ShopOrder {
     int server = -1;
     uint16_t npc = 0;
@@ -342,8 +353,13 @@ constexpr uint8_t kSpDelta = 45;
 constexpr uint8_t kAi = 60;
 // kClass (an mmo server's scripts, player:set_class): [61, class u8, ticket u16], change to that
 // class; the player's game answers once it has or can't (body.cpp: PC_BodyFrame): [61, ticket u16,
-// result u8 (IMOQ_CLASS_*), how many more bag slots it needs u8].
+// result u8 (IMOQ_CLASS_*), how many more bag slots it needs u8]. With a cost, the order goes on:
+// [..., n u8, n of (category u8, id u16, count u8)], taken with the change.
 constexpr uint8_t kClass = 61;
+// kExchange (player:exchange): [63, ticket u16, taken u8, given u8, (category u8, id u16, count u8)
+// each], all of it or nothing (net_presence.cpp: server_exchanges); the answer [63, ticket u16,
+// result u8 (IMOQ_EXCHANGE_*), how many more bag slots it needs u8]. (62: the Archipelago branch's.)
+constexpr uint8_t kExchange = 63;
 // kStoryFacts, kStoryDone, kStoryInput (the mmo-server branch, milestone 7d), a player to the
 // server running its story: [46, section, ...] (evmng.cpp: PC_StoryFactsSend lays the sections
 // out; mmo/server/src/proto.rs reads them), [47, group i16, step i16, played u8], [48, kind u8 (0
@@ -1518,8 +1534,26 @@ void on_message(const net::Event& e)
         }
         return;
     case kClass:
-        if (is_server_locked(e.peer) && e.data.size() == 4 && e.data[1] <= 5 && g_class_orders.size() < 4) {
-            g_class_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8 });
+        if (is_server_locked(e.peer) && e.data.size() >= 4 && e.data[1] <= 5 && g_class_orders.size() < 4) {
+            size_t n = e.data.size() > 4 ? e.data[4] : 0;
+            if (n > IMOQ_EXCHANGE_ITEMS || (n ? e.data.size() != 5 + n * 4 : e.data.size() != 4)) {
+                return;
+            }
+            g_class_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8, read_items(e.data.data() + 5, n) });
+        }
+        return;
+    case kExchange:
+        if (is_server_locked(e.peer) && e.data.size() >= 5 && g_exchanges.size() < 16) {
+            size_t t = e.data[3], g = e.data[4];
+            if (t > IMOQ_EXCHANGE_ITEMS || g > IMOQ_EXCHANGE_ITEMS || e.data.size() != 5 + (t + g) * 4) {
+                return;
+            }
+            Exchange x;
+            x.server = e.peer;
+            x.ticket = e.data[1] | e.data[2] << 8;
+            x.take = read_items(e.data.data() + 5, t);
+            x.give = read_items(e.data.data() + 5 + t * 4, g);
+            g_exchanges.push_back(x);
         }
         return;
     case kShop:
@@ -1593,7 +1627,8 @@ void on_message(const net::Event& e)
         }
         return;
     case kDialog:
-        // ask u16, npc u16, name (24), text length u16, text, choice count u8, (length u8, text)...
+        // ask u16, npc u16, name (24), text length u16, text, choice count u8, (length u8, text)...,
+        // and with any greyed: their bits, u24
         if (is_server_locked(e.peer) && e.data.size() >= 1 + 2 + 2 + 24 + 2 + 1 && g_dialogs.size() < 16) {
             const auto& d = e.data;
             Dialog g;
@@ -1609,7 +1644,7 @@ void on_message(const net::Event& e)
             }
             g.text = clean_text(std::string(reinterpret_cast<const char*>(&d[at]), len));
             at += len;
-            size_t n = std::min<size_t>(d[at++], 3);
+            size_t n = std::min<size_t>(d[at++], IMOQ_DIALOG_CHOICES);
             for (size_t i = 0; i < n && at < d.size(); i++) {
                 size_t l = d[at++];
                 if (at + l > d.size()) {
@@ -1617,6 +1652,9 @@ void on_message(const net::Event& e)
                 }
                 g.choices.push_back(clean_text(std::string(reinterpret_cast<const char*>(&d[at]), l)).substr(0, 15));
                 at += l;
+            }
+            if (at + 3 <= d.size()) {
+                g.greyed = d[at] | d[at + 1] << 8 | d[at + 2] << 16;
             }
             g.name = clean_text(g.name);
             g_dialogs.push_back(g);
@@ -2427,7 +2465,7 @@ void dialog_answer(int choice)
     Dialog g = g_dialogs.front();
     g_dialogs.pop_front();
     if (g.ask && g_session) {
-        uint8_t m[4] = { kDialogAnswer, (uint8_t)g.ask, (uint8_t)(g.ask >> 8), (uint8_t)std::clamp(choice, 0, 3) };
+        uint8_t m[4] = { kDialogAnswer, (uint8_t)g.ask, (uint8_t)(g.ask >> 8), (uint8_t)std::clamp(choice, 0, (int)g.choices.size()) };
         g_session->send((uint8_t)g.server, kPresenceChannel, m, 4, true);
     }
 }
@@ -2478,7 +2516,7 @@ bool take_item_order(int* category, int* id, int* count)
     return true;
 }
 
-bool take_class_order(int* server, int* cls, int* ticket)
+bool take_class_order(int* server, int* cls, int* ticket, std::vector<std::array<int, 3>>* cost)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_class_orders.empty()) {
@@ -2489,7 +2527,29 @@ bool take_class_order(int* server, int* cls, int* ticket)
     *server = o.server;
     *cls = o.cls;
     *ticket = o.ticket;
+    *cost = o.cost;
     return true;
+}
+
+bool take_exchange(Exchange* out)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_exchanges.empty()) {
+        return false;
+    }
+    *out = g_exchanges.front();
+    g_exchanges.pop_front();
+    return true;
+}
+
+void exchange_answer(int server, int ticket, int result, int need)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session && is_server_locked(server)) {
+        uint8_t m[5] = { kExchange, (uint8_t)ticket, (uint8_t)(ticket >> 8), (uint8_t)result, (uint8_t)std::clamp(need, 0, 255) };
+        g_session->send((uint8_t)server, kPresenceChannel, m, sizeof m, true);
+    }
 }
 
 void class_answer(int server, int ticket, int result, int need)
@@ -4477,9 +4537,42 @@ extern "C" int imoq_item_order(int* category, int* id, int* count)
     return online::take_item_order(category, id, count) ? 1 : 0;
 }
 
-extern "C" int imoq_class_order(int* server, int* cls, int* ticket)
+static int triples_out(const std::vector<std::array<int, 3>>& items, int* out)
 {
-    return online::take_class_order(server, cls, ticket) ? 1 : 0;
+    for (size_t i = 0; i < items.size(); i++) {
+        std::copy(items[i].begin(), items[i].end(), out + i * 3);
+    }
+    return (int)items.size();
+}
+
+extern "C" int imoq_class_order(int* server, int* cls, int* ticket, int* cost, int* ncost)
+{
+    ps2::HostAllocScope host;
+    std::vector<std::array<int, 3>> c;
+    if (!online::take_class_order(server, cls, ticket, &c)) {
+        return 0;
+    }
+    *ncost = triples_out(c, cost);
+    return 1;
+}
+
+extern "C" int imoq_exchange_order(int* server, int* ticket, int* take, int* ntake, int* give, int* ngive)
+{
+    ps2::HostAllocScope host;
+    online::Exchange x;
+    if (!online::take_exchange(&x)) {
+        return 0;
+    }
+    *server = x.server;
+    *ticket = x.ticket;
+    *ntake = triples_out(x.take, take);
+    *ngive = triples_out(x.give, give);
+    return 1;
+}
+
+extern "C" void imoq_exchange_answer(int server, int ticket, int result, int need)
+{
+    online::exchange_answer(server, ticket, result, need);
 }
 
 extern "C" void imoq_class_answer(int server, int ticket, int result, int need)
@@ -4612,7 +4705,7 @@ extern "C" void imoq_npc_talk(int avatar_peer)
     online::npc_talk(avatar_peer);
 }
 
-extern "C" int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, int* ask)
+extern "C" int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, unsigned* greyed, int* ask)
 {
     ps2::HostAllocScope host;
     online::Dialog d;
@@ -4622,9 +4715,10 @@ extern "C" int imoq_dialog_front(char* name, int name_size, char* text, int text
     std::snprintf(name, name_size, "%s", d.name.c_str());
     std::snprintf(text, text_size, "%s", d.text.c_str());
     *nchoices = static_cast<int>(d.choices.size());
-    for (size_t i = 0; i < d.choices.size() && i < 3; i++) {
+    for (size_t i = 0; i < d.choices.size() && i < IMOQ_DIALOG_CHOICES; i++) {
         std::snprintf(choices + i * 16, 16, "%s", d.choices[i].c_str());
     }
+    *greyed = d.greyed;
     *ask = d.ask;
     return 1;
 }

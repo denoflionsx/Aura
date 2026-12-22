@@ -1467,6 +1467,20 @@ fn script_items_are_bounded_as_the_engines() {
         assert!(!super::item_in_tables(&t, c as u8, n), "category {c}: {n} is past the end");
     }
     assert!(!super::item_in_tables(&t, 16, 0));
+    // by name: every item finds itself; names that several items share are listed (--nocapture)
+    let mut shared = std::collections::BTreeMap::new();
+    for (c, &n) in counts.iter().enumerate() {
+        for id in 0..n {
+            let Some(name) = super::item_name(&t, c as u8, id) else { continue };
+            let found = super::items_called(&t, &name.to_lowercase());
+            assert!(found.contains(&(c as u8, id)), "{name}");
+            if found.len() > 1 {
+                shared.insert(name.to_string(), found);
+            }
+        }
+    }
+    println!("shared names: {shared:?}");
+    assert_eq!(super::items_called(&t, "health drink"), vec![(10, 0)]);
 }
 
 /// 7h5: a script's enemy is one of the field's loaded kinds, at most 64; a death is recorded
