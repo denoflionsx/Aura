@@ -336,7 +336,7 @@ typedef struct imoq_ui_state {
     /* While a shop is open (menu 24 and its pages): its kind (0 items, 1 equipment, 2 magic) and
        the items it sells (packed codes, category << 16 | id; menu.cpp BuyMenu's list). */
     short shop_kind, shop_count;
-    int shop_items[24];
+    int shop_items[64];
     /* While the Chaos Gate is open (menu 28 and its pages): the server (0-4: Delta, Theta, Lambda,
        Sigma, Omega); the words Kite knows, each with its column (0-2); the warp history (three
        words each, newest first); the event keywords (gateOrderList: three words each). */

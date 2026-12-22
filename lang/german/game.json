@@ -273,6 +273,8 @@
   "updates.up_to_date": "Aktuell",
   "updates.version_installed": "{0} (installiert)",
   "updates.whats_new": "Neuerungen",
+  "weapons.missing": "Fehlende Waffe",
+  "weapons.missing_help": "Ihre Mod ist nicht da.\u0000\u0000",
   "world.0_minutes": "{0} Minuten",
   "world.0_of_1": "{0} von {1}",
   "world.at_the_title_then_come_back": "im Titelmenü und komm zurück.",

@@ -1,5 +1,6 @@
 // See looks.h.
 #include "assets/looks.h"
+#include "assets/mod_weapons.h"
 #include "assets/ccs.h"
 #include "include/pc_loc.h"
 
@@ -2116,12 +2117,13 @@ extern "C" int imoq_base_body_name_count(int body)
 
 // port/game/appearance.cpp: whether weapon file `file` ("cw2hsw00", under equip/) as loaded has a
 // mod's colours: more names than the game's own (`names`: a new material's, as above), or, at
-// name `index`, a palette of other colours (`data`: a picture repainted in place). 0 too for a file
-// that isn't one of the game's weapons. Game thread; each file read once.
+// name `index`, a palette of other colours (`data`: a picture repainted in place). 1 too for an added
+// weapon's own file, 0 for any other that isn't one of the game's weapons. Game thread; each file read once.
 extern "C" int imoq_mods_weapon(const char* file, int names, int index, const void* data, int bytes)
 {
     struct Base {
         int names = -1;
+        bool added = false; // a file of an added weapon (weapons.json): the mod's altogether
         std::map<int, assets::looks::Bytes> palettes; // by the palette's own name's place
     };
     static std::map<std::string, Base> files;
@@ -2147,11 +2149,15 @@ extern "C" int imoq_mods_weapon(const char* file, int names, int index, const vo
         catch (const std::exception&) {
             b = Base();
         }
+        imoq_mod_weapon w;
+        for (int i = 0; b.names < 0 && !b.added && imoq_mod_weapon_get(i, &w); i++) {
+            b.added = std::strcmp(w.file, file) == 0;
+        }
         at = files.emplace(file, std::move(b)).first;
     }
     const Base& b = at->second;
     if (b.names < 0) {
-        return 0;
+        return b.added;
     }
     if (names > b.names) {
         return 1;

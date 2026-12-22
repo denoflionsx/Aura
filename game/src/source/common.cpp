@@ -2771,10 +2771,11 @@ ccEquipmentParam* ccGetEquipWeapon6Param(int i)
     return ccGetEquipParam(5, i);
 }
 
+ccEquipmentParam* PC_AddedWeapon(int category, int id); // port/game/weapons.cpp: a mod's
 ccEquipmentParam* ccGetEquipParam(int type, int i)
 {
     auto table = ccGetEquipTable(type);
-    return i >= 0 && static_cast<unsigned>(i) < table.size() ? &table[i] : nullptr;
+    return i >= 0 && static_cast<unsigned>(i) < table.size() ? &table[i] : PC_AddedWeapon(type, i);
 }
 
 ccEquipmentParam* ccGetEquipParam(int i)

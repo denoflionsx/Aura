@@ -29,7 +29,7 @@ pub fn class(path: &str) -> Class {
     const VISUAL: [&str; 4] = ["pc", "spc", "equip", "effect"];
     const INTERFACE: [&str; 3] = ["desktop", "menu", "toppage"];
     const WORDING: [&str; 11] = ["msgtbl", "evmsg", "strmsg", "menumsg", "mailtbl", "mailtblp", "bbsmsg", "bbsmsgp", "spcchat", "rtownnpc", "loaddisp"];
-    const SHARED_TOP: [&str; 8] = ["data", "stream", "text", "modules", "slus_202.67", "system.cnf", "ioprp243.img", "outside.bin"];
+    const SHARED_TOP: [&str; 9] = ["data", "stream", "text", "modules", "slus_202.67", "system.cnf", "ioprp243.img", "outside.bin", "weapons.json"];
     const PERSONAL_TOP: [&str; 6] = ["voice", "voice_e", "pss", "textures", "ui", "font"];
     let path = path.to_lowercase().replace('\\', "/");
     let p: Vec<&str> = path.split('/').collect();
@@ -153,6 +153,7 @@ mod tests {
         assert_eq!(class("DATA/DATA.BIN/pc/x.ccs"), Class::Visual);
         assert_eq!(class("DATA/menu/x"), Class::Personal);
         assert_eq!(class("readme.txt"), Class::Ignored);
+        assert_eq!(class("weapons.json"), Class::Shared);
         assert_eq!(class("textures/a.png"), Class::Personal);
         assert_eq!(class("DATA/DATA.BIN/boss/X11.CCS"), Class::Shared);
     }

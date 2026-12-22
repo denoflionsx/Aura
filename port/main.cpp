@@ -38,6 +38,7 @@ extern "C" bool PC_TestHookArmed(); // port/game/test_hook.cpp
 #include "ps2/vif.h"
 
 extern "C" void imoq_mod_bodies_read(void); // port/assets/mod_bodies.cpp
+extern "C" void imoq_mod_weapons_read(void); // port/assets/mod_weapons.cpp
 #ifdef __linux__
 extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #endif
@@ -1416,6 +1417,7 @@ int main(int argc, char** argv)
         });
     }
     imoq_mod_bodies_read(); // (the mods' new bodies, once they're mounted: port/assets/mod_bodies.cpp)
+    imoq_mod_weapons_read(); // (and their new weapons)
     {
         assets::ContentId content = assets::content_id();
         auto join = [](const std::vector<std::string>& v) {

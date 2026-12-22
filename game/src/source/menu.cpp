@@ -548,8 +548,9 @@ ccMenuCtrl* ccMenu;
 static ccMenuList menuList[std::size(menuElementData)];
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
-// merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
+// merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-64).
 int* PC_ShopList(); // port/game/net_presence.cpp
+int* PC_EquipShopList(int server); // port/game/weapons.cpp: the weapon shop's stock, with the mods' weapons
 int PC_ShopItems(int* out, int* kind)
 {
     int* il;
@@ -562,7 +563,7 @@ int PC_ShopItems(int* out, int* kind)
         return n;
     }
     if (menuList[24].index & 0x100) {
-        il = equipShopItemListVol()[game->server];
+        il = PC_EquipShopList(game->server);
         *kind = 1;
     }
     else if (menuList[24].index & 0x800) {
@@ -573,8 +574,9 @@ int PC_ShopItems(int* out, int* kind)
         il = itemShopItemListVol()[game->server];
         *kind = 0;
     }
+    const int most = *kind == 1 ? ShopListSlots : ShopStockSlots;
     int n = 0;
-    for (; il && n < 24 && il[n] != -1; n++) {
+    for (; il && n < most && il[n] != -1; n++) {
         out[n] = il[n];
     }
     return n;
@@ -20633,7 +20635,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             ml = &menuList[menu];
             mlPrev = &menuList[ml->prev];
             if (mlPrev->index & 0x100) {
-                il = equipShopItemListVol()[game->server];
+                il = PC_EquipShopList(game->server);
             }
             else if (mlPrev->index & 0x800) {
                 il = magicShopItemListVol()[game->server];
@@ -20656,7 +20658,8 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 {
                     int i;
 
-                    for (i = 0; i < ShopStockSlots; i++) {
+                    const int slots = !PC_ShopList() && (mlPrev->index & 0x100) ? ShopListSlots : ShopStockSlots;
+                    for (i = 0; i < slots; i++) {
                         if (il[i] >= 0) {
                             ml->my++;
                         }
@@ -20993,7 +20996,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             int df;
 
             if (mlPrev->index & 0x100) {
-                il = equipShopItemListVol()[game->server];
+                il = PC_EquipShopList(game->server);
             }
             else if (mlPrev->index & 0x800) {
                 il = magicShopItemListVol()[game->server];
