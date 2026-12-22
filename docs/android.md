@@ -90,7 +90,7 @@ git push origin v1.2.3
 ```
 
 The APK goes in a draft release, for you to check and publish. The `.aab` and the symbols are in the run's files
-for 90 days: keep the symbols. Nothing is sent to Google Play: upload the `.aab` in the Play Console.
+for 90 days: keep the symbols. The `.aab` also goes to Google Play once that's set up (below).
 
 It needs the keys once. In the repository's **Settings → Environments**, make `android-release`, let only tags
 `v*` use it, and add these secrets:
@@ -105,6 +105,32 @@ It needs the keys once. In the repository's **Settings → Environments**, make 
 To test the build without them, run the workflow by hand on a branch: it signs with keys made for that run, so
 its app doesn't install over a real one. GitHub shows that button once the workflow is on the default branch.
 The workflow passes `--accept-sdk-license` to `tools/fetch_android.sh`, which accepts Google's license for you.
+
+### Uploads to Google Play
+
+`tools/play_upload.py` sends a tag's `.aab` to Play's internal testing track, as a release named for the version.
+Play takes bundles by API only once the app has one: upload the first in the Play Console, after giving Play the
+release key (above). Then, once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), make a project (or take one), and turn on the
+   **Google Play Android Developer API** in **APIs & Services → Library**.
+2. In **IAM & Admin → Service accounts**, make a service account. It needs no role in the project. In its **Keys**
+   tab, **Add key → Create new key → JSON**: the file it downloads is the key.
+3. In the Play Console's **Users and permissions**, **Invite new users** with the service account's email. Under
+   **App permissions**, add the app with **Release apps to testing tracks** (and **Release to production** for
+   `production`), then **Invite user**.
+4. In `android-release`, add the secret `PLAY_SERVICE_ACCOUNT_JSON`: the whole JSON file. Delete the file after.
+
+Without that secret the job only warns. Two variables of `android-release` change what it does:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PLAY_TRACK` | `internal` | `alpha` is closed testing, `beta` open testing, or `production` |
+| `PLAY_RELEASE_STATUS` | `completed` | `draft`: the release waits in the Play Console for you to roll it out |
+
+While the app is a draft in Play, with nothing rolled out on any track, Play takes only `draft` releases. A new
+service account can take a day before Play lets it in. Play takes each version code once, so running a tag's
+workflow again fails at that job once its bundle is there.
 
 ## Install
 

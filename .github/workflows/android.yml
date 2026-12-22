@@ -1,5 +1,6 @@
 # The Android app that ships (docs/android.md, "Releases by GitHub"). A tag v1.2.3 builds it signed with our keys:
-# the APK goes in a draft release here, the bundle for Google Play in the run's files. Nothing is sent to Google.
+# the APK goes in a draft release here, the bundle for Google Play in the run's files, and to Play's internal track
+# once android-release has PLAY_SERVICE_ACCOUNT_JSON.
 # Run by hand on a branch, it does the same with keys made for that run: a test of the build, not for players.
 name: Android
 
@@ -136,3 +137,39 @@ jobs:
           else
               gh release create "$TAG" --draft --verify-tag --title "Aura ${TAG#v}" --notes "" -- *.apk SHA256SUMS
           fi
+
+  play:
+    name: Google Play
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # (for its secret; with Required reviewers there, this job waits for an approval too)
+    environment: android-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/play_upload.py
+            port/android/AndroidManifest.xml
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aura-android
+          path: dist
+      - name: Upload
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          # Variables of android-release, if set (docs/android.md)
+          TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ -z $PLAY_SERVICE_ACCOUNT_JSON ]]; then
+              echo "::warning::Not sent to Google Play: android-release has no PLAY_SERVICE_ACCOUNT_JSON (docs/android.md)"
+              exit 0
+          fi
+          bundles=(dist/*.aab)
+          [[ ${#bundles[@]} == 1 && -f ${bundles[0]} ]] || { echo "::error::Expected one .aab, found: ${bundles[*]}"; exit 1; }
+          python3 -I tools/play_upload.py "${bundles[0]}" --track "$TRACK" --status "$STATUS" --name "${TAG#v}"
