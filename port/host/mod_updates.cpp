@@ -3,6 +3,7 @@
 #include "host/config_file.h"
 #include "host/https_get.h"
 #include "host/mod_install.h"
+#include "host/server_mods.h"
 #include "host/sha256.h"
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
@@ -508,7 +509,7 @@ void dropped(const std::string& mod)
 
 int selftest()
 {
-    int bad = mod_install_selftest();
+    int bad = mod_install_selftest() + server_mods::selftest();
     auto check_that = [&](bool ok, const char* what) {
         ps2_log("[mods-selftest] %s: %s", ok ? "ok" : "FAILED", what);
         bad += ok ? 0 : 1;

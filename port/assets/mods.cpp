@@ -352,7 +352,49 @@ void loaded_add(const std::string& name)
 }
 } // namespace
 
-int mods_mount(const fs::path& mods)
+namespace {
+bool mount_folder(const fs::path& folder, const std::string& name, Edits* edits)
+{
+    if (!ps2::cdvd_add_mod_folder(folder)) {
+        return false;
+    }
+    folder_edits(folder, edits);
+    ps2_log("[mods] %s", name.c_str());
+    loaded_add(name);
+    content_add_folder(name, folder);
+    std::lock_guard<std::mutex> lock(g_loaded_mutex);
+    g_folders.push_back(folder);
+    g_folder_names.push_back(name);
+    return true;
+}
+
+// Whether a mod has files players must share, which a server's mods take the place of.
+bool must_match(const fs::path& folder)
+{
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(folder, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->path().filename() == ".cache") {
+            it.disable_recursion_pending();
+        }
+        else if (it->is_regular_file(ec) && mod_class(it->path().lexically_relative(folder).generic_u8string()) == ModClass::Shared) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool must_match(const ps2::ZipReader& zip)
+{
+    return std::any_of(zip.entries().begin(), zip.entries().end(), [](const auto& e) { return mod_class(e.name) == ModClass::Shared; });
+}
+
+void left_out(const fs::path& mod)
+{
+    ps2_log("[mods] %s: left out while playing with the server's mods", mod.filename().u8string().c_str());
+}
+} // namespace
+
+int mods_mount(const fs::path& mods, const ServerMods& server, bool own)
 {
     ps2::HostAllocScope host_alloc;
     std::error_code ec;
@@ -371,7 +413,11 @@ int mods_mount(const fs::path& mods)
     fs::path cache = mods / ".cache";
     Edits& edits = g_edits;
     int count = 0;
-    for (const fs::path& mod : load_order(mods)) {
+    for (size_t i = 0; i < server.folders.size(); i++) {
+        ps2::status_set("Reading the server's mod " + server.names[i]);
+        count += mount_folder(server.folders[i], server.names[i], &edits);
+    }
+    for (const fs::path& mod : own ? load_order(mods) : std::vector<fs::path>()) {
         ps2::status_set("Reading the mod " + mod.filename().u8string());
         fs::path folder = mod;
         if (!fs::is_directory(mod, ec)) {
@@ -382,6 +428,10 @@ int mods_mount(const fs::path& mods)
             }
             std::string prefix;
             if (!editable_archive(*zip, &prefix)) {
+                if (!server.folders.empty() && must_match(*zip)) {
+                    left_out(mod);
+                    continue;
+                }
                 std::unique_ptr<ps2::ZipReader> listed = std::move(zip);
                 if (ps2::cdvd_mount_archive(mod)) {
                     ps2_log("[mods] %s (packed files)", mod.filename().u8string().c_str());
@@ -399,18 +449,11 @@ int mods_mount(const fs::path& mods)
                 continue;
             }
         }
-        if (ps2::cdvd_add_mod_folder(folder)) {
-            folder_edits(folder, &edits);
-            ps2_log("[mods] %s", mod.filename().u8string().c_str());
-            loaded_add(mod.filename().u8string());
-            content_add_folder(mod.filename().u8string(), folder);
-            {
-                std::lock_guard<std::mutex> lock(g_loaded_mutex);
-                g_folders.push_back(folder);
-                g_folder_names.push_back(mod.filename().u8string());
-            }
-            count++;
+        if (!server.folders.empty() && must_match(folder)) {
+            left_out(mod);
+            continue;
         }
+        count += mount_folder(folder, mod.filename().u8string(), &edits);
     }
     return count;
 }

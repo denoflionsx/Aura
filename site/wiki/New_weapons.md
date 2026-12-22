@@ -57,7 +57,7 @@ Without the mod, the weapon shows as **Missing weapon**. It stays in the save, c
 
 ## Online
 
-The server and every player need the same `weapons.json`. A game without it can't join, and is told which mods differ. A game you host shares your own mods' weapons with its server by itself. A dedicated server takes the mod's folder with `--mods`, or a `mods` line in its options file.
+The server and every player need the same `weapons.json`. A player without it can get it from the server when joining ([[Mods_online]]). A game you host shares your own mods' weapons with its server by itself. A dedicated server takes the mod's folder with `--mods`, or a `mods` line in its options file.
 
 Added weapons then work like the game's: server characters keep them, players trade them, and staff can `give` them by name.
 

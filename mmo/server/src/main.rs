@@ -14,6 +14,7 @@ mod proto;
 mod qr;
 mod roles;
 mod saves;
+mod share;
 mod store;
 mod story;
 mod update;
@@ -173,6 +174,10 @@ struct Args {
     metrics_s: u64,
     /// Players whose game data differs from the server's let in anyway (8b: `--any-content`).
     any_content: bool,
+    /// Whether players without the server's mods can get them from it, and how fast (KB a second,
+    /// for all together).
+    mod_sharing: bool,
+    mod_sharing_speed: u64,
     /// `--content-id`, `--content-mods`: the game data a hosting game plays with, in its own words.
     content_id: Option<String>,
     content_mods: String,
@@ -230,7 +235,7 @@ fn usage() -> ! {
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--fresh-characters] [--frames N] [--content <dir>]\n\
-         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
+         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls] [--no-mod-sharing] [--mod-sharing-speed KB]\n\
          \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
@@ -252,9 +257,9 @@ const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "progress-webhook", "staff-webhook",
-    "discord-bot-token", "discord-channel", "discord-chat", "discord-role",
+    "discord-bot-token", "discord-channel", "discord-chat", "discord-role", "mod-sharing-speed",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-mod-sharing", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -306,6 +311,8 @@ impl Default for Args {
             backups: 8,
             metrics_s: 60,
             any_content: false,
+            mod_sharing: true,
+            mod_sharing_speed: 2000,
             content_id: None,
             content_mods: String::new(),
             hosted: false,
@@ -400,6 +407,8 @@ fn args() -> Args {
             "--backups" => a.backups = v().parse().unwrap_or_else(|_| usage()),
             "--metrics" => a.metrics_s = v().parse().unwrap_or_else(|_| usage()),
             "--any-content" => a.any_content = true,
+            "--no-mod-sharing" => a.mod_sharing = false,
+            "--mod-sharing-speed" => a.mod_sharing_speed = v().parse().ok().filter(|n| (50..=100_000).contains(n)).unwrap_or_else(|| usage()),
             "--content-id" => a.content_id = Some(v()),
             "--content-mods" => a.content_mods = v(),
             "--log-rolls" => field::LOG_ROLLS.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -743,6 +752,10 @@ impl Server {
     fn frame(&mut self) {
         for ev in self.host.poll() {
             self.guarded_event(ev);
+        }
+        match self.host.take_shared() {
+            (_, 0) => {}
+            (_, n) => log(&format!("mods: sent to {n} player{} without them", if n == 1 { "" } else { "s" })),
         }
         if let Some(id) = self.host.lobby_id().filter(|&id| self.lobby_id != Some(id)) {
             log(&format!("lobby: listed (session {id})"));
@@ -2982,6 +2995,37 @@ fn main() {
 }
 
 impl Server {
+    /// The mods made ready to send, if they can be. A game that got them has its own fingerprint (they're
+    /// folders there): taken from then on too.
+    fn shared_mods(args: &Args, content: Option<&mut content::Content>) -> Option<imoq_net::share::Share> {
+        let with = content::of(&args.base, &args.mods)?.fingerprints.swap_remove(0);
+        let (share, notes) = match share::pack(&args.mods, &with, args.mod_sharing_speed * 1000) {
+            Ok(s) => s,
+            Err(why) => {
+                log(&format!("mods can't be sent to players: {why}. Players put them in themselves"));
+                return None;
+            }
+        };
+        for n in notes {
+            log(&format!("mods for players: {n}"));
+        }
+        let mut share = share?;
+        let content = content?;
+        if args.content_id.is_some() {
+            // (a player hosting: the mods by the names they have there, if these are all of them)
+            if share.mods.split(", ").count() != content.mods.len() {
+                log("mods can't be sent to players: one is a zip of packed files. Players put them in themselves");
+                return None;
+            }
+            share.mods = content.mods.join(", ");
+        }
+        if !content.fingerprints.contains(&with) {
+            content.fingerprints.push(with);
+        }
+        log(&format!("mods for players without them: {} ({:.1} MB), at up to {} KB a second", share.mods, share.archive.len() as f64 / 1e6, args.mod_sharing_speed));
+        Some(share)
+    }
+
     fn new(tables: Arc<Tables>, args: Args, store: Store) -> std::io::Result<Server> {
         let id = server_id(&args.data);
         let cfg = HostConfig { name: args.name.clone(), build: ONLINE_BUILD, max_guests: args.max_players, ..Default::default() };
@@ -2996,7 +3040,7 @@ impl Server {
         }
         // The same online build, and (8b) the same game data: the base and the mods' shared files
         // (a player's game reading other tables than the server's would show other numbers).
-        let content = match &args.content_id {
+        let mut content = match &args.content_id {
             // (what it plays with may be nothing a server reads: packed archives, an --assets folder)
             Some(id) => Some(content::Content { fingerprints: vec![id.clone()], mods: args.content_mods.split(", ").filter(|m| !m.is_empty()).map(str::to_string).collect() }),
             None => content::of(&args.base, &args.mods),
@@ -3005,6 +3049,9 @@ impl Server {
             Some(c) => log(&format!("content {:.12}: mods players must have: {}{}", c.fingerprints[0], if c.mods.is_empty() { "none".into() } else { c.mods.join(", ") }, if args.any_content { " (not checked: --any-content)" } else { "" })),
             None => log("content: the base has no SYSTEM.CNF: players' game data isn't checked"),
         }
+        // Players without the mods can get them here (share.rs).
+        let share = if args.mod_sharing && !args.mods.is_empty() { Self::shared_mods(&args, content.as_mut()) } else { None };
+        host.set_share(share, random_id());
         // (gap 1) listed on a lobby server, as the engine server is: The World's sign-in lists it
         if let Some(lobby) = &args.lobby {
             let listing = Listing {

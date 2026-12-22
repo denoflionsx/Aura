@@ -237,14 +237,13 @@ void content_reset()
     g_mods.clear();
 }
 
-ContentId content_id()
+namespace {
+ContentId id_of(const std::vector<ModContent>& mods)
 {
-    ps2::HostAllocScope host_alloc;
-    std::lock_guard<std::mutex> lock(g_mutex);
     ContentId id;
     // The base: the disc it was built from (the same disc: the same data) and its layout.
     std::string all = "imoq-content 1\nbase\t" + ps2::cdvd_boot_file() + "\t" + std::to_string(kBaseFormat) + "\n";
-    for (const ModContent& m : g_mods) {
+    for (const ModContent& m : mods) {
         if (!m.shared.empty()) {
             id.shared_mods.push_back(m.name);
             all += "mod\n"; // (a mod's files, in load order: which one wins a path matters)
@@ -258,6 +257,36 @@ ContentId content_id()
     }
     id.fingerprint = sha1_hex(reinterpret_cast<const uint8_t*>(all.data()), all.size());
     return id;
+}
+} // namespace
+
+ContentId content_id()
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return id_of(g_mods);
+}
+
+std::string content_id_with(const std::vector<fs::path>& folders)
+{
+    ps2::HostAllocScope host_alloc;
+    std::vector<ModContent> mods;
+    for (const fs::path& folder : folders) {
+        ModContent m;
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(folder, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            const std::string rel = it->path().lexically_relative(folder).generic_u8string();
+            if (!it->is_regular_file(ec) || mod_class(rel) != ModClass::Shared) {
+                continue;
+            }
+            std::ifstream f(it->path(), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            add(m, rel, sha1_hex(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+        }
+        std::sort(m.shared.begin(), m.shared.end(), [](const Entry& a, const Entry& b) { return a.path < b.path; });
+        mods.push_back(std::move(m));
+    }
+    return id_of(mods).fingerprint;
 }
 
 } // namespace assets

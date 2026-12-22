@@ -881,3 +881,85 @@ fn with_views_set_only_a_newcomer_sees_nobody_until_given_a_view() {
     assert!(pump_all(&mut h, &mut gs, &mut hev, &mut gev, |_, g| seen(&g[0]).values().any(|n| n == "B")));
     assert!(!seen(&gev[1]).values().any(|n| n == "A"), "views aren't symmetric");
 }
+
+/// A player asks a host for its mods (share.rs): what's there, then each block, over losses.
+#[test]
+fn a_hosts_mods_are_sent_to_whoever_asks_from_where_they_hear() {
+    use crate::share::{Share, ASK, ASK_BYTES, BLOCK, INFO, PART};
+    let archive: Vec<u8> = (0..300_000u32).map(|i| (i * 7 >> 3) as u8).collect();
+    let mut host = Host::bind("127.0.0.1:0", HostConfig::default()).unwrap();
+    let at = host.local_addr().unwrap();
+    let me = UdpSocket::bind("127.0.0.1:0").unwrap();
+    me.set_nonblocking(true).unwrap();
+    let ask = |cookie: &[u8], blocks: &[u32], pad: usize| {
+        let mut w = Writer::packet(ASK);
+        w.0.extend_from_slice(cookie);
+        w.u8(blocks.len() as u8);
+        blocks.iter().for_each(|&b| w.u32(b));
+        w.0.resize(w.0.len().max(pad), 0);
+        me.send_to(&w.0, at).unwrap();
+    };
+    let mut answers = |host: &mut Host| {
+        let mut out = Vec::new();
+        for _ in 0..5 {
+            host.poll();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            let mut b = [0u8; 2048];
+            while let Ok((n, _)) = me.recv_from(&mut b) {
+                out.push(b[..n].to_vec());
+            }
+        }
+        out
+    };
+    // none to send: it says so
+    ask(&[0; 8], &[], ASK_BYTES);
+    let a = answers(&mut host);
+    assert!(a.len() == 1 && a[0][4] == INFO && a[0][13..17] == [0; 4]);
+    host.set_share(Some(Share { archive: archive.clone(), sha256: [9; 32], fingerprint: "f".repeat(40), mods: "m".repeat(400), speed: 2_000_000 }), [3; 16]);
+    // a short question gets nothing, a made-up cookie no blocks: a false address can't be flooded
+    ask(&[0; 8], &[], 0);
+    ask(&[5; 8], &[0, 1, 2], 0);
+    assert!(answers(&mut host).is_empty());
+    ask(&[5; 8], &[0, 1, 2], ASK_BYTES);
+    let a = answers(&mut host);
+    assert!(a.len() == 1 && a[0][4] == INFO && a[0].len() <= ASK_BYTES);
+    let cookie = a[0][5..13].to_vec();
+    assert_eq!(u32::from_le_bytes(a[0][13..17].try_into().unwrap()) as usize, archive.len());
+    // the blocks, one in five lost, and one past the end
+    let n = archive.len().div_ceil(BLOCK);
+    let mut got: Vec<Option<Vec<u8>>> = vec![None; n];
+    let (start, mut k) = (Instant::now(), 0);
+    while got.iter().any(Option::is_none) {
+        assert!(start.elapsed().as_secs() < 20);
+        let want: Vec<u32> = got.iter().enumerate().filter(|(_, g)| g.is_none()).map(|(i, _)| i as u32).take(40).chain([n as u32 + 5]).collect();
+        ask(&cookie, &want, 0);
+        for p in answers(&mut host) {
+            k += 1;
+            if k % 5 != 0 && p[4] == PART {
+                got[u32::from_le_bytes(p[5..9].try_into().unwrap()) as usize] = Some(p[9..].to_vec());
+            }
+        }
+    }
+    assert!(got.into_iter().flatten().flatten().eq(archive.iter().copied()));
+    assert!(host.take_shared().0 >= archive.len() as u64);
+    assert_eq!(host.peers().len(), 0, "no player's place taken");
+}
+
+/// The speed is kept to, for everyone together.
+#[test]
+fn mods_are_sent_no_faster_than_set() {
+    use crate::share::{Share, Sharing, ASK_BYTES};
+    let mut s = Sharing::new(Some(Share { archive: vec![1; 4_000_000], sha256: [0; 32], fingerprint: String::new(), mods: String::new(), speed: 200_000 }), [1; 16]);
+    let from: Vec<std::net::SocketAddr> = (0..2).map(|i| format!("127.0.0.{}:9", i + 1).parse().unwrap()).collect();
+    let cookies: Vec<Vec<u8>> = from.iter().map(|&a| s.on_ask(a, &mut Reader::new(&[0; 9]), ASK_BYTES, 0)[0][5..13].to_vec()).collect();
+    for t in 0..400i64 {
+        for (a, c) in from.iter().zip(&cookies) {
+            let mut w = Writer(c.clone());
+            w.u8(60);
+            (0..60).for_each(|b| w.u32(b));
+            s.on_ask(*a, &mut Reader::new(&w.0), 0, t * 10);
+        }
+    }
+    let sent = s.take().0;
+    assert!((700_000..900_000).contains(&sent), "{sent} bytes in 4 s at 200 KB a second");
+}

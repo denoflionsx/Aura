@@ -74,6 +74,18 @@ struct PeerInfo {
     int rtt_ms = -1; // round trip to this peer's link (guests: to the host), -1 unknown
 };
 
+// The host's mods, offered when it refuses this game for having others (docs/online.md: mods sent by
+// a server; mmo/net/src/share.rs). The session waits, neither joined nor ended, until the player
+// takes them (mods_get) or not (mods_refuse: it ends with the host's reason).
+struct ModsOffer {
+    enum Phase { kNone, kOffered, kGetting, kGot };
+    Phase phase = kNone;
+    size_t size = 0, done = 0; // bytes of the archive, and how many are here
+    std::string sha256;        // (hex)
+    std::string fingerprint;   // the content fingerprint this game has with them
+    std::string mods;          // their names, ", " between
+};
+
 class Session {
 public:
     Session();
@@ -99,6 +111,10 @@ public:
     // Waits up to ms for an event to poll (returns at once when one is waiting).
     void wait(int ms);
     std::vector<PeerInfo> peers() const; // everyone else in the session
+    ModsOffer mods() const;
+    void mods_get();
+    std::vector<uint8_t> mods_take(); // the whole archive, once (kGot)
+    void mods_refuse(const std::string& why = std::string()); // (why: in place of the host's reason)
 
 private:
     struct Impl;

@@ -86,8 +86,13 @@ struct Status {
     int quiet_ms = 0;       // joined: since the host was last heard (it sends every 100 ms)
     int timeout_ms = 0;     // the silence that ends the session
     std::vector<net::PeerInfo> peers;
+    net::ModsOffer mods;    // the host plays with others and can send them (host/server_mods.h)
 };
 Status status();
+void mods_get();
+std::vector<uint8_t> mods_take();
+void mods_refuse(const std::string& why = std::string());
+net::Config session_config(); // the session's (or the last one's)
 
 // What may be told about the session outside the game (the player's Discord status): never an
 // address, nor a name that isn't in the public lobby's list of servers.

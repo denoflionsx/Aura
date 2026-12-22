@@ -2430,8 +2430,41 @@ Status status()
         st.peers = g_session->peers();
         st.quiet_ms = g_session->quiet_ms();
         st.timeout_ms = g_session->timeout_ms();
+        st.mods = g_session->mods();
     }
     return st;
+}
+
+void mods_get()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session) {
+        g_session->mods_get();
+    }
+}
+
+std::vector<uint8_t> mods_take()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session ? g_session->mods_take() : std::vector<uint8_t>();
+}
+
+void mods_refuse(const std::string& why)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session) {
+        g_session->mods_refuse(why);
+    }
+}
+
+net::Config session_config()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_config;
 }
 
 int npc_look(int server, int id)
