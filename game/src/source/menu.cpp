@@ -640,6 +640,20 @@ static int PcQuickPickup(void)
 {
     return imoq_quick_pickup() || PcServedField();
 }
+// A Data Drain's infection notice on a field a server runs: a line in the chat window, since a box
+// would hold Kite while the world goes on.
+void PC_UiCopyName(char* dst, const char* src, int size); // port/game/ui_state.cpp: without colour codes
+extern "C" void imoq_party_notice(const char* text);      // port/net/online.cpp
+static void PcDrainNotice(const char* first, const char* second)
+{
+    char a[96], b[96] = "", line[200];
+    PC_UiCopyName(a, first, sizeof a);
+    if (second) {
+        PC_UiCopyName(b, second, sizeof b);
+    }
+    snprintf(line, sizeof line, "%s%s%s", a, b[0] ? " " : "", b);
+    imoq_party_notice(line);
+}
 static int PcQuickTake(int code, int source)
 {
     if (!PcQuickPickup() || code < 0) {
@@ -9069,14 +9083,16 @@ void ccMenuCtrl::Disp()
                     ccBreathThread(1);
                     Disp();
                     ccBreathThread(1);
-                    ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 0), 0, 0, 0, -1, -1);
                     waitCount = 0;
-                    if (!PcServedField()) // (a server's field: no still screen; the notice goes by itself)
-                    {
-                        bgStatus = 1;
-                        ccSleepAllThread();
-                        StillOn();
+                    if (PcServedField()) {
+                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 0), 0);
+                        proccess = 20;
+                        break;
                     }
+                    ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 0), 0, 0, 0, -1, -1);
+                    bgStatus = 1;
+                    ccSleepAllThread();
+                    StillOn();
                     proccess++;
                 }
                 else if (waitCount % 8 == 0) {
@@ -9091,7 +9107,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 3:
-                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 120)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     proccess = 20;
                 }
@@ -9550,22 +9566,40 @@ void ccMenuCtrl::Disp()
                     ccBreathThread(1);
                     Disp();
                     ccBreathThread(1);
-                    if (ml->index != 29) {
+                    // The server's field: in the chat, but for the system error (30), which ends the
+                    // game: its box stays, and goes by itself (case 12).
+                    const bool toChat = PcServedField() && ml->index != 30;
+                    if (toChat && ml->index != 29) {
+                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
+                    }
+                    else if (ml->index != 29) {
                         OpenInfo2(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
                     }
                     else if (trapNum >= 0) {
                         imoq::CopyText(str, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
                         imoq::AppendText(str, ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
-                        ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 1), str, 0, 0, -1, -1);
+                        if (toChat) {
+                            PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), str);
+                        }
+                        else {
+                            ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 1), str, 0, 0, -1, -1);
+                        }
                         ccSeOn(79);
                         menuFade->EntryFlash(6, 0x8000FFFF, 0.0f, 0.0f, SCREEN_W, 448.0f);
+                    }
+                    else if (toChat) {
+                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
                     }
                     else {
                         OpenInfo2(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
                     }
 
                     waitCount = 0;
-                    if (!PcServedField()) // (as above)
+                    if (toChat) {
+                        proccess = 20;
+                        break;
+                    }
+                    if (!PcServedField()) // (no still screen there)
                     {
                         bgStatus = 1;
                         ccSleepAllThread();
