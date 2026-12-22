@@ -51,7 +51,8 @@ local function draw(m)
   local id, page = m.id, m.page
   if id == "box" and game.box then return I.inventory("box_take") end
   local d = game.dialog
-  if page == "talk" or d and (d.waiting or d.speaker_key or d.kind == "choice" or d.kind == "narration") then return false end
+  local greeting = page == "main" and (id == "party_member" or id == "player")
+  if page == "talk" or d and (d.kind == "choice" or d.kind == "narration" or not greeting and (d.waiting or d.speaker_key)) then return false end
   if id == "shop" and game.shop and (page == "buy" or page == "sell") then return I.inventory(page) end
   if id == "storage" and game.storage and (page == "deposit" or page == "withdraw") then return I.inventory(page) end
   if id == "trade" then
@@ -69,7 +70,6 @@ local function draw(m)
   return choices(m, options)
 end
 
-local held
 on("menu_act", function(event)
   if I.state and I.state.pending == event.action then
     I.state.pending = nil
@@ -78,7 +78,8 @@ on("menu_act", function(event)
 end)
 
 on("frame", function()
-  local m = A.in_world() and menu.current()
+  local world = A.in_world()
+  local m = world and menu.current()
   if not m then I.original = false end
   local want
   if m and titles[m.id] and not I.original and settings[m.id == "shop" and "shop" or "interactions"] then
@@ -87,7 +88,9 @@ on("frame", function()
     if m.closing or not I.state.pending and draw(m) and not I.original then want = m.id end
   end
   if not want and not (m and I.state and I.state.pending) then I.state = nil end
-  if held and held ~= want then A.menu(held, false) end
-  if want and held ~= want then A.menu(want, true) end
-  held = want
+  -- The greeting and the action list open in the same game frame.
+  local ready = world and settings.interactions and not m
+  for id in pairs(titles) do
+    A.menu(id, id == want or (id == "party_member" or id == "player") and ready)
+  end
 end)

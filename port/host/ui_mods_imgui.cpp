@@ -664,6 +664,21 @@ int l_window_size(lua_State* L)
     return 2;
 }
 
+int l_drag_header(lua_State* L)
+{
+    need_window(L);
+    const float height = num(L, 1);
+    const float top = optnum(L, 2, ImGui::GetWindowPos().y);
+    // ImGui starts moving the root at frame end, even for clicks in a child.
+    if (!layout_mode() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        const float y = ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left].y;
+        if (y < top || y >= top + height) {
+            ImGui::GetCurrentWindow()->Flags |= ImGuiWindowFlags_NoMove;
+        }
+    }
+    return 0;
+}
+
 int l_is_window_hovered(lua_State* L)
 {
     need_window(L);
@@ -727,12 +742,24 @@ int l_begin_list(lua_State* L)
     ImGuiWindow* origin = context.NavWindow;
     const bool focused = origin && origin->ParentWindow == context.CurrentWindow && origin->ChildId == ImGui::GetID(id);
     int page = 0;
-    const bool horizontal = context.NavMoveDir == ImGuiDir_Left || context.NavMoveDir == ImGuiDir_Right;
-    if (target < 0 && size > visible && focused && horizontal && context.NavMoveScoringItems && !(context.CurrentItemFlags & ImGuiItemFlags_NoNav)) {
-        const int row = static_cast<int>(origin->NavRectRel[context.NavLayer].GetCenter().y / stride);
-        page = context.NavMoveDir == ImGuiDir_Right ? visible : -visible;
-        target = std::clamp(row + 1 + page, 1, size);
-        ImGui::NavMoveRequestCancel();
+    if (target < 0 && size > 1 && focused && context.NavMoveScoringItems && !(context.CurrentItemFlags & ImGuiItemFlags_NoNav)) {
+        const ImGuiDir direction = context.NavMoveDir;
+        const int row = 1 + static_cast<int>(origin->NavRectRel[context.NavLayer].GetCenter().y / stride);
+        if (size > visible && (direction == ImGuiDir_Left || direction == ImGuiDir_Right)) {
+            page = direction == ImGuiDir_Right ? visible : -visible;
+            target = std::clamp(row + page, 1, size);
+        }
+        else if (lua_toboolean(L, 7) && !(context.NavMoveFlags & (ImGuiNavMoveFlags_IsPageMove | ImGuiNavMoveFlags_IsTabbing))) {
+            if (row == 1 && direction == ImGuiDir_Up) {
+                target = size;
+            }
+            else if (row == size && direction == ImGuiDir_Down) {
+                target = 1;
+            }
+        }
+        if (target > 0) {
+            ImGui::NavMoveRequestCancel();
+        }
     }
     if (target >= 0) {
         const int top = focused ? static_cast<int>(std::round(origin->Scroll.y / stride)) : 0;
@@ -2086,6 +2113,7 @@ void open_imgui(lua_State* L)
         { "set_next_window_bg_alpha", l_set_next_window_bg_alpha },
         { "window_pos", l_window_pos },
         { "window_size", l_window_size },
+        { "drag_header", l_drag_header },
         { "is_window_hovered", l_is_window_hovered },
         { "set_window_font_scale", l_set_window_font_scale },
         { "begin_child", l_begin_child },

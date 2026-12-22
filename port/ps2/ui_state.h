@@ -151,7 +151,7 @@ void imoq_ui_pickup_push(const imoq_ui_pickup* p);
 
 /* The game: whether a UI mod draws the open menu itself (hide the menu layer), and whether one
    asked to close it (taken: 1 once). */
-int imoq_menu_hidden(void);
+int imoq_menu_hidden(int type);
 int imoq_menu_close_take(void);
 
 /* UI mods' menu.act (issue #2, section 13): an action of the game's open menu, queued by the host

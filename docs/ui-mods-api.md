@@ -134,7 +134,8 @@ Say where the new version's zip is, and the game can install it too, when the pl
 - `needs` (optional) is the minimum Aura mod level. Older games show a notice in place of the
   update button. Level 4 covers ordered controller chords, scrolling lists, navigation groups,
   acquisition order, context menus, keyboard bounds, language and gate word IDs, menu and dialogue
-  fades and the mail notice. See `kModLevel` in `port/host/mod_updates.h`.
+  fades and the mail notice. Level 5 adds double-tap chords, 64 hotkeys per mod and custom drag
+  headers. See `kModLevel` in `port/host/mod_updates.h`.
 
 The download is checked against its size and checksum and unpacked to `mods/.updates`. The next start
 moves the old copy to `mods/.old` and the new one into its place, before any mod is read. The whole
@@ -246,10 +247,11 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `set_next_window_bg_alpha(a)` | | 0–1. |
 | `window_pos()` | `x, y` | The current window's. |
 | `window_size()` | `w, h` | |
+| `drag_header(height [, y])` | | Limit window dragging to a custom header outside layout mode. Give its height in pixels and optionally its screen Y, defaulting to the window top. |
 | `is_window_hovered()` | `bool` | |
 | `set_window_font_scale(s)` | | |
 | `begin_child(id [, w, h, border, flattened, reset])` | `open, overflow` | A scrolling region. Zero fills the available space. `reset` starts at the top. `overflow` reports vertical scrolling. With `flattened`, focus crosses the boundary directly and the right stick scrolls the pane in live panels and replaced menus. Always call `end_child()`. |
-| `begin_list(id, width, rows, count, stride [, target])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. |
+| `begin_list(id, width, rows, count, stride [, target, wrap])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. Set `wrap` to `true` to cycle between the first and last rows with Up and Down. |
 | `end_child()` | | |
 | `begin_group([width, navigation])`, `end_group()` | | Give a column's width in pixels to keep vertical navigation in that column. Pass `false` for navigation to skip the group and its children. |
 | `keyboard_bounds()` | `x, y, w, h, modifier` | Aura's keyboard bounds in window pixels and the left-stick action label while visible. Otherwise no values. |
@@ -975,6 +977,13 @@ which trigger came first. A lone `l2+r2` binding accepts either order. Simultane
 the left. `input.pad_held("r2+l2")` and `input.pad_held("l2+r2")` always check order. Releasing
 one trigger makes the other the new first trigger. The HUD editor suspends chords and held states.
 
+Use `input.bind_pad(id, trigger, button, double_id [, ms])` to give the second press
+of a trigger a different action. Tap, release, then hold the same trigger and press
+the button. For ordered chords, double-tap the first trigger. Check the active set
+with `input.pad_held(trigger, true)`. The interval between presses defaults to 200 ms
+(50–1000). Use the same interval for every binding on a trigger. A single unused tap
+waits for the interval to end. A chord consumes the tap.
+
 An unused modifier sends a tap to the game on release. Bind `input.bind_pad(id, button)` with
 a single shoulder, trigger, `l3` or `r3` to handle its tap instead. A bound button loses its native hold action.
 
@@ -1010,7 +1019,7 @@ A mod can register keys the player presses for it: its own menus, windows, a met
 
 | Function | |
 |---|---|
-| `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 32 a mod. |
+| `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 64 per mod. |
 | `input.hotkey(id)` → `string` | The key it's on now, `""` when none. |
 | `input.set_hotkey(id, key)` → `ok [, why]` | Puts one of the mod's hotkeys on `key` (a key name as `input.bind` takes; `""` none; nil back to the mod's default), as the Mods window's rebinding does: kept in `ui-settings/hotkeys.txt`, a key something else has refused with what has it (`"F2 is the overlay's"`), `"no such hotkey"`. On the player's click only (`"no click"`). |
 | `input.capture_key()` → `key` / `nil` | For a "press the new key" button: the call after the player's click starts it (`nil`), later calls give `nil` while it waits, then once the key pressed: its name with `Ctrl+`/`Shift+`/`Alt+` (`"Ctrl+J"`), `""` for Backspace or Delete (none), `false` for Esc (cancelled). That key doesn't reach the game or fire hotkeys, and the call that gives it counts as the player's action (an `input.set_hotkey` in it is taken). `nil, "no click"` without a click; `nil, "busy"` while another mod or the Mods window waits for a key. |

@@ -33,7 +33,7 @@ Its own `tools/make_icons.py` (pure Python) draws its icon atlas and interface t
 
 ## Aero
 
-Aero uses the game's icons and portraits. Open Live Personal with **P** or **L2 + Start** to keep playing while you browse. Each bank has four sets of eight controller slots. Keyboard and mouse share the first 24.
+Aero uses the game's icons and portraits. Open Live Personal with **P** or **L2 + Start** to keep playing while you browse. Use either trigger, hold both in order, or double-tap the first trigger for more slots. **Personal → Options** sets the double-tap window and the visibility and shape of each of the four keyboard bars.
 
 ## Aether
 

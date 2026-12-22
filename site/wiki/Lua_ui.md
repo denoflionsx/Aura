@@ -24,10 +24,11 @@
 | `set_next_window_bg_alpha(a)` | | 0–1. |
 | `window_pos()` | `x, y` | The current window's. |
 | `window_size()` | `w, h` | |
+| `drag_header(height [, y])` | | Limit dragging to this header outside layout mode. Height is in pixels. Screen Y defaults to the window top. |
 | `is_window_hovered()` | `bool` | |
 | `set_window_font_scale(s)` | | |
 | `begin_child(id [, w, h, border, flattened, reset])` | `open, overflow` | A scrolling region. Zero fills the available space. `reset` starts at the top. `overflow` reports vertical scrolling. With `flattened`, focus crosses the boundary directly and the right stick scrolls the pane in live panels and replaced menus. Always call `end_child()`. |
-| `begin_list(id, width, rows, count, stride [, target])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. |
+| `begin_list(id, width, rows, count, stride [, target, wrap])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. Set `wrap` to `true` to cycle between the first and last rows with Up and Down. |
 | `end_child()` | | |
 | `begin_group([width, navigation])`, `end_group()` | | Give a column's width in pixels to keep vertical navigation in that column. Pass `false` for navigation to skip the group and its children. |
 | `keyboard_bounds()` | `x, y, w, h, modifier` | Aura's keyboard bounds in window pixels and the left-stick action label while visible. Otherwise no values. |

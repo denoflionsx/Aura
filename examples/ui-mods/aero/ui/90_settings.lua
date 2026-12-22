@@ -21,7 +21,8 @@ local PARTS = {
 }
 
 local WINDOWS = {
-  "Aero: player", "Aero: target", "Aero: party", "Aero: enemies", "Aero: map", "Aero: action bar",
+  "Aero: player", "Aero: target", "Aero: party", "Aero: enemies", "Aero: map", "Aero: cross hotbar",
+  A.bar_titles[1], A.bar_titles[2], A.bar_titles[3], A.bar_titles[4],
   "Aero: info bar", "Aero: controls", "Aero: dialogue", "Aero: meter", "Aero: objective", "Aero: chat", "Aero: Personal", "Aero: Chaos Gate",
 }
 
@@ -126,12 +127,29 @@ function A.input_settings(enter)
   check("context_hints", "Context controls")
   check("chords", "Controller shortcuts")
   if settings.chords then
+    check("wxhb", "Double-tap hotbars")
+    if settings.wxhb then
+      local _, interval = ui.slider_int("Double-tap window", settings.double_tap_ms, 50, 500, "%d ms")
+      settings.double_tap_ms = math.max(50, math.min(interval, 500))
+    end
     local _, mode = ui.combo("First person", settings.camera + 1, { "Ask on first tap", "Right stick click", "Original trigger" })
     settings.camera = mode - 1
     ui.text_wrapped("A stick click is used only when the game leaves it free.")
     A.hints({ { input.hotkey("personal"), { "l2", "start" }, "Live menu" }, { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } })
   end
   A.hints({ { "Ctrl+F6", { "l3", "triangle" }, "Edit HUD", physical = true }, { nil, "l3", "Cursor", physical = true }, { "Right click", "r3", "Menu" } })
+  if ui.collapsing_header("Keyboard hotbars") then
+    for bar, label in ipairs({ "1 … =", "Shift + 1 … =", "Ctrl + 1 … =", "Alt + 1 … =" }) do
+      ui.push_id(bar)
+      local _, visible = ui.checkbox("##visible", settings.bar_visible[bar])
+      settings.bar_visible[bar] = visible
+      ui.same_line()
+      ui.set_next_item_width(122 * A.s)
+      _, settings.bar_shape[bar] = ui.combo(label, settings.bar_shape[bar], A.bar_shapes)
+      ui.pop_id()
+    end
+    ui.text_disabled("Rows × columns. Hidden bars keep their shortcuts.")
+  end
 end
 
 local function toggle(label, key)
@@ -224,7 +242,7 @@ on("frame", function()
     if A.cursor_inline then return end
     local s = math.min(A.k(), game.screen.w / 640)
     local x, y = A.at(0.5, 0.982)
-    if A.action_top and A.action_top > game.screen.y + game.screen.h * 0.66 then y = A.action_top - 6 * s end
+    if A.action_top then y = A.action_top - 6 * s end
     strip(controls, x - 258 * s, y - 39 * s, s, 516 * s)
     return
   end

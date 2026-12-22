@@ -62,6 +62,13 @@ uint16_t sHeld;
 uint16_t sFirstTrigger;
 uint16_t sNavigationButtons;
 
+struct TriggerTap {
+    uint16_t waiting, held;
+    double deadline;
+    bool menu;
+};
+TriggerTap sTap;
+
 uint16_t wire_bits(unsigned bits)
 {
     return static_cast<uint16_t>((bits << 8) | (bits >> 8));
@@ -80,6 +87,14 @@ int l_bind_pad(lua_State* L)
     const bool both = reverse || std::strcmp(name, "l2+r2") == 0;
     const uint16_t modifier = both ? kTriggers : pad_button(L, 2);
     const uint16_t button = lua_isnoneornil(L, 3) ? 0 : pad_button(L, 3);
+    const char* double_id = luaL_optstring(L, 4, "");
+    const int double_ms = static_cast<int>(luaL_optinteger(L, 5, 200));
+    if (*double_id && (!button || !(modifier & kTriggers))) {
+        return luaL_error(L, "input.bind_pad needs a trigger chord for a double tap");
+    }
+    if (*double_id && (double_ms < 50 || double_ms > 1000)) {
+        return luaL_error(L, "input.bind_pad double tap window must be 50 to 1000 ms");
+    }
     constexpr auto shoulders = ps2::PAD_L1 | ps2::PAD_R1 | kTriggers;
     constexpr auto excluded = ps2::PAD_SELECT | ps2::PAD_L3 | ps2::PAD_R3 | kTriggers;
     const bool valid = button ? (modifier & shoulders) && !(button & excluded) && !(modifier & button)
@@ -95,6 +110,8 @@ int l_bind_pad(lua_State* L)
     for (auto& chord : chords) {
         if (chord.modifier == modifier && chord.button == button && chord.reverse == reverse) {
             chord.id = id;
+            chord.double_id = double_id;
+            chord.double_ms = double_ms;
             return 0;
         }
     }
@@ -104,10 +121,10 @@ int l_bind_pad(lua_State* L)
         while (!reverse && position != chords.end() && position->reverse) {
             ++position;
         }
-        chords.insert(position, { modifier, button, id, reverse });
+        chords.insert(position, { modifier, button, id, double_id, double_ms, reverse });
     }
     else {
-        chords.push_back({ modifier, button, id });
+        chords.push_back({ modifier, button, id, double_id, double_ms });
     }
     return 0;
 }
@@ -117,8 +134,9 @@ int l_pad_held(lua_State* L)
     const char* name = luaL_checkstring(L, 1);
     const bool left = std::strcmp(name, "l2+r2") == 0;
     const bool right = std::strcmp(name, "r2+l2") == 0;
-    const bool held = left || right ? (sHeld & kTriggers) == kTriggers && sFirstTrigger == (left ? ps2::PAD_L2 : ps2::PAD_R2) : (sHeld & pad_button(L, 1)) != 0;
-    lua_pushboolean(L, held && !layout_mode());
+    const uint16_t button = left ? ps2::PAD_L2 : right ? ps2::PAD_R2 : pad_button(L, 1);
+    const bool held = left || right ? (sHeld & kTriggers) == kTriggers && sFirstTrigger == button : (sHeld & button) != 0;
+    lua_pushboolean(L, held && !layout_mode() && (!lua_toboolean(L, 2) || sTap.held == button));
     return 1;
 }
 
@@ -202,10 +220,63 @@ uint16_t Menu_Press(uint16_t down)
     return 0;
 }
 
+// Only opted-in triggers defer their unused tap. A chord consumes its trigger immediately.
+uint16_t Trigger_Taps(uint16_t pressed, uint16_t& pending, bool menu)
+{
+    uint16_t enabled = 0;
+    int interval = 0;
+    for (const auto& mod : mods_loaded()) {
+        if (mod->frame_stopped || (menu && !(mod->navigating && mod->focused))) {
+            continue;
+        }
+        for (const auto& chord : mod->pad_chords) {
+            if (!chord.double_id.empty()) {
+                enabled |= chord.modifier;
+                if ((pressed & chord.modifier) && chord.double_ms > interval) {
+                    interval = chord.double_ms;
+                }
+            }
+        }
+    }
+    if (sTap.menu != menu) {
+        pending = 0;
+        sTap = {};
+        sTap.menu = menu;
+    }
+    uint16_t taps = pending & ~sHeld;
+    pending &= sHeld;
+    if (!enabled) {
+        sTap.waiting = sTap.held = 0;
+        sTap.deadline = 0;
+        return taps;
+    }
+    const double now = ImGui::GetTime();
+    sTap.held &= sHeld & enabled;
+    sTap.waiting &= enabled;
+    if (sTap.waiting && (pressed || now >= sTap.deadline)) {
+        if (now < sTap.deadline && (pressed & kTriggers) == sTap.waiting) {
+            sTap.held = sTap.waiting;
+        }
+        else {
+            taps |= sTap.waiting;
+        }
+        sTap.waiting = 0;
+    }
+    if (now < sTap.deadline && !pressed && (taps & enabled)) {
+        sTap.waiting = taps & enabled;
+        taps &= ~enabled;
+    }
+    if (interval) {
+        sTap.deadline = now + interval * 0.001;
+    }
+    return taps;
+}
+
 uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
 {
+    uint16_t taps = Trigger_Taps(pressed, pending, menu);
     uint16_t modifiers = 0;
-    uint16_t used = 0;
+    uint16_t used = sTap.held;
     for (const auto& mod : mods_loaded()) {
         if (mod->frame_stopped || (menu && !(mod->navigating && mod->focused))) {
             continue;
@@ -218,25 +289,25 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
             if (chord.modifier == kTriggers && (sHeld & kTriggers) == kTriggers) {
                 used |= chord.modifier;
             }
-            if (!chord.button && (pending & chord.modifier & ~sHeld)) {
+            if (!chord.button && !menu && (taps & chord.modifier)) {
                 queue_hotkey(*mod, chord.id);
-                pending &= ~chord.modifier;
+                taps &= ~chord.modifier;
             }
             if ((sHeld & chord.modifier) == chord.modifier && (pressed & chord.button) && !(used & chord.button)) {
-                queue_hotkey(*mod, chord.id);
+                const bool twice = (chord.modifier & sTap.held) && !chord.double_id.empty();
+                queue_hotkey(*mod, twice ? chord.double_id : chord.id);
                 used |= chord.modifier | chord.button;
             }
         }
     }
-    if (menu) {
-        pending = 0;
-        return used;
-    }
     // Defer modifier taps until release so a chord never also moves the camera.
     pending = (pending | pressed) & modifiers & ~used;
-    if (uint16_t tap = pending & ~sHeld) {
-        Press_Buttons(wire_bits(tap));
-        pending &= sHeld;
+    if (menu) {
+        pending &= kTriggers;
+        return used;
+    }
+    if (taps) {
+        Press_Buttons(wire_bits(taps));
     }
     return used | pending;
 }
@@ -536,6 +607,7 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
     }
     if (!active) {
         pending = sNavigationButtons = 0;
+        sTap = {};
         if (blocked && live_navigation()) {
             swallowed |= buttons;
         }

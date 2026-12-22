@@ -55,6 +55,13 @@ which trigger came first. A lone `l2+r2` binding accepts either order. Simultane
 the left. `input.pad_held("r2+l2")` and `input.pad_held("l2+r2")` always check order. Releasing
 one trigger makes the other the new first trigger. The HUD editor suspends chords and held states.
 
+Use `input.bind_pad(id, trigger, button, double_id [, ms])` to give the second press
+of a trigger a different action. Tap, release, then hold the same trigger and press
+the button. For ordered chords, double-tap the first trigger. Check the active set
+with `input.pad_held(trigger, true)`. The interval between presses defaults to 200 ms
+(50–1000). Use the same interval for every binding on a trigger. A single unused tap
+waits for the interval to end. A chord consumes the tap.
+
 An unused modifier sends a tap to the game on release. Bind `input.bind_pad(id, button)` with
 a single shoulder, trigger, `l3` or `r3` to handle its tap instead. A bound button loses its native hold action.
 
@@ -90,7 +97,7 @@ A mod can register keys the player presses for it: its own menus, windows, a met
 
 | Function | |
 |---|---|
-| `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 32 per mod. |
+| `input.bind(id, name, default_key)` → `key` or `nil, why` | Registers a hotkey (at load is best). `name` is what the Mods window shows; `default_key` is a key name as SDL names it, with `Ctrl+`, `Shift+`, `Alt+` before it if wanted: `"P"`, `"F7"`, `"Ctrl+Shift+K"`, `"Keypad 1"` (an unknown name is an error). Returns the key it got, or nil and why not (`"P is the game's Cross"`). Calling it again with the same id updates the name and default. At most 64 per mod. |
 | `input.hotkey(id)` → `string` | The key it's on now, `""` when none. |
 | `input.set_hotkey(id, key)` → `ok [, why]` | Puts one of the mod's hotkeys on `key`, as the Mods window's rebinding does. `key` is a key name as `input.bind` takes it, `""` for none, or nil for the mod's default. The choice is kept in `ui-settings/hotkeys.txt`. Returns true, or false and why: what already has the key (`"F2 is the overlay's …"`), `"no such hotkey"`, or `"no click"` (it works only on the player's action). |
 | `input.capture_key()` → `key` / `nil` | For a "press the new key" button: the call after the player's click starts it (`nil`), later calls give `nil` while it waits, then, once a key is pressed, its name with `Ctrl+`/`Shift+`/`Alt+` (`"Ctrl+J"`), `""` for Backspace or Delete (none), `false` for Esc (cancelled). That key doesn't reach the game or fire hotkeys, and the call that gives it counts as the player's action (an `input.set_hotkey` in it is taken). `nil, "no click"` without a click; `nil, "busy"` while another mod or the Mods window waits for a key. |

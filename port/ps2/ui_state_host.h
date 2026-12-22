@@ -5,6 +5,7 @@
 
 #include "ps2/ui_state.h"
 
+#include <bitset>
 #include <memory>
 #include <vector>
 
@@ -26,9 +27,9 @@ int ui_state_damage_take(imoq_ui_damage* out, int max);
 int ui_state_pickup_take(imoq_ui_pickup* out, int max);
 int ui_state_pickup_toast_take(imoq_ui_pickup* out, int max);
 
-// A UI mod draws the open menu itself (menu.replace): the game hides its menu layer while set
-// (imoq_menu_hidden); and a request to close the game's open menu (imoq_menu_close_take).
-void menu_set_hidden(bool on);
+// The game can open a menu before the next UI snapshot.
+using MenuMask = std::bitset<96>; // menu.cpp dispatch types
+void menu_set_hidden(const MenuMask& menus);
 void menu_close_request();
 
 // menu.act: queues an action for the game's menu thread (false: the queue is full), and takes the

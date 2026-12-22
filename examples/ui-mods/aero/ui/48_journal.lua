@@ -91,6 +91,7 @@ on("frame", function()
       local x = A.at(0.014, 0.02)
       ui.set_next_window_pos(x, A.below_info, "always")
       if A.begin(title, { no_title = true, no_saved = true, auto_resize = true }) then
+        ui.drag_header(27 * A.s)
         A.tip_title(A.fit(quest_title(quest), 288 * A.s, 17))
         ui.push_text_wrap(300 * A.s)
         for _, task in ipairs(quest.tasks) do

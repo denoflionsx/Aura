@@ -109,13 +109,13 @@ local function rows(key, list, x, y, width, height, draw, empty)
     ui.text_disabled(empty)
     return
   end
-  local stride = 33 * A.s
+  local stride = (key == "towns" and 45 or 33) * A.s
   local target = G.enter == key and (key == "areas" and G.selected or 1) or G.reset[key] and 0 or nil
   if G.enter == key then G.enter = nil end
   G.reset[key] = nil
   local count = math.max(1, math.floor(height / stride))
   if #list > count then G.long = true end
-  A.scroll(key, list, width, count, draw, target, stride)
+  A.scroll(key, list, width, count, draw, target, stride, G.tab >= 4 and A.controller())
 end
 
 local function keywords(g, x, y, width, height)
@@ -305,10 +305,10 @@ local function content(g)
     end
   elseif G.tab == 7 then
     ui.text_disabled("Warp to another server's root town")
-    for _, town in ipairs(g.towns) do
-      if A.button("##town" .. town.server, town.name .. "    /    " .. towns[town.server], width, 40 * s) then A.act("gate_town", town.server) end
-    end
-    if #g.towns == 0 then ui.text_disabled("No other server is available.") end
+    local _, top = ui.cursor_pos()
+    rows("towns", g.towns, x, top, width, y + h - top, function(town, _, w, h)
+      if A.button("##town" .. town.server, town.name .. "    /    " .. towns[town.server], w, h) then A.act("gate_town", town.server) end
+    end, "No other server is available.")
   else
     if G.tab == 3 then list = find(w)
     elseif G.tab == 4 then list = g.events

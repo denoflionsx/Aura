@@ -620,6 +620,7 @@ function A.begin(title, opts, o)
     local top = o.header and 12 * A.s or 0
     A.panel(dl, x, y + top, x + w, y + h)
     if o.header then
+      ui.drag_header(24 * A.s)
       A.tab(dl, x + 6 * A.s, y, o.header, 24 * A.s, y + top)
       ui.dummy(1, 16 * A.s)
     end
@@ -651,10 +652,16 @@ function A.sheet(title, width, height)
   local focus = last[id] ~= frame - 1
   last[id] = frame
   local x, y = A.at(0.5, title == "Personal" and settings.hotbar and 0.425 or 0.5)
+  if title == "Personal" and settings.hotbar and ui.layout_scale(id) == 1 then
+    local bottom = sc.y + sc.h * 0.988 - A.bar_space()
+    s = math.min(s, (bottom - sc.y - 8) / height)
+    y = math.min(y, bottom - height * s / 2)
+  end
   ui.set_next_window_pos(x - width * s / 2, math.max(sc.y + 2, y - height * s / 2), "always")
   ui.set_next_window_size(width * s, height * s, "always")
   local opts = { no_title = true, no_resize = true, no_saved = true, menu = true, focus = focus, no_scroll = title == "Personal" }
   if not A.begin(id, opts, { scale = s, panel = false }) then return false end
+  ui.drag_header(31 * s)
   local dl = ui.draw_list()
   x, y = ui.window_pos()
   local w, h = ui.window_size()
@@ -839,10 +846,10 @@ function A.row(id, w, h, selected)
 end
 
 -- Keep room for the feather inside the child clip. Only visible rows need item data.
-function A.scroll(id, list, width, rows, draw, target, stride)
+function A.scroll(id, list, width, rows, draw, target, stride, wrap)
   local inset = 17 * A.s
   stride = stride or 35 * A.s
-  local first, last, focus = ui.begin_list("##list" .. id, width, rows, #list, stride, target)
+  local first, last, focus = ui.begin_list("##list" .. id, width, rows, #list, stride, target, wrap)
   local w = ui.content_region_avail() - inset
   local chosen
   list_id = id

@@ -33,7 +33,7 @@ function G.map(dl, cx, cy, r)
   dl:poly_filled({ cx, cy - r, cx + r * 0.35, cy, cx, cy + r, cx - r * 0.35, cy }, 0xffffffff)
   dl:circle(cx, cy, r * 0.95, 0xffffffff, 1.3)
 end
-function G.gear(dl, cx, cy, r)
+function A.gear(dl, cx, cy, r)
   for i = 0, 7 do
     local a = i * math.pi / 4
     dl:line(cx + math.cos(a) * r * 0.45, cy + math.sin(a) * r * 0.45, cx + math.cos(a) * r, cy + math.sin(a) * r, 0xffffffff, r * 0.32)
@@ -71,7 +71,7 @@ local function micro(h)
   local s = A.s
   local items = {
     { G.map, "The game's map", function() input.press("map") end },
-    { G.gear, "The game's options", function() input.press("option") end },
+    { A.gear, "The game's options", function() input.press("option") end },
     { G.meter, "Damage meter: always, or in battle", function() settings.meter_always = not settings.meter_always end, settings.meter_always },
     { G.help, "Core controls", function() settings.core_hints = not settings.core_hints end, settings.core_hints },
     { G.keys, "Context controls", function() settings.context_hints = not settings.context_hints end, settings.context_hints },
@@ -150,13 +150,16 @@ on("frame", function()
       if settings.chords and settings.hotbar then
         A.hints({ { nil, { "l2", "r2" }, "Hold one + direction or face button" } }, true)
         A.hints({ { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } }, true)
-        A.hints({ { nil, { "l2", "l1" }, "Bank" }, { nil, { "r2", "r1" }, "Bank" }, { nil, { "r2", "start" }, "Auto" } }, true)
+        if settings.wxhb then
+          A.hints({ { nil, { "l2", "then", "l2" }, "Double left" }, { nil, { "r2", "then", "r2" }, "Double right" } }, true)
+        end
+        A.hints({ { nil, { "r2", "start" }, "Auto-attack" } }, true)
         A.hints({ { nil, { "r2", "l1" }, "Party" }, { nil, { "l2", "r1" }, "Enemy" }, { nil, { "l2", "start" }, "Live menu" } }, true)
       end
       A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
     else
       if settings.hotbar then
-        A.hints({ { "1 … =", nil, "Actions" }, { "Shift", nil, "Second row" }, { input.hotkey("bank"), nil, "Bank" } }, true)
+        A.hints({ { "1 … =", nil, "Bar 1" }, { "Shift", nil, "Bar 2" }, { "Ctrl", nil, "Bar 3" }, { "Alt", nil, "Bar 4" } }, true)
       end
       A.hints({ { input.hotkey("personal"), nil, "Live menu" }, { "Right click", nil, "Menu" }, { "Ctrl+F6", nil, "Edit HUD" } }, true)
     end

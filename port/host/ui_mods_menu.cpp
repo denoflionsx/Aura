@@ -178,38 +178,34 @@ int l_list(lua_State* L)
     return 1;
 }
 
-bool known_id(const char* id)
-{
-    for (const MenuName& m : kMenus) {
-        if (m.id && std::strcmp(m.id, id) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // menu.replace(id): while this mod draws, the game doesn't draw menu `id` (its layer is hidden; it
 // still opens, closes and keeps its state), and the pad and mouse go to the mod's windows, not to
 // the hidden menu; Cancel still closes it. menu.release(id) gives it back.
-int l_replace(lua_State* L)
+int set_replacement(lua_State* L, bool on)
 {
     const char* id = luaL_checkstring(L, 1);
-    if (!known_id(id)) {
+    auto& hidden = mod_of(L).menus_replaced;
+    bool found = false;
+    for (const MenuName& page : kMenus) {
+        if (page.id && std::strcmp(page.id, id) == 0) {
+            hidden.set(page.type, on);
+            found = true;
+        }
+    }
+    if (!found && on) {
         return luaL_error(L, "no menu \"%s\" (menu.list())", id);
     }
-    Mod& m = mod_of(L);
-    if (std::find(m.menus_replaced.begin(), m.menus_replaced.end(), id) == m.menus_replaced.end()) {
-        m.menus_replaced.push_back(id);
-    }
     return 0;
+}
+
+int l_replace(lua_State* L)
+{
+    return set_replacement(L, true);
 }
 
 int l_release(lua_State* L)
 {
-    const char* id = luaL_checkstring(L, 1);
-    Mod& m = mod_of(L);
-    m.menus_replaced.erase(std::remove(m.menus_replaced.begin(), m.menus_replaced.end(), id), m.menus_replaced.end());
-    return 0;
+    return set_replacement(L, false);
 }
 
 // menu.close(): closes the game's open menu, as Cancel would; only on the player's click.
@@ -1496,18 +1492,16 @@ int l_gate_find(lua_State* L)
     return 1;
 }
 
-bool menu_replaced_now(const std::vector<const Mod*>& drawing)
+bool publish_replacements(ps2::MenuMask hidden)
 {
-    if (!g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type < 0) {
-        return false;
+    const int type = g_menu_have && g_menu_state_p->valid ? g_menu_state_p->menu_type : -1;
+    const auto* page = type >= 0 ? name_of(type) : nullptr;
+    if (page && !page->id) {
+        const int root = g_menu_state_p->menu_root;
+        hidden.set(type, static_cast<unsigned>(root) < hidden.size() && hidden[root]);
     }
-    const char* id = id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root);
-    for (const Mod* m : drawing) {
-        if (std::find(m->menus_replaced.begin(), m->menus_replaced.end(), id) != m->menus_replaced.end()) {
-            return true;
-        }
-    }
-    return false;
+    ps2::menu_set_hidden(hidden);
+    return page && hidden[type];
 }
 
 // dialog.next() --> ok [, reason]: OK on the game's message window (finishes the typing, goes to

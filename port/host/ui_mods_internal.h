@@ -4,7 +4,7 @@
 
 #include <ctime>
 #include "ps2/actions.h"
-#include "ps2/ui_state.h"
+#include "ps2/ui_state_host.h"
 
 #include <imgui.h>
 
@@ -60,7 +60,8 @@ struct Hotkey {
 
 struct PadChord {
     uint16_t modifier, button;
-    std::string id;
+    std::string id, double_id;
+    int double_ms;
     bool reverse = false;
 };
 
@@ -90,7 +91,7 @@ struct Mod {
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<int> protected_items;                   // category << 16 | id
-    std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
+    ps2::MenuMask menus_replaced;                       // menu types it draws itself (menu.replace)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
     std::vector<PadChord> pad_chords;                   // renewed by the frame handler
@@ -132,7 +133,7 @@ void push_key_items_options(lua_State* L, const imoq_ui_state& s); // game.key_i
 int l_gate_status(lua_State* L); // game.gate_status (ui_mods_menu.cpp: it resolves words as menu.act("gate") does)
 int l_gate_find(lua_State* L);   // game.gate_find (ui_mods_menu.cpp)
 // Whether the open menu is one a mod that draws replaced (frame(): published to the game).
-bool menu_replaced_now(const std::vector<const Mod*>& drawing);
+bool publish_replacements(ps2::MenuMask hidden);
 bool may_act_menu(Mod& m); // menu.close: the player's click (as input.press)
 void menu_close_request();
 void publish_protected();

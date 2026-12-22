@@ -331,13 +331,14 @@ extern "C" void imoq_ui_pickup_push(const imoq_ui_pickup* p)
 
 namespace ps2 {
 namespace {
-std::atomic<bool> g_menu_hidden { false };
+MenuMask g_menu_hidden;
 std::atomic<bool> g_menu_close { false };
 } // namespace
 
-void menu_set_hidden(bool on)
+void menu_set_hidden(const MenuMask& menus)
 {
-    g_menu_hidden.store(on, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_menu_hidden = menus;
 }
 
 void menu_close_request()
@@ -346,9 +347,13 @@ void menu_close_request()
 }
 } // namespace ps2
 
-extern "C" int imoq_menu_hidden(void)
+extern "C" int imoq_menu_hidden(int type)
 {
-    return ps2::g_menu_hidden.load(std::memory_order_relaxed) ? 1 : 0;
+    if (static_cast<unsigned>(type) >= ps2::g_menu_hidden.size()) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(ps2::g_mutex);
+    return ps2::g_menu_hidden[type];
 }
 
 extern "C" int imoq_menu_close_take(void)

@@ -59,6 +59,7 @@ local function draw(d)
     local dl = ui.draw_list()
     x, y = ui.window_pos()
     if not narration then
+      ui.drag_header(30 * s)
       A.nine(dl, "frame", x, y, x + width, y + height, 26 * s)
       if header then A.text(dl, x + 30 * s, y + 3 * s, A.C.text, header, 21) end
     end
@@ -85,8 +86,9 @@ local function draw(d)
           cy = cy - 1.5 * s
         end
       end
-      ui.set_cursor_pos(4 * s, 4 * s)
-      if ui.invisible_button("##next", width - 8 * s, height - 8 * s) then dialog.next() end
+      local next_y = (narration and 4 or 30) * s
+      ui.set_cursor_pos(4 * s, next_y)
+      if ui.invisible_button("##next", width - 8 * s, height - next_y - 4 * s) then dialog.next() end
     end
   end
   A.finish()
@@ -96,8 +98,10 @@ local last_help
 on("frame", function()
   local m, d = menu.current(), game.dialog
   local covered = m and A.replaced[m.id]
-  local enabled = settings.dialogue and game.mode == "world" and not A.interactions.original and not (m and m.id == "tutorial")
-  if enabled then
+  -- Registration starts with dialogue on the desktop. Leave its menu help in place.
+  local desktop = game.mode == "desktop" and (not d or d.kind ~= "notice")
+  local enabled = settings.dialogue and (game.mode == "world" or desktop) and not A.interactions.original and not (m and m.id == "tutorial")
+  if enabled and game.mode == "world" then
     hud.hide("speech_bubbles")
     if game.bubbles and #game.bubbles > 0 then bubbles() end
   else

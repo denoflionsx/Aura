@@ -12,7 +12,7 @@ namespace host::mod_updates {
 
 // What mods can ask of the game, for an update file's "needs": raised when the game gives mods
 // something new that an older one can't do without (docs/ui-mods-api.md, "Versions and updates").
-constexpr int kModLevel = 4;
+constexpr int kModLevel = 5;
 
 struct Info {
     // (kNone: it has no update address, or its check is off; kReady: the next start puts it in place)

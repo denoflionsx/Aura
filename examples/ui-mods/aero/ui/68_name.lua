@@ -1,11 +1,17 @@
--- Leave registration messages and the gamepad's letter grid to the game.
 settings.default{ name_entry = true }
-local field, source, text, problem, original, held
+local field, source, text, problem, original
 
 local function names(n)
   local entry = n.stage == "entry"
-  local shown = A.sheet("Registration", 480, 220)
-  if shown then
+  local info = n.stage == "info"
+  local shown = A.sheet("Registration", 480, info and 166 or 220)
+  if shown and info then
+    ui.text_wrapped(table.concat(n.message, "\n"))
+    if n.waiting then
+      A.footer({}, 92 * A.s)
+      if A.button("##next", "Next", 92 * A.s, 28 * A.s) then A.act("name_next") end
+    end
+  elseif shown then
     local s, entered = A.s
     for _, key in ipairs({ "user", "character" }) do
       local active = entry and n.field == key
@@ -54,17 +60,12 @@ local function names(n)
     end
   end
   A.finish()
-  return shown
 end
 
 on("frame", function()
   local n = game.name_entry
   if not n then original = nil end
-  local active = n and settings.name_entry and not original and not game.cutscene and not game.tutorial
-  if active and held and n.stage == "between" then return end
-  local want = active and (n.stage == "entry" or n.stage == "confirm") and names(n) and not original
-  if not want or n.stage ~= "entry" then field = nil end
-  if want and not held then hud.hide("name_entry")
-  elseif held and not want then hud.show("name_entry") end
-  held = want
+  if n and settings.name_entry and not original and n.stage ~= "between" then names(n) end
+  if not n or n.stage ~= "entry" then field = nil end
+  if n and settings.name_entry and not original then hud.hide("name_entry") else hud.show("name_entry") end
 end)

@@ -37,6 +37,7 @@ on("frame", function()
     local r = size / 2
     local dl = ui.draw_list()
     local x0, y0 = ui.cursor_screen_pos()
+    ui.drag_header(26 * s, y0)
     local cx, cy = x0 + r + 4 * s, y0 + 33 * s + r
     local name, server = A.place_name()
     if not map then name, server = "Map", "" end

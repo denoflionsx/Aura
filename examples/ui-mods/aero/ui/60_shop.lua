@@ -19,7 +19,7 @@ function I.line(text, note, color)
   ui.dummy(1, 19 * s)
 end
 
-function I.row(w, label, note, selected, disabled, item, color)
+function I.row(w, label, note, selected, disabled, item, color, tooltip)
   local s, dl = A.s, ui.draw_list()
   local clicked, over, x, y = A.row("##entry", w, 30 * s, selected)
   local right = x + w - 8 * s
@@ -34,8 +34,9 @@ function I.row(w, label, note, selected, disabled, item, color)
   end
   local shown = A.fit(label, math.max(1, right - x), 14)
   A.text(dl, x, y + 6 * s, disabled and A.C.faint or color or A.C.text, shown, 14, nil, true)
-  if over and input.last_device() then
-    if item then A.item_tooltip(item.category, item.id, item.count)
+  if over then
+    if tooltip then tooltip(item, x, y + 15 * s)
+    elseif item then A.item_tooltip(item.category, item.id, item.count)
     elseif shown ~= label then ui.tooltip(label) end
   end
   return clicked and not disabled
@@ -51,9 +52,10 @@ function I.list(id, items, rows, draw, width)
   else
     I.long = I.long or #items > rows
     local target = state.enter == id and (state.target or 1) or state.reset and 0 or nil
-    A.scroll(id, items, width, math.min(#items, rows), draw, target)
     if state.enter == id then state.enter, state.target = nil, nil end
     state.reset = nil
+    local wrap = id == "cards" or id == "files" or id == "list" and (not I.shoulders or A.controller())
+    A.scroll(id, items, width, math.min(#items, rows), draw, target, nil, wrap)
   end
   ui.end_group()
 end
@@ -151,7 +153,7 @@ function I.inventory(action)
   local shop = action == "buy" or action == "sell"
   local box, grunty = action == "box_take", action == "grunty_feed"
   local title = box and "Bag full" or grunty and "Feed Grunty" or action == "present" and "Present" or verb
-  return I.panel(title, 566, 520, function()
+  return I.panel(title, 566, 536, function()
     local s = A.s
     if box then I.line("Make room for " .. game.box.item.name, "Bag full")
     elseif grunty then I.line(game.grunty.name, "Lv " .. game.grunty.level .. "    Eaten " .. game.grunty.eaten)
@@ -173,8 +175,10 @@ function I.inventory(action)
       end
       items = A.filtered_items(stock, filter, sort)
     end
-    local picked
-    I.list("stock", items, 7, function(it, index, width)
+    -- Reveal the selected row when the quantity controls take two rows of space.
+    local selected = items[state.index or 0]
+    local picked = state.enter == "stock" and input.last_device() ~= "mouse"
+    I.list("stock", items, selected and 9 or 11, function(it, index, width)
       local unit = price(it)
       local count = action == "buy" and I.owned(game.items, it) or it.count
       local note = (unit and unit .. " GP    " or "") .. (action == "buy" and "Own " or "x") .. count
@@ -182,14 +186,14 @@ function I.inventory(action)
       if not ok then note = reason end
       if I.row(width, it.name, note, state.index == index, not ok, it) then
         state.index, state.n = index, 1
-        picked = input.last_device() ~= "mouse"
+        state.enter, state.target = "stock", index
       end
     end)
-    local it = items[state.index or 0]
-    if not it then
+    if not selected then
       if grunty then I.line(growth(game.grunty)) end
       return
     end
+    local it = items[state.index]
     local unit = price(it)
     local max = action == "buy" and 99 or it.count
     if action == "buy" or action == "withdraw" then max = math.min(max, 99 - I.owned(game.items, it)) end

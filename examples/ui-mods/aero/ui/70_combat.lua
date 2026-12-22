@@ -135,7 +135,7 @@ end
 local function meter_window()
   local title = "Aero: meter"
   local x, y = A.at(0.988, 0.975) -- (the bottom right: the target's conditions are beside its frame)
-  if A.action_top and A.action_right + 282 * A.k(title) > x and A.action_top > game.screen.y + game.screen.h * 0.66 then
+  if A.action_top and A.action_right + 282 * A.k(title) > x then
     y = A.action_top - 6 * A.k(title)
   end
   ui.set_next_window_pos(x, y, "always", 1, 1)
@@ -156,6 +156,7 @@ local function meter_window()
     table.sort(rows, function(a, b) return a.n > b.n end)
     local dl = ui.draw_list()
     local hx, hy = ui.cursor_screen_pos()
+    ui.drag_header(22 * s, hy)
     A.text(dl, hx, hy, A.C.cyan, string.format("%d:%02d", secs // 60, secs // 1 % 60), 16)
     A.text(dl, hx + w, hy + 1 * s, A.C.number, string.format("%s  %.0f/s", A.short(sum), sum / secs), 14, "right")
     ui.dummy(w, 22 * s)

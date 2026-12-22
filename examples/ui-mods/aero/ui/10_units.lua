@@ -212,11 +212,13 @@ local function player_frame()
   local fx, fy = A.at(0.006, 0.988)
   local fade = (A.busy() and not ui.layout_mode()) and 0.25 or fade_for(title, active())
   ui.set_next_window_pos(fx, fy, "always", 0, 1)
-  if A.begin(title, frame_opts(settings.hotbar and "Aero: action bar"), { panel = false, fade = fade }) then
+  local bar = settings.chords and A.pad() and "Aero: cross hotbar" or A.bar_titles[1]
+  if A.begin(title, frame_opts(settings.hotbar and bar), { panel = false, fade = fade }) then
     local s = A.s
     local w = 270 * s
     conditions(c)
     local x, y = ui.cursor_screen_pos()
+    ui.drag_header(27 * s, y)
     portrait_frame(c, x, y, w)
     ui.dummy(w, 110 * s)
     A.over(x, y + 27 * s, function() interact(c, w, 83 * s, "##frame") end)
@@ -279,6 +281,7 @@ local function target_frame()
       ui.draw_list("background"):image("tex/glow.png", x - 40 * s, y - 36 * s, x + w + 40 * s, y + 98 * s, A.alpha(A.C.drain, a * fade))
     end
     local info = t.job_name or ((t.distance or 0) > 0 and string.format("%.0f away", t.distance))
+    ui.drag_header(19 * s, y)
     name_line(dl, t, x, y, x + w, 15, info)
     ui.dummy(w, 14 * s)
     x, y = ui.cursor_screen_pos()

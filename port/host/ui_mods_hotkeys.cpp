@@ -222,8 +222,8 @@ int l_bind(lua_State* L)
         }
     }
     if (!h) {
-        if (m.hotkeys.size() >= 32) {
-            return luaL_error(L, "input.bind: at most 32 hotkeys a mod");
+        if (m.hotkeys.size() >= 64) {
+            return luaL_error(L, "input.bind: at most 64 hotkeys a mod");
         }
         m.hotkeys.push_back(Hotkey {});
         h = &m.hotkeys.back();

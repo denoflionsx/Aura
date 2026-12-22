@@ -549,16 +549,15 @@ bool g_menu_taken = false;
 
 void publish_menu()
 {
-    std::vector<const Mod*> drawing;
+    ps2::MenuMask hidden;
     for (const auto& m : g_mods) {
         if (draws(*m)) {
-            drawing.push_back(m.get());
+            hidden |= m->menus_replaced;
         }
     }
-    bool on = menu_replaced_now(drawing);
+    bool on = publish_replacements(hidden);
     if (on != g_menu_taken) {
         g_menu_taken = on;
-        ps2::menu_set_hidden(on);
         ImGuiIO& io = ImGui::GetIO(); // (the pad and keys move through the mods' windows meanwhile)
         if (on) {
             io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
@@ -996,9 +995,9 @@ bool active()
     ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own, and its menus)
     ps2::effects_set_hidden(0, 0);
     g_name_taken = false;
+    ps2::menu_set_hidden({});
     if (g_menu_taken) {
         g_menu_taken = false;
-        ps2::menu_set_hidden(false);
         if (ImGui::GetCurrentContext()) {
             ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         }
@@ -2066,7 +2065,7 @@ on("frame", function()
       ui.button("preview")
       if ui.is_item_focused() then log("preview focus") end
       ui.end_group()
-      local first, last, target = ui.begin_list("rows", 130, 3, 8, 30, focus and 1 or nil)
+      local first, last, target = ui.begin_list("rows", 130, 3, 8, 30, focus and 1 or nil, true)
       for index = first, last do
         ui.set_cursor_pos(0, (index - 1) * 30)
         if index == target then ui.focus_next() end
@@ -2207,12 +2206,63 @@ end)
         before = count_logged("pad: row\t5");
         move(PAD_LEFT);
         check(count_logged("pad: row\t5") > before, "left pages back without wrapping");
+        move(PAD_RIGHT);
+        before = count_logged("pad: row\t1");
+        move(PAD_DOWN);
+        check(count_logged("pad: row\t1") > before, "down wraps from the last row to the first");
+        before = count_logged("pad: row\t8");
+        move(PAD_UP);
+        check(count_logged("pad: row\t8") > before, "up wraps from the first row to the last");
         move(PAD_CIRCLE);
         state.menu_type = 0;
         poll(0);
         check(poll(PAD_L2 | PAD_CROSS) == (PAD_L2 | PAD_CROSS) && presses.size() == 1, "native menus keep the controller");
         poll(0);
         state.menu_type = -1;
+        sources = { { "double", { { "ui/double.lua", R"lua(
+for i = 1, 48 do input.bind("slot" .. i, "Slot " .. i) end
+on("hotkey", function(id) log(id) end)
+on("frame", function()
+  input.bind_pad("camera", "l2")
+  input.bind_pad("left", "l2", "cross", "twice left")
+  input.bind_pad("right", "r2", "cross", "twice right", 400)
+  input.bind_pad("both", "l2+r2", "cross", "twice both")
+  input.bind_pad("reverse", "r2+l2", "cross", "twice reverse")
+  if input.pad_held("r2+l2", true) then log("reverse held") end
+end)
+)lua" } } } };
+        request_reload();
+        run_frames(2);
+        presses.clear();
+        check(!poll(PAD_L2) && !poll(0) && !poll(PAD_L2 | PAD_CROSS) && !poll(PAD_L2) && !poll(0)
+            && count_logged("double: twice left") == 1 && !logged("double: camera") && presses.empty(), "double trigger on the button edge consumes both taps");
+        check(!poll(PAD_R2) && !poll(0) && !poll(PAD_R2) && !poll(PAD_R2 | PAD_L2 | PAD_CROSS) && !poll(PAD_L2) && !poll(PAD_L2 | PAD_CROSS)
+            && !poll(0) && logged("double: reverse held") && logged("double: twice reverse") && logged("double: left") && presses.empty(),
+            "double tap follows the leading trigger only");
+        poll(PAD_L2);
+        poll(0);
+        run_frames(9);
+        poll(0);
+        check(!logged("double: camera"), "a trigger tap waits for a second press");
+        run_frames(1);
+        poll(0);
+        poll(0);
+        check(count_logged("double: camera") == 1, "the default 200 ms interval releases an isolated tap once");
+        poll(PAD_R2);
+        poll(0);
+        run_frames(14);
+        check(!poll(PAD_R2 | PAD_CROSS) && !poll(0) && logged("double: twice right") && presses.empty(), "a configured 400 ms interval accepts a later press");
+        poll(PAD_R2);
+        poll(0);
+        run_frames(25);
+        poll(0);
+        check(presses == std::vector<unsigned>{ 2 }, "an unused trigger reaches the game after the double-tap interval");
+        poll(PAD_L2);
+        poll(0);
+        poll(0, true);
+        poll(PAD_L2 | PAD_CROSS);
+        poll(0);
+        check(count_logged("double: left") == 2 && count_logged("double: camera") == 1, "input capture cancels a pending tap");
         io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
         sources = {};
@@ -2238,6 +2288,7 @@ end)
         std::vector<unsigned> presses;
         input_test_presses(&presses);
         Source rep { "menus2", { { "ui/r.lua", "local n = 0\n"
+                                               "menu.replace('party_member')\n"
                                                "log('unknown', pcall(menu.replace, 'nothing'))\n"
                                                "on('frame', function()\n"
                                                "  n = n + 1\n"
@@ -2273,6 +2324,14 @@ end)
         io.AddMouseButtonEvent(0, false);
         run_frames(1);
         check(logged("menus2: close\ttrue") && presses.size() == 1 && presses[0] == 0x20000000u, "menu.close on the player's click");
+        check(imoq_menu_hidden(21) && !imoq_menu_hidden(22) && !imoq_menu_hidden(5), "a declared replacement hides its first frame without taking another menu's pad");
+        mst.menu_type = 47;
+        mst.menu_root = 21;
+        run_frames(1);
+        check(menu_takes_pad() && imoq_menu_hidden(47), "Talk inherits its character's replacement");
+        mst.menu_root = 22;
+        run_frames(1);
+        check(!menu_takes_pad() && !imoq_menu_hidden(47), "an unreplaced character keeps Talk");
         input_test_presses(nullptr);
         g_test_state = nullptr;
         io.AddMousePosEvent(-1, -1);
@@ -2280,6 +2339,7 @@ end)
         request_reload();
         run_frames(1);
         check(!menu_takes_pad(), "no mod drawing: the game's menus are its own");
+        check(!imoq_menu_hidden(21), "unloading releases unopened menus");
         sources = saved_sources;
     }
     // Issue #2, section 13: menu.act.
@@ -2863,7 +2923,10 @@ end)
                                                   "  if ui.begin_window('Far', { no_saved = true }) then local x, y = ui.window_pos() local dw, dh = ui.display_size() log('far', x + 300 <= dw + 0.5, y + 200 <= dh + 0.5, x >= 0, y >= 0) end\n"
                                                   "  ui.end_window()\n"
                                                   "  ui.set_next_window_pos(50, 50) ui.set_next_window_size(300, 200)\n"
-                                                  "  if ui.begin_window('Fixed', {no_resize = true, no_saved = true}) then log('fixed', ui.window_pos()) end\n"
+                                                  "  if ui.begin_window('Fixed', {no_title = true, no_resize = true, no_saved = true}) then\n"
+                                                  "    log('fixed', ui.window_pos()) ui.drag_header(30)\n"
+                                                  "    ui.set_cursor_pos(8, 32) ui.begin_child('list', 160, 100) ui.end_child()\n"
+                                                  "  end\n"
                                                   "  ui.end_window()\n"
                                                   "  ui.set_next_window_pos(65, 45)\n"
                                                   "  if ui.begin_window('Meter', {auto_resize = true, no_saved = true, avoid = 'Fixed'}) then ui.dummy(300, 180) log('meter', ui.window_pos()) end\n"
@@ -2895,6 +2958,22 @@ end)
         log.clear();
         run_frames(1);
         check(logged("offscreen: meter\t640.0\t360.0"), "an auto-sized window uses a saved position that fits");
+        auto starts_drag = [&](float x, float y) {
+            io.AddMousePosEvent(x, y);
+            run_frames(1);
+            io.AddMouseButtonEvent(0, true);
+            run_frames(1);
+            const bool dragging = layout_dragging("Fixed##ui:offscreen");
+            io.AddMouseButtonEvent(0, false);
+            run_frames(1);
+            return dragging;
+        };
+        check(!starts_drag(300, 100) && !starts_drag(100, 100), "a custom header excludes the body and child windows from dragging");
+        check(starts_drag(100, 65), "a custom header can move the window");
+        layout_toggle();
+        check(starts_drag(100, 100), "layout mode also allows dragging by the body");
+        layout_toggle();
+        io.AddMousePosEvent(-1, -1);
         sources = {};
         request_reload();
         run_frames(1);

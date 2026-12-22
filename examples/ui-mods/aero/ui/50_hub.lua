@@ -8,7 +8,7 @@ local H = {
 local PAGES = {
   { "skills", "Skills" }, { "items", "Items" }, { "equipment", "Equipment" },
   { "status", "Status" }, { "party", "Party" }, { "quests", "Quests" },
-  { "traders", "Town traders" }, { "game", "System" },
+  { "traders", "Town traders" }, { "options", "Options" }, { "system", "System" },
 }
 
 local FILTERS = {
@@ -560,24 +560,26 @@ end
 
 -- ---------------------------------------------------------------- the game's own pages
 
-local function game_page()
+local function system_page()
   local s = A.s
-  local area = game.area_info
-  if area then
-    A.section("Area information")
-    ui.text(table.concat(area.words, "  "))
-    ui.text_colored(A.C.number, "Battle level " .. (area.battle_level or "-") .. "    " .. (area.element or ""))
-  end
-  A.input_settings(H.enter)
   A.section("System")
-  if not menu.current() and A.button("##options", "Options", 180 * s, 32 * s) then input.press("option") end
+  local available = false
   for _, pair in ipairs({ { "gate_out", "Gate Out" }, { "log_out", "Log Out" } }) do
     if menu.can(pair[1]) then
+      if H.enter and not available then ui.focus_next() end
+      available = true
       local asking = H.confirm and H.confirm.k == pair[1] and ui.time() - H.confirm.t < 4
       if A.button("##" .. pair[1], asking and "Confirm " .. pair[2] or pair[2], 180 * s, 32 * s) then
         if asking then A.act(pair[1]) else H.confirm = { k = pair[1], t = ui.time() } end
       end
     end
+  end
+  if not available then ui.text_disabled("Gate Out and Log Out are unavailable here.") end
+  local area = game.area_info
+  if area then
+    A.section("Area information")
+    ui.text(table.concat(area.words, "  "))
+    ui.text_colored(A.C.number, "Battle level " .. (area.battle_level or "-") .. "    " .. (area.element or ""))
   end
 end
 
@@ -639,6 +641,7 @@ local function page_glyph(id, dl, x0, y0, x1, y1)
   elseif id == "traders" then A.item_icon(dl, 14, x0, y0, x1, y1)
   elseif id == "party" then A.job_icon(dl, game.player.job, x0, y0, x1, y1)
   elseif id == "status" then A.element_icon(dl, 6, x0, y0, x1, y1)
+  elseif id == "options" then A.gear(dl, cx, cy, r)
   else A.glyph(dl, "strengthen", cx, cy, r, 0xffffffff) end
 end
 
@@ -692,8 +695,8 @@ local function window(replacing)
     ui.end_group()
     ui.separator()
     ui.begin_group(156 * s, not (controller and H.inside))
-    for _, p in ipairs(PAGES) do
-      local clicked, _, left, top = A.row("##p" .. p[1], 156 * s, 33 * s, H.page == p[1])
+    A.scroll("categories", PAGES, 156 * s, #PAGES, function(p, _, width, height)
+      local clicked, _, left, top = A.row("##p" .. p[1], width, height, H.page == p[1])
       local dl = ui.draw_list()
       page_glyph(p[1], dl, left + 11 * s, top + 5 * s, left + 34 * s, top + 28 * s)
       A.text(dl, left + 42 * s, top + 7 * s, A.C.text, p[2], 16)
@@ -704,7 +707,7 @@ local function window(replacing)
         H.inside, H.enter = controller, input.last_device() ~= "mouse"
       end
       if H.page == p[1] and not H.inside then ui.default_focus(H.returning or controller and not H.was_pad) end
-    end
+    end, nil, 38 * s, true)
     H.was_pad, H.returning = controller, false
     if H.inside then input.navigate() end
     ui.end_group()
@@ -731,9 +734,14 @@ local function window(replacing)
     elseif H.page == "party" then A.party_page(lw, dw)
     elseif H.page == "quests" then A.quest_page(lw, dw)
     elseif H.page == "traders" then A.trader_page(lw, dw)
+    elseif H.page == "options" then
+      A.details("options", lw + dw)
+      A.input_settings(H.enter)
+      if not menu.current() and A.button("##options", "Game options", 180 * s, 32 * s) then input.press("option") end
+      A.end_details()
     else
       A.details("system", lw + dw)
-      game_page()
+      system_page()
       A.end_details()
     end
     ui.end_group()
