@@ -63,6 +63,9 @@ magic are ignored, except the lobby's (`net.cpp:631-639`).
 | DATA | 4 | `seq u16`, `ack u16`, `ack_bits u32`, then messages to the end of the datagram | both (`net.cpp:784-829`) |
 | DISCONNECT | 5 | (none) | both, 3 times on leaving (`net.cpp:946-959`) |
 | PUNCH | 6 | (none) | host to a guest the lobby introduced; ignored by everyone (`net.cpp:597-600`) |
+| MODS_ASK | 7 | `cookie 8 bytes`, `count u8`, `block u32` each; padded to 400 bytes | a guest refused for its game data (`mmo/net/src/share.rs`): zeros as the cookie ask what there is |
+| MODS_INFO | 8 | `cookie 8 bytes`, `size u32` (0: none), `sha256 32 bytes`, `fingerprint str8`, `mods str8` | host, to an ASK whose cookie isn't the one it gives that address; never longer than the ASK |
+| MODS_PART | 9 | `block u32`, up to 1024 bytes | host, for each block asked for, as the speed limit allows; a lost one is asked for again |
 
 (`enum PacketType`, `net.cpp:68`.)
 

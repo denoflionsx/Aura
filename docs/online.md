@@ -126,10 +126,21 @@ something else there.
 
 A guest's CONNECT carries its fingerprint and the host refuses another, naming both sides' shared
 mods ("different game data: mods the host plays with: …; yours: …"). The lobby lists each
-session's fingerprint (its first 32 bits) and shared mods; the Online window (F4) greys out sessions
+session's fingerprint (its first 32 bits) and shared mods; the Online window (F4) marks sessions
 whose game data differs, and The World's sign-in shows their mods. A game run with `--assets` (a whole
 unpacked tree, a developer's) matches only itself. Mods load at start-up, so a session's never
 change. The host also refuses a game with another online build (8 now) or built from another commit.
+
+**Mods sent by a server** (mmo/server/src/share.rs, mmo/net/src/share.rs; port/host/server_mods.cpp). A
+game refused for its game data asks the host for its mods (wire-protocol.md, MODS_ASK) and, if there are
+any, offers them to the player. What comes is checked (its SHA-256, each file's path and kind, and that
+its files give the fingerprint the server takes), unpacked in `mods/.servers/<sha>/`, and named in
+`mods/.servers/next.txt` with where to join; the game restarts. That start reads the note once and
+removes it: it mounts the server's mods first, then the player's own except those with shared files. The
+six sets used last are kept, and offered again without a download. A server never sends a UI mod's
+scripts, a program or a packed disc file, and the game takes none. The files are read by the same code as
+any mod's, so the question says to take them only from servers one trusts. A hosted game sends its
+host's mods the same way, unless it runs on `--assets`. Not in a browser.
 
 Whatever comes in is also kept within this game's tables (port/game/net_valid.cpp): items and
 equipment (trades, loot), entities the leader made (drops), enemy kinds, bodies, classes, weapons,

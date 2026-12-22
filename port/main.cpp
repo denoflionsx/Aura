@@ -13,6 +13,7 @@
 #include "host/mod_updates.h"
 #include "host/host.h"
 #include "host/own_server.h"
+#include "host/server_mods.h"
 #include "host/settings.h"
 #include "games.h"
 #include "net/lobby.h"
@@ -1366,6 +1367,22 @@ int main(int argc, char** argv)
     if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
         std::error_code ec;
         host::mod_apply_staged(mods_dir); // (the updates the player asked for, before any mod is read)
+    }
+    assets::ServerMods server_mods;
+    if (args.unpack.empty() && args.extract_data.empty()) {
+        // (a server's mods the player took, and the way back to it: this start's only)
+        bool joins = false;
+        host::server_mods::Playing playing = host::server_mods::take(mods_dir, &args.online, &joins);
+        server_mods.folders = playing.folders;
+        server_mods.names = playing.names;
+        have_mods = !server_mods.folders.empty();
+        if (joins) {
+            args.online_on = true;
+            args.online_host = false;
+        }
+    }
+    if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
+        std::error_code ec;
         for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec)) {
             std::string name = e.path().filename().u8string();
             have_mods |= !name.empty() && name[0] != '.' && name != "load_order.txt";
@@ -1402,7 +1419,7 @@ int main(int argc, char** argv)
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
-            int mods = have_mods ? assets::mods_mount(mods_dir) : 0;
+            int mods = have_mods ? assets::mods_mount(mods_dir, server_mods, !args.no_mods) : 0;
             if (!args.assets.empty()) {
                 ps2::status_set("Reading " + args.assets);
                 ps2::cdvd_overlay_open(args.assets);

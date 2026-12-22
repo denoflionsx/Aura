@@ -1,7 +1,7 @@
 // Test of port/net (online sessions): guests in this process against a host made of the servers' own
 // network code (mmo/net/examples/test_host.rs), over loopback with packets lost both ways. Checks
 // joining, reliable in-order delivery between guests, unreliable delivery, refused joins (another
-// build, other game data), leaving, and the host going away; then the lobby: finding a listed
+// build, other game data), the host's mods sent to one of those, leaving, and the host going away; then the lobby: finding a listed
 // session and joining it through it. tools/net_test/run.py starts the other side.
 //
 //   net_test PORT LOSS_PERCENT LOBBY    (reads a line from stdin before the host may go)
@@ -145,9 +145,24 @@ int main(int argc, char** argv)
     modded.content = "fedcba9876543210fedcba9876543210fedcba98";
     modded.content_mods = "harder enemies";
     d.s.start(modded, &err);
-    wait_for([&] { return !d.failed.empty(); }, 5000, [&] { d.pump(); pump(); });
+    // ... but the host can send its mods: they come whole over the losses, and the join waits meanwhile
+    const auto pump_d = [&] { d.pump(); pump(); };
+    check(wait_for([&] { return d.s.mods().phase == net::ModsOffer::kOffered; }, 4000, pump_d), "a host's mods are offered");
+    net::ModsOffer offer = d.s.mods();
+    check(offer.size == 1500000 && offer.mods == "harder enemies" && offer.sha256 == std::string("ab") + std::string(62, '0') && d.failed.empty(), "the offer says what they are");
+    d.s.mods_get();
+    check(wait_for([&] { return d.s.mods().phase == net::ModsOffer::kGot; }, 30000, pump_d), "the mods arrive");
+    std::vector<uint8_t> data = d.s.mods_take();
+    bool same = data.size() == offer.size;
+    for (size_t k = 0; same && k < data.size(); k++) {
+        same = data[k] == static_cast<uint8_t>(k * 7 >> 3);
+    }
+    check(same, "the mods are whole");
+    d.s.mods_refuse();
+    wait_for([&] { return !d.failed.empty(); }, 2000, pump_d);
     check(d.failed.find("different game data") != std::string::npos && d.failed.find("harder enemies") != std::string::npos,
         "different game data is refused, naming the mods");
+    check(d.s.mods().phase == net::ModsOffer::kNone, "nothing is offered once refused");
     d.s.stop();
 
     // Reliable, both ways at once: 2000 numbered messages each; the other gets all, in order.

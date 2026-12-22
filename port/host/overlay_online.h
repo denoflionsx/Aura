@@ -47,5 +47,10 @@ void draw_connection_notice();
 bool join_notice_update();
 bool join_asking(); // it waits for an answer: the pointer is needed
 void draw_join_notice();
+// A server's mods, for a player without them (host/server_mods.h): the question, the download, and the
+// way back to their own.
+bool server_mods_update();
+bool server_mods_asking();
+void draw_server_mods();
 
 } // namespace host::overlay::online_ui

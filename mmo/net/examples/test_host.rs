@@ -69,6 +69,7 @@ fn main() {
     } else {
         relay(port, host.local_addr().expect("an address"), percent).expect("the relay's port");
     }
+    let content_id = content.clone();
     host.check = Box::new(move |h| {
         if h.build != build {
             Err(imoq_net::VERSION_REFUSED.into())
@@ -78,6 +79,11 @@ fn main() {
             Ok(())
         }
     });
+    // (its mods, for the guest refused for having others)
+    let archive: Vec<u8> = (0..1_500_000u32).map(|i| (i * 7 >> 3) as u8).collect();
+    let mut sha256 = [0; 32];
+    sha256[0] = 0xAB;
+    host.set_share(Some(imoq_net::share::Share { archive, sha256, fingerprint: content_id, mods: "harder enemies".into(), speed: 5_000_000 }), [7; 16]);
     let over = Arc::new(AtomicBool::new(false));
     let o = over.clone();
     std::thread::spawn(move || {

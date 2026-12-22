@@ -113,7 +113,13 @@ constexpr int kFlushMs = 16;            // queued messages wait at most this lon
 constexpr int kConnectRetryMs = 250;
 constexpr uint16_t kWindow = 256;       // reliable messages in flight past the oldest unacknowledged one
 
-enum PacketType : uint8_t { CONNECT = 1, ACCEPT, REJECT, DATA, DISCONNECT, PUNCH };
+enum PacketType : uint8_t { CONNECT = 1, ACCEPT, REJECT, DATA, DISCONNECT, PUNCH, MODS_ASK, MODS_INFO, MODS_PART };
+// The host's mods (mmo/net/src/share.rs)
+constexpr size_t kModsBlock = 1024;
+constexpr size_t kModsAskBytes = 400;           // a first question's length: no shorter than its answer
+constexpr size_t kModsMost = size_t(256) << 20; // (the server sends no larger)
+constexpr int kModsAnswerMs = 2000;             // a host that says nothing has none to send
+constexpr int kModsStallMs = 15000;
 enum SystemMessage : uint8_t { SYS_JOIN = 1, SYS_LEAVE };
 
 using Clock = std::chrono::steady_clock;
@@ -340,6 +346,20 @@ struct Session::Impl {
     bool use_lobby = false;
     sockaddr_in lobby_addr {};
     int64_t last_lobby_ms = 0;    // host: last REGISTER; guest: last JOIN
+    // The host's mods, once it refused ours
+    struct Mods {
+        ModsOffer offer;
+        std::string refused; // what the host said; empty: it hasn't
+        int64_t since_ms = 0, asked_ms = 0, got_ms = 0, slowed_ms = 0;
+        uint8_t cookie[8] = {};
+        std::vector<uint8_t> data;
+        std::vector<bool> have;
+        size_t first = 0;                 // every block before it is here
+        std::map<uint32_t, int64_t> sent; // blocks asked for, and when
+        double window = 32;               // how many at once
+        double wait_ms = 300;             // how long one may take
+    };
+    Mods mods;
 #ifdef __EMSCRIPTEN__
     // The browser has no UDP: a guest reaches the server over a WebSocket (the mmo server's
     // ws://host:port/imoq, docs/web.md), one binary message carrying one datagram, both ways. The
@@ -471,8 +491,9 @@ struct Session::Impl {
     }
 
     // The session is over.
-    void fail(const std::string& why)
+    void fail(std::string why)
     {
+        mods = {}; // (nothing is offered any more)
         for (auto& [id, name] : names) {
             Event e;
             e.type = Event::Left;
@@ -675,7 +696,24 @@ struct Session::Impl {
         }
         else if (type == REJECT) {
             std::string why = r.str();
-            fail(PC_LocFormat(TRG("net.the_host_refused", "the host refused: {0}"), { why }));
+            std::string said = PC_LocFormat(TRG("net.the_host_refused", "the host refused: {0}"), { why });
+#ifndef __EMSCRIPTEN__ // (a browser keeps its files elsewhere: not yet)
+            if (why.rfind("different game data", 0) == 0) {
+                if (mods.refused.empty()) {
+                    mods.refused = said;
+                    mods.since_ms = t;
+                    ask_mods({}, t);
+                }
+                return;
+            }
+#endif
+            fail(said);
+        }
+        else if (type == MODS_INFO && !mods.refused.empty()) {
+            on_mods_info(r, t);
+        }
+        else if (type == MODS_PART && mods.offer.phase == ModsOffer::kGetting) {
+            on_mods_part(r, t);
         }
         else if (type == DATA && connected) {
             on_data(link, r, t);
@@ -683,6 +721,147 @@ struct Session::Impl {
         else if (type == DISCONNECT && connected) {
             fail(TRG("net.the_host_left", "the host left"));
         }
+    }
+
+    // ---- the host's mods ----
+
+    void ask_mods(const std::vector<uint32_t>& blocks, int64_t t)
+    {
+        Writer w = header(MODS_ASK);
+        w.bytes(mods.cookie, sizeof mods.cookie);
+        w.u8(static_cast<uint8_t>(blocks.size()));
+        for (uint32_t b : blocks) {
+            w.u32(b);
+        }
+        w.b.resize(std::max(w.b.size(), kModsAskBytes));
+        raw_send(link.addr, w.b);
+        mods.asked_ms = t;
+    }
+
+    void on_mods_info(Reader& r, int64_t t)
+    {
+        uint8_t cookie[8], sum[32];
+        for (uint8_t& c : cookie) {
+            c = r.u8();
+        }
+        const size_t size = r.u32();
+        for (uint8_t& c : sum) {
+            c = r.u8();
+        }
+        std::string fingerprint = r.str(), names = r.str();
+        if (!r.ok) {
+            return;
+        }
+        std::string sha256;
+        for (uint8_t c : sum) {
+            char hex[3];
+            std::snprintf(hex, sizeof hex, "%02x", c);
+            sha256 += hex;
+        }
+        ModsOffer& o = mods.offer;
+        if (o.phase == ModsOffer::kNone) {
+            if (size == 0 || size > kModsMost) {
+                fail(mods.refused);
+                return;
+            }
+            o = { ModsOffer::kOffered, size, 0, sha256, fingerprint, names };
+        }
+        else if (sha256 != o.sha256 || size != o.size) { // (it started again with others)
+            fail(mods.refused);
+            return;
+        }
+        std::memcpy(mods.cookie, cookie, sizeof cookie); // (ours changes when the host starts again)
+        mods.got_ms = t;
+    }
+
+    void on_mods_part(Reader& r, int64_t t)
+    {
+        const uint32_t i = r.u32();
+        const size_t at = size_t(i) * kModsBlock;
+        if (!r.ok || i >= mods.have.size() || r.n != std::min(kModsBlock, mods.data.size() - at)) {
+            return;
+        }
+        if (auto it = mods.sent.find(i); it != mods.sent.end()) {
+            mods.wait_ms += (std::clamp(static_cast<double>(t - it->second) * 3 + 60, 150.0, 2000.0) - mods.wait_ms) / 16;
+            mods.sent.erase(it);
+        }
+        if (mods.have[i]) {
+            return;
+        }
+        mods.have[i] = true;
+        std::memcpy(mods.data.data() + at, r.p, r.n);
+        mods.offer.done += r.n;
+        mods.got_ms = t;
+        mods.window = std::min(mods.window + 0.25, 512.0);
+        if (mods.offer.done == mods.offer.size) {
+            mods.offer.phase = ModsOffer::kGot;
+        }
+    }
+
+    // Asks for what's missing, as fast as it arrives: lost blocks are asked for again, and fewer at once.
+    void get_mods(int64_t t)
+    {
+        if (t - mods.got_ms > kModsStallMs) {
+            fail(TRG("net.the_mods_stopped_coming", "the server stopped sending its mods"));
+            return;
+        }
+        for (auto it = mods.sent.begin(); it != mods.sent.end();) {
+            if (t - it->second <= mods.wait_ms) {
+                ++it;
+                continue;
+            }
+            it = mods.sent.erase(it);
+            if (t - mods.slowed_ms > mods.wait_ms) {
+                mods.slowed_ms = t;
+                mods.window = std::max(mods.window * 0.7, 8.0);
+            }
+        }
+        while (mods.first < mods.have.size() && mods.have[mods.first]) {
+            mods.first++;
+        }
+        std::vector<uint32_t> want;
+        for (size_t i = mods.first; i < mods.have.size() && mods.sent.size() < static_cast<size_t>(mods.window); i++) {
+            if (!mods.have[i] && !mods.sent.count(static_cast<uint32_t>(i))) {
+                want.push_back(static_cast<uint32_t>(i));
+                mods.sent[static_cast<uint32_t>(i)] = t;
+                if (want.size() == 60) {
+                    ask_mods(want, t);
+                    want.clear();
+                }
+            }
+        }
+        if (!want.empty() || t - mods.asked_ms > 1000) { // (a host that started again answers with a new cookie)
+            ask_mods(want, t);
+        }
+    }
+
+    // While the host has refused us: true.
+    bool tick_mods(int64_t t)
+    {
+        if (mods.refused.empty()) {
+            return false;
+        }
+        switch (mods.offer.phase) {
+        case ModsOffer::kNone:
+            if (t - mods.since_ms > kModsAnswerMs) {
+                fail(mods.refused);
+            }
+            else if (t - mods.asked_ms > kConnectRetryMs) {
+                ask_mods({}, t);
+            }
+            break;
+        case ModsOffer::kOffered:
+            if (t - mods.asked_ms > 5000) { // (the way to the host stays open while the player reads)
+                ask_mods({}, t);
+            }
+            break;
+        case ModsOffer::kGetting:
+            get_mods(t);
+            break;
+        case ModsOffer::kGot:
+            break;
+        }
+        return true;
     }
 
     // ---- sending ----
@@ -770,6 +949,9 @@ struct Session::Impl {
 
     void tick(int64_t t)
     {
+        if (tick_mods(t)) {
+            return;
+        }
         if (!connected) {
             if (t - started_ms > (cfg.join_timeout_ms ? cfg.join_timeout_ms : cfg.timeout_ms)) {
                 fail(link.active ? TRG("net.no_answer_from_the_host", "no answer from the host") : TRG("net.no_answer_from_the_lobby", "no answer from the lobby"));
@@ -941,6 +1123,7 @@ bool Session::start(const Config& config, std::string* error)
     s.link = Link {};
     s.names.clear();
     s.events.clear();
+    s.mods = {};
 #ifdef __EMSCRIPTEN__
     // The browser joins a server over a WebSocket: config.address is its ws:// or wss:// URL, or a
     // host name, then ws://host:port/imoq (wss://host/imoq from a page on https).
@@ -1044,6 +1227,41 @@ void Session::stop()
         s.sock = kNoSocket;
     }
     s.running = false;
+}
+
+ModsOffer Session::mods() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->mods.offer;
+}
+
+void Session::mods_get()
+{
+    Impl& s = *m_impl;
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (s.mods.offer.phase != ModsOffer::kOffered) {
+        return;
+    }
+    s.mods.data.resize(s.mods.offer.size);
+    s.mods.have.assign((s.mods.offer.size + kModsBlock - 1) / kModsBlock, false);
+    s.mods.got_ms = now_ms();
+    s.mods.offer.phase = ModsOffer::kGetting;
+    int room = 1 << 20; // (blocks come many at once)
+    setsockopt(s.sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&room), sizeof room);
+}
+
+std::vector<uint8_t> Session::mods_take()
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->mods.offer.phase == ModsOffer::kGot ? std::move(m_impl->mods.data) : std::vector<uint8_t>();
+}
+
+void Session::mods_refuse(const std::string& why)
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    if (!m_impl->mods.refused.empty() && !m_impl->quit) {
+        m_impl->fail(why.empty() ? m_impl->mods.refused : why);
+    }
 }
 
 bool Session::connected() const

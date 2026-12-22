@@ -102,6 +102,8 @@ unknown option stops the server with the file's line number.
 | `no-keep` | false | players keep their own characters instead of the server keeping them. Their stories still run here, from the save their game shows when they enter The World |
 | `fresh-characters` | false | a new character must be [a New Game's](#characters-saves-and-backups), not made from a save the player already has |
 | `hosted` | false | run by a player's game while it hosts: stops when its standard input closes, and the lobby lists it as a player's game |
+| `no-mod-sharing` | false | don't send this server's mods to players who haven't them ([below](#sending-mods-to-players)) |
+| `mod-sharing-speed KB` | 2000 | how fast mods are sent, in KB a second for everyone together (50 to 100000) |
 | `any-content` | false | let in players whose game data differs (testing only) |
 | `log-rolls` | false | every player hit's roll in the log: the draw, the bonus and its parts (hit, the skill's, the enemy's evasion), hit or miss. For checking miss streaks; the console's `rolls on` and `rolls off` switch it while running |
 | `backup-hours H` | 6 | back up the data folder every H hours (0: never) |
@@ -116,6 +118,20 @@ unknown option stops the server with the file's line number.
 | `moderator-commands LIST`, `gm-commands LIST`, `admin-commands LIST` | [below](#staff-moderators-game-masters-admins) | the commands of each role, in place of its usual ones |
 | `frames N` | 0 | stop after N frames, 60 a second (tests) |
 | `config FILE` | `imoq_mmo.ini` | the options file (command line only) |
+
+### Sending mods to players
+
+A player who joins without the server's `mods` is asked whether to get them. The game then starts again
+with them and joins; the player's own mods are back at the next start. Nothing needs setting up: it
+goes over the server's own port, and takes no player's place.
+
+- Sent: what must match (tables, weapons, the world, the story), and the looks and wording in the same
+  mods. Never sent: UI mods, sounds, movies, texture packs and programs.
+- A mod must hold unpacked files (`DATA/DATA.BIN/...`, `TEXT/*.json`, `weapons.json`, `bodies.json`).
+  One that replaces a whole packed file or a program can't be sent, and then none are: the log says
+  which file as the server starts.
+- At most 256 MB, packed. Share only mods you may pass on.
+- The log says `mods for players without them: ...` at the start, and when a player got them.
 
 ## Folders
 
@@ -624,7 +640,9 @@ first update manually if the current package predates `built.txt`.
 - **`panel: none: can't listen on ...`**: something else has `panel-port`: choose another.
 - **Players are turned away with "different game version"**: their game and the server aren't the same
   version. Update whichever is older (`update` here; their PC Settings, Updates).
-- **Players are turned away with "different game data"**: they run other mods (or another game
+- **Players are turned away with "different game data"** (not offered the mods): sharing is off, a mod
+  can't be sent (the log says why as the server starts), or they play in a browser, which can't take
+  mods. They run other mods (or another game
   version's data) than the server. The message names both sides' mods.
 - **Players can't reach it.** Open UDP 47267 or list the game on a lobby. For browser
   players, check the [WebSocket listener or proxy](#browser-players-websocket).

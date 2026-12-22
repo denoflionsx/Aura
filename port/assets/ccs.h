@@ -160,7 +160,13 @@ int patch_sound_with(const Json& manifest, const std::map<std::string, std::file
 // order (mods/load_order.txt); the count. Then, once the asset overlay is over them and the edited
 // members are packed, the tables and banks they change patched (`base_id` names the game data, for
 // the indexes made from it); the count of edits.
-int mods_mount(const std::filesystem::path& mods);
+// `server`: a server's mods to play with (host/server_mods.h), under the player's own, of which those with
+// files that must match are left out.
+struct ServerMods {
+    std::vector<std::filesystem::path> folders;
+    std::vector<std::string> names;
+};
+int mods_mount(const std::filesystem::path& mods, const ServerMods& server = {}, bool own = true);
 int mods_patch(const std::filesystem::path& assets_dir, const std::string& base_id);
 
 // A character swap as a mod folder (mods.cpp): the unpacked CCS folder `donor` copied to
@@ -215,6 +221,8 @@ struct ContentId {
     std::vector<std::string> visual_mods;  // the mods that change looks
 };
 ContentId content_id();
+// The fingerprint this game would have with these mods' folders, in order, and no others.
+std::string content_id_with(const std::vector<std::filesystem::path>& folders);
 
 // A picture's ink levels (0-15, the fonts' 4 bits): an indexed PNG's entries through their colours'
 // brightness and alpha, any other PNG's pixels likewise. False when it isn't a readable PNG.

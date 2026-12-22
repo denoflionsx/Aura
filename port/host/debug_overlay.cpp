@@ -1812,7 +1812,7 @@ bool wants_pointer()
 {
     return g_ready && (g_menu_visible || (g_visible && !aura::Active()) || g_graphics_visible || g_controls_visible
         || g_party_visible || g_warp_visible || g_mods_visible || g_online_visible || g_look_visible || g_mail_visible || g_bbs_visible
-        || g_confirm || join_asking() || settings::get().hud_edit_mode);
+        || g_confirm || join_asking() || server_mods_asking() || settings::get().hud_edit_mode);
 }
 
 bool window_at(float x, float y)
@@ -2457,6 +2457,7 @@ void frame()
     bool toasts = pickup_toasts_update();
     bool connection = connection_notice_update();
     bool friend_join = join_notice_update();
+    const bool server_mods = server_mods_update();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
     // The check at start found an update: said once, for 15 s, in the top right corner (PC
@@ -2527,7 +2528,7 @@ void frame()
         }
     }
 #ifdef IMOQ_UI_MODS
-    const bool manual_nav = !typing && !pointer && !g_modal && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
+    const bool manual_nav = !typing && !pointer && !g_modal && !server_mods && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
     if (manual_nav) {
         controller = nullptr;
     }
@@ -2657,6 +2658,9 @@ void frame()
     }
     if (friend_join) {
         draw_join_notice();
+    }
+    if (server_mods) {
+        draw_server_mods();
     }
     if (auto_marker) {
         draw_auto_attack_marker();
