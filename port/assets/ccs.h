@@ -243,6 +243,15 @@ struct CcsChunk {
     size_t end;
 };
 std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data);
+
+// The names inside a CCS file: its own (its Header's) and its parts' (its Index's).
+struct CcsNames {
+    std::string file;
+    std::vector<std::string> parts;
+};
+CcsNames ccs_names(const std::vector<uint8_t>& data);
+// Gives a packed file another name of its own, and the parts named after it (MDL_<name>, ...).
+void ccs_rename(std::vector<uint8_t>& data, const std::string& to);
 bool ccs_model_same_layout(const std::vector<uint8_t>& ref, const std::vector<uint8_t>& mod, std::string* why);
 
 // A CCS file's paletted textures (8- and 4-bit), for --dump-all-textures: the first level's indices

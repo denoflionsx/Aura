@@ -507,6 +507,8 @@
   "updates.up_to_date": "A jour",
   "updates.version_installed": "{0} (installée)",
   "updates.whats_new": "Nouveautés",
+  "weapons.missing": "Arme manquante",
+  "weapons.missing_help": "Son mod n'est pas installé.\u0000\u0000",
   "world.0_minutes": "{0} minutes",
   "world.0_of_1": "{0} sur {1}",
   "world.at_the_title_then_come_back": "au titre, puis reviens ici.",

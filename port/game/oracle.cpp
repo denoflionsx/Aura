@@ -53,6 +53,7 @@
 
 extern "C" int imoq_host_pid(void); // port/ps2/game_hooks.cpp
 extern "C" void ps2_log(const char* fmt, ...);
+int PC_AddedWeaponByKey(int category, const char* key); // port/game/weapons.cpp
 int PC_DebugStrongOn();      // debug_tools.cpp
 
 namespace {
@@ -366,7 +367,8 @@ void test_gear()
             ps2_log("[oracle] IMOQ_TEST_GEAR: %s %d (Lv. %d) on Kite (level %d)", type < 6 ? "weapon" : "armour", best, best_lv, level);
         }
     }
-    // IMOQ_TEST_WEAPON=cw2hsw00_3: the first of his class's weapons with that model instead.
+    // IMOQ_TEST_WEAPON=cw2hsw00_3: the first of his class's weapons with that model instead, or a mod's
+    // weapon by its id (weapons.json).
     const char* model = getenv("IMOQ_TEST_WEAPON");
     if (model && *model) {
         std::span<ccEquipmentParam> table = ccGetEquipTable(sp->job);
@@ -374,10 +376,11 @@ void test_gear()
         while (i < table.size() && !(table[i].name && table[i].ccsname && strcmp(table[i].ccsname, model) == 0)) {
             i++;
         }
-        if (i < table.size()) {
-            saveData->ChangeEquipment(0, sp->job, (int)i);
+        int id = i < table.size() ? (int)i : PC_AddedWeaponByKey(sp->job, model);
+        if (id >= 0) {
+            saveData->ChangeEquipment(0, sp->job, id);
         }
-        ps2_log("[oracle] IMOQ_TEST_WEAPON: %s is %s", model, i < table.size() ? table[i].name : "no weapon of his class");
+        ps2_log("[oracle] IMOQ_TEST_WEAPON: %s is %s", model, id >= 0 ? ccGetEquipParam(sp->job, id)->name : "no weapon of his class");
     }
 }
 

@@ -9,6 +9,7 @@
 - [[Texture_packs]]
 - [[Models]]
 - [[New_bodies]]
+- [[New_weapons]]
 - [[Tools_reference]]
 
 ## UI mods

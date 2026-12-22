@@ -379,7 +379,7 @@ void discard(imoq_ui_action* a)
 void buy(imoq_ui_action* a)
 {
     int code = (a->category << 16) | (a->id & 0xFFFF);
-    int list[24], kind = 0;
+    int list[64], kind = 0;
     int n = PC_ShopItems(list, &kind);
     bool sold = false;
     for (int i = 0; i < n; i++) {

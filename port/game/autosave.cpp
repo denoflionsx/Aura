@@ -103,14 +103,17 @@ void PC_AutosavePoll()
         // into the first town or field, with the setting as it is (or both ways when it's off)
         static int test_at = getenv("IMOQ_TEST_AUTOSAVE") ? atoi(getenv("IMOQ_TEST_AUTOSAVE")) : -1;
         static int test_ticks = 0;
+        static bool test_on = false; // (until its save is under way: the setting may be off)
         if (test_at >= 0 && (town || out) && (test_ticks += ticks) >= test_at) {
             test_at = -1;
             g_pending = files;
-            mode = mode ? mode : 3;
+            test_on = true;
             g_prev_area = area;
             g_quiet = 0;
             ps2_log("[autosave] test: a save asked for (IMOQ_TEST_AUTOSAVE)");
         }
+        test_on = test_on && g_pending;
+        mode = !mode && test_on ? 3 : mode;
         if (area != g_prev_area) {
             if ((mode & 1) && was_town && out) {
                 g_pending = files; // (left a town: saved once the field or dungeon is up)
