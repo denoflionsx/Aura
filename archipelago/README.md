@@ -3,7 +3,7 @@
 New here? Start with [DEVELOPERS.md](DEVELOPERS.md): status, how the pieces fit, the
 logic, protocol support and what's not verified. This page is the detailed reference.
 
-`aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vols. 1 and 2. Shuffled:
+`aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vols. 1 to 3. Shuffled:
 the items the volumes' events give the player, the keywords of their event areas, the member
 addresses their events give, the fixed treasure of their Gott Statues, their dungeons'
 chests, and milestones; options add Data Drain itself, Progressive Sprint and traps.
@@ -17,18 +17,26 @@ count toward) and Data Drain's drops stay as they are.
     ending is played on the way.
   - `vol_2`: Vol. 2's checks and items only, for a save that has finished Vol. 1. Vol. 1's
     keywords, addresses and Data Drain aren't items: the save has them.
+  - `vol_1_to_3`, `vol_2_and_3`: on through Vol. 3, in the same save. The goal is event 219.
+  - `vol_3`: Vol. 3's checks and items only, for a save that has finished Vol. 2. Side quests
+    of earlier volumes the save hasn't done can still be played; they just aren't checks, and
+    some of Vol. 3's need them.
 - Some things stay where the game puts them, because shuffling could stop a quest for good:
   what an event gives, checks for and takes back itself (the Spark Sword Wiseman asks for,
   the trades of Rachel's quest but the last), and the statues whose treasure a quest wants
-  (Collapsed Pagan Remains, Bitter Hot-blooded Sand Trap).
+  (Collapsed Pagan Remains, Bitter Hot-blooded Sand Trap, Soaring Sky Madness Compass, Dying
+  Grieving Battlefield).
 - What waits for a volume's last event isn't a location when that volume is the last one
   played: its ending starts by itself at the next desktop (event 62 for `vol_1`; 154 and
-  163 for `vol_2` and `vol_1_and_2`).
+  163 for `vol_2` and `vol_1_and_2`; 254 and 263 for the sets that end with Vol. 3).
 - A gate uses up the virus cores it takes, so an area needs as many of a core as events have
-  given by then: with both volumes, Resurrecting Confused Judgment needs both Virus Cores M.
+  given by then: with Vols. 1 and 2, Resurrecting Confused Judgment needs both Virus Cores M.
   (The rest of what gates take comes from Data Drain, as in the game.)
-- Vol. 2's statues and chests also need the story up to the event that opens their server:
-  101 for the Theta server's, 103 for the Lambda server's.
+- Statues and chests past Vol. 1 also need the story up to the event that opens their server:
+  101 for the Theta server's, 103 for the Lambda server's, 203 for the Sigma server's.
+- What a quest checks the player holds is needed by the quests after it too: the SEARCH quests
+  (267 to 275) need the memory fragments (`M:Wavemaster` and so on), which are items when
+  Vol. 2 is played.
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
   would show it finds a check instead, and the area opens when the item arrives. An
@@ -160,7 +168,8 @@ save past G11; the log shows `area 14's Gott Statue is location 30000140`.
 location 31014000`). For Vol. 2, a Vol. 2-only room and a kept Vol. 2 save: `--from 113 --to 116` from the
 save after 112 plays to the goal, with `goal_needs` (`SETS["vol_2"]` in `data.py`) in the
 slot's `start_inventory`. From the save after 29, `--from 30 --to 102` with a room of both
-volumes takes a bound save across the volume change.
+volumes takes a bound save across the volume change. For Vol. 3, `--from 201 --to 219` with a
+Vol. 3-only room and the save after 200; `--side 264,265,267` plays side quests.
 Event areas match only on their own server: a save past Vol. 1's
 Δ server areas gates to ordinary areas with those words. A kept save bound to an older
 room can be freed by cutting its `dhext` file at the `AP01` section.

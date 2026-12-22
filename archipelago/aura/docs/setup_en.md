@@ -25,13 +25,21 @@ Options", or write one by hand:
 name: YourName
 game: Aura
 Aura:
-  volumes: vol_1              # vol_1, vol_1_and_2, or vol_2 (for a save past Vol. 1)
+  volumes: vol_1              # see below
   shuffle_data_drain: true    # Data Drain is an item; the story after MG0150 needs it
   progressive_sprint: true    # two Progressive Sprint items: L3 (F) toggles a run
   trap_percentage: 10         # how much of the filler is traps (0-100)
 ```
 
 `Aura: {}` takes these defaults.
+
+`volumes` picks what your slot plays. The goal is the last volume's ending.
+
+| `volumes` | Start from |
+|---|---|
+| `vol_1`, `vol_1_and_2`, `vol_1_to_3` | A new game, or a save in Vol. 1 |
+| `vol_2`, `vol_2_and_3` | A save that has finished Vol. 1 |
+| `vol_3` | A save that has finished Vol. 2 |
 
 ## Connecting
 
@@ -64,8 +72,8 @@ changed, and **Disconnect**, to play on without your slot.
 ### Your save
 
 Load (or start) the save to play the seed with. The first save that enters The World, or gets
-an item from an event, while your slot is connected belongs to that room from then on. With
-`volumes: vol_2`, load a save that has finished Vol. 1. A save of another room keeps its
+an item from an event, while your slot is connected belongs to that room from then on. Load
+one that fits your `volumes` (see the table above). A save of another room keeps its
 items to itself. To play another save without the room, clear **Slot name** first.
 
 ### Settings file

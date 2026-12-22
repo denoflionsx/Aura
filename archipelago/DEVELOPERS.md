@@ -2,8 +2,8 @@
 
 This page is the starting point for working on Aura's Archipelago support. Aura is a
 source port of the four US PlayStation 2 *.hack* games (see the [repository
-README](../README.md)). The Archipelago world covers **Vol. 1, Infection**, and
-**Vol. 2, Mutation**: the Volumes option picks Vol. 1, both, or Vol. 2 alone. Each part
+README](../README.md)). The Archipelago world covers **Vol. 1, Infection**, **Vol. 2,
+Mutation**, and **Vol. 3, Outbreak**: the Volumes option picks one, or several in a row. Each part
 links on to the page with the details: [README.md](README.md) for this folder,
 [en_Aura.md](aura/docs/en_Aura.md) for players and [setup_en.md](aura/docs/setup_en.md)
 for setup.
@@ -19,7 +19,7 @@ for setup.
 - **Game name:** the world's game is called "Aura", the project's public name, not
   ".hack//Infection". This is a deliberate choice: the world plays Aura's own build, not
   the PS2 disc.
-- **Tests:** the world's 88 tests pass, seeds generate, and each feature below was tested
+- **Tests:** the world's 109 tests pass, seeds generate, and each feature below was tested
   live against a local room with the Windows build (see "Testing" in
   [README.md](README.md)). Gaps are listed under "Not verified yet".
 
@@ -45,17 +45,20 @@ The Volumes option decides how much:
 | Vol. 1 (default) | 47 | 110 | Vol. 1's ending |
 | Vol. 1 and 2 | 198 | 310 | Vol. 2's ending |
 | Vol. 2 | 147 | 221 | Vol. 2's ending |
+| Vol. 1 to 3 | 312 | 445 | Vol. 3's ending |
+| Vol. 2 and 3 | 261 | 356 | Vol. 3's ending |
+| Vol. 3 | 110 | 156 | Vol. 3's ending |
 
 - **Items:**
   - Every item the events give the player: key items including the virus cores, books and
     equipment. A few that a quest hands over and takes back itself stay
     ([README.md](README.md) lists them).
   - The keywords of the event areas: Vol. 1's Delta server ones except the tutorial's, and
-    Vol. 2's.
+    those of Vols. 2 and 3.
   - Member addresses: BlackRose, Mistral, Piros, Sanjuro, Gardenia and Natsume in Vol. 1;
-    Nuke Usagimaru, Marlo, Rachel, Moonstone and Wiseman in Vol. 2.
+    Nuke Usagimaru, Marlo, Rachel, Moonstone and Wiseman in Vol. 2; Terajima Ryoko in Vol. 3.
   - The fixed treasure of the event areas' Gott Statues and chests.
-  - With the options on: Data Drain (not with Vol. 2 alone) and two Progressive Sprints.
+  - With the options on: Data Drain (only when Vol. 1 is played) and two Progressive Sprints.
   - The rest is weighted filler or traps.
 - **Locations:**
   - The event gifts, keywords and member addresses those events would give.
@@ -77,13 +80,13 @@ event scripts and follows the event chain, where an event needs the events befor
 
 - **An event location needs:**
   - the keyword of every area the story enters up to it;
-  - the virus cores of the protected areas among those. Gates use cores up, so with both
-    volumes the second gate that takes Virus Core M needs both of them;
+  - the virus cores of the protected areas among those. Gates use cores up, so with Vols. 1
+    and 2 the second gate that takes Virus Core M needs both of them;
   - the addresses of members a step checks are in the party (event condition 0x17 or 0x19, with an
     absent case, 0x18);
   - items a step checks the player holds (condition 0x21, for example Sanjuro's Kotetsu
-    Sword).
-- **A statue or chest needs** its area's keyword and cores and, in Vol. 2, the story up to
+    Sword), and those the events before it checked.
+- **A statue or chest needs** its area's keyword and cores and, past Vol. 1, the story up to
   the event that opens its server.
 - **Ordinary areas** need nothing: they're open from the Chaos Gate.
 - **With Data Drain shuffled,** every event after MG0150 (G11, the bracelet's event) needs
@@ -220,6 +223,9 @@ In a party, each member plays their own slot, or none:
 - A party of three, and two players on the same slot.
 - Vol. 2's events 104 to 112 against a room, and most of its side quests: 101 to 103, 113
   to the ending, 155 and 157 were played.
+- Vol. 3's side quests 251 to 253, 257, 259 to 261, 266 and 269 to 275 against a room, and its
+  statues and chests. Its whole story to the ending, 250, 255, 256, 262, 264, 265, 267 and 268
+  were played, and a save was taken from Vol. 2 into Vol. 3.
 - Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
   game's log.
 - A story step actually waiting for a missing member address in play.
@@ -229,10 +235,10 @@ In a party, each member plays their own slot, or none:
 
 ## Ideas not done
 
-- Volumes 3 and 4. The exporter's `SETS`, `SERVERS` and `OPENERS` are where a volume goes.
+- Volume 4. The exporter's `SETS`, `SERVERS` and `OPENERS` are where a volume goes.
   Vol. 4's event numbers (300 and up) would run into the statues' location ids, so its
-  events need another base. Some Vol. 2 and 3 quests are lost when the game moves on to the
-  next volume (events 165-168 and 265), which matters once a later volume follows.
+  events need another base. The memory-fragment quests (165-168) and SIGN-7 (265) check for
+  "this volume or later", so they can still be played after the volume changes.
 - Per-monster kill or drain checks, from the save's `enemyKillCount`.
 - Shop slots.
 - DeathLink.

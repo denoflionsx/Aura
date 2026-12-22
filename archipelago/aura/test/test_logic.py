@@ -3,6 +3,7 @@ from .. import ABILITIES, TRAPS
 from ..data import FILLERS, ITEMS, LOCATIONS, SETS
 
 VOL1, BOTH, VOL2 = SETS["vol_1"], SETS["vol_1_and_2"], SETS["vol_2"]
+ALL3, VOL3 = SETS["vol_1_to_3"], SETS["vol_3"]
 GOAL_NEEDS, KEYWORD_CODES, MEMBER_CODES = VOL1["goal_needs"], VOL1["keywords"], VOL1["members"]
 
 
@@ -272,8 +273,86 @@ class TestVol2Only(AuraTestBase):
         self.assertNotIn(15063, {v[0] for v in ITEMS.values()})  # the Spark Sword the event carries
 
     def test_nothing_waits_for_the_last_event(self) -> None:
-        self.assertFalse([n for n in LOCATIONS if "(154): " in n or "(163): " in n])
+        self.assertFalse([n for st in (VOL2, BOTH) for n in st["locations"] if "(154): " in n or "(163): " in n])
 
     def test_party_chatter_is_not_a_need(self) -> None:
         # (events 105 and 114 say a line for whoever is there: nobody has to be)
         self.assertFalse([n for n in VOL2["goal_needs"] if n.startswith("Member Address: ")])
+
+
+class TestVols1To3(AuraTestBase):
+    options = {"volumes": "vol_1_to_3"}
+
+    def test_the_goal_is_vol_3s_ending(self) -> None:
+        data = self.world.fill_slot_data()
+        self.assertEqual((data["ending_group"], data["volume"], data["data_drain"]), (219, 3, 1))
+        self.assertEqual(self.multiworld.get_location("Vol. 3 ending", self.player).item.name, "Victory")
+
+    def test_it_holds_all_three(self) -> None:
+        for st in (BOTH, VOL3):
+            self.assertLessEqual(set(st["locations"]), set(ALL3["locations"]))
+        # (Vol. 2's last side quests can be played now)
+        self.assertTrue([n for n in ALL3["locations"] if "(154): " in n])
+
+    def test_vol_3_needs_the_story_before_it(self) -> None:
+        first = needs(ALL3, "M303 (203): Epitaph 02")
+        for name in BOTH["goal_needs"]:
+            self.assertIn(name, first)
+
+    def test_the_search_quests_need_the_memory_fragments(self) -> None:
+        # (each meeting is after the one before it: a fragment asked for once is needed from then on)
+        def fragments(name: str) -> list:
+            return [n for n in needs(ALL3, name) if n.startswith("M:")]
+        self.assertEqual(fragments("SEARCH BT (268): BT's Wand"), ["M:Wavemaster"])
+        self.assertEqual(fragments("SEARCH TUKASA (275): Tsukasa's Wand"),
+                         ["M:Heavy Axeman", "M:Long Arm", "M:Twin Blade", "M:Wavemaster"])
+        self.assertEqual(ALL3["items"]["M:Wavemaster"], (1, "progression"))
+
+
+class TestVols2And3(AuraTestBase):
+    options = {"volumes": "vol_2_and_3"}
+
+    def test_it_holds_both(self) -> None:
+        st = SETS["vol_2_and_3"]
+        self.assertLessEqual(set(VOL2["locations"]) | set(VOL3["locations"]), set(st["locations"]))
+        self.assertFalse([n for n in st["locations"] if LOCATIONS[n] < 10000000])
+        self.assertEqual(self.world.fill_slot_data()["ending_group"], 219)
+
+    def test_data_drain_is_not_an_item(self) -> None:
+        self.assertEqual(self.world.fill_slot_data()["data_drain"], 0)
+
+
+class TestVol3Only(AuraTestBase):
+    options = {"volumes": "vol_3"}
+
+    def test_nothing_of_vols_1_and_2(self) -> None:
+        self.assertFalse([n for n in VOL3["locations"] if LOCATIONS[n] < 20000000])
+        self.assertNotIn("M:Wavemaster", VOL3["items"])
+        self.assertEqual(VOL3["members"], [14])  # (Terajima Ryoko: Vol. 3's only new address)
+
+    def test_sigma_waits_for_its_event(self) -> None:
+        # (event 203 opens the server, and its own area must be played first)
+        sigma = "Keyword: Chatting Snaring Twins"
+        self.assertEqual(needs(VOL3, "M303 (203): " + sigma), [])
+        for name in ("Gott Statue: Spun Bloody Tragedy", "SIGN-7 (265): Bear's Sword",
+                     "SEARCH MIMIRU (267): Healing Elixir"):
+            self.assertIn(sigma, needs(VOL3, name))
+        self.assertNotIn(sigma, needs(VOL3, "SIGN-6 (264): Sora's Blades"))
+
+    def test_the_story_alone_wins(self) -> None:
+        self.collect_by_name(VOL3["goal_needs"][1:])
+        self.assertBeatable(False)
+        self.collect_by_name(VOL3["goal_needs"])
+        self.assertBeatable(True)
+
+    def test_quests_that_shuffling_would_stop_stay(self) -> None:
+        # (260's Tonosama Sword and 261's Moon Knife are their areas' statues; 257's are traded on)
+        for name in ("Tonosama Sword", "Moon Knife", "Red Sword", "Blue Boots", "Yellow Cap"):
+            self.assertNotIn(name, ITEMS)
+        self.assertFalse({30000880, 30000890} & set(LOCATIONS.values()))
+
+    def test_nothing_waits_for_the_last_event(self) -> None:
+        self.assertFalse([n for n in LOCATIONS if "(254): " in n or "(263): " in n])
+
+    def test_grunty_foods_are_filler(self) -> None:
+        self.assertEqual(VOL3["items"]["Golden Egg"], (1, "filler"))

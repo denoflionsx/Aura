@@ -1,7 +1,7 @@
-"""Aura: the .hack PC port's Archipelago world. Vols. 1 and 2.
+"""Aura: the .hack PC port's Archipelago world. Vols. 1 to 3.
 
-The Volumes option picks what a slot plays (data.py's SETS): Vol. 1, both, or Vol. 2
-alone. Shuffled: the items the volumes' events give the player, their event areas'
+The Volumes option picks what a slot plays (data.py's SETS): one volume, or several in a
+row. Shuffled: the items the volumes' events give the player, their event areas'
 keywords (the tutorial's stay) and member addresses, and their dungeons' Gott Statues
 and chests. Logic follows the event chain: an event's gifts need the keyword of every
 area the story enters before it, and the virus cores of the protected ones (gates use
@@ -49,18 +49,24 @@ class Volumes(Choice):
     """Which volumes this slot plays; the last one's ending is the goal.
     Vol 1: from a new game, or a save in Vol. 1.
     Vol 1 and 2: the same, and on through Vol. 2.
-    Vol 2: Vol. 2's checks and items only, for a save that has finished Vol. 1."""
+    Vol 2: Vol. 2's checks and items only, for a save that has finished Vol. 1.
+    Vol 1 to 3: from a new game, or a save in Vol. 1, on through Vol. 3.
+    Vol 2 and 3: for a save that has finished Vol. 1, on through Vol. 3.
+    Vol 3: Vol. 3's checks and items only, for a save that has finished Vol. 2."""
     display_name = "Volumes"
     option_vol_1 = 0
     option_vol_1_and_2 = 1
     option_vol_2 = 2
+    option_vol_1_to_3 = 3
+    option_vol_2_and_3 = 4
+    option_vol_3 = 5
     default = 0
 
 
 class ShuffleDataDrain(DefaultOnToggle):
     """The bracelet's event (MG0150) gives Kite no Data Drain: it's an item somewhere in the
-    multiworld, and everything after that event needs it. It does nothing with Vol. 2 alone:
-    Kite has Data Drain by then."""
+    multiworld, and everything after that event needs it. It does nothing without
+    Vol. 1: Kite has Data Drain by then."""
     display_name = "Shuffle Data Drain"
 
 
