@@ -1141,6 +1141,7 @@ int main(int argc, char** argv)
                 }
                 args.iso = by_volume[3];
                 std::string volumes_why;
+#ifndef __EMSCRIPTEN__ // (its file system gives a made-up 2 GB: the page asks the browser itself, port/web/boot.js)
                 {
                     // Allow for the temporary Japanese cutscene banks built from US discs.
                     constexpr uint64_t kNeeded = 7'500'000'000;
@@ -1156,6 +1157,7 @@ int main(int argc, char** argv)
                         continue;
                     }
                 }
+#endif
                 busy("Setting up the game data (first launch)", [&] {
                     std::filesystem::path tree = base.parent_path() / "base-build.tmp";
                     std::error_code ec;
