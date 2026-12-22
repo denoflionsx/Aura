@@ -476,7 +476,7 @@ fn frame(out: &mut Vec<u8>, op: u8, payload: &[u8]) {
     out.extend_from_slice(payload);
 }
 
-fn base64(data: &[u8]) -> String {
+pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::new();
     for c in data.chunks(3) {

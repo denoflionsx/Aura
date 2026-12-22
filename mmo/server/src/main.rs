@@ -2,6 +2,7 @@
 
 mod accounts;
 mod admin;
+mod archipelago;
 mod build_base;
 mod content;
 mod field;
@@ -222,6 +223,11 @@ struct Args {
     progress_webhook: Option<webhook::Address>,
     staff_webhook: Option<webhook::Address>,
     webhook_joins: bool,
+    /// The owner's Archipelago room (archipelago.rs), and its password.
+    archipelago: Option<archipelago::Address>,
+    archipelago_password: archipelago::Password,
+    /// Certificates to trust for it besides the computer's (a room of one's own on wss://).
+    archipelago_ca: Option<PathBuf>,
     /// The chat joined with a Discord channel (bridge.rs): the host's bot, the channel, and which way.
     discord_token: Option<bridge::Token>,
     discord_channel: Option<u64>,
@@ -242,6 +248,7 @@ fn usage() -> ! {
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
          \x20               [--panel-port N] [--panel-bind IPv4] [--randomizer-api PORT] [--randomizer-bind IPv4]\n\
          \x20               [--webhook URL] [--progress-webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
+         \x20               [--archipelago ROOM] [--archipelago-password PASSWORD] [--archipelago-ca FILE]\n\
          \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game] [--discord-role ID]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
          Vol. 4), once. A folder `imoq --unpack` wrote serves as a base too."
@@ -271,7 +278,7 @@ fn config_args(text: &str) -> Result<Vec<String>, String> {
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') || line.starts_with('[') {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`{}", n + 1, if ["webhook", "token", "discord"].iter().any(|w| line.to_ascii_lowercase().contains(w)) { String::new() } else { format!(": {line}") })) };
+        let Some((k, v)) = line.split_once('=') else { return Err(format!("line {}: not `key = value`{}", n + 1, if ["webhook", "token", "discord", "password"].iter().any(|w| line.to_ascii_lowercase().contains(w)) { String::new() } else { format!(": {line}") })) };
         let k = k.trim().trim_start_matches("--").to_ascii_lowercase();
         let v = v.trim();
         let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(v);
@@ -335,7 +342,7 @@ impl Default for Args {
             randomizer_api: None,
             randomizer_bind: std::net::Ipv4Addr::LOCALHOST,
             archipelago: None,
-            archipelago_password: archipelago::Password(std::env::var("IMOQ_MMO_ARCHIPELAGO_PASSWORD").unwrap_or_default()), // (a hosting game's way)
+            archipelago_password: Default::default(),
             archipelago_ca: None,
             webhook: None,
             progress_webhook: None,
@@ -439,6 +446,17 @@ fn args() -> Args {
             "--discord-channel" => a.discord_channel = discord_option(&v(), |s| s.trim().parse().ok(), "discord-channel isn't a channel's ID, a long number (Discord's settings, Advanced, Developer Mode; then right-click the channel, Copy Channel ID)"),
             "--discord-role" => a.discord_role = discord_option(&v(), |s| s.trim().parse().ok(), "discord-role isn't a role's ID, a long number (Developer Mode on; the Discord server's settings, Roles, Copy Role ID)"),
             "--discord-chat" => a.discord_chat = discord_option(&v(), bridge::Way::parse, "discord-chat is both, to-discord or to-game").unwrap_or(bridge::Way::Both),
+            "--archipelago" => {
+                let room = v();
+                a.archipelago = (!room.trim().is_empty()).then(|| {
+                    archipelago::Address::parse(&room).unwrap_or_else(|| {
+                        eprintln!("imoq_mmo: archipelago isn't a room's address (archipelago.gg:12345, or ws://host:port)");
+                        std::process::exit(2)
+                    })
+                });
+            }
+            "--archipelago-ca" => a.archipelago_ca = Some(v().into()),
+            "--archipelago-password" => a.archipelago_password = archipelago::Password(v()),
             "--check-start" => a.check_start = true,
             "--hosted" => a.hosted = true,
             "--keep-gains" => field::KEEP_GAINS.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -601,6 +619,9 @@ struct Conn {
 struct Server {
     /// Its messages to Discord.
     hooks: webhook::Hooks,
+    /// The owner's Archipelago room, and the question whether it's there (at the start).
+    room: Option<archipelago::Room>,
+    room_probe: Option<archipelago::Link>,
     bridge: bridge::Bridge,
     /// kAccounts held back (IMOQ_MMO_TEST_ACCOUNT_AFTER, a test aid): (frame due, peer, key).
     held_accounts: Vec<(u64, Peer, Vec<u8>)>,
@@ -2345,8 +2366,37 @@ impl Server {
         }
     }
 
+    /// The owner's Archipelago room, if there's one: asked whether it's there, and said.
+    fn open_room(&mut self) {
+        let Some(at) = self.args.archipelago.clone() else { return };
+        log(&format!("archipelago: this server's room is {at}"));
+        let room = archipelago::Room::new(at, self.args.archipelago_password.clone(), self.args.archipelago_ca.clone());
+        self.room_probe = Some(room.probe());
+        self.room = Some(room);
+    }
+
+    fn room_step(&mut self) {
+        while let Some(n) = self.room_probe.as_ref().and_then(|l| l.next()) {
+            match n {
+                archipelago::News::Room { seed, password, aura } => {
+                    log(&format!("archipelago: the room is there (seed {seed})"));
+                    if !aura {
+                        log("archipelago: nobody plays Aura in that room");
+                    }
+                    if password && self.args.archipelago_password.0.is_empty() {
+                        log("archipelago: the room asks for a password: set archipelago-password");
+                    }
+                    self.room_probe = None;
+                }
+                archipelago::News::Lost(why) => log(&format!("archipelago: {why}: trying again every 10 seconds")),
+                _ => {}
+            }
+        }
+    }
+
     fn step(&mut self) {
         self.story_step();
+        self.room_step();
         if self.frame % FRAMES_PER_STEP != 0 {
             return;
         }
@@ -2950,6 +3000,7 @@ fn main() {
     let data = s.args.data.clone();
     s.updates.at_start(&data);
     s.hooks = webhook::Hooks::open(&s.args);
+    s.open_room();
     s.bridge = bridge::Bridge::open(&s.args);
     s.hooks.tell("The server is open.");
     s.load_bbs();
@@ -3049,6 +3100,8 @@ impl Server {
         };
         Ok(Server {
             hooks: webhook::Hooks::default(),
+            room: None,
+            room_probe: None,
             bridge: bridge::Bridge::default(),
             host,
             tables,
