@@ -11,6 +11,9 @@ pub const K_GIVE_ITEM: u8 = 35;
 pub const K_TAKE_ITEM: u8 = 36;
 pub const K_SHOP: u8 = 37;
 pub const K_CLASS: u8 = 61;
+pub const K_EXCHANGE: u8 = 63; // (62: the Archipelago branch's kRoom)
+/// Most choices a question has (with the longest text they still fit one message)
+const MAX_CHOICES: c_int = 24;
 /// Units from an NPC a talk counts from (the engine's kTalkReach)
 pub const TALK_REACH: f32 = 400.0;
 const MAX_DATA_FILE: u64 = 256 * 1024;
@@ -89,16 +92,17 @@ impl Inner {
         self.call(3, 0, "ask's answer");
     }
 
-    pub(crate) unsafe fn class_answer(&mut self, peer: crate::Peer, ticket: u16, result: u8, need: u8) {
+    /// A class change's or an exchange's answer, to the prelude's api.`name`.
+    pub(crate) unsafe fn order_answer(&mut self, name: &std::ffi::CStr, what: &str, peer: crate::Peer, ticket: u16, result: u8, need: u8) {
         if !self.players.contains_key(&peer) {
             return;
         }
-        self.push_api(c"class_answer");
+        self.push_api(name);
         lua_pushinteger(self.l, peer as i64);
         lua_pushinteger(self.l, ticket as i64);
         lua_pushinteger(self.l, result as i64);
         lua_pushinteger(self.l, need as i64);
-        self.call(4, 0, "set_class's answer");
+        self.call(4, 0, what);
     }
 
     /// Players' data to their files (all, or one file id).
@@ -140,8 +144,8 @@ unsafe fn int(l: *mut lua_State, i: c_int) -> i64 {
     lua_tointegerx(l, i, std::ptr::null_mut())
 }
 
-/// dialog(peer, ask, npc, name, text, choice...): kDialog (ask u16, npc u16, name 24, text
-/// length u16, text, choice count u8, (length u8, text)...).
+/// dialog(peer, ask, npc, name, text, greyed, choice...): kDialog (ask u16, npc u16, name 24, text
+/// length u16, text, choice count u8, (length u8, text)..., with any greyed: their bits, u24).
 unsafe fn p_dialog(l: *mut lua_State) -> c_int {
     let s = inner(l);
     let peer = int(l, 1) as crate::Peer;
@@ -156,14 +160,39 @@ unsafe fn p_dialog(l: *mut lua_State) -> c_int {
     let text = to_string(l, 5).unwrap_or_default();
     m.extend_from_slice(&(text.len() as u16).to_le_bytes());
     m.extend_from_slice(text.as_bytes());
-    let choices: Vec<String> = (6..=lua_gettop(l).min(8)).filter_map(|i| to_string(l, i)).collect();
+    let greyed = int(l, 6) as u32;
+    let choices: Vec<String> = (7..=lua_gettop(l).min(6 + MAX_CHOICES)).filter_map(|i| to_string(l, i)).collect();
     m.push(choices.len() as u8);
     for c in &choices {
         m.push(c.len() as u8);
         m.extend_from_slice(c.as_bytes());
     }
+    if greyed != 0 {
+        m.extend_from_slice(&greyed.to_le_bytes()[..3]);
+    }
     s.out.push(Out::To(peer, m));
     0
+}
+
+/// item_find(name): how many items have it, then the first's category and id.
+unsafe fn p_item_find(l: *mut lua_State) -> c_int {
+    let s = inner(l);
+    let found = (s.item_find)(&to_string(l, 1).unwrap_or_default());
+    lua_pushinteger(l, found.len() as i64);
+    let Some(&(c, id)) = found.first() else { return 1 };
+    lua_pushinteger(l, c as i64);
+    lua_pushinteger(l, id as i64);
+    3
+}
+
+/// item_name(category, id): nil if there's none.
+unsafe fn p_item_name(l: *mut lua_State) -> c_int {
+    let s = inner(l);
+    match (s.item_name)(int(l, 1) as u8, int(l, 2) as u16) {
+        Some(n) => push_str(l, &n),
+        None => lua_pushnil(l),
+    }
+    1
 }
 
 unsafe fn p_item_ok(l: *mut lua_State) -> c_int {
@@ -253,12 +282,62 @@ unsafe fn p_class_level(l: *mut lua_State) -> c_int {
     }
 }
 
-/// set_class(peer, class, ticket): kClass (class u8, ticket u16).
+/// The items from argument `at` on ((category, id, n)...), as a message has them and as changes
+/// (the first `takes` taken, the rest given).
+unsafe fn changes(l: *mut lua_State, at: c_int, takes: c_int) -> (Vec<u8>, Vec<crate::Change>) {
+    let (mut m, mut list) = (Vec::new(), Vec::new());
+    for i in 0..(lua_gettop(l) + 1 - at) / 3 {
+        let (c, id, n) = (int(l, at + i * 3) as u8, int(l, at + 1 + i * 3) as u16, int(l, at + 2 + i * 3) as u8);
+        m.push(c);
+        m.extend_from_slice(&id.to_le_bytes());
+        m.push(n);
+        list.push(((c, id), if i < takes { -(n as i16) } else { n as i16 }));
+    }
+    (m, list)
+}
+
+/// A ticket for an order to that player's game, what it changes kept until the answer.
+fn ticket(s: &mut Inner, peer: crate::Peer, kind: u8, list: Vec<crate::Change>) -> [u8; 2] {
+    let t = s.next_ticket;
+    s.next_ticket = t % 65535 + 1;
+    if s.players.contains_key(&peer) {
+        s.orders.insert((peer, kind, t), list);
+    }
+    t.to_le_bytes()
+}
+
+/// set_class(peer, class, (category, id, n)...): kClass (class u8, ticket u16, and with a cost: its
+/// count u8, (category u8, id u16, n u8)...); its ticket.
 unsafe fn p_set_class(l: *mut lua_State) -> c_int {
     let s = inner(l);
-    let t = (int(l, 3) as u16).to_le_bytes();
-    s.out.push(Out::To(int(l, 1) as crate::Peer, vec![K_CLASS, int(l, 2) as u8, t[0], t[1]]));
-    0
+    let peer = int(l, 1) as crate::Peer;
+    let (cost, list) = changes(l, 3, c_int::MAX);
+    let n = list.len() as u8;
+    let t = ticket(s, peer, K_CLASS, list);
+    let mut m = vec![K_CLASS, int(l, 2) as u8, t[0], t[1]];
+    if n > 0 {
+        m.push(n);
+        m.extend(cost);
+    }
+    s.out.push(Out::To(peer, m));
+    lua_pushinteger(l, u16::from_le_bytes(t) as i64);
+    1
+}
+
+/// exchange(peer, takes, (category, id, n)...): kExchange (ticket u16, how many are taken u8, given
+/// u8, (category u8, id u16, n u8)..., the taken first); its ticket.
+unsafe fn p_exchange(l: *mut lua_State) -> c_int {
+    let s = inner(l);
+    let peer = int(l, 1) as crate::Peer;
+    let takes = int(l, 2) as c_int;
+    let (items, list) = changes(l, 3, takes);
+    let gives = list.len() as u8 - takes as u8;
+    let t = ticket(s, peer, K_EXCHANGE, list);
+    let mut m = vec![K_EXCHANGE, t[0], t[1], takes as u8, gives];
+    m.extend(items);
+    s.out.push(Out::To(peer, m));
+    lua_pushinteger(l, u16::from_le_bytes(t) as i64);
+    1
 }
 
 /// shop(peer, npc, kind, category, id, ...): kShop (npc u16, kind u8, count u8, (category u8, id u16)...).
@@ -341,6 +420,9 @@ pub unsafe fn open(l: *mut lua_State) {
     set_fn(l, c"time", p_time);
     set_fn(l, c"class_level", p_class_level);
     set_fn(l, c"set_class", p_set_class);
+    set_fn(l, c"exchange", p_exchange);
+    set_fn(l, c"item_find", p_item_find);
+    set_fn(l, c"item_name", p_item_name);
     set_fn(l, c"data_id", p_data_id);
     set_fn(l, c"data_read", p_data_read);
     set_fn(l, c"data_write", p_data_write);

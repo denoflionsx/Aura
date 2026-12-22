@@ -87,8 +87,17 @@ struct Inner {
     answers: Vec<(Peer, u16, u8)>,
     /// Class changes answered (peer, ticket, result, bag slots short)
     class_answers: Vec<(Peer, u16, u8, u8)>,
+    /// What the players' games were asked to take and give, all or nothing, until they answer: by
+    /// player, message (kClass, kExchange) and ticket
+    orders: std::collections::BTreeMap<(Peer, u8, u16), Vec<Change>>,
+    next_ticket: u16,
+    /// Exchanges answered (peer, ticket, result, bag slots short)
+    exchange_answers: Vec<(Peer, u16, u8, u8)>,
     /// Whether an item (category, id) is in the game's tables
     item_ok: Box<dyn Fn(u8, u16) -> bool>,
+    /// The items of a name (any case), and an item's name
+    item_find: Box<dyn Fn(&str) -> Vec<(u8, u16)>>,
+    item_name: Box<dyn Fn(u8, u16) -> Option<String>>,
     /// Where players' data is kept (files in `<data>/players/`, or the server's database); None:
     /// in memory only
     data: Option<Box<dyn DataStore>>,
@@ -132,6 +141,9 @@ enum PlayerEvent {
     Leave(Peer, String),
     Enter(Peer, String, [i32; 5], i32),
 }
+
+/// An item (category, id) and how many more of it a player has (fewer: below 0).
+pub type Change = ((u8, u16), i16);
 
 /// A message for players' games.
 #[derive(Debug, Clone, PartialEq)]
@@ -551,7 +563,12 @@ impl Host {
             talks: Vec::new(),
             answers: Vec::new(),
             class_answers: Vec::new(),
+            orders: Default::default(),
+            next_ticket: 1,
+            exchange_answers: Vec::new(),
             item_ok: Box::new(|c, _| c < 16),
+            item_find: Box::new(|_| Vec::new()),
+            item_name: Box::new(|_, _| None),
             data: None,
             saved: Instant::now(),
             places: Default::default(),
@@ -629,6 +646,10 @@ impl Host {
             h.inner.looks_changed = !self.inner.looks.is_empty(); // (the looks go with the NPCs)
             h.inner.players = std::mem::take(&mut self.inner.players); // (still on: no join again)
             h.inner.item_ok = std::mem::replace(&mut self.inner.item_ok, Box::new(|_, _| false));
+            h.inner.item_find = std::mem::replace(&mut self.inner.item_find, Box::new(|_| Vec::new()));
+            h.inner.item_name = std::mem::replace(&mut self.inner.item_name, Box::new(|_, _| None));
+            h.inner.orders = std::mem::take(&mut self.inner.orders); // (their games still answer these)
+            h.inner.next_ticket = self.inner.next_ticket;
             h.inner.data = self.inner.data.take();
             h.inner.places = std::mem::take(&mut self.inner.places); // (on("place") again for the new scripts)
             h.inner.stories = std::mem::take(&mut self.inner.stories); // (a reload inside with_stories)
@@ -682,7 +703,10 @@ impl Host {
             unsafe { s.answer(peer, ask, choice) };
         }
         for (peer, ticket, result, need) in std::mem::take(&mut s.class_answers) {
-            unsafe { s.class_answer(peer, ticket, result, need) };
+            unsafe { s.order_answer(c"class_answer", "set_class's answer", peer, ticket, result, need) };
+        }
+        for (peer, ticket, result, need) in std::mem::take(&mut s.exchange_answers) {
+            unsafe { s.order_answer(c"exchange_answer", "exchange's answer", peer, ticket, result, need) };
         }
         if now.saturating_duration_since(s.saved) >= Duration::from_secs(30) {
             s.saved = now;
@@ -753,6 +777,7 @@ impl Host {
     pub fn player_left(&mut self, peer: Peer) {
         let s = &mut *self.inner;
         if let Some(p) = s.players.remove(&peer).filter(|p| !p.name.is_empty()) {
+            s.orders.retain(|k, _| k.0 != peer);
             s.events.push(PlayerEvent::Leave(peer, p.name.clone()));
             s.leaving.insert(peer, p);
         }
@@ -779,11 +804,38 @@ impl Host {
         }
     }
 
-    /// kClass: a class change made or refused, as their game says.
-    pub fn class_answer(&mut self, peer: Peer, ticket: u16, result: u8, need: u8) {
-        if self.inner.class_answers.len() < 64 {
-            self.inner.class_answers.push((peer, ticket, result, need));
+    /// kClass: a class change made or refused, as their game says; what it cost, when made.
+    pub fn class_answer(&mut self, peer: Peer, ticket: u16, result: u8, need: u8) -> Vec<Change> {
+        if self.inner.class_answers.len() >= 64 {
+            return Vec::new();
         }
+        self.inner.class_answers.push((peer, ticket, result, need));
+        self.settle(peer, talk::K_CLASS, ticket, result == 0)
+    }
+
+    /// kExchange: an exchange made or refused, as their game says; what changed hands, when made.
+    pub fn exchange_answer(&mut self, peer: Peer, ticket: u16, result: u8, need: u8) -> Vec<Change> {
+        if self.inner.exchange_answers.len() >= 64 {
+            return Vec::new();
+        }
+        self.inner.exchange_answers.push((peer, ticket, result, need));
+        self.settle(peer, talk::K_EXCHANGE, ticket, result == 0)
+    }
+
+    /// An order answered (once): what the player carries kept as it is now, and what changed.
+    fn settle(&mut self, peer: Peer, kind: u8, ticket: u16, made: bool) -> Vec<Change> {
+        let Some(changes) = self.inner.orders.remove(&(peer, kind, ticket)).filter(|_| made) else { return Vec::new() };
+        if let Some(items) = self.inner.players.get_mut(&peer).and_then(|p| p.items.as_mut()) {
+            for &(item, n) in &changes {
+                let have = (items.get(&item).copied().unwrap_or(0) as i16 + n).clamp(0, 99) as u8;
+                if have == 0 {
+                    items.remove(&item);
+                } else {
+                    items.insert(item, have);
+                }
+            }
+        }
+        changes
     }
 
     /// Their class and level, as their game says (kInfo).
@@ -803,6 +855,12 @@ impl Host {
     /// What `give_item` and its kin accept (the game's tables).
     pub fn set_item_check(&mut self, f: impl Fn(u8, u16) -> bool + 'static) {
         self.inner.item_ok = Box::new(f);
+    }
+
+    /// The game's item names: the items of a name (any case), and an item's name.
+    pub fn set_item_names(&mut self, find: impl Fn(&str) -> Vec<(u8, u16)> + 'static, name: impl Fn(u8, u16) -> Option<String> + 'static) {
+        self.inner.item_find = Box::new(find);
+        self.inner.item_name = Box::new(name);
     }
 
     /// Where players' data is kept (`<dir>/players/<account or name>.json`).

@@ -332,8 +332,8 @@ a new type is added here first, with the next free number (41 was given twice on
 | 45 | kSpDelta (mmo) | 49 | kStoryOn (mmo) | 53 | kMailTo (server-run) |
 | 46 | kStoryFacts (mmo) | 50 | kSaid (server-run) | 54 | kNamed (server-run) |
 | 55 | kSlots (mmo) | 58 | kStaff (mmo) | 60 | kAi (mmo) |
-| 56 | kSlotDo (mmo) | 59 | kMove (mmo) | 61 | kClass (mmo); 62 next free |
-| 57 | kLinkCode (mmo) | | | | |
+| 56 | kSlotDo (mmo) | 59 | kMove (mmo) | 61 | kClass (mmo); 62 kept for the Archipelago branch |
+| 57 | kLinkCode (mmo) | | | 63 | kExchange (mmo); 64 next free |
 
 (41: from the mmo server running the session the client shows it as the server's own private line;
 from any other known server it's kNoInstance, and from a player kTell.)
@@ -591,12 +591,13 @@ its own (`online.cpp:1594-1601`). Ignorable outside event areas.
 | --- | --- | --- | --- |
 | kNpc (30) | 64-byte `NpcMsg` (`online.cpp:172-187`): type, flags u8 (1 gone, 2 all of this server's gone), id u16, body u8 (0-17; 200-203 the towns' shopkeepers, CTR1 to CTR4; others show as 0), town i8, act u8, look u8, name char[24], pos f32[3], target f32[3], speed f32, dir f32 | S → broadcast, rel.; and to each joiner after kServer (`online.cpp:2250-2252`, `2578-2600`) | from a server, exactly 64 (`online.cpp:1447-1465`) |
 | kTalk (31) | `[31, npc u16]` | C → that server (`online.cpp:2729-2740`) | dedicated (`online.cpp:1407-1411`) |
-| kDialog (32) | `[32, ask u16, npc u16, name char[24], len u16, text, n u8, (len u8, text)×n]` (≤ 600 text, ≤ 3 choices of ≤ 15) | S → C (`online.cpp:2629-2651`) | from a server (`online.cpp:1417-1446`) |
+| kDialog (32) | `[32, ask u16, npc u16, name char[24], len u16, text, n u8, (len u8, text)×n]`, then with any choice greyed `greyed u24` (a bit each) (≤ 600 text, ≤ 24 choices of ≤ 15) | S → C (`online.cpp:2629-2651`) | from a server (`online.cpp:1417-1446`) |
 | kDialogAnswer (33) | `[33, ask u16, choice u8]` | C → S (`online.cpp:2714-2727`) | dedicated |
 | kInventory (34) | `[34, n u8, (category u8, id u16, count u8)×n]` | C → every server peer, on a change (checked every 10 frames) and every 5 s; counts include what Kite wears (mmo-server 5e; `net_presence.cpp`) | dedicated; the mmo server judges gains in its fields (5e1) |
 | kGiveItem / kTakeItem (35/36) | `[t, category u8, id u16, count u8]` = 5 | S → C (`online.cpp:2742-2753`) | from a server (`online.cpp:1300-1306`) |
 | kShop (37) | `[37, npc u16, kind u8, n u8 ≤ 24, (category u8, id u16)×n]` | S → C (`online.cpp:2776-2790`) | from a server (`online.cpp:1307-1320`) |
-| kClass (61) | `[61, class u8, ticket u16]`; the answer `[61, ticket u16, result u8 (0 done, 1 no room in the bag, 2 already it, 3 not in a town, 4 busy), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
+| kClass (61) | `[61, class u8, ticket u16]`, then with a cost `n u8 ≤ 8, (category u8, id u16, count u8)×n`; the answer `[61, ticket u16, result u8 (0 done, 1 no room in the bag, 2 already it, 3 not in a town, 4 busy, 5 the cost isn't carried), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
+| kExchange (63) | `[63, ticket u16, taken u8 ≤ 8, given u8 ≤ 8, (category u8, id u16, count u8)×(taken + given)]`; the answer `[63, ticket u16, result u8 (0 done, 1 not carried, 2 no room in the bag, 3 busy), slots short u8]` | S → C; C → S | from a server; the mmo server's scripts |
 | kStoryFacts (46) | `[46, section u8, …]`: 0 core, 1 event points, 2 markers, 3 Kite's bag, 4 enemies, 5 gimmicks (laid out at `parse_story_facts`, `mmo/server/src/proto.rs`) | C → the server running the story | mmo server |
 | kStoryDone (47) | `[47, group i16, step i16, played u8]` | C → the server running the story | mmo server |
 | kStoryInput (48) | `[48, kind u8 (0 a BBS post, 1 a mail, 2 a news item, 3 whether the game holds its party leader's story), a i16, b i16, value i8]` | C → the server running the story | mmo server |

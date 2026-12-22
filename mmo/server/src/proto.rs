@@ -65,6 +65,10 @@ pub const K_SERVER: u8 = 20;
 /// taking some back.
 pub const K_TALK: u8 = 31;
 pub const K_CLASS: u8 = 61;
+/// kExchange: a script's exchange (`player:exchange`): `[63, ticket u16, taken u8, given u8,
+/// (category u8, id u16, n u8)...]`; their game's answer `[63, ticket u16, result u8 (0 done, 1 they
+/// don't carry it, 2 no room in the bag, 3 busy), slots short u8]`. (62 is the Archipelago branch's.)
+pub const K_EXCHANGE: u8 = 63;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;

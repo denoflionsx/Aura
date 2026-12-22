@@ -3,6 +3,30 @@
 local P = ...
 local type, error, rawget, rawlen, next, pairs, pcall, setmetatable, getmetatable, tostring, tonumber, ipairs, math, string, table, utf8 =
     type, error, rawget, rawlen, next, pairs, pcall, setmetatable, getmetatable, tostring, tonumber, ipairs, math, string, table, utf8
+local create, resume, yield, running = coroutine.create, coroutine.resume, coroutine.yield, coroutine.running
+
+-- ---- Conversations ----
+-- The host's calls into scripts (on_talk, handlers, answers) each run in a coroutine of their own,
+-- so a script can wait in the middle for a player's answer. One that never comes (they left)
+-- leaves the coroutine to the collector.
+local ours = setmetatable({}, { __mode = "k" })
+
+local function check(ok, why)
+    if not ok then error(why, 0) end
+end
+
+local function run(fn, ...)
+    local co = create(fn)
+    ours[co] = true
+    check(resume(co, ...))
+end
+
+-- What takes an answer and goes on with the conversation running now, which must then yield.
+local function waiter(what)
+    local co = running()
+    if not ours[co] then error(what .. ": only a conversation (on_talk, a handler, an answer) can wait: give it a function", 3) end
+    return function(...) check(resume(co, ...)) end
+end
 
 local BODIES = { "ctu1body", "cbu3body", "cbu4body", "cbu2body", "chb2body", "cla1body", "cbu1body", "ctu3body", "cha1body",
     "cwm3body", "cwm1body", "ctu2body", "cbu5body", "cla2body", "cha2body", "chb1body", "cwm4body", "cwm2body" }
@@ -100,6 +124,8 @@ function spawn_npc(t)
     return h
 end
 
+local function first3(a, b, c) return a, b, c end
+
 -- ---- Players (7h5) ----
 local players = {} -- peer -> handle, while they're on (one handle a player: scripts may key tables by it)
 local Player = {}
@@ -178,7 +204,7 @@ end
 function Player.key_item(p, id) return story_num(p, "key_item", 7, id) end
 
 -- ---- Dialogue (7h3) ----
-local MAX_TEXT, MAX_ASKS = 600, 1024
+local MAX_TEXT, MAX_ASKS, MAX_CHOICES = 600, 1024, 24
 local asks, ask_count, next_ask = {}, 0, 1 -- ask id -> { peer =, fn =, player = }
 
 local function text(t, what, max)
@@ -196,51 +222,117 @@ function Npc.say(npc, p, t)
     P.dialog(peer, 0, id, rawget(npc, "name"), text(t, "say", MAX_TEXT))
 end
 
--- npc:ask(player, text, {choices}, fn(choice, player)): a question (1 to 3 choices of 15
--- characters); fn runs on their answer (choice from 1, 0 backed out), theirs only, once.
+-- npc:ask(player, text, {choices} [, fn(choice, player)]): a question, with 1 to 24 choices of 15
+-- characters (more than the window holds go in pages). A choice is its text, or { text, enabled =
+-- false }: shown grey, can't be chosen. fn runs on their answer (choice from 1, 0 backed out),
+-- theirs only, once; without fn, the conversation waits here and ask returns the choice.
 function Npc.ask(npc, p, t, choices, fn)
     local id = live(npc, "ask")
     local peer = peer_of(p, "ask")
     t = text(t, "ask", MAX_TEXT)
-    if type(choices) ~= "table" or rawlen(choices) < 1 or rawlen(choices) > 3 then error("ask: 1 to 3 choices", 2) end
-    local c = {}
-    for i = 1, rawlen(choices) do c[i] = text(rawget(choices, i), "ask", 15) end
+    if type(choices) ~= "table" or rawlen(choices) < 1 or rawlen(choices) > MAX_CHOICES then error("ask: 1 to " .. MAX_CHOICES .. " choices", 2) end
+    local c, greyed = {}, 0
+    for i = 1, rawlen(choices) do
+        local e = rawget(choices, i)
+        if type(e) == "table" then
+            if rawget(e, "enabled") == false then greyed = greyed | 1 << i - 1 end
+            e = rawget(e, 1)
+        end
+        c[i] = text(e, "ask", 15)
+    end
+    local waits
+    if fn == nil then fn = waiter("ask"); waits = true end
     if type(fn) ~= "function" then error("ask: fn(choice, player) is a function", 2) end
     if ask_count >= MAX_ASKS then error("ask: too many questions waiting", 2) end
     while asks[next_ask] do next_ask = next_ask % 65535 + 1 end
     local ask = next_ask
     next_ask = next_ask % 65535 + 1
-    asks[ask] = { peer = peer, fn = fn, player = p }
+    asks[ask] = { peer = peer, fn = fn, player = p, count = #c, greyed = greyed }
     ask_count = ask_count + 1
-    P.dialog(peer, ask, id, rawget(npc, "name"), t, c[1], c[2], c[3])
+    P.dialog(peer, ask, id, rawget(npc, "name"), t, greyed, table.unpack(c))
+    if waits then return (yield()) end
 end
 
 -- ---- Items and shops (7h4) ----
-local function item(cat, id, n, what)
+-- An item is a category and an id, or its name ("Health Drink", any case), then how many.
+local function item(cat, id, n, what, level)
+    level = level or 3
+    if type(cat) == "string" then
+        n = id
+        local found, c, i = P.item_find(cat)
+        if found == 0 then error(what .. ": no item is called \"" .. cat .. "\"", level) end
+        if found > 1 then error(what .. ": " .. found .. " items are called \"" .. cat .. "\": give a category and id", level) end
+        cat, id = c, i
+    end
     if math.type(cat) ~= "integer" or math.type(id) ~= "integer" or not P.item_ok(cat, id) then
-        error(what .. ": no such item (category 0-15, id)", 3)
+        error(what .. ": no such item (category 0-15, id)", level)
     end
     n = n == nil and 1 or n
-    if math.type(n) ~= "integer" or n < 1 or n > 99 then error(what .. ": a count is 1 to 99", 3) end
+    if math.type(n) ~= "integer" or n < 1 or n > 99 then error(what .. ": a count is 1 to 99", level) end
     return cat, id, n
 end
 
--- player:give_item(category, id [, n]): into their bag (their game says "Received ...").
+-- One item ({ "Health Drink", 5 }, { 10, 0, 5 }, "Health Drink") or a list of 1 to 8 of them, added
+-- to `flat` as category, id, count (the same item twice: once, together); how many.
+local function item_list(t, what, flat)
+    if t == nil then return 0 end
+    if type(t) == "string" then t = { { t } }
+    elseif type(t) ~= "table" then error(what .. ": items are { \"Name\", count } or a list of those", 3)
+    elseif rawlen(t) > 0 and type(rawget(t, 1)) ~= "table" then t = { t } end
+    if rawlen(t) > 8 then error(what .. ": at most 8 items", 3) end
+    local from, n = #flat, 0
+    for k = 1, rawlen(t) do
+        local e = rawget(t, k)
+        if type(e) == "string" then e = { e } end
+        if type(e) ~= "table" then error(what .. ": items are { \"Name\", count } or a list of those", 3) end
+        local c, i, m = item(rawget(e, 1), rawget(e, 2), rawget(e, 3), what, 4)
+        local at
+        for j = from + 1, #flat, 3 do if flat[j] == c and flat[j + 1] == i then at = j end end
+        if at then
+            flat[at + 2] = flat[at + 2] + m
+            if flat[at + 2] > 99 then error(what .. ": a count is 1 to 99", 3) end
+        else
+            flat[#flat + 1] = c
+            flat[#flat + 1] = i
+            flat[#flat + 1] = m
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- server.item_name(category, id): its name, nil if there's none; server.item(name): its category
+-- and id, nil if none (or more than one) is called that.
+function server.item_name(cat, id)
+    if math.type(cat) ~= "integer" or math.type(id) ~= "integer" or not P.item_ok(cat, id) then return nil end
+    return P.item_name(cat, id)
+end
+function server.item(name)
+    if type(name) ~= "string" then error("item: a name", 2) end
+    local found, c, i = P.item_find(name)
+    if found ~= 1 then return nil end
+    return c, i
+end
+
+-- player:give_item(category, id [, n]) or give_item(name [, n]): into their bag (their game says
+-- "Received ..."). What doesn't fit is lost: exchange checks first.
 function Player.give_item(p, cat, id, n)
     local peer = peer_of(p, "give_item")
     P.give(peer, item(cat, id, n, "give_item"))
 end
 
--- player:take_item(category, id [, n]): true, and taken, only if they carry that many.
+-- player:take_item(category, id [, n]) or take_item(name [, n]): true, and taken, only if they
+-- carry that many.
 function Player.take_item(p, cat, id, n)
     local peer = peer_of(p, "take_item")
     return P.take(peer, item(cat, id, n, "take_item"))
 end
 
--- player:item_count(category, id): how many they carry (nil before their game has said).
+-- player:item_count(category, id) or item_count(name): how many they carry (nil before their game
+-- has said).
 function Player.item_count(p, cat, id)
     local peer = peer_of(p, "item_count")
-    cat, id = item(cat, id, 1, "item_count")
+    cat, id = item(cat, id, nil, "item_count")
     return P.count(peer, cat, id)
 end
 
@@ -251,10 +343,29 @@ function Player.has_item(p, cat, id, n)
     return have ~= nil and have >= k
 end
 
+-- player:exchange({ take = items, give = items } [, fn(ok, why, slots, player)]): their game takes
+-- and gives all of it, or nothing. Not ok: why "missing" (they don't carry it), "bag" (no room;
+-- slots: how many more to free, 0 when it's over 99 of something) or "busy" (a trade). Without fn,
+-- the conversation waits here and exchange returns ok, why, slots.
+local EXCHANGE_WHY = { "missing", "bag", "busy" }
+local exchanges = {} -- ticket -> { peer =, fn = }: those their games haven't answered
+function Player.exchange(p, t, fn)
+    local peer = peer_of(p, "exchange")
+    if type(t) ~= "table" then error("exchange{ take =, give = }", 2) end
+    local flat = {}
+    local takes = item_list(rawget(t, "take"), "exchange", flat)
+    if takes + item_list(rawget(t, "give"), "exchange", flat) == 0 then error("exchange: nothing to take or give", 2) end
+    local waits
+    if fn == nil then fn = waiter("exchange"); waits = true end
+    if type(fn) ~= "function" then error("exchange: fn(ok, why, slots, player) is a function", 2) end
+    exchanges[P.exchange(peer, takes, table.unpack(flat))] = { peer = peer, fn = fn }
+    if waits then return first3(yield()) end
+end
+
 -- ---- Classes ----
 local CLASSES = { [0] = "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster" }
-local CLASS_WHY = { "bag", "same", "place", "busy" }
-local changes, next_change = {}, 1 -- peer -> { ticket =, fn = }: changes their games haven't answered
+local CLASS_WHY = { "bag", "same", "place", "busy", "missing" }
+local changes = {} -- peer -> { ticket =, fn = }: changes their games haven't answered
 
 -- player:class(): "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm" or
 -- "Wavemaster" (nil before their game has said); player:level().
@@ -268,26 +379,33 @@ function Player.level(p)
     return n
 end
 
--- player:set_class(class, fn(ok, why, slots, player)): their game changes their class, in a town.
--- Their weapon, and armour the new class can't wear, go into their bag. fn runs once it's done
--- (ok true) or refused, nothing changed: why "bag" (slots: how many more they must free), "same"
+-- player:set_class(class [, { cost = items }] [, fn(ok, why, slots, player)]): their game changes
+-- their class, in a town. Their weapon, and armour the new class can't wear, go into their bag; the
+-- cost is taken with the change, never without it. fn runs once it's done (ok true) or refused,
+-- nothing changed: why "bag" (slots: how many more they must free), "missing" (the cost), "same"
 -- (it's their class), "place" (not in a town), "busy" (a trade, or another change). It doesn't
--- run if they leave first.
-function Player.set_class(p, class, fn)
+-- run if they leave first. Without fn, the conversation waits here and set_class returns ok, why, slots.
+function Player.set_class(p, class, t, fn)
     local peer = peer_of(p, "set_class")
+    if type(t) == "function" and fn == nil then t, fn = nil, t end
     local n
     for i = 0, 5 do
         if class == i or type(class) == "string" and string.lower(class) == string.lower(CLASSES[i]) then n = i end
     end
     if not n then error("set_class: a class is a name (\"Wavemaster\")", 2) end
+    if t ~= nil and type(t) ~= "table" then error("set_class: { cost = items }", 2) end
+    local flat = {}
+    item_list(t and rawget(t, "cost"), "set_class", flat)
+    local waits
+    if fn == nil and ours[running()] then fn = waiter("set_class"); waits = true end
     if fn ~= nil and type(fn) ~= "function" then error("set_class: fn(ok, why, slots, player) is a function", 2) end
     if changes[peer] then
+        if waits then return false, "busy", 0 end
         if fn then fn(false, "busy", 0, p) end
         return
     end
-    changes[peer] = { ticket = next_change, fn = fn }
-    P.set_class(peer, n, next_change)
-    next_change = next_change % 65535 + 1
+    changes[peer] = { ticket = P.set_class(peer, n, table.unpack(flat)), fn = fn }
+    if waits then return first3(yield()) end
 end
 
 local SHOPS = { item = 0, equipment = 1, magic = 2 }
@@ -303,8 +421,11 @@ function Npc.open_shop(npc, p, kind, stock)
     local flat = {}
     for i = 1, rawlen(stock) do
         local e = rawget(stock, i)
-        if type(e) ~= "table" then error("open_shop: an item is {category, id}", 2) end
-        local c, d = item(rawget(e, 1), rawget(e, 2), 1, "open_shop")
+        if type(e) == "string" then e = { e } end
+        if type(e) ~= "table" then error("open_shop: an item is {category, id} or a name", 2) end
+        local c, d
+        if type(rawget(e, 1)) == "string" then c, d = item(rawget(e, 1), 1, nil, "open_shop")
+        else c, d = item(rawget(e, 1), rawget(e, 2), 1, "open_shop") end
         flat[#flat + 1] = c
         flat[#flat + 1] = d
     end
@@ -541,42 +662,52 @@ return {
             for ask, a in pairs(asks) do
                 if a.peer == peer then asks[ask] = nil; ask_count = ask_count - 1 end
             end
+            for k, x in pairs(exchanges) do
+                if x.peer == peer then exchanges[k] = nil end
+            end
             local id = P.data_id(peer)
             if id then save(id) end -- (what the scripts keep of them, written as they go)
         end
-        if area then return fn(h, place(area, town, zone, floor, block, server, id)) end
-        return fn(h)
+        if area then return run(fn, h, place(area, town, zone, floor, block, server, id)) end
+        return run(fn, h)
     end,
     -- a talk to an NPC (the host checked they're by it): its on_talk, if it has one
     talk = function(peer, name, id)
         local npc = handles[id]
         local f = npc and rawget(npc, "on_talk")
-        if type(f) == "function" then return f(player(peer, name)) end
+        if type(f) == "function" then return run(f, player(peer, name)) end
     end,
     -- fn(player, npc) for on("talk")
     player_npc_event = function(fn, peer, name, id)
         local npc = handles[id]
-        if npc then return fn(player(peer, name), npc) end
+        if npc then return run(fn, player(peer, name), npc) end
     end,
     answer = function(peer, ask, choice)
         local a = asks[ask]
         if not a or a.peer ~= peer then return end
         asks[ask] = nil
         ask_count = ask_count - 1
-        return a.fn(choice, players[peer] or a.player)
+        if choice > a.count or choice > 0 and a.greyed & 1 << choice - 1 ~= 0 then choice = 0 end -- (no such row to choose)
+        return run(a.fn, choice, players[peer] or a.player)
     end,
     class_answer = function(peer, ticket, result, need)
         local c = changes[peer]
         if not c or c.ticket ~= ticket then return end
         changes[peer] = nil
-        if c.fn then return c.fn(result == 0, CLASS_WHY[result], need, players[peer]) end
+        if c.fn then return run(c.fn, result == 0, CLASS_WHY[result], need, players[peer]) end
+    end,
+    exchange_answer = function(peer, ticket, result, need)
+        local x = exchanges[ticket]
+        if not x or x.peer ~= peer then return end
+        exchanges[ticket] = nil
+        return run(x.fn, result == 0, EXCHANGE_WHY[result], need, players[peer])
     end,
     save = save,
-    place_event = function(fn, id) local p = place_of(id) if p then return fn(p) end end,
+    place_event = function(fn, id) local p = place_of(id) if p then return run(fn, p) end end,
     -- fn(kind, player or nil, pos, place) for on("kill")
     kill_event = function(fn, id, kind, peer, name, x, y, z)
         local who = peer and players[peer] and player(peer, name) or nil
-        return fn(kind, who, { x, y, z }, place_of(id))
+        return run(fn, kind, who, { x, y, z }, place_of(id))
     end,
     -- (tests)
     encode = function(v) local out, why = {}, {} encode(v, 0, out, why) return table.concat(out), why[1] end,

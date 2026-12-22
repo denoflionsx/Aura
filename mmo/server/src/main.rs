@@ -677,6 +677,31 @@ fn item_in_tables(t: &Tables, c: u8, id: u16) -> bool {
     (id as usize) < n.min(GAME.get(c as usize).copied().unwrap_or(0))
 }
 
+/// An item's name in the game's tables.
+fn item_name(t: &Tables, c: u8, id: u16) -> Option<&str> {
+    let e = &t.equipment;
+    let i = id as usize;
+    let name = match c {
+        0..=5 => &e.weapons[c as usize].get(i)?.name,
+        6 => &e.head.get(i)?.name,
+        7 => &e.body.get(i)?.name,
+        8 => &e.arm.get(i)?.name,
+        9 => &e.leg.get(i)?.name,
+        10..=15 => &t.items[c as usize - 10].get(i)?.name,
+        _ => return None,
+    };
+    name.as_deref().filter(|n| !n.is_empty())
+}
+
+/// The items with that name (any case).
+fn items_called(t: &Tables, name: &str) -> Vec<(u8, u16)> {
+    let name = name.trim();
+    (0..16u8)
+        .flat_map(|c| (0..=u16::MAX).take_while(move |&id| item_in_tables(t, c, id)).map(move |id| (c, id)))
+        .filter(|&(c, id)| item_name(t, c, id).is_some_and(|n| n.trim().eq_ignore_ascii_case(name)))
+        .collect()
+}
+
 /// A story in a few words, for the log.
 fn story_summary(s: &Story) -> String {
     let done = s.completed();
@@ -860,11 +885,23 @@ impl Server {
     /// An item given to a player: in a field this server runs, its bag check is told the source.
     fn credit_gift(&mut self, peer: Peer, item: (u8, u16), n: u8, what: &'static str) {
         if item.0 == 15 {
-            self.key_item_gained(peer, item.1, n);
+            self.key_item_gained(peer, item.1, n as i32);
         }
         if let Some(f) = self.conns.get(&peer).and_then(|c| c.field).and_then(|k| self.fields.get_mut(&k)) {
             for _ in 0..n {
                 f.credit_for(peer, vec![item], what, field::CREDIT_FRAMES);
+            }
+        }
+    }
+
+    /// What a script's exchange, or a class change's cost, took and gave, once their game has
+    /// made it (before its next report of what they carry).
+    fn credit_changes(&mut self, peer: Peer, changes: Vec<imoq_script::Change>) {
+        for (item, n) in changes {
+            if n > 0 {
+                self.credit_gift(peer, item, n as u8, "a script's exchange");
+            } else if item.0 == 15 {
+                self.key_item_gained(peer, item.1, n as i32);
             }
         }
     }
@@ -883,6 +920,8 @@ impl Server {
                 Some(mut h) => {
                     let t = self.tables.clone();
                     h.set_item_check(move |c, id| item_in_tables(&t, c, id));
+                    let (t, t2) = (self.tables.clone(), self.tables.clone());
+                    h.set_item_names(move |name| items_called(&t, name), move |c, id| item_name(&t2, c, id).map(str::to_string));
                     // (players' data in the database, milestone 9; its files if it can't be opened)
                     match self.store.script_data() {
                         Ok(d) => h.set_data_store(Box::new(d)),
@@ -1342,7 +1381,14 @@ impl Server {
             }
             proto::K_CLASS if data.len() == 5 => {
                 if let Some(h) = &mut self.scripts {
-                    h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
+                    let changes = h.class_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
+                    self.credit_changes(peer, changes);
+                }
+            }
+            proto::K_EXCHANGE if data.len() == 5 => {
+                if let Some(h) = &mut self.scripts {
+                    let changes = h.exchange_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
+                    self.credit_changes(peer, changes);
                 }
             }
             proto::K_INVENTORY => {
@@ -2290,15 +2336,15 @@ impl Server {
         }
     }
 
-    /// A key item a player got outside the events: in their story here at once (its steps ask for
+    /// A key item a player got (or a script took: below 0) outside the events: in their story here at once (its steps ask for
     /// them), not only with their next save.
-    fn key_item_gained(&mut self, peer: Peer, id: u16, more: u8) {
+    fn key_item_gained(&mut self, peer: Peer, id: u16, more: i32) {
         let story = match self.stories.get_mut(&peer) {
             Some(o) => Some(&mut o.runner.story),
             None => self.conns.get_mut(&peer).and_then(|c| c.story.as_mut()),
         };
         if let Some(st) = story {
-            let n = (st.key_item(id as i32) + more as i32).min(99);
+            let n = (st.key_item(id as i32) + more).clamp(0, 99);
             st.set_key_item(id as i32, n);
             log(&format!("story: player {peer}'s key item {id} now {n}"));
         }

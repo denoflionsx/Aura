@@ -214,9 +214,10 @@ int PC_InviteMenuRequest()
     int m = invite_menu();
     if (m) {
         int ask = 0, n = 0;
-        char name[32], text[640], rows[3 * 16];
+        char name[32], text[640], rows[IMOQ_DIALOG_CHOICES * 16];
+        unsigned greyed = 0;
         g_pc_party_asked = true;
-        g_pc_party_dialogue = imoq_dialog_front(name, sizeof name, text, sizeof text, rows, &n, &ask) != 0;
+        g_pc_party_dialogue = imoq_dialog_front(name, sizeof name, text, sizeof text, rows, &n, &greyed, &ask) != 0;
     }
     return m;
 }

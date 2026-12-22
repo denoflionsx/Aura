@@ -8,6 +8,11 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-22
+- Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.
+- The Class Master example lists all classes on one page.
+- Obsidian: choices that can't be picked are dimmed.
+
 ## 2026-12-21
 - New: Obsidian has a quest log (O) and a quest tracker. Mods can read quests.
 - New: Obsidian lists a town's traders and their offers (N), and shows the Word List's hints. Mods can read both.
