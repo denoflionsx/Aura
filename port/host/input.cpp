@@ -8,6 +8,7 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
 #include "host/touch.h"
+#include "host/software_keyboard.h"
 
 #include "ps2/actions.h"
 #include "ps2/auto_attack.h"
@@ -17,6 +18,7 @@
 #include "ps2/ps2_log.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -95,6 +97,9 @@ struct Bindings {
     float walk = 0.8f;
     int touch = touch::AUTO; // the on-screen controls
     float touch_size = 1.0f;
+    bool aura_keyboard = false;
+    bool pad_cursor = true;
+    bool trackpad = true;
 };
 
 Bindings g_bind;
@@ -114,13 +119,30 @@ bool g_dirty = false;
 // so the game, which reads the pad once a frame, sees them.
 int g_wheel_hold[2]; // up, down: updates left pressed
 bool g_text_mode = false; // the game's name entry takes typed text (update)
-bool g_key_after_text[SDL_SCANCODE_COUNT]; // keys down as typing ended: not the pad's until let go
+bool g_key_after_text[SDL_SCANCODE_COUNT]; // typing or navigating a panel owns each key until release
 bool g_relative = false;   // the pointer is captured for the mouse camera
 bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
 // ... the same point on the desktop (X11: held there during the hold, issue #9)
 float g_look_gx = 0, g_look_gy = 0;
 uint32_t g_motion_events = 0;
+
+struct ControllerCursor {
+    bool stick = false;
+    bool touch = false;
+    bool tap = false;
+    bool secondary = false;
+    bool left = false;
+    bool right = false;
+    bool toggle = false;
+    ImVec2 position = { -1, -1 };
+    ImVec2 finger;
+    float distance = 0;
+    float scroll = 0;
+    Uint64 touched = 0;
+};
+
+ControllerCursor sCursor;
 
 Source key(SDL_Scancode code)
 {
@@ -334,11 +356,12 @@ void save()
         "# key:<key>, mouse:<button>, wheel:up|down, pad:button:<button>, pad:axis:<axis>+ or -.\n\n[options]\n"
         "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
         "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n"
-        "# On-screen controls: 0 on Android, 1 after any touch, 2 never.\ntouch_controls=%d\ntouch_size=%.2f\n\n[bindings]\n",
+        "# On-screen controls: 0 on Android, 1 after any touch, 2 never.\ntouch_controls=%d\ntouch_size=%.2f\n"
+        "aura_keyboard=%d\npad_cursor=%d\ntrackpad=%d\n\n[bindings]\n",
         g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
         g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
         g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk,
-        g_bind.touch, g_bind.touch_size);
+        g_bind.touch, g_bind.touch_size, g_bind.aura_keyboard, g_bind.pad_cursor, g_bind.trackpad);
     touch::set(g_bind.touch, g_bind.touch_size);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
@@ -436,6 +459,15 @@ void load()
             else if (k == "walk_key") {
                 g_bind.walk_key = v == "none" ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(v.c_str());
             }
+            else if (k == "aura_keyboard") {
+                g_bind.aura_keyboard = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "pad_cursor") {
+                g_bind.pad_cursor = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "trackpad") {
+                g_bind.trackpad = std::atoi(v.c_str()) != 0;
+            }
             else if (k == "touch_controls") {
                 g_bind.touch = std::clamp(std::atoi(v.c_str()), 0, 2);
             }
@@ -524,8 +556,8 @@ void load()
 bool mouse_for_game()
 {
 #ifdef IMOQ_UI_MODS
-    if (ui_mods::menu_takes_pad()) {
-        return false; // (a UI mod draws the open menu itself: the hidden one gets no clicks)
+    if (ui_mods::menu_takes_pad() || ui_mods::in_layout()) {
+        return false;
     }
 #endif
     return !overlay::wants_pointer() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
@@ -596,26 +628,12 @@ constexpr float kLookPerPixel = 24.0f;
 // ... and camera distance per wheel notch (mouse_camera.cpp keeps it within 280-1950).
 constexpr float kZoomPerNotch = 120.0f;
 
-// Whether a wheel direction is bound to a control: then it presses that rather than zooming.
-bool wheel_bound(int dir)
+bool Is_Bound(const Source& source, Control except = C_COUNT)
 {
-    for (int c = 0; c < C_COUNT; c++) {
-        for (const Source& s : g_bind.src[c]) {
-            if (s.kind == Source::WHEEL && s.sign == dir) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool mouse_bound(int button)
-{
-    for (int c = 0; c < C_COUNT; c++) {
-        for (const Source& s : g_bind.src[c]) {
-            if (s.kind == Source::MOUSE && s.index == button) {
-                return true;
-            }
+    for (int control = 0; control < C_COUNT; ++control) {
+        const auto& sources = g_bind.src[control];
+        if (control != except && std::find(sources.begin(), sources.end(), source) != sources.end()) {
+            return true;
         }
     }
     return false;
@@ -673,23 +691,102 @@ void captured(const Source& s)
 
 } // namespace
 
+static void Reset_Cursor()
+{
+    const bool left = sCursor.left, right = sCursor.right;
+    sCursor = {};
+    // Cursor_Frame sends the releases through the same queue as the presses.
+    sCursor.left = left;
+    sCursor.right = right;
+}
+
+bool Cursor_Active()
+{
+    return sCursor.stick || sCursor.touch;
+}
+
+const char* Cursor_Source()
+{
+    if (!Cursor_Active() || SoftwareKeyboard::Active()) {
+        return nullptr;
+    }
+    return sCursor.stick ? "stick" : "trackpad";
+}
+
+static void Trackpad(const SDL_GamepadTouchpadEvent& event)
+{
+    if (!g_bind.trackpad || !Is_Selected_Gamepad(event.which) || capturing() || SoftwareKeyboard::Active() || !ImGui::GetCurrentContext()) {
+        return;
+    }
+    if (event.finger != 0) {
+        if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) {
+            sCursor.secondary = true;
+        }
+        return;
+    }
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN) {
+        if (sCursor.position.x < 0) {
+            sCursor.position = { size.x * 0.5f, size.y * 0.5f };
+        }
+        sCursor.touched = SDL_GetTicks();
+        sCursor.secondary = false;
+        sCursor.distance = 0;
+        sCursor.touch = true;
+    }
+    else if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION && sCursor.touch) {
+        const float dx = event.x - sCursor.finger.x;
+        const float dy = event.y - sCursor.finger.y;
+        sCursor.distance += std::abs(dx) + std::abs(dy);
+        sCursor.position.x += dx * size.x;
+        sCursor.position.y += dy * size.y;
+    }
+    else if (event.type == SDL_EVENT_GAMEPAD_TOUCHPAD_UP) {
+        sCursor.tap = sCursor.touched && SDL_GetTicks() - sCursor.touched < 240 && sCursor.distance < 0.025f;
+    }
+    sCursor.finger = { event.x, event.y };
+}
+
 const char* g_last_device = ""; // (last_device: the kind of input used last)
 
 void event(const SDL_Event& e)
 {
     switch (e.type) {
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION:
+    case SDL_EVENT_GAMEPAD_TOUCHPAD_UP:
+        Trackpad(e.gtouchpad);
+        return;
     case SDL_EVENT_KEY_DOWN:
+        sCursor.stick = sCursor.touch = false;
         g_last_device = "keyboard";
         break;
+    case SDL_EVENT_MOUSE_MOTION:
+        if (g_relative || (!e.motion.xrel && !e.motion.yrel)) {
+            break;
+        }
+        [[fallthrough]];
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
+        sCursor.stick = sCursor.touch = false;
         g_last_device = "mouse";
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-        g_last_device = "pad";
+        if (Is_Selected_Gamepad(e.gbutton.which)) {
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_TOUCHPAD && g_bind.trackpad) {
+                sCursor.touch = true;
+                sCursor.touched = 0;
+            }
+            else if (e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_STICK && e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
+                     && e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+                sCursor.touch = false;
+            }
+            g_last_device = "pad";
+        }
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-        if (e.gaxis.value > 16000 || e.gaxis.value < -16000) {
+        if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
+            sCursor.touch = false;
             g_last_device = "pad";
         }
         break;
@@ -713,6 +810,7 @@ void event(const SDL_Event& e)
             if (SDL_GetGamepadID(*pad) == e.gdevice.which) {
                 if (*pad == chosen_pad()) {
                     sWaitForRelease = false;
+                    Reset_Cursor();
                     g_capture = -1;
                 }
                 SDL_CloseGamepad(*pad);
@@ -772,13 +870,13 @@ void event(const SDL_Event& e)
             captured(mouse(e.button.button));
             return;
         }
-        if (e.button.button == SDL_BUTTON_LEFT && !g_relative && mouse_for_game() && !mouse_bound(SDL_BUTTON_LEFT)) { // (bound to a control: that control)
+        if (e.button.button == SDL_BUTTON_LEFT && !g_relative && mouse_for_game() && !Is_Bound(mouse(SDL_BUTTON_LEFT))) { // (bound to a control: that control)
             float x, y;
             if (host::picture_point(e.button.x, e.button.y, &x, &y)) {
                 ps2::pointer::click(x, y); // (the game's own screens: what's under it, pc_input.h)
             }
         }
-        if (e.button.button == SDL_BUTTON_RIGHT && !g_relative && mouse_for_game() && !mouse_bound(SDL_BUTTON_RIGHT)) {
+        if (e.button.button == SDL_BUTTON_RIGHT && !g_relative && mouse_for_game() && !Is_Bound(mouse(SDL_BUTTON_RIGHT))) {
             float x, y;
             if (host::picture_point(e.button.x, e.button.y, &x, &y)) {
                 ps2::pointer::back(); // (the game's own screens: Cancel)
@@ -786,6 +884,7 @@ void event(const SDL_Event& e)
         }
         return; // (the right button's hold for the mouse camera: update(), from its state)
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+        Reset_Cursor();
         g_look_held = false;
         return;
     case SDL_EVENT_MOUSE_WHEEL: {
@@ -800,10 +899,11 @@ void event(const SDL_Event& e)
         if (!mouse_for_game()) {
             return;
         }
-        if (!wheel_bound(dir)) {
+        const bool bound = Is_Bound(wheel(dir));
+        if (!bound) {
             ps2::pointer::wheel(-dir); // (the game's own screens scroll with it: up is SDL's positive)
         }
-        if (g_bind.mouse_camera && g_bind.wheel_zoom && !wheel_bound(dir)) {
+        if (g_bind.mouse_camera && g_bind.wheel_zoom && !bound) {
             float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
             ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch); // up: nearer
             return;
@@ -902,6 +1002,9 @@ bool bindings_of(const char* control, ControlBindings* out)
 
 std::string last_device()
 {
+    if (Cursor_Source()) {
+        return "mouse";
+    }
     if (touch::visible()) {
         return "pad"; // (the on-screen one)
     }
@@ -947,6 +1050,11 @@ std::string key_use(int scancode)
     return "";
 }
 
+bool Prefer_Aura_Keyboard()
+{
+    return g_bind.aura_keyboard;
+}
+
 void Wait_For_Release()
 {
     sWaitForRelease = true;
@@ -955,6 +1063,17 @@ void Wait_For_Release()
 SDL_Gamepad* Navigation_Pad()
 {
     return capturing() || sWaitForRelease ? nullptr : chosen_pad();
+}
+
+void Navigation_Sticks(bool enabled)
+{
+    static_assert(C_COUNT - C_LX_NEG == ImGuiKey_GamepadRStickDown - ImGuiKey_GamepadLStickLeft + 1);
+    enabled = enabled && !sWaitForRelease && !capturing();
+    const float deadzone = g_bind.inner_deadzone / 100.0f;
+    for (int index = 0; index < C_COUNT - C_LX_NEG; ++index) {
+        const float strength = enabled ? std::max(0.0f, (g_level[C_LX_NEG + index] - deadzone) / (1.0f - deadzone)) : 0.0f;
+        ImGui::GetIO().AddKeyAnalogEvent(static_cast<ImGuiKey>(ImGuiKey_GamepadLStickLeft + index), strength > 0.1f, strength);
+    }
 }
 
 static bool Pad_Held(SDL_Gamepad* pad)
@@ -981,14 +1100,11 @@ static void Update_Menu_Chord(SDL_Gamepad* pad)
         sWaitForRelease = false;
         return;
     }
-    if (sWaitForRelease) {
-        sWaitForRelease = Pad_Held(pad);
-        return;
-    }
-    if (!SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+    if (SoftwareKeyboard::Active() || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
         return;
     }
     if (!capturing()) {
+        Reset_Cursor();
         overlay::Toggle_Controller_Menu();
         return;
     }
@@ -1001,13 +1117,140 @@ static void Update_Menu_Chord(SDL_Gamepad* pad)
     sWaitForRelease = true;
 }
 
+static void Update_Cursor(SDL_Gamepad* pad)
+{
+    if (!pad || !ImGui::GetCurrentContext() || capturing() || sWaitForRelease || SoftwareKeyboard::Active()) {
+        sCursor.toggle = false;
+        return;
+    }
+    const auto held = [pad](SDL_GamepadButton button) { return SDL_GetGamepadButton(pad, button); };
+    const bool left = held(SDL_GAMEPAD_BUTTON_LEFT_STICK);
+    if (left && !sCursor.toggle) {
+        bool available = g_bind.pad_cursor;
+#ifdef IMOQ_UI_MODS
+        available |= ui_mods::active();
+        if (const auto state = ps2::ui_state_latest(); state && state->valid) {
+            // The game's assignments use byte-swapped pad bits.
+            for (const auto assignment : state->pad_assign) {
+                if (assignment & (ps2::PAD_L3 << 8)) {
+                    available = false;
+                    break;
+                }
+            }
+        }
+#endif
+        sCursor.toggle = available && !Is_Bound(button(SDL_GAMEPAD_BUTTON_LEFT_STICK), C_L3);
+    }
+#ifdef IMOQ_UI_MODS
+    if (sCursor.toggle && held(SDL_GAMEPAD_BUTTON_NORTH) && ui_mods::active() && !ui_mods::menu_takes_pad() && !overlay::Controller_Menu()) {
+        Reset_Cursor();
+        ui_mods::toggle_layout();
+        Wait_For_Release();
+        return;
+    }
+#endif
+    if (!left && sCursor.toggle) {
+        sCursor.toggle = false;
+        sCursor.stick = g_bind.pad_cursor && !Cursor_Active();
+        sCursor.touch = false;
+    }
+    if (!Cursor_Active()) {
+        return;
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 size = io.DisplaySize;
+    if (sCursor.position.x < 0) {
+        sCursor.position = { size.x * 0.5f, size.y * 0.5f };
+    }
+    if (sCursor.stick) {
+        const auto speed = [pad](SDL_GamepadAxis axis) {
+            const float value = SDL_GetGamepadAxis(pad, axis) / 32768.0f;
+            const float amount = std::max(0.0f, (std::abs(value) - 0.16f) / 0.84f);
+            return std::copysign(amount * amount, value);
+        };
+        const float step = std::min(0.05f, io.DeltaTime) * size.y;
+        sCursor.position.x += speed(SDL_GAMEPAD_AXIS_RIGHTX) * step * 1.6f;
+        sCursor.position.y += speed(SDL_GAMEPAD_AXIS_RIGHTY) * step * 1.6f;
+        sCursor.scroll += (held(SDL_GAMEPAD_BUTTON_DPAD_UP) - held(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) * step / 55;
+    }
+    sCursor.position.x = std::clamp(sCursor.position.x, 0.0f, std::max(0.0f, size.x - 1));
+    sCursor.position.y = std::clamp(sCursor.position.y, 0.0f, std::max(0.0f, size.y - 1));
+}
+
+// After SDL's mouse poll, in the same coordinates as a physical mouse.
+void Cursor_Frame()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    const bool visible = Cursor_Source() != nullptr;
+    SDL_Gamepad* pad = visible ? Navigation_Pad() : nullptr;
+    if (pad) {
+        io.AddMousePosEvent(sCursor.position.x, sCursor.position.y);
+    }
+    else if (io.MouseDrawCursor && std::strcmp(g_last_device, "mouse") != 0) {
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    }
+    io.MouseDrawCursor = visible;
+    const bool left = pad && ((sCursor.tap && !sCursor.secondary) || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_TOUCHPAD) ||
+        SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
+    const bool right = pad && ((sCursor.tap && sCursor.secondary) || SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    const float wheel = std::trunc(sCursor.scroll);
+    sCursor.tap = false;
+    sCursor.scroll -= wheel;
+    if (left != sCursor.left) {
+        io.AddMouseButtonEvent(0, left);
+        if (!left) {
+            ps2::pointer::release();
+        }
+    }
+    if (right != sCursor.right) {
+        io.AddMouseButtonEvent(1, right);
+    }
+    if (pad && wheel) {
+        io.AddMouseWheelEvent(0, wheel);
+    }
+    float x, y;
+    if (pad && mouse_for_game() && !overlay::window_at(sCursor.position.x, sCursor.position.y) && host::picture_point(sCursor.position.x, sCursor.position.y, &x, &y)) {
+        ps2::pointer::move(x, y);
+        if (left && !sCursor.left) {
+            ps2::pointer::click(x, y);
+        }
+        if (right && !sCursor.right) {
+            ps2::pointer::back();
+        }
+        if (wheel) {
+            ps2::pointer::wheel(-static_cast<int>(wheel));
+        }
+    }
+    sCursor.left = left;
+    sCursor.right = right;
+}
+
 void update()
 {
     SDL_Gamepad* controller = chosen_pad();
-    Update_Menu_Chord(controller);
+    bool layout = false;
+#ifdef IMOQ_UI_MODS
+    layout = ui_mods::in_layout();
+#endif
+    const bool editing = layout || (ImGui::GetCurrentContext() && !GImGui->OpenPopupStack.empty());
+    static bool was_editing;
+    if (sWaitForRelease || (was_editing && !editing)) {
+        sWaitForRelease = controller && Pad_Held(controller);
+    }
+    was_editing = editing;
+    if (layout) {
+        Reset_Cursor();
+    }
+    else {
+        if (!sWaitForRelease) {
+            Update_Menu_Chord(controller);
+        }
+        Update_Cursor(controller);
+    }
     const bool controller_menu = overlay::Controller_Menu();
 
-    // The game's name entry asks for typed text while it's open (port/ps2/text_input.h).
+    // Keep the key that ended name entry out of the game until release.
+    const bool was_typing = g_text_mode;
     {
         bool want = ps2::text::wanted() && !controller_menu;
 #ifdef IMOQ_UI_MODS
@@ -1024,13 +1267,6 @@ void update()
                     SDL_StopTextInput(w);
                 }
             }
-            if (!want) {
-                int n = 0;
-                const bool* held = SDL_GetKeyboardState(&n);
-                for (int k = 0; held && k < n && k < SDL_SCANCODE_COUNT; k++) {
-                    g_key_after_text[k] = held[k];
-                }
-            }
             g_text_mode = want;
             ps2_log("[input] typing into the game's name entry: %s", want ? "on (the keyboard types; Return confirms)" : "off");
         }
@@ -1040,6 +1276,21 @@ void update()
     if (g_capture >= 0 && !(mouse_buttons & SDL_BUTTON_LMASK)) {
         g_capture_armed = true; // (the click that started it is over)
     }
+    const bool typing = SoftwareKeyboard::Active() || (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+    if (typing || (was_typing && !g_text_mode)) {
+        std::copy_n(keys, SDL_SCANCODE_COUNT, g_key_after_text);
+    }
+#ifdef IMOQ_UI_MODS
+    const bool navigating = ui_mods::live_navigation();
+    if (navigating) {
+        for (auto key : { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_SPACE,
+                          SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT, SDL_SCANCODE_DOWN, SDL_SCANCODE_UP }) {
+            g_key_after_text[key] = keys[key];
+        }
+    }
+#else
+    constexpr bool navigating = false;
+#endif
     // The mouse camera: the pointer captured while the game has the window, freed for the overlay.
     // Held mode goes by the right button's state each frame, not its events: around the switch out
     // of relative mode a press or release can go missing or come twice (it took two clicks to turn
@@ -1083,21 +1334,13 @@ void update()
         // player gave it to a control of their own.
         static bool middle_was;
         bool middle = (mouse_buttons & SDL_BUTTON_MMASK) != 0;
-        if (middle && !middle_was && g_bind.mouse_camera && mouse_for_game() && !capturing()) {
-            bool bound = false;
-            for (int c = 0; c < C_COUNT && !bound; c++) {
-                for (const Source& src : g_bind.src[c]) {
-                    bound = bound || (src.kind == Source::MOUSE && src.index == SDL_BUTTON_MIDDLE);
-                }
-            }
-            if (!bound) {
-                ps2::mouse_reset_press();
-            }
+        if (middle && !middle_was && g_bind.mouse_camera && mouse_for_game() && !navigating && !capturing() && !Is_Bound(mouse(SDL_BUTTON_MIDDLE))) {
+            ps2::mouse_reset_press();
         }
         middle_was = middle;
         SDL_Window* w = SDL_GetKeyboardFocus();
-        bool engaged = g_bind.mouse_hold ? g_look_held : !overlay::wants_pointer();
-        bool want = w && g_bind.mouse_camera && engaged && !capturing();
+        bool engaged = g_bind.mouse_hold ? g_look_held : !overlay::wants_pointer() && !navigating;
+        bool want = w && g_bind.mouse_camera && engaged && !capturing() && !Cursor_Active() && !typing;
         if (want != g_relative) {
             bool ok = w ? SDL_SetWindowRelativeMouseMode(w, want) : true;
             if (!want) {
@@ -1145,12 +1388,12 @@ void update()
     // again, Ctrl+F1-F3 choose who heals go to (Kite, the members).
     int actions_on = 0;
     imoq_actions_entries(nullptr, 0, &actions_on);
-    bool bar = actions_on && !controller_menu && !g_text_mode && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput);
+    bool bar = actions_on && !editing && !controller_menu && !g_text_mode && !capturing() && !typing;
     static const SDL_Scancode target_keys[5] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3 };
     static bool target_was[5];
     for (int i = 0; i < 5; i++) {
         bool down = bar && keys[target_keys[i]] && (i < 2 || keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]);
-        if (down && !target_was[i]) {
+        if (down && !target_was[i] && !(navigating && i < 2)) {
             bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
             imoq_target_request(i == 0 ? (shift ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT) : i == 1 ? IMOQ_TARGET_CLEAR : IMOQ_TARGET_ALLY + i - 2);
         }
@@ -1160,13 +1403,8 @@ void update()
     // (unless the controls gave R to a pad button). Holding Action down needs nothing here.
     {
         static bool key_was;
-        bool r_bound = false;
-        for (int c = 0; c < C_COUNT && !r_bound; c++) {
-            for (const Source& s : g_bind.src[c]) {
-                r_bound = r_bound || (s.kind == Source::KEY && s.index == SDL_SCANCODE_R);
-            }
-        }
-        bool key_down = imoq_auto_attack_enabled() && bar && !r_bound && keys[SDL_SCANCODE_R] && !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI));
+        bool key_down = imoq_auto_attack_enabled() && bar && keys[SDL_SCANCODE_R] && !Is_Bound(key(SDL_SCANCODE_R)) &&
+            !(SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_ALT | SDL_KMOD_GUI));
         if (key_down && !key_was) {
             imoq_auto_attack_request(IMOQ_AUTO_ATTACK_TOGGLE);
         }
@@ -1199,11 +1437,16 @@ void update()
                 p2 ? (n2 ? n2 : "gamepad") : "nothing (connect a gamepad)");
         }
     }
+    uint16_t physical = 0;
     auto levels = [&](SDL_Gamepad* pad, bool desk, float* level) {
         for (int c = 0; c < C_COUNT; c++) {
             float v = 0.0f;
             for (const Source& s : g_bind.src[c]) {
-                v = std::max(v, source_level(s, pad, desk, keys, mouse_buttons));
+                const float strength = source_level(s, pad, desk, keys, mouse_buttons);
+                if (desk && strength >= 0.5f && (s.kind == Source::PAD_BUTTON || s.kind == Source::PAD_AXIS)) {
+                    physical |= kControls[c].bit;
+                }
+                v = std::max(v, strength);
             }
             level[c] = v;
         }
@@ -1211,7 +1454,7 @@ void update()
     auto pad_state = [&](const float* level, SDL_Gamepad* device, float push) {
         ps2::PadState pad;
         pad.connected = true;
-        const bool reserved = device && device == controller && (controller_menu || sWaitForRelease);
+        const bool reserved = (level == g_level && editing) || (device && device == controller && (controller_menu || sWaitForRelease || typing));
         if (!reserved && !capturing()) {
             for (int c = 0; c < kButtonControls; c++) {
                 if (level[c] >= 0.5f) {
@@ -1224,9 +1467,20 @@ void update()
         return pad;
     };
     levels(p, true, g_level);
+    if (Cursor_Active()) {
+        // Keep the left stick free for movement.
+        std::fill(g_level, g_level + C_LX_NEG, 0.0f);
+        std::fill(g_level + C_RX_NEG, g_level + C_COUNT, 0.0f);
+        physical = 0;
+    }
+    if (sCursor.toggle) {
+        g_level[C_L3] = 0;
+        physical &= ~ps2::PAD_L3;
+    }
     touch::update();
     if (touch::visible()) {
         const uint16_t held = touch::buttons();
+        physical |= held;
         for (int c = 0; c < kButtonControls; c++) {
             if (held & kControls[c].bit) {
                 g_level[c] = 1.0f;
@@ -1242,32 +1496,8 @@ void update()
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
-    // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows
-    // (ImGui's gamepad navigation), not the hidden menu, but for Cancel, which closes the menu.
-    // A replaced tutorial waiting for OK or Action (request 45) gets that button's press as well:
-    // one pressed while it waits, kept until it's let go (so the game sees the release too). On a
-    // step that waits for a row, OK does the step for the player (the row, then OK: request 45b).
-    static uint16_t last1;
-    static uint16_t passing;
-    if (ui_mods::menu_takes_pad()) {
-        uint16_t cancel = ui_mods::cancel_button();
-        if (cancel && (pad1.buttons & cancel) && !(last1 & cancel)) {
-            ps2::menu_close_request();
-        }
-        uint16_t pass = ui_mods::tutorial_button() & ~cancel;
-        uint16_t choose = ui_mods::tutorial_choose_button() & ~cancel; // (a "choose" step: OK does it, request 45b)
-        if (choose && (pad1.buttons & choose) && !(last1 & choose)) {
-            ui_mods::tutorial_choose();
-        }
-        passing = (passing | (pad1.buttons & ~last1 & pass)) & pad1.buttons;
-        last1 = pad1.buttons;
-        pad1.buttons = passing;
-        pad1.lx = pad1.ly = pad1.rx = pad1.ry = 0x80;
-    }
-    else {
-        last1 = pad1.buttons;
-        passing = 0;
-    }
+    const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
+    ui_mods::Filter_Pad(pad1, physical, blocked);
 #endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
@@ -1317,6 +1547,25 @@ void draw_window(bool* open)
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Hold %s to walk.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");
     }
+    if (ImGui::Checkbox("Controller cursor", &g_bind.pad_cursor)) {
+        sCursor.stick = false;
+        save();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Click the left stick to toggle. Move with the right stick. Scroll with the directional pad.");
+    }
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Trackpad", &g_bind.trackpad)) {
+        sCursor.touch = false;
+        save();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Slide to move. Tap to click. Tap with two fingers to right-click.");
+    }
+    if (ImGui::Checkbox("Use Aura keyboard instead of system keyboard", &g_bind.aura_keyboard)) {
+        save();
+    }
+    ImGui::TextDisabled("Select a text field with the controller. F4 switches keyboards while typing.");
     if (ImGui::Checkbox("Mouse turns the camera", &g_bind.mouse_camera)) {
         save();
     }

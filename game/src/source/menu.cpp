@@ -1561,6 +1561,7 @@ void ccMenuCtrl::Disp()
     int bc;
     int sel;
 
+    mailNotice = false;
     exDefX = 0;
     font = menuFont;
     bc = 0;
@@ -2928,7 +2929,8 @@ void ccMenuCtrl::Disp()
                         }
                     }
 
-                    if (!mailCnt) {
+                    mailNotice = !mailCnt;
+                    if (mailNotice && !imoq_hud_hidden(PC_HUD_MAIL_NOTICE)) {
                         int a;
 
                         menuWindow->SetType(1);
@@ -3969,6 +3971,14 @@ void ccMenuCtrl::Disp()
 
         void ccMenuCtrl::CloseMenu()
         {
+            // The target may be gone when a sub-menu returns.
+            if (merchantCamera) {
+                merchantCamera = false;
+                if (camID == 3) {
+                    changeCamera(1);
+                }
+                mapStatus = 1;
+            }
             menuNext = -1;
             menuStatus = 3;
             bgStatus = 3;
@@ -4385,6 +4395,8 @@ void ccMenuCtrl::Disp()
             MenuCameraScratch* s;
             s = static_cast<MenuCameraScratch*>(ccSpadAlloc(sizeof(MenuCameraScratch)));
 
+            merchantCamera = true;
+            mapStatus = 3;
             changeCamera(3);
             if (cmndTarget->GetType() & 0x08000000) {
                 cameraSetView(breederCamView[game->server - 1], camID);
@@ -4986,38 +4998,27 @@ void ccMenuCtrl::Disp()
                     ccTestHook.menuPage = menuList[ccMenu->menu].page;
                 }
 
-                // A UI mod's menu.close, or Cancel while a mod draws the menu itself (port/host/input.cpp):
-                // Cancel pressed into the open menu, again every few passes until it's closed, so each menu
-                // leaves through its own exit (a keeper's or merchant's camera and map put back, the NPC let
-                // go: issue #2, request 41), a page backing out to the one before; CloseMenu only if it
-                // won't go (a notice waiting for OK). Never the tutorial's menus (Orca walking Kite through
-                // them): they have no exit in the game, and closing one skipped its lesson, the party
-                // invitation's too, so Orca stayed behind while the tutorial went on to the field.
-                {
-                    static_assert(kMenuPersonalT == 75 && kMenuItemBoxT2 == 85, "the tutorial's menus (PC_UiTutorialStep)");
-                    static int pcClosing, pcCloseTries, pcCloseWait;
-                    int pcTake = imoq_menu_close_take();
-                    int pcType = ccMenu->CheckMenuType();
-                    if (pcTake && pcType != -1 && !(pcType >= kMenuPersonalT && pcType <= kMenuItemBoxT2)) {
-                        pcClosing = 1;
-                        pcCloseTries = 0;
-                        pcCloseWait = 0;
+                // Back out one page at a time so each menu releases its NPC and camera.
+                // The tutorial needs its own exit to advance the story.
+                const int type = ccMenu->CheckMenuType();
+                const bool tutorial = type >= kMenuPersonalT && type <= kMenuItemBoxT2;
+                const bool close = imoq_menu_close_take();
+                if (type == -1 || tutorial) {
+                    ccMenu->closingRequested = false;
+                }
+                else if (close) {
+                    ccMenu->closingRequested = true;
+                    ccMenu->closeTries = 0;
+                    ccMenu->closeWait = 0;
+                }
+                if (ccMenu->closingRequested && type != kMenuIdle && --ccMenu->closeWait <= 0) {
+                    if (ccMenu->closeTries++ < 12) {
+                        PC_PadPress(saveData->assignPADcancel);
+                        ccMenu->closeWait = 8;
                     }
-                    if (pcClosing) {
-                        int t = ccMenu->CheckMenuType();
-                        if (t == -1) {
-                            pcClosing = 0;
-                        }
-                        else if (t != kMenuIdle && --pcCloseWait <= 0) {
-                            if (pcCloseTries++ < 12) {
-                                PC_PadPress(saveData->assignPADcancel);
-                                pcCloseWait = 8;
-                            }
-                            else {
-                                ccMenu->CloseMenu();
-                                pcClosing = 0;
-                            }
-                        }
+                    else {
+                        ccMenu->CloseMenu();
+                        ccMenu->closingRequested = false;
                     }
                 }
                 PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
@@ -13779,7 +13780,6 @@ void ccMenuCtrl::Disp()
                     ml->select = 0;
                 }
                 talkNum = 1;
-                mapStatus = 3;
                 SetMerchantCamera();
                 proccess++;
                 break;
@@ -13787,8 +13787,6 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
 
                 if (!cmndTarget) {
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -13797,8 +13795,6 @@ void ccMenuCtrl::Disp()
                     if (ccCheckTarget(cmndTarget)) {
                         cmndTarget->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -13847,7 +13843,6 @@ void ccMenuCtrl::Disp()
                     ml->select = 0;
                 }
                 talkNum = 1;
-                mapStatus = 3;
                 SetMerchantCamera();
                 proccess++;
                 break;
@@ -13855,8 +13850,6 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
 
                 if (!cmndTarget) {
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -13865,8 +13858,6 @@ void ccMenuCtrl::Disp()
                     if (ccCheckTarget(cmndTarget)) {
                         cmndTarget->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -13913,7 +13904,6 @@ void ccMenuCtrl::Disp()
                     ml->select = 0;
                 }
                 talkNum = 1;
-                mapStatus = 3;
                 SetMerchantCamera();
                 proccess++;
                 break;
@@ -13921,8 +13911,6 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
 
                 if (!cmndTarget) {
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -13931,8 +13919,6 @@ void ccMenuCtrl::Disp()
                     if (ccCheckTarget(cmndTarget)) {
                         cmndTarget->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -14001,7 +13987,6 @@ void ccMenuCtrl::Disp()
                 else {
                     talkNum = 3;
                 }
-                mapStatus = 3;
                 SetMerchantCamera();
                 proccess++;
                 break;
@@ -14009,8 +13994,6 @@ void ccMenuCtrl::Disp()
                 Select(0, 0, 0);
 
                 if (!cmndTarget) {
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -14019,8 +14002,6 @@ void ccMenuCtrl::Disp()
                     if (ccCheckTarget(cmndTarget)) {
                         cmndTarget->EntryAffect(plw.pw, 0, 0, 0, 0);
                     }
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }
@@ -14056,8 +14037,6 @@ void ccMenuCtrl::Disp()
                     }
                 }
                 else {
-                    changeCamera(1);
-                    mapStatus = 1;
                     CloseMenu();
                     ccMsg->Close();
                 }

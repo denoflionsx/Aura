@@ -1204,6 +1204,9 @@ int main(int argc, char** argv)
     std::filesystem::path mods_dir = args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods);
     if (!args.no_mods) {
         assets::mods_set_folder(mods_dir); // (the overlay's Mods window lists it)
+#ifdef IMOQ_UI_MODS
+        host::ui_mods::request_reload(); // Disc setup can draw before the mods folder is set.
+#endif
     }
     bool have_mods = false;
     if (!args.no_mods && args.unpack.empty() && args.extract_data.empty()) {

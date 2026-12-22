@@ -9,6 +9,7 @@ struct alignas(16) ExecutableAssets {
     unsigned char DefaultColors[48];
     bool JapaneseOnly;
     bool PalBase;
+    const char* LanguageId;
     int Language;                            // layout, 0 default, 1 French, 2 German, 3 Italian, 4 Spanish
     int Pictures;                            // texture layout, same numbering
     int (*TextLines)(const char* text);      // how many lines one of that language's texts has (0: not one of them)

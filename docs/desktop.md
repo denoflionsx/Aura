@@ -45,6 +45,26 @@ ground and grey sky.
 Tab cycles enemies, Shift+Tab cycles back and Esc releases the target. Ctrl+F1 through Ctrl+F3
 choose Kite or a party member for heals from a mod's hotbar.
 
+## Controller pointer
+
+When L3 is unassigned, click it to toggle the pointer. Move with the right stick and scroll
+with the D-pad. The left shoulder clicks and the right shoulder right-clicks. On a trackpad,
+swipe to move, tap to click or tap with two fingers to right-click. Configure **Controller
+cursor** and **Trackpad** in Controls.
+
+## Controller text entry
+
+Select a text field with the controller or press **Start** while editing. Aura opens the system
+keyboard when available. Press **F4** to switch keyboards or choose **Use Aura keyboard** in Controls.
+
+On Aura's keyboard, use the D-pad or left stick to select a key. The bottom face button types,
+left erases, top inserts a space and right cancels. Use L3 for Shift, the shoulders to move
+the caret and Start to finish.
+
+Choose **é** for accents, **あ** for kana or **한** for Hangul. Shift shows small and voiced kana.
+**ア** switches to katakana. For Hangul, choose the initial, vowel and completed syllable.
+The first choice has no final consonant. Use the system IME for kanji.
+
 ## The World
 
 Choose **The World** from the desktop to reach the game's login and load a save. Back up the whole

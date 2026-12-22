@@ -24,6 +24,7 @@
 | `"elemental_hit"` | The Elemental Hit popup over an enemy hit on its element (the sparks, the camera shake and the damage stay). |
 | `"pickup_toast"` | The quick pickup toasts (the "obtained" lines that don't stop the game). |
 | `"message_window"` | The message window (what characters say, notices, event scenes' lines, a menu's help line): its box, text and cursors. It still runs, so `game.dialog` still has its words and place. |
+| `"mail_notice"` | The unread mail alert in town. The sound still plays. See `game.new_mail`. |
 | `"speech_bubbles"` | The speech bubbles over characters' heads: drawn clear (their places still found), their text not at all. They still come and go, so `game.bubbles` still has them. |
 | `"name_entry"` | The new game's registration screen: its windows, grid, face and text. It still runs, so `game.name_entry` has it; while it's hidden the pad and the keyboard are your window's (as with `menu.replace`), and the screen's own typing is off. |
 | `"critical_hit"` | The CRITICAL text over a character struck by a critical hit (the sparks, the doubled damage and its number stay). |

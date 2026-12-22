@@ -9,12 +9,10 @@
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 #include "ps2/status.h"
-#include "ps2/ui_state_host.h"
 #include "render/scene_capture.h"
 #ifdef IMOQ_WEBGPU
 #include "web/wgpu_renderer.h"
 #ifdef IMOQ_UI_MODS
-#include "host/ui_mods.h"
 #include "web/web_overlay.h"
 #endif
 #endif
@@ -36,7 +34,7 @@ namespace {
 constexpr int kMaxPixels = 1024 * 1024;
 constexpr uint32_t kAudioFrames = 16384; // the sound ring (a power of two): about a third of a second
 constexpr uint32_t kAudioAhead = 3072; // how far the game's sound is mixed ahead of the speakers (64 ms)
-constexpr uint32_t kEvents = 256; // the mouse ring (a power of two)
+constexpr uint32_t kEvents = 256; // input ring, power of two
 
 // Sound for the page's AudioWorklet (port/web/audio_worklet.js), which reads it on the audio thread:
 // this host mixes ahead into it (audio_feed) while the page says the worklet plays.
@@ -48,10 +46,9 @@ struct AudioRing {
     float samples[kAudioFrames * 2]; // interleaved stereo, -1..1
 };
 
-// The mouse over the canvas, from the page (index.html's mouse handlers): taken by pump_events.
-// Each event is 4 words: kind, then by kind (x and y are fractions of the canvas, as floats):
-// 1 move x y; 2 button down (0 left, 1 middle, 2 right) x y; 3 button up; 4 wheel (1 down, -1 up);
-// 5 look: dx dy in CSS pixels while the right button is held.
+// Four words per input event. Canvas coordinates are normalized floats.
+// 1 move, 2/3 button down/up, 4 wheel, 5 look (CSS pixels), 6/7 key down/up, 8 text,
+// 9 gamepad (0 disconnected, 1 connected, 2 used).
 struct EventRing {
     std::atomic<uint32_t> write; // written by the page
     std::atomic<uint32_t> read;
@@ -65,7 +62,7 @@ struct WebShared {
     std::atomic<uint32_t> frame_seq; // 0: bumped once a frame is complete; its low bit names the buffer
     uint32_t width; // 1: of the newest frame
     uint32_t height; // 2
-    std::atomic<uint32_t> buttons; // 3: written by the page: PS2 pad bits (ps2::PadButton), 1 = held
+    std::atomic<uint32_t> buttons; // 3: PS2 pad bits, all sources low and the controller alone high
     std::atomic<uint32_t> sticks; // 4: written by the page: lx | ly << 8 | rx << 16 | ry << 24
     uint32_t pixels_offset; // 5: byte offset of pixels[0] from this struct
     uint32_t pixels_stride; // 6: bytes from one buffer to the next
@@ -165,10 +162,7 @@ bool canvas_to_picture(float cx, float cy, float* x, float* y)
     return *x >= 0.0f && *x <= 1.0f && *y >= 0.0f && *y <= 1.0f;
 }
 
-// The page's mouse events, as host/input.cpp takes SDL's: the game's own screens (ps2::pointer),
-// and the camera (the right button held turns it, the wheel moves it nearer or farther, the middle
-// button resets it).
-void take_mouse_events()
+void take_input_events()
 {
     constexpr float kLookPerPixel = 24.0f, kZoomPerNotch = 120.0f; // (input.cpp's)
     EventRing& ring = g_shared.events;
@@ -212,6 +206,9 @@ void take_mouse_events()
                 continue;
             case 8:
                 webui::text(e[1]);
+                continue;
+            case 9:
+                webui::gamepad(e[1] != 0, e[1] == 2);
                 continue;
             default:
                 break;
@@ -375,11 +372,11 @@ static void ui_frame()
 #endif
 }
 
-static ps2::PadState page_pad(const std::atomic<uint32_t>& buttons, const std::atomic<uint32_t>& sticks_word)
+static ps2::PadState page_pad(uint32_t buttons, const std::atomic<uint32_t>& sticks_word)
 {
     ps2::PadState pad;
     pad.connected = true;
-    pad.buttons = static_cast<uint16_t>(buttons.load(std::memory_order_relaxed));
+    pad.buttons = static_cast<uint16_t>(buttons);
     const uint32_t sticks = sticks_word.load(std::memory_order_relaxed);
     pad.lx = static_cast<uint8_t>(sticks);
     pad.ly = static_cast<uint8_t>(sticks >> 8);
@@ -390,40 +387,22 @@ static ps2::PadState page_pad(const std::atomic<uint32_t>& buttons, const std::a
 
 bool pump_events()
 {
-    ps2::PadState pad1 = page_pad(g_shared.buttons, g_shared.sticks);
+    const uint32_t buttons = g_shared.buttons.load(std::memory_order_relaxed);
+    ps2::PadState pad1 = page_pad(buttons, g_shared.sticks);
 #ifdef IMOQ_UI_MODS
-    // A UI mod draws the game's open menu itself (menu.replace): the pad moves through its windows,
-    // not the hidden menu, but for Cancel, which closes it; a replaced tutorial waiting for OK or
-    // Action gets that button's press (as input.cpp's update).
-    static uint16_t last1, passing;
-    if (g_ui && ui_mods::menu_takes_pad()) {
-        uint16_t cancel = ui_mods::cancel_button();
-        if (cancel && (pad1.buttons & cancel) && !(last1 & cancel)) {
-            ps2::menu_close_request();
-        }
-        uint16_t pass = ui_mods::tutorial_button() & ~cancel;
-        uint16_t choose = ui_mods::tutorial_choose_button() & ~cancel;
-        if (choose && (pad1.buttons & choose) && !(last1 & choose)) {
-            ui_mods::tutorial_choose();
-        }
-        passing = (passing | (pad1.buttons & ~last1 & pass)) & pad1.buttons;
-        last1 = pad1.buttons;
-        pad1.buttons = passing;
-        pad1.lx = pad1.ly = pad1.rx = pad1.ry = 0x80;
-    } else {
-        last1 = pad1.buttons;
-        passing = 0;
+    if (g_ui) {
+        webui::Filter_Pad(pad1, buttons >> 16);
     }
 #endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
         // (as input.cpp: port 2 for the party member port/game/coop.cpp hands to it)
-        ps2::pad_set_state(1, page_pad(g_shared.buttons2, g_shared.sticks2));
+        ps2::pad_set_state(1, page_pad(g_shared.buttons2.load(std::memory_order_relaxed), g_shared.sticks2));
     }
     if (config::restart_requested()) {
         return false; // (PC Settings' Restart now: main.cpp asks the page to start the game again)
     }
-    take_mouse_events();
+    take_input_events();
     return true;
 }
 

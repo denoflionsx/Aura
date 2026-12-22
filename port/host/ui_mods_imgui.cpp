@@ -10,14 +10,21 @@
 // whether something opened (begin_table, tree_node, begin_tooltip) open a scope only when it did,
 // as ImGui expects its End only then.
 #include "host/ui_mods_internal.h"
+#include "host/ui_mods.h"
 
 #include "host/debug_overlay.h"
+#include "host/input.h"
+#ifndef __EMSCRIPTEN__
+#include "host/software_keyboard.h"
+#endif
+#include "include/pc_unifont.h"
 #include "ps2/cdvd.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <SDL3/SDL.h>
 #include <set>
@@ -74,6 +81,7 @@ const char* scope_name(Scope s)
     case Scope::ItemWidth: return "an item width (push_item_width)";
     case Scope::TextWrap: return "a text wrap (push_text_wrap)";
     case Scope::Menu: return "a menu (begin_menu)";
+    case Scope::Context: return "a context menu (begin_context)";
     case Scope::MenuBar: return "a menu bar (begin_menu_bar)";
     case Scope::Font: return "a font (push_font)";
     case Scope::DragSource: return "a drag source (begin_drag_source)";
@@ -87,7 +95,10 @@ void close_one(Scope s)
     switch (s) {
     case Scope::Window: ImGui::End(); break;
     case Scope::Child: ImGui::EndChild(); break;
-    case Scope::Group: ImGui::EndGroup(); break;
+    case Scope::Group:
+        ImGui::EndGroup();
+        ImGui::PopItemFlag();
+        break;
     case Scope::Table: ImGui::EndTable(); break;
     case Scope::Tree: ImGui::TreePop(); break;
     case Scope::Tooltip: ImGui::EndTooltip(); break;
@@ -98,6 +109,7 @@ void close_one(Scope s)
     case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
     case Scope::Menu: ImGui::EndMenu(); break;
     case Scope::MenuBar: ImGui::EndMenuBar(); break;
+    case Scope::Context: ImGui::EndPopup(); break;
     case Scope::Font: ImGui::PopFont(); break;
     case Scope::DragSource: ImGui::EndDragDropSource(); break;
     case Scope::DropTarget: ImGui::EndDragDropTarget(); break;
@@ -147,7 +159,7 @@ void need_menu(lua_State* L)
 {
     const Mod& m = mod_of(L);
     for (Scope s : m.scopes) {
-        if (s == Scope::Menu || s == Scope::MenuBar) {
+        if (s == Scope::Menu || s == Scope::MenuBar || s == Scope::Context) {
             return;
         }
     }
@@ -389,13 +401,7 @@ int ret_bool(lua_State* L, bool v)
 
 // ---- windows ----
 
-// ui.begin_window(title [, options]): true when its contents are to be drawn. Always end it with
-// ui.end_window(), whatever it returned. Options: no_title, no_background, auto_resize, no_move,
-// no_resize, no_scrollbar, no_inputs (clicks pass through to the game), no_collapse, no_saved
-// (ImGui doesn't keep its place and size: the mod sets them).
-// A mod window stays on the screen: a place kept or chosen for a bigger window (the game's window
-// made smaller, another resolution) or a drag past an edge would leave it, or most of it, off the
-// screen with no way back. It's moved in to fit (and made smaller when bigger than the screen).
+// Recheck after Begin for first-frame and auto-sized windows.
 void keep_on_screen()
 {
     ImVec2 d = ImGui::GetIO().DisplaySize;
@@ -407,7 +413,7 @@ void keep_on_screen()
     if (nz.x != z.x || nz.y != z.y) {
         ImGui::SetWindowSize(nz);
     }
-    ImVec2 np(std::clamp(p.x, 0.0f, d.x - nz.x), std::clamp(p.y, 0.0f, d.y - nz.y));
+    const ImVec2 np = Clamp_Position(p, nz);
     if (np.x != p.x || np.y != p.y) {
         ImGui::SetWindowPos(np);
     }
@@ -428,6 +434,8 @@ int l_begin_window(lua_State* L)
         { "no_move", ImGuiWindowFlags_NoMove },
         { "no_resize", ImGuiWindowFlags_NoResize },
         { "no_scrollbar", ImGuiWindowFlags_NoScrollbar },
+        { "no_scroll", ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse },
+        { "no_nav", ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus },
         { "no_inputs", ImGuiWindowFlags_NoInputs },
         { "no_collapse", ImGuiWindowFlags_NoCollapse },
         { "no_saved", ImGuiWindowFlags_NoSavedSettings },
@@ -438,17 +446,43 @@ int l_begin_window(lua_State* L)
             f |= flag;
         }
     }
-    bool sized = !(f & ImGuiWindowFlags_AlwaysAutoResize); // (an auto-resized window keeps its own size: only its place is the player's)
+    const bool sized = !(f & (ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize));
     if (layout_mode()) { // (the player moves and sizes them: see ui_mods_settings.cpp)
-        f &= ~(ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground); // (seen while it's moved)
+        f &= ~(ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus);
+        f |= ImGuiWindowFlags_NoNav;
     }
     std::string id = std::string(title) + "##ui:" + m.name; // (each mod's windows its own)
-    bool dragging = layout_dragging(id);
-    layout_before(m, title, sized, dragging);
+    const bool dragging = layout_dragging(id);
+    const ImGuiWindow* automatic = (f & ImGuiWindowFlags_AlwaysAutoResize) ? ImGui::FindWindowByName(id.c_str()) : nullptr;
+    const char* avoid = nullptr;
+    if (!sized && lua_istable(L, 2)) {
+        if (lua_getfield(L, 2, "avoid") == LUA_TSTRING) {
+            avoid = lua_tostring(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+    layout_before(m, title, sized, dragging, automatic ? automatic->Size : ImVec2(), avoid);
+    auto& next = GImGui->NextWindowData;
+    if (automatic && (next.HasFlags & ImGuiNextWindowDataFlags_HasPos) && next.PosPivotVal.x == 0 && next.PosPivotVal.y == 0) {
+        next.PosVal = Clamp_Position(next.PosVal, automatic->Size);
+    }
+    const bool menu = opt_flag(L, 2, "menu") && (menu_takes_pad() || m.navigating);
+    ImGuiWindow* focused = GImGui->NavWindow;
+    const bool restore = menu && input::last_device() != "mouse" && (!focused || id != focused->RootWindow->Name);
+    if ((restore || opt_flag(L, 2, "focus")) && !layout_mode() && !overlay::screen_up() && !overlay::Controller_Menu() && !ImGui::GetIO().WantTextInput &&
+        GImGui->OpenPopupStack.empty() && (menu || !overlay::wants_pointer())) {
+        f &= ~ImGuiWindowFlags_NoFocusOnAppearing;
+        ImGui::SetNextWindowFocus();
+    }
     bool open = ImGui::Begin(id.c_str(), nullptr, f);
+    // Taking focus from an overlay after the first frame skips ImGui's initial item selection.
+    if (restore && GImGui->NavWindow == ImGui::GetCurrentWindow() && !GImGui->NavId && !GImGui->NavInitRequest) {
+        ImGui::NavInitWindow(GImGui->NavWindow, false);
+    }
+    m.focused |= ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     scope_open(m, Scope::Window);
-    layout_after(m, title, dragging);
     keep_on_screen();
+    layout_after(m, title, sized, dragging);
     return ret_bool(L, open);
 }
 
@@ -502,7 +536,44 @@ int l_layout_scale(lua_State* L)
     return 1;
 }
 
+int l_set_layout_scale(lua_State* L)
+{
+    const char* title = label_arg(L, 1);
+    const float scale = num(L, 2);
+    if (std::isfinite(scale)) {
+        mod_of(L).layout[title].scale = std::clamp(scale, 0.5f, 3.0f);
+    }
+    return 0;
+}
+
 // ---- menus ----
+
+int l_begin_context(lua_State* L)
+{
+    need_window(L);
+    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+    const bool mouse = ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+    const bool pad = focused && !(ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_NoNavInputs) && (menu_takes_pad() || mod_of(L).navigating)
+        && !overlay::Controller_Menu() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyReleased(ImGuiKey_GamepadR3);
+    if (mouse || pad) {
+        ImGui::OpenPopup("##context");
+    }
+    if (pad && !mouse) {
+        const ImVec2 position = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+        ImGui::SetNextWindowPos(ImVec2(position.x + size.x * 0.5f, position.y + size.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    }
+    const bool open = ImGui::BeginPopup("##context");
+    if (open) {
+        scope_open(mod_of(L), Scope::Context);
+    }
+    return ret_bool(L, open);
+}
+
+int l_end_context(lua_State* L)
+{
+    scope_close(L, Scope::Context, "end_context");
+    return 0;
+}
 
 // ui.begin_menu(label [, enabled]): true when it's open; then ui.end_menu().
 int l_begin_menu(lua_State* L)
@@ -559,18 +630,12 @@ int l_end_menu_bar(lua_State* L)
 
 int l_set_next_window_pos(lua_State* L)
 {
-    if (layout_mode() && !layout_first_frame()) {
-        return 0; // (in layout mode the player places windows)
-    }
     ImGui::SetNextWindowPos(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3), ImVec2(optnum(L, 4, 0), optnum(L, 5, 0)));
     return 0;
 }
 
 int l_set_next_window_size(lua_State* L)
 {
-    if (layout_mode() && !layout_first_frame()) {
-        return 0;
-    }
     ImGui::SetNextWindowSize(ImVec2(num(L, 1), num(L, 2)), cond_arg(L, 3));
     return 0;
 }
@@ -612,14 +677,77 @@ int l_set_window_font_scale(lua_State* L)
     return 0;
 }
 
-// ui.begin_child(id, width, height [, border]): a scrolling region; always end it.
+// ui.begin_child(id, width, height [, border, flattened, reset])
 int l_begin_child(lua_State* L)
 {
     need_window(L);
     const char* id = label_arg(L, 1);
-    bool open = ImGui::BeginChild(id, ImVec2(optnum(L, 2, 0), optnum(L, 3, 0)), lua_toboolean(L, 4) ? ImGuiChildFlags_Borders : ImGuiChildFlags_None);
+    ImGuiChildFlags flags = lua_toboolean(L, 4) ? ImGuiChildFlags_Borders : ImGuiChildFlags_None;
+    if (lua_toboolean(L, 5)) {
+        flags |= ImGuiChildFlags_NavFlattened;
+    }
+    const bool reset = lua_toboolean(L, 6);
+    if (reset) {
+        ImGui::SetNextWindowScroll(ImVec2(-1, 0));
+    }
+    const bool open = ImGui::BeginChild(id, ImVec2(optnum(L, 2, 0), optnum(L, 3, 0)), flags);
+    const bool overflow = open && ImGui::GetScrollMaxY() > 0;
+    Mod& mod = mod_of(L);
+    if (overflow && (flags & ImGuiChildFlags_NavFlattened) && (menu_takes_pad() || mod.navigating) && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        mod.scrollable = true;
+        if (!reset && mod.scroll != 0) {
+            // ImGui rounds scroll positions to pixels. Carry subpixel motion across fast frames.
+            float* remainder = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID("##scroll_fraction"));
+            const float delta = mod.scroll * ImGui::GetFontSize() * 32 * ImGui::GetIO().DeltaTime + *remainder;
+            const float pixels = std::trunc(delta);
+            *remainder = delta - pixels;
+            ImGui::SetScrollY(ImGui::GetScrollY() + pixels);
+        }
+    }
+    scope_open(mod, Scope::Child);
+    lua_pushboolean(L, open);
+    lua_pushboolean(L, overflow);
+    return 2;
+}
+
+// Only submit the visible rows and a neighbour on either side for directional navigation.
+int l_begin_list(lua_State* L)
+{
+    need_window(L);
+    const char* id = label_arg(L, 1);
+    const float width = num(L, 2);
+    const lua_Integer rows = luaL_checkinteger(L, 3), count = luaL_checkinteger(L, 4);
+    const float stride = num(L, 5);
+    if (!(std::isfinite(width) && width > 0 && stride >= 1 && rows > 0 && count >= 0 && std::max(rows, count) * stride < 16777216)) {
+        return luaL_error(L, "invalid list dimensions");
+    }
+    const int size = static_cast<int>(count), visible = static_cast<int>(rows);
+    int target = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 6, -1), -1, count));
+    ImGuiContext& context = *GImGui;
+    ImGuiWindow* origin = context.NavWindow;
+    const bool focused = origin && origin->ParentWindow == context.CurrentWindow && origin->ChildId == ImGui::GetID(id);
+    int page = 0;
+    const bool horizontal = context.NavMoveDir == ImGuiDir_Left || context.NavMoveDir == ImGuiDir_Right;
+    if (target < 0 && size > visible && focused && horizontal && context.NavMoveScoringItems && !(context.CurrentItemFlags & ImGuiItemFlags_NoNav)) {
+        const int row = static_cast<int>(origin->NavRectRel[context.NavLayer].GetCenter().y / stride);
+        page = context.NavMoveDir == ImGuiDir_Right ? visible : -visible;
+        target = std::clamp(row + 1 + page, 1, size);
+        ImGui::NavMoveRequestCancel();
+    }
+    if (target >= 0) {
+        const int top = focused ? static_cast<int>(std::round(origin->Scroll.y / stride)) : 0;
+        const int first = target ? std::clamp(top + page, target - visible, target - 1) : 0;
+        ImGui::SetNextWindowScroll(ImVec2(0, std::max(first, 0) * stride));
+    }
+    ImGui::SetNextWindowContentSize(ImVec2(0, std::floor(size * stride)));
+    const auto flags = size > visible ? ImGuiWindowFlags_AlwaysVerticalScrollbar : ImGuiWindowFlags_None;
+    ImGui::BeginChild(id, ImVec2(width, std::ceil(visible * stride)), ImGuiChildFlags_NavFlattened, flags);
     scope_open(mod_of(L), Scope::Child);
-    return ret_bool(L, open);
+    const int first = static_cast<int>(ImGui::GetScrollY() / stride);
+    lua_pushinteger(L, std::max(1, first));
+    lua_pushinteger(L, std::min(size, first + visible + 2));
+    lua_pushinteger(L, target);
+    return 3;
 }
 
 int l_end_child(lua_State* L)
@@ -631,6 +759,24 @@ int l_end_child(lua_State* L)
 int l_begin_group(lua_State* L)
 {
     need_window(L);
+    // ImGui otherwise scores a closer row in a neighbouring column on Up/Down.
+    ImGuiContext& context = *GImGui;
+    const float width = optnum(L, 1, 0);
+    bool skip = (context.CurrentItemFlags & ImGuiItemFlags_NoNav) != 0 || (!lua_isnoneornil(L, 2) && !lua_toboolean(L, 2));
+    ImGuiWindow* origin = context.NavWindow;
+    if (width > 0 && context.NavMoveScoringItems && origin && origin->RootWindow == context.CurrentWindow->RootWindow) {
+        const ImRect source = ImGui::WindowRectRelToAbs(origin, origin->NavRectRel[context.NavLayer]);
+        if (context.NavMoveDir == ImGuiDir_Up || context.NavMoveDir == ImGuiDir_Down) {
+            const float left = ImGui::GetCursorScreenPos().x;
+            skip |= source.GetCenter().x < left || source.GetCenter().x >= left + width;
+        }
+        else if (context.NavMoveDir == ImGuiDir_Left || context.NavMoveDir == ImGuiDir_Right) {
+            // A single scanline can fall in the gap between two rows in the next column.
+            context.NavScoringRect.Min.y = source.Min.y;
+            context.NavScoringRect.Max.y = source.Max.y;
+        }
+    }
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, skip);
     ImGui::BeginGroup();
     scope_open(mod_of(L), Scope::Group);
     return 0;
@@ -739,7 +885,8 @@ int l_small_button(lua_State* L)
 int l_invisible_button(lua_State* L)
 {
     need_window(L);
-    return clicked(L, ImGui::InvisibleButton(label_arg(L, 1), ImVec2(std::max(1.0f, num(L, 2)), std::max(1.0f, num(L, 3)))));
+    ImVec2 size(std::max(1.0f, num(L, 2)), std::max(1.0f, num(L, 3)));
+    return clicked(L, ImGui::InvisibleButton(label_arg(L, 1), size, ImGuiButtonFlags_EnableNav));
 }
 
 // ui.checkbox(label, value): changed, value.
@@ -935,6 +1082,14 @@ int l_tooltip(lua_State* L)
 // ui.begin_tooltip(): true when a tooltip window opened (draw into it, then ui.end_tooltip()).
 int l_begin_tooltip(lua_State* L)
 {
+    if (input::last_device() == "pad" && ImGui::IsItemFocused() && !(GImGui->NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasPos)) {
+        const ImRect& item = GImGui->LastItemData.Rect;
+        const ImGuiViewport* view = ImGui::GetMainViewport();
+        const bool left = item.GetCenter().x > view->GetCenter().x;
+        const float gap = ImGui::GetFontSize() * 0.5f;
+        const float y = item.GetCenter().y;
+        ImGui::SetNextWindowPos(ImVec2(left ? item.Min.x - gap : item.Max.x + gap, y), ImGuiCond_Always, ImVec2(left ? 1.f : 0.f, (y - view->Pos.y) / view->Size.y));
+    }
     bool open = ImGui::BeginTooltip();
     if (open) {
         scope_open(mod_of(L), Scope::Tooltip); // (drawing calls work inside it, as in a window)
@@ -1296,6 +1451,11 @@ int l_push_font(lua_State* L)
         cfg.FontDataOwnedByAtlas = false; // (the mod keeps the file while the font is there)
         std::snprintf(cfg.Name, sizeof cfg.Name, "%s/%s", m.name.c_str(), name.c_str());
         f.font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(f.bytes.data(), static_cast<int>(f.bytes.size()), 13.0f, &cfg);
+        if (f.font) {
+            cfg.MergeMode = true;
+            cfg.DstFont = f.font;
+            ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(imoq_unifont), static_cast<int>(imoq_unifont_size), 13.0f, &cfg);
+        }
         f.gen = gen;
     }
     ImGui::PushFont(f.font ? f.font : ImGui::GetFont(), size); // (one that didn't load: the current one, so pops still match)
@@ -1407,6 +1567,69 @@ int l_open_url(lua_State* L)
     }
     lua_pushboolean(L, 1);
     return 1;
+}
+
+int l_focus_next(lua_State* L)
+{
+    need_window(L);
+    if (!(GImGui->CurrentItemFlags & ImGuiItemFlags_NoNav)) {
+        ImGui::SetKeyboardFocusHere();
+    }
+    return 0;
+}
+
+int l_default_focus(lua_State* L)
+{
+    need_window(L);
+    ImGuiContext& context = *GImGui;
+    ImGuiWindow* window = context.CurrentWindow;
+    if (context.CurrentItemFlags & ImGuiItemFlags_NoNav) {
+        return 0;
+    }
+    const bool restore = context.NavWindow == window && !context.NavId && !context.NavMoveScoringItems && !window->Appearing;
+    if ((restore || lua_toboolean(L, 1)) && context.LastItemData.ID && !overlay::Controller_Menu() && context.OpenPopupStack.empty() && !layout_mode()) {
+        ImGui::FocusItem();
+    }
+    else {
+        ImGui::SetItemDefaultFocus();
+    }
+    return 0;
+}
+
+int l_keyboard_bounds(lua_State* L)
+{
+#ifndef __EMSCRIPTEN__
+    float x, y, width, height;
+    if (SoftwareKeyboard::Bounds(x, y, width, height)) {
+        lua_pushnumber(L, x);
+        lua_pushnumber(L, y);
+        lua_pushnumber(L, width);
+        lua_pushnumber(L, height);
+        lua_pushstring(L, SoftwareKeyboard::Modifier_Label());
+        return 5;
+    }
+#endif
+    return 0;
+}
+
+int l_category_step(lua_State* L)
+{
+    need_window(L);
+    int step = 0;
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && GImGui->OpenPopupStack.empty()) {
+        step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
+        if (step) {
+            input_clicked(L);
+        }
+    }
+    lua_pushinteger(L, step);
+    return 1;
+}
+
+int l_is_item_focused(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::IsItemFocused());
 }
 
 int l_is_item_hovered(lua_State* L)
@@ -1850,6 +2073,9 @@ void open_imgui(lua_State* L)
         { "set_layout_mode", l_set_layout_mode },
         { "clear_layout", l_clear_layout },
         { "layout_scale", l_layout_scale },
+        { "set_layout_scale", l_set_layout_scale },
+        { "begin_context", l_begin_context },
+        { "end_context", l_end_context },
         { "begin_menu", l_begin_menu },
         { "end_menu", l_end_menu },
         { "menu_item", l_menu_item },
@@ -1863,6 +2089,7 @@ void open_imgui(lua_State* L)
         { "is_window_hovered", l_is_window_hovered },
         { "set_window_font_scale", l_set_window_font_scale },
         { "begin_child", l_begin_child },
+        { "begin_list", l_begin_list },
         { "end_child", l_end_child },
         { "begin_group", l_begin_group },
         { "end_group", l_end_group },
@@ -1927,6 +2154,11 @@ void open_imgui(lua_State* L)
         { "set_clipboard", l_set_clipboard },
         { "open_url", l_open_url },
         { "is_item_hovered", l_is_item_hovered },
+        { "focus_next", l_focus_next },
+        { "default_focus", l_default_focus },
+        { "keyboard_bounds", l_keyboard_bounds },
+        { "category_step", l_category_step },
+        { "is_item_focused", l_is_item_focused },
         { "is_item_clicked", l_is_item_clicked },
         { "time", l_time },
         { "clock", l_clock },

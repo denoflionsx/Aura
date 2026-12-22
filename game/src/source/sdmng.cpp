@@ -1835,6 +1835,31 @@ void ccSaveData::Init(int flag)
         }
     }
 
+    // Compare the final loadout. Rebuilding it on login can remove and re-add the same skills.
+    template <typename Update>
+    static void Update_Skills(ccSaveData* data, int id, Update change)
+    {
+        ccSkillList skills = data->GetSkillList(id);
+        if (data != saveData) {
+            change(skills);
+            return;
+        }
+        short previous[imoq::kSpcSkillMax];
+        std::copy(skills.begin(), skills.end(), previous);
+        change(skills);
+        const int group = ccSaveExtension::Skills + id;
+        for (short skill : previous) {
+            if (skill > 0 && std::find(skills.begin(), skills.end(), skill) == skills.end()) {
+                saveExt.Record_Acquisition(group, skill, false);
+            }
+        }
+        for (short skill : skills) {
+            if (skill > 0 && std::find(std::begin(previous), std::end(previous), skill) == std::end(previous)) {
+                saveExt.Record_Acquisition(group, skill);
+            }
+        }
+    }
+
     void ccSaveData::InitSpcParam()
     {
         int i;
@@ -1844,15 +1869,18 @@ void ccSaveData::Init(int flag)
 
         // Equipment skills vary by volume. Data Drain is learned through the story.
         for (int index = 0; index < imoq::kTotalCharacterCount; index++) {
-            for (short& skill : GetSkillList(index)) {
-                if (skill != 2) {
-                    skill = -1;
+            Update_Skills(this, index, [&](ccSkillList skills) {
+                for (short& skill : skills) {
+                    if (skill != 2) {
+                        skill = -1;
+                    }
                 }
-            }
-            ChangeEquipment(index, ccGetJobWeaponCategory(GetSpcParam(index)->job), -1);
-            for (int category = imoq::kCatArmorHead; category <= imoq::kCatArmorFeet; category++) {
-                ChangeEquipment(index, category, -1);
-            }
+                ccSpcParam* member = GetSpcParam(index);
+                ccChangeEquipment(&member->equipment, skills, ccGetJobWeaponCategory(member->job), -1, member);
+                for (int category = imoq::kCatArmorHead; category <= imoq::kCatArmorFeet; category++) {
+                    ccChangeEquipment(&member->equipment, skills, category, -1, member);
+                }
+            });
         }
 
         if (newGameFlag == 0 || newGameFlag == 2) {
@@ -2380,9 +2408,10 @@ void ccSaveData::Init(int flag)
 
     void ccSaveData::ChangeEquipment(int id, int type, int e)
     {
-        ccSpcParam* d = GetSpcParam(id);
-        ccEquipment* eq = &d->equipment;
-        ccChangeEquipment(eq, GetSkillList(id), type, e, d);
+        ccSpcParam* member = GetSpcParam(id);
+        Update_Skills(this, id, [&](ccSkillList skills) {
+            ccChangeEquipment(&member->equipment, skills, type, e, member);
+        });
     }
 
     void ccChangeEquipment(ccEquipment * eq, ccSkillList sl, int type, int e, ccSpcParam* d)
@@ -2482,7 +2511,9 @@ void ccSaveData::Init(int flag)
 
     void ccSaveData::AddSkill(int pid, int n)
     {
-        ccAddSkill(GetSkillList(pid), n);
+        Update_Skills(this, pid, [&](ccSkillList skills) {
+            ccAddSkill(skills, n);
+        });
     }
 
     void ccAddSkill(ccSkillList sl, int n)
@@ -2519,11 +2550,17 @@ void ccSaveData::Init(int flag)
             std::span<char> keys = KeyItems();
             if (iid >= 0 && iid < std::ssize(keys)) {
                 auto& count = keys[iid];
-                count += std::clamp(n, -int(count), 99 - int(count));
+                const int added = std::clamp(n, -int(count), 99 - int(count));
+                count += added;
+                if (this == saveData && added > 0) {
+                    saveExt.Record_Acquisition(ca, iid);
+                }
             }
             return;
         }
-        ccAddInventoryItem({ GetItemList(pid), std::size(itemList[0]) }, ca, iid, n);
+        if (ccAddInventoryItem({ GetItemList(pid), std::size(itemList[0]) }, ca, iid, n) && this == saveData && pid == 0) {
+            saveExt.Record_Acquisition(ca, iid);
+        }
     }
 
     int ccSaveData::GetItemNum(int pid, int ca, int iid)
@@ -2610,6 +2647,9 @@ void ccSaveData::Init(int flag)
             }
             n0 = keys[iid] - n;
             keys[iid] = n0 < 0 ? 0 : n0;
+            if (this == saveData && keys[iid] == 0) {
+                saveExt.Record_Acquisition(ca, iid, false);
+            }
         }
         else {
             il = GetItemList(pid);
@@ -2622,6 +2662,9 @@ void ccSaveData::Init(int flag)
                         il->id = -1;
                         il->category = -1;
                         il->num = 0;
+                        if (this == saveData && pid == 0) {
+                            saveExt.Record_Acquisition(ca, iid, false);
+                        }
                     }
                     break;
                 }
@@ -2632,7 +2675,9 @@ void ccSaveData::Init(int flag)
 
     void ccSaveData::AddPlItem(int ca, int iid, int n)
     {
-        ccAddInventoryItem(GetPlItemList(), ca, iid, n);
+        if (ccAddInventoryItem(GetPlItemList(), ca, iid, n) && this == saveData) {
+            saveExt.Record_Acquisition(ccSaveExtension::Storage + ca, iid);
+        }
     }
 
     void ccSaveData::DelPlItem(int ca, int iid, int n)
@@ -2651,6 +2696,9 @@ void ccSaveData::Init(int flag)
                     il->id = -1;
                     il->category = -1;
                     il->num = 0;
+                    if (this == saveData) {
+                        saveExt.Record_Acquisition(ccSaveExtension::Storage + ca, iid, false);
+                    }
                 }
                 break;
             }

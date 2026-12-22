@@ -135,6 +135,9 @@ end
 local function meter_window()
   local title = "Aero: meter"
   local x, y = A.at(0.988, 0.975) -- (the bottom right: the target's conditions are beside its frame)
+  if A.action_top and A.action_right + 282 * A.k(title) > x and A.action_top > game.screen.y + game.screen.h * 0.66 then
+    y = A.action_top - 6 * A.k(title)
+  end
   ui.set_next_window_pos(x, y, "always", 1, 1)
   if A.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
     local s = A.s
@@ -166,7 +169,7 @@ local function meter_window()
       local r = rows[i]
       local bx, by = ui.cursor_screen_pos()
       local h = 20 * s
-      local col = jobs[r.key] and A.JOBS[jobs[r.key]] and A.JOBS[jobs[r.key]].color or A.C.dim
+      local col = A.JOB_COLORS[jobs[r.key]] or A.C.dim
       A.bar(dl, bx, by, w, h, r.n / math.max(1, top), { A.shade(col, 1.1), A.shade(col, 0.55) })
       if jobs[r.key] then A.job_icon(dl, jobs[r.key], bx + 3 * s, by + 2 * s, bx + 19 * s, by + h - 2 * s) end
       A.text(dl, bx + 24 * s, by + 2 * s, A.C.text, names[r.key] or "?", 13)
@@ -185,5 +188,7 @@ on("frame", function()
   if settings.combat_text then draw_floats() end
   -- In battle, and for a while after it (to read the result), or always (the info bar's button).
   local after = fight.stop and ui.time() - fight.stop < 20 and next(fight.done)
-  if settings.meter and (game.battle.active or after or settings.meter_always or ui.layout_mode()) then meter_window() end
+  if settings.meter and (ui.layout_mode() or not (game.dialog or menu.current() or A.open.hub) and (game.battle.active or after or settings.meter_always)) then
+    meter_window()
+  end
 end)

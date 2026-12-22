@@ -583,7 +583,7 @@ if(IMOQ_HOST STREQUAL "sdl")
         target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES)
     endif()
     target_sources(imoq_host PRIVATE port/host/overlay_game.cpp "${CMAKE_CURRENT_SOURCE_DIR}/port/host/debug_overlay.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/host/input.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/port/host/touch.cpp")
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/host/touch.cpp" port/host/software_keyboard.cpp)
     target_link_libraries(imoq_host PRIVATE imgui)
     if(WIN32)
         target_link_libraries(imoq_host PRIVATE psapi)

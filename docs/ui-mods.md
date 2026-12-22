@@ -355,10 +355,11 @@ panel, floating combat text, nameplates, a damage meter, toasts, a chat window a
 window. Its icons and interface textures are drawn by its own `tools/make_icons.py` (pure Python)
 into one atlas. Its README maps each part to the calls it uses.
 
-## In the game's own look: aero
+## Aero
 
-`examples/ui-mods/aero` is another whole interface, in the game's own look with its own icons,
-for keyboard and mouse or a controller.
+[Aero](../examples/ui-mods/aero/) uses the game's icons and portraits. Press **P** or **L2 + Start**
+for the live Personal panel. Each bank has 32 controller slots. Keyboard and mouse share the first 24. See the
+[controls](../examples/ui-mods/aero/README.md#controls) for editing, sorting and text entry.
 
 ## Actions: the `input` reference (milestone 7)
 

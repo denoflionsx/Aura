@@ -1,16 +1,12 @@
-// UI mods' actions (milestone 7 of docs/ui-mods.md): the global `input` table, through which a mod
-// presses the pad's buttons the way the player would (PC_PadPress, as the game's own mouse support
-// does). Nothing writes the game's state.
-//
-// A mod acts only for the player: input.press works in the call where the player clicked one of
-// that mod's widgets (ui.button, small_button, invisible_button, selectable, is_item_clicked
-// returning true), once per click, and not in layout mode. So a mod can make a skill bar or a
-// clickable frame, but can't play by itself.
+// Mod actions require a player gesture (click or hotkey), consumed once per action.
+#include "host/ui_mods.h"
 #include "host/ui_mods_internal.h"
+#include "host/debug_overlay.h"
 #include "host/input.h"
 
 #include "include/pc_input.h"
 #include "ps2/auto_attack.h"
+#include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/targeting.h"
 
@@ -39,13 +35,16 @@ const Button kButtons[] = { { "l2", 0x0001 }, { "r2", 0x0002 }, { "l1", 0x0004 }
 const char* const kActions[IMOQ_UI_PAD_ACTIONS] = { "action", "personal", "chat", "option", "map", "ok", "cancel", "cam_in", "cam_out", "cam_reset",
     "cam_mode" };
 
-unsigned bits_of(lua_State* L, int i)
+unsigned bits_of(lua_State* L, int i, bool buttons_only = false)
 {
     const char* name = luaL_checkstring(L, i);
     for (const Button& b : kButtons) {
         if (std::strcmp(name, b.name) == 0) {
             return b.bits;
         }
+    }
+    if (buttons_only) {
+        return static_cast<unsigned>(luaL_error(L, "unknown pad button %s", name));
     }
     for (int k = 0; k < IMOQ_UI_PAD_ACTIONS; k++) {
         if (std::strcmp(name, kActions[k]) == 0) {
@@ -56,6 +55,190 @@ unsigned bits_of(lua_State* L, int i)
         }
     }
     return static_cast<unsigned>(luaL_error(L, "no button or action \"%s\" (see input.buttons() and input.actions())", name));
+}
+
+constexpr uint16_t kTriggers = ps2::PAD_L2 | ps2::PAD_R2;
+uint16_t sHeld;
+uint16_t sFirstTrigger;
+uint16_t sNavigationButtons;
+
+uint16_t wire_bits(unsigned bits)
+{
+    return static_cast<uint16_t>((bits << 8) | (bits >> 8));
+}
+
+uint16_t pad_button(lua_State* L, int index)
+{
+    return wire_bits(bits_of(L, index, true));
+}
+
+int l_bind_pad(lua_State* L)
+{
+    const char* id = luaL_checkstring(L, 1);
+    const char* name = luaL_checkstring(L, 2);
+    const bool reverse = std::strcmp(name, "r2+l2") == 0;
+    const bool both = reverse || std::strcmp(name, "l2+r2") == 0;
+    const uint16_t modifier = both ? kTriggers : pad_button(L, 2);
+    const uint16_t button = lua_isnoneornil(L, 3) ? 0 : pad_button(L, 3);
+    constexpr auto shoulders = ps2::PAD_L1 | ps2::PAD_R1 | kTriggers;
+    constexpr auto excluded = ps2::PAD_SELECT | ps2::PAD_L3 | ps2::PAD_R3 | kTriggers;
+    const bool valid = button ? (modifier & shoulders) && !(button & excluded) && !(modifier & button)
+                              : !both && (modifier & (shoulders | ps2::PAD_L3 | ps2::PAD_R3));
+    if (!*id || !valid) {
+        return luaL_error(L, "input.bind_pad needs an id and a shoulder chord or a shoulder/stick tap");
+    }
+    auto& mod = mod_of(L);
+    if (!mod.in_frame || layout_mode()) {
+        return 0;
+    }
+    auto& chords = mod.pad_chords;
+    for (auto& chord : chords) {
+        if (chord.modifier == modifier && chord.button == button && chord.reverse == reverse) {
+            chord.id = id;
+            return 0;
+        }
+    }
+    // An explicit reverse chord wins over the original two-way binding, then single triggers.
+    if (both) {
+        auto position = chords.begin();
+        while (!reverse && position != chords.end() && position->reverse) {
+            ++position;
+        }
+        chords.insert(position, { modifier, button, id, reverse });
+    }
+    else {
+        chords.push_back({ modifier, button, id });
+    }
+    return 0;
+}
+
+int l_pad_held(lua_State* L)
+{
+    const char* name = luaL_checkstring(L, 1);
+    const bool left = std::strcmp(name, "l2+r2") == 0;
+    const bool right = std::strcmp(name, "r2+l2") == 0;
+    const bool held = left || right ? (sHeld & kTriggers) == kTriggers && sFirstTrigger == (left ? ps2::PAD_L2 : ps2::PAD_R2) : (sHeld & pad_button(L, 1)) != 0;
+    lua_pushboolean(L, held && !layout_mode());
+    return 1;
+}
+
+int l_navigate(lua_State* L)
+{
+    auto& mod = mod_of(L);
+    if (mod.in_frame) {
+        mod.navigating = true;
+    }
+    return 0;
+}
+
+bool live_input()
+{
+    return g_have && g_state_p->valid && g_state_p->menu_type < 0 && !g_state_p->name_open && !g_state_p->cutscene && !g_state_p->dialog_kind && !g_state_p->paused
+        && !menu_takes_pad() && !layout_mode() && !hotkey_capturing() && !overlay::Controller_Menu() && !overlay::screen_up();
+}
+
+const Mod* navigation_mod(bool menu = false)
+{
+    if (!menu && !live_input()) {
+        return nullptr;
+    }
+    const Mod* first = nullptr;
+    for (const auto& mod : mods_loaded()) {
+        if (mod->navigating && !mod->frame_stopped) {
+            if (mod->focused) {
+                return mod.get();
+            }
+            if (!menu && !first) {
+                first = mod.get();
+            }
+        }
+    }
+    return first;
+}
+
+void Press_Buttons(unsigned bits)
+{
+    if (g_test_presses) {
+        g_test_presses->push_back(bits);
+    }
+    else {
+        PC_PadPress(bits);
+    }
+}
+
+// Only tutorial steps pass a button through to the hidden game menu.
+uint16_t Menu_Press(uint16_t down)
+{
+    if (!down) {
+        return 0;
+    }
+    const auto latest = ps2::ui_state_latest();
+    const auto& state = latest ? *latest : *g_state_p;
+    if (!state.valid) {
+        return 0;
+    }
+    const uint16_t cancel = wire_bits(state.pad_assign[6]);
+    if ((down & cancel) && !navigation_cancel()) {
+        menu_close_request();
+    }
+    if (state.menu_type < 75 || state.menu_type > 85) {
+        return 0;
+    }
+    down &= ~cancel;
+    const uint16_t confirm = wire_bits(state.pad_assign[5]);
+    if (state.tutorial_step == 2 && (down & confirm)) {
+        imoq_ui_action action {};
+        action.kind = IMOQ_ACT_TUTORIAL;
+        ps2::menu_act_queue(action);
+    }
+    if (state.tutorial_step == 1) {
+        if (state.tutorial_button == 2) {
+            return down & wire_bits(state.pad_assign[0]);
+        }
+        if (state.tutorial_button == 3) {
+            return down & confirm;
+        }
+    }
+    return 0;
+}
+
+uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
+{
+    uint16_t modifiers = 0;
+    uint16_t used = 0;
+    for (const auto& mod : mods_loaded()) {
+        if (mod->frame_stopped || (menu && !(mod->navigating && mod->focused))) {
+            continue;
+        }
+        for (const auto& chord : mod->pad_chords) {
+            if (chord.reverse && sFirstTrigger != ps2::PAD_R2) {
+                continue;
+            }
+            modifiers |= chord.modifier;
+            if (chord.modifier == kTriggers && (sHeld & kTriggers) == kTriggers) {
+                used |= chord.modifier;
+            }
+            if (!chord.button && (pending & chord.modifier & ~sHeld)) {
+                queue_hotkey(*mod, chord.id);
+                pending &= ~chord.modifier;
+            }
+            if ((sHeld & chord.modifier) == chord.modifier && (pressed & chord.button) && !(used & chord.button)) {
+                queue_hotkey(*mod, chord.id);
+                used |= chord.modifier | chord.button;
+            }
+        }
+    }
+    if (menu) {
+        pending = 0;
+        return used;
+    }
+    // Defer modifier taps until release so a chord never also moves the camera.
+    pending = (pending | pressed) & modifiers & ~used;
+    if (uint16_t tap = pending & ~sHeld) {
+        Press_Buttons(wire_bits(tap));
+        pending &= sHeld;
+    }
+    return used | pending;
 }
 
 bool may_act(const Mod& m)
@@ -82,12 +265,7 @@ int l_press(lua_State* L)
         return 1;
     }
     m.gesture = false; // (one press a click)
-    if (g_test_presses) {
-        g_test_presses->push_back(bits);
-    }
-    else {
-        PC_PadPress(bits);
-    }
+    Press_Buttons(bits);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -265,24 +443,16 @@ int l_bindings(lua_State* L)
     return 1;
 }
 
-// input.last_device() --> "keyboard", "mouse", "pad" or nil (nothing used yet), and the chosen
-// gamepad's family ("xbox", "playstation", "nintendo", "other"; nil without one).
 int l_last_device(lua_State* L)
 {
-    std::string d = host::input::last_device(), t = host::input::pad_type();
-    if (d.empty()) {
-        lua_pushnil(L);
-    }
-    else {
-        lua_pushstring(L, d.c_str());
-    }
-    if (t.empty()) {
-        lua_pushnil(L);
-    }
-    else {
-        lua_pushstring(L, t.c_str());
-    }
-    return 2;
+    const auto device = input::last_device();
+    const auto family = input::pad_type();
+    lua_pushstring(L, device.empty() ? nullptr : device.c_str());
+    lua_pushstring(L, family.empty() ? nullptr : family.c_str());
+    const char* source = input::Cursor_Source();
+    lua_pushboolean(L, source != nullptr);
+    lua_pushstring(L, source);
+    return 4;
 }
 
 int l_buttons(lua_State* L)
@@ -313,6 +483,9 @@ void open_input(lua_State* L)
     static const luaL_Reg fns[] = { { "press", l_press }, { "allowed", l_allowed }, { "button", l_button_of }, { "buttons", l_buttons },
         { "bindings", l_bindings }, { "last_device", l_last_device },
         { "actions", l_actions },
+        { "navigate", l_navigate },
+        { "bind_pad", l_bind_pad },
+        { "pad_held", l_pad_held },
         { "target", l_target },
         { "hover_target", l_hover_target },
         { "auto_attack", l_auto_attack },
@@ -321,6 +494,109 @@ void open_input(lua_State* L)
         { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "input");
+}
+
+bool live_navigation()
+{
+    return navigation_mod() != nullptr;
+}
+
+bool navigation_cancel()
+{
+    if (const auto* mod = navigation_mod(menu_takes_pad())) {
+        queue_hotkey(*mod, "nav_cancel");
+        return true;
+    }
+    return false;
+}
+
+// Physical edges only. A consumed button stays hidden from the game until released,
+// even if its chord or panel goes away before the next poll.
+void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
+{
+    static uint16_t previous, swallowed, pending, passing;
+    uint16_t& buttons = pad.buttons;
+    const uint16_t down = buttons & ~previous;
+    const uint16_t pressed = physical & ~sHeld;
+    previous = buttons;
+    sHeld = physical;
+    if (!(sFirstTrigger & physical)) {
+        sFirstTrigger = physical & ps2::PAD_L2 ? ps2::PAD_L2 : physical & ps2::PAD_R2;
+    }
+    swallowed &= buttons;
+    sNavigationButtons &= buttons;
+    const bool menu = menu_takes_pad();
+    const bool active = !blocked && (menu || live_input());
+    for (const auto& mod : mods_loaded()) {
+        mod->scroll = 0;
+        if (active && mod->scrollable && !mod->frame_stopped) {
+            mod->scroll = (static_cast<int>(pad.ry) - 128) / 128.0f;
+            pad.rx = pad.ry = 128;
+        }
+    }
+    if (!active) {
+        pending = sNavigationButtons = 0;
+        if (blocked && live_navigation()) {
+            swallowed |= buttons;
+        }
+    }
+    else {
+        swallowed |= Pad_Chords(pressed, pending, menu);
+    }
+    if (menu) {
+        if (active) {
+            sNavigationButtons = physical & ~swallowed;
+        }
+        passing = (passing | Menu_Press(down & ~swallowed)) & buttons;
+        buttons = passing;
+        pad.lx = pad.ly = pad.rx = pad.ry = 128;
+        return;
+    }
+    passing = 0;
+    if (const auto* mod = active ? navigation_mod() : nullptr) {
+        const auto ok = wire_bits(g_state_p->pad_assign[5]);
+        const auto cancel = wire_bits(g_state_p->pad_assign[6]) | ps2::PAD_SELECT;
+        const auto controls = ok | cancel | ps2::PAD_UP | ps2::PAD_DOWN | ps2::PAD_LEFT | ps2::PAD_RIGHT | ps2::PAD_L1 | ps2::PAD_R1 | ps2::PAD_R3;
+        if (down & cancel & ~swallowed & (physical | ~ps2::PAD_SELECT)) {
+            queue_hotkey(*mod, "nav_cancel");
+        }
+        sNavigationButtons |= down & controls & ~swallowed;
+        swallowed |= buttons & (controls | ps2::PAD_START);
+    }
+    else {
+        sNavigationButtons = 0;
+    }
+    buttons &= ~swallowed;
+}
+
+// Use the same bindings for live panels, replaced menus and their popups.
+void navigation_frame()
+{
+    ImGuiIO& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    const uint16_t buttons = popup ? sHeld : sNavigationButtons;
+    const uint16_t confirm = wire_bits(g_state_p->pad_assign[5]);
+    // ImGui checks activation before restoring the navigation cursor after a mouse click.
+    if (!popup && (buttons & confirm)) {
+        ImGui::SetNavCursorVisible(true);
+    }
+    for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadR3; ++key) {
+        uint16_t button = 0;
+        switch (key) {
+        case ImGuiKey_GamepadFaceDown: button = confirm; break;
+        case ImGuiKey_GamepadFaceRight: button = popup ? wire_bits(g_state_p->pad_assign[6]) : 0; break;
+        case ImGuiKey_GamepadL1: button = ps2::PAD_L1; break;
+        case ImGuiKey_GamepadR1: button = ps2::PAD_R1; break;
+        case ImGuiKey_GamepadR3: button = ps2::PAD_R3; break;
+        case ImGuiKey_GamepadDpadLeft: button = ps2::PAD_LEFT; break;
+        case ImGuiKey_GamepadDpadRight: button = ps2::PAD_RIGHT; break;
+        case ImGuiKey_GamepadDpadUp: button = ps2::PAD_UP; break;
+        case ImGuiKey_GamepadDpadDown: button = ps2::PAD_DOWN; break;
+        }
+        io.AddKeyEvent(static_cast<ImGuiKey>(key), (buttons & button) != 0);
+    }
 }
 
 void input_set_state(const imoq_ui_state* s)

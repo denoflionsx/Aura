@@ -473,6 +473,7 @@ $('reset-deadzones').onclick = () => {
     saveDeadzones();
 };
 
+let previousPad = null;
 function writePad() {
     if (!u32) {
         return;
@@ -498,10 +499,14 @@ function writePad() {
             addLog('[web] co-op: ' + names);
         }
     }
-    if (pad1) {
-        addGamepad(p1, pad1, byte);
+    const physical = pad1 ? addGamepad(p1, pad1, byte) : 0;
+    // The sticks count as activity once per push. Holding a button shouldn't override a later key.
+    const active = pad1 && (physical | (pad1.axes.some(value => Math.abs(value) > 0.5) ? 1 << 16 : 0));
+    if ((active & ~previousPad) || (active === null) !== (previousPad === null)) {
+        sendEvent(9, active === null ? 0 : active ? 2 : 1);
     }
-    Atomics.store(u32, base + W_BUTTONS, p1.buttons);
+    previousPad = active;
+    Atomics.store(u32, base + W_BUTTONS, p1.buttons | (physical << 16));
     Atomics.store(u32, base + W_STICKS, (p1.lx | p1.ly << 8 | p1.rx << 16 | p1.ry << 24) >>> 0);
     if (coop) {
         const centre = byte(0);
@@ -518,7 +523,9 @@ let coopNames = '';
 function addGamepad(port, gp, byte) {
     const map = [PAD.CROSS, PAD.CIRCLE, PAD.SQUARE, PAD.TRIANGLE, PAD.L1, PAD.R1, PAD.L2, PAD.R2,
         PAD.SELECT, PAD.START, PAD.L3, PAD.R3, PAD.UP, PAD.DOWN, PAD.LEFT, PAD.RIGHT];
-    map.forEach((bit, i) => { if (gp.buttons[i] && gp.buttons[i].pressed) port.buttons |= bit; });
+    let physical = 0;
+    map.forEach((bit, i) => { if (gp.buttons[i] && gp.buttons[i].pressed) physical |= bit; });
+    port.buttons |= physical;
     function stick(x, y, horizontal, vertical) {
         const length = Math.hypot(x, y);
         if (length > innerZone) {
@@ -529,6 +536,7 @@ function addGamepad(port, gp, byte) {
     }
     stick(gp.axes[0], gp.axes[1], 'lx', 'ly');
     stick(gp.axes[2], gp.axes[3], 'rx', 'ry');
+    return physical;
 }
 
 const typingInPage = e => e.target instanceof HTMLInputElement && (e.target.type === 'text' || e.target.type === 'range') || e.target instanceof HTMLTextAreaElement;
@@ -610,7 +618,7 @@ const resizes = new ResizeObserver(() => { if (worker) worker.postMessage({ resi
 resizes.observe(canvas);
 const RENDERERS = { webgpu: 'WebGPU', '2d': 'software frames', none: 'no picture (see the log)' };
 
-// EventRing stores four words per mouse event with normalized positions.
+// EventRing stores four words per input event. Pointer positions are normalized.
 let events = null; // { head: Uint32Array(write, read, capacity), ev: Uint32Array, f32: Float32Array }
 function sendEvent(kind, a, b, c) {
     if (!events) {
@@ -890,7 +898,7 @@ function launch(choice) {
         if (msg.memory) {
             u32 = new Uint32Array(msg.memory);
             base = msg.shared >>> 2;
-            // WebShared words 9 and 10 hold offsets to the audio and mouse rings.
+            // WebShared words 9 and 10 hold offsets to the audio and input rings.
             const ev = msg.shared + u32[base + 10];
             events = { head: new Uint32Array(msg.memory, ev, 4), ev: new Uint32Array(msg.memory, ev + 16, 256 * 4),
                 f32: new Float32Array(msg.memory, ev + 16, 256 * 4) };
@@ -924,6 +932,7 @@ function restart(choice) {
         old.terminate();
         u32 = null;
         events = null;
+        previousPad = null;
         const fresh = document.createElement('canvas');
         fresh.id = 'screen';
         fresh.tabIndex = 0;

@@ -8,6 +8,10 @@
 
 #include <webgpu/webgpu.h>
 
+namespace ps2 {
+struct PadState;
+}
+
 namespace webui {
 
 // The game's thread.
@@ -17,6 +21,8 @@ void text(uint32_t codepoint);
 void mouse_move(float x, float y);                        // (canvas pixels)
 void mouse_button(int button, bool down);                 // (0 left, 1 middle, 2 right)
 void wheel(float steps);
+void gamepad(bool connected, bool used);
+void Filter_Pad(ps2::PadState& pad, uint16_t physical);
 bool wants_mouse(); // a window under the pointer: the game's pointer leaves it alone
 bool typing();      // a text box or the game's name entry has the keys: the page's pad leaves them
 void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio);

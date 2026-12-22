@@ -12,12 +12,13 @@ end)
 
 local DONE = {
   use_item = "Used", use_skill = "Cast", equip = "Equipped", discard = "Discarded", buy = "Bought", sell = "Sold",
-  gate = "Warping", gate_town = "Warping",
+  gate = "Warping", gate_town = "Warping", deposit = "Deposited", withdraw = "Withdrawn", trade = "Traded",
+  save = "Saved", present = "Given", box_take = "Taken", grunty_feed = "Fed", party_add = "Invited", party_remove = "Removed",
 }
 
 on("menu_act", function(ev)
   if ev.ok then
-    if ev.action ~= "choose" and ev.action ~= "back" then A.toast(DONE[ev.action] or ev.action, A.C.good) end
+    if DONE[ev.action] then A.toast(DONE[ev.action], A.C.good) end
   else
     A.toast((DONE[ev.action] or ev.action:gsub("_", " ")) .. ": " .. (ev.reason or "refused"), A.C.bad)
   end
@@ -119,7 +120,7 @@ local function draw_toasts(dl, k)
   local now = ui.time()
   local sc = game.screen
   local x = sc.x + sc.w / 2
-  local y = sc.y + sc.h * 0.12
+  local y = sc.y + sc.h * (game.target and 0.25 or 0.12)
   A.s, A.fade = k, 1
   ui.push_font(settings.font, 14 * k)
   local i = 1
@@ -132,13 +133,15 @@ local function draw_toasts(dl, k)
       local a = math.min(1, age / 0.15, (settings.toast_seconds - age) / 0.6)
       local slide = math.max(0, 0.15 - age) * 80 * k
       local tw = ui.text_size(t.text)
-      local w, h = tw + 36 * k, 28 * k
+      local extra = t.buttons and (#t.buttons == 2 and 64 or 120) * k or 0
+      local w, h = tw + 36 * k + extra, 28 * k
       local x0 = x - w / 2
       A.fade = a
       A.panel(dl, x0, y - slide, x0 + w, y + h - slide)
       dl:circle_filled(x0 + 13 * k, y + h / 2 - slide, 4 * k, A.alpha(t.color, a))
       dl:text(x0 + 24 * k + 1, y + 6 * k + 1 - slide, A.alpha(0xff021018, a), t.text)
       dl:text(x0 + 24 * k, y + 6 * k - slide, A.alpha(t.color, a), t.text)
+      if t.buttons then A.prompt(dl, x0 + w - extra - 6 * k, y + 5 * k - slide, 18 * k, t.buttons, true) end
       y = y + h + 5 * k
       i = i + 1
     end
@@ -153,7 +156,7 @@ on("frame", function()
   local k = A.k()
   if settings.low_hp then draw_low_hp(ui.draw_list("background"), k) end
   local dl = ui.draw_list("foreground")
-  if zone then draw_zone(dl, k) end
+  if zone and not A.open.hub and not menu.current() and not game.dialog then draw_zone(dl, k) end
   if callout then draw_callout(dl, k) end
   if #A.toasts > 0 then draw_toasts(dl, k) end
 end)

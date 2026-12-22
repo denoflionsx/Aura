@@ -1,6 +1,3 @@
--- The info bar (place, gold, infection, EXP, party, battle) beside the minimap, and the menu
--- buttons under it.
-
 local fps = 60
 
 -- A tooltip of lines (text, or { colour, text }) while the mouse is over x..x+w, y..y+h.
@@ -60,22 +57,24 @@ function G.move(dl, cx, cy, r)
   dl:triangle_filled(cx + r + 1, cy, cx + r - a, cy - a, cx + r - a, cy + a, 0xffffffff)
 end
 
-local function key_of(action)
-  local b = input.button(action)
-  return b and ("  (" .. b:upper() .. ")") or ""
+function G.help(dl, cx, cy, r)
+  dl:circle(cx, cy, r, A.C.text, 1.5 * A.s)
+  A.text(dl, cx, cy - r * 0.88, A.C.text, "?", 14, "center", true)
+end
+
+function G.keys(dl, cx, cy, r)
+  dl:rect(cx - r, cy - r * 0.6, cx + r, cy + r * 0.6, A.C.text, r * 0.24, A.s)
+  for index = -1, 1 do dl:circle_filled(cx + index * r * 0.55, cy, r * 0.14, A.C.text) end
 end
 
 local function micro(h)
   local s = A.s
   local items = {
-    { G.person, "Character" .. (A.replaced.personal and key_of("personal") or ""),
-      function()
-        local m = menu.current()
-        if A.replaced.personal and not (m and m.id == "personal") then input.press("personal") else A.open.hub = not A.open.hub end
-      end, A.open.hub },
-    { G.map, "The game's map" .. key_of("map"), function() input.press("map") end },
-    { G.gear, "The game's options" .. key_of("option"), function() input.press("option") end },
+    { G.map, "The game's map", function() input.press("map") end },
+    { G.gear, "The game's options", function() input.press("option") end },
     { G.meter, "Damage meter: always, or in battle", function() settings.meter_always = not settings.meter_always end, settings.meter_always },
+    { G.help, "Core controls", function() settings.core_hints = not settings.core_hints end, settings.core_hints },
+    { G.keys, "Context controls", function() settings.context_hints = not settings.context_hints end, settings.context_hints },
     { G.move, "Move windows (Ctrl+F6)",
       function() ui.set_layout_mode(not ui.layout_mode()) end, ui.layout_mode() },
   }
@@ -86,30 +85,15 @@ local function micro(h)
   end
 end
 
--- Under the minimap, else top right.
-local function micro_window()
-  local title = "Aero: menu"
-  if A.map_under then
-    ui.set_next_window_pos(A.map_under[1], A.map_under[2], "always", 0.5, 0)
-  else
-    local x, y = A.at(0.988, 0.0)
-    ui.set_next_window_pos(x, y + 6 * A.k(title), "always", 1, 0)
-  end
-  if A.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
-    micro(26 * A.s)
-  end
-  A.finish()
-end
-
+-- System bar.
 on("frame", function()
-  if not settings.infobar or not A.in_world() then return end
+  if not settings.infobar or not A.in_world() then hud.show("mail_notice") return end
+  hud.hide("mail_notice")
+  if menu.current() or A.open.hub or game.dialog then return end
   fps = fps + (1 / math.max(0.001, ui.delta_time()) - fps) * 0.05
   local title = "Aero: info bar"
-  -- (top right: the game's notices are top left)
-  local x, y = A.at(0.988, 0.0)
-  local k = A.k(title)
-  if settings.minimap then x = x - (settings.map_size + 30) * A.k("Aero: map") end
-  ui.set_next_window_pos(x, y + 6 * k, "always", 1, 0)
+  local x, y = A.at(0.014, 0.02)
+  ui.set_next_window_pos(x, y, "always", 0, 0)
   if A.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
     local s = A.s
     local h = 24 * s
@@ -119,7 +103,8 @@ on("frame", function()
     local p = game.player
     local name, server = A.place_name()
     local t = ui.time()
-    cx = cx + datum(dl, cx, cy, h, A.C.cyan, name ~= "" and name or "The World",
+    local label = game.new_mail and game.new_mail:gsub(utf8.char(0x3000), " "):gsub(" +$", "") or name ~= "" and name or "The World"
+    cx = cx + datum(dl, cx, cy, h, game.new_mail and A.C.good or A.C.cyan, label,
       { name, { A.C.dim, server }, { A.C.faint, string.format("Session %d:%02d:%02d, %.0f fps", t // 3600, t // 60 % 60, t // 1 % 60, fps) } })
     if p then
       cx = cx + datum(dl, cx, cy, h, A.C.number, A.short(p.gold or 0) .. " GP", { (p.gold or 0) .. " GP" })
@@ -137,17 +122,46 @@ on("frame", function()
         cx = cx + ew + 18 * s
       end
     end
-    local party = {}
-    for _, c in ipairs(game.party) do party[#party + 1] = { A.name_color(c), c.name .. "  Lv " .. c.level } end
-    cx = cx + datum(dl, cx, cy, h, A.C.text, #game.party .. "/3", party)
-    if game.battle.active then
-      cx = cx + datum(dl, cx, cy, h, A.alpha(A.C.bad, 0.6 + 0.4 * math.sin(t * 5)), "Battle", { #game.enemies .. " enemies near" })
-    end
     ui.dummy(cx - x0 - 18 * s, h)
+    micro(27 * s)
+    ui.same_line()
+    local left, top = ui.cursor_screen_pos()
+    local pad = A.pad() and settings.chords
+    local key = pad and { "l2", "start" } or input.hotkey("personal")
+    if A.button("##personal", "", 177 * s, 30 * s) then A.open.hub = true end
+    G.person(dl, left + 16 * s, top + 15 * s, 8 * s)
+    A.text(dl, left + 34 * s, top + 6 * s, A.C.text, "Personal", 15)
+    if key ~= "" then A.prompt(dl, left + 111 * s, top + 6 * s, 18 * s, key, pad) end
   end
   A.finish()
 end)
 
+A.context["Aero: controls"] = function()
+  if ui.menu_item("Hide core controls") then settings.core_hints = false end
+end
+
 on("frame", function()
-  if A.in_world() then micro_window() end
+  local x, y = A.at(0.014, 0.02)
+  A.below_info = y + (settings.infobar and 84 * A.k("Aero: info bar") or 0)
+  if not settings.core_hints or not A.in_world() or menu.current() or A.open.hub or game.dialog then return end
+  ui.set_next_window_pos(x, A.below_info, "always")
+  if A.begin("Aero: controls", { avoid = settings.minimap and "Aero: map", no_title = true, no_saved = true, no_scroll = true, auto_resize = true }) then
+    if A.pad() then
+      if settings.chords and settings.hotbar then
+        A.hints({ { nil, { "l2", "r2" }, "Hold one + direction or face button" } }, true)
+        A.hints({ { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } }, true)
+        A.hints({ { nil, { "l2", "l1" }, "Bank" }, { nil, { "r2", "r1" }, "Bank" }, { nil, { "r2", "start" }, "Auto" } }, true)
+        A.hints({ { nil, { "r2", "l1" }, "Party" }, { nil, { "l2", "r1" }, "Enemy" }, { nil, { "l2", "start" }, "Live menu" } }, true)
+      end
+      A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
+    else
+      if settings.hotbar then
+        A.hints({ { "1 … =", nil, "Actions" }, { "Shift", nil, "Second row" }, { input.hotkey("bank"), nil, "Bank" } }, true)
+      end
+      A.hints({ { input.hotkey("personal"), nil, "Live menu" }, { "Right click", nil, "Menu" }, { "Ctrl+F6", nil, "Edit HUD" } }, true)
+    end
+    local _, h = ui.window_size()
+    A.below_info = A.below_info + h + 6 * A.s
+  end
+  A.finish()
 end)

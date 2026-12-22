@@ -432,10 +432,13 @@ bool draw_head(int i, ccChar* c, float x, float w)
 
     ccLayer* layer = ccLayer::active;
     ccDrawEnv* env = ccDrawEnv::active;
-    g_layer[i]->view->SetFrame(x, 0.0f, w, kFrameH);
+    ccView* view = g_layer[i]->view;
+    view->SetFrame(x, 0.0f, w, kFrameH);
+    // SetFrame squeezes the widescreen panel but leaves its camera offset unscaled.
+    view->scx = (view->bboxClipMin[0] + view->bboxClipMax[0]) * 0.5f;
     g_cam[i]->SetMatrix_PosTarget(pos, at);
     ccLayer::active = g_layer[i];
-    g_layer[i]->view->SetView(*g_cam[i], 0);
+    view->SetView(*g_cam[i], 0);
     ccDrawEnv::active = g_env;
     Switches sw;
     switches_off(anm, head_bone, &sw);

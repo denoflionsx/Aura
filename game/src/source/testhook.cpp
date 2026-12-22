@@ -294,6 +294,35 @@ int SaveFormatCheck()
         return kRoundTripFailed;
     }
 
+    const u32 legacy[] = { 0x58514D49, 8, 1, 42, 0, 0, 0, 0, 0, 0, 1, 3 };
+    if (copy.Read(reinterpret_cast<const u8*>(legacy), sizeof(legacy)) != ccSaveExtension::ReadResult::Ok || !copy.acquisitionOrder.empty()) {
+        return kRoundTripFailed;
+    }
+    copy.Record_Acquisition(10, 5);
+    copy.Record_Acquisition(15, 5);
+    copy.Record_Acquisition(10, 5);
+    u8 updated[sizeof(legacy) + 4 * sizeof(u32)];
+    const int written = copy.Write(updated, sizeof(updated));
+    if (written != sizeof(updated) || memcmp(updated, legacy, sizeof(legacy)) || copy.Read(updated, written) != ccSaveExtension::ReadResult::Ok
+        || copy.keywordBits.size() != 1 || copy.keywordBits.front() != 42 || copy.keyItems.size() != 1 || copy.keyItems.front() != 3
+        || copy.Acquisition_Order(10, 5) != 2 || copy.Acquisition_Order(15, 5) != 1 || copy.Acquisition_Order(10, 6) != 0) {
+        return kRoundTripFailed;
+    }
+    if (copy.Read(updated, written - 1) != ccSaveExtension::ReadResult::Malformed || !copy.acquisitionOrder.empty()) {
+        return kMalformedAccepted;
+    }
+
+    const u32 shared[] = { 0x58514D49, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0x31305041, 1, 'A', 0, 0, 0, 0 };
+    if (copy.Read(reinterpret_cast<const u8*>(shared), sizeof(shared)) != ccSaveExtension::ReadResult::Ok) {
+        return kRoundTripFailed;
+    }
+    copy.Record_Acquisition(10, 6);
+    u8 extended[sizeof(shared) + 3 * sizeof(u32)];
+    if (copy.Write(extended, sizeof(extended)) != sizeof(extended) || memcmp(extended, shared, sizeof(shared))
+        || copy.Read(extended, sizeof(extended)) != ccSaveExtension::ReadResult::Ok || copy.Acquisition_Order(10, 6) != 1) {
+        return kRoundTripFailed;
+    }
+
     const unsigned int future[] = { 0x58514D49, 99, 0 };
     if (copy.Read(reinterpret_cast<const unsigned char*>(future), sizeof(future)) != ccSaveExtension::ReadResult::Unsupported) {
         return kNewFormatAccepted;

@@ -17,6 +17,7 @@
 #include "host/ui_mods_internal.h"
 #include "host/debug_overlay.h"
 
+#include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 #include "ps2/ui_state_host.h"
 #include "include/pc_hud.h"
@@ -95,9 +96,7 @@ struct Source {
 };
 
 std::vector<std::unique_ptr<Mod>> g_mods;
-std::atomic<bool> g_reload { false };
-bool g_loaded = false;
-std::string g_loaded_folder; // the mods folder they were read from (a change: read again)
+std::atomic<bool> g_reload { true };
 // The latest error, shown in the corner for a while.
 std::string g_notice;
 Clock::time_point g_notice_at;
@@ -407,7 +406,7 @@ void open_api(lua_State* L)
 // pc_hud.h's parts, by the names mods use.
 const char* const kHudParts[PC_HUD_PARTS] = { "party_panels", "conditions", "target", "minimap", "damage_numbers", "enemy_bars", "hotbar", "level_up",
     "elemental_hit", "pickup_toast", "map_arrow", "critical_hit",
-    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll", "auto_attack" };
+    "message_window", "speech_bubbles", "name_entry", "condition_effects", "party_condition_effects", "npc_names", "condition_glow", "loot_roll", "auto_attack", "mail_notice" };
 
 int hud_part(lua_State* L, int i)
 {
@@ -767,11 +766,12 @@ void emit_hotkey(Mod& m, const std::string& id)
             refs.push_back(ref);
         }
     }
+    bool available = true;
     for (int ref : refs) {
         lua_rawgeti(m.L, LUA_REGISTRYINDEX, ref);
         lua_pushstring(m.L, id.c_str());
-        m.gesture_next = true;
-        call(m, 1, load_budget(), "on(\"hotkey\")");
+        m.gesture_next = available;
+        available = call(m, 1, load_budget(), "on(\"hotkey\")") && m.gesture;
     }
 }
 
@@ -787,6 +787,12 @@ void load_all()
     for (Source& src : sources) {
         auto m = std::make_unique<Mod>();
         m->name = src.mod;
+        const size_t length = src.mod.size();
+        const bool zipped = length > 4 && src.mod.compare(length - 4, 4, ".zip") == 0;
+        const std::string alias = zipped ? src.mod.substr(0, length - 4) : src.mod + ".zip";
+        if (std::none_of(sources.begin(), sources.end(), [&](const Source& other) { return other.mod == alias; })) {
+            m->savedata_alias = alias;
+        }
         m->files = static_cast<int>(src.files.size());
         m->L = lua_newstate(alloc, m.get(), luaL_makeseed(nullptr));
         if (!m->L) {
@@ -838,7 +844,6 @@ void load_all()
         }
         g_mods.push_back(std::move(m));
     }
-    g_loaded = true;
 }
 
 // The latest error, in a small window in the bottom left corner for 12 seconds.
@@ -886,51 +891,6 @@ bool g_name_taken = false; // (frame(): a mod draws the registration screen itse
 bool menu_takes_pad()
 {
     return g_menu_taken || g_name_taken;
-}
-
-uint16_t cancel_button()
-{
-    auto p = ps2::ui_state_latest();
-    if (!p || !p->valid) {
-        return 0;
-    }
-    const imoq_ui_state& st = *p;
-    unsigned a = st.pad_assign[6]; // (assignPADcancel, the game's bits: its two bytes swapped)
-    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
-}
-
-uint16_t tutorial_button()
-{
-    auto p = g_menu_taken ? ps2::ui_state_latest() : nullptr;
-    if (!p || !p->valid || p->menu_type < 75 || p->menu_type > 85 || p->tutorial_step != 1) {
-        return 0;
-    }
-    const imoq_ui_state& st = *p;
-    // (tutorial_button: 2 Action, 3 OK; pad_assign: 0 action, 5 ok)
-    int k = st.tutorial_button == 2 ? 0 : st.tutorial_button == 3 ? 5 : -1;
-    if (k < 0) {
-        return 0;
-    }
-    unsigned a = st.pad_assign[k];
-    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
-}
-
-uint16_t tutorial_choose_button()
-{
-    auto p = g_menu_taken ? ps2::ui_state_latest() : nullptr;
-    if (!p || !p->valid || p->menu_type < 75 || p->menu_type > 85 || p->tutorial_step != 2) {
-        return 0;
-    }
-    const imoq_ui_state& st = *p;
-    unsigned a = st.pad_assign[5]; // (assignPADok)
-    return static_cast<uint16_t>(((a & 0xff) << 8) | ((a >> 8) & 0xff));
-}
-
-void tutorial_choose()
-{
-    imoq_ui_action a {};
-    a.kind = IMOQ_ACT_TUTORIAL; // (ui_actions.cpp: the step's row and page, then OK; its result goes to no mod)
-    ps2::menu_act_queue(a);
 }
 
 void open_settings(const std::string& mod)
@@ -1024,8 +984,8 @@ void reset_layout(const std::string& mod)
 
 bool active()
 {
-    if (!g_loaded) {
-        return true; // (the first frame: read them)
+    if (g_reload) {
+        return true;
     }
     publish_protected(); // (whether they draw or not)
     for (const auto& m : g_mods) {
@@ -1035,6 +995,7 @@ bool active()
     }
     ps2::hud_set_hidden(0); // (no mod draws: the game's HUD is its own, and its menus)
     ps2::effects_set_hidden(0, 0);
+    g_name_taken = false;
     if (g_menu_taken) {
         g_menu_taken = false;
         ps2::menu_set_hidden(false);
@@ -1047,10 +1008,6 @@ bool active()
 
 void frame()
 {
-    std::string folder;
-#ifdef IMOQ_HAVE_ASSETS
-    folder = assets::mods_folder().u8string();
-#endif
     // The game's snapshot (milestone 3): the newest the game filled; the game fills them while asked.
     ps2::ui_state_want();
     // Held, not copied: the newest the game published (it never changes), and the last frame's.
@@ -1067,8 +1024,7 @@ void frame()
     input_set_state(have ? &st : nullptr); // (before a load: its scripts may ask for the player's buttons)
     menu_set_state(have ? &st : nullptr);
     world_set_state(have ? &st : nullptr);
-    if (!g_loaded || g_reload.exchange(false) || folder != g_loaded_folder) {
-        g_loaded_folder = folder;
+    if (g_reload.exchange(false)) {
         load_all();
     }
     bool battle_changed = have && had && st.valid && prev.valid && (st.in_battle != 0) != (prev.in_battle != 0);
@@ -1135,8 +1091,14 @@ void frame()
         if (area_changed) {
             emit(*m, "area", [](lua_State* L, const void* a) { push_place(L, *static_cast<const imoq_ui_state*>(a)); return 1; }, &st);
         }
+        m->pad_chords.clear();
+        m->navigating = false;
+        m->scrollable = false;
+        m->focused = false;
         if (!m->frame_stopped) {
+            m->in_frame = true;
             emit(*m, "frame");
+            m->in_frame = false;
         }
     }
     if (have) {
@@ -1169,7 +1131,6 @@ void frame()
         ImGui::End();
         m->settings_open = open;
     }
-    layout_frame();
     if (draw_layout_panel()) {
         for (auto& m : g_mods) {
             layout_reset(*m);
@@ -1277,6 +1238,10 @@ int selftest()
         return nullptr;
     };
 
+    run_frames(1);
+    check(!active(), "an empty mods folder needs no more frames");
+    request_reload();
+    check(active(), "a reload after disc setup wakes the UI");
     sources = {
         { "hud", { { "ui/a.lua", "frames = 0\n"
                                  "on('load', function() log('loaded') end)\n"
@@ -1532,6 +1497,9 @@ end)
             run_frames(2);
             check(logged("fonts: list\tfonts/droid.ttf") && logged("fonts: ui/broken.ttf: not a TrueType or OpenType font"), "a mod's fonts are listed; a file that isn't one is reported at load");
             check(logged("fonts: unknown\tfalse") && logged("no font \"nope.ttf\""), "an unknown font is an error");
+            const auto* mod = mod_named("fonts");
+            ImFont* font = mod && mod->fonts.count("fonts/droid.ttf") ? mod->fonts.at("fonts/droid.ttf").font : nullptr;
+            check(font && font->IsGlyphInFont(0x3042) && font->IsGlyphInFont(0xD55C), "mod fonts fall back to Japanese and Korean glyphs");
             check(logged("fonts: sizes\ttrue") && mod_named("fonts") && !mod_named("fonts")->frame_stopped, "push_font sets the font and size, outside windows too; one left pushed is popped after the call");
             sources = {};
             request_reload();
@@ -1595,6 +1563,7 @@ end)
         st.enemies[0].drainable = 1;
         st.erosion = 65;
         st.menu_type = 47; // (the merchant's Talk)
+        st.menu_closing = 1;
         st.menu_parent = 24;
         st.menu_root = 24;
         st.have_camera = 1; // (a camera that puts the world's origin at the screen's middle)
@@ -1658,7 +1627,7 @@ on('frame', function()
     log('weapon', w.equip_slot, w.job, w.job_name, type(w.stats), type(w.skills))
     local mc = menu.current()
     local ids = table.concat(menu.list(), ',')
-    log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil)
+    log('menu', mc.id, mc.page, ids:find('personal') ~= nil, ids:find('gate') ~= nil, mc.closing)
     local wx, wy, wf = ui.world_to_screen(0, 0, 0)
     log('w2s', string.format('%.0f %.0f', wx, wy), wf, game.screen.w)
     local mu, mv = game.map_to_picture(1000 + 32, 2000 + 64)
@@ -1698,7 +1667,7 @@ end)
             }
             check(!want.empty() && logged(want.c_str()) && logged("reader: no element\tnil"), "game.skill_info: an elemental skill's element (nil without)");
         }
-        check(logged("reader: menu\tshop\ttalk\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
+        check(logged("reader: menu\tshop\ttalk\ttrue\ttrue\ttrue"), "menu.current: the open menu by name (a page takes its chain's id); menu.list");
         check(logged("reader: shop\titems\t1\ttrue\tnil"), "game.shop while a shop is open (what isn't an item left out)");
         check(logged("reader: w2s\t640 360\ttrue\t1280.0"), "ui.world_to_screen: a point of the world on the picture, in front of the camera");
         check(logged("reader: map\tdungeon\t0.5\t0.40 0.70\tobject\tTreasure Box\t0.25\ttrue\t2"), "game.map and game.map_to_picture: the minimap's icons and a world point on its picture");
@@ -1801,7 +1770,7 @@ end)
     // Milestone 4: hiding the game's HUD parts.
     {
         Source hider { "hider", { { "ui/h.lua", "hud.hide('party_panels') hud.hide('minimap') hud.hide('level_up')\non('frame', function() if hud.hidden('minimap') then log('sees minimap hidden') end end)\n" } } };
-        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5], hud.parts()[21])\non('frame', function() end)\n" } } };
+        Source shower { "shower", { { "ui/s.lua", "hud.hide('target') hud.show('target') log(#hud.parts(), hud.parts()[5], hud.parts()[21], hud.parts()[22])\non('frame', function() end)\n" } } };
         Source quitter { "quitter", { { "ui/q.lua", "hud.hide('damage_numbers')\nlocal n = 0 on('frame', function() n = n + 1 if n == 2 then error('stop') end end)\n" } } };
         Source nodraw { "nodraw", { { "ui/n.lua", "hud.hide('conditions')\n" } } };
         Source badpart { "badpart", { { "ui/b.lua", "hud.hide('everything')\n" } } };
@@ -1813,7 +1782,7 @@ end)
         request_reload();
         run_frames(1);
         check(imoq_hud_hidden(PC_HUD_PARTY_PANELS) && imoq_hud_hidden(PC_HUD_MINIMAP) && imoq_hud_hidden(PC_HUD_DAMAGE) && imoq_hud_hidden(PC_HUD_LEVEL_UP), "hud.hide: the game's parts are hidden while the mods draw");
-        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 21\tdamage_numbers\tauto_attack"), "hud.show gives a part back; hud.parts lists them");
+        check(!imoq_hud_hidden(PC_HUD_TARGET) && logged("shower: 22\tdamage_numbers\tauto_attack\tmail_notice"), "hud.show gives a part back; hud.parts lists them");
         check(!imoq_hud_hidden(PC_HUD_CONDITIONS), "a mod without a frame handler hides nothing (it draws nothing in place)");
         check(logged("hider: sees minimap hidden"), "hud.hidden tells");
         check(logged("badpart: ui/b.lua: ") && logged("no HUD part \"everything\""), "an unknown part is an error");
@@ -1892,6 +1861,15 @@ end)
             if (kept.find("[1, 2, 9]") == std::string::npos) {
                 ps2_log("[ui-selftest] savedata file: %s", kept.c_str());
             }
+            Source zipped { "keep.zip", { { "ui/k.lua", "log('slot', savedata.slots and savedata.slots[3])" } } };
+            sources = { zipped };
+            request_reload();
+            run_frames(1);
+            check(logged("keep.zip: slot\t9"), "savedata: a zip reuses a folder's slots");
+            sources = { keep, zipped };
+            request_reload();
+            run_frames(1);
+            check(logged("keep.zip: slot\tnil"), "savedata: separately loaded mods keep separate slots");
             imoq_savedata_loaded(nullptr, -1); // (no save: nothing kept)
             sources = before;
             request_reload();
@@ -2049,12 +2027,211 @@ end)
         sources = saved_sources;
     }
 
+    // Controller chords and navigation without a native menu.
+    {
+        static imoq_ui_state state{};
+        state.valid = 1;
+        state.menu_type = -1;
+        state.pad_assign[5] = 0x40;
+        state.pad_assign[6] = 0x20;
+        g_test_state = &state;
+        std::vector<unsigned> presses;
+        input_test_presses(&presses);
+        sources = { { "pad", { { "ui/pad.lua", R"lua(
+local open, focus, list = false, false, false
+input.bind("bank", "Switch bank", "Shift+Space")
+on("hotkey", function(id)
+  log(id, input.pad_held("l2"))
+  if id == "slot" then input.press("map") end
+  if id == "panel" or id == "list" then open, focus, list = true, true, id == "list" end
+  if id == "nav_cancel" then open = false end
+end)
+on("hotkey", function(id) if id == "slot" then input.press("square") end end)
+on("frame", function()
+  input.bind_pad("slot", "l2", "cross")
+  input.bind_pad("reverse", "r2+l2", "cross")
+  input.bind_pad("extra", "l2+r2", "cross")
+  input.bind_pad("legacy", "l2+r2", "square")
+  if input.pad_held("r2+l2") then log("right first") end
+  if input.pad_held("l2+r2") then log("left first") end
+  input.bind_pad("view", "r3")
+  input.bind_pad("panel", "r2", "start")
+  input.bind_pad("list", "r2", "square")
+  if not open then return end
+  input.navigate()
+  if ui.begin_window("Panel", { focus = focus, auto_resize = true, no_saved = true }) then
+    if list then
+      ui.begin_group(0, false)
+      ui.focus_next()
+      ui.button("preview")
+      if ui.is_item_focused() then log("preview focus") end
+      ui.end_group()
+      local first, last, target = ui.begin_list("rows", 130, 3, 8, 30, focus and 1 or nil)
+      for index = first, last do
+        ui.set_cursor_pos(0, (index - 1) * 30)
+        if index == target then ui.focus_next() end
+        ui.invisible_button("row" .. index, 100, 25)
+        if ui.is_item_focused() then log("row", index) end
+      end
+      ui.end_child()
+      ui.same_line()
+      local _, overflow = ui.begin_child("details", 150, 90, false, true, input.pad_held("l1"))
+      local _, y = ui.cursor_screen_pos()
+      local _, top = ui.window_pos()
+      if overflow then log("scroll", y < top) end
+      ui.dummy(100, 300)
+      ui.end_child()
+      ui.end_window()
+      focus = false
+      return
+    end
+    local step = ui.category_step()
+    if step ~= 0 then log("category", step) end
+    ui.begin_group(80)
+    if ui.invisible_button("one", 80, 40) then log("first click") ui.focus_next() end
+    if ui.is_item_focused() then log("first focus") end
+    if ui.invisible_button("two", 80, 40) then log("second click") end
+    if ui.is_item_focused() then log("second focus") end
+    ui.end_group()
+  end
+  ui.end_window()
+  focus = false
+end)
+)lua" } } } };
+        state.pad_assign[4] = 0x100;
+        request_reload();
+        run_frames(2);
+        ps2::PadState pad;
+        auto poll = [&](uint16_t buttons, bool blocked = false) {
+            pad.buttons = buttons;
+            Filter_Pad(pad, buttons, blocked);
+            if (live_navigation()) {
+                navigation_frame();
+            }
+            run_frames(1);
+            return pad.buttons;
+        };
+        using namespace ps2;
+        check(poll(PAD_CROSS) == PAD_CROSS && !poll(0), "a plain button reaches gameplay");
+        check(!poll(PAD_L2) && !poll(0) && presses == std::vector<unsigned>{ 1 }, "unused modifier tap reaches gameplay on release");
+        presses.clear();
+        check(!poll(PAD_R3) && !poll(PAD_R3) && !poll(0) && count_logged("pad: view") == 1 && presses.empty(), "bound stick tap fires once on release");
+        check(!poll(PAD_L2) && !poll(PAD_L2 | PAD_R2) && !poll(PAD_R2) && !poll(0) && presses.empty(), "previewing the extra bank does not fire either trigger");
+        check(!poll(PAD_L2 | PAD_R2 | PAD_CROSS) && !poll(0) && count_logged("pad: extra") == 1 && !logged("pad: slot") && presses.empty(),
+            "dual triggers take precedence over a single trigger");
+        check(logged("pad: left first") && !logged("pad: right first"), "simultaneous triggers start on the left");
+        check(!poll(PAD_R2) && !poll(PAD_R2 | PAD_L2 | PAD_CROSS) && !poll(PAD_L2) && !poll(PAD_L2 | PAD_R2 | PAD_CROSS) && !poll(0)
+            && logged("pad: right first") && count_logged("pad: reverse") == 1 && count_logged("pad: extra") == 2 && presses.empty(),
+            "the remaining trigger leads after the other is released");
+        check(!poll(PAD_R2) && !poll(PAD_R2 | PAD_L2 | PAD_SQUARE) && !poll(0) && logged("pad: legacy") && presses.empty(),
+            "a binding without a reverse chord still accepts either order");
+        poll(PAD_L2);
+        check(!poll(PAD_L2 | PAD_CROSS) && !poll(PAD_L2 | PAD_CROSS) && !poll(PAD_CROSS) && !poll(0), "chord stays consumed through release");
+        check(count_logged("pad: slot\ttrue") == 1 && presses == std::vector<unsigned>{ 0x100 }, "one chord edge grants one gesture across handlers");
+        poll(PAD_L2 | PAD_CROSS, true);
+        poll(0);
+        check(presses.size() == 1, "capture suppresses chords");
+        poll(PAD_R2 | PAD_START);
+        poll(0);
+        poll(0);
+        check(live_navigation() && logged("pad: first focus"), "focus reaches an invisible button");
+        pad.rx = 173;
+        pad.ry = 255;
+        poll(0);
+        check(pad.rx == 173 && pad.ry == 255, "a live panel without overflow keeps camera control");
+        pad.rx = pad.ry = 128;
+        check(!poll(PAD_R1) && !poll(PAD_R1) && !poll(0) && !poll(PAD_L1) && !poll(0) && count_logged("pad: category\t1") == 1 && count_logged("pad: category\t-1") == 1,
+            "shoulders switch categories once per press");
+        check(!poll(PAD_DOWN) && !poll(0) && !poll(PAD_CROSS) && !poll(0) && logged("pad: second click"), "D-pad and OK operate the live panel");
+        io.AddKeyEvent(ImGuiKey_Enter, true);
+        poll(0);
+        io.AddKeyEvent(ImGuiKey_Enter, false);
+        poll(0);
+        check(count_logged("pad: second click") == 2, "keyboard confirm operates the focused button");
+        io.AddKeyEvent(ImGuiKey_Space, true);
+        poll(0);
+        io.AddKeyEvent(ImGuiKey_Space, false);
+        poll(0);
+        check(count_logged("pad: second click") == 3, "Space operates the focused button");
+        check(hotkey_key(SDL_SCANCODE_SPACE, SDL_KMOD_SHIFT, false, false), "a modified hotkey takes precedence over navigation");
+        poll(0);
+        check(logged("pad: bank") && count_logged("pad: second click") == 3, "Shift+Space fires just the hotkey");
+        poll(PAD_UP);
+        poll(0);
+        int before = count_logged("pad: second focus");
+        poll(PAD_CROSS);
+        poll(0);
+        poll(0);
+        check(logged("pad: first click") && count_logged("pad: second focus") > before && count_logged("pad: second click") == 3, "focus_next moves focus without activating");
+        ImGui::SetNavCursorVisible(false);
+        check(!poll(PAD_CROSS) && !poll(0) && count_logged("pad: second click") == 4, "first OK after pointer input activates the focused button");
+        check(!poll(PAD_CIRCLE) && !poll(PAD_CIRCLE) && !live_navigation() && count_logged("pad: nav_cancel") == 1, "Cancel closes once without leaking");
+        poll(0);
+        poll(PAD_R2 | PAD_START);
+        poll(0);
+        check(hotkey_key(SDL_SCANCODE_ESCAPE, 0, false, false), "the panel takes Escape");
+        poll(0);
+        check(!live_navigation() && count_logged("pad: nav_cancel") == 2, "Escape cancels the panel");
+        poll(PAD_R2 | PAD_START);
+        poll(0);
+        check(!hotkey_key(SDL_SCANCODE_ESCAPE, 0, false, true), "typing takes Escape");
+        check(!poll(PAD_CIRCLE, true) && live_navigation(), "typing suppresses controller navigation");
+        poll(0);
+        check(!poll(PAD_SELECT) && !live_navigation() && count_logged("pad: nav_cancel") == 3, "controller Back cancels the panel");
+        poll(0);
+        poll(PAD_R2 | PAD_SQUARE);
+        poll(0);
+        poll(0);
+        check(logged("pad: row\t1") && !logged("pad: preview focus"), "disabled groups stay out of list navigation");
+        pad.rx = 173;
+        pad.ry = 255;
+        poll(0, true);
+        check(pad.rx == 173 && pad.ry == 255 && !logged("pad: scroll\ttrue"), "blocked input cannot scroll the pane underneath");
+        poll(0);
+        poll(0);
+        check(pad.rx == 128 && pad.ry == 128 && logged("pad: scroll\ttrue"), "the right stick scrolls details while the list has focus");
+        before = count_logged("pad: scroll\tfalse");
+        poll(PAD_L1);
+        poll(0);
+        check(count_logged("pad: scroll\tfalse") > before, "resetting a detail pane returns it to the top");
+        auto move = [&](uint16_t button) {
+            poll(button);
+            poll(0);
+            poll(0);
+        };
+        move(PAD_DOWN);
+        move(PAD_RIGHT);
+        check(logged("pad: row\t2") && logged("pad: row\t5"), "right advances by the number of visible rows");
+        move(PAD_RIGHT);
+        check(logged("pad: row\t8"), "paging reaches the last row");
+        before = count_logged("pad: row\t5");
+        move(PAD_LEFT);
+        check(count_logged("pad: row\t5") > before, "left pages back without wrapping");
+        move(PAD_CIRCLE);
+        state.menu_type = 0;
+        poll(0);
+        check(poll(PAD_L2 | PAD_CROSS) == (PAD_L2 | PAD_CROSS) && presses.size() == 1, "native menus keep the controller");
+        poll(0);
+        state.menu_type = -1;
+        io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+        io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
+        sources = {};
+        request_reload();
+        run_frames(1);
+        check(poll(PAD_L2 | PAD_CROSS) == (PAD_L2 | PAD_CROSS), "unloading releases the controller");
+        poll(0);
+        input_test_presses(nullptr);
+        g_test_state = nullptr;
+        sources = saved_sources;
+    }
+
     // Issue #2, section 11: menu.replace, release, close.
     {
         static imoq_ui_state mst;
         std::memset(&mst, 0, sizeof mst);
         mst.valid = 1;
         mst.menu_type = 5; // (personal, items)
+        mst.pad_assign[6] = 0x20;
         mst.menu_parent = 1;
         mst.menu_root = 1;
         g_test_state = &mst;
@@ -2078,6 +2255,15 @@ end)
         run_frames(2);
         check(logged("menus2: unknown\tfalse") && logged("no menu \"nothing\""), "menu.replace: an unknown menu is an error");
         check(menu_takes_pad() && logged("menus2: unasked close\tfalse"), "menu.replace takes the open menu (and the pad) while the mod draws; close needs a click");
+        ps2::PadState pad;
+        pad.lx = 0;
+        for (int poll = 0; poll < 2; poll++) {
+            pad.buttons = ps2::PAD_CIRCLE;
+            Filter_Pad(pad, pad.buttons, false);
+        }
+        check(!pad.buttons && pad.lx == 128 && presses == std::vector<unsigned>{ 0x20000000u }, "a replacement hides gameplay input and cancels once per press");
+        presses.clear();
+        Filter_Pad(pad, 0, false);
         run_frames(2);
         check(!menu_takes_pad(), "menu.release gives it back");
         io.AddMousePosEvent(120, 120);
@@ -2131,6 +2317,7 @@ end)
                                              "      if clicks == 3 then log('sell here', menu.act('sell', drink, 2)) end\n"
                                              "      if clicks == 4 then log('sell', menu.act('sell', drink, 2)) end\n"
                                              "      if clicks == 5 then log('gate page', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
+                                             "      if clicks == 6 then log('ids', game.language, game.gate.word_ids[2][1], game.gate.events[1].ids[3], game.gate.recent[1].ids[2]) end\n"
                                              "      if clicks == 6 then log('gate note', #game.gate.events[1], game.gate.events[1].note) log('gate unknown', menu.act('gate', 'Hidden', 'Nowhere', 'Holy Ground')) end\n"
                                              "      if clicks == 7 then log('gate', menu.act('gate', 'Hidden', 'Forbidden', 'Holy Ground')) end\n"
                                              "      if clicks == 8 then log('gate event', menu.act('gate', 'Lonely', 'Silent', 'Field')) end\n"
@@ -2148,7 +2335,7 @@ end)
                                              " log('found one', #game.gate_find{ limit = 1 }.results) end\n"
                                              "      if clicks == 11 then local o = menu.options() log('options', o.title, #o.items, o.items[1].label, o.items[2].enabled, o.selected,"
                                              " menu.choose(2)) log('rows', o.items[1].category, o.items[3].category, o.items[3].id, o.items[3].count, #game.npcs, game.npcs[1].name, game.npcs[1].kind, game.npcs[1].pos.z)"
-                                             " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0) end\n"
+                                             " log('can', menu.can('use_item', drink)) log('can gate', menu.can('gate')) log('mode', game.mode, game.cutscene, game.dialog.kind, game.dialog.w > 0, game.dialog.opacity, game.dialog.closing) end\n"
                                              "      if clicks == 12 then log('choose', menu.choose(3)) log('again', menu.back()) end\n"
                                              "      if clicks == 13 then log('back', menu.back()) end\n"
                                              "      if clicks == 14 then local d = game.dialog log('dialog', d.text[1], d.full[1], d.speaker, d.speaker_key, d.waiting, #d.choices,"
@@ -2225,11 +2412,15 @@ end)
         }
         std::snprintf(ast.gate_event_notes[0], sizeof ast.gate_event_notes[0], "From a mail.");
         ast.gate_event_count = 1;
+        ast.language = "japanese";
+        ast.gate_record_count = 1;
+        ast.gate_record_ids[0][1] = 42;
         click();
         check(logged("acts: gate page\tfalse\tnot on the first page") && queued.size() == 2, "menu.act(\"gate\"): only from the gate's first page");
         ast.menu_type = 28;
         ast.menu_parent = -1;
         click();
+        check(logged("acts: ids\tjapanese\t20\t303\t42"), "the active language and the gate's stable keyword IDs");
         check(logged("acts: gate note\t3\tFrom a mail."), "game.gate.events: the story's keywords, with where they come from");
         check(logged("acts: gate unknown\tfalse\tunknown words") && queued.size() == 2, "menu.act(\"gate\"): only words the gate lists");
         click();
@@ -2299,6 +2490,8 @@ end)
         ast.status = 5;
         ast.cutscene = 1;
         ast.dialog_kind = 3;
+        ast.dialog_alpha = 64;
+        ast.dialog_closing = 1;
         ast.dialog_box[0] = 0.1f, ast.dialog_box[1] = 0.7f, ast.dialog_box[2] = 0.9f, ast.dialog_box[3] = 0.9f;
         click();
         check(logged("acts: options\tPARTY\t3\tAdd\tfalse\t1\tfalse\tcan't choose that") && queued.size() == 5,
@@ -2311,7 +2504,7 @@ end)
         check(logged("acts: found earth\t1\tLost Ground"), "game.gate_find: elements (the area's)");
         check(logged("acts: found one\t1"), "game.gate_find: limit");
         check(logged("acts: can\tfalse\tmenu not open") && logged("acts: can gate\ttrue"), "menu.can: menu.act's checks without acting; an action alone");
-        check(logged("acts: mode\tworld\ttrue\tchoice\ttrue"), "game.mode, game.cutscene, game.dialog");
+        check(logged("acts: mode\tworld\ttrue\tchoice\ttrue\t0.5\ttrue"), "game.mode, game.cutscene, game.dialog");
         click();
         check(logged("acts: choose\ttrue") && logged("acts: again\tfalse\tno click") && queued.size() == 6 && queued[5].kind == IMOQ_ACT_CHOOSE
                   && queued[5].id == 2,
@@ -2320,6 +2513,7 @@ end)
         check(logged("acts: back\ttrue") && queued.size() == 7 && queued[6].kind == IMOQ_ACT_BACK, "menu.back: queued as Cancel");
         { // game.dialog's words, dialog.next/choose (request 37)
             std::vector<int> asked;
+            ast.dialog_closing = 0;
             dialog_test(&asked);
             std::snprintf(ast.party[0].name, sizeof ast.party[0].name, "Kite");
             std::snprintf(ast.dialog_speaker, sizeof ast.dialog_speaker, "Kite");
@@ -2668,12 +2862,39 @@ end)
                                                   "  ui.set_next_window_size(300, 200)\n"
                                                   "  if ui.begin_window('Far', { no_saved = true }) then local x, y = ui.window_pos() local dw, dh = ui.display_size() log('far', x + 300 <= dw + 0.5, y + 200 <= dh + 0.5, x >= 0, y >= 0) end\n"
                                                   "  ui.end_window()\n"
+                                                  "  ui.set_next_window_pos(50, 50) ui.set_next_window_size(300, 200)\n"
+                                                  "  if ui.begin_window('Fixed', {no_resize = true, no_saved = true}) then log('fixed', ui.window_pos()) end\n"
+                                                  "  ui.end_window()\n"
+                                                  "  ui.set_next_window_pos(65, 45)\n"
+                                                  "  if ui.begin_window('Meter', {auto_resize = true, no_saved = true, avoid = 'Fixed'}) then ui.dummy(300, 180) log('meter', ui.window_pos()) end\n"
+                                                  "  ui.end_window()\n"
                                                   "end)\n" } } };
         sources = { off };
         log.clear();
         request_reload();
         run_frames(2);
         check(logged("offscreen: far\ttrue\ttrue\ttrue\ttrue"), "a mod window placed off the screen is moved back onto it");
+        Mod* fixed = mod_named("offscreen");
+        if (fixed) {
+            fixed->layout["Fixed"] = fixed->layout["Meter"] = { 0.5f, 0.9f };
+        }
+        log.clear();
+        run_frames(1);
+        check(fixed && logged("offscreen: fixed\t50.0\t50.0") && fixed->layout["Fixed"].y == 0.9f, "a fixed window falls back without losing its saved position");
+        check(fixed && logged("offscreen: meter\t65.0\t45.0") && fixed->layout["Meter"].y == 0.9f, "an auto-sized window falls back without losing its saved position");
+        if (fixed) {
+            fixed->layout["Fixed"].y = fixed->layout["Meter"].y = 0.5f;
+        }
+        log.clear();
+        run_frames(1);
+        check(logged("offscreen: fixed\t640.0\t360.0"), "a fixed window uses a saved position that fits");
+        check(fixed && logged("offscreen: meter\t65.0\t45.0") && fixed->layout["Meter"].y == 0.5f, "avoid keeps the other window clear without moving the saved anchor");
+        if (fixed) {
+            fixed->layout.erase("Fixed");
+        }
+        log.clear();
+        run_frames(1);
+        check(logged("offscreen: meter\t640.0\t360.0"), "an auto-sized window uses a saved position that fits");
         sources = {};
         request_reload();
         run_frames(1);
@@ -2703,7 +2924,7 @@ end)
     check(logged("hud: loaded") && logged("loop: on(\"frame\")"), "a reload loads every mod again and runs stopped ones");
 
     unload();
-    g_loaded = false;
+    request_reload();
     g_test_log = nullptr;
     g_test_sources = nullptr;
     ImGui::DestroyContext(ctx);

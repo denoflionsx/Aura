@@ -57,6 +57,7 @@ typedef struct imoq_ui_char {
     short exp;
     short equip[5];
     short skills[20];
+    short skill_acquired[20];
     unsigned skills_usable;
     short protect_break; /* enemies: Protect Break's count left (PPcount; 300 when it begins, one a
                             game update; bosses count their own way); 0 not in it */
@@ -81,6 +82,7 @@ typedef struct imoq_ui_item {
     short category, id, count;
     short usable; /* the item menu would let Kite use it now */
     char name[40];
+    short acquired; /* acquisition order, 0 unknown */
 } imoq_ui_item;
 
 /* What the game's tables say of a skill or an item (port/game/ui_data.cpp; any thread: they don't
@@ -280,6 +282,7 @@ typedef struct imoq_ui_map_icon {
 
 typedef struct imoq_ui_state {
     unsigned seq;     /* counts snapshots */
+    const char* language;
     int valid;        /* a scene is running (the game object exists) */
     int status;       /* ccGame::status */
     int area;         /* 0 town, 1 field, 2 dungeon (-1: none) */
@@ -307,7 +310,8 @@ typedef struct imoq_ui_state {
     int erosion; /* Kite's infection from Data Drain (saveData->erosion, 0-100) */
     /* The game's open menu (ccMenuCtrl: the type its dispatch runs, menu.cpp ccThMenu), its parent
        and the first of its chain (menuList[].prev); -1 none. */
-    short menu_type, menu_parent, menu_root;
+    short menu_type, menu_parent, menu_root, menu_closing;
+    char new_mail[128];
     /* The main camera this frame (sysLayer.view->world_screen, as the game places its own tags:
        gamectrl.cpp ccCalcTagPos) and the game's screen size, for ui.world_to_screen. */
     float world_screen[16];
@@ -384,7 +388,7 @@ typedef struct imoq_ui_state {
        order): the item (category 15), its page, how many, whether the page would let him use it now. */
     short key_item_count;
     struct {
-        short id, page, count, usable;
+        short id, page, count, usable, acquired;
     } key_items[96];
     /* The options (IMOQ_OPT_*), when a save is loaded (options_valid). */
     short options_valid;
@@ -411,7 +415,7 @@ typedef struct imoq_ui_state {
     /* The message window's words (game.dialog, request 37), with dialog_kind: the speaker's name (a
        character's message), its text lines in UTF-8, whole (full) and as typed so far (text); a
        question's two choices and the cursor (0 or 1); waiting: the page is done, waiting for OK. */
-    short dialog_lines, dialog_choices, dialog_select, dialog_waiting;
+    short dialog_lines, dialog_choices, dialog_select, dialog_waiting, dialog_alpha, dialog_closing;
     char dialog_speaker[40];
     char dialog_full[4][160];
     char dialog_text[4][160];

@@ -39,7 +39,7 @@ local function lines(t)
 end
 
 -- An item's lines (the tooltip, and the menu's detail pane); who: compared against (Kite).
-function A.item_body(category, id, count, who)
+function A.item_body(category, id, count, who, compact)
   local info = A.item_info(category, id)
   if not info then return end
   A.tip_title(info.name)
@@ -53,7 +53,10 @@ function A.item_body(category, id, count, who)
   if info.job and who and who.job and category <= 5 and info.job ~= who.job then
     ui.text_colored(A.C.bad, "Not " .. (who.name or "Kite") .. "'s weapon")
   end
+  local worn = A.worn(who, category)
+  local compare = worn and not (worn.category == category and worn.id == id)
   for _, st in ipairs(info.stats or {}) do
+    if compact and compare then break end
     ui.text_colored(st.value > 0 and A.C.text or A.C.bad, string.format("%+d  %s", st.value, st.name))
   end
   for _, e in ipairs(info.effects or {}) do ui.text_colored(A.C.drain, e.name .. "  " .. e.value) end
@@ -67,8 +70,7 @@ function A.item_body(category, id, count, who)
   end
   ui.spacing()
   lines(info.description)
-  local worn = A.worn(who, category)
-  if worn and not (worn.category == category and worn.id == id) then
+  if compare then
     local wi = A.item_info(worn.category, worn.id)
     if wi then
       ui.separator()
@@ -85,6 +87,7 @@ function A.item_body(category, id, count, who)
   elseif worn then
     ui.text_colored(A.C.cyan, "Worn now")
   end
+  if compact then return end
   if count then ui.text_disabled("Carrying " .. count) end
   if info.price and info.price > 0 then
     ui.text_colored(A.C.number, "Sells for " .. A.short(info.sell_price) .. " GP")

@@ -1,10 +1,12 @@
 -- The settings window and the overlay menu.
+local prompts = { "Keyboard and mouse", "Controller", "Automatic" }
+local families = { "Auto", "Sony", "Xbox", "Nintendo", "Generic" }
 
 local PARTS = {
   { "HUD", {
     { "player", "Kite's frame" }, { "target", "The target's frame" }, { "party", "The party list" },
     { "enemies", "The enemy list" }, { "minimap", "The minimap" }, { "hotbar", "The action bar" },
-    { "infobar", "The info bar" }, { "chat", "The chat (online)" },
+    { "infobar", "The system bar" }, { "chat", "The chat (online)" },
   } },
   { "Combat", {
     { "combat_text", "Floating numbers" }, { "nameplates", "Nameplates" }, { "meter", "The damage meter" },
@@ -13,14 +15,14 @@ local PARTS = {
   { "Menus", {
     { "hub", "The character window (in place of the Personal menu)" },
     { "gate", "The Chaos Gate (in place of the game's)" }, { "shop", "The merchant panel in shops" },
-    { "toasts", "Messages" }, { "zone_text", "Place names on arriving" },
+    { "interactions", "Storage, trade and other interactions" }, { "name_entry", "Registration" },
+    { "dialogue", "Dialogue, notices and speech bubbles" }, { "toasts", "Messages" }, { "zone_text", "Place names on arriving" },
   } },
 }
 
 local WINDOWS = {
   "Aero: player", "Aero: target", "Aero: party", "Aero: enemies", "Aero: map", "Aero: action bar",
-  "Aero: skill bar", "Aero: info bar", "Aero: menu", "Aero: meter", "Aero: chat", "Aero: merchant",
-  "Aero: character", "Aero: chaos gate",
+  "Aero: info bar", "Aero: controls", "Aero: dialogue", "Aero: meter", "Aero: objective", "Aero: chat", "Aero: Personal", "Aero: Chaos Gate",
 }
 
 local function check(key, label)
@@ -28,7 +30,14 @@ local function check(key, label)
   if c then settings[key] = v end
 end
 
-function A.settings_ui()
+local function font_index(fonts)
+  for i, font in ipairs(fonts) do
+    if font == settings.font then return i end
+  end
+  return 1
+end
+
+on("settings", function()
   A.s, A.fade = ui.scale(), 1
   A.push_style()
   A.font(15)
@@ -36,26 +45,17 @@ function A.settings_ui()
   local x, y = ui.cursor_screen_pos()
   dl:image("tex/orb.png", x, y, x + 40 * A.s, y + 40 * A.s)
   A.text(dl, x + 52 * A.s, y, A.C.text, "Aero", 24)
-  A.text(dl, x + 52 * A.s, y + 28 * A.s, A.C.dim, "The game's own look, with modern MMO ideas", 13, nil, true)
+  A.text(dl, x + 52 * A.s, y + 28 * A.s, A.C.dim, "The World   /   Interface settings", 13, nil, true)
   ui.dummy(420 * A.s, 48 * A.s)
 
-  A.section("Input")
-  ui.text("Prompts and sizes for")
-  for i, label in ipairs({ "Keyboard and mouse", "Controller" }) do
-    ui.same_line()
-    if ui.radio_button(label, settings.prompts == i) then settings.prompts = i end
-  end
-  ui.text_disabled(settings.prompts == 2
-    and "Larger rows, the pad's button prompts, lists that select as the pad moves; no search boxes."
-    or "Keycaps on the action bar, search boxes, hover tooltips, drag and drop.")
+  A.input_settings()
 
   A.section("Look")
+  check("stock_portraits", "Original portraits")
   local _
   _, settings.scale = ui.slider("Size", settings.scale, 0.6, 2.0, "%.2f")
   local fonts = ui.fonts()
-  local idx = 1
-  for i, f in ipairs(fonts) do if f == settings.font then idx = i end end
-  local c, v = ui.combo("Font", idx, fonts)
+  local c, v = ui.combo("Font", font_index(fonts), fonts)
   if c then settings.font = fonts[v] end
   ui.text("Numbers on bars:")
   for i, label in ipairs({ "63 / 80", "79%", "63", "63 (79%)" }) do
@@ -105,20 +105,54 @@ function A.settings_ui()
   end
   ui.pop_font()
   A.pop_style()
+end)
+
+function A.input_settings(enter)
+  A.section("Input")
+  if enter then ui.focus_next() end
+  for i, label in ipairs(prompts) do
+    if i > 1 then ui.same_line() end
+    if ui.radio_button(label, settings.prompts == i) then settings.prompts = i end
+  end
+  local changed, family = ui.combo("Controller glyphs", settings.glyphs, families)
+  if changed then settings.glyphs = family end
+  local x, y = ui.cursor_screen_pos()
+  for _, button in ipairs({ "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "start" }) do
+    x = x + A.pad_icon(ui.draw_list(), x, y, 19 * A.s, button, true) + 4 * A.s
+  end
+  ui.dummy(1, 20 * A.s)
+  check("core_hints", "Core controls")
+  ui.same_line()
+  check("context_hints", "Context controls")
+  check("chords", "Controller shortcuts")
+  if settings.chords then
+    local _, mode = ui.combo("First person", settings.camera + 1, { "Ask on first tap", "Right stick click", "Original trigger" })
+    settings.camera = mode - 1
+    ui.text_wrapped("A stick click is used only when the game leaves it free.")
+    A.hints({ { input.hotkey("personal"), { "l2", "start" }, "Live menu" }, { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } })
+  end
+  A.hints({ { "Ctrl+F6", { "l3", "triangle" }, "Edit HUD", physical = true }, { nil, "l3", "Cursor", physical = true }, { "Right click", "r3", "Menu" } })
 end
 
-on("settings", A.settings_ui)
+local function toggle(label, key)
+  local changed, value = ui.menu_item(label, nil, settings[key])
+  if changed then settings[key] = value end
+end
+
+local function options(title, key, labels)
+  if not ui.begin_menu(title) then return end
+  for index, label in ipairs(labels) do
+    if ui.menu_item(label, nil, settings[key] == index) then settings[key] = index end
+  end
+  ui.end_menu()
+end
 
 on("menu_bar", function()
-  local function toggle(label, key)
-    local c, v = ui.menu_item(label, nil, settings[key])
-    if c then settings[key] = v end
-  end
-  if ui.begin_menu("Prompts") then
-    if ui.menu_item("Keyboard and mouse", nil, settings.prompts == 1) then settings.prompts = 1 end
-    if ui.menu_item("Controller", nil, settings.prompts == 2) then settings.prompts = 2 end
-    ui.end_menu()
-  end
+  options("Prompts", "prompts", prompts)
+  options("Controller glyphs", "glyphs", families)
+  toggle("Core controls", "core_hints")
+  toggle("Context controls", "context_hints")
+  toggle("Original portraits", "stock_portraits")
   for _, group in ipairs(PARTS) do
     if ui.begin_menu(group[1]) then
       for _, p in ipairs(group[2]) do toggle(p[2], p[1]) end
@@ -138,10 +172,72 @@ end)
 
 on("load", function()
   local fonts = ui.fonts()
-  local ok = false
-  for _, f in ipairs(fonts) do if f == settings.font then ok = true end end
-  if not ok then settings.font = fonts[1] end
+  settings.font = fonts[font_index(fonts)]
   if type(settings.favorites) ~= "table" then settings.favorites = {} end
-  log(string.format("Aero: %d font(s), %s prompts%s", #fonts, settings.prompts == 2 and "controller" or "keyboard and mouse",
-    chat and ", online" or ""))
+end)
+
+A.context["Aero: map"] = function()
+  if ui.menu_item("Reset zoom") then settings.map_zoom = 1.8 end
+  if ui.menu_item("Open map") then input.press("map") end
+end
+
+A.context["Aero: player"] = function()
+  toggle("Original portraits", "stock_portraits")
+end
+A.context["Aero: party"] = A.context["Aero: player"]
+
+A.context["Aero: meter"] = function()
+  toggle("Always visible", "meter_always")
+end
+
+local stick = {
+  { "r3", "Move" }, { "l1", "Click" }, { "r1", "Right click" }, { { "up", "down" }, "Scroll" }, { "l3", "Exit cursor" },
+}
+
+local trackpad = {
+  { "l1", "Click or tap" }, { "r1", "Right click or two-finger tap" }, { "dpad", "Resume" },
+}
+
+function A.cursor_controls()
+  local _, _, cursor, source = input.last_device()
+  if cursor then return source == "trackpad" and trackpad or stick end
+end
+
+function A.draw_controls(dl, hints, x, y, s)
+  for _, hint in ipairs(hints) do
+    x = x + A.prompt(dl, x, y, 21 * s, hint[1], true, true) + 5 * s
+    A.text(dl, x, y + 2 * s, A.C.text, hint[2], 15 * s / A.s, nil, true)
+    x = x + A.width(hint[2], 15 * s) + 20 * s
+  end
+end
+
+local function strip(hints, x, y, s, width)
+  local dl = ui.draw_list("foreground")
+  A.panel(dl, x, y, x + width, y + 39 * s)
+  A.draw_controls(dl, hints, x + 12 * s, y + 9 * s, s)
+end
+
+on("frame", function()
+  if not settings.context_hints then return end
+  local controls = A.cursor_controls()
+  if controls then
+    if A.cursor_inline then return end
+    local s = math.min(A.k(), game.screen.w / 640)
+    local x, y = A.at(0.5, 0.982)
+    if A.action_top and A.action_top > game.screen.y + game.screen.h * 0.66 then y = A.action_top - 6 * s end
+    strip(controls, x - 258 * s, y - 39 * s, s, 516 * s)
+    return
+  end
+  if not A.pad() then return end
+  local left, top, width, _, modifier = ui.keyboard_bounds()
+  if left then
+    local s = width / 768
+    strip({ { "dpad", "Move" }, { "cross", "Type" }, { "square", "Erase" }, { "triangle", "Space" }, { "l3", modifier },
+      { { "l1", "r1" }, "Caret" }, { "circle", "Cancel" }, { "start", "Done" } }, left, top - 42 * s, s, width)
+  elseif ui.layout_mode() then
+    local x, y = A.at(0.5, 0.44)
+    local s = math.min(A.k(), game.screen.w / 600)
+    strip({ { { "l1", "r1" }, "Window" }, { "dpad", "Move" }, { { "l2", "r2" }, "Scale" },
+      { "triangle", "Reset" }, { "circle", "Done" } }, x - 280 * s, y, s, 560 * s)
+  end
 end)

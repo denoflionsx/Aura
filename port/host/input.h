@@ -27,7 +27,12 @@ void draw_window(bool* open);
 // True while the window waits for a key or button: the game sees nothing pressed.
 bool capturing();
 SDL_Gamepad* Navigation_Pad();
+void Navigation_Sticks(bool enabled);
 void Wait_For_Release();
+bool Prefer_Aura_Keyboard();
+bool Cursor_Active();
+const char* Cursor_Source();
+void Cursor_Frame();
 
 // The control a key is bound to (its label, "Cross"), or "" when none (UI mods' hotkeys).
 std::string key_use(int scancode);

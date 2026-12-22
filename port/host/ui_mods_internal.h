@@ -25,7 +25,7 @@ namespace host::ui_mods {
 // What a call opened and has to close: ImGui requires each Begin to have its End and each Push its
 // Pop, in order. A mod's call leaves this stack as it found it: what it left open is closed after
 // it (unwind), in reverse.
-enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar, Font, DragSource, DropTarget };
+enum class Scope { Window, Child, Group, Table, Tree, Tooltip, StyleColor, StyleVar, Id, ItemWidth, TextWrap, Menu, MenuBar, Context, Font, DragSource, DropTarget };
 
 // One of a mod's images (ui/**/*.png): its pixels, and the overlay's texture once made.
 struct Image {
@@ -46,7 +46,7 @@ struct ModFont {
 // Where the player put one of a mod's windows (layout mode): fractions of the window it's in, and
 // its size over the UI scale.
 struct Layout {
-    float x = 0, y = 0, w = 0, h = 0;
+    float x = -1, y = 0, w = 0, h = 0; // x < 0 keeps the mod's anchor
     float scale = 1; // the player's scale for it (the wheel in layout mode: ui.layout_scale)
 };
 
@@ -56,6 +56,12 @@ struct Hotkey {
     std::string id, name, deflt;
     int sc = 0, mods = 0;
     std::string clash;
+};
+
+struct PadChord {
+    uint16_t modifier, button;
+    std::string id;
+    bool reverse = false;
 };
 
 struct Mod {
@@ -78,6 +84,7 @@ struct Mod {
     std::map<std::string, Layout> layout;               // by window title (layout mode)
     std::string settings_saved;                         // what its settings file holds
     std::string settings_seen;                          // its settings at the last check (written once they stop changing)
+    std::string savedata_alias;                         // same mod packaged as a folder or zip
     std::string savedata_pushed;                        // its savedata as last handed to the save (ps2/savedata.h)
     unsigned savedata_quiet = 0;                        // checks to skip (a savedata too large to keep: looked at less often)
     bool settings_open = false;                         // its settings window is open
@@ -86,6 +93,12 @@ struct Mod {
     std::vector<std::string> menus_replaced;            // menu ids it draws itself (menu.replace)
     bool gesture = false;                               // the player clicked one of its widgets in this call (input.press may act)
     std::vector<Hotkey> hotkeys;                        // input.bind's
+    std::vector<PadChord> pad_chords;                   // renewed by the frame handler
+    bool in_frame = false;
+    bool navigating = false;
+    bool scrollable = false;
+    float scroll = 0;
+    bool focused = false;
     bool gesture_next = false;                          // the next call is the player's action (a hotkey)
 };
 
@@ -172,6 +185,8 @@ bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_gam
 // Hotkeys (ui_mods_hotkeys.cpp): input.bind and input.hotkey; the presses since the last call, as
 // (mod, id).
 void open_hotkeys(lua_State* L);
+void queue_hotkey(const Mod& mod, const std::string& id);
+bool navigation_cancel();
 std::vector<std::pair<std::string, std::string>> hotkeys_pressed();
 void hotkeys_test_dir(const std::string& dir);
 void hotkeys_test_capture(const std::string& mod, const std::string& id); // (the Mods window's rebinding, begun)
@@ -186,11 +201,10 @@ void savedata_push(Mod& m, bool now = false);     // a mod's changes to the stor
 void settings_test_dir(const std::string& dir);
 bool layout_mode();
 void layout_toggle();
-void layout_frame();
-bool layout_first_frame();
-bool layout_dragging(const std::string& id); // the player drags this ImGui window outside layout mode
-void layout_before(Mod& m, const std::string& title, bool sized, bool dragging); // sized: the size is the player's too (not an auto-resized window)
-void layout_after(Mod& m, const std::string& title, bool dragging);
+ImVec2 Clamp_Position(ImVec2 position, ImVec2 size);
+bool layout_dragging(const std::string& id);
+void layout_before(const Mod& m, const std::string& title, bool sized, bool dragging, ImVec2 auto_size, const char* avoid);
+void layout_after(Mod& m, const std::string& title, bool sized, bool dragging);
 void layout_reset(Mod& m);
 void layout_forget(Mod& m, const std::string& title); // ui.clear_layout
 float layout_scale(const Mod& m, const std::string& title); // ui.layout_scale

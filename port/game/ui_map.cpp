@@ -9,6 +9,7 @@
 #include "pc_language.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/enetable.h"
+#include "source/menu.h"
 #include "source/player.h"
 #include "source/world_man.h"
 #include "system/syslayer.h"
@@ -97,6 +98,10 @@ void PC_UiMapFill(imoq_ui_state* s)
 {
     if (g_drawn != g_seen) {
         g_seen = g_drawn;
+        g_quiet = 0;
+    }
+    // Personal keeps drawing the map layer, but stops updating its markers.
+    else if (s->menu_root >= kMenuPersonalTown && s->menu_root <= kMenuPersonalDungeon) {
         g_quiet = 0;
     }
     else if (++g_quiet > 3) {

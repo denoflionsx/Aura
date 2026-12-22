@@ -1,6 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.0.0",
+  "version": "1.2.0",
+  "needs": 4,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "The first version with a number."
+  "notes": "New HUD and menus, controller shortcuts, two action banks, live Personal and Chaos Gate favorites. Requires Aura mod level 4."
 }

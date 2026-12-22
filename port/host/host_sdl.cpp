@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include "host/input.h"
 #include "host/touch.h"
+#include "host/software_keyboard.h"
 #include "host/settings.h"
 #include "ps2/audio.h"
 #ifndef _WIN32
@@ -378,7 +379,7 @@ bool pump_events()
             std::lock_guard<std::mutex> lock(g_setup_mutex);
             g_setup_given.push_back(e.drop.data); // (a file dropped on the window: a disc image)
         }
-        if (touch::event(e)) {
+        if (SoftwareKeyboard::Event(e) || touch::event(e)) {
             continue;
         }
         overlay::event(e);

@@ -138,7 +138,9 @@ int l_current(lua_State* L)
     }
     int t = g_menu_state_p->menu_type;
     const MenuName* m = name_of(t);
-    lua_createtable(L, 0, 2);
+    lua_createtable(L, 0, 3);
+    lua_pushboolean(L, g_menu_state_p->menu_closing);
+    lua_setfield(L, -2, "closing");
     lua_pushstring(L, id_of(t, g_menu_state_p->menu_root));
     lua_setfield(L, -2, "id");
     if (g_menu_state_p->opt_page_name[0]) { // (a question it asks: request 61)
@@ -1645,6 +1647,8 @@ void push_key_items_options(lua_State* L, const imoq_ui_state& s)
             }
         }
         lua_setfield(L, -2, "description");
+        lua_pushinteger(L, s.key_items[i].acquired);
+        lua_setfield(L, -2, "acquired");
         lua_pushinteger(L, s.key_items[i].count);
         lua_setfield(L, -2, "count");
         lua_pushinteger(L, s.key_items[i].page + 1);

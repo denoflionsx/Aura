@@ -207,6 +207,11 @@ public:
     int idolUse;
     int itemNum;
     int trapNum;
+    bool merchantCamera = false;
+    bool closingRequested = false;
+    int closeTries = 0;
+    int closeWait = 0;
+    bool mailNotice = false;
 
     ccMenuCtrl();
     ~ccMenuCtrl();

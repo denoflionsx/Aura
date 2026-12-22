@@ -36,6 +36,7 @@ void ccSetKeyItemCatalogSize(int count)
 static constexpr unsigned int kMagic = 0x58514D49; // "IMQX"
 // The only format this build reads: any other version (none exist outside testing) is rejected
 static constexpr unsigned int kVersion = 8;
+static constexpr u32 kAcquisitionTag = 0x31514341; // "ACQ1"
 static constexpr int kMaxEnemyKills = 99;
 
 namespace {
@@ -108,6 +109,11 @@ public:
         return count;
     }
 
+    bool More() const
+    {
+        return !input.empty();
+    }
+
     bool Ok() const
     {
         return valid;
@@ -130,6 +136,28 @@ void ccSaveExtension::Clear()
     eventStatus.clear();
     tableValues.clear();
     keyItems.clear();
+    acquisitionOrder.clear();
+    extraSections.clear();
+}
+
+static u32 Acquisition_Key(int group, int id)
+{
+    return (static_cast<u32>(group) << 16) | static_cast<u16>(id);
+}
+
+void ccSaveExtension::Record_Acquisition(int group, int id, bool present)
+{
+    const u32 key = Acquisition_Key(group, id);
+    std::erase(acquisitionOrder, key);
+    if (present) {
+        acquisitionOrder.push_back(key);
+    }
+}
+
+int ccSaveExtension::Acquisition_Order(int group, int id) const
+{
+    const auto found = std::find(acquisitionOrder.begin(), acquisitionOrder.end(), Acquisition_Key(group, id));
+    return found == acquisitionOrder.end() ? 0 : static_cast<int>(found - acquisitionOrder.begin()) + 1;
 }
 
 // Layout: magic, version, then counted sections in version order.
@@ -184,6 +212,16 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
     for (signed char n : keyItems) {
         w.U32(static_cast<unsigned char>(n));
     }
+    for (u32 word : extraSections) {
+        w.U32(word);
+    }
+    if (!acquisitionOrder.empty()) {
+        w.U32(kAcquisitionTag);
+        w.Count(acquisitionOrder.size());
+        for (u32 key : acquisitionOrder) {
+            w.U32(key);
+        }
+    }
     return w.Size();
 }
 
@@ -233,6 +271,16 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
     }
     for (u32 count = reader.Count(); count; --count) {
         keyItems.push_back(static_cast<s8>(reader.U32()));
+    }
+    while (reader.Ok() && reader.More()) {
+        const u32 word = reader.U32();
+        if (word != kAcquisitionTag) {
+            extraSections.push_back(word);
+            continue;
+        }
+        for (u32 count = reader.Count(); count; --count) {
+            acquisitionOrder.push_back(reader.U32());
+        }
     }
     if (!reader.Ok()) {
         Clear();

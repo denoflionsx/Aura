@@ -33,7 +33,7 @@ Its own `tools/make_icons.py` (pure Python) draws its icon atlas and interface t
 
 ## Aero
 
-Another whole interface in the game's own look, using the game's own icons, for keyboard and mouse or a controller.
+Aero uses the game's icons and portraits. Open Live Personal with **P** or **L2 + Start** to keep playing while you browse. Each bank has four sets of eight controller slots. Keyboard and mouse share the first 24.
 
 ## Aether
 

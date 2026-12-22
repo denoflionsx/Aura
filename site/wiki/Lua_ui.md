@@ -26,15 +26,18 @@
 | `window_size()` | `w, h` | |
 | `is_window_hovered()` | `bool` | |
 | `set_window_font_scale(s)` | | |
-| `begin_child(id [, w, h, border])` | `bool` | A scrolling region. Always call `end_child()`. A size of 0 fills the space. |
+| `begin_child(id [, w, h, border, flattened, reset])` | `open, overflow` | A scrolling region. Zero fills the available space. `reset` starts at the top. `overflow` reports vertical scrolling. With `flattened`, focus crosses the boundary directly and the right stick scrolls the pane in live panels and replaced menus. Always call `end_child()`. |
+| `begin_list(id, width, rows, count, stride [, target])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. |
 | `end_child()` | | |
-| `begin_group()`, `end_group()` | | Lays several items out as one. |
+| `begin_group([width, navigation])`, `end_group()` | | Give a column's width in pixels to keep vertical navigation in that column. Pass `false` for navigation to skip the group and its children. |
+| `keyboard_bounds()` | `x, y, w, h, modifier` | Aura's keyboard bounds in window pixels and the left-stick action label while visible. Otherwise no values. |
 | `layout_mode()` | `bool` | The player is moving windows ([[Lua_settings#layouts-where-the-player-puts-windows|Layouts]]). |
 | `set_layout_mode(on)` | `bool` | Turns layout mode on or off, as Ctrl+F6. Only on the player's click, as [[Lua_input|`input.press`]]: true when it acted. |
 | `clear_layout(title)` | | Forgets where the player put this mod's window `title`, so the mod places it again. Does nothing in layout mode. |
-| `layout_scale(title)` | `number` | The player's scale for this mod's window: 1 unless they changed it with the mouse wheel over it in layout mode (0.5 to 3, kept with the layout). Multiply the window's sizes by it. |
+| `layout_scale(title)` | `number` | The window's saved scale, default 1. Multiply the window's dimensions and content sizes by it. |
+| `set_layout_scale(title, scale)` | | Sets the scale for this mod's window, clamped to 0.5–3. `clear_layout` restores both position and scale. |
 
-`begin_window` options (a table of booleans):
+`begin_window` options (booleans unless noted):
 
 | Option | Effect |
 |---|---|
@@ -45,6 +48,11 @@
 | `no_inputs` | Clicks pass through to the game. Use it for HUD parts the player only looks at. |
 | `no_saved` | ImGui doesn't remember the window's place and size between runs (the mod sets them). |
 | `menu_bar` | The window has a menu bar ([[#menus|Menus]]). |
+| `avoid` | Another window’s title. For fixed or auto-sized windows, use the default anchor if the saved position would overlap that window’s last bounds. |
+| `focus` | Request keyboard and controller focus this frame. Set it only when a panel opens. |
+| `menu` | Restores controller focus while this window takes input through `menu.replace` or `input.navigate`. |
+| `no_nav` | Keep a mouse-only HUD behind menus and skip keyboard and controller navigation. |
+| `no_scroll` | Disable the scrollbar and mouse-wheel scrolling for the window itself. |
 
 ## Text
 
@@ -64,7 +72,10 @@
 |---|---|
 | `button(label [, w, h])` | `clicked` |
 | `small_button(label)` | `clicked` |
-| `invisible_button(id, w, h)` | `clicked`: a clickable area with nothing drawn (put it under draw-list shapes). |
+| `invisible_button(id, w, h)` | `clicked`: an undrawn button that accepts clicks and keyboard or controller navigation. |
+| `default_focus([force])` | Use the preceding item as the default. Pass `true` to focus it now, for example after switching tabs. |
+| `category_step()` | Returns −1 or +1 on a shoulder press in the focused window, otherwise 0. A step permits one action. |
+| `focus_next()` | Move keyboard or controller focus to the next widget, for instance after confirming a list row. |
 | `checkbox(label, value)` | `changed, value` |
 | `radio_button(label, active)` | `clicked` |
 | `selectable(label [, selected])` | `clicked` |
@@ -79,7 +90,7 @@
 | `tree_node(label)` | `open`. Call `tree_pop()` only when it returned true. |
 | `tree_pop()` | |
 | `tooltip(...)` | Shows a tooltip with that text while the previous item is hovered. |
-| `begin_tooltip()` | `open`. Draw into it, then call `end_tooltip()` only when it returned true. |
+| `begin_tooltip()` | On controller, the tooltip opens beside the focused item. Draw into it and call `end_tooltip()` only when it returns true. |
 | `end_tooltip()` | |
 
 `button`, `small_button`, `invisible_button`, `selectable` and `is_item_clicked` also count as the
@@ -138,6 +149,7 @@ Style variables: `alpha`, `disabled_alpha`, `window_padding` (x, y), `window_rou
 | `set_clipboard(text)` | `ok [, reason]`: puts `text` (up to 64 KB) on the system's clipboard, for a Copy button. On the player's click only, one action per click (`"no click"`). |
 | `open_url(url)` | `ok [, reason]`: opens an `http://` or `https://` link in the system's browser, on the player's click only. The first time each site is asked for (each run), the overlay asks the player itself ("Open a link?", the site and the link; Open or Cancel), and a mod can't answer for them; `ok` is true when it's opened or asked. Anything else is `"not an http(s) link"`, and without a click it's `"no click"`. |
 | `is_item_hovered()` | `bool`: the previous item. |
+| `is_item_focused()` | `bool` indicating keyboard or controller focus on the previous item. |
 | `is_item_clicked([button])` | `bool`: 0 left (default), 1 right, 2 middle. |
 | `time()` | Seconds since the overlay started. |
 | `delta_time()` | Seconds since the last frame. |
@@ -156,6 +168,8 @@ draws its items each frame while it's open. A mod's own windows can have a menu 
 |---|---|---|
 | `begin_menu(label [, enabled])` | `bool` | A submenu. Call `end_menu()` only when it returned true. |
 | `end_menu()` | | |
+| `begin_context()` | `bool` | Opens for a right-click in this window or a right-stick click in its focused menu. Call `end_context()` only when it returns true. |
+| `end_context()` | | |
 | `menu_item(label [, shortcut, selected, enabled])` | `clicked, selected` | `shortcut` is text only. `selected` shows a check mark; when clicked, the second value is it flipped. A click counts as the player's for [[Lua_input|`input.press`]]. |
 | `begin_menu_bar()` | `bool` | In a window with the `menu_bar` option. Call `end_menu_bar()` only when it returned true. |
 | `end_menu_bar()` | | |

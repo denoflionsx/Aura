@@ -5,6 +5,7 @@
 //
 // A key the game's controls use (the Controller window), the overlay's own keys, or another mod's
 // hotkey isn't taken: the hotkey stays unbound, and the Mods window says what has the key.
+#include "host/ui_mods.h"
 #include "host/ui_mods_internal.h"
 
 #include "host/debug_overlay.h"
@@ -58,8 +59,9 @@ void load_saved()
     std::ifstream f(saved_path());
     std::string line;
     while (std::getline(f, line)) {
-        size_t eq = line.rfind('=');
-        if (eq != std::string::npos && line.find('\t') < eq) {
+        const size_t tab = line.find('\t');
+        const size_t eq = line.find('=', tab);
+        if (eq != std::string::npos) {
             g_saved[line.substr(0, eq)] = line.substr(eq + 1);
         }
     }
@@ -360,6 +362,11 @@ void open_hotkeys(lua_State* L)
     lua_pop(L, 1);
 }
 
+void queue_hotkey(const Mod& mod, const std::string& id)
+{
+    g_pressed.push_back({ mod.name, id });
+}
+
 bool hotkey_key(int sc, int mods, bool repeat, bool typing)
 {
     mods = norm_mods(mods);
@@ -413,13 +420,23 @@ bool hotkey_key(int sc, int mods, bool repeat, bool typing)
         g_capture_id.clear();
         return true;
     }
-    if (repeat || typing || layout_mode()) {
+    if (repeat || typing || layout_mode() || overlay::Controller_Menu() || overlay::screen_up() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         return false;
+    }
+    const bool panel = live_navigation();
+    if (panel) {
+        if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE) {
+            return navigation_cancel();
+        }
+        if (!mods && (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE || (sc >= SDL_SCANCODE_RIGHT && sc <= SDL_SCANCODE_UP))) {
+            return false; // ImGui owns these keys.
+        }
     }
     for (const auto& m : mods_loaded()) {
         for (const Hotkey& h : m->hotkeys) {
             if (h.sc && h.sc == sc && h.mods == mods) {
-                g_pressed.push_back(Pressed { m->name, h.id });
+                queue_hotkey(*m, h.id);
+                return panel; // A modified shortcut, e.g. Shift+Space, must not also activate a widget.
             }
         }
     }

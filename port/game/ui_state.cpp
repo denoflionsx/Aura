@@ -296,6 +296,7 @@ void fill_gate_cached(imoq_ui_state* s)
 {
     struct Key {
         const void* world;
+        const char* language;
         int server, operate, town;
         short town_move;
         int words[sizeof saveData->wordList / sizeof(int)];
@@ -308,6 +309,7 @@ void fill_gate_cached(imoq_ui_state* s)
     Key k;
     std::memset(&k, 0, sizeof k); // (padding included: compared whole)
     k.world = worldman;
+    k.language = PC_Executable_Assets().LanguageId;
     k.server = game->server;
     k.operate = eventMng->CheckOperate(16, 0) ? 1 : 0;
     k.town = game->town;
@@ -486,6 +488,7 @@ void fill_key_items(imoq_ui_state* s)
             s->key_items[n].id = (short)id;
             s->key_items[n].page = (short)p;
             s->key_items[n].count = keys[id];
+            s->key_items[n].acquired = static_cast<short>(saveExt.Acquisition_Order(15, id));
             s->key_items[n].usable = key_item_usable(15, id) ? 1 : 0;
         }
     }
@@ -514,9 +517,11 @@ void fill_party_menu(imoq_ui_char* o, ccChar* c, int id, bool kite)
     o->equip[3] = p->equipment.arm;
     o->equip[4] = p->equipment.leg;
     o->skills_usable = 0;
-    for (int k = 0; k < 20; k++) {
-        short sid = saveData->skillList[id][k];
+    const auto skills = saveData->GetSkillList(id);
+    for (int k = 0; k < std::ssize(o->skills); k++) {
+        const short sid = skills[k];
         o->skills[k] = sid;
+        o->skill_acquired[k] = sid > 0 ? static_cast<short>(saveExt.Acquisition_Order(ccSaveExtension::Skills + id, sid)) : 0;
         // The skill menu's greying (menu.cpp SkillMenuDisp): not in a town, the SP, a target to use it on.
         if (kite && sid > 0 && sid < 304 && game->area && skillTbl[sid].cost <= c->GetSP() && skill_useful(sid)) {
             o->skills_usable |= 1u << k;
@@ -638,7 +643,7 @@ namespace {
 int g_dialog_kind, g_dialog_when;
 float g_dialog_box[4];
 struct DialogWords {
-    short lines, choices, select, waiting;
+    short lines, choices, select, waiting, alpha, closing;
     char speaker[40];
     char full[4][160], text[4][160];
     char choice[2][80];
@@ -723,6 +728,8 @@ void PC_UiDialogShown(ccMessage* m, const float* box, int narration)
     DialogWords& w = g_dialog_words;
     memset(&w, 0, sizeof w);
     w.waiting = m->cursol != 0;
+    w.alpha = narration ? m->kanjiAlpha : m->windowAlpha;
+    w.closing = (narration ? m->kanjiStatus : m->windowStatus) == 4;
     if (m->type == 5) {
         // A character's message: line 0 the name (in its own box), 1-3 the text; a question's
         // choices on lines 2 and 3.
@@ -1285,6 +1292,7 @@ void game_ui_state(imoq_ui_state* s)
     if (!game || !saveData) {
         return;
     }
+    s->language = PC_Executable_Assets().LanguageId;
     s->valid = 1;
     s->status = game->status;
     s->area = game->area;
@@ -1305,8 +1313,13 @@ void game_ui_state(imoq_ui_state* s)
         s->have_camera = 1;
     }
     s->menu_type = s->menu_parent = s->menu_root = -1;
+    s->menu_closing = ccMenu && ccMenu->closingRequested;
+    s->new_mail[0] = 0;
     bool menu_scene = false;
     if (ccMenu) {
+        if (ccMenu->mailNotice) {
+            copy_name(s->new_mail, newMailStr, sizeof s->new_mail);
+        }
         int t = ccMenu->CheckMenuType();
         if (t == kMenuIdle) { // (changing to another: the one it's changing to)
             t = ccMenu->menuNext;
@@ -1357,6 +1370,8 @@ void game_ui_state(imoq_ui_state* s)
         s->dialog_choices = w.choices;
         s->dialog_select = w.select;
         s->dialog_waiting = w.waiting;
+        s->dialog_alpha = w.alpha;
+        s->dialog_closing = w.closing;
         memcpy(s->dialog_speaker, w.speaker, sizeof s->dialog_speaker);
         memcpy(s->dialog_full, w.full, sizeof s->dialog_full);
         memcpy(s->dialog_text, w.text, sizeof s->dialog_text);
@@ -1514,6 +1529,7 @@ void game_ui_state(imoq_ui_state* s)
                 it->category = il->category;
                 it->id = il->id;
                 it->count = il->num;
+                it->acquired = static_cast<short>(saveExt.Acquisition_Order(it->category, it->id));
                 it->usable = item_usable(il->category, il->id) ? 1 : 0;
                 copy_name(it->name, ccGetItemName(il));
             }
@@ -1535,6 +1551,7 @@ void game_ui_state(imoq_ui_state* s)
                 it->category = sl->category;
                 it->id = sl->id;
                 it->count = sl->num;
+                it->acquired = static_cast<short>(saveExt.Acquisition_Order(ccSaveExtension::Storage + it->category, it->id));
                 it->usable = 0;
                 copy_name(it->name, ccGetItemName(sl));
             }

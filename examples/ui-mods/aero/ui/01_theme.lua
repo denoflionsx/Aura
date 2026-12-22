@@ -5,41 +5,34 @@ A = {}
 
 settings.default{
   scale = 1.0,
-  prompts = 1, -- 1 keyboard and mouse, 2 controller
+  prompts = 3, glyphs = 1, camera = 0, stock_portraits = false,
   font = "fonts/DroidSans.ttf",
   numbers = 1, -- 1 "63 / 80", 2 "79%", 3 "63", 4 "63 (79%)"
-  fade_idle = true, idle_alpha = 0.55,
+  fade_idle = true, idle_alpha = 0.9,
   ghost = true, -- a trail where health was lost
   player = true, target = true, party = true, enemies = true, minimap = true, hotbar = true,
-  infobar = true, combat_text = true, nameplates = true, meter = true, toasts = true,
+  infobar = true, core_hints = true, context_hints = true, combat_text = true, nameplates = true, meter = true, toasts = true,
   zone_text = true, callouts = true, low_hp = true, chat = true,
   hub = true, gate = true, shop = true,
   map_zoom = 1.8, map_size = 180,
   text_size = 20, meter_mode = 1, meter_rows = 5, toast_seconds = 4,
-  hotbar_keys = true, low_hp_at = 0.3, meter_always = false, meter_fight = true,
-  favorites = {}, -- starred gate keywords, "w1|w2|w3"
+  chords = true, hotbar_keys = true, low_hp_at = 0.3, meter_always = false, meter_fight = true,
+  favorites = {},
 }
 
 -- ---------------------------------------------------------------- colours (0xAARRGGBB)
 
 -- Sampled from the game's screens. Bars are { fill, bottom edge }.
 A.C = {
-  text = 0xfff4f8fa, dim = 0xff9ab4c4, faint = 0xff5f7c8c, outline = 0xe8000a12,
-  cyan = 0xff6fd2e8, number = 0xffd4d477,
+  text = 0xfff4f8fa, dim = 0xffb2ccd9, faint = 0xff849faa, outline = 0xe8000a12,
+  cyan = 0xff77ecff, number = 0xffffeb96,
   hp = { 0xff60ff9f, 0xff49c279 }, sp = { 0xff609fff, 0xff4979c1 }, exp = { 0xffc8a0ff, 0xff8a60c8 },
   enemy = { 0xffff7a5c, 0xffc0402e }, pb = { 0xffffd860, 0xffc09030 },
   drain = 0xff40f0ff, good = 0xff60ff9f, bad = 0xffff6a5a,
   infection = { safe = 0xff60ff9f, warning = 0xffffc850, danger = 0xffff5040 },
 }
 
-A.JOBS = {
-  [0] = { name = "Twin Blade", color = 0xffff7a5c },
-  [1] = { name = "Blademaster", color = 0xffffb050 },
-  [2] = { name = "Heavy Blade", color = 0xffe8d050 },
-  [3] = { name = "Heavy Axeman", color = 0xffc89058 },
-  [4] = { name = "Long Arm", color = 0xff7ad860 },
-  [5] = { name = "Wavemaster", color = 0xff78a8ff },
-}
+A.JOB_COLORS = { [0] = 0xffff7a5c, 0xffffb050, 0xffe8d050, 0xffc89058, 0xff7ad860, 0xff78a8ff }
 
 -- { key, label, timed, good, the game's icon (nil: a glyph), description }
 A.CONDITIONS = {
@@ -91,10 +84,22 @@ A.s = 1    -- the current window's scale (set by A.begin)
 A.fade = 1 -- the current window's alpha
 
 function A.k(title)
-  return ui.scale() * settings.scale * (title and ui.layout_scale(title) or 1)
+  local fit = math.min(game.screen.w / 16, game.screen.h / 9)
+  return math.min(math.max(ui.scale(), fit / 100), fit / 72) * settings.scale * (title and ui.layout_scale(title) or 1)
 end
 
-function A.pad() return settings.prompts == 2 end
+function A.controller()
+  local device, _, cursor = input.last_device()
+  return device == "pad" and not cursor
+end
+
+local layout_pad
+function A.pad()
+  if ui.layout_mode() and layout_pad ~= nil then return layout_pad end
+  local pad = settings.prompts == 2 or settings.prompts == 3 and A.controller()
+  if ui.layout_mode() then layout_pad = pad end
+  return pad
+end
 
 function A.font(size)
   ui.push_font(settings.font, (size or 15) * A.s)
@@ -107,14 +112,29 @@ function A.width(text, size)
   return w
 end
 
+function A.fit(text, width, size)
+  local px = (size or 14) * A.s
+  if A.width(text, px) <= width then return text end
+  local left, right = 0, utf8.len(text) or 0
+  local function prefix(n)
+    return text:sub(1, utf8.offset(text, n + 1) - 1) .. "..."
+  end
+  while left < right do
+    local mid = (left + right + 1) // 2
+    if A.width(prefix(mid), px) <= width then left = mid else right = mid - 1 end
+  end
+  return prefix(left)
+end
+
 -- ---------------------------------------------------------------- textures
 
 -- { file, w, h, corner (left [, right]) }
 local TEX = {
+  frame = { "tex/frame.png", 64, 64, 20 },
   panel = { "tex/panel.png", 64, 64, 10 }, slot = { "tex/slot.png", 32, 24, 6 },
   tab = { "tex/tab.png", 96, 24, 8, 26 },
   cursor = { "tex/cursor.png", 32, 24, 4 }, plate = { "tex/plate.png", 32, 24, 6 },
-  plate_hot = { "tex/plate_hot.png", 32, 24, 6 }, namebar = { "tex/namebar.png", 96, 32, 2, 18 },
+  plate_hot = { "tex/plate_hot.png", 32, 24, 6 },
 }
 
 -- A 9-slice; m (and mr, the right corners) in screen pixels.
@@ -153,7 +173,7 @@ function A.plate(dl, x0, y0, x1, y1, hot)
   A.nine(dl, hot and "plate_hot" or "plate", x0, y0, x1, y1, math.min(5 * A.s, (y1 - y0) / 2))
 end
 
--- The row cursor; a < 1 for hover.
+-- HUD highlight.
 function A.cursor(dl, x0, y0, x1, y1, a)
   A.nine(dl, "cursor", x0, y0, x1, y1, 4 * A.s, A.alpha(0xffffffff, (a or 1) * A.fade))
 end
@@ -167,29 +187,28 @@ function A.text(dl, x, y, color, text, size, align, shadow_only)
   end
   ui.push_font(settings.font, px)
   local o = A.alpha(A.C.outline, A.fade * (((color >> 24) & 255) / 255))
+  local edge = math.max(1, math.floor(px / 20 + 0.5))
   if shadow_only then
-    dl:text(x + 1, y + 1, o, text)
+    dl:text(x + edge, y + edge, o, text)
   else
-    dl:text(x - 1, y, o, text)
-    dl:text(x + 1, y, o, text)
-    dl:text(x, y - 1, o, text)
-    dl:text(x, y + 1, o, text)
-    dl:text(x + 1, y + 1, o, text)
+    dl:text(x - edge, y, o, text)
+    dl:text(x + edge, y, o, text)
+    dl:text(x, y - edge, o, text)
+    dl:text(x, y + edge, o, text)
+    dl:text(x + edge, y + edge, o, text)
   end
   dl:text(x, y, A.alpha(color, A.fade * (((color >> 24) & 255) / 255)), text)
   ui.pop_font()
 end
 
 -- A window tab with slats beside it; returns its width.
-function A.tab(dl, x, y, text, h, slats)
+function A.tab(dl, x, y, text, h, edge)
   local s = A.s
   h = h or 22 * s
-  local w = A.width(text, 14 * s) + 12 * s + h
+  local w = A.width(text, 15 * s) + 21 * s + h
   A.nine(dl, "tab", x, y, x + w, y + h, 6 * s, nil, h * 26 / 24)
-  A.text(dl, x + 10 * s, y + (h - 15 * s) / 2, A.C.text, text, 14)
-  if slats ~= false then
-    dl:image("tex/slats.png", x + w - 2 * s, y, x + w - 2 * s + h * 32 / 24, y + h, A.alpha(0xffffffff, A.fade))
-  end
+  A.text(dl, x + 10 * s, y + (h - 17 * s) / 2, A.C.text, text, 15)
+  dl:image("tex/slats.png", x + w - 2 * s, edge, x + w - 2 * s + h * 38 / 24, y + h, A.alpha(0xffffffff, A.fade))
   return w
 end
 
@@ -237,31 +256,115 @@ function A.condition_icon(dl, d, x0, y0, x1, y1)
   end
 end
 
--- Pad glyphs in TEX_xwindo00: face 16x16 from (0, 64), shoulders 32x16 from (0, 80).
-local FACE = { circle = 0, triangle = 1, square = 2, cross = 3 }
-local SHOULDER = { l1 = 0, l2 = 1, r1 = 2, r2 = 3 }
+local function window_icon(dl, x, y, w, h, u, v, tw, th, tint)
+  dl:game_image(XW, "TEX_xwindo00", x, y, x + w, y + h, tint,
+    u / 256, v / 256, (u + tw) / 256, (v + th) / 256)
+end
 
--- A pad glyph, or a keycap with the text; returns its width.
-function A.prompt(dl, x, y, h, key)
-  local s = A.s
-  local tint = A.alpha(0xffffffff, A.fade)
-  if FACE[key] then
-    local u = FACE[key] * 16
-    dl:game_image(XW, "TEX_xwindo00", x, y, x + h, y + h, tint, u / 256, 64 / 256, (u + 16) / 256, 80 / 256)
-    return h
-  elseif SHOULDER[key] then
-    local u = SHOULDER[key] * 32
-    dl:game_image(XW, "TEX_xwindo00", x, y, x + h * 2, y + h, tint, u / 256, 80 / 256, (u + 32) / 256, 96 / 256)
-    return h * 2
+local families = { "auto", "playstation", "xbox", "nintendo", "generic" }
+local controls = {
+  a = "cross", b = "circle", x = "square", y = "triangle", dpup = "up", dpdown = "down", dpleft = "left", dpright = "right",
+  leftshoulder = "l1", rightshoulder = "r1", lefttrigger = "l2", righttrigger = "r2", leftstick = "l3", rightstick = "r3", back = "select", start = "start",
+}
+local faces = { circle = 0, triangle = 1, square = 2, cross = 3 }
+local directions = { right = 0, down = 1, left = 2, up = 3 }
+local shoulders = { l1 = 0, l2 = 1, r1 = 2, r2 = 3 }
+local labels = {
+  xbox = { "B", "Y", "X", "A", "LB", "LT", "RB", "RT" },
+  nintendo = { "A", "X", "Y", "B", "L", "ZL", "R", "ZR" },
+  playstation = { [5] = "L1", [6] = "L2", [7] = "R1", [8] = "R2" },
+}
+local colors = { 0xffff7962, 0xffffd955, 0xff69baff, 0xff84eb8d }
+local diamond = { { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 } }
+
+function A.pad_icon(dl, x, y, h, key, physical)
+  if key == "then" then
+    dl:triangle_filled(x + h * 0.22, y + h * 0.23, x + h * 0.6, y + h * 0.5, x + h * 0.22, y + h * 0.77, A.alpha(A.C.cyan, A.fade))
+    return 0.8 * h
   end
-  local label = ({ up = "Up", down = "Down", left = "Left", right = "Right", start = "Start", select = "Select",
-    l3 = "L3", r3 = "R3", dpad = "D-pad" })[key] or key
-  local tw = A.width(label, h * 0.68)
-  local w = math.max(h, tw + 10 * s)
-  dl:rect_filled(x, y, x + w, y + h, A.alpha(0xffe8f4f8, A.fade), 4 * s)
-  dl:rect_filled(x, y + h - 3 * s, x + w, y + h, A.alpha(0xff8aa4b0, A.fade), 4 * s)
+  local _, detected = input.last_device()
+  local family = families[settings.glyphs]
+  if family == "auto" then family = detected or "playstation" end
+  if not labels[family] then family = "generic" end
+  if not physical and key ~= "dpad" then
+    local binding = input.bindings(key)
+    key = binding and controls[binding.pad[1]] or key
+  end
+  local white = A.alpha(0xfff6fbff, A.fade)
+  local face, direction, shoulder = faces[key], directions[key], shoulders[key]
+  local stick = key == "l3" or key == "r3"
+  local tile = shoulder and 1 or stick and 3 or direction and 4 + direction or key == "dpad" and 8 or 0
+  local w = shoulder and 2 * h or h
+  local cx, cy = x + w / 2, y + h * 0.407
+  dl:image("tex/buttons.png", x, y, x + w, y + h, A.alpha(0xffffffff, A.fade), tile / 9, 0, (tile + w / h) / 9, 1)
+  if stick then
+    A.text(dl, x + h, y + h * 0.2, A.C.text, key == "l3" and "L" or "R", h * 0.76 / A.s, "center")
+    return 1.37 * h
+  elseif direction then
+    local a = direction * math.pi / 2
+    local dx, dy = math.cos(a) * h, math.sin(a) * h
+    dl:triangle_filled(cx + dx * 0.21, cy + dy * 0.21, cx - dx * 0.14 - dy * 0.21, cy - dy * 0.14 + dx * 0.21,
+      cx - dx * 0.14 + dy * 0.21, cy - dy * 0.14 - dx * 0.21, white)
+  elseif key == "start" or key == "select" then
+    if family == "nintendo" then
+      dl:rect_filled(cx - h * 0.29, cy - h * 0.06, cx + h * 0.29, cy + h * 0.06, white)
+      if key == "start" then dl:rect_filled(cx - h * 0.06, cy - h * 0.24, cx + h * 0.06, cy + h * 0.24, white) end
+    elseif key == "select" then
+      for index = 0, 1 do
+        local bx, by = x + h * (0.2 + index * 0.18), y + h * (0.18 + index * 0.16)
+        dl:rect(bx, by, bx + h * 0.4, by + h * 0.3, white, 0, h * 0.06)
+      end
+    elseif family == "playstation" then
+      dl:triangle_filled(x + h * 0.35, cy - h * 0.24, x + h * 0.77, cy, x + h * 0.35, cy + h * 0.24, white)
+    else
+      for index = -1, 1 do
+        local by = cy + index * h * 0.16
+        dl:rect_filled(x + h * 0.24, by - h * 0.04, x + h * 0.76, by + h * 0.04, white)
+      end
+    end
+  elseif face and family == "generic" then
+    for index, delta in ipairs(diamond) do
+      local on = index == face + 1
+      dl:circle_filled(cx + delta[1] * h * 0.25, cy + delta[2] * h * 0.218, (on and 0.135 or 0.082) * h, on and white or A.alpha(0xff8e9399, A.fade))
+    end
+  elseif face and family == "playstation" then
+    local r, t = h * 0.22, h * 0.074
+    if key == "circle" then
+      dl:circle(cx, cy, r, A.alpha(0xffff8147, A.fade), t)
+    elseif key == "square" then
+      dl:rect(cx - r, cy - r, cx + r, cy + r, A.alpha(0xffeda5da, A.fade), 0, t)
+    elseif key == "triangle" then
+      local green = A.alpha(0xff49c9a2, A.fade)
+      dl:line(cx, cy - r, cx - r * 1.2, cy + r, green, t)
+      dl:line(cx, cy - r, cx + r * 1.2, cy + r, green, t)
+      dl:line(cx - r * 1.2, cy + r, cx + r * 1.2, cy + r, green, t)
+    else
+      local blue = A.alpha(0xff84a3db, A.fade)
+      dl:line(cx - r, cy - r, cx + r, cy + r, blue, t)
+      dl:line(cx + r, cy - r, cx - r, cy + r, blue, t)
+    end
+  elseif face or shoulder then
+    local label = (labels[family] or labels.playstation)[face and face + 1 or 5 + shoulder]
+    local color = family == "xbox" and face and colors[face + 1] or A.C.text
+    A.text(dl, cx, y - 0.035 * h, color, label, h * 0.79 / A.s, "center", true)
+  end
+  return w
+end
+
+function A.prompt(dl, x, y, h, key, pad, physical)
+  if pad then
+    if type(key) ~= "table" then return A.pad_icon(dl, x, y, h, key, physical) end
+    local width = 0
+    for _, button in ipairs(key) do width = width + A.pad_icon(dl, x + width, y, h, button, physical) + 2 * A.s end
+    return width
+  end
+  local s = A.s
+  local tw = A.width(key, h * 0.68)
+  local w = math.max(h, tw + 8 * s)
+  dl:rect_filled(x, y, x + w, y + h, A.alpha(0xffe8f4f8, A.fade), 3 * s)
+  dl:rect_filled(x, y + h - 2 * s, x + w, y + h, A.alpha(0xff8aa4b0, A.fade), 3 * s)
   ui.push_font(settings.font, h * 0.68)
-  dl:text(x + (w - tw) / 2, y + h * 0.1, A.alpha(0xff10202a, A.fade), label)
+  dl:text(x + (w - tw) / 2, y + h * 0.1, A.alpha(0xff10202a, A.fade), key)
   ui.pop_font()
   return w
 end
@@ -270,19 +373,21 @@ end
 local ACTIONS = {}
 for _, a in ipairs(input.actions()) do ACTIONS[a] = true end
 
-function A.hints(list)
+function A.hints(list, core)
   local s = A.s
+  if not settings.context_hints and not core then ui.dummy(1, 18 * s) return end
   local dl = ui.draw_list()
   local x, y = ui.cursor_screen_pos()
   local h = 18 * s
-  local cx = x
+  local cx, pad = x, A.pad()
   for _, it in ipairs(list) do
-    local key = A.pad() and it[2] or it[1]
-    if key then
-      if A.pad() and ACTIONS[key] then key = input.button(key) or key end
-      cx = cx + A.prompt(dl, cx, y, h, key) + 5 * s
+    local key = it[pad and 2 or 1]
+    if key and key ~= "" then
+      if cx > x then cx = cx + 16 * s end
+      if pad and ACTIONS[key] then key = input.button(key) or key end
+      cx = cx + A.prompt(dl, cx, y, h, key, pad, it.physical) + 5 * s
       A.text(dl, cx, y + 1 * s, A.C.dim, it[3], 13, nil, true)
-      cx = cx + A.width(it[3], 13 * s) + 16 * s
+      cx = cx + A.width(it[3], 13 * s)
     end
   end
   ui.dummy(math.max(1, cx - x), h)
@@ -335,8 +440,8 @@ function A.circle_strips(cx, cy, r, u0, v0, u1, v1, draw, n)
   n = n or 28
   for i = 0, n - 1 do
     local ya, yb = -r + 2 * r * i / n, -r + 2 * r * (i + 1) / n
-    local near = (ya < 0 and yb > 0) and 0 or math.min(math.abs(ya), math.abs(yb))
-    local hw = math.sqrt(math.max(0, r * r - near * near))
+    local center = (ya + yb) / 2
+    local hw = math.sqrt(math.max(0, r * r - center * center))
     local fx0, fx1 = (r - hw) / (2 * r), (r + hw) / (2 * r)
     local fy0, fy1 = (ya + r) / (2 * r), (yb + r) / (2 * r)
     draw(cx - hw, cy + ya, cx + hw, cy + yb,
@@ -349,8 +454,15 @@ function A.portrait(dl, c, cx, cy, r)
   dl:circle_filled(cx, cy, r, A.alpha(0xff012237, A.fade))
   local p = c.portrait
   if p then
+    if settings.stock_portraits and p.face then p = p.face end
     local tint = A.alpha(c.dead and 0xff707070 or 0xffffffff, A.fade)
-    A.circle_strips(cx, cy, r - 2, p.u0, p.v0, p.u1, p.v1, function(xa, ya, xb, yb, ua, va, ub, vb)
+    local u0, v0, u1, v1 = p.u0, p.v0, p.u1, p.v1
+    if not p.rendered then
+      -- The stock mask is centred at (43, 47) with a flat top at row 12.
+      u0, v0, u1, v1 = 7 / 128, 12 / 128, 79 / 128, 84 / 128
+      dl:circle_filled(cx, cy, r - 2, tint)
+    end
+    A.circle_strips(cx, cy, r - 2, u0, v0, u1, v1, function(xa, ya, xb, yb, ua, va, ub, vb)
       dl:game_image(p.file, p.texture, xa, ya, xb, yb, tint, ua, va, ub, vb)
     end)
   elseif c.job then
@@ -365,35 +477,37 @@ end
 -- The trail behind a bar where health was lost: waits, then drains to the bar.
 local trails = {}
 
-function A.trail(key, frac)
+local function trail(key, frac)
   if not settings.ghost or not key then return frac end
   local now = ui.time()
   local t = trails[key]
-  if not t or frac >= t.v then
+  if not t then
     trails[key] = { v = frac, since = now }
     return frac
-  end
-  if now - t.since > 0.45 then
+  elseif frac >= t.v then
+    t.v, t.since = frac, now
+  elseif now - t.since > 0.45 then
     t.v = math.max(frac, t.v - ui.delta_time() * 0.5)
   end
   return t.v
 end
 
--- A flat bar in a black slot, with the trail (key: whose).
+-- Glass gauge with a delayed damage trail.
 function A.bar(dl, x, y, w, h, frac, colors, key)
   frac = math.max(0, math.min(1, frac or 0))
   local p = math.max(1, math.floor(1.5 * A.s + 0.5))
   A.well(dl, x - p, y - p, x + w + p, y + h + p)
-  local ghost = A.trail(key, frac)
+  local ghost = trail(key, frac)
   local x0, y0, iw, ih = x + p * 0.5, y + p * 0.5, w - p, h - p
   if ghost > frac then
     dl:rect_filled(x0, y0, x0 + iw * ghost, y0 + ih, A.alpha(0xfffff0d8, 0.7 * A.fade))
   end
   if frac > 0 then
     local fw = iw * frac
-    local edge = math.max(1, ih * 0.22)
-    dl:rect_filled(x0, y0, x0 + fw, y0 + ih, A.alpha(colors[1], A.fade))
-    dl:rect_filled(x0, y0 + ih - edge, x0 + fw, y0 + ih, A.alpha(colors[2], A.fade))
+    local lit, dark = A.alpha(colors[1], A.fade), A.alpha(colors[2], A.fade)
+    dl:rect_gradient(x0, y0, x0 + fw, y0 + ih, lit, lit, dark, dark)
+    local rim = A.alpha(0x98ffffff, A.fade)
+    dl:rect_gradient(x0, y0, x0 + fw, y0 + ih * 0.45, rim, rim, 0x17ffffff, 0x17ffffff)
   end
 end
 
@@ -452,7 +566,7 @@ local COLORS = {
   { "tab", 0xe0142c39 }, { "tab_hovered", 0xf014535d }, { "table_header_bg", 0xe0142c39 },
   { "table_border_strong", 0xa063879e }, { "table_border_light", 0x50446878 },
   { "table_row_bg", 0x00000000 }, { "table_row_bg_alt", 0x18638798 }, { "plot_histogram", 0xff60ff9f },
-  { "drag_drop_target", 0xffd4d477 }, { "nav_cursor", 0xff6fd2e8 }, { "text_selected_bg", 0x80089ba3 },
+  { "drag_drop_target", 0xffffeb96 }, { "nav_cursor", 0xff77ecff }, { "text_selected_bg", 0x80089ba3 },
 }
 
 local VARS = 18
@@ -470,11 +584,11 @@ function A.push_style()
   ui.push_style_var("frame_border_size", 1)
   ui.push_style_var("grab_rounding", 3 * s)
   ui.push_style_var("scrollbar_rounding", 3 * s)
-  ui.push_style_var("scrollbar_size", (A.pad() and 12 or 9) * s)
+  ui.push_style_var("scrollbar_size", 11 * s)
   ui.push_style_var("tab_rounding", 4 * s)
   ui.push_style_var("window_padding", 12 * s, 10 * s)
-  ui.push_style_var("frame_padding", 8 * s, (A.pad() and 6 or 4) * s)
-  ui.push_style_var("item_spacing", 8 * s, (A.pad() and 6 or 5) * s)
+  ui.push_style_var("frame_padding", 8 * s, 4 * s)
+  ui.push_style_var("item_spacing", 8 * s, 5 * s)
   ui.push_style_var("item_inner_spacing", 6 * s, 4 * s)
   ui.push_style_var("cell_padding", 6 * s, 3 * s)
   ui.push_style_var("window_title_align", 0.5, 0.5)
@@ -490,14 +604,15 @@ local stack = {}
 
 function A.begin(title, opts, o)
   o = o or {}
-  A.s = A.k(title)
+  A.s = o.scale or A.k(title)
   A.fade = o.fade or 1
   A.push_style()
   A.font()
   opts = opts or {}
   opts.no_background = true
-  stack[#stack + 1] = { s = A.s, fade = A.fade }
+  opts.no_nav = not opts.menu
   local open = ui.begin_window(title, opts)
+  stack[#stack + 1] = { s = A.s, fade = A.fade, title = title, menu = opts.menu, open = open }
   if open and o.panel ~= false then
     local x, y = ui.window_pos()
     local w, h = ui.window_size()
@@ -505,14 +620,78 @@ function A.begin(title, opts, o)
     local top = o.header and 12 * A.s or 0
     A.panel(dl, x, y + top, x + w, y + h)
     if o.header then
-      A.tab(dl, x + 6 * A.s, y, o.header, 24 * A.s)
+      A.tab(dl, x + 6 * A.s, y, o.header, 24 * A.s, y + top)
       ui.dummy(1, 16 * A.s)
     end
   end
   return open
 end
 
+local frame, last, language = 0, {}
+local bars, tick = {}, 0
+local item_infos, skill_infos = {}, {}
+
+on("frame", function()
+  frame = frame + 1
+  tick = math.floor(ui.time() * 30)
+  for key, bar in pairs(bars) do
+    if bar.frame < frame - 1 then bars[key] = nil end
+  end
+  A.cursor_inline = false
+  if not ui.layout_mode() then layout_pad = nil end
+  if language ~= game.language then
+    language, item_infos, skill_infos = game.language, {}, {}
+  end
+end)
+
+function A.sheet(title, width, height)
+  local id = "Aero: " .. title
+  local sc = game.screen
+  local s = math.min(A.k(id), (sc.w - 12) / width, (sc.h - 12) / height)
+  local focus = last[id] ~= frame - 1
+  last[id] = frame
+  local x, y = A.at(0.5, title == "Personal" and settings.hotbar and 0.425 or 0.5)
+  ui.set_next_window_pos(x - width * s / 2, math.max(sc.y + 2, y - height * s / 2), "always")
+  ui.set_next_window_size(width * s, height * s, "always")
+  local opts = { no_title = true, no_resize = true, no_saved = true, menu = true, focus = focus, no_scroll = title == "Personal" }
+  if not A.begin(id, opts, { scale = s, panel = false }) then return false end
+  local dl = ui.draw_list()
+  x, y = ui.window_pos()
+  local w, h = ui.window_size()
+  A.nine(dl, "frame", x, y + 10 * s, x + w, y + h, 20 * s)
+  local right, bottom = x + w - 4 * s, y + h - 5 * s
+  dl:rect_gradient(x + 5 * s, y + 31 * s, right, y + 67 * s, 0x292a9cff, 0x3235e2fa, 0x0023a8ed, 0x000475ca)
+  dl:rect_gradient(x + 5 * s, bottom - 42 * s, right, bottom, 0x0023a8ed, 0x000475ca, 0x4010bccb, 0x361481d7)
+  for index = 1, 3 do
+    local cx = right - (13 + 42 * index) * s
+    local cy = bottom - (17 + index * index * 6) * s
+    local r = (index == 2 and 42 or 17) * s
+    dl:image("tex/bubble.png", cx - r, cy - r, cx + r, cy + r, 0x3878edff)
+  end
+  A.tab(dl, x + 7 * s, y + 2 * s, title:upper(), 27 * s, y + 10 * s)
+  ui.set_cursor_pos(12 * s, 38 * s)
+  return true
+end
+
+A.context = {}
+
 function A.finish()
+  local window = stack[#stack]
+  if window.open and not ui.layout_mode() and ui.begin_context() then
+    local title = window.title
+    ui.text_colored(A.C.cyan, (title:gsub("^Aero: ", "")))
+    ui.separator()
+    ui.set_next_item_width(200 * A.s)
+    local changed, scale = ui.slider("Scale", ui.layout_scale(title), 0.5, 3, "%.2fx")
+    if changed then ui.set_layout_scale(title, scale) end
+    if ui.menu_item("Reset position and scale") then ui.clear_layout(title) end
+    if not window.menu and ui.menu_item("Edit HUD") then ui.set_layout_mode(true) end
+    if A.context[title] then
+      ui.separator()
+      A.context[title]()
+    end
+    ui.end_context()
+  end
   ui.end_window()
   ui.pop_font()
   A.pop_style()
@@ -529,20 +708,106 @@ end
 
 -- ---------------------------------------------------------------- widgets
 
+-- Personal's three-part selection strip in XWINDOW.
+local function strip(dl, x, y, w, h, alpha)
+  local cap = math.min(16 * A.s, w / 2)
+  local tint = A.alpha(0xffffffff, alpha / 128 * A.fade)
+  window_icon(dl, x, y, cap, h, 96, 96, 16, 20, tint)
+  if w > 2 * cap then window_icon(dl, x + cap, y, w - 2 * cap, h, 112, 96, 16, 20, tint) end
+  window_icon(dl, x + w - cap, y, cap, h, 128, 96, 16, 20, tint)
+end
+
+local wings = {}
+local list_id
+
+local function feather(dl, x, y, h, alpha)
+  local s = A.s
+  local size = math.min((list_id and 16 or 20) * s, h)
+  local wx, wy = ui.window_pos()
+  local scope = stack[#stack].title
+  local reset = wings.window ~= scope or wings.list ~= list_id or wings.frame ~= frame - 1
+  wings.window, wings.list, wings.frame = scope, list_id, frame
+  local offset = (alpha > 96 and alpha / 10 or alpha / 12 - 4) * size / 20
+  local tx = math.max((list_id and 6 or 1) * s, x - wx - 0.58 * size + offset * 0.45)
+  local ty = math.max(s, y - wy - size / 2 + offset)
+  local dt = ui.delta_time() * 30
+  local lead, trail = 1 - (1 - 2 / 4.5) ^ dt, 1 - 0.15 ^ dt
+  for i = 5, 0, -1 do
+    local wing = wings[i]
+    if reset then
+      wing = { x = tx, y = ty }
+      wings[i] = wing
+    else
+      local px, py = tx, ty
+      if i > 0 then
+        local prev = wings[i - 1]
+        px = prev.x + (tx - prev.x) / (10 - i)
+        py = prev.y + (ty - prev.y) / (10 - i)
+      end
+      local k = i == 0 and lead or trail
+      wing.x, wing.y = wing.x + (px - wing.x) * k, wing.y + (py - wing.y) * k
+    end
+    local shade = 255 - 16 * i
+    local tint = A.alpha(0xff000000 | shade * 0x010101, A.fade * (i == 0 and 1 or (6 - i) / 16))
+    -- A solid strip touches the feather. Sample at texel centers.
+    window_icon(dl, wx + wing.x, wy + wing.y, size, size, 160.5, 48.5, 15, 15, tint)
+  end
+end
+
+-- DispSelectCursol pulses on 30 Hz ticks. Each previous row fades independently.
+local function selection(key, active)
+  local bar = bars[key]
+  if active and not (bar and bar.active) then
+    bar = { alpha = 128, tick = tick }
+    bars[key] = bar
+  end
+  if not bar then return 0 end
+  local a = bar.alpha
+  for _ = math.max(bar.tick + 1, tick - 37), tick do
+    if active then
+      a = a < 48 and 96 or a - math.max(1, (a - 32) // 16)
+    else
+      a = a - math.max(4, a // 8)
+      if a < 8 then bars[key] = nil return 0 end
+    end
+  end
+  bar.tick, bar.frame, bar.alpha, bar.active = tick, frame, a, active
+  return a
+end
+
+local function menu_item(id, w, h, selected, button)
+  local x, y = ui.cursor_screen_pos()
+  local left, top = ui.cursor_pos()
+  local window = stack[#stack]
+  local menu = window.menu
+  if menu then ui.push_style_color("nav_cursor", 0) end
+  local clicked = ui.invisible_button(id, w, h)
+  if menu then ui.pop_style_color() end
+  local mouse = input.last_device() == "mouse"
+  local hovered = ui.is_item_hovered() or not mouse and ui.is_item_focused()
+  local dl = ui.draw_list()
+  if button and not menu then
+    if selected then A.cursor(dl, x, y, x + w, y + h) else A.plate(dl, x, y, x + w, y + h, hovered) end
+  else
+    -- Repeated row IDs use their position in the list, independent of scrolling.
+    local key = table.concat({ window.title, list_id or "", id, left, top }, "/")
+    local active = hovered or not menu and selected and not mouse
+    local alpha = selection(key, active)
+    if button and not selected then A.plate(dl, x, y, x + w, y + h) end
+    if selected and not active then alpha = math.max(alpha, 64) end
+    if alpha > 0 then strip(dl, x, y, w, h, alpha) end
+    if active and wings.frame ~= frame then feather(dl, x, y, h, alpha) end
+  end
+  return clicked, hovered, x, y
+end
+
 -- A plate button (pad-navigable); returns clicked, hovered.
 -- o: { selected, icon = fn(dl, x0, y0, x1, y1), color, size }.
 function A.button(id, label, w, h, o)
   o = o or {}
   local s = A.s
-  local x, y = ui.cursor_screen_pos()
-  local clicked = ui.invisible_button(id, w, h)
-  local hovered = ui.is_item_hovered()
+  local clicked, hovered, x, y = menu_item(id, w, h, o.selected, true)
   local dl = ui.draw_list()
-  if o.selected then
-    A.cursor(dl, x, y, x + w, y + h)
-  else
-    A.plate(dl, x, y, x + w, y + h, hovered)
-  end
   local tx = x + w / 2
   if o.icon then
     local is = h - 8 * s
@@ -550,8 +815,9 @@ function A.button(id, label, w, h, o)
     tx = tx + is / 2 + 2 * s
   end
   if label and label ~= "" then
-    local size = o.size or 14
-    A.text(dl, tx, y + (h - size * s * 1.15) / 2, o.color or A.C.text, label, size, "center", true)
+    local size = o.size or 15
+    local space = w - (o.icon and h + 6 * s or 8 * s)
+    A.text(dl, tx, y + (h - size * s * 1.15) / 2, o.color or A.C.text, A.fit(label, space, size), size, "center", true)
   end
   return clicked, hovered
 end
@@ -560,7 +826,7 @@ end
 function A.icon_button(id, size, draw, active)
   local x, y = ui.cursor_screen_pos()
   local clicked = ui.invisible_button(id, size, size)
-  local hovered = ui.is_item_hovered()
+  local hovered = ui.is_item_hovered() or input.last_device() ~= "mouse" and ui.is_item_focused()
   local dl = ui.draw_list()
   if active then A.cursor(dl, x, y, x + size, y + size) else A.plate(dl, x, y, x + size, y + size, hovered) end
   draw(dl, x + size / 2, y + size / 2, size * 0.28)
@@ -569,16 +835,27 @@ end
 
 -- A list row; returns clicked, hovered (or pad-focused), x, y.
 function A.row(id, w, h, selected)
-  local x, y = ui.cursor_screen_pos()
-  local clicked = ui.invisible_button(id, w, h)
-  local hovered = ui.is_item_hovered()
-  local dl = ui.draw_list()
-  if selected then
-    A.cursor(dl, x, y, x + w, y + h)
-  elseif hovered then
-    A.cursor(dl, x, y, x + w, y + h, 0.45)
+  return menu_item(id, w, h, selected)
+end
+
+-- Keep room for the feather inside the child clip. Only visible rows need item data.
+function A.scroll(id, list, width, rows, draw, target, stride)
+  local inset = 17 * A.s
+  stride = stride or 35 * A.s
+  local first, last, focus = ui.begin_list("##list" .. id, width, rows, #list, stride, target)
+  local w = ui.content_region_avail() - inset
+  local chosen
+  list_id = id
+  for index = first, last do
+    ui.set_cursor_pos(inset, (index - 1) * stride)
+    ui.push_id(index)
+    if index == focus then ui.focus_next() end
+    if draw(list[index], index, w, stride - 5 * A.s) then chosen = list[index] end
+    ui.pop_id()
   end
-  return clicked, hovered, x, y
+  list_id = nil
+  ui.end_child()
+  return chosen
 end
 
 -- A fixed-size window's footer, pinned to the bottom: the hints, then the cursor placed for
@@ -587,13 +864,21 @@ function A.footer(hints, bw)
   local s = A.s
   local _, wh = ui.window_size()
   local _, cy = ui.cursor_pos()
-  ui.set_cursor_pos(12 * s, math.max(cy, wh - 46 * s))
+  ui.set_cursor_pos(12 * s, math.max(cy, wh - 48 * s))
   ui.separator()
-  A.hints(hints)
+  local controls = settings.context_hints and A.cursor_controls()
+  if controls and ui.content_region_avail() - bw >= 456 * s then
+    local x, y = ui.cursor_screen_pos()
+    A.draw_controls(ui.draw_list(), controls, x, y, s * 0.86)
+    ui.dummy(440 * s, 18 * s)
+    A.cursor_inline = true
+  else
+    A.hints(hints)
+  end
   ui.same_line()
   local avail = ui.content_region_avail()
-  if avail > bw then
-    ui.dummy(avail - bw - 4 * s, 1)
+  if avail > bw + 9 * s then
+    ui.dummy(avail - bw - 9 * s, 1)
     ui.same_line()
   end
 end
@@ -634,7 +919,7 @@ function A.tip_end()
 end
 
 function A.tip_title(text, color)
-  ui.push_font(settings.font, 17 * A.k())
+  ui.push_font(settings.font, 17 * A.s)
   ui.text_colored(color or A.C.cyan, text)
   ui.pop_font()
 end
@@ -655,8 +940,7 @@ function A.is_party(key)
 end
 
 function A.name_color(c)
-  if c.job and A.JOBS[c.job] then return A.JOBS[c.job].color end
-  return A.is_party(c.key) and A.C.text or 0xffffb0a0
+  return A.JOB_COLORS[c.job] or A.is_party(c.key) and A.C.text or 0xffffb0a0
 end
 
 function A.hp_colors(c)
@@ -681,10 +965,20 @@ function A.busy()
   return (m and not A.replaced[m.id]) or game.dialog ~= nil
 end
 
-A.replaced = {} -- menus Aero draws itself now (50_hub.lua, 65_gate.lua)
-A.open = {}     -- windows opened from the menu buttons
-A.can_target = input.target ~= nil
-A.hotbar = input.use_skill ~= nil -- (the online branch: the action bar uses skills and items without a menu)
+A.replaced = {}
+A.open = {}
+
+function A.menu(id, visible)
+  if (A.replaced[id] or false) == visible then return end
+  if visible then menu.replace(id) else menu.release(id) end
+  A.replaced[id] = visible
+end
+
+function A.act(action, ...)
+  local ok, reason = menu.act(action, ...)
+  if not ok then A.toast(reason or "Unavailable", A.C.bad) end
+  return ok
+end
 
 function A.place_name(p)
   p = p or game.place
@@ -696,8 +990,6 @@ function A.place_name(p)
 end
 
 -- Item and skill info, cached.
-local item_infos, skill_infos = {}, {}
-
 function A.item_info(category, id)
   local k = category .. ":" .. id
   if item_infos[k] == nil then item_infos[k] = game.item_info(category, id) or false end
@@ -712,8 +1004,8 @@ end
 -- Toasts (drawn by 80_alerts.lua).
 A.toasts = {}
 
-function A.toast(text, color)
-  if not settings.toasts then return end
-  table.insert(A.toasts, 1, { text = text, color = color or A.C.text, t = ui.time() })
+function A.toast(text, color, buttons)
+  if not settings.toasts or not text then return end
+  table.insert(A.toasts, 1, { text = text, color = color or A.C.text, t = ui.time(), buttons = buttons })
   while #A.toasts > 5 do table.remove(A.toasts) end
 end

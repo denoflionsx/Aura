@@ -59,6 +59,13 @@ public:
     // kRetailEventStatus + n.
     std::vector<signed char> eventStatus;
 
+    // Current stacks and skills, oldest first. Bag groups use the item category.
+    static constexpr int Storage = 16;
+    static constexpr int Skills = 32; // + character ID
+    std::vector<u32> acquisitionOrder;
+    void Record_Acquisition(int group, int id, bool present = true);
+    int Acquisition_Order(int group, int id) const;
+
     enum class ReadResult {
         Ok,
         Malformed, // truncated, bad magic or bad section counts
@@ -71,10 +78,13 @@ public:
     int Write(unsigned char* out, usize capacity) const;
     // Clears the extension unless the result is Ok.
     ReadResult Read(const unsigned char* in, usize size);
+
+private:
+    std::vector<u32> extraSections; // Optional data from other builds, e.g. Archipelago.
 };
 
-// Largest serialized extension the memory card code reads back.
-inline constexpr int kSaveExtensionMaxBytes = 0x4000;
+// Leave room for acquisition order even on saves with a full 16 KiB extension.
+inline constexpr int kSaveExtensionMaxBytes = 0x8000;
 
 extern ccSaveExtension saveExt;
 

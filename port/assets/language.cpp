@@ -232,6 +232,7 @@ void select_language(size_t index)
         }
     }
     auto& game = PC_Executable_Assets();
+    game.LanguageId = language.id.c_str();
     game.Language = language.layout;
     game.Credits = &language.credits;
     game.Word = [](const char* key) -> const char* {

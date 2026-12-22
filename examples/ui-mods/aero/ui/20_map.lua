@@ -1,5 +1,4 @@
--- A round minimap: the game's map picture (Vulkan only) zoomed round Kite, its marks, the party
--- and enemies, and Kite's arrow in place of the game's.
+-- Round minimap with the live picture, party, enemies and points of interest.
 
 local ICONS = {
   portal = 0xff40f0ff, object = 0xffffe070, up = 0xff7cf08a, down = 0xffff7a6a, place = 0xfff4fbff, dungeon = 0xffffa050,
@@ -16,16 +15,19 @@ local function tip_for(ic)
 end
 
 on("frame", function()
-  A.map_under = nil
-  if not settings.minimap then
+  local map = settings.minimap and A.in_world() and game.map
+  -- Request the live texture. Leave the game's map intact until it arrives.
+  local ready = map and ui.draw_list("background"):map_image(0, 0, 1, 1, 0)
+  if ready then
+    hud.hide("minimap")
+    hud.hide("map_arrow")
+  else
     hud.show("minimap")
     hud.show("map_arrow")
-    return
+    if not (settings.minimap and ui.layout_mode() and A.in_world()) then return end
   end
-  hud.hide("minimap")
-  hud.hide("map_arrow")
-  local map = A.in_world() and game.map
-  if not map and not (ui.layout_mode() and A.in_world()) then return end
+  local m = menu.current()
+  if not ui.layout_mode() and game.dialog and not (m and m.id == "personal") then return end
   local title = "Aero: map"
   local x, y = A.at(0.988, 0.035)
   ui.set_next_window_pos(x, y, "always", 1, 0)
@@ -35,7 +37,15 @@ on("frame", function()
     local r = size / 2
     local dl = ui.draw_list()
     local x0, y0 = ui.cursor_screen_pos()
-    local cx, cy = x0 + r + 4 * s, y0 + 26 * s + r
+    local cx, cy = x0 + r + 4 * s, y0 + 33 * s + r
+    local name, server = A.place_name()
+    if not map then name, server = "Map", "" end
+    local outer = r + 7 * s
+    local cap = math.min(outer * 0.94, math.max(outer * 0.56, 78 * s))
+    local font = math.min(15, 16 * cap / math.max(1, A.width(name, 15 * s)))
+    local bottom = cy - math.sqrt(outer * outer - cap * cap) + 6 * s
+    dl:image("tex/map_title.png", cx - cap, y0, cx + cap, bottom)
+    A.text(dl, cx, y0 + (13 - font / 2) * s, A.C.text, name, font, "center")
     -- 1/zoom of the picture round Kite, kept inside it.
     local half = 0.5 / settings.map_zoom
     local ku, kv = 0.5, 0.5
@@ -48,14 +58,10 @@ on("frame", function()
     end
     local function inside(px, py, m) return (px - cx) ^ 2 + (py - cy) ^ 2 <= (r - (m or 0)) ^ 2 end
     dl:circle_filled(cx, cy, r, 0xf0061826, 64)
-    local pictured = false
-    if map then
+    if ready then
       A.circle_strips(cx, cy, r, u0, v0, u1, v1, function(xa, ya, xb, yb, ua, va, ub, vb)
-        if dl:map_image(xa, ya, xb, yb, nil, ua, va, ub, vb) then pictured = true end
+        dl:map_image(xa, ya, xb, yb, nil, ua, va, ub, vb)
       end, 36)
-    end
-    if map and not pictured then
-      A.text(dl, cx, cy + r * 0.35, A.C.faint, "(no picture with this renderer)", 11, "center", true)
     end
     local mx, my = ui.mouse_pos()
     local hovered = ui.is_window_hovered() and inside(mx, my)
@@ -118,10 +124,6 @@ on("frame", function()
     if map and map.explored and #map.explored > 0 then
       A.text(dl, cx, cy + r - 22 * s, A.C.dim, #map.explored .. " rooms", 11, "center")
     end
-    local name, server = A.place_name()
-    if not map then name, server = "Map", "" end
-    local tw = A.width(name, 14 * s) + 12 * s + 22 * s
-    A.tab(dl, cx - tw / 2, y0, name, 22 * s, false)
     local bs = 22 * s
     local wx, wy = ui.window_pos()
     for i, d in ipairs({ { "+", 0.3 }, { "-", -0.3 } }) do
@@ -139,7 +141,6 @@ on("frame", function()
     local _, ty = ui.cursor_screen_pos()
     A.text(ui.draw_list(), cx, ty, A.C.dim, server ~= "" and server or " ", 12, "center", true)
     ui.dummy(size + 8 * s, 16 * s)
-    A.map_under = { cx, ty + 22 * s } -- (the menu buttons go here)
     if tip and A.tip_begin() then
       ui.text(tip)
       A.tip_end()

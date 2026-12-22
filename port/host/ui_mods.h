@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+namespace ps2 {
+struct PadState;
+}
+
 namespace host::ui_mods {
 
 // The mods' scripts are loaded (again, when asked or when the mods folder changes) and their
@@ -40,23 +44,17 @@ void toggle_layout();
 // BeginMainMenuBar.
 void draw_menu();
 // Mods' hotkeys (input.bind): a key pressed (SDL scancode, SDL_Keymod; typing: a text box has the
-// keyboard). True when the Mods window's rebinding took it (nothing else should act on it). While
-// that waits for a key, the game sees no keys. draw_hotkeys: the Mods window's rows for one mod.
+// keyboard). True when rebinding or live navigation took it. The game sees no keys while rebinding.
 bool hotkey_key(int sc, int mods, bool repeat, bool typing);
 bool hotkey_capturing();
 void draw_hotkeys(const std::string& mod);
 // A UI mod draws the game's open menu itself (menu.replace): the pad and the mouse go to its
 // windows, not to the hidden game menu (input.cpp).
 bool menu_takes_pad();
-// The player's Cancel button (the game's assignment, in the host's pad bits), or 0.
-uint16_t cancel_button();
-// While a replaced tutorial (menus 75-85) waits for OK or Action (game.tutorial step "press"),
-// that button's pad bits: its press goes through to the game as well (request 45). 0 otherwise.
-uint16_t tutorial_button();
-// ... and while it waits on a "choose" step (a row, then OK), the OK button's pad bits: its press
-// does the step as menu.act("tutorial") does (tutorial_choose: the wanted row, then OK; request 45b).
-uint16_t tutorial_choose_button();
-void tutorial_choose();
+// Live panels keep movement and take the right stick only for scrollable details.
+bool live_navigation();
+void navigation_frame();
+void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked);
 bool in_layout();
 void reset_layout(const std::string& mod);
 

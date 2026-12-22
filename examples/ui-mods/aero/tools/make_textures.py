@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Draws ui/tex/*.png in pure Python: python3 tools/make_textures.py
-
-Shapes and colours sampled from the game's screens: steel-teal windows, scanline tabs with slats,
-the teal row cursor, the party panel's name tube, portrait ring, navy plates and black plates.
-"""
+"""Generate Aero textures in ui/tex. No dependencies."""
 import math
 import os
 import struct
@@ -11,11 +7,12 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "ui", "tex")
-SS = 4  # samples per pixel, each way
+SS = 2  # samples per pixel, each way
 
 
-def png(path, w, h, px):
+def png(path, image):
     """px: a list of (r, g, b, a) 0-255, rows top first."""
+    w, h, px = image
     raw = bytearray()
     for y in range(h):
         raw.append(0)
@@ -70,15 +67,16 @@ def rounded_sd(x, y, w, h, r):
     return math.hypot(ox, oy) + min(max(qx, qy), 0) - r
 
 
-def render(w, h, shade):
+def render(w, h, shade, scale=3):
     """shade(x, y) -> (r, g, b, a) for a point (sub-pixel); averaged over SS*SS samples."""
+    w, h = w * scale, h * scale
     px = []
     for y in range(h):
         for x in range(w):
             acc = [0.0, 0.0, 0.0, 0.0]
             for sy in range(SS):
                 for sx in range(SS):
-                    c = shade(x + (sx + 0.5) / SS, y + (sy + 0.5) / SS)
+                    c = shade((x + (sx + 0.5) / SS) / scale, (y + (sy + 0.5) / SS) / scale)
                     a = c[3] / 255
                     acc[0] += c[0] * a
                     acc[1] += c[1] * a
@@ -89,68 +87,74 @@ def render(w, h, shade):
                 px.append((acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3], acc[3] / n * 255))
             else:
                 px.append((0, 0, 0, 0))
-    return px
+    return w, h, px
 
 
 # ---------------------------------------------------------------- the game's colours
 
-BODY_TOP, BODY_BOTTOM = (22, 52, 66), (30, 57, 68)
-EDGE_LIGHT = (99, 135, 158)    # the soft line along a window's top
+BODY_TOP, BODY_BOTTOM = (11, 54, 82), (2, 21, 39)
+EDGE_LIGHT = (164, 237, 255)    # the soft line along a window's top
 EDGE_DARK = (4, 34, 53)        # its outline
-SCAN_LIGHT, SCAN_DARK = (41, 69, 85), (20, 44, 57)
-HEAD_LINE = (111, 148, 169)
-CURSOR_FILL, CURSOR_EDGE = (20, 83, 93), (8, 155, 163)
-PLATE, PLATE_BEVEL, PLATE_OUT = (10, 46, 67), (123, 159, 180), (2, 28, 44)
+SCAN_LIGHT, SCAN_DARK = (10, 158, 190), (0, 121, 158)
+HEAD_LINE = (188, 254, 255)
+CURSOR_FILL, CURSOR_EDGE = (0, 133, 161), (78, 247, 255)
+PLATE, PLATE_BEVEL, PLATE_OUT = (6, 63, 94), (98, 188, 221), (2, 28, 44)
 SLOT_RIM, SLOT_RIM_DARK = (68, 104, 125), (35, 70, 87)
 
 
-def panel(w, h, r):
+def panel(w, h, r, header=False):
     def shade(x, y):
         d = rounded_sd(x, y, w, h, r)
         if d > 0:
             return (0, 0, 0, 0)
-        c = mix(BODY_TOP, BODY_BOTTOM, y / h) + (222,)
-        # The soft light line along the top (three pixels, brightest in the middle), as the game's.
-        if 1.0 <= y < 4.0 and d < -1.0:
-            k = 1 - abs(y - 2.5) / 1.5
-            c = over(c, EDGE_LIGHT + (255 * (0.55 + 0.45 * k),))
-        if d > -1.0:
-            c = EDGE_DARK + (240,)
+        if d > -1:
+            return (1, 17, 31, 235)
+        if d > -2:
+            return mix(EDGE_LIGHT, (32, 118, 156), y / h) + (190,)
+        c = mix(BODY_TOP, BODY_BOTTOM, y / h) + (226,)
+        if header and y < 20:
+            c = (33, 80, 104, 239) if int(y) % 2 else (8, 38, 58, 246)
+            if y > 18.8:
+                c = (106, 173, 202, 235)
+        if y < 6:
+            c = over(c, (167, 235, 255, 195 * max(0, 1 - abs(y - 3) / 3)))
+        if y > h - 10:
+            c = over(c, (43, 151, 200, 180 * max(0, 1 - abs(y - h + 4) / 6)))
+        if d > -5:
+            c = over(c, (8, 55, 85, 128 * (d + 5) / 3))
         return c
 
     return render(w, h, shade)
 
 
-def scanlines(x, y, top_line=True):
+def scanlines(y):
     c = (SCAN_LIGHT if int(y) % 2 == 0 else SCAN_DARK) + (238,)
-    if top_line and 1.0 <= y < 4.0:
+    if y < 11:
+        c = over(c, (217, 255, 255, 100 - y * 6))
+    if 1 <= y < 4:
         k = 1 - abs(y - 2.5) / 1.5
         c = over(c, HEAD_LINE + (255 * (0.5 + 0.5 * k),))
     return c
 
 
 def tab(w, h, slant):
-    # Rounded at the top left, its right end slanted down to the right (the Items window's tab).
     def shade(x, y):
-        right = w - slant + slant * (y / h)  # (the slant: wider at the bottom)
+        right = w - slant + slant * (y / h)
         if x > right or rounded_sd(x, y, w + 20, h + 20, 6) > 0:
             return (0, 0, 0, 0)
-        c = scanlines(x, y)
-        if right - x < 1.2 or x < 1.0:
-            c = EDGE_DARK + (230,)
-        return c
+        return EDGE_DARK + (230,) if right - x < 1.2 or x < 1 else scanlines(y)
 
     return render(w, h, shade)
 
 
 def slats(w, h, n=4):
     # Slanted bars, each a light top and a darker body (the marks beside the Items tab).
-    pitch = w / n
+    pitch = (w - h * 0.35) / (n - 0.45)
 
     def shade(x, y):
         xs = x - (h - y) * 0.35  # (leaning right)
         k = xs % pitch
-        if k > pitch * 0.55 or xs < 0:
+        if k > pitch * 0.55 or xs < 0 or xs >= n * pitch:
             return (0, 0, 0, 0)
         c = mix((60, 110, 135), (14, 46, 64), y / h) + (235,)
         if y < 2.5:
@@ -162,12 +166,19 @@ def slats(w, h, n=4):
     return render(w, h, shade)
 
 
+def glass(fill, t):
+    c = mix(fill, (0, 21, 47), t * 0.6) + (242,)
+    if t < 0.45:
+        return over(c, (199, 249, 255, 95 - 150 * t))
+    return over(c, (0, 238, 244, 160 * (t - 0.45) ** 2))
+
+
 def cursor(w, h, r):
     def shade(x, y):
         d = rounded_sd(x, y, w, h, r)
         if d > 0:
             return (0, 0, 0, 0)
-        c = CURSOR_FILL + (225,)
+        c = glass(CURSOR_FILL, y / h)
         if d > -1.3:
             c = CURSOR_EDGE + (255,)
         return c
@@ -180,7 +191,7 @@ def plate(w, h, r, fill=PLATE, bevel=PLATE_BEVEL):
         d = rounded_sd(x, y, w, h, r)
         if d > 0:
             return (0, 0, 0, 0)
-        c = mix(fill, tuple(v * 0.75 for v in fill), y / h) + (238,)
+        c = glass(fill, y / h)
         if -2.4 < d <= -1.0:  # the steel bevel: bright along the top and left, dim along the bottom
             lit = 1.0 if y < h * 0.5 else 0.35
             c = over(c, bevel + (220 * lit,))
@@ -196,7 +207,7 @@ def slot(w, h, r):
         d = rounded_sd(x, y, w, h, r)
         if d > 0:
             return (0, 0, 0, 0)
-        c = (0, 0, 0, 232)
+        c = mix((1, 7, 14), (6, 31, 46), y / h) + (238,)
         if d > -2.2:
             c = mix(SLOT_RIM, SLOT_RIM_DARK, y / h) + (255,)
         if d > -0.9:
@@ -206,25 +217,27 @@ def slot(w, h, r):
     return render(w, h, shade)
 
 
-def namebar(w, h, r):
-    # The name's tube: a vertical ramp sampled from the game's panel, square at the left (it grows
-    # out of the portrait's ring), rounded at the right.
+def namebar():
+    # The left end sweeps around the portrait at (48, 62).
     stops = [(0.0, (1, 46, 74)), (0.12, (1, 58, 95)), (0.2, (3, 105, 153)), (0.28, (61, 174, 237)),
              (0.34, (132, 212, 254)), (0.42, (88, 199, 251)), (0.5, (11, 132, 193)), (0.62, (0, 120, 160)),
              (0.8, (0, 150, 178)), (0.92, (0, 118, 126)), (1.0, (0, 92, 100))]
 
     def shade(x, y):
-        # (a rectangle whose right end is a half circle)
-        if x > w - r:
-            if math.hypot(x - (w - r), y - h / 2) > r:
-                return (0, 0, 0, 0)
-        c = ramp(stops, y / h) + (245,)
-        edge = math.hypot(x - (w - r), y - h / 2) if x > w - r else min(y, h - y)
-        if (x > w - r and edge > r - 1.1) or (x <= w - r and edge < 1.0):
-            c = (1, 34, 55, 245)
-        return c
+        top = 62 - math.hypot(min(x - 48, 0) * 62 / 48, y - 62)
+        bottom = math.hypot(x - 48, y - 62) - 41
+        if x >= 48:
+            bottom = min(bottom, 27 - y)
+        edge = min(top, bottom)
+        if x > 240:
+            edge = min(edge, -rounded_sd(x + 0.38 * y, y, 270, 27, 6))
+        if edge < 0:
+            return (0, 0, 0, 0)
+        c = ramp(stops, top / (top + bottom))
+        c = mix(EDGE_DARK, c, (edge - 0.9) / 0.8)
+        return c + (250 * min(1, (62 - y) / 15),)
 
-    return render(w, h, shade)
+    return render(270, 62, shade, 4)
 
 
 def ring(size, width):
@@ -241,14 +254,15 @@ def ring(size, width):
         # Lit from the top left, as the game's portrait frame is: navy, a steel band, a dark rim.
         ang = math.atan2(y - c0, x - c0)
         light = 0.5 + 0.5 * math.cos(ang + math.pi * 0.75)
-        c = mix((1, 46, 74), (8, 62, 87), light) + (250,)
-        if 0.2 < u < 0.45:
-            c = over(c, mix(PLATE_BEVEL, (180, 220, 240), light) + (200,))
-        if u > 0.88:
-            c = (1, 24, 39, 250)
-        return c
+        c = mix((0, 33, 63), (9, 89, 118), light * u)
+        if 0.15 < u < 0.59:
+            strength = max(0, 1 - abs(u - 0.36) / 0.23)
+            c = mix(c, mix((27, 150, 193), (199, 250, 255), light), strength ** 0.55)
+        if u > 0.85:
+            c = (1, 24, 39)
+        return c + (250,)
 
-    return render(size, size, shade)
+    return render(size, size, shade, 2)
 
 
 def orb(size, grey=False):
@@ -291,25 +305,76 @@ def glow(size):
     return render(size, size, shade)
 
 
+def map_title():
+    # Drawn behind the map. The rim cuts the lower arc.
+    def shade(x, y):
+        u = abs(x - 80) / 80
+        t = y - 72 * u ** 5
+        if t < 0:
+            return (0, 0, 0, 0)
+        if t < 1.6:
+            return EDGE_DARK + (250,)
+        if t < 3.8:
+            return mix(HEAD_LINE, (33, 138, 180), u) + (255,)
+        c = mix((10, 109, 154), (1, 34, 58), min(t / 29, 1)) + (244,)
+        return over(c, (138, 251, 255, max(0, 116 - t * 7))) if t < 15 else c
+
+    return render(160, 72, shade, 4)
+
+
+def buttons():
+    # Round face, shoulder, stick, four directions and the whole D-pad.
+    def shade(x, y):
+        cell = int(x / 16)
+        shoulder = cell in (1, 2)
+        x = x - 32 if shoulder else x % 16 - 8
+        y -= 6.5
+
+        def edge(dy):
+            if cell == 3:
+                return math.hypot(x / 7, dy / 5.6) - 1
+            if cell == 8:
+                return min(max(abs(x) - 2.45, abs(dy) - 6.1), max(abs(x) - 7.4, abs(dy) - 2.15))
+            if 4 <= cell <= 7:
+                u, v = ((x, dy), (dy, x), (-x, dy), (-dy, x))[cell - 4]
+                return max(u + abs(v) * 0.68 - 7.4, rounded_sd(x + 7, dy + 6, 14, 12, 2))
+            return math.hypot(max(0, abs(x) - (8 if shoulder else 0)) / 7.6, dy / 6.1) - 1
+
+        if edge(y) < 0:
+            return mix((68, 68, 70), (48, 47, 50), (y + 6) / 12) + (255,)
+        if cell == 3:
+            if abs(x) < 2.6 and 0 < y < 7.8 or math.hypot(x / 5.2, (y - 7.1) / 2.1) < 1:
+                return (36, 35, 39, 255)
+        elif 0 <= y and edge(max(0, y - 3)) < 0:
+            gleam = math.exp(-((x / (4 if shoulder else 2) + 1.32) ** 2))
+            return mix((27, 26, 30), (167, 165, 166), gleam) + (255,)
+        return (0, 0, 0, 0)
+
+    return render(144, 16, shade, 4)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    out = [
-        ("panel.png", 64, 64, panel(64, 64, 6)),
-        ("tab.png", 96, 24, tab(96, 24, 20)),
-        ("slats.png", 32, 24, slats(32, 24)),
-        ("cursor.png", 32, 24, cursor(32, 24, 3)),
-        ("plate.png", 32, 24, plate(32, 24, 4)),
-        ("plate_hot.png", 32, 24, plate(32, 24, 4, fill=(20, 83, 103), bevel=(160, 210, 230))),
-        ("slot.png", 32, 24, slot(32, 24, 4)),
-        ("namebar.png", 96, 32, namebar(96, 32, 16)),
-        ("ring.png", 256, 256, ring(256, 20)),
-        ("orb.png", 64, 64, orb(64)),
-        ("bubble.png", 64, 64, orb(64, grey=True)),
-        ("glow.png", 64, 64, glow(64)),
-    ]
-    for name, w, h, px in out:
-        png(os.path.join(OUT, name), w, h, px)
-        print("wrote", name, w, "x", h)
+    out = {
+        "panel": panel(64, 64, 10),
+        "frame": panel(64, 64, 9, header=True),
+        "buttons": buttons(),
+        "map_title": map_title(),
+        "tab": tab(96, 24, 20),
+        "slats": slats(38, 24),
+        "cursor": cursor(32, 24, 3),
+        "plate": plate(32, 24, 6),
+        "plate_hot": plate(32, 24, 6, fill=(0, 114, 150), bevel=(152, 249, 252)),
+        "slot": slot(32, 24, 4),
+        "namebar": namebar(),
+        "ring": ring(256, 20),
+        "orb": orb(64),
+        "bubble": orb(64, grey=True),
+        "glow": glow(64),
+    }
+    for name, image in out.items():
+        png(os.path.join(OUT, name + ".png"), image)
+        print("wrote", name, image[0], "x", image[1])
 
 
 if __name__ == "__main__":

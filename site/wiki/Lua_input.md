@@ -23,7 +23,7 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 | `input.use_item(category, id [, key])` → `bool` | The same for an item Kite carries (the item menu's use). A tool goes through the item menu's own use, as `menu.act("use_item")` (so only when the Personal menu could open: out of battle, no menu open). |
 | `input.button(action)` → `string` or nil | The pad button the player gave an action (`"map"` gives `"select"`), or nil without a scene. |
 | `input.bindings(name)` → `{ keys, mouse, wheel, pad }` or nil | What the controls put on a pad button, or on a game action's button (`"ok"`: nil while there's no scene), as they are now (changes in the Controller window too). Each a list of names: `keys` as SDL names them (`"F"`, `"Return"`, `"PageDown"`), `mouse` (`"left"`, `"middle"`, `"right"`, `"x1"`, `"x2"`), `wheel` (`"up"`, `"down"`), `pad` (SDL's gamepad names: `"a"`, `"leftshoulder"`, `"righttrigger"`, `"leftx-"`). |
-| `input.last_device()` → `device, pad_type` | The kind of input the player used last: `"keyboard"`, `"mouse"` or `"pad"` (nil before any), and the chosen gamepad's family: `"xbox"`, `"playstation"`, `"nintendo"`, `"other"` (nil without one). |
+| `input.last_device()` → `device, pad_type, cursor, source` | The kind of input the player used last: `"keyboard"`, `"mouse"` or `"pad"` (nil before any), and the chosen gamepad's family: `"xbox"`, `"playstation"`, `"nintendo"`, `"other"` (nil without one). The controller pointer reports `"mouse"` and sets `cursor` to true. Its source is `"stick"` or `"trackpad"`, otherwise nil. |
 | `input.buttons()`, `input.actions()` | The names below. |
 
 **Names:**
@@ -40,6 +40,49 @@ if ui.is_item_hovered() then ui.tooltip("Presses " .. (input.button("map") or "?
 
 The window holding such buttons must take the mouse, so leave out `no_inputs`. Clicks on it don't
 reach the game.
+
+## Controller chords and live panels
+
+In `on("frame")`, call `input.bind_pad(id, modifier, button)` each frame the binding applies.
+Use `l2`, `r2`, `l2+r2`, `r2+l2`, `l1` or `r1` with a different button from `cross`, `circle`, `square`, `triangle`,
+`left`, `right`, `up`, `down`, `l1`, `r1` or `start`. Pressing that button with the modifier down
+fires `on("hotkey")` once and allows one action. `input.pad_held(button)` reports the controller
+state for highlighting. On-screen pad buttons also support chords and use PlayStation prompts.
+Browsers report standard gamepads as `other`.
+
+Both triggers take priority over single triggers. Bind both orders for the same button to distinguish
+which trigger came first. A lone `l2+r2` binding accepts either order. Simultaneous presses start on
+the left. `input.pad_held("r2+l2")` and `input.pad_held("l2+r2")` always check order. Releasing
+one trigger makes the other the new first trigger. The HUD editor suspends chords and held states.
+
+An unused modifier sends a tap to the game on release. Bind `input.bind_pad(id, button)` with
+a single shoulder, trigger, `l3` or `r3` to handle its tap instead. A bound button loses its native hold action.
+
+Call `input.navigate()` each frame a live panel is open. The D-pad, arrows, OK, Enter and
+Space operate its widgets. Modified shortcuts such as Shift+Space still fire their hotkeys.
+The left stick and WASD still control movement. The right stick controls the camera unless a focused panel has scrollable details. Cancel, controller Back, Escape and Backspace send the panel's mod a `nav_cancel` hotkey. Chords and live
+navigation yield to native menus, cutscenes, dialogue, text entry and controller settings.
+In a replaced menu, call `input.navigate()` to handle Cancel with `nav_cancel` while a confirmation
+or slot picker is open. Otherwise Cancel closes the game menu. A focused replacement can use
+`input.bind_pad` alongside `input.navigate()` to capture a chord before ordinary navigation.
+
+```lua
+local panel, focus = false, false
+on("hotkey", function(id)
+  if id == "panel" then panel, focus = true, true end
+  if id == "nav_cancel" then panel = false end
+end)
+on("frame", function()
+  input.bind_pad("panel", "r2", "start")
+  if not panel then return end
+  input.navigate()
+  if ui.begin_window("Actions", { focus = focus }) then
+    if ui.button("Close") then panel = false end
+  end
+  ui.end_window()
+  focus = false
+end)
+```
 
 ## Hotkeys
 

@@ -1,104 +1,223 @@
--- A Buy/Sell panel beside the game's shop; counts step with buttons (pad-friendly).
+-- Shared controls for the interactions dispatched by 69_menus.lua.
+local I = {}
+A.interactions = I
+settings.default{ interactions = true }
 
-local S = { tab = 1, n = {}, page = 1 }
-
-local function trade(verb, item, n)
-  local ok, why = menu.act(verb:lower(), item, n)
-  if not ok then A.toast(verb .. ": " .. why, A.C.bad) end -- (done: 80_alerts.lua's toast)
+function I.step(ok, reason)
+  if not ok then A.toast(reason or "Not available", A.C.bad) end
 end
 
-local function stepper(k, max)
-  local s = A.s
-  local n = math.max(1, math.min(S.n[k] or 1, math.max(1, max)))
-  if A.button("##less", "-", 26 * s, 26 * s) then n = math.max(1, n - 1) end
-  ui.same_line(0, 2 * s)
-  local dl = ui.draw_list()
+function I.line(text, note, color)
+  local s, dl = A.s, ui.draw_list()
   local x, y = ui.cursor_screen_pos()
-  A.text(dl, x + 14 * s, y + 4 * s, A.C.number, tostring(n), 14, "center")
-  ui.dummy(28 * s, 26 * s)
-  ui.same_line(0, 2 * s)
-  if A.button("##more", "+", 26 * s, 26 * s) then n = math.min(math.max(1, max), n + 1) end
-  S.n[k] = n
-  return n
-end
-
-local function row(it, price, max, verb)
-  local s = A.s
-  local k = it.category .. ":" .. it.id
-  ui.push_id(k)
-  local x, y = ui.cursor_screen_pos()
-  local w = 380 * s
-  local dl = ui.draw_list()
-  ui.dummy(w, 30 * s)
-  local hovered = ui.is_item_hovered()
-  if hovered then
-    A.cursor(dl, x, y, x + w, y + 30 * s, 0.45)
-    A.item_tooltip(it.category, it.id, it.count)
+  local w = ui.content_region_avail()
+  if note then
+    A.text(dl, x + w, y, A.C.number, note, 14, "right", true)
+    w = w - A.width(note, 14 * s) - 10 * s
   end
-  A.item_icon(dl, it.category, x + 4 * s, y + 3 * s, x + 28 * s, y + 27 * s)
-  A.text(dl, x + 34 * s, y + 6 * s, A.C.text, it.name, 14, nil, true)
-  local gold = game.player and game.player.gold or 0
-  A.text(dl, x + 236 * s, y + 7 * s, (verb ~= "Buy" or gold >= price) and A.C.number or A.C.bad, A.short(price), 13, "right", true)
-  ui.same_line(x + 244 * s - ui.window_pos())
-  local n = stepper(k, max)
-  ui.same_line(0, 4 * s)
-  if A.button("##do", verb, 54 * s, 26 * s, { selected = true, size = 13 }) then trade(verb, it, n) end
-  ui.pop_id()
+  A.text(dl, x, y, color or A.C.cyan, A.fit(text, w, 14), 14, nil, true)
+  ui.dummy(1, 19 * s)
 end
 
-local function shop_window()
-  local shop = game.shop
-  local title = "Aero: merchant"
-  local x, y = A.at(0.988, 0.95)
-  ui.set_next_window_pos(x, y, "always", 1, 1)
-  if A.begin(title, { no_title = true, auto_resize = true, no_collapse = true, no_saved = true }, { header = "Merchant" }) then
+function I.row(w, label, note, selected, disabled, item, color)
+  local s, dl = A.s, ui.draw_list()
+  local clicked, over, x, y = A.row("##entry", w, 30 * s, selected)
+  local right = x + w - 8 * s
+  x = x + 8 * s
+  if item then
+    A.item_icon(dl, item.category, x, y + 3 * s, x + 24 * s, y + 27 * s)
+    x = x + 30 * s
+  end
+  if note then
+    A.text(dl, right, y + 7 * s, disabled and A.C.dim or A.C.number, note, 13, "right", true)
+    right = right - A.width(note, 13 * s) - 8 * s
+  end
+  local shown = A.fit(label, math.max(1, right - x), 14)
+  A.text(dl, x, y + 6 * s, disabled and A.C.faint or color or A.C.text, shown, 14, nil, true)
+  if over and input.last_device() then
+    if item then A.item_tooltip(item.category, item.id, item.count)
+    elseif shown ~= label then ui.tooltip(label) end
+  end
+  return clicked and not disabled
+end
+
+function I.list(id, items, rows, draw, width)
+  local state = I.state
+  width = width or ui.content_region_avail()
+  ui.begin_group(width)
+  if #items == 0 then
+    ui.text_disabled("Nothing here")
+    ui.dummy(width, 1)
+  else
+    I.long = I.long or #items > rows
+    local target = state.enter == id and (state.target or 1) or state.reset and 0 or nil
+    A.scroll(id, items, width, math.min(#items, rows), draw, target)
+    if state.enter == id then state.enter, state.target = nil, nil end
+    state.reset = nil
+  end
+  ui.end_group()
+end
+
+function I.ask(title, detail, action, ...)
+  local ok, reason = menu.can(action, ...)
+  if not ok then I.step(ok, reason); return end
+  I.state.ask = { title = title, detail = detail, action = action, args = { ... } }
+end
+
+function I.back()
+  local state = I.state
+  if not state then return false end
+  if state.ask then
+    state.ask = nil
+  elseif state.offer then
+    state.enter, state.target = "offers", state.index
+    state.index, state.offer = nil, nil
+  else
+    return false
+  end
+  return true
+end
+
+local function original()
+  if ui.menu_item("Original menu") then I.original = true end
+end
+
+function I.panel(title, width, height, draw)
+  local ask = I.state.ask
+  local shown = A.sheet(ask and "Confirm" or title, ask and 500 or width, ask and 228 or height)
+  if shown then
     local s = A.s
-    local gold = game.player and game.player.gold or 0
-    for i, name in ipairs({ "Buy", "Sell" }) do
-      if A.button("##tab" .. i, name, 90 * s, 28 * s, { selected = S.tab == i }) then S.tab = i; S.page = 1 end
-      ui.same_line(0, 4 * s)
-    end
-    local dl = ui.draw_list()
-    local tx, ty = ui.cursor_screen_pos()
-    A.text(dl, tx + 190 * s, ty + 5 * s, A.C.number, A.short(gold) .. " GP", 15, "right")
-    ui.dummy(190 * s, 28 * s)
-    local list = {}
-    if S.tab == 1 then
-      for _, it in ipairs(shop.items or {}) do list[#list + 1] = it end
+    if ask then
+      input.navigate()
+      I.line(ask.title, nil, A.C.number)
+      ui.text_wrapped(ask.detail)
+      A.footer({ { nil, "dpad", "Move" } }, 225 * s)
+      if A.button("##cancel", "Cancel", 100 * s, 28 * s) then I.state.ask = nil end
+      ui.same_line()
+      if A.button("##accept", "Confirm", 108 * s, 28 * s, { color = A.C.number }) then
+        I.state.ask = nil
+        if A.act(ask.action, table.unpack(ask.args)) then I.state.pending = ask.action end
+      end
     else
-      for _, it in ipairs(game.items) do
-        local info = A.item_info(it.category, it.id)
-        if it.category ~= 15 and info and (info.sell_price or 0) > 0 then list[#list + 1] = it end
-      end
-    end
-    local per = A.pad() and 6 or 8
-    local pages = math.max(1, math.ceil(#list / per))
-    S.page = math.min(S.page, pages)
-    for i = (S.page - 1) * per + 1, math.min(#list, S.page * per) do
-      local it = list[i]
-      if S.tab == 1 then
-        local price = it.price or 0
-        row(it, price, price > 0 and gold // price or 9, "Buy")
+      I.shoulders, I.long = nil, nil
+      draw()
+      A.context["Aero: " .. title] = original
+      local hints = { { "Click", "ok", "Choose" } }
+      if I.long then hints[#hints + 1] = { nil, { "left", "right" }, "Page" } end
+      if not (I.long and I.shoulders) then hints[#hints + 1] = { "Right click", "r3", "Menu" } end
+      if I.shoulders then hints[#hints + 1] = { nil, { "l1", "r1" }, I.shoulders } end
+      A.footer(hints, 148 * s)
+      if game.box then
+        if A.button("##leave", "Leave the find", 148 * s, 28 * s) then
+          I.ask("Leave the find?", game.box.item.name .. " will be left behind.", "box_leave")
+        end
       else
-        row(it, A.item_info(it.category, it.id).sell_price, it.count, "Sell")
+        if A.button("##back", "Back", 70 * s, 28 * s) and not I.back() then I.step(menu.back()) end
+        ui.same_line()
+        if A.button("##close", "Close", 70 * s, 28 * s) then menu.close() end
       end
     end
-    if #list == 0 then ui.text_disabled(S.tab == 1 and "Nothing for sale" or "Nothing to sell") end
-    if pages > 1 then
-      if A.button("##prev", "<", 34 * s, 24 * s) then S.page = math.max(1, S.page - 1) end
-      ui.same_line()
-      ui.text_disabled(S.page .. " / " .. pages)
-      ui.same_line()
-      if A.button("##next", ">", 34 * s, 24 * s) then S.page = math.min(pages, S.page + 1) end
-    end
-    ui.separator()
-    A.hints({ { "Click", "cross", S.tab == 1 and "Buy" or "Sell" }, { nil, "dpad", "Move" } })
   end
   A.finish()
+  return shown
 end
 
-on("frame", function()
-  if not settings.shop or not A.in_world() then return end
-  local m = menu.current()
-  if game.shop and m and m.id == "shop" then shop_window() end
-end)
+function I.owned(list, item)
+  for _, entry in ipairs(list) do
+    if A.same_item(entry, item) then return entry.count or 0 end
+  end
+  return 0
+end
+
+-- Every transfer starts with a row selection. Confirm shows the exact stack and price.
+local verbs = { buy = "Buy", sell = "Sell", deposit = "Deposit", withdraw = "Withdraw",
+                present = "Give", grunty_feed = "Feed", box_take = "Discard" }
+local traits = { "size", "smell", "crooked", "cruel", "iq", "pure" }
+
+local function growth(g, item, n)
+  local parts = {}
+  for _, k in ipairs(traits) do
+    local delta = item and item.effects[k] * n or 0
+    parts[#parts + 1] = k .. " " .. g.traits[k] .. (delta ~= 0 and string.format(" (%+d)", delta) or "")
+  end
+  return table.concat(parts, "   ")
+end
+
+function I.inventory(action)
+  local stock = action == "buy" and game.shop.items or action == "withdraw" and game.storage.items
+      or action == "grunty_feed" and game.grunty.foods or game.items
+  local verb, state = verbs[action], I.state
+  local gold = game.player and game.player.gold or 0
+  local shop = action == "buy" or action == "sell"
+  local box, grunty = action == "box_take", action == "grunty_feed"
+  local title = box and "Bag full" or grunty and "Feed Grunty" or action == "present" and "Present" or verb
+  return I.panel(title, 566, 520, function()
+    local s = A.s
+    if box then I.line("Make room for " .. game.box.item.name, "Bag full")
+    elseif grunty then I.line(game.grunty.name, "Lv " .. game.grunty.level .. "    Eaten " .. game.grunty.eaten)
+    elseif shop then I.line("Merchant    /    " .. game.shop.kind, A.short(gold) .. " GP")
+    elseif game.storage then I.line("Storage", #game.storage.items .. " / " .. game.storage.capacity .. " stored")
+    else I.line("Choose a present for your party member") end
+    local function price(item)
+      if action == "buy" then return item.price end
+      if action == "sell" then return (A.item_info(item.category, item.id) or {}).sell_price or 0 end
+    end
+    local sort = action == "buy" and "buy" or "stock"
+    local items = stock
+    if not grunty then
+      I.shoulders = "Category"
+      local filter = A.categories(A.bag_filters, state.filter or 1, 386 * s)
+      ui.same_line(0, 8 * s)
+      if A.sort_picker(sort) or filter ~= state.filter then
+        state.filter, state.index, state.n, state.reset = filter, nil, 1, true
+      end
+      items = A.filtered_items(stock, filter, sort)
+    end
+    local picked
+    I.list("stock", items, 7, function(it, index, width)
+      local unit = price(it)
+      local count = action == "buy" and I.owned(game.items, it) or it.count
+      local note = (unit and unit .. " GP    " or "") .. (action == "buy" and "Own " or "x") .. count
+      local ok, reason = menu.can(action, it, 1)
+      if not ok then note = reason end
+      if I.row(width, it.name, note, state.index == index, not ok, it) then
+        state.index, state.n = index, 1
+        picked = input.last_device() ~= "mouse"
+      end
+    end)
+    local it = items[state.index or 0]
+    if not it then
+      if grunty then I.line(growth(game.grunty)) end
+      return
+    end
+    local unit = price(it)
+    local max = action == "buy" and 99 or it.count
+    if action == "buy" or action == "withdraw" then max = math.min(max, 99 - I.owned(game.items, it)) end
+    if action == "deposit" then max = math.min(max, 99 - I.owned(game.storage.items, it)) end
+    if action == "buy" and unit > 0 then max = math.min(max, gold // unit) end
+    state.n = box and it.count or math.max(1, math.min(max, state.n))
+    local n = state.n
+    local total = unit and (unit * n) .. " GP" or nil
+    I.line(it.name, total or "x" .. n)
+    if not box then
+      if grunty then I.line(growth(game.grunty, it, n)) end
+      if A.button("##less", "-", 35 * s, 30 * s) then state.n = math.max(1, n - 1) end
+      ui.same_line()
+      ui.text("x" .. n)
+      ui.same_line()
+      if A.button("##more", "+", 35 * s, 30 * s) then state.n = math.min(max, n + 1) end
+      ui.same_line()
+      if A.button("##max", "Max", 55 * s, 30 * s) then state.n = max end
+      ui.same_line()
+    end
+    if picked and max > 0 then ui.focus_next() end
+    if max <= 0 then ui.text_colored(A.C.bad, action == "buy" and unit > gold and "Not enough GP" or "Full")
+    elseif A.button("##apply", verb, 148 * s, 30 * s, { selected = true }) then
+      local prompt = verb .. " " .. n .. " x " .. it.name .. "?"
+      local detail = box and "All of this stack will be lost. Take " .. game.box.item.name .. " instead."
+          or total and total .. " total" or grunty and growth(game.grunty, it, n)
+          or action == "present" and "Give this to your party member." or action == "deposit" and "Move to storage." or "Move to your bag."
+      I.ask(prompt, detail, action, it, n)
+    end
+  end)
+end

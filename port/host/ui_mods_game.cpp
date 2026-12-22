@@ -9,6 +9,7 @@
 #include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -198,6 +199,25 @@ int l_item_info(lua_State* L)
 
 namespace {
 
+void Push_Items(lua_State* L, const imoq_ui_item* items, int count, bool inventory)
+{
+    lua_createtable(L, count, 0);
+    for (int index = 0; index < count; index++) {
+        const auto& item = items[index];
+        lua_createtable(L, 0, inventory ? 6 : 5);
+        set_str(L, "name", item.name);
+        set_int(L, "category", item.category);
+        set_int(L, "id", item.id);
+        set_int(L, "acquired", item.acquired);
+        set_int(L, "count", item.count);
+        if (inventory) {
+            set_bool(L, "usable", item.usable != 0);
+        }
+        lua_rawseti(L, -2, index + 1);
+    }
+    lua_setfield(L, -2, "items");
+}
+
 // One item as game.shop lists it: what game.item_info gives, its price the shop's.
 void push_shop_item(lua_State* L, int code)
 {
@@ -232,29 +252,41 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
     }
     if (s.menu_type >= 0 && (s.menu_root == 28 || s.menu_type == 28)) {
         static const char* servers[] = { "Delta", "Theta", "Lambda", "Sigma", "Omega" };
-        lua_createtable(L, 0, 5);
+        lua_createtable(L, 0, 7);
         set_int(L, "server", s.gate_server);
         set_str(L, "server_name", s.gate_server >= 0 && s.gate_server < 5 ? servers[s.gate_server] : "?");
+        lua_createtable(L, 3, 0); // words and word_ids use the same column and row.
         lua_createtable(L, 3, 0);
-        for (int col = 0; col < 3; col++) {
+        for (int column = 0; column < 3; column++) {
             lua_newtable(L);
-            for (int k = 0, n = 0; k < s.gate_word_count && k < 200; k++) {
-                if (s.gate_words[k].column == col) {
-                    lua_pushstring(L, s.gate_words[k].text);
-                    lua_rawseti(L, -2, ++n);
+            lua_newtable(L);
+            int row = 0;
+            for (int index = 0; index < s.gate_word_count && index < 200; index++) {
+                const auto& word = s.gate_words[index];
+                if (word.column == column) {
+                    lua_pushstring(L, word.text);
+                    lua_rawseti(L, -3, ++row);
+                    lua_pushinteger(L, word.id);
+                    lua_rawseti(L, -2, row);
                 }
             }
-            lua_rawseti(L, -2, col + 1);
+            lua_rawseti(L, -3, column + 1);
+            lua_rawseti(L, -3, column + 1);
         }
+        lua_setfield(L, -3, "word_ids");
         lua_setfield(L, -2, "words");
-        auto triples = [&](const char (*rows)[3][24], int count, const char* field, const char (*notes)[160] = nullptr) {
+        auto triples = [&](const char (*rows)[3][24], const short (*ids)[3], int count, const char* field, const char (*notes)[160] = nullptr) {
             lua_createtable(L, count, 0);
             for (int k = 0; k < count; k++) {
+                lua_createtable(L, 3, notes ? 2 : 1);
                 lua_createtable(L, 3, 0);
-                for (int w = 0; w < 3; w++) {
-                    lua_pushstring(L, rows[k][w]);
-                    lua_rawseti(L, -2, w + 1);
+                for (int index = 0; index < 3; index++) {
+                    lua_pushstring(L, rows[k][index]);
+                    lua_rawseti(L, -3, index + 1);
+                    lua_pushinteger(L, ids[k][index]);
+                    lua_rawseti(L, -2, index + 1);
                 }
+                lua_setfield(L, -2, "ids");
                 if (notes && notes[k][0]) {
                     set_str(L, "note", notes[k]);
                 }
@@ -262,8 +294,8 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
             }
             lua_setfield(L, -2, field);
         };
-        triples(s.gate_records, s.gate_record_count < 20 ? s.gate_record_count : 20, "recent");
-        triples(s.gate_events, s.gate_event_count < 64 ? s.gate_event_count : 64, "events", s.gate_event_notes);
+        triples(s.gate_records, s.gate_record_ids, std::min<int>(s.gate_record_count, 20), "recent");
+        triples(s.gate_events, s.gate_event_ids, std::min<int>(s.gate_event_count, 64), "events", s.gate_event_notes);
         lua_newtable(L); // (Other Servers: the root towns Kite may warp to now)
         for (int k = 0, n = 0; k < 5; k++) {
             if (s.gate_towns >> k & 1) {
@@ -309,6 +341,7 @@ void push_party_menu(lua_State* L, const imoq_ui_char& c)
         if (c.skills[k] > 0 && imoq_ui_skill_info_get(c.skills[k], &si)) {
             lua_createtable(L, 0, 5);
             set_int(L, "id", c.skills[k]);
+            set_int(L, "acquired", c.skill_acquired[k]);
             set_str(L, "name", si.name);
             set_int(L, "sp_cost", si.cost);
             set_str(L, "kind", skill_kind(c.skills[k], si.type));
@@ -783,17 +816,7 @@ void build_npcs(lua_State* L, const imoq_ui_state& s)
 
 void build_items(lua_State* L, const imoq_ui_state& s)
 {
-    lua_createtable(L, s.item_count, 0);
-    for (int i = 0; i < s.item_count && i < IMOQ_UI_ITEMS; i++) {
-        lua_createtable(L, 0, 4);
-        set_str(L, "name", s.items[i].name);
-        set_int(L, "category", s.items[i].category);
-        set_int(L, "id", s.items[i].id);
-        set_int(L, "count", s.items[i].count);
-        set_bool(L, "usable", s.items[i].usable != 0);
-        lua_rawseti(L, -2, i + 1);
-    }
-    lua_setfield(L, -2, "items");
+    Push_Items(L, s.items, std::min<int>(s.item_count, IMOQ_UI_ITEMS), true);
 }
 
 void build_key_items(lua_State* L, const imoq_ui_state& s)
@@ -1093,6 +1116,8 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             }
         }
         set_bool(L, "waiting", s->dialog_waiting != 0);
+        set_num(L, "opacity", std::clamp(s->dialog_alpha / 128.0f, 0.0f, 1.0f));
+        set_bool(L, "closing", s->dialog_closing != 0);
         if (s->dialog_choices > 0) {
             lua_createtable(L, s->dialog_choices, 0);
             for (int i = 0; i < s->dialog_choices && i < 2; i++) {
@@ -1133,19 +1158,14 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             set_bool(L, "swinging", imoq_auto_attack_swinging() != 0);
             lua_setfield(L, -2, "auto_attack");
         }
+        set_str(L, "language", s->language ? s->language : "english");
+        if (s->new_mail[0]) {
+            set_str(L, "new_mail", s->new_mail);
+        }
         set_bool(L, "personal_ready", s->personal_ready != 0);
         if (s->storage_open) { // game.storage (request 36): while its menu is open
             lua_createtable(L, 0, 2);
-            lua_createtable(L, s->storage_count, 0);
-            for (int i = 0; i < s->storage_count; i++) {
-                lua_createtable(L, 0, 4);
-                set_str(L, "name", s->storage[i].name);
-                set_int(L, "category", s->storage[i].category);
-                set_int(L, "id", s->storage[i].id);
-                set_int(L, "count", s->storage[i].count);
-                lua_rawseti(L, -2, i + 1);
-            }
-            lua_setfield(L, -2, "items");
+            Push_Items(L, s->storage, std::min<int>(s->storage_count, IMOQ_UI_STORAGE), false);
             set_int(L, "capacity", IMOQ_UI_STORAGE);
             lua_setfield(L, -2, "storage");
         }

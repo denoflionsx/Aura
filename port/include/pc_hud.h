@@ -29,7 +29,8 @@ enum {
                                 // ccBoss::Draw by conditionNum); the conditions and their effects stay
     PC_HUD_LOOT_ROLL = 19, // the online branch's Need/Greed loot roll window (port/host/debug_overlay.cpp, draw_loot)
     PC_HUD_AUTO_ATTACK = 20,
-    PC_HUD_PARTS = 21
+    PC_HUD_MAIL_NOTICE = 21,
+    PC_HUD_PARTS = 22
 };
 
 extern "C" int imoq_hud_hidden(int part);

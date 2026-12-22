@@ -6,7 +6,7 @@
 
 | Function | |
 |---|---|
-| `menu.current()` → `{ id, page }` or nil | The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...) and `page` is the part of it that's open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. A menu without a name is `"other"`, with page `"type_N"`. Some questions have pages of their own, and a menu that has handed the screen to a scene isn't open ([[#question-pages-and-scenes|below]]). |
+| `menu.current()` → `{ id, page, closing }` or nil | `closing` stays true while `menu.close()` unwinds nested pages. The game's open menu, by name. `id` is the menu (`"personal"`, `"shop"`, `"gate"`, `"save"`, `"storage"`, `"options"`, `"chat"`, `"party"`, `"trade"`, `"box"`, `"target"`, `"data_drain"`, `"tutorial"`, ...) and `page` is the part of it that's open (`"main"`, `"items"`, `"skills"`, `"status"`, `"equipment"`, `"buy"`, `"sell"`, `"talk"`, `"words"`, ...). A page reached from another menu (a merchant's Talk) takes that menu's id. A menu without a name is `"other"`, with page `"type_N"`. Some questions have pages of their own, and a menu that has handed the screen to a scene isn't open ([[#question-pages-and-scenes|below]]). |
 | `menu.list()` | The menu ids, in the game's order. |
 | `menu.replace(id)` | While this mod draws, the game doesn't draw menu `id`, so the mod can draw it its own way ([[#replacing-a-menu-menureplace|below]]). |
 | `menu.release(id)` | Gives the menu back to the game. |

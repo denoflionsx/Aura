@@ -11,16 +11,13 @@
 // a save loads, then that save's (on("save_loaded") runs); changes are handed over a few times a
 // second and go into the save file at its next save. The same plain values as settings.
 //
-// Layouts: in layout mode (Ctrl+F6, the Mods window) every mod window can be moved and resized,
-// even one made click-through; where the player puts each is kept with the mod's settings (by
-// window title, its place as fractions of the window it's in, its size over the UI scale) and,
-// outside layout mode, wins over where the mod itself puts it. Windows that take the mouse can also
-// be dragged outside layout mode; that place is kept the same way.
+// Layout stores each window's scale and position by title, plus its size if resizable.
 #include "ps2/savedata.h"
 #include "host/ui_mods_internal.h"
 
 #include "assets/json.h"
 #include "host/debug_overlay.h"
+#include "host/input.h"
 #include "ps2/dynlib.h"
 #include "ps2/ps2_log.h"
 
@@ -41,6 +38,8 @@ namespace host::ui_mods {
 namespace {
 
 bool g_layout_mode = false;
+int sSelectedWindow = 0;
+int sWindowCount = 0;
 int g_layout_frames = 0; // frames since layout mode was turned on
 std::string g_settings_dir; // tests: elsewhere than beside the game
 
@@ -314,106 +313,131 @@ bool layout_mode()
 void layout_toggle()
 {
     g_layout_mode = !g_layout_mode;
-    g_layout_frames = 0;
+    g_layout_frames = sWindowCount = sSelectedWindow = 0;
 }
 
-void layout_frame()
+ImVec2 Clamp_Position(ImVec2 position, ImVec2 size)
 {
-    if (g_layout_mode) {
-        g_layout_frames++;
-    }
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const ImVec2 limit = ImMax(ImVec2(), ImVec2(screen.x - size.x, screen.y - size.y));
+    return ImClamp(position, ImVec2(), limit);
 }
 
-// Layout mode's first frame: mods still place their windows (they start where the mod put them).
-bool layout_first_frame()
-{
-    return g_layout_mode && g_layout_frames <= 1;
-}
-
-// The player drags this window (by an empty part) outside layout mode.
 bool layout_dragging(const std::string& id)
 {
-    ImGuiContext* g = ImGui::GetCurrentContext();
-    if (g_layout_mode || !g || !g->MovingWindow || !g->MovingWindow->RootWindow) {
-        return false;
-    }
-    return id == g->MovingWindow->RootWindow->Name;
+    const auto* moving = GImGui->MovingWindow;
+    return moving && moving->RootWindow && id == moving->RootWindow->Name;
 }
 
-// Before a mod window's Begin: where the player put it (layout mode: once, then the player drags).
-void layout_before(Mod& m, const std::string& title, bool sized, bool dragging)
+// Set geometry before Begin builds the clip rectangle and background.
+void layout_before(const Mod& m, const std::string& title, bool sized, bool dragging, ImVec2 auto_size, const char* avoid)
 {
+    auto& next = GImGui->NextWindowData;
+    const bool editing = sized && g_layout_mode && g_layout_frames > 1;
+    if (editing) {
+        next.HasFlags &= ~(ImGuiNextWindowDataFlags_HasPos | ImGuiNextWindowDataFlags_HasSize);
+    }
     if (dragging) {
-        GImGui->NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasPos; // (not the mod's place)
+        const auto& window = *GImGui->MovingWindow->RootWindow;
+        ImGui::SetNextWindowPos(Clamp_Position(window.Pos, window.Size));
         return;
     }
-    auto it = m.layout.find(title);
-    if (it == m.layout.end()) {
+    const auto saved = m.layout.find(title);
+    if (editing || saved == m.layout.end() || saved->second.x < 0) {
         return;
     }
-    if (g_layout_mode && !layout_first_frame()) {
-        return; // (the player moves it now)
+    const Layout& layout = saved->second;
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImVec2 position(layout.x * screen.x, layout.y * screen.y);
+    if (sized && layout.w > 0 && layout.h > 0 && screen.x > 0 && screen.y > 0) {
+        const float scale = overlay::ui_scale();
+        const ImVec2 size = ImMin(screen, ImVec2(layout.w * scale, layout.h * scale));
+        ImGui::SetNextWindowSize(size);
+        position = Clamp_Position(position, size);
     }
-    ImVec2 d = ImGui::GetIO().DisplaySize;
-    float s = overlay::ui_scale();
-    ImVec2 p(it->second.x * d.x, it->second.y * d.y);
-    if (sized && it->second.w > 0 && it->second.h > 0) {
-        // Kept at another window size or UI scale, it may not fit now: no bigger than the window
-        // and inside it, before Begin (keep_on_screen's fix after Begin only takes the next frame,
-        // so the mod would lay its contents out over the old size, past the window's edge).
-        ImVec2 z(it->second.w * s, it->second.h * s);
-        if (d.x > 0 && d.y > 0) {
-            z.x = std::min(z.x, d.x);
-            z.y = std::min(z.y, d.y);
-            p.x = std::clamp(p.x, 0.0f, d.x - z.x);
-            p.y = std::clamp(p.y, 0.0f, d.y - z.y);
+    else if (!sized && ((next.HasFlags & ImGuiNextWindowDataFlags_HasSize) || auto_size.x > 0)) {
+        const ImVec2 size = (next.HasFlags & ImGuiNextWindowDataFlags_HasSize) ? next.SizeVal : auto_size;
+        // Fall back to the mod's anchor without discarding a saved position.
+        if ((next.HasFlags & ImGuiNextWindowDataFlags_HasPos) && next.PosCond == ImGuiCond_Always) {
+            if (position.x + size.x > screen.x + 1 || position.y + size.y > screen.y + 1) {
+                return;
+            }
+            if (avoid && !g_layout_mode) {
+                const auto* other = ImGui::FindWindowByName((std::string(avoid) + "##ui:" + m.name).c_str());
+                ImRect content(position.x, position.y, position.x + size.x, position.y + size.y);
+                const ImVec2 padding = ImGui::GetStyle().WindowPadding;
+                content.Expand(ImVec2(-padding.x, -padding.y));
+                if (other && other->Rect().Overlaps(content)) {
+                    return;
+                }
+            }
         }
-        ImGui::SetNextWindowSize(z, ImGuiCond_Always);
+        position = Clamp_Position(position, size);
     }
-    ImGui::SetNextWindowPos(p, ImGuiCond_Always);
+    ImGui::SetNextWindowPos(position);
 }
 
-// After it: in layout mode, where it is now is kept, and it's outlined with its name; dragged, its
-// place is kept.
-void layout_after(Mod& m, const std::string& title, bool dragging)
+void layout_after(Mod& m, const std::string& title, bool sized, bool dragging)
 {
-    if (dragging) {
-        ImVec2 d = ImGui::GetIO().DisplaySize;
-        ImVec2 p = ImGui::GetWindowPos();
-        if (d.x > 0 && d.y > 0) {
-            Layout& l = m.layout[title];
-            l.x = p.x / d.x;
-            l.y = p.y / d.y;
+    const bool editing = g_layout_mode && g_layout_frames > 1;
+    if (!editing && !dragging) {
+        return;
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 screen = io.DisplaySize;
+    const ImVec2 size = ImGui::GetWindowSize();
+    ImVec2 position = ImGui::GetWindowPos();
+    const bool selected = editing && sWindowCount++ == sSelectedWindow;
+    const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+    float wheel = editing && hovered ? io.MouseWheel : 0;
+    if (selected && !io.MouseDrawCursor && !overlay::Controller_Menu()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) {
+            layout_forget(m, title);
+            g_layout_frames = 0;
+            return;
         }
+        wheel += ImGui::IsKeyPressed(ImGuiKey_GamepadR2) - ImGui::IsKeyPressed(ImGuiKey_GamepadL2);
+        const float speed = std::min(0.05f, io.DeltaTime) * screen.y * 0.75f;
+        const int dx = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) - ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft);
+        const int dy = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) - ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp);
+        const float x = ImGui::GetKeyData(ImGuiKey_GamepadLStickRight)->AnalogValue - ImGui::GetKeyData(ImGuiKey_GamepadLStickLeft)->AnalogValue;
+        const float y = ImGui::GetKeyData(ImGuiKey_GamepadLStickDown)->AnalogValue - ImGui::GetKeyData(ImGuiKey_GamepadLStickUp)->AnalogValue;
+        if (dx || dy || x || y) {
+            position = Clamp_Position({ position.x + dx + x * speed, position.y + dy + y * speed }, size);
+            ImGui::SetWindowPos(position);
+            dragging = true;
+        }
+    }
+    if ((sized || dragging) && screen.x > 0 && screen.y > 0) {
+        Layout& layout = m.layout[title];
+        layout.x = position.x / screen.x;
+        layout.y = position.y / screen.y;
+        if (!sized) {
+            layout.w = layout.h = 0;
+        }
+        else if (editing) {
+            layout.w = size.x / overlay::ui_scale();
+            layout.h = size.y / overlay::ui_scale();
+        }
+    }
+    if (!editing) {
         return;
     }
-    if (!g_layout_mode || layout_first_frame()) {
-        return;
+    if (wheel) {
+        float& scale = m.layout[title].scale;
+        scale = std::clamp(std::round(scale * (wheel > 0 ? 1.1f : 1.0f / 1.1f) * 20.0f) / 20.0f, 0.5f, 3.0f);
     }
-    ImVec2 d = ImGui::GetIO().DisplaySize;
-    float s = overlay::ui_scale();
-    ImVec2 p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
-    Layout& l = m.layout[title];
-    if (d.x > 0 && d.y > 0) {
-        l.x = p.x / d.x;
-        l.y = p.y / d.y;
-        l.w = z.x / s;
-        l.h = z.y / s;
-    }
-    // The wheel over it: its scale (the mod sizes its contents by ui.layout_scale).
-    float wheel = ImGui::GetIO().MouseWheel;
-    if (wheel != 0.0f && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
-        l.scale = std::clamp(std::round(l.scale * (wheel > 0 ? 1.1f : 1.0f / 1.1f) * 20.0f) / 20.0f, 0.5f, 3.0f);
-    }
-    ImDrawList* fg = ImGui::GetForegroundDrawList();
-    fg->AddRect(p, ImVec2(p.x + z.x, p.y + z.y), IM_COL32(255, 210, 60, 230), 0, 0, 2.0f);
-    std::string label = m.name + ": " + title;
-    if (l.scale != 1.0f) {
-        char pct[24];
-        std::snprintf(pct, sizeof pct, " (%d%%)", static_cast<int>(std::lround(l.scale * 100)));
-        label += pct;
-    }
-    fg->AddText(ImVec2(p.x + 4, p.y - ImGui::GetFontSize() - 2), IM_COL32(255, 210, 60, 255), label.c_str());
+    const ImU32 color = selected || hovered ? IM_COL32(255, 210, 60, 255) : IM_COL32(103, 204, 238, 190);
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    draw->AddRect(position, ImVec2(position.x + size.x, position.y + size.y), color, 0, 0, selected ? 3.0f : 1.0f);
+    char label[192];
+    std::snprintf(label, sizeof label, "%s  %d%%", title.c_str(), static_cast<int>(std::lround(layout_scale(m, title) * 100)));
+    const float line = ImGui::GetFontSize() + 4;
+    const float top = position.y >= line ? position.y - line : std::min(screen.y - line, position.y + size.y);
+    const float width = ImGui::CalcTextSize(label).x + 8;
+    const float left = std::min(position.x, screen.x - width);
+    draw->AddRectFilled({ left, top }, { left + width, top + line }, IM_COL32(2, 15, 26, 225), 3);
+    draw->AddText({ left + 4, top + 2 }, color, label);
 }
 
 void layout_reset(Mod& m)
@@ -438,17 +462,33 @@ bool draw_layout_panel()
     if (!g_layout_mode) {
         return false;
     }
+    g_layout_frames++;
+    if (!overlay::Controller_Menu() && !ImGui::GetIO().MouseDrawCursor) {
+        if (sWindowCount) {
+            const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1);
+            sSelectedWindow = (sSelectedWindow + step + sWindowCount) % sWindowCount;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) {
+            layout_toggle();
+            return false;
+        }
+    }
+    sWindowCount = 0;
+    if (input::last_device() == "pad" && !ImGui::GetIO().MouseDrawCursor) {
+        return false;
+    }
     bool reset = false;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 8), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::Begin("##ui-mods-layout", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Moving the UI mods' windows");
-    ImGui::TextUnformatted("Drag them into place; drag a corner to resize.");
+    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "HUD layout");
+    ImGui::TextUnformatted("Drag to move. Scroll to scale.");
     if (ImGui::Button("Done (Ctrl+F6)")) {
         layout_toggle();
     }
     ImGui::SameLine();
     if (ImGui::Button("Reset all")) {
+        g_layout_frames = 0;
         reset = true;
     }
     ImGui::End();
@@ -465,6 +505,14 @@ namespace {
 
 unsigned g_savedata_serial;      // the store's, as last taken
 assets::Json g_savedata_loaded;  // the loaded save's file (mod name -> value)
+
+const std::string& Savedata_Key(const Mod& mod)
+{
+    if (!mod.savedata_alias.empty() && !g_savedata_loaded.has(mod.name) && g_savedata_loaded.has(mod.savedata_alias)) {
+        return mod.savedata_alias;
+    }
+    return mod.name;
+}
 
 std::string savedata_text(Mod& m)
 {
@@ -486,7 +534,7 @@ std::string savedata_text(Mod& m)
 void savedata_set(Mod& m)
 {
     assets::Json v;
-    std::string text = ps2::savedata::get(m.name);
+    std::string text = ps2::savedata::get(Savedata_Key(m));
     if (!text.empty()) {
         try {
             v = assets::parse(text);
@@ -574,7 +622,7 @@ void savedata_push(Mod& m, bool now)
         m.savedata_quiet = 30; // (about five seconds: turning it into text is the cost)
         return;
     }
-    ps2::savedata::put(m.name, text);
+    ps2::savedata::put(Savedata_Key(m), text);
     m.savedata_pushed = text;
 }
 

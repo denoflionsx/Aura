@@ -92,8 +92,17 @@ int PC_LayerHidden(ccLayer* layer)
     if (layer == ccLayer::root) {
         PC_VkSetMapLayer(0, 0); // (each frame's layers, in order: the map's sets it again)
     }
-    if (imoq_menu_hidden() && ccMenu && layer == ccMenu->GetMenuLayer()) {
-        return 1;
+    if (ccMenu && layer == ccMenu->GetMenuLayer()) {
+        // The host reports the destination while the previous page is still fading out.
+        static int replaced = -1;
+        if (imoq_menu_hidden() || ccMenu->closingRequested) {
+            replaced = ccMenu->menu;
+            return 1;
+        }
+        if (replaced >= 0 && ccMenu->menu == replaced && (ccMenu->menuStatus == 3 || ccMenu->CheckMenuType() == kMenuIdle)) {
+            return 1;
+        }
+        replaced = -1;
     }
     if (!worldman || layer != worldman->mapLayer) {
         return 0;

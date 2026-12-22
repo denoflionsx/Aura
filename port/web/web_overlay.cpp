@@ -8,6 +8,7 @@
 #include "include/pc_loc.h"
 #include "include/pc_unifont.h"
 #include "ps2/loc.h"
+#include "ps2/ps2.h"
 #include "host/input.h"
 #include "host/settings.h"
 #include "host/ui_mods.h"
@@ -54,6 +55,8 @@ const unsigned char* g_applied_font = nullptr;
 unsigned g_fonts_gen = 0;
 Clock::time_point g_last;
 bool g_want_mouse = false, g_typing = false;
+const char* g_last_device = "";
+bool g_has_pad = false;
 
 // The last frame, as drawn: copies of its lists (the context's change at the next frame).
 struct Copy {
@@ -155,7 +158,12 @@ void apply_scale(float pixel_ratio)
     ImFontConfig cfg;
     cfg.SizePixels = std::round(13.0f * total);
     cfg.OversampleH = cfg.OversampleV = 2;
-    io.Fonts->AddFontDefault(&cfg);
+    if (cfg.SizePixels >= 15.0f) {
+        io.Fonts->AddFontDefaultVector(&cfg);
+    }
+    else {
+        io.Fonts->AddFontDefaultBitmap(&cfg);
+    }
     cfg.MergeMode = true;
     cfg.FontDataOwnedByAtlas = false;
     if (!lang.empty()) {
@@ -264,6 +272,7 @@ void key(int sc, int mods, bool down, bool repeat)
     }
     ImGuiIO& io = ImGui::GetIO();
     if (down) {
+        g_last_device = "keyboard";
         // Keep text entry separate from hotkeys.
         const bool typing = io.WantTextInput || ps2::text::wanted();
         // Mods' hotkeys (input.bind), and the window's rebinding of one (it takes the key).
@@ -281,10 +290,11 @@ void key(int sc, int mods, bool down, bool repeat)
                 host::ui_mods::toggle_layout();
             }
             if (!g_menu && !host::ui_mods::menu_takes_pad() && imoq_target_active()) {
-                if (sc == SDL_SCANCODE_TAB) {
+                const bool navigating = host::ui_mods::live_navigation();
+                if (sc == SDL_SCANCODE_TAB && !navigating) {
                     imoq_target_request((mods & SDL_KMOD_SHIFT) ? IMOQ_TARGET_PREV : IMOQ_TARGET_NEXT);
                 }
-                else if (sc == SDL_SCANCODE_ESCAPE) {
+                else if (sc == SDL_SCANCODE_ESCAPE && !navigating) {
                     imoq_target_request(IMOQ_TARGET_CLEAR);
                 }
                 else if (sc >= SDL_SCANCODE_F1 && sc <= SDL_SCANCODE_F3 && (mods & SDL_KMOD_CTRL)) {
@@ -331,6 +341,7 @@ void mouse_move(float x, float y)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) {
+        g_last_device = "mouse";
         ImGui::GetIO().AddMousePosEvent(x, y);
     }
 }
@@ -340,6 +351,9 @@ void mouse_button(int button, bool down)
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready && button >= 0 && button < 3) {
         static const int kMap[3] = { 0, 2, 1 }; // (the page's left, middle, right: ImGui's 0, 2, 1)
+        if (down) {
+            g_last_device = "mouse";
+        }
         ImGui::GetIO().AddMouseButtonEvent(kMap[button], down);
     }
 }
@@ -348,8 +362,32 @@ void wheel(float steps)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) {
+        g_last_device = "mouse";
         ImGui::GetIO().AddMouseWheelEvent(0.0f, -steps);
     }
+}
+
+void gamepad(bool connected, bool used)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_has_pad = connected;
+    if (used) {
+        g_last_device = "pad";
+    }
+    else if (!connected && std::strcmp(g_last_device, "pad") == 0) {
+        g_last_device = "";
+    }
+}
+
+void Filter_Pad(ps2::PadState& pad, uint16_t physical)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    // The popup owns Cancel through release, even after closing.
+    const bool popup = g_ready && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    static uint16_t captured;
+    captured = popup ? pad.buttons : captured & pad.buttons;
+    pad.buttons &= ~captured;
+    host::ui_mods::Filter_Pad(pad, popup ? physical : physical & ~captured, popup || g_typing);
 }
 
 bool wants_mouse()
@@ -406,6 +444,13 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     g_last = now;
     io.DisplaySize = ImVec2(static_cast<float>(canvas_w), static_cast<float>(canvas_h));
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    if (!g_menu && (host::ui_mods::live_navigation() || host::ui_mods::menu_takes_pad())) {
+        host::ui_mods::navigation_frame();
+    }
+    else {
+        io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
+        io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
+    }
     ImGui::NewFrame();
     if (mods_on) {
         host::ui_mods::frame(); // (first: the mods' parts are under the window)
@@ -537,10 +582,18 @@ void render(WGPUDevice device, WGPUQueue queue, WGPURenderPassEncoder pass, WGPU
 namespace host::overlay {
 
 void on_dpi_changed() {}
+bool Controller_Menu()
+{
+    return g_menu;
+}
 float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 bool wants_pointer()
 {
     return g_menu;
+}
+bool screen_up()
+{
+    return false;
 }
 unsigned fonts_generation() { return g_fonts_gen; }
 
@@ -657,8 +710,13 @@ std::string key_use(int scancode)
     return "";
 }
 
-std::string last_device() { return "keyboard"; }
-std::string pad_type() { return ""; }
+const char* Cursor_Source()
+{
+    return nullptr;
+}
+
+std::string last_device() { return g_last_device; }
+std::string pad_type() { return g_has_pad ? "other" : ""; }
 
 } // namespace host::input
 

@@ -11,6 +11,7 @@
 #include "host/config_file.h"
 
 #include "host/input.h"
+#include "host/software_keyboard.h"
 #include "host/settings.h"
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
@@ -146,7 +147,12 @@ void apply_dpi_and_scale()
     ImFontConfig cfg;
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
-    io.Fonts->AddFontDefault(&cfg);
+    if (cfg.SizePixels >= 15.0f) {
+        io.Fonts->AddFontDefaultVector(&cfg);
+    }
+    else {
+        io.Fonts->AddFontDefaultBitmap(&cfg);
+    }
     cfg.MergeMode = true;
     cfg.FontDataOwnedByAtlas = false;
     if (!lang.empty()) {
@@ -1689,6 +1695,10 @@ void event(const SDL_Event& e)
     }
     const bool typing = ImGui::GetIO().WantTextInput || ps2::text::wanted();
 #ifdef IMOQ_UI_MODS
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_AC_BACK && !e.key.repeat && !typing && ui_mods::live_navigation()) {
+        ui_mods::hotkey_key(SDL_SCANCODE_ESCAPE, 0, false, false);
+        return;
+    }
     // Mods' hotkeys (input.bind), and the Mods window's rebinding of one (it takes the key).
     if (e.type == SDL_EVENT_KEY_DOWN && ui_mods::hotkey_key(e.key.scancode, e.key.mod, e.key.repeat, typing)) return;
 #endif
@@ -1891,12 +1901,15 @@ void frame()
 #else
     const bool mod_notice = false;
 #endif
-    bool navigate = g_modal != nullptr;
+    const bool popup = !GImGui->OpenPopupStack.empty();
+    const bool pointer = input::Cursor_Active();
+    bool navigate = g_modal || popup;
 #ifdef IMOQ_UI_MODS
-    navigate |= ui_mods::menu_takes_pad();
+    const bool menu = ui_mods::menu_takes_pad();
+    navigate |= menu;
 #endif
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigNavCursorVisibleAlways = sControllerMenu;
+    io.ConfigNavCursorVisibleAlways = !pointer && (sControllerMenu || (navigate && input::last_device() == "pad"));
     constexpr ImGuiConfigFlags navigation_flags = ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags &= ~navigation_flags;
     if (navigate) {
@@ -1905,9 +1918,13 @@ void frame()
     else if (sControllerMenu) {
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     }
-    // (a text box that closed with nothing else to show: one more frame, or ImGui's WantTextInput
-    // stayed on and event() took every key for typing, T and the F keys dead until a window showed)
-    if (!wants_pointer() && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on && !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) { shown = g_drawn = false; return; }
+    SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
+    // Run a final frame to release the software cursor and text focus.
+    if (!wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
+        !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) {
+        shown = g_drawn = false;
+        return;
+    }
 
     apply_dpi_and_scale();
     if (!shown) {
@@ -1922,8 +1939,29 @@ void frame()
 #endif
     ImGui_ImplSDLRenderer3_NewFrame();
     SDL_Gamepad* controller = input::Navigation_Pad();
+    const bool typing = SoftwareKeyboard::Active();
+    if (typing || pointer) {
+        controller = nullptr;
+        for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadRStickDown; ++key) {
+            io.AddKeyEvent(static_cast<ImGuiKey>(key), false);
+        }
+    }
+#ifdef IMOQ_UI_MODS
+    const bool manual_nav = !typing && !pointer && !g_modal && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
+    if (manual_nav) {
+        controller = nullptr;
+    }
+#endif
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, &controller, controller ? 1 : 0);
     ImGui_ImplSDL3_NewFrame();
+    input::Cursor_Frame();
+#ifdef IMOQ_UI_MODS
+    if (manual_nav) {
+        io.ConfigNavCursorVisibleAlways = input::last_device() == "pad";
+        ui_mods::navigation_frame();
+        input::Navigation_Sticks(menu || popup);
+    }
+#endif
 #if IMOQ_TEST_SWITCHES
     test_click();
 #endif
@@ -1943,7 +1981,7 @@ void frame()
     }
     if (g_keyboard_hidden) {
         g_keyboard_hidden = false;
-        if (ImGui::GetIO().WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
+        if (!typing && ImGui::GetIO().WantTextInput && !SDL_ScreenKeyboardShown(g_window)) {
             ImGui::ClearActiveID(); // (the next tap in the box asks for the keyboard again)
         }
     }
@@ -1994,6 +2032,7 @@ void frame()
     if (g_mods_visible) draw_mods();
 #endif
     if (hud_edit) draw_hud_layout_editor();
+    SoftwareKeyboard::Draw();
 
 #ifdef IMOQ_VULKAN
     flush_vk_uploads(); // the textures this frame's windows made, in one submit

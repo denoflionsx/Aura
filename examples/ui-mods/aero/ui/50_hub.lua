@@ -1,15 +1,14 @@
--- The character window, in place of the Personal menu: pages of paged lists and a detail pane.
--- Lists page rather than scroll so pad navigation reaches every row (child windows need a press
--- to enter). Personal actions also work while the game could open its menu.
+-- Personal and its live counterpart share the same categories and actions.
 
 local H = {
-  page = "skills", member = 1, sel = {}, pages = {}, search = "", filter = 1,
-  discard_n = 1, confirm = nil, replacing = false, released = false,
+  page = "skills", member = 1, sel = {}, cursor = {}, search = "", filter = 1, skill_filter = 1,
+  discard_n = 1, released = false,
 }
 
 local PAGES = {
   { "skills", "Skills" }, { "items", "Items" }, { "equipment", "Equipment" },
-  { "status", "Status" }, { "game", "Party & more" },
+  { "status", "Status" }, { "party", "Party" }, { "quests", "Quests" },
+  { "traders", "Town traders" }, { "game", "System" },
 }
 
 local FILTERS = {
@@ -18,78 +17,117 @@ local FILTERS = {
   { "Scrolls", function(it) return it.category == 11 or it.category == 12 end },
   { "Gear", function(it) return it.category <= 9 end },
   { "Other", function(it) return it.category == 13 or it.category == 14 end },
-  { "Key", function(it) return it.category == 15 end },
+  { "Key" },
 }
+
+A.bag_filters = { table.unpack(FILTERS, 1, #FILTERS - 1) }
+settings.default{ sort = {} }
+local orders = {
+  items = { "Game order", "Newest", "Oldest", "Alphabetical", "Quantity" },
+  skills = { "Skill type", "Newest", "Oldest", "Alphabetical", "SP cost" },
+  equipment = { "Game order", "Newest", "Oldest", "Alphabetical", "Level" },
+  party = { "Game order", "Alphabetical", "Level" },
+  quests = { "Game order", "Alphabetical" },
+  traders = { "Game order", "Alphabetical", "Trader", "Distance" },
+  buy = { "Game order", "Alphabetical", "Price" },
+}
+orders.stock = orders.items
+
+function A.sort_picker(id)
+  ui.set_next_item_width(134 * A.s)
+  local changed, order = ui.combo("##sort" .. id, settings.sort[id] or 1, orders[id])
+  if ui.is_item_hovered() then ui.tooltip("Sort order") end
+  if changed then settings.sort[id] = order end
+  return changed
+end
+
+function A.sorted(id, list)
+  local order = orders[id][settings.sort[id] or 1]
+  if not order or order == "Game order" then return list end
+  local function rank(entry)
+    local item = entry.item or entry
+    if order == "Alphabetical" then return (item.name or item.title or item.kind or ""):lower() end
+    if order == "Quantity" then return -(item.count or 0) end
+    if order == "Price" then return item.price or 0 end
+    if order == "SP cost" then return item.sp_cost or 0 end
+    if order == "Level" then
+      local info = id == "equipment" and A.item_info(item.category, item.id) or item
+      return -(info.level or 0)
+    end
+    if order == "Distance" then return entry.trader.distance or math.huge end
+    if order == "Trader" then return entry.trader.name:lower() end
+    if order == "Skill type" then
+      for index, kind in ipairs(A.SKILL_KINDS) do if kind == item.kind then return index end end
+      return 100
+    end
+    local stamp = item.acquired or 0
+    return order == "Newest" and -stamp or stamp
+  end
+  local result, ranks, original = {}, {}, {}
+  for index, entry in ipairs(list) do
+    result[index], ranks[entry], original[entry] = entry, rank(entry), index
+  end
+  table.sort(result, function(a, b)
+    if ranks[a] == ranks[b] then return original[a] < original[b] end
+    return ranks[a] < ranks[b]
+  end)
+  return result
+end
 
 local function live()
   local m = menu.current()
   return (m and m.id == "personal") or game.personal_ready
 end
 
-local function act(ok, why, what)
-  if not ok then A.toast((what or "That") .. ": " .. (why or "refused"), A.C.bad) end
-  return ok
+local function restore_locks()
+  for _, it in ipairs(menu.protected_items()) do menu.unprotect(it) end
+  for key in pairs(savedata.locks or {}) do
+    local category, id = key:match("^(%d+):(%d+)$")
+    menu.protect({ category = tonumber(category), id = tonumber(id) })
+  end
 end
 
--- Outside the menu: open it (this click) and act on the next.
-local function need_menu()
-  if live() then return false end
-  if input.press("personal") then A.toast("The menu is open: choose again to act", A.C.dim) end
-  return true
-end
+on("save_loaded", restore_locks)
+restore_locks()
 
 -- ---------------------------------------------------------------- pieces
 
-local function row_h() return (A.pad() and 36 or 30) * A.s end
-local function rows_per_page() return A.pad() and 8 or 10 end
-
--- A paged list: draw(entry) draws a row and returns whether it's picked; returns the pick.
-local function paged(id, list, w, draw)
-  local s = A.s
-  local per = rows_per_page()
-  local pages = math.max(1, math.ceil(#list / per))
-  local page = math.min(H.pages[id] or 1, pages)
-  H.pages[id] = page
-  local chosen
-  ui.begin_group()
-  for i = (page - 1) * per + 1, math.min(#list, page * per) do
-    ui.push_id(i)
-    if draw(list[i], i) then chosen = list[i] end
-    ui.pop_id()
+function A.page_list(id, list, width, draw)
+  local gear = id == "equipment"
+  local rows = gear and 6 or 9
+  local reset = H.reset == id
+  local target = reset and 0 or nil
+  if reset then H.reset, H.cursor[id] = nil, 1 end
+  if #list > 0 and (H.enter or reset and H.inside and id ~= "search") then
+    target = math.min(#list, H.cursor[id] or 1)
+    H.enter = false
   end
-  local shown = math.max(0, math.min(#list, page * per) - (page - 1) * per) -- (a short page keeps the height)
-  if shown < per then ui.dummy(w, (per - shown) * (row_h() + 5 * s)) end
-  if pages > 1 then
-    if A.button("##prev", "<", 34 * s, 24 * s) then H.pages[id] = math.max(1, page - 1) end
-    ui.same_line()
-    local dl = ui.draw_list()
-    local x, y = ui.cursor_screen_pos()
-    A.text(dl, x + (w - 76 * s - 16 * s) / 2, y + 3 * s, A.C.dim, page .. " / " .. pages, 13, "center", true)
-    ui.dummy(w - 76 * s - 16 * s, 24 * s)
-    ui.same_line()
-    if A.button("##next", ">", 34 * s, 24 * s) then H.pages[id] = math.min(pages, page + 1) end
-  else
-    ui.dummy(w, 24 * s)
-  end
+  H.long = #list > rows
+  ui.begin_group(width)
+  local focus
+  local navigate = id ~= "search" and input.last_device() ~= "mouse"
+  local chosen = A.scroll(id, list, width, rows, function(item, index, w)
+    local click = draw(item, index, w)
+    if click or navigate and ui.is_item_focused() then
+      H.cursor[id] = index
+      focus = click and navigate
+      return true
+    end
+  end, target, gear and 45 * A.s)
   ui.end_group()
-  return chosen
+  return chosen, focus
 end
 
--- An icon, a name and a note; returns clicked, hovered.
 local function list_row(w, selected, icon, name, note, color, note_color)
-  local s = A.s
-  local h = row_h()
-  local clicked, hovered, x, y = A.row("##row", w, h, selected)
-  local dl = ui.draw_list()
-  local is = h - 8 * s
-  icon(dl, x + 6 * s, y + 4 * s, x + 6 * s + is, y + 4 * s + is)
-  A.text(dl, x + is + 14 * s, y + (h - 16 * s) / 2, selected and A.C.text or color or A.C.text, name, 14, nil, true)
-  if note then A.text(dl, x + w - 10 * s, y + (h - 15 * s) / 2, note_color or A.C.number, note, 13, "right", true) end
-  return clicked, hovered
+  local s, dl = A.s, ui.draw_list()
+  local clicked, _, x, y = A.row("##row", w, 30 * s, selected)
+  icon(dl, x + 6 * s, y + 4 * s, x + 28 * s, y + 26 * s)
+  local right = note and A.width(note, 13 * s) or 0
+  name = A.fit(name, w - 54 * s - right, 14)
+  A.text(dl, x + 36 * s, y + 7 * s, selected and A.C.text or color or A.C.text, name, 14, nil, true)
+  if note then A.text(dl, x + w - 10 * s, y + 7.5 * s, note_color or A.C.number, note, 13, "right", true) end
+  return clicked
 end
-
--- Clicked, or the pad moved onto it.
-local function picked(clicked, hovered) return clicked or (A.pad() and hovered) end
 
 -- The last item's drag: kind, payload, and draw(dl, x, y) for what follows the mouse.
 local function drag(kind, payload, draw)
@@ -104,25 +142,21 @@ end
 
 -- A skill's targets: the party, or living enemies (the target first).
 local function targets(info)
+  if info.target == "party" then return game.party end
   local list = {}
-  if info.target == "party" then
-    for _, c in ipairs(game.party) do list[#list + 1] = c end
-  else
-    for _, e in ipairs(game.enemies) do
-      if not e.dead then
-        if game.target and game.target.key == e.key then table.insert(list, 1, e) else list[#list + 1] = e end
-      end
+  for _, e in ipairs(game.enemies) do
+    if not e.dead then
+      if game.target and game.target.key == e.key then table.insert(list, 1, e) else list[#list + 1] = e end
     end
   end
   return list
 end
 
--- A button a target; returns the key picked.
 local function target_buttons(info, w, label)
   local s = A.s
   local list = targets(info)
   if #list == 0 then
-    ui.text_colored(A.C.bad, info.target == "party" and "No one to use it on" or "No enemy in reach")
+    ui.text_disabled(info.target == "party" and "No one to use it on" or "No enemy in reach")
     return nil
   end
   ui.text_disabled(label or "Use on")
@@ -154,8 +188,11 @@ local function members()
     ui.push_id(i)
     local x, y = ui.cursor_screen_pos()
     local w = 150 * s
-    local clicked, hovered = ui.invisible_button("##m", w, 2 * r + 4 * s), ui.is_item_hovered()
-    if clicked or (A.pad() and hovered) then H.member = i; H.sel.equipment = nil end
+    local clicked = ui.invisible_button("##m", w, 2 * r + 4 * s)
+    local hovered = ui.is_item_hovered() or input.last_device() ~= "mouse" and ui.is_item_focused()
+    if clicked and H.member ~= i then
+      H.member, H.sel.skill, H.sel.equipment = i, nil, nil
+    end
     local dl = ui.draw_list()
     if i == H.member then
       A.cursor(dl, x, y + 4 * s, x + w, y + 2 * r)
@@ -170,37 +207,69 @@ local function members()
   end
 end
 
+-- Keep long descriptions and equipment comparisons inside the right pane.
+function A.details(id, width, entry)
+  local _, height = ui.content_region_avail()
+  width = width + 14 * A.s
+  ui.begin_group(width)
+  local key = id .. ":" .. H.member .. ":" .. (entry or "")
+  local _, overflow = ui.begin_child("##" .. id, width, math.max(1, height - 44 * A.s), false, true, H.detail_key ~= key)
+  H.detail_key, H.overflow = key, overflow
+end
+
+function A.end_details()
+  ui.end_child()
+  ui.end_group()
+end
+
 -- ---------------------------------------------------------------- Skills
 
-local function skill_list(c)
-  local list = {}
-  for _, kind in ipairs(A.SKILL_KINDS) do
-    for _, sk in ipairs(c.skills or {}) do if sk.kind == kind then list[#list + 1] = sk end end
+local skill_filters = { { "All" } }
+for _, kind in ipairs(A.SKILL_KINDS) do
+  skill_filters[#skill_filters + 1] = { A.KIND[kind][1], kind }
+end
+
+function A.categories(filters, current, available)
+  local step = ui.category_step()
+  local selected = (current - 1 + step) % #filters + 1
+  local s = A.s
+  local width = (available - (#filters - 1) * 4 * s) / #filters
+  for index, filter in ipairs(filters) do
+    if index > 1 then ui.same_line(0, 4 * s) end
+    if A.button("##filter" .. index, filter[1], width, 24 * s, { selected = selected == index, size = 13 }) then selected = index end
+    if step ~= 0 and index == selected then ui.default_focus(true) end
   end
-  return list
+  return selected
 end
 
 local function skills_page(c, lw, dw)
   local s = A.s
   local kite = c.key == game.player.key
-  local list = skill_list(c)
-  local sel = H.sel.skill
-  ui.begin_group()
-  local chosen = paged("skills" .. c.key, list, lw, function(sk)
-    local dim = kite and live() and not sk.usable
-    local clicked, hovered = list_row(lw, sel == sk.id, function(dl, x0, y0, x1, y1) A.skill_icon(dl, sk.kind, x0, y0, x1, y1, dim) end,
+  local filter = A.categories(skill_filters, H.skill_filter, lw + dw + 14 * s)
+  if H.skill_filter ~= filter then H.skill_filter, H.reset, H.sel.skill = filter, "skills", nil end
+  local list = {}
+  for _, skill in ipairs(c.skills or {}) do
+    if filter == 1 or skill.kind == skill_filters[filter][2] then list[#list + 1] = skill end
+  end
+  list = A.sorted("skills", list)
+  H.sel.skill = H.sel.skill or (list[1] and list[1].id)
+  ui.begin_group(lw)
+  local chosen, focus = A.page_list("skills", list, lw, function(sk, _, width)
+    local dim = kite and (sk.sp_cost or 0) > c.sp
+    local clicked = list_row(width, H.sel.skill == sk.id, function(dl, x0, y0, x1, y1) A.skill_icon(dl, sk.kind, x0, y0, x1, y1, dim) end,
       sk.name, (sk.sp_cost or 0) > 0 and (sk.sp_cost .. " SP") or nil, dim and A.C.faint or A.C.text, A.C.sp[1])
-    drag("skill", tostring(sk.id), function(dl, x, y) A.skill_icon(dl, sk.kind, x, y, x + 36 * s, y + 36 * s) end)
-    return picked(clicked, hovered)
+    if kite then drag("skill", tostring(sk.id), function(dl, x, y) A.skill_icon(dl, sk.kind, x, y, x + 36 * s, y + 36 * s) end) end
+    return clicked
   end)
   if chosen then H.sel.skill = chosen.id end
   if #list == 0 then ui.text_disabled("No skills") end
   ui.end_group()
   ui.same_line(0, 14 * s)
-  ui.begin_group()
+  A.details("skills", dw, H.sel.skill)
   local sk
   for _, x in ipairs(list) do if x.id == H.sel.skill then sk = x end end
   if not sk then
+    H.sel.skill = nil
     ui.dummy(dw, 1)
     ui.text_disabled("Choose a skill")
   else
@@ -209,67 +278,83 @@ local function skills_page(c, lw, dw)
     A.skill_body(sk.id, c.sp)
     ui.pop_text_wrap()
     ui.dummy(dw, 6 * s)
-    if not kite then
-      ui.text_disabled("Only Kite's skills are used from the menu.")
-    elseif sk.kind == "data_drain" then
-      ui.text_disabled("Data Drain has its own scene: use it from the game's target menu.")
-    elseif not live() then
-      if A.button("##open", "Open the menu to use it", dw, 32 * s) then need_menu() end
-    else
-      if not sk.usable then ui.text_colored(A.C.bad, "Can't be used now") end
-      local key = target_buttons(info, dw, "Cast on")
-      if key then act(menu.act("use_skill", sk.id, key), nil, sk.name) end
+    if kite then
+      local action = { kind = "skill", id = sk.id, name = sk.name }
+      if focus and settings.hotbar then ui.focus_next() end
+      A.assign(action)
+      if game.actions.active or live() then
+        local key = target_buttons(info, dw, "Cast on")
+        if key then A.use(action, key) end
+      end
     end
   end
-  ui.end_group()
+  A.end_details()
 end
 
 -- ---------------------------------------------------------------- Items
 
-local function item_list()
-  local list = {}
-  local f = FILTERS[H.filter][2]
-  for _, it in ipairs(game.items) do if f(it) then list[#list + 1] = it end end
-  table.sort(list, function(a, b)
-    if a.category ~= b.category then return a.category < b.category end
-    return a.id < b.id
-  end)
-  return list
+function A.filtered_items(stock, filter, sort)
+  local list, matches = {}, FILTERS[filter][2]
+  for _, it in ipairs(stock) do if matches(it) then list[#list + 1] = it end end
+  return A.sorted(sort, list)
 end
 
-local function same(a, b) return a and b and a.category == b.category and a.id == b.id end
+function A.same_item(a, b)
+  return a and b and a.category == b.category and a.id == b.id
+end
+
+local function assignable(it)
+  return it.category == 10 or it.category == 11 or it.category == 13
+end
 
 local function item_actions(it, dw)
   local s = A.s
-  local info = A.item_info(it.category, it.id)
-  local kite = game.player
   if it.category == 15 then
-    ui.text_disabled("Key items are used where the story needs them.")
+    local m = menu.current()
+    if m and m.page == "key_items" then
+      if it.usable and A.button("##use", "Use", dw, 32 * s) then A.act("use_key_item", it) end
+    elseif A.button("##keys", "Open Key Items", dw, 32 * s) then
+      if not m then input.press("personal")
+      else
+        local ok, why = menu.choose(3) -- Key Items on the Personal menu
+        if not ok then A.toast(why, A.C.bad) end
+      end
+    end
     return
   end
-  if not live() then
-    if A.button("##open", "Open the menu to use it", dw, 32 * s) then need_menu() end
-    return
+  local info = A.item_info(it.category, it.id)
+  local key = it.category .. ":" .. it.id
+  local locked = savedata.locks and savedata.locks[key]
+  if A.button("##lock", locked and "Unlock" or "Lock", 90 * s, 28 * s, { selected = locked }) then
+    savedata.locks = savedata.locks or {}
+    savedata.locks[key] = not locked or nil
+    menu.protect(it, not locked)
+  end
+  local action = { kind = "item", id = it.id, category = it.category, name = it.name }
+  if settings.hotbar and assignable(it) then
+    ui.same_line()
+    A.assign(action)
   end
   if it.category <= 9 then
+    local kite = game.player
     local fits = it.category > 5 or it.category == kite.job
-    if fits then
+    if fits and live() then
       if A.button("##equip", "Equip", dw, 32 * s, { selected = true }) then
-        act(menu.act("equip", kite.key, it), nil, "Equip")
+        A.act("equip", kite.key, it)
       end
     else
-      ui.text_disabled("Not a weapon Kite can wield.")
+      ui.text_disabled(fits and "Cannot equip now" or "Different weapon class")
     end
+  elseif not it.usable then
+    ui.text_disabled("Cannot use now")
   elseif info and info.skill then
     local sk = A.skill_info(info.skill)
-    if it.usable == false then ui.text_colored(A.C.bad, "Can't be used now") end
     local key = target_buttons(sk or { target = "party" }, dw)
-    if key then act(menu.act("use_item", it, key), nil, it.name) end
-  else
-    if it.usable == false then ui.text_colored(A.C.bad, "Can't be used now") end
-    if A.button("##use", "Use", dw, 32 * s, { selected = true }) then act(menu.act("use_item", it), nil, it.name) end
+    if key then A.use(action, key) end
+  elseif A.button("##use", "Use", dw, 32 * s, { selected = true }) then
+    A.use(action)
   end
-  -- Discard: a count, then "Sure?".
+  if menu.protected(it) or not live() then return end
   ui.dummy(dw, 4 * s)
   ui.text_disabled("Discard")
   H.discard_n = math.max(1, math.min(H.discard_n, it.count or 1))
@@ -282,81 +367,94 @@ local function item_actions(it, dw)
   ui.same_line()
   if A.button("##more", "+", 34 * s, 28 * s) then H.discard_n = math.min(it.count or 1, H.discard_n + 1) end
   ui.same_line()
-  local asking = H.confirm and H.confirm.k == it.category .. ":" .. it.id and ui.time() - H.confirm.t < 4
-  local bw = dw - 3 * 34 * s - 8 * s * 3 - 6 * s
+  local asking = H.confirm and H.confirm.k == key and ui.time() - H.confirm.t < 4
+  local bw = dw - 132 * s
   if A.button("##discard", asking and "Sure?" or "Discard", bw, 28 * s, { color = asking and A.C.bad or A.C.text }) then
     if asking then
       H.confirm = nil
-      act(menu.act("discard", it, H.discard_n), nil, "Discard")
+      A.act("discard", it, H.discard_n)
     else
-      H.confirm = { k = it.category .. ":" .. it.id, t = ui.time() }
+      H.confirm = { k = key, t = ui.time() }
     end
   end
 end
 
 local function items_page(lw, dw)
   local s = A.s
-  for i, f in ipairs(FILTERS) do
-    local w = A.width(f[1], 13 * s) + 22 * s
-    if A.button("##f" .. i, f[1], w, 24 * s, { selected = H.filter == i, size = 13 }) then H.filter = i; H.pages.items = 1 end
-    if i < #FILTERS then ui.same_line(0, 4 * s) end
+  local filter = A.categories(FILTERS, H.filter, lw + dw + 14 * s)
+  if filter ~= H.filter then H.filter, H.reset, H.sel.item, H.confirm = filter, "items", nil, nil end
+  local list = filter == #FILTERS and A.sorted("items", game.key_items) or A.filtered_items(game.items, filter, "items")
+  local current
+  for _, item in ipairs(list) do
+    if A.same_item(item, H.sel.item) then current = item break end
   end
-  local list = item_list()
-  ui.begin_group()
-  local chosen = paged("items", list, lw, function(it)
-    local dim = live() and it.usable == false and it.category >= 10
-    local clicked, hovered = list_row(lw, same(H.sel.item, it), function(dl, x0, y0, x1, y1)
+  H.sel.item = current or list[1]
+  local chosen, focus = A.page_list("items", list, lw, function(it, _, width)
+    local dim = it.category == 15 and not it.usable
+    local clicked = list_row(width, A.same_item(H.sel.item, it), function(dl, x0, y0, x1, y1)
       A.item_icon(dl, it.category, x0, y0, x1, y1, dim and 0xff707070 or nil)
-    end, it.name, "x" .. it.count, dim and A.C.faint or A.C.text)
-    drag("item", it.category .. ":" .. it.id, function(dl, x, y) A.item_icon(dl, it.category, x, y, x + 36 * s, y + 36 * s) end)
-    return picked(clicked, hovered)
+    end, it.name, (menu.protected(it) and "Locked   " or "") .. "x" .. it.count, dim and A.C.faint or A.C.text)
+    if assignable(it) then
+      drag("item", it.category .. ":" .. it.id, function(dl, x, y) A.item_icon(dl, it.category, x, y, x + 36 * s, y + 36 * s) end)
+    end
+    return clicked
   end)
-  if chosen then H.sel.item = { category = chosen.category, id = chosen.id } end
-  if #list == 0 then ui.text_disabled("Nothing here") end
-  ui.end_group()
+  if chosen and not A.same_item(chosen, H.sel.item) then
+    H.sel.item, H.confirm, H.discard_n = chosen, nil, 1
+  end
   ui.same_line(0, 14 * s)
-  ui.begin_group()
-  local it
-  for _, x in ipairs(game.items) do if same(x, H.sel.item) then it = x end end
+  local it = H.sel.item
+  A.details("items", dw, it and it.category .. ":" .. it.id)
   if not it then
     ui.dummy(dw, 1)
-    ui.text_disabled("Choose an item")
+    ui.text_disabled("Nothing here")
   else
     wrap_here(dw)
-    A.item_body(it.category, it.id, it.count)
+    if it.category == 15 then
+      A.tip_title(it.name)
+      for _, line in ipairs(it.description) do ui.text_wrapped(line) end
+    else
+      A.item_body(it.category, it.id, it.count, nil, true)
+    end
     ui.pop_text_wrap()
     ui.dummy(dw, 6 * s)
+    if focus and (it.category ~= 15 or it.usable or not menu.current() or menu.current().page ~= "key_items") then ui.focus_next() end
     item_actions(it, dw)
   end
-  ui.end_group()
+  A.end_details()
 end
 
 -- ---------------------------------------------------------------- Equipment
 
 local CAT_OF_SLOT = { Head = 6, Body = 7, Hand = 8, Leg = 9 }
 
+on("menu_act", function(event)
+  if event.action == "equip" and H.page == "equipment" and input.last_device() ~= "mouse" then H.refocus = H.sel.equipment end
+end)
+
 local function equipment_page(c, lw, dw)
   local s = A.s
   local kite = c.key == game.player.key
-  ui.begin_group()
-  local chosen = paged("equipment", c.equipment or {}, lw, function(e)
-    local h = row_h() + 10 * s
-    local clicked, hovered, x, y = A.row("##slot", lw, h, H.sel.equipment == e.slot)
+  H.sel.equipment = H.sel.equipment or "Weapon"
+  local chosen, focus = A.page_list("equipment", c.equipment or {}, lw, function(e, _, width)
+    local h = 40 * s
+    local clicked, hovered, x, y = A.row("##slot", width, h, H.sel.equipment == e.slot)
+    if H.refocus == e.slot then ui.default_focus(true) H.refocus = nil end
     local dl = ui.draw_list()
     A.well(dl, x + 6 * s, y + 4 * s, x + 6 * s + h - 8 * s, y + h - 4 * s)
     if e.item then A.item_icon(dl, e.item.category, x + 10 * s, y + 8 * s, x + h - 6 * s, y + h - 8 * s) end
     A.text(dl, x + h + 8 * s, y + 4 * s, A.C.dim, e.slot, 11, nil, true)
     A.text(dl, x + h + 8 * s, y + 18 * s, e.item and A.C.text or A.C.faint, e.item and e.item.name or "(nothing)", 14, nil, true)
     if hovered and e.item and not A.pad() then A.item_tooltip(e.item.category, e.item.id, nil, c) end
-    return picked(clicked, hovered)
+    return clicked
   end)
   if chosen then H.sel.equipment = chosen.slot end
-  ui.end_group()
   ui.same_line(0, 14 * s)
-  ui.begin_group()
   local slot
   for _, e in ipairs(c.equipment or {}) do if e.slot == H.sel.equipment then slot = e end end
+  A.details("equipment", dw, H.sel.equipment .. ":" .. (slot and slot.item and slot.item.id or ""))
   if not slot then
+    H.sel.equipment = nil
     ui.dummy(dw, 1)
     ui.text_disabled("Choose a slot to change what " .. c.name .. " wears")
   else
@@ -372,32 +470,33 @@ local function equipment_page(c, lw, dw)
     else
       local cat = slot.slot == "Weapon" and c.job or CAT_OF_SLOT[slot.slot]
       local wi = slot.item and A.item_info(slot.item.category, slot.item.id)
-      local any = false
       A.section("In the bags")
+      local gear = {}
       for _, it in ipairs(game.items) do
-        if it.category == cat then
-          any = true
-          ui.push_id(it.category * 1000 + it.id)
-          local info = A.item_info(it.category, it.id)
-          local note, col = "", A.C.dim
-          local best = nil
-          for _, d in ipairs(A.compare(info, wi)) do
-            if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
-          end
-          if best then note = string.format("%+d %s", best[2], best[1]); col = best[2] > 0 and A.C.good or A.C.bad end
-          local need = info and info.level and info.level > c.level
-          if need then note, col = "Needs Lv " .. info.level, A.C.bad end
-          local clicked = list_row(dw, false, function(dl, x0, y0, x1, y1) A.item_icon(dl, it.category, x0, y0, x1, y1) end,
-            it.name, note, need and A.C.faint or A.C.text, col)
-          if ui.is_item_hovered() and not A.pad() then A.item_tooltip(it.category, it.id, it.count, c) end
-          if clicked and not need_menu() then act(menu.act("equip", c.key, it), nil, "Equip") end
-          ui.pop_id()
-        end
+        if it.category == cat then gear[#gear + 1] = it end
       end
-      if not any then ui.text_disabled("Nothing for this slot in the bags.") end
+      for index, it in ipairs(A.sorted("equipment", gear)) do
+        if focus and index == 1 then ui.focus_next() end
+        ui.push_id(it.category * 1000 + it.id)
+        local info = A.item_info(it.category, it.id)
+        local note, col = "", A.C.dim
+        local best
+        for _, d in ipairs(A.compare(info, wi)) do
+          if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
+        end
+        if best then note = string.format("%+d %s", best[2], best[1]); col = best[2] > 0 and A.C.good or A.C.bad end
+        local need = info and info.level and info.level > c.level
+        if need then note, col = "Needs Lv " .. info.level, A.C.bad end
+        local clicked = list_row(dw, false, function(dl, x0, y0, x1, y1) A.item_icon(dl, it.category, x0, y0, x1, y1) end,
+          it.name, note, need and A.C.faint or A.C.text, col)
+        if ui.is_item_hovered() and not A.pad() then A.item_tooltip(it.category, it.id, it.count, c) end
+        if clicked then A.act("equip", c.key, it) end
+        ui.pop_id()
+      end
+      if #gear == 0 then ui.text_disabled("Nothing for this slot in the bags.") end
     end
   end
-  ui.end_group()
+  A.end_details()
 end
 
 -- ---------------------------------------------------------------- Status
@@ -435,57 +534,55 @@ local function status_page(c, w)
       local n = i + j * half
       local st = c.stats[n]
       if st then
-        local cx, cy = ui.cursor_screen_pos()
-        local d2 = ui.draw_list()
-        if i % 2 == 1 then d2:rect_filled(cx, cy, cx + cw, cy + 24 * s, 0x14a0e0ff, 4 * s) end
+        if H.enter and n == 1 then ui.focus_next() end
+        local _, over, cx, cy = A.row("##stat" .. n, cw, 24 * s)
+        if not over and i % 2 == 1 then dl:rect_filled(cx, cy, cx + cw, cy + 24 * s, 0x14a0e0ff, 4 * s) end
         local icon = A.ELEMENTS[st.name] or (st.name == "Spirit" and 6) or (st.name == "Body" and 7)
         local lx = cx + 8 * s
         if icon then
-          A.element_icon(d2, icon, cx + 4 * s, cy + 3 * s, cx + 22 * s, cy + 21 * s)
+          A.element_icon(dl, icon, cx + 4 * s, cy + 3 * s, cx + 22 * s, cy + 21 * s)
           lx = cx + 28 * s
         end
-        A.text(d2, lx, cy + 4 * s, A.C.dim, st.name, 13, nil, true)
-        A.text(d2, cx + cw - 8 * s, cy + 3 * s, st.value < 0 and A.C.bad or A.C.number, tostring(st.value), 14, "right")
-        ui.dummy(cw, 24 * s)
+        A.text(dl, lx, cy + 4 * s, A.C.dim, st.name, 13, nil, true)
+        A.text(dl, cx + cw - 8 * s, cy + 3 * s, st.value < 0 and A.C.bad or A.C.number, tostring(st.value), 14, "right")
       end
       if j == 0 then ui.same_line(0, 16 * s) end
     end
   end
   if c.effects and #c.effects > 0 then
     A.section("Added effects")
-    for _, e in ipairs(c.effects) do ui.text_colored(A.C.drain, e.name .. "  " .. e.value) end
+    for index, e in ipairs(c.effects) do
+      local _, _, left, top = A.row("##effect" .. index, w, 24 * s)
+      A.text(dl, left + 8 * s, top + 4 * s, A.C.drain, e.name .. "  " .. e.value, 14, nil, true)
+    end
   end
 end
 
 -- ---------------------------------------------------------------- the game's own pages
 
-local function game_page(w)
+local function game_page()
   local s = A.s
-  local m = menu.current()
-  if not m or m.id ~= "personal" then
-    ui.text_disabled("The game's own choices (Party, Key Items, Log Out...) show here while its menu is open.")
-    if A.button("##open", "Open the menu", 220 * s, 32 * s) then input.press("personal") end
-    return
+  local area = game.area_info
+  if area then
+    A.section("Area information")
+    ui.text(table.concat(area.words, "  "))
+    ui.text_colored(A.C.number, "Battle level " .. (area.battle_level or "-") .. "    " .. (area.element or ""))
   end
-  local o = menu.options()
-  A.section(o and o.title ~= "" and o.title or (m.page:gsub("_", " ")))
-  if o then
-    for i, it in ipairs(o.items) do
-      ui.push_id(i)
-      local clicked = A.button("##o", it.label, 300 * s, 32 * s, { color = it.enabled and A.C.text or A.C.faint, selected = i == o.selected })
-      if clicked and it.enabled then act(menu.choose(i), nil, it.label) end
-      ui.pop_id()
+  A.input_settings(H.enter)
+  A.section("System")
+  if not menu.current() and A.button("##options", "Options", 180 * s, 32 * s) then input.press("option") end
+  for _, pair in ipairs({ { "gate_out", "Gate Out" }, { "log_out", "Log Out" } }) do
+    if menu.can(pair[1]) then
+      local asking = H.confirm and H.confirm.k == pair[1] and ui.time() - H.confirm.t < 4
+      if A.button("##" .. pair[1], asking and "Confirm " .. pair[2] or pair[2], 180 * s, 32 * s) then
+        if asking then A.act(pair[1]) else H.confirm = { k = pair[1], t = ui.time() } end
+      end
     end
-  else
-    ui.text_disabled("This page of the game's menu has no choices to show.")
   end
-  ui.dummy(w, 6 * s)
-  if m.page ~= "main" and A.button("##back", "Back", 140 * s, 30 * s) then act(menu.back(), nil, "Back") end
 end
 
--- ---------------------------------------------------------------- search (keyboard)
+-- ---------------------------------------------------------------- search
 
--- Enter in the search box uses the first result, on its first target.
 local function search_results()
   local q = H.search:lower()
   local out = {}
@@ -499,132 +596,203 @@ local function search_results()
 end
 
 local function use_result(r)
-  if need_menu() then return end
   if r.skill then
     local info = A.skill_info(r.skill.id)
     local t = info and targets(info)[1]
-    act(menu.act("use_skill", r.skill.id, t and t.key), nil, r.skill.name)
+    A.use({ kind = "skill", id = r.skill.id, name = r.skill.name }, t and t.key)
+  elseif r.item.category <= 9 then
+    A.act("equip", game.player.key, r.item)
   else
-    if r.item.category <= 9 then
-      act(menu.act("equip", game.player.key, r.item), nil, "Equip")
-    else
-      local info = A.item_info(r.item.category, r.item.id)
-      local sk = info and info.skill and A.skill_info(info.skill)
-      local t = sk and targets(sk)[1]
-      act(menu.act("use_item", r.item, t and t.key), nil, r.item.name)
-    end
+    local info = A.item_info(r.item.category, r.item.id)
+    local sk = info and info.skill and A.skill_info(info.skill)
+    local t = sk and targets(sk)[1]
+    A.use({ kind = "item", category = r.item.category, id = r.item.id, name = r.item.name }, t and t.key)
   end
 end
 
-local function search_page(list, w)
-  local s = A.s
+local function search_page(list, w, entered)
   A.section(#list .. " found")
-  for i, r in ipairs(list) do
-    if i > 12 then break end
-    ui.push_id(i)
+  local chosen = A.page_list("search", list, w, function(r, i, width)
+    if entered and i == 1 then ui.focus_next() end
     local name = r.skill and r.skill.name or r.item.name
     local note = r.skill and ((r.skill.sp_cost or 0) > 0 and (r.skill.sp_cost .. " SP") or "Skill") or ("x" .. r.item.count)
-    local clicked = list_row(w, i == 1, function(dl, x0, y0, x1, y1)
+    local clicked = list_row(width, false, function(dl, x0, y0, x1, y1)
       if r.skill then A.skill_icon(dl, r.skill.kind, x0, y0, x1, y1) else A.item_icon(dl, r.item.category, x0, y0, x1, y1) end
     end, name, note)
     if ui.is_item_hovered() then
       if r.skill then A.skill_tooltip(r.skill.id, game.player.sp) else A.item_tooltip(r.item.category, r.item.id, r.item.count) end
     end
-    if clicked then use_result(r) end
-    ui.pop_id()
-  end
+    return clicked
+  end)
+  if chosen then use_result(chosen) end
   if #list == 0 then ui.text_disabled("Nothing by that name") end
 end
 
 -- ---------------------------------------------------------------- the window
 
-local function page_glyph(id)
-  return function(dl, x0, y0, x1, y1)
-    local cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * 0.36
-    if id == "skills" then A.glyph(dl, "magic", cx, cy, r, 0xffffffff)
-    elseif id == "items" then A.item_icon(dl, 10, x0, y0, x1, y1)
-    elseif id == "equipment" then A.item_icon(dl, 7, x0, y0, x1, y1)
-    elseif id == "status" then A.element_icon(dl, 6, x0, y0, x1, y1)
-    else A.glyph(dl, "strengthen", cx, cy, r, 0xffffffff) end
-  end
+local function page_glyph(id, dl, x0, y0, x1, y1)
+  local cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * 0.36
+  if id == "skills" then A.glyph(dl, "magic", cx, cy, r, 0xffffffff)
+  elseif id == "items" then A.item_icon(dl, 10, x0, y0, x1, y1)
+  elseif id == "equipment" then A.item_icon(dl, 7, x0, y0, x1, y1)
+  elseif id == "quests" then A.item_icon(dl, 12, x0, y0, x1, y1)
+  elseif id == "traders" then A.item_icon(dl, 14, x0, y0, x1, y1)
+  elseif id == "party" then A.job_icon(dl, game.player.job, x0, y0, x1, y1)
+  elseif id == "status" then A.element_icon(dl, 6, x0, y0, x1, y1)
+  else A.glyph(dl, "strengthen", cx, cy, r, 0xffffffff) end
+end
+
+function A.back_to_categories()
+  if not H.inside then return false end
+  H.inside, H.returning, H.enter, H.confirm = false, true, false, nil
+  return true
 end
 
 local function window(replacing)
-  local title = "Aero: character"
-  local x, y = A.at(0.5, 0.47)
-  local k = A.k(title) -- (a fixed size: the buttons stay put between pages)
-  ui.set_next_window_pos(x, y, replacing and "always" or "first", 0.5, 0.5)
-  ui.set_next_window_size(850 * k, 610 * k, "always")
-  if A.begin(title, { no_title = true, no_resize = true, no_scrollbar = true, no_collapse = true, no_saved = true },
-      { header = replacing and "Menu" or "Character" }) then
+  if A.sheet("Personal", 860, 540) then
+    local bindings = replacing and input.bindings("cancel")
+    local cancel_key = bindings and bindings.keys[1] or not replacing and "Esc"
+    if A.assignment(cancel_key) then H.assigning = true A.finish() return end
     local s = A.s
-    local c = game.party[H.member] or game.player
+    local controller = A.controller()
+    if H.assigning then H.enter, H.assigning = true, false end
+    local switch_member = H.search == "" and #game.party > 1 and (H.page == "equipment" or H.page == "status")
+    if switch_member then H.member = (H.member - 1 + ui.category_step()) % #game.party + 1 end
+    ui.begin_group(0, not controller or H.inside == true)
+    ui.begin_group(math.max(1, #game.party) * 158 * s)
     members()
-    if not A.pad() then
-      ui.same_line(0, 20 * s)
-      ui.set_next_item_width(220 * s)
-      local _, text, entered = ui.input_text("##search", H.search, 40, { hint = "Search skills and items", enter = true })
-      H.search = text
-      if entered and H.search ~= "" then
-        local list = search_results()
-        if list[1] then use_result(list[1]) end
+    ui.end_group()
+    local c = game.party[H.member] or game.player
+    ui.same_line(0, 14 * s)
+    local sx, sy = ui.cursor_pos()
+    ui.set_cursor_pos(sx, sy + 9 * s)
+    ui.set_next_item_width(math.min(220 * s, ui.content_region_avail() - 154 * s))
+    local _, text, entered = ui.input_text("##search", H.search, 60, { hint = "Search skills and items", enter = true })
+    if controller and not H.was_pad and ui.is_item_focused() then H.inside = true end
+    if text ~= H.search or entered then H.reset = "search" end
+    H.search = text
+    if H.search == "" and orders[H.page] then
+      ui.same_line()
+      ui.set_cursor_pos(ui.cursor_pos(), sy + 9 * s)
+      if A.sort_picker(H.page) then
+        H.reset, H.confirm = H.page, nil
+        if H.page ~= "equipment" then H.sel = {} end
       end
+    elseif H.search ~= "" then
+      ui.same_line()
+      ui.set_cursor_pos(ui.cursor_pos(), sy + 9 * s)
+      if A.button("##clear", "Clear", 84 * s, 24 * s) then H.search = "" end
     end
-    ui.dummy(1, 4 * s)
-    ui.begin_group()
-    for _, p in ipairs(PAGES) do
-      if A.button("##p" .. p[1], p[2], 160 * s, 36 * s, { selected = H.page == p[1], icon = page_glyph(p[1]) }) then
-        H.page = p[1]
-        H.search = ""
-      end
+    ui.same_line()
+    local width = ui.content_region_avail()
+    if width > 105 * s then
+      local x, y = ui.cursor_screen_pos()
+      A.text(ui.draw_list(), x + width, y + 6 * s, replacing and A.C.number or A.C.good, replacing and "Personal menu" or "Live", 14, "right")
     end
     ui.end_group()
+    ui.separator()
+    ui.begin_group(156 * s, not (controller and H.inside))
+    for _, p in ipairs(PAGES) do
+      local clicked, _, left, top = A.row("##p" .. p[1], 156 * s, 33 * s, H.page == p[1])
+      local dl = ui.draw_list()
+      page_glyph(p[1], dl, left + 11 * s, top + 5 * s, left + 34 * s, top + 28 * s)
+      A.text(dl, left + 42 * s, top + 7 * s, A.C.text, p[2], 16)
+      if clicked or controller and not H.inside and not H.returning and ui.is_item_focused() then
+        H.page, H.search, H.confirm = p[1], "", nil
+      end
+      if clicked then
+        H.inside, H.enter = controller, input.last_device() ~= "mouse"
+      end
+      if H.page == p[1] and not H.inside then ui.default_focus(H.returning or controller and not H.was_pad) end
+    end
+    H.was_pad, H.returning = controller, false
+    if H.inside then input.navigate() end
+    ui.end_group()
     ui.same_line(0, 14 * s)
-    local lw, dw = 300 * s, 300 * s
-    ui.begin_group()
-    if H.search ~= "" and not A.pad() then
-      search_page(search_results(), lw + dw + 14 * s)
+    local lw, dw = 298 * s, 336 * s
+    local x0, y0 = ui.cursor_screen_pos()
+    local dl = ui.draw_list()
+    if H.search == "" and (H.page == "skills" or H.page == "items" or H.page == "equipment") then
+      local dy = H.page == "equipment" and 0 or 30 * s
+      dl:rect_filled(x0 - 2 * s, y0 + dy, x0 + lw + 2 * s, y0 + 311 * s, 0x51001932, 6 * s)
+      dl:rect_gradient(x0 + lw + 7 * s, y0 + dy, x0 + lw + 8 * s, y0 + 311 * s, 0xba70d6ff, 0xba70d6ff, 0x0070d6ff, 0x0070d6ff)
+    end
+    H.long, H.overflow = false, false
+    ui.begin_group(lw + dw + 32 * s, not controller or H.inside == true)
+    if H.search ~= "" then
+      search_page(search_results(), lw + dw + 14 * s, entered)
     elseif H.page == "skills" then skills_page(c, lw, dw)
     elseif H.page == "items" then items_page(lw, dw)
     elseif H.page == "equipment" then equipment_page(c, lw, dw)
-    elseif H.page == "status" then status_page(c, lw + dw)
-    else game_page(lw + dw) end
-    ui.end_group()
-    local hints = {
-      { "Click", "cross", A.pad() and "Choose" or "Select" },
-      { A.hotbar and "Drag" or nil, nil, "To the action bar" },
-      { nil, "dpad", "Move" },
-    }
-    if replacing then hints[#hints + 1] = { nil, "cancel", "Close" } end
-    A.footer(hints, replacing and 250 * s or 110 * s)
-    if replacing then
-      if A.button("##release", "Game's menu", 130 * s, 26 * s) then H.released = true end
-      if ui.is_item_hovered() then ui.tooltip("Show the game's own menu until it closes") end
-      ui.same_line()
-      if A.button("##close", "Close", 110 * s, 26 * s) then menu.close() end
+    elseif H.page == "status" then
+      A.details("status", lw + dw)
+      status_page(c, lw + dw)
+      A.end_details()
+    elseif H.page == "party" then A.party_page(lw, dw)
+    elseif H.page == "quests" then A.quest_page(lw, dw)
+    elseif H.page == "traders" then A.trader_page(lw, dw)
     else
-      if A.button("##close", "Close", 110 * s, 26 * s) then A.open.hub = false end
+      A.details("system", lw + dw)
+      game_page()
+      A.end_details()
     end
+    ui.end_group()
+    -- Both lists can be empty until the next game update.
+    H.enter = H.enter and (H.page == "quests" or H.page == "traders" and game.place.kind == "town") and H.search == ""
+    local hints = {
+      { "Enter", "ok", H.inside and H.page == "quests" and "Toggle pin" or "Select" },
+      { settings.hotbar and (H.page == "skills" or H.page == "items") and "Drag", nil, "To action bar" },
+      { nil, "dpad", "Move" },
+      { nil, "r3", "Menu" },
+    }
+    local category = H.search == "" and (H.page == "skills" or H.page == "items")
+    if category or switch_member then
+      hints[#hints + 1] = { nil, { "l1", "r1" }, category and "Category" or "Member" }
+    end
+    if H.long and H.inside then hints[#hints + 1] = { nil, { "left", "right" }, "Page" } end
+    if H.overflow then hints[#hints + 1] = { nil, { "r3", "up", "down" }, "Scroll", physical = true } end
+    hints[#hints + 1] = { cancel_key, "cancel", H.inside and "Back" or "Close" }
+    A.footer(hints, 110 * s)
+    ui.begin_group(110 * s, not controller)
+    if A.button("##close", "Close", 110 * s, 26 * s) then
+      if replacing then menu.close() else A.open.hub = false end
+    end
+    ui.end_group()
   end
   A.finish()
 end
 
-on("frame", function()
-  if not A.in_world() then return end
-  local m = menu.current()
-  -- "Game's menu" gives it back until the menu closes.
-  if H.released and not (m and m.id == "personal") then H.released = false end
-  local want = settings.hub and not H.released
-  if want ~= H.replacing then
-    if want then menu.replace("personal") else menu.release("personal") end
-    H.replacing = want
+A.context["Aero: Personal"] = function()
+  if ui.menu_item("Original menu") then
+    H.released = menu.current() ~= nil or input.press("personal")
+    H.awaiting = ui.time() + 1
   end
-  A.replaced.personal = H.replacing
-  if H.replacing and m and m.id == "personal" then
-    window(true)
-  elseif A.open.hub and not (m and m.id == "personal") then
-    window(false)
+  if ui.menu_item("Reset filters") then
+    H.search, H.filter, H.skill_filter, H.cursor, H.sel, H.confirm = "", 1, 1, {}, {}, nil
+    settings.sort[H.page] = nil
   end
-end)
+  A.context["Aero: player"]()
+end
 
-on("load", function() H.replacing = false end)
+on("frame", function()
+  local m = menu.current()
+  local personal = m and m.id == "personal"
+  local d = game.dialog
+  local world = A.in_world() and game.player and not ui.layout_mode() and not (chat and chat.is_open())
+  if not personal and not H.awaiting then H.released = false end
+  if personal or H.awaiting and ui.time() > H.awaiting then H.awaiting = nil end
+  if not world or m or d then A.open.hub = false end
+  local replace = world and settings.hub and personal and not H.released and not (d and d.waiting) and (m.page == "main" or m.page == "key_items")
+  A.menu("personal", not not replace)
+  if not replace and not A.open.hub then
+    H.confirm, H.search, H.last, H.enter, H.refocus, H.assigning = nil, "", nil, nil, nil, nil
+    H.inside, H.returning, H.was_pad, H.detail_key = false, false, false, nil
+    return
+  end
+  if replace and m.page == "key_items" and H.last ~= "key_items" then
+    H.page, H.filter, H.sel.item, H.search = "items", #FILTERS, nil, ""
+  end
+  H.last = m and m.page
+  if A.open.hub then input.navigate() end
+  window(replace)
+end)

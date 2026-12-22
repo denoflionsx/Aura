@@ -1,297 +1,373 @@
--- The Chaos Gate, in place of the game's: keyword columns, the gate's STATUS as a card (its gems:
--- which word decides each part of the area), random, starred, story, history and servers. A
--- protected area's hack questions stay the game's.
-
-local G = { page = "keyword", pick = { 1, 1, 1 }, filter = { "", "", "" }, pages = {}, rolled = nil, warping = nil }
-
-local RAIL = {
-  { "keyword", "Keyword" }, { "random", "Random" }, { "starred", "Starred" },
-  { "story", "Story" }, { "history", "History" }, { "servers", "Servers" },
+-- Only the gate's first page is ours. Warp checks and Gate Hacking stay with the game.
+local tabs = { "New Keyword", "Random", "Find Areas", "Word List", "Warp History", "Starred", "Servers" }
+local elements = { "Any element", "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" }
+local towns = { [0] = "Mac Anu", "Dun Loireag", "Carmina Gadelica", "Fort Ouph", "Lia Fail" }
+local gems = { red = 0xffff5a50, green = 0xff60e070, blue = 0xff5a90ff }
+local empty = {
+  [3] = "No matching areas. Try another element or level range.",
+  [4] = "No story destinations yet.",
+  [5] = "No warps from this server yet.",
+  [6] = "Star a destination to keep it here.",
 }
+local G
 
-local GEM = { red = 0xffff5a50, green = 0xff60e070, blue = 0xff5a90ff }
-local RANK_GEM = { "red", "green", "blue" }
-
-local function key_of(w) return table.concat(w, "|") end
-
-local function starred(w)
-  local k = key_of(w)
-  for i, f in ipairs(settings.favorites) do if f == k then return i end end
-  return nil
+local function address(words)
+  return table.concat(words, "  ")
 end
 
-local function toggle_star(w)
-  local i = starred(w)
-  if i then table.remove(settings.favorites, i) else table.insert(settings.favorites, 1, key_of(w)) end
-end
-
-local function warp(w)
-  local ok, why = menu.act("gate", w[1], w[2], w[3])
-  if ok then G.warping = table.concat(w, " ") else A.toast("Chaos Gate: " .. why, A.C.bad) end
-end
-
--- The address, large, with the server's letter.
-local function address(w, size)
-  local s = A.s
-  local dl = ui.draw_list()
-  local x, y = ui.cursor_screen_pos()
-  local g = game.gate
-  local server = (g.server_name or "?"):sub(1, 1)
-  A.text(dl, x, y, A.C.cyan, server, size or 26)
-  A.text(dl, x + A.width(server, (size or 26) * s) + 12 * s, y, A.C.text, table.concat(w, "  "), size or 26)
-  ui.dummy(1, (size or 26) * 1.3 * s)
-end
-
--- Battle Level, element, warnings, then a row a part of the area with a gem a word affecting it.
-local function status_card(w, width)
-  local s = A.s
-  local st = game.gate_status(w[1], w[2], w[3])
-  if not st then return end
-  local dl = ui.draw_list()
-  local x, y = ui.cursor_screen_pos()
-  local rows = st.rows or {}
-  local rh = 17 * s
-  local h = 44 * s + 12 * s + #rows * rh + 6 * s
-  A.well(dl, x, y, x + width, y + h)
-  if st.pending then
-    A.text(dl, x + 10 * s, y + 8 * s, A.C.dim, "Reading the area...", 14, nil, true)
-  else
-    A.text(dl, x + 10 * s, y + 6 * s, A.C.dim, "Battle Level", 12, nil, true)
-    A.text(dl, x + 10 * s, y + 20 * s, A.C.number, tostring(st.battle_level), 18)
-    local ex = x + 110 * s
-    A.text(dl, ex, y + 6 * s, A.C.dim, "Element", 12, nil, true)
-    local n = A.ELEMENTS[st.element]
-    if n then A.element_icon(dl, n, ex, y + 21 * s, ex + 18 * s, y + 41 * s) end
-    A.text(dl, ex + 22 * s, y + 22 * s, A.C.text, st.element or "?", 15, nil, true)
-    local fx = x + 230 * s
-    if st.protected then A.text(dl, fx, y + 8 * s, A.C.bad, "Protected: the gate asks its questions", 12, nil, true) end
-    if st.story then A.text(dl, fx, y + 24 * s, A.C.drain, "An area of the story", 12, nil, true) end
+local function open(g)
+  local level = game.player and game.player.level or 1
+  G = {
+    server = g.server, language = game.language, tab = 1, reset = {}, pick = { 1, 1, 1 }, filter = { "", "", "" },
+    low = math.max(1, level - 3), high = math.min(99, level + 3), element = 1,
+    ids = { {}, {}, {} }, names = {}, events = {}, prefix = "@" .. g.server .. ":",
+  }
+  local ok, cancel = input.button("ok"), input.button("cancel")
+  for _, key in ipairs({ "square", "triangle", "cross" }) do
+    if key ~= ok and key ~= cancel then G.star_button = key break end
   end
-  local cx = { x + 150 * s, x + 150 * s + (width - 160 * s) / 3, x + 150 * s + 2 * (width - 160 * s) / 3 }
-  local ry = y + 44 * s
-  for i = 1, 3 do A.text(dl, cx[i], ry - 2 * s, A.C.faint, w[i], 11, nil, true) end
-  ry = ry + 12 * s
+  G.star_held = input.pad_held(G.star_button)
+  for n, list in ipairs(g.words) do
+    for i, word in ipairs(list) do
+      local id = g.word_ids[n][i]
+      G.names[id], G.ids[n][word] = word, id
+    end
+  end
+  for _, list in ipairs({ g.events, g.recent }) do
+    for _, words in ipairs(list) do
+      for n, id in ipairs(words.ids) do G.names[id] = words[n] end
+      if list == g.events then G.events[address(words)] = words end
+    end
+  end
+end
+
+-- Keep addresses in the server's word IDs so they survive text changes. Read old saves too.
+local function star_key(words)
+  local ids = words.ids or { G.ids[1][words[1]], G.ids[2][words[2]], G.ids[3][words[3]] }
+  for i = 1, 3 do
+    if not ids[i] or ids[i] < 0 then return table.concat(words, "|") end
+  end
+  return G.prefix .. table.concat(ids, ":")
+end
+
+local function favorites()
+  local list = {}
+  for index, saved in ipairs(settings.favorites) do
+    local words = {}
+    if saved:sub(1, #G.prefix) == G.prefix then
+      for id in saved:sub(#G.prefix + 1):gmatch("%d+") do
+        words[#words + 1] = G.names[tonumber(id)]
+      end
+    elseif saved:sub(1, 1) ~= "@" then
+      for word in saved:gmatch("[^|]+") do words[#words + 1] = word end
+    end
+    if #words == 3 then
+      words.star = index
+      list[#list + 1] = words
+    end
+  end
+  return list
+end
+
+local function shortcut(key)
+  if not key or not A.pad() then return end
+  return function(dl, x, y, _, bottom)
+    A.pad_icon(dl, x, y, bottom - y, key)
+  end
+end
+
+local function star(words, focused, pressed)
+  local key, old = star_key(words), table.concat(words, "|")
+  local index = words.star
+  if not index then
+    for i, saved in ipairs(settings.favorites) do
+      if saved == key or saved == old then index = i break end
+    end
+  end
+  local opts = { color = A.C.number, selected = index ~= nil, icon = shortcut(focused and G.star_button) }
+  if A.button("##star", index and "Unstar" or "Star", 98 * A.s, 34 * A.s, opts) or focused and pressed then
+    if index then table.remove(settings.favorites, index) else table.insert(settings.favorites, 1, key) end
+    return true
+  end
+end
+
+local function random_words(g)
+  local a, b, c = table.unpack(g.words)
+  local total = #a * #b * #c
+  if total == 0 then return end
+  local start = math.random(total)
+  for offset = 0, math.min(#g.events, total - 1) do
+    local i = (start + offset) % total
+    local words = { a[i % #a + 1], b[i // #a % #b + 1], c[i // (#a * #b) + 1] }
+    if not G.events[address(words)] then return words end
+  end
+end
+
+local function rows(key, list, x, y, width, height, draw, empty)
+  ui.set_cursor_pos(x, y)
+  if #list == 0 then
+    ui.text_disabled(empty)
+    return
+  end
+  local stride = 33 * A.s
+  local target = G.enter == key and (key == "areas" and G.selected or 1) or G.reset[key] and 0 or nil
+  if G.enter == key then G.enter = nil end
+  G.reset[key] = nil
+  local count = math.max(1, math.floor(height / stride))
+  if #list > count then G.long = true end
+  A.scroll(key, list, width, count, draw, target, stride)
+end
+
+local function keywords(g, x, y, width, height)
+  local words, s = {}, A.s
+  local w = (width - 16 * s) / 3
+  local navigate = input.last_device() ~= "mouse"
+  for n, column in ipairs(g.words) do
+    ui.set_cursor_pos(x, y)
+    ui.begin_group(w)
+    ui.set_next_item_width(w)
+    local changed, value = ui.input_text("##filter" .. n, G.filter[n], 64, { hint = "Filter word " .. n })
+    if changed then G.filter[n], G.reset[n] = value, true end
+    local indices, filter = {}, G.filter[n]:lower()
+    for i, word in ipairs(column) do
+      if word:lower():find(filter, 1, true) then indices[#indices + 1] = i end
+    end
+    rows(n, indices, x, y + 34 * s, w, height - 34 * s, function(i, _, w, h)
+      local click, hover, left, upper = A.row("##word", w, h, G.pick[n] == i)
+      if click or navigate and ui.is_item_focused() then G.pick[n] = i end
+      if click and navigate then G.enter = n < 3 and n + 1 or "warp" end
+      local text = A.fit(column[i], w - 14 * s, 15)
+      A.text(ui.draw_list(), left + 7 * s, upper + (h - 17 * s) / 2, A.C.text, text, 15, nil, true)
+      if hover and text ~= column[i] then ui.tooltip(column[i]) end
+    end, "No words")
+    ui.end_group()
+    words[n] = column[G.pick[n]]
+    x = x + w + 8 * s
+  end
+  if words[1] and words[2] and words[3] then return words end
+end
+
+local function find(width)
+  local s = A.s
+  local w = (width - 16 * s) / 3
+  ui.set_next_item_width(w)
+  local changed, low = ui.slider_int("##min", G.low, 1, 99, "From Lv %d")
+  if changed then G.low, G.high = low, math.max(low, G.high) end
+  ui.same_line(0, 8 * s)
+  ui.set_next_item_width(w)
+  local _, high = ui.slider_int("##max", G.high, 1, 99, "To Lv %d")
+  G.high, G.low = high, math.min(high, G.low)
+  ui.same_line(0, 8 * s)
+  ui.set_next_item_width(w)
+  _, G.element = ui.combo("##element", G.element, elements)
+  local key = G.low .. ":" .. G.high .. ":" .. G.element
+  if G.search ~= key then
+    local result, why = game.gate_find {
+      min_level = G.low, max_level = G.high, elements = G.element > 1 and { elements[G.element] } or nil, limit = 501,
+    }
+    G.reset.areas, G.selected = true, nil
+    if not result then ui.text_disabled(why) return end
+    if result.pending then
+      ui.progress(result.scanned / math.max(1, result.total), width, 22 * s, "Scanning " .. result.scanned .. " / " .. result.total)
+      return
+    end
+    G.search, G.results = key, result.results
+    G.more = #G.results > 500
+    if G.more then G.results[501] = nil end
+  end
+  ui.text_disabled(G.more and "First 500 areas. Narrow the level range or choose an element." or
+    #G.results .. " areas   /   Element matches area or enemy weakness")
+  return G.results
+end
+
+local function areas(list, x, y, width, height)
+  local s = A.s
+  local warp, focused
+  local navigate = input.last_device() ~= "mouse"
+  G.selected = math.max(1, math.min(#list, G.selected or 1))
+  rows("areas", list, x, y, width, height, function(entry, i, w, h)
+    local words = entry.words or entry
+    local click, hover, left, top = A.row("##area", w, h, G.selected == i)
+    if click or navigate and ui.is_item_focused() then
+      G.selected, warp, focused = i, click and navigate, A.controller()
+    end
+    local label = address(words)
+    local limit = w - (entry.battle_level and 142 or 27) * s
+    local middle = top + (h - 17 * s) / 2
+    local dl = ui.draw_list()
+    A.text(dl, left + 15 * s, middle, (entry.story or entry.note) and A.C.drain or A.C.text, A.fit(label, limit, 15), 15, nil, true)
+    if entry.battle_level then
+      A.text(dl, left + w - 8 * s, middle, A.C.number, "Lv " .. entry.battle_level .. "   " .. entry.element, 14, "right", true)
+    end
+    if hover and not navigate and words.note then ui.tooltip(words.note) end
+  end, empty[G.tab])
+  local entry = list[G.selected]
+  return entry and (entry.words or entry), warp, focused
+end
+
+local function status(words, width, height)
+  local s, dl = A.s, ui.draw_list()
+  local x, y = ui.cursor_screen_pos()
+  A.well(dl, x, y, x + width, y + height)
+  local function label(px, py, text, color, size, align)
+    A.text(dl, x + px, y + py * s, color or A.C.text, text, size or 14, align, true)
+  end
+  local st = game.gate_status(words[1], words[2], words[3])
+  if not st then label(12 * s, 14, "Unavailable on this server", A.C.dim) return false end
+  label(12 * s, 12, "STATUS", A.C.cyan, 16)
+  if st.pending then
+    label(width - 12 * s, 12, "Reading area...", A.C.dim, 14, "right")
+  else
+    label(98 * s, 12, "Battle Lv " .. st.battle_level, A.C.number, 16)
+    local n = A.ELEMENTS[st.element]
+    if n then A.element_icon(dl, n, x + width - 108 * s, y + 10 * s, x + width - 88 * s, y + 32 * s) end
+    label(width - 12 * s, 12, st.element, A.C.text, 15, "right")
+  end
+  local cell = (width - 126 * s) / 3
+  for n = 1, 3 do label(120 * s + (n - 0.5) * cell, 46, A.fit(words[n], cell - 4 * s, 13), A.C.dim, 13, "center") end
   local mx, my = ui.mouse_pos()
   local tip
-  for _, row in ipairs(rows) do
-    A.text(dl, x + 10 * s, ry, A.C.text, row.label, 13, nil, true)
-    for i = 1, 3 do
-      local gem = row.gems and row.gems[i] or (row.ranks[i] and RANK_GEM[row.ranks[i]])
-      local gx, gy = cx[i] + 8 * s, ry + 7 * s
-      if gem then
-        local col = GEM[gem] or A.C.cyan
-        dl:image("tex/bubble.png", gx - 6 * s, gy - 6 * s, gx + 6 * s, gy + 6 * s, col)
-        if math.abs(mx - gx) < 8 * s and math.abs(my - gy) < 8 * s then
-          tip = row.ranks[i] == 1 and (w[i] .. " decides the " .. row.label:lower()) or (w[i] .. " affects the " .. row.label:lower() .. ", outweighed")
-        end
-      else
-        dl:circle(gx, gy, 3 * s, A.alpha(A.C.faint, 0.6), 1)
-      end
-    end
-    ry = ry + rh
-  end
-  ui.dummy(width, h)
-  if tip and ui.is_window_hovered() and A.tip_begin() then
-    ui.text(tip)
-    A.tip_end()
-  end
-end
-
--- A paged column of words (filtered by the keyboard); sets G.pick[n].
-local function column(n, width)
-  local s = A.s
-  local g = game.gate
-  local words = g.words[n] or {}
-  local list = {}
-  local q = G.filter[n]:lower()
-  for i, wd in ipairs(words) do
-    if q == "" or wd:lower():find(q, 1, true) then list[#list + 1] = i end
-  end
-  ui.begin_group()
-  if not A.pad() then
-    ui.set_next_item_width(width)
-    local _, text = ui.input_text("##filter" .. n, G.filter[n], 24, { hint = "Filter" })
-    G.filter[n] = text
-  end
-  local per = A.pad() and 6 or 7
-  local pages = math.max(1, math.ceil(#list / per))
-  local page = math.min(G.pages[n] or 1, pages)
-  local h = (A.pad() and 30 or 24) * s
-  for j = (page - 1) * per + 1, math.min(#list, page * per) do
-    local i = list[j]
-    ui.push_id(n * 1000 + i)
-    local clicked, hovered, x, y = A.row("##w", width, h, G.pick[n] == i)
-    A.text(ui.draw_list(), x + 10 * s, y + (h - 16 * s) / 2, A.C.text, words[i], 14, nil, true)
-    if clicked or (A.pad() and hovered) then G.pick[n] = i end
-    ui.pop_id()
-  end
-  local shown = math.max(0, math.min(#list, page * per) - (page - 1) * per)
-  if shown < per then ui.dummy(width, (per - shown) * (h + 5 * s)) end
-  ui.push_id(n)
-  if A.button("##prev", "<", 30 * s, 22 * s) then G.pages[n] = math.max(1, page - 1) end
-  ui.same_line()
-  ui.dummy(width - 76 * s, 1)
-  ui.same_line()
-  if A.button("##next", ">", 30 * s, 22 * s) then G.pages[n] = math.min(pages, page + 1) end
-  ui.pop_id()
-  G.pages[n] = page
-  ui.end_group()
-end
-
-local function picked_words()
-  local g = game.gate
-  local w = {}
-  for n = 1, 3 do
-    local list = g.words[n] or {}
-    G.pick[n] = math.min(G.pick[n], math.max(1, #list))
-    w[n] = list[G.pick[n]]
-    if not w[n] then return nil end
-  end
-  return w
-end
-
--- The card, then Warp and Star (extra: buttons before them).
-local function card_and_actions(w, width, extra)
-  local s = A.s
-  local bw = 150 * s
-  status_card(w, width - bw - 10 * s)
-  ui.same_line(0, 10 * s)
-  ui.begin_group()
-  if extra then extra(bw) end
-  if A.button("##warp", "Warp", bw, 40 * s, { selected = true, size = 17 }) then warp(w) end
-  local on = starred(w) ~= nil
-  if A.button("##star", on and "Starred" or "Star", bw, 32 * s, { color = on and A.C.number or A.C.text }) then toggle_star(w) end
-  if ui.is_item_hovered() then ui.tooltip(on and "Take it off the Starred page" or "Keep these words on the Starred page") end
-  ui.end_group()
-end
-
--- Keyword rows that warp (Starred, Story, History).
-local function triples(list, width, empty, color, stars)
-  local s = A.s
-  if #list == 0 then ui.text_disabled(empty) return end
-  for i, w in ipairs(list) do
-    if i > 12 then ui.text_disabled("+" .. (#list - 12) .. " more") break end
-    ui.push_id(i)
-    local h = (A.pad() and 34 or 28) * s
-    local clicked, hovered, x, y = A.row("##t", width - (stars and 40 * s or 0), h, false)
-    A.text(ui.draw_list(), x + 10 * s, y + (h - 16 * s) / 2, color or A.C.text, table.concat(w, "  "), 14, nil, true)
-    if clicked then warp(w) end
-    if hovered and not A.pad() and A.tip_begin() then
-      ui.text("Warp to " .. table.concat(w, " "))
-      status_card(w, 420 * A.k())
-      A.tip_end()
-    end
-    if stars then
-      ui.same_line(0, 4 * s)
-      if A.button("##unstar", "x", 34 * s, h) then toggle_star(w) end
-      if ui.is_item_hovered() then ui.tooltip("Unstar") end
-    end
-    ui.pop_id()
-  end
-end
-
-local function roll()
-  local g = game.gate
-  local story = {}
-  for _, e in ipairs(g.events or {}) do story[key_of(e)] = true end
-  for _ = 1, 30 do
-    G.rolled = {}
+  for i, row in ipairs(st.rows) do
+    local top = 55 + i * 20
+    label(12 * s, top - 8, row.label)
     for n = 1, 3 do
-      local list = g.words[n] or {}
-      G.rolled[n] = list[math.random(math.max(1, #list))] or "-"
-    end
-    if not story[key_of(G.rolled)] then return end
-  end
-end
-
-local function gate_window()
-  local g = game.gate
-  local title = "Aero: chaos gate"
-  local x, y = A.at(0.5, 0.48)
-  local k = A.k(title) -- (a fixed size: the buttons stay put between pages)
-  ui.set_next_window_pos(x, y, "always", 0.5, 0.5)
-  ui.set_next_window_size(772 * k, 620 * k, "always")
-  if A.begin(title, { no_title = true, no_resize = true, no_scrollbar = true, no_saved = true }, { header = "Chaos Gate" }) then
-    local s = A.s
-    local W = 560 * s
-    local dl = ui.draw_list()
-    local hx, hy = ui.cursor_screen_pos()
-    dl:image("tex/orb.png", hx, hy, hx + 30 * s, hy + 30 * s)
-    A.text(dl, hx + 40 * s, hy, A.C.text, (g.server_name or "?") .. " Server", 22)
-    ui.dummy(W + 190 * s, 32 * s)
-    if G.warping then
-      local t = ui.time() * 3
-      ui.push_font(settings.font, 18 * s)
-      ui.text_colored(A.alpha(A.C.drain, 0.6 + 0.4 * math.sin(t)), "Warping to " .. G.warping .. string.rep(".", 1 + math.floor(t) % 3))
-      ui.pop_font()
-    else
-      ui.begin_group()
-      for _, p in ipairs(RAIL) do
-        local label = p[2] .. (p[1] == "starred" and #settings.favorites > 0 and ("  " .. #settings.favorites) or "")
-        if A.button("##r" .. p[1], label, 170 * s, 34 * s, { selected = G.page == p[1] }) then G.page = p[1] end
-      end
-      ui.end_group()
-      ui.same_line(0, 16 * s)
-      ui.begin_group()
-      if G.page == "keyword" then
-        local w = picked_words()
-        if w then address(w) else ui.text_disabled("Kite doesn't know words for every column yet.") end
-        local cw = (W - 16 * s) / 3
-        for n = 1, 3 do
-          column(n, cw)
-          if n < 3 then ui.same_line(0, 8 * s) end
+      local cx, cy = x + 120 * s + (n - 0.5) * cell, y + top * s
+      local color = gems[row.gems[n]]
+      if color then
+        dl:image("tex/bubble.png", cx - 7 * s, cy - 7 * s, cx + 7 * s, cy + 7 * s, color)
+        if math.abs(mx - cx) < 8 * s and math.abs(my - cy) < 8 * s then
+          tip = words[n] .. (row.ranks[n] == 1 and " decides " or " affects ") .. row.label:lower()
         end
-        if w then card_and_actions(w, W) end
-      elseif G.page == "random" then
-        if not G.rolled then roll() end
-        ui.text_disabled("Three words Kite knows, drawn at random (never a story area's).")
-        address(G.rolled, 30)
-        card_and_actions(G.rolled, W, function(bw)
-          if A.button("##again", "Draw again", bw, 32 * s) then roll() end
-        end)
-      elseif G.page == "starred" then
-        local list = {}
-        for _, f in ipairs(settings.favorites) do
-          local w = {}
-          for part in f:gmatch("[^|]+") do w[#w + 1] = part end
-          if #w == 3 then list[#list + 1] = w end
-        end
-        triples(list, W, "Star keywords on the Keyword or Random page to keep them here.", A.C.number, true)
-      elseif G.page == "story" then
-        triples(g.events or {}, W, "No keywords from the story yet.", A.C.drain)
-      elseif G.page == "history" then
-        triples(g.recent or {}, W, "No warps from this server yet.")
       else
-        if #(g.towns or {}) == 0 then ui.text_disabled("No other server's town to go to now.") end
-        for _, t in ipairs(g.towns or {}) do
-          if A.button("##town" .. t.server, t.name .. " Server  Root Town", 320 * s, 36 * s) then
-            local ok, why = menu.act("gate_town", t.server)
-            if ok then G.warping = t.name .. " Server" else A.toast("Chaos Gate: " .. why, A.C.bad) end
-          end
-        end
+        dl:circle(cx, cy, 3 * s, A.C.faint, 1)
       end
-      ui.end_group()
     end
-    A.footer({ { "Click", "cross", "Choose" }, { nil, "dpad", "Move" }, { nil, "cancel", "Close" } }, 110 * s)
-    if A.button("##close", "Close", 110 * s, 26 * s) then menu.close() end
   end
-  A.finish()
+  label(12 * s, 256, "Red decides", gems.red)
+  label(width / 2, 256, "Green  2nd", gems.green, 14, "center")
+  label(width - 12 * s, 256, "Blue  3rd", gems.blue, 14, "right")
+  if st.protected then label(12 * s, 285, "Gate Hacking required", A.C.bad) end
+  if st.story then label(width - 12 * s, 285, "Story", A.C.drain, 14, "right") end
+  for i, enemy in ipairs(st.enemies or {}) do
+    local row = 289 + i * 23
+    label(12 * s, row, A.fit(enemy.name, width - 160 * s, 14))
+    label(width - 12 * s, row, "Lv " .. enemy.level .. (enemy.weak_to and "   Weak to " .. enemy.weak_to or ""), A.C.number, 13, "right")
+  end
+  ui.dummy(width, height)
+  if tip then ui.tooltip(tip) end
+  return true
 end
 
-local replacing = false
+local function switch_tab(tab)
+  G.tab, G.reset.areas, G.selected = tab, true, 1
+  G.enter = A.controller() and tab >= 3 and tab <= 6 and "areas" or nil
+end
+
+local function content(g)
+  local s = A.s
+  local held = input.pad_held(G.star_button)
+  local pressed = held and not G.star_held
+  G.star_held = held
+  local width = ui.content_region_avail()
+  local tab_width = (width - (#tabs - 1) * 5 * s) / #tabs
+  local step = ui.category_step()
+  if step ~= 0 then switch_tab((G.tab - 1 + step) % #tabs + 1) end
+  for i, name in ipairs(tabs) do
+    if i > 1 then ui.same_line(0, 5 * s) end
+    if A.button("##tab" .. i, name, tab_width, 32 * s, { selected = G.tab == i }) and i ~= G.tab then
+      switch_tab(i)
+    end
+    if G.tab == i and (step ~= 0 or G.enter == "tab") then ui.default_focus(true) end
+  end
+  if G.enter == "tab" then G.enter = nil end
+  G.long = false
+  local x, y = ui.cursor_pos()
+  local _, available = ui.content_region_avail()
+  local w, h = width * 0.59, available - 84 * s
+  local words, warp, focused, list
+  if G.tab == 1 then
+    words = keywords(g, x, y, w, h)
+  elseif G.tab == 2 then
+    if A.button("##reroll", "Draw again", w, 34 * s) or not G.roll then G.roll = random_words(g) end
+    words = G.roll
+    if words then
+      local dl = ui.draw_list()
+      for n, word in ipairs(words) do
+        local left, top = ui.cursor_screen_pos()
+        A.well(dl, left, top, left + w, top + 54 * s)
+        A.text(dl, left + 15 * s, top + 18 * s, A.C.dim, "0" .. n, 15)
+        A.text(dl, left + w / 2, top + 14 * s, A.C.text, A.fit(word, w - 80 * s, 21), 21, "center")
+        ui.dummy(w, 54 * s)
+      end
+      ui.text_disabled("Random draws exclude story destinations.")
+    else
+      ui.text_disabled("No random destinations yet.")
+    end
+  elseif G.tab == 7 then
+    ui.text_disabled("Warp to another server's root town")
+    for _, town in ipairs(g.towns) do
+      if A.button("##town" .. town.server, town.name .. "    /    " .. towns[town.server], width, 40 * s) then A.act("gate_town", town.server) end
+    end
+    if #g.towns == 0 then ui.text_disabled("No other server is available.") end
+  else
+    if G.tab == 3 then list = find(w)
+    elseif G.tab == 4 then list = g.events
+    elseif G.tab == 5 then list = g.recent
+    else list = favorites() end
+    if list then
+      local _, top = ui.cursor_pos()
+      words, warp, focused = areas(list, x, top, w, y + h - top)
+    end
+  end
+  local valid
+  if words then
+    ui.set_cursor_pos(x + w + 12 * s, y)
+    valid = status(words, width - w - 12 * s, h)
+  end
+  local destination = words and address(words)
+  local event = destination and G.events[destination]
+  ui.set_cursor_pos(x, y + h + 4 * s)
+  if event and event.note then
+    ui.text_colored(A.C.drain, A.fit(event.note, width, 15))
+    ui.tooltip(event.note)
+  else
+    A.hints({
+      { "Click", focused and "dpad" or "ok", focused and "Move" or "Choose" },
+      { nil, G.long and { "left", "right" }, "Page" },
+      { nil, { "l1", "r1" }, "Category" },
+      { nil, not focused and "cancel", "Close" },
+    })
+  end
+  ui.set_cursor_pos(x, y + h + 36 * s)
+  local left, top = ui.cursor_screen_pos()
+  local title = g.server_name .. "   /   " .. (destination or towns[g.server])
+  A.text(ui.draw_list(), left, top + 6 * s, A.C.cyan, A.fit(title, width - 340 * s, 17), 17)
+  ui.set_cursor_pos(x + width - 330 * s, y + h + 36 * s)
+  ui.begin_group(0, not focused)
+  if words then
+    if star(words, focused, pressed) and focused and G.tab == 6 then
+      G.enter = #list == 1 and "tab" or "areas"
+    end
+    ui.same_line(0, 8 * s)
+    if valid and G.enter == "warp" then ui.focus_next() G.enter = nil end
+    local opts = { selected = true, size = 16, icon = shortcut(focused and input.button("ok")) }
+    if valid and (A.button("##warp", "Warp", 110 * s, 34 * s, opts) or warp) then A.act("gate", words[1], words[2], words[3]) end
+  end
+  ui.set_cursor_pos(x + width - 106 * s, y + h + 36 * s)
+  if A.button("##close", "Close", 106 * s, 34 * s, { icon = shortcut(focused and input.button("cancel")) }) then menu.close() end
+  ui.end_group()
+end
+
+A.context["Aero: Chaos Gate"] = function()
+  if ui.menu_item("Reset filters") then open(game.gate) end
+end
 
 on("frame", function()
-  if not A.in_world() then return end
   local m = menu.current()
-  local at_gate = m and m.id == "gate"
-  local want = settings.gate and not (at_gate and m.page == "hack")
-  if want ~= replacing then
-    if want then menu.replace("gate") else menu.release("gate") end
-    replacing = want
-  end
-  A.replaced.gate = replacing
-  if not at_gate then G.warping = nil; G.rolled = nil end
-  if replacing and at_gate and game.gate then gate_window() end
+  local g = settings.gate and A.in_world() and m and m.id == "gate" and m.page == "main" and game.gate
+  A.menu("gate", not not g)
+  if not g then G = nil return end
+  if not G or G.server ~= g.server or G.language ~= game.language then open(g) end
+  if A.sheet("Chaos Gate", 920, 590) then content(g) end
+  A.finish()
 end)
-
-on("load", function() replacing = false end)

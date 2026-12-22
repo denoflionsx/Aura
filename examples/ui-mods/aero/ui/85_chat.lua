@@ -17,10 +17,10 @@ on("frame", function()
   local fade = open and 1 or math.max(0, math.min(1, (14 - (ui.time() - last_line)) / 2))
   if fade <= 0 and not ui.layout_mode() then return end
   local title = "Aero: chat"
-  local x, y = A.at(0.012, 0.95)
+  local x, y = A.at(0.014, 0.51)
   ui.set_next_window_pos(x, y, "always", 0, 1)
-  ui.set_next_window_size(400 * A.k(title), 200 * A.k(title), "first")
-  if A.begin(title, { no_title = true, no_scrollbar = true, no_inputs = not open, no_saved = true },
+  ui.set_next_window_size(338 * A.k(title), 161 * A.k(title), "first")
+  if A.begin(title, { no_title = true, no_scrollbar = true, no_inputs = not open, no_saved = true, menu = open },
       { header = "Chat", fade = open and 1 or 0.85 * fade }) then
     local s = A.s
     local log = chat.log()
