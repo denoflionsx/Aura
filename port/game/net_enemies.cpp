@@ -68,6 +68,7 @@ extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp: bounds f
 extern "C" int PC_NetEntryValid(int type, int id);
 
 extern "C" void ps2_log(const char* fmt, ...);
+void PC_ApOpened(int what, const float* pos); // archipelago.cpp: a box or statue the party opened
 int PC_CondAside();                                  // port/game/net_actions.cpp: a scene or a spring has them set aside
 int PC_CondSize();                                   // port/game/net_actions.cpp: condition notes
 void PC_CondRead(ccChar* c, void* out);
@@ -2307,6 +2308,7 @@ void take_loot()
             }
             else {
                 used_here(e.item, e.pos);
+                PC_ApOpened(e.item, e.pos);
             }
             break;
         case 2: // offered: every copy of the box opens, and Kite is asked (the party menu)

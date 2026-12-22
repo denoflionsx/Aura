@@ -2352,7 +2352,10 @@ impl Server {
                 Out::Log(t) => log(&t),
                 Out::BossBeaten { code, players } => self.told_boss(code, &players),
                 Out::StatueItem { item, name, players, used } => {
-                    let wanting: Vec<Peer> = players.iter().copied().filter(|&p| self.wants_item(p, item)).collect();
+                    let field = players.first().copied().or(used.as_ref().map(|u| u.by)).and_then(|p| self.conns.get(&p)).and_then(|c| c.field);
+                    let find = field.and_then(|k| self.fields.get(&k)).and_then(|f| f.statue_location());
+                    let wanting: Vec<Peer> = players.iter().copied().filter(|&p| self.wants_item(p, item) && !self.slot_has(p, find)).collect();
+                    let used = used.and_then(|u| u.without(|p| self.slot_has(p, find)));
                     let key = used.as_ref().map(|u| u.by).or(players.first().copied()).and_then(|p| self.conns.get(&p)).and_then(|c| c.field);
                     if let Some(f) = key.and_then(|k| self.fields.get_mut(&k)) {
                         let outs = f.give_statue_item(item, &name, &wanting, used);

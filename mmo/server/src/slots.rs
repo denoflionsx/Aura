@@ -214,6 +214,11 @@ impl Server {
         }
     }
 
+    /// Whether a location is one of their slot's.
+    pub fn slot_has(&self, peer: Peer, location: Option<u32>) -> bool {
+        location.is_some_and(|l| self.slots.get(&peer).is_some_and(|s| s.locations.contains(&l)))
+    }
+
     /// A player's find, to the room (when it's a location of their slot's, once that's known).
     pub fn slot_found(&mut self, peer: Peer, location: u32, how: &str) {
         let Some(s) = self.slots.get(&peer) else { return };

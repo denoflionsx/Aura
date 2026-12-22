@@ -1804,13 +1804,19 @@ fn a_statues_items_are_rolled_for_and_a_quests_goes_to_each_on_it() {
     assert_eq!((players, &by), (vec![5], &None));
     assert!(f.give_statue_item(item, &name, &[], None).is_empty(), "not on the quest: nothing");
 
-    // an Archipelago player's (two items): its own item isn't theirs, then or as they come back
+    // an Archipelago player's (two items): its own item isn't theirs, then or as they come back;
+    // the others have it as if one of them had used it
+    assert_eq!(f.statue_location(), Some(30_000_350));
     let mut f = field(b"R000");
     let out = f.take_loot(1, &[2, 3], proto::Loot::Statue { pos: at, items: vec![0x60, 0x61] });
     let (item, name, players, by) = asked(&out).expect("the others asked about");
-    assert_eq!((players, &by), (vec![2, 3], &None));
+    let by = by.expect("2 is there");
+    assert_eq!((players, by.by, &by.rollers), (vec![2, 3], 2, &vec![2]));
     assert!(f.used.copies.contains(&1));
-    assert!(f.give_statue_item(item, &name, &[], None).is_empty(), "nor rolled for");
+    assert_eq!(by.clone().without(|p| p == 2), None, "2's slot has it too: nobody's");
+    assert_eq!(field::StatueUse { by: 3, ..by.clone() }.without(|p| p == 2).map(|u| (u.by, u.rollers)), Some((3, vec![])));
+    let out = f.give_statue_item(item, &name, &[], Some(by));
+    assert_eq!((won(&out), offers(&out)), (vec![2], vec![]), "2's, with nobody to roll against");
     assert_eq!(won(&f.give_statue_item(item, &name, &[2], None)), vec![2]);
 
     // nobody on the quest: rolled for by those of the party in the room

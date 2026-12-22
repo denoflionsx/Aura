@@ -240,6 +240,16 @@ void test_statue_frame()
     if (++wait < 240 && !free) {
         return;
     }
+    // With IMOQ_TEST_PARTY the party first, and time for it to follow to the field, the dungeon and
+    // the room (members stay behind at a leader who goes on at once).
+    static const char* test_party = getenv("IMOQ_TEST_PARTY");
+    static int together;
+    if (test_party && *test_party && imoq_online_active()) {
+        together = imoq_party_in() ? together + 1 : 0;
+        if (together < 600 || (!free && wait < 900 && state != 5)) {
+            return;
+        }
+    }
     wait = 0;
     if (free) {
         WORDPARAM* w[3] = { worldman->GetWordParamFromEvCode(code, 0), worldman->GetWordParamFromEvCode(code, 1), worldman->GetWordParamFromEvCode(code, 2) };
@@ -250,6 +260,7 @@ void test_statue_frame()
         }
         state = 1;
         ps2_log("[statue] IMOQ_TEST_STATUE: gating to area %d (words %d %d %d)", code, w[0]->ID, w[1]->ID, w[2]->ID);
+        PC_PartyGateOut(w[0]->ID, w[1]->ID, w[2]->ID);
         ccSpcManager.DeleteNoPartyMember();
         saveData->SetGateRecord(game->GetServer(), w[0]->ID * 1000000 + w[1]->ID * 1000 + w[2]->ID);
         worldman->SetGenerateCode(w[0]->ID, w[1]->ID, w[2]->ID);

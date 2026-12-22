@@ -58,10 +58,8 @@
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
-void PC_StoryCatchingUp(int on); // ... its steps taken to keep up with a party
 int PC_EventGroupExists(int grp); // evmng.cpp: whether a script group has a script
 void PC_NetLeadFloors();     // net_presence.cpp
-void PC_NetLootBeforeStory(); // net_enemies.cpp: items the server gave, into the bag now
 void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
 int PC_NetMemberIs(ccChar* c); // net_members.cpp
 int PC_CastOf(int id);
@@ -100,9 +98,6 @@ struct PhaseNote {
 // The leader's scene load, as last told (a member's side), and how long this member's has held.
 PhaseNote g_lead = { -9, -9, -9, -9, -9 };
 int g_held;
-PhaseNote g_told = { -9, -9, -9, -9, -9 }; // its last note as it came (g_lead changes with this member's waits)
-unsigned g_lead_loads;                     // its loads so far: another place, or a phase before the last one told
-bool g_lead_reloads;                       // this member has started a reload of the place before the leader (PC_StoryHold)
 
 // The places the leader's load has gone all the way through while this member was elsewhere: it may
 // be done there, or gone on, before this member's own load starts (a leader's game that loads
@@ -145,11 +140,7 @@ void lead_note(const PhaseNote& n)
     if (!same && g_lead.area >= 0 && g_lead.phase <= 4) {
         passed_add(g_lead); // (it left in the middle of that load: the rest of it isn't coming)
     }
-    if (n.phase < g_told.phase || n.area != g_told.area || n.field != g_told.field || n.dungeon != g_told.dungeon || n.part != g_told.part) {
-        g_lead_loads++;
-    }
-    g_told = g_lead = n;
-    g_lead_reloads = false;
+    g_lead = n;
     if (n.phase > 4) {
         passed_add(n);
     }
@@ -376,12 +367,6 @@ int PC_StoryFollowing()
     else {
         asked = false;
     }
-    // A server's story: the leader's move (a door, the stairs) goes to the members before a scene plays
-    // where it leads. The frame's own (net_presence.cpp) waits for the scene to end, and the members'
-    // 15 s for the leader's place were over by then (G11.22's streams in the cathedral, 2026-12-22).
-    if (story_mode() >= 0 && imoq_party_in() && imoq_party_leading() && in_field()) {
-        PC_NetLeadFloors();
-    }
     if (leading_in_field()) { // the leader: each phase of its scene's load, as it reaches it
         static PhaseNote last = { -9, -9, -9, -9, -9 };
         PhaseNote n = { (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part(),
@@ -438,9 +423,6 @@ int PC_StoryFollowing()
     // left since (sent as it went from the desktop to The World) can't play any more: flags only,
     // and the server told, or its runner waits on it for ever.
     int PC_PartyMovingTo(int area, int field); // net_presence.cpp
-    void PC_PartyToRoom(int room);             // ... the same
-    int PC_StoryStepScene(int grp, int ev);    // evmng.cpp: the step shows a scene
-    int PC_StoryReplaying();                   // (below)
     // A member following the leader trails it by its gate, stairs or event point (net_presence.cpp:
     // follow_gate, follow_floor): a step for the place the leader has just gone is held a while for
     // this game to get there, and plays at its phase of the scene's start, rather than taken as
@@ -458,28 +440,7 @@ int PC_StoryFollowing()
         held_since = imoq_clock_ms();
         ps2_log("[story] the leader's event %d.%d is for area %d field %d: waiting for this game to get there", held_grp, held_ev, g_queue[0].area, g_queue[0].field);
     }
-    // On the leader's floor but in another room of it, with a scene among the steps waiting there: it is
-    // brought to that room (net_presence.cpp: follow_room), and has its 15 s from then.
-    static int called_grp = -1, called_ev = -1;
-    if (away && story_mode() >= 0 && game->area == 2 && !PC_StoryReplaying()) {
-        for (int i = 0; i < g_queued; i++) {
-            const StoryNote& n = g_queue[i];
-            if (n.area != 2 || n.field != game->GetField() || n.dungeon != game->GetDungeon() || n.part >> 8 != part() >> 8 || n.part == part()) {
-                break; // (a later place's: not yet)
-            }
-            if ((n.grp != called_grp || n.ev != called_ev) && PC_StoryStepScene(n.grp, n.ev)) {
-                called_grp = n.grp;
-                called_ev = n.ev;
-                held_since = imoq_clock_ms();
-                PC_PartyToRoom(n.part & 0xFF);
-                break;
-            }
-        }
-    }
     bool wait = away && imoq_clock_ms() - held_since < 15000;
-    for (int i = 1; i < g_queued && wait && !PC_StoryReplaying(); i++) {
-        wait = !here(g_queue[i]); // (this game is where the leader went next: it won't be back there)
-    }
     while (story_mode() >= 0 && g_queued && !here(g_queue[0]) && !PC_PartyMovingTo(g_queue[0].area, g_queue[0].field) && !wait) {
         ps2_log("[story] the server's event %d.%d is for where this game was (area %d field %d): flags only",
             g_queue[0].grp, g_queue[0].ev, g_queue[0].area, g_queue[0].field);
@@ -508,9 +469,6 @@ int PC_StoryNext(int* grp, int* ev)
     }
     *grp = g_queue[0].grp;
     *ev = g_queue[0].ev;
-    if (story_mode() >= 0) {
-        PC_NetLootBeforeStory();
-    }
     static int tried_grp = -1, tried_ev = -1, tried_phase = -9;
     int phase = eventMng->GetEnablePhase();
     if (*grp != tried_grp || *ev != tried_ev || phase != tried_phase) {
@@ -551,14 +509,6 @@ bool PC_NetServerWaitOver(); // net_presence.cpp: the waits for a place's instan
 
 int PC_StorySceneStarts(); // evmng.cpp
 
-// debug_tools.cpp (IMOQ_TEST_KEEP_UP): the room of this dungeon floor the leader is in, or -1.
-int PC_StoryLeadRoom()
-{
-    return imoq_party_in() && !imoq_party_leading() && game->area == 2 && g_lead.area == 2 && g_lead.field == game->GetField() && g_lead.dungeon == game->GetDungeon()
-            && g_lead.part >> 8 == part() >> 8
-        ? g_lead.part & 0xFF : -1;
-}
-
 static unsigned g_hold_ms; // when PC_StoryHold last held the load
 
 // gamectrl.cpp's test hook: whether a scene's load is being held for the server's story (it held in
@@ -577,28 +527,12 @@ int PC_StoryHold()
     // said all it will before this load starts. Forgetting it held each such load three times 15 s,
     // on a black screen: a party of 3 leaving a dungeon by a Sprite Ocarina, 2026-12-21.)
     static int scenes = -1;
-    static PhaseNote loaded = { -9, -9, -9, -9, -9 }; // the place of this game's last load, and
-    static unsigned loaded_with;                       // ... the leader's load it went with
     bool follows = imoq_party_in() && !imoq_party_leading() && (story_mode() >= 0 || instance_source() == -1);
     if (PC_StorySceneStarts() != scenes) {
         scenes = PC_StorySceneStarts();
         if (!follows) {
             g_lead = { -9, -9, -9, -9, -9 };
         }
-        // A member's reload of the place it was in (after a boss: G108.23) may start before the leader's:
-        // the leader's phase is still its last load's, past this one's. It waits for the leader's new
-        // load, or the scenes at the phases it went past are missed (G108.25's stream, 2026-12-22).
-        PhaseNote here = { (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part(), 0 };
-        g_lead_reloads = false;
-        if (follows && memcmp(&here, &loaded, sizeof here) == 0 && g_lead_loads == loaded_with && g_lead.phase > 4
-            && g_lead.area == here.area && g_lead.field == here.field && g_lead.dungeon == here.dungeon && g_lead.part == here.part) {
-            ps2_log("[story] the place loads again here before the leader's: waiting for its load");
-            g_lead.phase = -1;
-            g_lead_reloads = true;
-            passed_drop(passed_find(here.area, here.field, here.dungeon, here.part));
-        }
-        loaded = here;
-        loaded_with = g_lead_loads;
     }
     int phase = eventMng->GetEnablePhase();
     if (!g_arrived || (phase != 0 && phase != 2 && phase != 4)) {
@@ -616,9 +550,6 @@ int PC_StoryHold()
     g_party_wait_at = 0;
     bool same = g_lead.area == game->area && g_lead.field == game->GetField() && g_lead.dungeon == (game->area == 2 ? game->GetDungeon() : -1)
         && g_lead.part == part();
-    if (same && !g_lead_reloads) {
-        loaded_with = g_lead_loads;
-    }
     bool instance = instance_source() != -1; // an instance's story: it runs every room the party is in
     // (the mmo server's story runs where its owner, the party's leader, is: a dungeon place the
     // leader isn't in has no passes coming, and a member following the leader's floors arrives
@@ -651,7 +582,7 @@ int PC_StoryHold()
     }
     // The leader here and behind (its scenes take time), or not here yet (an instance: on its way):
     // the network's time (ms), not the game's.
-    unsigned limit = g_lead_reloads ? 15000 : same ? 60000 : instance ? 15000 : 5000;
+    unsigned limit = same ? 60000 : instance ? 15000 : 5000;
     static unsigned since;
     if (getenv("IMOQ_LOG_SCENES") && g_held % 120 == 0) {
         imoq_debug_places();
@@ -789,9 +720,6 @@ void PC_StoryAnswerWait(ccMessage* box, int grp, int msg)
     }
 }
 
-void PC_StoryTaken(int played);
-int PC_StoryReplaying();
-
 // net_actions.cpp: a story note from the party (only the leader's count, but a member's asking).
 void PC_NetStoryNote(int peer, int kind, const void* data, int size)
 {
@@ -830,45 +758,11 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         memcpy(&n, data, sizeof n);
         if (g_queued && (g_queue[g_queued - 1].area != n.area || g_queue[g_queued - 1].field != n.field
                             || g_queue[g_queued - 1].dungeon != n.dungeon || g_queue[g_queued - 1].part != n.part)) {
-            // (the first of them may be playing here now, its scene a moment behind the leader's: it stays
-            // first, for PC_StoryTaken when it ends. Taken here, that crossed off the next one, unseen.)
-            const StoryNote playing = g_queue[0];
-            const int keep = PC_StoryReplaying();
-            if (keep) {
-                g_queued--;
-                memmove(g_queue, g_queue + 1, g_queued * sizeof g_queue[0]);
+            ps2_log("[story] the leader has moved on: %d event(s) of where they were taken flags only", g_queued);
+            for (int i = 0; i < g_queued; i++) { // the leader is elsewhere now: what they played where this game never got
+                catch_up(g_queue[i].grp, g_queue[i].ev);
             }
-            // A server's story: those of the place this game is still in play here before it goes on (its
-            // scene before them took longer than the leader's: G11.25, 2026-12-22).
-            StoryNote stay[kQueue];
-            int stays = 0;
-            if (story_mode() >= 0 && g_arrived && !game->request[0]) {
-                int left = 0;
-                for (int i = 0; i < g_queued; i++) {
-                    if (here(g_queue[i])) {
-                        stay[stays++] = g_queue[i];
-                    }
-                    else {
-                        g_queue[left++] = g_queue[i];
-                    }
-                }
-                g_queued = left;
-                if (stays) {
-                    ps2_log("[story] the leader has moved on: %d event(s) of this place still play here", stays);
-                }
-            }
-            if (g_queued) {
-                ps2_log("[story] the leader has moved on: %d event(s) of where they were taken flags only", g_queued);
-            }
-            while (g_queued) { // the leader is elsewhere now: what they played where this game never got
-                PC_StoryTaken(0); // (and a server running our story told: it goes into ours there too)
-            }
-            if (keep) {
-                g_queue[g_queued++] = playing;
-            }
-            for (int i = 0; i < stays; i++) {
-                g_queue[g_queued++] = stay[i];
-            }
+            g_queued = 0;
         }
         if (g_queued < kQueue) {
             g_queue[g_queued++] = n;
@@ -883,12 +777,7 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
             snprintf(line, sizeof line, TR("story.waiting_for_of_your_party_to", "Waiting for %d of your party to arrive..."), n);
             imoq_party_notice(line);
         }
-        // (never 0, "no wait", and never later than now: "| 1" put an even ms 1 ahead, which as an age
-        // is huge, and the wait was dropped; a member missed G312.11's streams, 2026-12-22)
-        g_party_wait_at = imoq_clock_ms();
-        if (!g_party_wait_at) {
-            g_party_wait_at = ~0u;
-        }
+        g_party_wait_at = imoq_clock_ms() | 1;
     }
     else if (kind == kStoryPhase && size == (int)sizeof(PhaseNote)) {
         PhaseNote n;
@@ -1098,9 +987,7 @@ void PC_NetStoryJump()
     if (g_catch_to > 0) {
         int to = g_catch_to % 1000 < main_end() ? g_catch_to % 1000 : main_end();
         g_catch_to = -1;
-        PC_StoryCatchingUp(1);
         int n = jump_to(to), events = 0;
-        PC_StoryCatchingUp(0);
         if (to < main_end()) { // the leader's current group: the events it has (in order, as they played)
             for (int ev = 0; ev < 62; ev++) {
                 if ((g_catch_mask >> ev & 1) && !(saveData->eventFlag[to] & ((slong)1 << ev))) {
@@ -1128,6 +1015,7 @@ void PC_NetStoryJump()
 #include "source/savext.h"
 #include "source/spcchar.h"
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -1456,9 +1344,8 @@ int PC_StoryBorrowing()
     return g_borrowing ? 1 : 0;
 }
 
-// randomizer.cpp: something of the story's a program gives this save (key: a key item): into its own
-// story while the leader's is played, or it would go back with that one. The key items anyone finds
-// (found_key_item) are of use now and come along when it ends (keys_since).
+// Archipelago and randomizer gifts stay with this save while borrowing the leader's story.
+// Shared key items carry over when the party ends (keys_since).
 void PC_WithOwnStory(void (*give)(int id, int n), int id, int n, int key)
 {
     if (!g_borrowing || (key && found_key_item(id))) {
@@ -1557,6 +1444,22 @@ bool PC_StoryStateNote(int peer, int kind, const void* data, int size)
     g_borrow_want = false;
     ps2_log("[story] the leader's story came (%d bytes)", (int)g_lent.size());
     return true;
+}
+
+// IMOQ_TEST_BORROW_LEAVE: what this game's own story has, as it's put aside and once it's back.
+static void test_tell_story(const char* when)
+{
+    int gates = 0, keys = 0;
+    for (const auto& server : saveData->gateList) {
+        for (int bits : server) {
+            gates += std::popcount((unsigned)bits);
+        }
+    }
+    std::span<char> all = saveData->KeyItems();
+    for (size_t i = 0; i < all.size(); i++) {
+        keys += found_key_item((int)i) ? 0 : all[i];
+    }
+    ps2_log("[story] test: %s: members %08x, %d areas listed, %d key items of the story's", when, saveData->partyMemberFlag, gates, keys);
 }
 
 // The event thread, each frame (PC_NetStoryJump): ask for the leader's story, take it in once in a
@@ -1659,9 +1562,15 @@ static void borrow_frame()
         PC_StoryBorrow(name);
         return;
     }
+    // IMOQ_TEST_BORROW_LEAVE (testing): 300 frames into borrowing the party is left, and the story
+    // must come back
+    static const bool test_leave = getenv("IMOQ_TEST_BORROW_LEAVE") != nullptr;
     if (!g_lent.empty() && in_party && !g_borrowing) {
         Bytes own = capture();
         int was_volume = volumeNum;
+        if (test_leave) {
+            test_tell_story("put aside");
+        }
         if (take_story(g_lent)) {
             g_stash.swap(own);
             g_borrowing = true;
@@ -1678,9 +1587,6 @@ static void borrow_frame()
         }
         g_lent.clear();
     }
-    // IMOQ_TEST_BORROW_LEAVE (testing): 300 frames into borrowing the party is left, and the story
-    // must come back
-    static const bool test_leave = getenv("IMOQ_TEST_BORROW_LEAVE") != nullptr;
     static int test_ticks;
     if (test_leave && g_borrowing && test_ticks == 149) { // (an item found meanwhile must stay: the first with room)
         for (int i = 0; i < 281; i++) {
@@ -1697,6 +1603,9 @@ static void borrow_frame()
     }
     if (g_borrowing && !in_party) {
         give_back("the party is over");
+        if (test_leave) {
+            test_tell_story("back");
+        }
     }
 }
 
@@ -1761,9 +1670,6 @@ void PC_StoryOperate(int num, int flag)
     last_code = code;
     last_cnt = cnt;
     ps2_log("[story] action %d (on %d) to the instance running the story", num, code);
-    if (story_mode() >= 0) {
-        PC_StoryFactsSend(1); // what it's judged by, first (a member who joined within the last 100 ms: G18.5)
-    }
     imoq_operate_send(num, type, code, pos);
 }
 

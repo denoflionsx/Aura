@@ -16,7 +16,9 @@
 //    then be invited); the event's own call (0x51, 0x52) still happens;
 //  - an event area's Gott Statue that is a location gives its two random treasures, not its fixed
 //    one: opening it is the find (menu.cpp ItemIdolMenu); a chest that is one gives nothing of its
-//    own (ItemBoxMenu);
+//    own (ItemBoxMenu). One a party member opened is open here too: a find of this slot's as well;
+//  - in a borrowed story (net_story.cpp) the finds count as ever; a story's things the room sends
+//    (keywords, addresses, key items) go to this save's own story, and the leader's ending is no goal;
 //  - reaching the goal's ending (0x94 in its event group) tells the server.
 // Ids, as archipelago/export_world.py works them out: an item is category * 1000 + id + 1 (an
 // area keyword: category 16, id its area code; a member address: category 17, id the member); a
@@ -27,6 +29,7 @@
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/dungeon.h"
+#include "source/entctrl.h"
 #include "source/event.h"
 #include "source/gamectrl.h"
 #include "source/menu.h"
@@ -63,6 +66,8 @@ extern "C" int imoq_story_host(void);      // (online.cpp: the server running ou
 extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 int PC_NetTradeOffering();  // net_trade.cpp
 void PC_KeepNow();          // net_saves.cpp
+int PC_StoryBorrowing();    // net_story.cpp
+void PC_WithOwnStory(void (*give)(int), int id, int key); // ... this save's own, while borrowing
 
 namespace {
 
@@ -99,6 +104,7 @@ static_assert(std::size(kMilestoneKinds) == decltype(saveExt.archipelago)::kBase
 unsigned g_session;    // the connection's session the finds were last sent in
 std::vector<int> g_traps; // traps received, waiting for Kite in a field
 bool g_sprinting;      // Sprint is on (L3 toggles it)
+bool g_opened_by_party; // PC_ApOpened
 bool g_said_other;     // told that this save is another room's
 
 bool in_world()
@@ -196,6 +202,9 @@ void found(unsigned loc, const char* what)
     auto& ap = saveExt.archipelago;
     if (!contains(ap.checked, loc)) {
         ap.checked.push_back(loc);
+    }
+    else if (g_opened_by_party) {
+        return; // (this game's own opening, told back)
     }
     imoq_ap_check(loc);
     char text[128];
@@ -335,7 +344,7 @@ int PC_ApStatue(int field, int dungeon)
 
 // A chest an event area's dungeon places (DUNGEON::SetEventGimmick: EditDungeon's gimmicks of
 // type 0) is opened: 1 when it is a location of the room (found), so the chest gives nothing
-// of its own. Which chest: its place among the dungeon's chests, matched by room and spot.
+// of its own. Which chest: its place among the dungeon's chests, matched by room (-1: any) and spot.
 int PC_ApChest(int field, int dungeon, int floor, int room, float x, float y)
 {
     attach();
@@ -355,7 +364,7 @@ int PC_ApChest(int field, int dungeon, int floor, int room, float x, float y)
                 continue;
             }
             float d = fabsf(g.x - x) + fabsf(g.y - y);
-            if (g.floor == floor && g.index == room && d < bestDist) {
+            if (g.floor == floor && (room < 0 || g.index == room) && d < bestDist) {
                 best = n;
                 bestDist = d;
             }
@@ -374,6 +383,28 @@ int PC_ApChest(int field, int dungeon, int floor, int room, float x, float y)
         return 1;
     }
     return 0;
+}
+
+// net_enemies.cpp (take_loot): the server says a box (what 0, at pos) or the statue (1) of the
+// dungeon floor here is open: opened by this game or another in the party. Theirs opens this game's
+// copy, so it is this slot's find too.
+void PC_ApOpened(int what, const float* pos)
+{
+    if (!game || game->area != 2 || !worldman || !g_entCtrl || !saveData || !bound()) {
+        return;
+    }
+    const size_t before = saveExt.archipelago.checked.size();
+    g_opened_by_party = true;
+    if (what == 1) {
+        PC_ApStatue(worldman->GetEventAreaNumber(), g_entCtrl->areaNum);
+    }
+    else if (what == 0) {
+        PC_ApChest(worldman->GetEventAreaNumber(), g_entCtrl->areaNum, g_entCtrl->floor, -1, pos[0], pos[1]);
+    }
+    g_opened_by_party = false;
+    if (saveExt.archipelago.checked.size() != before) {
+        ps2_log("[archipelago] opened by a party member: this slot's find too");
+    }
 }
 
 int PC_ApGift(int grp, int category, int id)
@@ -398,6 +429,10 @@ int PC_ApGift(int grp, int category, int id)
 void PC_ApEnding(int grp)
 {
     if (!bound()) {
+        return;
+    }
+    if (PC_StoryBorrowing()) {
+        ps2_log("[archipelago] ending %d reached in a borrowed story: not this save's goal", grp);
         return;
     }
     attach();
@@ -550,10 +585,10 @@ void game_archipelago_poll()
             continue;
         }
         if (category == kKeywords) {
-            give_keyword(id);
+            PC_WithOwnStory(give_keyword, id, 0);
         }
         else if (category == kMembers) {
-            give_member(id);
+            PC_WithOwnStory(give_member, id, 0);
         }
         else if (category == kAbilities && id == 0) {
             saveData->AddSkill(0, 2); // (Data Drain: G11's bracelet gives it otherwise)
@@ -569,6 +604,9 @@ void game_archipelago_poll()
             if (id >= 0 && id < static_cast<int>(std::size(kTrapSkills))) {
                 g_traps.push_back(id);
             }
+        }
+        else if (category == 15) {
+            PC_WithOwnStory([](int key) { saveData->AddItem(0, 15, key, 1); }, id, 1);
         }
         else {
             saveData->AddItem(0, category, id, 1);

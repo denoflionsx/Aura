@@ -217,6 +217,19 @@ pub struct StatueUse {
     pub pos: [f32; 3],
 }
 
+impl StatueUse {
+    /// The same for a statue whose own item is a find in the Archipelago slots of those who `find`
+    /// it: theirs comes from their room, so the rest roll for this one, the first of them its user
+    /// if the user was one. None: nobody is left to have it.
+    pub fn without(mut self, find: impl Fn(Peer) -> bool) -> Option<StatueUse> {
+        self.rollers.retain(|&p| !find(p));
+        if find(self.by) {
+            self.by = *self.rollers.first()?;
+        }
+        Some(self)
+    }
+}
+
 /// A roll for a box's item among its opener's party here (online.cpp: LootRoll).
 pub struct Roll {
     pub id: u16,
@@ -2229,8 +2242,8 @@ impl Field {
     /// quest (`Out::StatueItem`), and each of them gets one.
     ///
     /// `without_own`: the user's game gave two items, not three. The statue's own is a find of their
-    /// Archipelago room's (port/game/archipelago.cpp): not theirs, now or later, nor rolled for;
-    /// others on a quest that wants it still get one.
+    /// Archipelago room's (port/game/archipelago.cpp): not theirs, now or later; the others there
+    /// have it as if one of them had used the statue.
     fn use_statue(&mut self, peer: Peer, party: &[Peer], at: [f32; 3], without_own: bool, out: &mut Vec<Out>) {
         let Some(me) = self.zone.players.iter().find(|p| p.id == peer as PlayerId).map(|p| p.pos) else { return };
         let f = self.place.floor as usize;
@@ -2259,11 +2272,13 @@ impl Field {
                     self.used.copies.insert(peer);
                 }
                 let players = with.iter().copied().filter(|&p| self.has(p) && !self.arriving(p) && !(without_own && p == peer)).collect();
-                let used = (!without_own).then(|| StatueUse { by: peer, rollers: rollers.clone(), party: with.clone(), pos });
+                let used = StatueUse { by: peer, rollers: rollers.clone(), party: with.clone(), pos }.without(|p| without_own && p == peer);
                 out.push(Out::StatueItem { item, name, players, used });
             }
-            None if without_own => {}
-            None => self.roll_statue(4, &rollers, &with, pos, out),
+            None => {
+                let rollers: Vec<Peer> = rollers.iter().copied().filter(|&p| !(without_own && p == peer)).collect();
+                self.roll_statue(4, &rollers, &with, pos, out);
+            }
         }
         for _ in 0..2 {
             self.roll_statue(5, &rollers, &with, pos, out);
@@ -2275,6 +2290,13 @@ impl Field {
         let f = self.place.floor as usize;
         let g = self.dungeon.as_ref()?.gims.iter().find(|g| g.floor == f && g.kind == GimKind::Statue && g.item != 0)?;
         self.zone.tables.item_by_edit_code(g.item)
+    }
+
+    /// The Archipelago location an event dungeon's statue is, in a slot that has it
+    /// (archipelago/export_world.py).
+    pub fn statue_location(&self) -> Option<u32> {
+        let index = self.dungeon.as_ref()?.index as u32;
+        (self.place.zone < 0 && index < 10).then(|| 30_000_000 + self.place.zone.unsigned_abs() * 10 + index)
     }
 
     /// One of the statue's items from list `ltype`, rolled for.

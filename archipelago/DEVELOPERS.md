@@ -204,12 +204,28 @@ itself.
 - An item the bag has no room for waits, and those after it. The player is told.
 - A character kept on the server keeps its room's record there with the rest of the save.
 
-Not done yet: hosting from the game still connects from the game itself (with `--keep-gains`),
-and several slots in one party haven't been tried.
+In a party, each member plays their own slot, or none:
+
+- A story step the party plays is a find in each member's slot, by what that member's own save
+  holds back. A member without a slot gets the item as usual.
+- A member who shares the leader's story is given the steps they missed, finds included.
+- A member who borrows the leader's story (theirs is in another chapter) records its finds too.
+  Keywords, addresses and key items the room sends meanwhile go into their own story, which is
+  put aside. The leader's ending isn't their goal.
+- A Gott Statue opens once for the whole party: every member on its floor, or who comes to it
+  later, has their own find. Its own item is never given to a member whose slot has the statue;
+  the others roll for it.
+- A chest opened by a member without the location in their slot opens for everyone, and is a find
+  for those who have it. Opened by a member who has it, it stays closed for the others, who open
+  their own.
+- Towns and the desktop aren't shared: each player plays the steps there themselves, the ending (their
+  goal) too.
+
+Not done yet: hosting from the game still connects from the game itself (with `--keep-gains`).
 
 ## Not verified yet
 
-- More than one Archipelago player in the same party.
+- A party of three, and two players on the same slot.
 - Vol. 2's events 104 to 112 against a room, and most of its side quests: 101 to 103, 113
   to the ending, 155 and 157 were played.
 - Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
