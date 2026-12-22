@@ -173,6 +173,32 @@ or one they join. A server checks what players gain in its fields, and knows not
 - A Gott Statue that is a location is reported with two items instead of three, and the server
   leaves its own treasure out for that player.
 
+## A server with its own room
+
+Being built: the server holds the room's connection, so a party's games agree with it on what is
+held back. A server's owner sets one room for everyone on it (`imoq_mmo.ini`):
+
+```ini
+archipelago = archipelago.gg:12345
+archipelago-password = ...
+archipelago-ca = file.pem
+```
+
+`archipelago-ca` is only for a `wss://` room with a certificate of its own. Each player gives only
+a slot name (`archipelago-slot`); their game then uses the server's room and makes no connection
+itself.
+
+- `mmo/server/src/archipelago.rs`: the connections, one thread per slot. Finds are kept and sent
+  again after a lost connection.
+- `mmo/server/src/slots.rs`: players' slots, and the messages between game and server (kRoom).
+- `Held` in `mmo/world/src/story.rs`: what the server's copy of a story holds back. The game sends
+  it from the save, so it holds with the room away too.
+- Event finds and the goal are told by both the server's story and the game; statues, chests and
+  milestones by the game alone.
+
+Not done yet: hosting from the game still connects from the game itself. On a server, items wait
+for a town, and several slots in one party haven't been tried.
+
 ## Not verified yet
 
 - More than one Archipelago player in the same party.

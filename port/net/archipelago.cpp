@@ -72,11 +72,13 @@ struct Item {
     long long location;
     int player;
     int flags;
+    std::string name {}, from {}; // (the server we're on told it: its words)
 };
 
 struct Placed { // what one of our locations holds
     long long item;
     int player;
+    std::string name {}, whose {}; // (told by the server we're on; whose "": our own)
 };
 
 std::mutex g_mutex;
@@ -112,6 +114,18 @@ std::map<std::string, std::map<long long, std::string>> g_location_names;
 std::deque<std::string> g_outbox; // JSON texts waiting for the thread
 std::set<long long> g_checked_here;  // sent this run (sent again on each new session)
 bool g_goal;
+
+// The room of the server we're on (mmo/server/src/slots.rs, which lays its messages out): it has
+// the connection, and this game asks and tells through it instead of connecting itself.
+std::atomic<bool> g_by_server { false };
+bool g_page_off;                  // the page's Disconnect: no slot there
+std::mutex g_inbox_mutex;
+std::deque<std::vector<unsigned char>> g_inbox; // its messages (an empty one: we left), taken on the game's thread
+struct Hold {
+    std::vector<unsigned> locations;
+    int drain = 0, ending = 0;
+    bool operator==(const Hold&) const = default;
+} g_held;                         // what it was last told the save plays with
 
 #ifdef __EMSCRIPTEN__
 EM_JS_DEPS(imoq_ap_websocket, "emscripten_websocket_new");
@@ -1053,6 +1067,211 @@ void run(unsigned gen)
 
 } // namespace
 
+extern "C" void imoq_room_send(const unsigned char* data, int size); // online.cpp: to the server we're on
+static void restart_locked(bool connect);
+
+namespace {
+
+const unsigned char kRoom = 62; // (proto.rs K_ROOM)
+std::vector<std::vector<unsigned char>> g_to_server; // waiting for the game's thread (g_mutex; sent without it)
+
+void put_u32(std::vector<unsigned char>& m, unsigned v)
+{
+    for (int i = 0; i < 4; i++) {
+        m.push_back(static_cast<unsigned char>(v >> 8 * i));
+    }
+}
+
+// Tells the server which slot plays here (g_mutex held).
+void join_server()
+{
+    std::string slot = g_page_off ? "" : get("archipelago-slot");
+    slot.resize(std::min<size_t>(slot.size(), 64));
+    std::vector<unsigned char> m { kRoom, 0, static_cast<unsigned char>(slot.size()) };
+    m.insert(m.end(), slot.begin(), slot.end());
+    g_to_server.push_back(std::move(m));
+    g_state = slot.empty() ? 0 : 1;
+    g_status = slot.empty() ? kNotConnected : kConnecting;
+}
+
+// A message's bytes, read in order: past its end everything is 0, and bad says so.
+struct Reader {
+    const unsigned char* p;
+    size_t left;
+    bool bad = false;
+    unsigned take(int bytes)
+    {
+        unsigned v = 0;
+        if (left < static_cast<size_t>(bytes)) {
+            bad = true;
+            left = 0;
+            return 0;
+        }
+        for (int i = 0; i < bytes; i++) {
+            v |= static_cast<unsigned>(p[i]) << 8 * i;
+        }
+        p += bytes;
+        left -= bytes;
+        return v;
+    }
+    std::string text()
+    {
+        size_t n = take(1);
+        if (left < n) {
+            bad = true;
+            left = 0;
+            return {};
+        }
+        std::string s(reinterpret_cast<const char*>(p), n);
+        p += n;
+        left -= n;
+        return s;
+    }
+};
+
+// One of the server's messages (g_mutex held). See slots.rs for them.
+void hear_server(const std::vector<unsigned char>& m)
+{
+    if (m.empty()) { // we left it: back to this game's own connection, if one is set
+        if (g_by_server) {
+            g_by_server = false;
+            g_to_server.clear();
+            g_held = {};
+            restart_locked(true);
+        }
+        return;
+    }
+    Reader r { m.data() + 1, m.size() - 1 };
+    unsigned kind = r.take(1);
+    if (kind == 0 && r.left && r.p[0] == 0) {
+        say("this server has an Archipelago room");
+        g_by_server = true;
+        g_held = {};
+        restart_locked(true);
+        return;
+    }
+    if (!g_by_server) {
+        return;
+    }
+    switch (kind) {
+    case 0: {
+        unsigned state = r.take(1), reason = r.take(1);
+        std::string why = r.text();
+        std::string slot = get("archipelago-slot");
+        if (state == 1) {
+            say(why + ": the server tries again");
+            toast(TRN("archipelago.cant_connect", "Can't connect to Archipelago: {0}"), { why });
+            g_state = 1;
+            g_status = kFailed;
+        }
+        else if (state == 2) {
+            say("the server plays slot \"" + slot + "\" for us");
+            toast(TRN("archipelago.connected_as", "Connected to Archipelago as {0}"), { slot });
+            g_state = 2;
+            g_status = kConnected;
+            g_session++;
+        }
+        else if (state == 3) {
+            static const Status kReasons[] = { kRefused, kWrongSlot, kWrongPassword, kWrongGame, kOldVersion, kRefused };
+            say("the room refused the slot \"" + slot + "\": " + why);
+            g_state = 3;
+            g_status = kReasons[std::min(reason, 5u)];
+            toast(TRN("archipelago.refused_the_slot", "Archipelago refused slot {0}: {1}"), { slot }, g_status);
+        }
+        break;
+    }
+    case 1:
+        g_checked_here.clear();
+        g_goal = false;
+        g_seed = r.text();
+        g_slot_ints.clear();
+        for (unsigned n = r.take(1); n && !r.bad; n--) {
+            std::string key = r.text();
+            g_slot_ints[key] = static_cast<int>(r.take(4));
+        }
+        g_ending_group = g_slot_ints.count("ending_group") ? g_slot_ints["ending_group"] : -1;
+        break;
+    case 2:
+        if (r.take(1)) {
+            g_locations.clear();
+        }
+        while (r.left >= 4) {
+            g_locations.insert(r.take(4));
+        }
+        break;
+    case 3: {
+        size_t index = r.take(2);
+        if (index == 0) {
+            g_items.clear();
+        }
+        if (index != g_items.size()) {
+            break; // (not the next: the whole list comes with the next connection)
+        }
+        while (r.left && !r.bad) {
+            Item it { r.take(4), 0, 0, 0 };
+            it.name = r.text();
+            it.from = r.text();
+            if (!r.bad) {
+                g_items.push_back(std::move(it));
+            }
+        }
+        break;
+    }
+    case 4:
+        while (r.left && !r.bad) {
+            unsigned at = r.take(4);
+            Placed p { 0, 0 };
+            p.name = r.text();
+            p.whose = r.text();
+            if (!r.bad) {
+                g_placed[at] = std::move(p);
+            }
+        }
+        break;
+    }
+}
+
+// The game's thread: what came from the server, and what waits for it.
+void server_frame()
+{
+    std::deque<std::vector<unsigned char>> in;
+    {
+        std::lock_guard<std::mutex> lock(g_inbox_mutex);
+        in.swap(g_inbox);
+    }
+    std::vector<std::vector<unsigned char>> out;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (const auto& m : in) {
+            hear_server(m);
+        }
+        out.swap(g_to_server);
+    }
+    for (const auto& m : out) {
+        imoq_room_send(m.data(), static_cast<int>(m.size()));
+    }
+}
+
+void to_inbox(std::vector<unsigned char> m)
+{
+    std::lock_guard<std::mutex> lock(g_inbox_mutex);
+    g_inbox.push_back(std::move(m));
+}
+
+} // namespace
+
+void archipelago::from_server(const unsigned char* data, size_t size)
+{
+    if (size >= 2) {
+        to_inbox({ data, data + size });
+    }
+}
+
+void archipelago::server_gone()
+{
+    to_inbox({});
+}
+
 // (Re)starts the connection with imoq.ini's settings as they are now, or stops it (connect false,
 // or no server set). The room's state goes: a new connection reads it all again.
 static void restart_locked(bool connect)
@@ -1069,6 +1288,11 @@ static void restart_locked(bool connect)
     g_ending_group = -1;
     g_slot_ints.clear();
     g_slot = -1;
+    if (g_by_server) { // (the page's Connect and Disconnect there: a slot, or none)
+        g_page_off = !connect;
+        join_server();
+        return;
+    }
     if (!connect || get("archipelago-server").empty()) {
         g_state = 0;
         g_status = get("archipelago-server").empty() ? kNoServer : kNotConnected;
@@ -1082,6 +1306,7 @@ static void restart_locked(bool connect)
 extern "C" int imoq_ap_state()
 {
     ps2::HostAllocScope host_alloc;
+    server_frame();
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_started) {
         restart_locked(true);
@@ -1115,6 +1340,12 @@ extern "C" void imoq_ap_check(long long id)
     if (!g_checked_here.insert(id).second) {
         return;
     }
+    if (g_by_server) {
+        std::vector<unsigned char> m { kRoom, 2 };
+        put_u32(m, static_cast<unsigned>(id));
+        g_to_server.push_back(std::move(m));
+        return;
+    }
     Json c = command("LocationChecks");
     Json ids = Json::array();
     ids.push(id);
@@ -1130,6 +1361,10 @@ extern "C" void imoq_ap_goal()
         return;
     }
     g_goal = true;
+    if (g_by_server) {
+        g_to_server.push_back({ kRoom, 3 });
+        return;
+    }
     Json c = command("StatusUpdate");
     c.set("status", 30);
     g_outbox.push_back(message(std::move(c)));
@@ -1162,8 +1397,11 @@ extern "C" long long imoq_ap_item(int i, char* text, int size)
         return 0;
     }
     const Item& it = g_items[static_cast<size_t>(i)];
-    std::string line = name_of(g_item_names, kGame, it.item);
-    if (it.player != g_slot && it.player != 0) { // (0: the server's, the starting items)
+    std::string line = it.name.empty() ? name_of(g_item_names, kGame, it.item) : it.name;
+    if (!it.name.empty()) {
+        line += it.from.empty() ? "" : " from " + it.from;
+    }
+    else if (it.player != g_slot && it.player != 0) { // (0: the server's, the starting items)
         line += " from " + player_name(it.player);
     }
     std::snprintf(text, static_cast<size_t>(size), "%s", line.c_str());
@@ -1177,6 +1415,12 @@ extern "C" int imoq_ap_location_text(long long id, char* out, int size)
     auto p = g_placed.find(id);
     if (p == g_placed.end()) {
         return 0;
+    }
+    if (!p->second.name.empty()) { // (the server's words)
+        const Placed& at = p->second;
+        std::string line = at.whose.empty() ? at.name : PC_LocFormat(TR("archipelago.item_for_player", "{0} for {1}"), { at.name, at.whose });
+        std::snprintf(out, static_cast<size_t>(size), "%s", line.c_str());
+        return at.whose.empty() ? 1 : 2;
     }
     std::string line = name_of(g_item_names, player_game(p->second.player), p->second.item);
     if (p->second.player != g_slot) {
@@ -1197,6 +1441,29 @@ extern "C" int imoq_ap_locations(long long* out, int max)
         n++;
     }
     return n;
+}
+
+extern "C" void imoq_ap_hold(const unsigned* locations, int n, int drain, int ending)
+{
+    ps2::HostAllocScope host_alloc;
+    server_frame(); // (whether we're on one)
+    if (!g_by_server) {
+        return;
+    }
+    if (static_cast<int>(g_held.locations.size()) == n && g_held.drain == drain && g_held.ending == ending
+        && std::equal(locations, locations + n, g_held.locations.begin())) {
+        return;
+    }
+    g_held = { { locations, locations + n }, drain, ending };
+    const int each = 200;
+    for (int at = 0; at == 0 || at < n; at += each) {
+        std::vector<unsigned char> m { kRoom, 1, static_cast<unsigned char>(at == 0), static_cast<unsigned char>(at + each >= n),
+            static_cast<unsigned char>(drain), static_cast<unsigned char>(ending), static_cast<unsigned char>(ending >> 8) };
+        for (int i = at; i < std::min(n, at + each); i++) {
+            put_u32(m, locations[i]);
+        }
+        imoq_room_send(m.data(), static_cast<int>(m.size()));
+    }
 }
 
 // The server the player's own game runs lets the room's items stay in a field (own_server.h).

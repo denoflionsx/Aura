@@ -18,7 +18,7 @@
 //! Left as the game has it, not copied: a scene that starts while a step waits clears the game's
 //! current-open context, so the rest of that pass checks the group's later steps with none (7c);
 //! the runner keeps the context.
-use crate::story::{check_open, execute, frame_groups, step_bit, CurrentOpen, Ctx, Effect, Facts, Level};
+use crate::story::{check_open, execute_held, frame_groups, step_bit, CurrentOpen, Ctx, Effect, Facts, Level};
 use imoq_data::events::{Command, Events, BANK, BANKS};
 use imoq_data::story::{field, Story};
 use std::collections::BTreeSet;
@@ -114,11 +114,13 @@ pub struct Runner {
     /// The owner's game holds another player's story (a party's leader's, borrowed): no step of
     /// theirs opens; their loads' phases still pass.
     pub quiet: bool,
+    /// What the owner's Archipelago room holds back (nothing without one).
+    pub held: std::sync::Arc<crate::story::Held>,
 }
 
 impl Runner {
     pub fn new(story: Story) -> Runner {
-        Runner { story, place: [i32::MIN; 9], phase_done: -1, pass: None, waiting: None, setups: Vec::new(), sent: BTreeSet::new(), opened: BTreeSet::new(), quiet: false }
+        Runner { story, place: [i32::MIN; 9], phase_done: -1, pass: None, waiting: None, setups: Vec::new(), sent: BTreeSet::new(), opened: BTreeSet::new(), quiet: false, held: Default::default() }
     }
 
     /// The owner's game has played the step the pass waits on, or couldn't (its moment had gone:
@@ -131,7 +133,7 @@ impl Runner {
         }
         self.waiting = None;
         let step = events.scripts.get(&(grp as usize))?.steps.get(ev)?;
-        let effects = execute(&mut self.story, ctx, grp, ev, &step.actions, if played { Level::Play } else { Level::CatchUp });
+        let effects = execute_held(&mut self.story, ctx, grp, ev, &step.actions, if played { Level::Play } else { Level::Flags }, &self.held);
         if self.pass.as_ref().is_some_and(|p| p.phase < 5 && p.place == self.place) && self.story.event_bit(grp, step_bit(ev)) {
             self.setups.push((grp, ev));
         }
@@ -229,10 +231,7 @@ impl Runner {
                 None if facts.phase < 0 => break,
                 None => {
                     let w = self.story.event_word(grp);
-                    let done = |g| self.story.event_word(g) >> COMPLETE & 1 != 0;
-                    // (evmng.cpp eventSub: SIGN-02 to SIGN-05 wait for Vol. 3's M304, in the same cathedral)
-                    let waits = (165..=168).contains(&grp) && done(203) && !done(204);
-                    let skip = waits || w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
+                    let skip = w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
                     let script = events.scripts.get(&(grp as usize));
                     match script {
                         Some(sc) if !skip && check_open(&self.story, ctx, facts, &CurrentOpen::default(), grp, -1, &sc.header) => (0, CurrentOpen::default()),
@@ -254,7 +253,7 @@ impl Runner {
                 }
                 let w = waits(&step.actions);
                 // a step that waits changes the story once it has played (`done`)
-                let effects = if w { Vec::new() } else { execute(&mut self.story, ctx, grp, ev, &step.actions, Level::Play) };
+                let effects = if w { Vec::new() } else { execute_held(&mut self.story, ctx, grp, ev, &step.actions, Level::Play, &self.held) };
                 if step.actions.iter().any(|c| c.tag == 0x58) {
                     // level 2: the party's members now (their cast ids; other players' slots aside)
                     let mut bits = 1; // (Kite)

@@ -162,8 +162,6 @@ impl Drop for Link {
     }
 }
 
-// (the slots' connections are the players', stage 2 of the plan; the tests use them already)
-#[cfg_attr(not(test), allow(dead_code))]
 impl Link {
     /// The next thing it has to tell, without waiting.
     pub fn next(&self) -> Option<News> {
@@ -191,7 +189,6 @@ impl Room {
     }
 
     /// A slot's connection, kept up until it's dropped or refused.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open(&self, slot: &str) -> Link {
         self.start(Some(slot.to_string()))
     }

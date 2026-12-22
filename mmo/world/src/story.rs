@@ -20,9 +20,6 @@ use imoq_data::world::WorldTables;
 pub enum Level {
     /// Level 1: flags only.
     Flags,
-    /// Level 1 for a step a player missed, to keep up with their party's story: a protected gate's
-    /// step (0x7c) leaves their virus cores and the gate as they are, as playing it does.
-    CatchUp,
     /// Level 2's story changes: the step plays in the players' games.
     Play,
 }
@@ -57,6 +54,73 @@ pub enum Effect {
     /// 0xc at level 2 (`AddEntryMc`): a magic portal at event position `marker` holding
     /// `param` (at least 1) enemies of kind `code` (`ty` 0) or the box `code` (`ty` 1).
     Portal { ty: i32, code: i32, marker: i32, param: i32 },
+    /// A location of the player's Archipelago slot reached (its id: `Held`).
+    Found(u32),
+    /// The ending their Archipelago slot plays for.
+    Goal,
+}
+
+/// What an Archipelago room holds back of a player's story (archipelago/DEVELOPERS.md): the slot's
+/// event locations, `group * 100000 + category * 1000 + id + 1`. What an event would give there the
+/// room sends instead; reaching it is a find. A keyword (category 16) or member address (17) the
+/// room holds is held back from every event, not only the one that's its location. As the game
+/// does it (port/game/archipelago.cpp: PC_ApGift, PC_ApKeyword, PC_ApMember, PC_ApEnding).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    locations: std::collections::BTreeSet<u32>,
+    keywords: std::collections::BTreeSet<i32>,
+    members: std::collections::BTreeSet<i32>,
+    /// The bracelet's Data Drain comes from the room.
+    pub drain: bool,
+    /// The event group whose ending is the goal (0: none).
+    pub ending: i32,
+}
+
+impl Held {
+    const KEYWORD: i32 = 16;
+    const MEMBER: i32 = 17;
+    /// Ids from here on aren't events' (statues, chests, milestones: the game's to tell).
+    const EVENTS_END: u32 = 30_000_000;
+
+    pub fn new(locations: impl IntoIterator<Item = u32>, drain: bool, ending: i32) -> Held {
+        let mut h = Held { drain, ending, ..Default::default() };
+        for l in locations {
+            if l == 0 || l >= Held::EVENTS_END {
+                continue;
+            }
+            let (category, id) = (((l - 1) / 1000 % 100) as i32, ((l - 1) % 1000) as i32);
+            match category {
+                Held::KEYWORD => drop(h.keywords.insert(id)),
+                Held::MEMBER => drop(h.members.insert(id)),
+                _ => {}
+            }
+            h.locations.insert(l);
+        }
+        h
+    }
+
+    /// How many of the slot's locations are events'.
+    pub fn len(&self) -> usize {
+        self.locations.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.locations.is_empty()
+    }
+
+    fn at(&self, grp: i32, category: i32, id: i32) -> Option<u32> {
+        if grp < 0 || !(0..100).contains(&category) || !(0..1000).contains(&id) {
+            return None;
+        }
+        let l = (grp * 100_000 + category * 1000 + id + 1) as u32;
+        self.locations.contains(&l).then_some(l)
+    }
+
+    /// The location an event's gift to Kite is, if it's one.
+    fn gift(&self, grp: i32, c: &Command) -> Option<u32> {
+        let category = arg(c, "category");
+        (arg(c, "code") == 0 && (0..=15).contains(&category)).then(|| self.at(grp, category, arg(c, "id"))).flatten()
+    }
 }
 
 /// What the interpreter reads besides the story.
@@ -95,12 +159,13 @@ pub fn brings_boss(actions: &[Command]) -> bool {
 
 /// What a step gives Kite from his bag's point of view (0x5d, 0x5e to character 0): (category,
 /// id, count). The server credits these as gains where it keeps the bag (7e1). Key items
-/// (category 15) are in the bag the game reports too, one of each (the hidden ground's).
-pub fn gains(actions: &[Command]) -> Vec<(i32, i32, i32)> {
+/// (category 15) are in the bag the game reports too, one of each (the hidden ground's). Not what
+/// an Archipelago room holds.
+pub fn gains(actions: &[Command], grp: i32, held: &Held) -> Vec<(i32, i32, i32)> {
     actions
         .iter()
         .filter(|c| c.kind == imoq_data::events::Kind::Action && (c.tag == 0x5d || c.tag == 0x5e))
-        .filter(|c| arg(c, "code") == 0)
+        .filter(|c| arg(c, "code") == 0 && held.gift(grp, c).is_none())
         .map(|c| (arg(c, "category"), arg(c, "id"), if c.tag == 0x5e || arg(c, "category") == 15 { 1 } else { arg(c, "num").max(1) }))
         .collect()
 }
@@ -150,6 +215,11 @@ pub fn on_event(story: &Story, ctx: &Ctx, facts: &Facts, events: &Events, grp: i
 /// `ccEvent::Execute` of one step's actions (`grp`, step `ev`) at a level. Returns the effects
 /// outside the story. The step's own flag is set unless an action says it repeats (0x4).
 pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Command], level: Level) -> Vec<Effect> {
+    execute_held(story, ctx, grp, ev, actions, level, &Held::default())
+}
+
+/// `execute` for a player whose Archipelago room holds things back (`held`).
+pub fn execute_held(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Command], level: Level, held: &Held) -> Vec<Effect> {
     let play = level == Level::Play;
     let mut out = Vec::new();
     let mut fset = true;
@@ -209,6 +279,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                 }
             }
             0x70 => story.set_web_news(arg(c, "news"), 0),
+            0x50 if held.members.contains(&arg(c, "code")) => out.extend(held.at(grp, Held::MEMBER, arg(c, "code")).map(Effect::Found)),
             0x4f | 0x50 => {
                 let bit = 1 << arg(c, "code");
                 or_i32(story, field::MEMBER_FLAG, bit);
@@ -249,6 +320,12 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
             }
             0x56 => or_i32(story, field::MEMBER_EXP, 1 << arg(c, "code")),
             0x57 => and_i32(story, field::MEMBER_EXP, !(1 << arg(c, "code"))),
+            // (0x59 adds it unseen: held back, and no find)
+            0x59 | 0x5a if held.keywords.contains(&arg(c, "code")) => {
+                if c.tag == 0x5a {
+                    out.extend(held.at(grp, Held::KEYWORD, arg(c, "code")).map(Effect::Found));
+                }
+            }
             0x59 | 0x5a => {
                 give_area(story, ctx, arg(c, "code"));
             }
@@ -258,6 +335,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                     story.set_gate_mark(area.server, code, c.tag == 0x5b);
                 }
             }
+            0x5d | 0x5e if held.gift(grp, c).is_some() => out.extend(held.gift(grp, c).map(Effect::Found)),
             0x5d | 0x5e => {
                 let (code, category, id, num) = (arg(c, "code"), arg(c, "category"), arg(c, "id"), arg(c, "num"));
                 if c.tag == 0x5e && play {
@@ -305,7 +383,12 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
             // roll's (0x93, after it in every ending): the volume ended (the one before the
             // count) gives Vol. 3 and 4's wallpapers 57-66 and 77-86. The player's game asks whether
             // to go on, and says so (kStoryInput's INPUT_NEXT_VOLUME: `Story::go_on`)
-            0x94 if play && !ctx.parody => story.count_clear(),
+            0x94 if play && !ctx.parody => {
+                if held.ending == grp && grp > 0 {
+                    out.push(Effect::Goal);
+                }
+                story.count_clear()
+            }
             0x93 if play && !ctx.parody => {
                 let ended = story.clears().clamp(1, 4);
                 let first = match ended {
@@ -318,7 +401,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                 }
             }
             0x73 => out.push(Effect::Crisis((arg(c, "num") != 0) as i32)),
-            0x7c if level == Level::Flags => {
+            0x7c if !play => {
                 // A virus core used (level 1 only: at level 2 the player's gate hack breaks it)
                 let code = arg(c, "code");
                 story.break_protect(code);
@@ -335,6 +418,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                 let t = story.i16_at(field::TOWN_MOVE) | (1 << arg(c, "town")) as i16;
                 story.set_i16(field::TOWN_MOVE, t);
             }
+            0x7e if held.drain => {}
             0x7e => out.push(Effect::Bracelet),
             0x80 => story.set_area_ban([arg(c, "field"), arg(c, "dungeon"), arg(c, "floor"), arg(c, "block")]),
             0x81 => story.clear_area_ban([arg(c, "field"), arg(c, "dungeon"), arg(c, "floor"), arg(c, "block")]),
@@ -851,26 +935,8 @@ mod tests {
         // key items stay within 0 and 99
         execute(&mut s, &ctx, 12, 0, &[cmd(0x5d, &[0, 15, 4, 120]), cmd(0x5f, &[0, 15, 4, 30])], Level::Flags);
         // what Kite's bag gains: not key items, not a party member's
-        assert_eq!(gains(&[cmd(0x5d, &[0, 15, 4, 120]), cmd(0x5d, &[0, 10, 3, 2]), cmd(0x5d, &[2, 10, 3, 1])]), vec![(15, 4, 1), (10, 3, 2)]);
+        assert_eq!(gains(&[cmd(0x5d, &[0, 15, 4, 120]), cmd(0x5d, &[0, 10, 3, 2]), cmd(0x5d, &[2, 10, 3, 1])], 12, &Held::default()), vec![(15, 4, 1), (10, 3, 2)]);
         assert_eq!(s.key_item(4), 69);
-    }
-
-    /// A protected gate's step (0x7c): the game's own flags only takes the cores and opens the gate;
-    /// played, or taken to keep up with a party, the cores stay and the gate is still locked.
-    #[test]
-    fn catching_up_keeps_the_cores_and_the_gate_locked() {
-        let area = imoq_data::world::EventArea { code: 45, protect: [1, 2, 4, 3, 0, 0, 0, 0], ..Default::default() };
-        let world = WorldTables { event_areas: vec![area], ..Default::default() };
-        let ctx = Ctx { world: &world, parody: false };
-        for (level, cores, open) in [(Level::Flags, (8, 7), true), (Level::CatchUp, (10, 10), false), (Level::Play, (10, 10), false)] {
-            let mut s = Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap();
-            s.set_key_item(1, 10);
-            s.set_key_item(4, 10);
-            execute(&mut s, &ctx, 105, 1, &[cmd(0x7c, &[45])], level);
-            assert_eq!((s.key_item(1), s.key_item(4)), cores, "{level:?}");
-            assert_eq!(s.i32_at(field::PROTECT + 45 / 32 * 4) >> (45 % 32) & 1 != 0, open, "{level:?}");
-            assert!(s.event_bit(105, 1), "{level:?}: the step is done");
-        }
     }
 
     /// Conditions 28/29 on an event's enemy (the Gob Kings' tag: 0xb type 5 code 131, then "131
@@ -1090,5 +1156,31 @@ mod tests {
         }
         eprintln!("{opened} steps opened and {quiet} quiet frames replayed; {} differ", bad.len());
         assert!(bad.is_empty(), "{}", bad[..bad.len().min(40)].join("\n"));
+    }
+
+    #[test]
+    fn what_a_room_holds_is_found_not_given() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: false };
+        let held = Held::new([10_315_016, 10_316_044, 10_117_003, 30_000_610, 32_000_010], true, 116);
+        assert_eq!(held.len(), 3);
+        let blank = || Story::from_file(&vec![0u8; imoq_data::story::SLOT_SIZE]).unwrap();
+        // the gift, its keyword and an address: finds, and nothing in the story but the step's flag
+        let step = [cmd(0x5d, &[0, 15, 15, 1]), cmd(0x5a, &[43])];
+        let mut s = blank();
+        assert_eq!(execute_held(&mut s, &ctx, 103, 5, &step, Level::Play, &held), [Effect::Found(10_315_016), Effect::Found(10_316_044)]);
+        assert_eq!(gains(&step, 103, &held), []);
+        let mut flag = blank();
+        execute(&mut flag, &ctx, 103, 5, &[], Level::Play);
+        assert_eq!(s, flag);
+        // held back wherever it's given, a find only at its location
+        assert_eq!(execute_held(&mut s, &ctx, 104, 1, &[cmd(0x59, &[43]), cmd(0x5a, &[43]), cmd(0x50, &[2]), cmd(0x7e, &[])], Level::Flags, &held), []);
+        assert_eq!(execute_held(&mut s, &ctx, 101, 1, &[cmd(0x50, &[2])], Level::Flags, &held), [Effect::Found(10_117_003)]);
+        // another event's gift of the same item is the event's own; a party member's gift too
+        execute_held(&mut s, &ctx, 104, 2, &[cmd(0x5d, &[0, 15, 15, 1])], Level::Play, &held);
+        assert_eq!(s.key_item(15), 1);
+        assert!(!execute_held(&mut s, &ctx, 103, 6, &[cmd(0x5d, &[2, 10, 15, 1])], Level::Play, &Held::new([10_310_016], false, 0)).contains(&Effect::Found(10_310_016)));
+        assert_eq!(execute_held(&mut s, &ctx, 116, 9, &[cmd(0x94, &[])], Level::Play, &held), [Effect::Goal]);
+        assert_eq!(execute_held(&mut s, &ctx, 31, 9, &[cmd(0x94, &[])], Level::Play, &held), []);
     }
 }

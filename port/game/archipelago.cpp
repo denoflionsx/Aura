@@ -47,6 +47,7 @@ extern "C" unsigned imoq_ap_session();
 extern "C" int imoq_ap_seed(char* out, int size);
 extern "C" void imoq_ap_check(long long id);
 extern "C" void imoq_ap_goal();
+extern "C" void imoq_ap_hold(const unsigned* locations, int n, int drain, int ending);
 extern "C" int imoq_ap_ending_group();
 extern "C" int imoq_ap_item_count();
 extern "C" long long imoq_ap_item(int i, char* text, int size);
@@ -55,6 +56,8 @@ extern "C" int imoq_ap_locations(long long* out, int max);
 extern "C" void imoq_ap_toast(const char* text);
 extern "C" int imoq_ap_server_keeps();
 extern "C" int imoq_owner_is_server(void); // (port/net/presence.h)
+extern "C" int imoq_field_served(void);    // (online.cpp)
+extern "C" int imoq_story_host(void);      // (online.cpp: the server running our story, -1 none)
 extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 
 namespace {
@@ -251,6 +254,21 @@ void give_keyword(int code)
 }
 
 } // namespace
+
+// evmng.cpp (PC_StoryFactsSend), before the server running our story hears where we are: what this
+// save's room holds back, which its copy of the story holds back too.
+void PC_ApHold()
+{
+    attach(); // (a save joins the room as soon as the server runs its story, on the desktop too)
+    const auto& ap = saveExt.archipelago;
+    if (bound()) {
+        imoq_ap_hold(ap.locations.data(), static_cast<int>(ap.locations.size()), ap.drainShuffled ? 1 : 0,
+            ap.ending ? static_cast<int>(ap.ending) : kVol1Ending);
+    }
+    else {
+        imoq_ap_hold(nullptr, 0, 0, 0);
+    }
+}
 
 int PC_ApKeyword(int grp, int code, int shown)
 {
@@ -485,8 +503,12 @@ void game_archipelago_poll()
         return;
     }
     milestones();
-    if ((game->area == 1 || game->area == 2) && imoq_owner_is_server() && !imoq_ap_server_keeps()) {
-        return; // (its fields take back what it doesn't know of: in the next town)
+    bool served = imoq_field_served() != 0; // (also while the town after it loads: the server still has us there)
+    if (game->area == 1 || game->area == 2) { // (between two of them nobody owns the place for a moment)
+        served = served || imoq_owner_is_server() || imoq_story_host() >= 0;
+    }
+    if (served && !imoq_ap_server_keeps()) {
+        return; // (its fields take back what they don't know of: in the next town)
     }
     int count = imoq_ap_item_count();
     for (int given = 0; ap.applied < static_cast<unsigned>(count) && given < 4; given++) { // (a few a frame)

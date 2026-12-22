@@ -17,6 +17,7 @@ mod randomizer;
 mod roles;
 mod safety;
 mod saves;
+mod slots;
 mod store;
 mod story;
 mod update;
@@ -622,6 +623,7 @@ struct Server {
     /// The owner's Archipelago room, and the question whether it's there (at the start).
     room: Option<archipelago::Room>,
     room_probe: Option<archipelago::Link>,
+    slots: slots::Slots,
     bridge: bridge::Bridge,
     /// kAccounts held back (IMOQ_MMO_TEST_ACCOUNT_AFTER, a test aid): (frame due, peer, key).
     held_accounts: Vec<(u64, Peer, Vec<u8>)>,
@@ -1004,6 +1006,7 @@ impl Server {
                 }
                 self.keep_story(peer);
                 self.stories.remove(&peer);
+                self.slot_left(peer);
                 let told = self.conns.remove(&peer).and_then(|c| c.told_discord);
                 self.told_left(told);
                 self.muted.forget(peer);
@@ -1047,6 +1050,7 @@ impl Server {
             | if self.events.is_some() { proto::SERVER_STORY } else { 0 };
         let m = proto::server(flags, &self.id);
         self.send(peer, &m, true);
+        self.slot_joined(peer);
         // every field's peer is a server too, and says where it runs
         let fields: Vec<(Peer, Place, Key)> = self.fields.iter().filter(|(_, f)| f.party.is_none()).map(|(k, f)| (f.peer, f.place, *k)).collect();
         for (vid, place, key) in fields {
@@ -1314,8 +1318,16 @@ impl Server {
                         let had = o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev));
                         if let Some(step) = step.filter(|_| !had) {
                             let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::Flags };
-                            imoq_world::story::execute(&mut o.runner.story, &ctx, grp, ev, &step.actions, level);
+                            let held = o.runner.held.clone();
+                            let effects = imoq_world::story::execute_held(&mut o.runner.story, &ctx, grp, ev, &step.actions, level, &held);
                             log(&format!("story: player {peer} played their leader's {grp}.{ev}: theirs too"));
+                            for e in effects {
+                                match e {
+                                    imoq_world::story::Effect::Found(l) => self.slot_found(peer, l, &format!("event {grp}.{ev}")),
+                                    imoq_world::story::Effect::Goal => self.slot_goal(peer),
+                                    _ => {}
+                                }
+                            }
                             self.keep_story(peer);
                         }
                     }
@@ -2395,8 +2407,9 @@ impl Server {
     }
 
     fn step(&mut self) {
-        self.story_step();
         self.room_step();
+        self.slots_step();
+        self.story_step();
         if self.frame % FRAMES_PER_STEP != 0 {
             return;
         }
@@ -2607,7 +2620,7 @@ impl Server {
                 if let (Some((grp, ev)), Some(f)) = (step, self.stories.get_mut(&q)) {
                     f.sent(grp, ev);
                     if let Some(st) = events.scripts.get(&(grp as usize)).and_then(|s| s.steps.get(ev)) {
-                        let gains = imoq_world::story::gains(&st.actions);
+                        let gains = imoq_world::story::gains(&st.actions, grp, &f.runner.held);
                         self.credit_gains(q, grp, ev, &gains);
                     }
                 }
@@ -2726,7 +2739,7 @@ impl Server {
                         }
                         // its gifts come while its scene plays: credited now, not once it has played
                         if let Some(step) = events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)) {
-                            let gains = imoq_world::story::gains(&step.actions);
+                            let gains = imoq_world::story::gains(&step.actions, *grp, &f.runner.held);
                             self.credit_gains(q, *grp, *ev, &gains);
                         }
                     }
@@ -2770,6 +2783,8 @@ impl Server {
         use imoq_world::story::Effect;
         for e in effects {
             match *e {
+                Effect::Found(l) => self.slot_found(peer, l, &format!("event {grp}.{ev}")),
+                Effect::Goal => self.slot_goal(peer),
                 Effect::EventPos { floor, block, num, dirc, pos } => {
                     if let Some(o) = self.stories.get_mut(&peer) {
                         o.ev_pos.push((floor, block, num, dirc, pos));
@@ -3102,6 +3117,7 @@ impl Server {
             hooks: webhook::Hooks::default(),
             room: None,
             room_probe: None,
+            slots: Default::default(),
             bridge: bridge::Bridge::default(),
             host,
             tables,

@@ -145,6 +145,8 @@ pub const K_OPERATE: u8 = 29;
 pub const K_STORY_FACTS: u8 = 46;
 pub const K_STORY_DONE: u8 = 47;
 pub const K_STORY_INPUT: u8 = 48;
+/// The owner's Archipelago room and a player's slot in it, both ways (slots.rs).
+pub const K_ROOM: u8 = 62;
 /// The server to a player: it runs their story from now (1: their game follows it), or not (0).
 pub const K_STORY_ON: u8 = 49;
 /// kMember kinds the story uses (net_story.cpp): a step to play, an answer, a load phase passed.

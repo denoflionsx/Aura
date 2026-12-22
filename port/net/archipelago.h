@@ -35,6 +35,10 @@ long long imoq_ap_item(int i, char* text, int size);
 int imoq_ap_location_text(long long id, char* out, int size);
 /* The slot's locations (up to max of them): how many there are, 0 before the first connection. */
 int imoq_ap_locations(long long* out, int max);
+/* On a server with an Archipelago room the room comes through it: its story holds back what the
+   save plays with too, so it's told (when that changes): the slot's locations (none: no room's
+   save), whether the Data Drain is held back, and the goal's event group. */
+void imoq_ap_hold(const unsigned* locations, int n, int drain, int ending);
 /* A line in the overlay's toasts. */
 void imoq_ap_toast(const char* text);
 
@@ -48,5 +52,8 @@ namespace archipelago {
 // The lines to show as toasts since the last call (the overlay takes them each frame: a host
 // without one, headless, just leaves them, the last few kept).
 std::vector<std::string> take_toasts();
+// From the server we're on (online.cpp; any thread): a kRoom message, and that we left it.
+void from_server(const unsigned char* data, size_t size);
+void server_gone();
 } // namespace archipelago
 #endif

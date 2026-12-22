@@ -1,6 +1,7 @@
 // The game's online session: see online.h.
 #include "net/lobby.h"
 #include "net/online.h"
+#include "net/archipelago.h"
 #include "net/looks.h"
 #include "net/presence.h"
 #include "host/own_server.h"
@@ -401,6 +402,9 @@ constexpr uint8_t kExchange = 63;
 // server running its story: [46, section, ...] (evmng.cpp: PC_StoryFactsSend lays the sections
 // out; mmo/server/src/proto.rs reads them), [47, group i16, step i16, played u8], [48, kind u8 (0
 // a BBS post, 1 a mail, 2 a news item), a i16, b i16, value i8].
+// kRoom, both ways: the server's Archipelago room and our slot in it (archipelago.cpp;
+// mmo/server/src/slots.rs).
+constexpr uint8_t kRoom = 62;
 constexpr uint8_t kStoryFacts = 46;
 constexpr uint8_t kStoryDone = 47;
 constexpr uint8_t kStoryInput = 48;
@@ -1606,6 +1610,11 @@ void on_message(const net::Event& e)
             g_item_orders.push_back({ e.peer, e.data[1], e.data[2] | e.data[3] << 8, e.data[0] == kGiveItem ? count : -count });
         }
         return;
+    case kRoom:
+        if (is_server_locked(e.peer) && e.peer == g_server_peer) {
+            archipelago::from_server(e.data.data(), e.data.size());
+        }
+        return;
     case kClass:
         if (is_server_locked(e.peer) && e.data.size() >= 4 && e.data[1] <= 5 && g_class_orders.size() < 4) {
             size_t n = e.data.size() > 4 ? e.data[4] : 0;
@@ -2472,6 +2481,7 @@ static void end_session()
     g_channel_listing = online::Channels();
     g_channel_asked = -1;
     g_server_peer = -1;
+    archipelago::server_gone();
     g_story_host = -1;
     g_story_server = false;
     g_show = 0;
@@ -5462,6 +5472,15 @@ extern "C" void imoq_story_facts_send(int section, const void* data, int size)
     online::story_send(m);
 }
 
+extern "C" void imoq_room_send(const unsigned char* data, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_session && online::g_server_peer >= 0 && size > 0 && static_cast<size_t>(size) <= net::kMaxMessage) {
+        online::send_to(online::g_server_peer, std::vector<uint8_t>(data, data + size));
+    }
+}
+
 extern "C" void imoq_story_done_send(int grp, int ev, int played)
 {
     int16_t g = (int16_t)grp, e = (int16_t)ev;
@@ -5664,6 +5683,18 @@ extern "C" unsigned imoq_clock_ms(void)
 extern "C" int imoq_place_served(void)
 {
     return online::place_served() ? 1 : 0;
+}
+
+// Whether a server still has us in a field or dungeon it runs, also while our game loads the town after it.
+extern "C" int imoq_field_served(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    for (const auto& [peer, p] : online::g_servers) {
+        if (p.on && (p.area == 1 || p.area == 2)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 extern "C" int imoq_place_unserved(int area, int zone, int floor, int block)

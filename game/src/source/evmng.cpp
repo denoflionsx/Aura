@@ -85,6 +85,7 @@ int PC_ApDrainHeld(); // port/game/archipelago.cpp: the room shuffles Data Drain
 int PC_ApKeyword(int grp, int code, int shown); // port/game/archipelago.cpp: an area keyword the Archipelago room holds (not given): 1
 int PC_ApMember(int grp, int code); // port/game/archipelago.cpp: a member address the Archipelago room holds (not given): 1
 void PC_ApEnding(int grp); // ... an ending was reached (0x94)
+void PC_ApHold(); // ... what the room holds back, told to the server running the story
 // The party-size condition an event's checks met (CheckOpen, then its Execute): 1 "the party has
 // members", 2 "someone besides evPartyMember is in it"; 0 none.
 static int evPartySize;
@@ -7964,6 +7965,7 @@ void PC_StoryFactsSend(int now)
     if (!game || !saveData || !eventMng || s_pc_volume_change) {
         return;
     }
+    PC_ApHold();
     struct W {
         std::vector<unsigned char> b;
         void i8(int v) { b.push_back((unsigned char)(signed char)v); }
