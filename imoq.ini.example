@@ -37,7 +37,7 @@
 # smooth-running = false      ; no jerk in some characters' run cycles
 # autosave = off              ; leave, enter or both: saves by itself at a town's gate
 # autosave-files = 3          ; how many of the card's last files it uses: 2, 3 or 4
-# language = english          ; french, german, italian or spanish, from your European discs
+# language = english          ; english (US), pal, french, german, italian, spanish, japanese, korean or a mod ID
 
 # Debugging
 # quick-start = false          ; true, or a memory card file number: straight into The World

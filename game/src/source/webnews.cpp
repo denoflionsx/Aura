@@ -1,3 +1,4 @@
+#include "pc_artwork.h"
 #include "source/namemsg.h"
 #include <vector>
 #include "string.h"
@@ -276,6 +277,7 @@ HtmlData* Web_control::WebList()
 
 void Web_control::HtmlDataSet()
 {
+    Html->hight = PC_ArticleHeight(Html->ccsName, Html->hight);
     int Flg;
 
     SetLength();

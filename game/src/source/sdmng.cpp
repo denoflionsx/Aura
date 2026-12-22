@@ -3,6 +3,7 @@ enum { IMOQ_SAVEDATA_MAX = 0x10000 };
 extern "C" int imoq_savedata_file(unsigned char* out, int max);
 extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
 #include "pc_loc.h"
+#include "pc_exec_assets.h"
 #include "source/voltables.h"
 #include <vector>
 #include "source/testhook.h"
@@ -94,72 +95,72 @@ static const char* saveSysMsgNOCARD_Boot =
 static const char* saveSysMsgMEMFULL_Boot =
     "There is not enough space in this memory card\0(8MB) (for PlayStation%E2). At least 701KB\0is needed to save this game.\0Start the game anyway?\0";
 
-// Indexed by message number
-static const char* saveSysMsg[64] = {
-    0,
-    0,
-    0,
-    0,
-    0,
-    saveSysMsgNOCARD1,
-    saveSysMsgNOCARD2,
-    saveSysMsgTYPE,
-    saveSysMsgMEMFULL,
-    saveSysMsgMEMFULL2,
-    saveSysMsgNOFORMAT,
-    saveSysMsgNOFORMAT2,
-    saveSysMsgNODIR,
-    saveSysMsgSLOTSEL,
-    0,
-    0,
-    saveSysMsgLOADSEL,
-    saveSysMsgLOAD,
-    saveSysMsgLOAD,
-    saveSysMsgLOADING1,
-    saveSysMsgLOADING2,
-    saveSysMsgLOADING1,
-    saveSysMsgLOADING2,
-    saveSysMsgLOADEND,
-    saveSysMsgLOADERR,
-    saveSysMsgSAVESEL,
-    saveSysMsgSAVE1,
-    saveSysMsgSAVE2,
-    saveSysMsgSAVEEND,
-    saveSysMsgSAVEERR,
-    saveSysMsgNEWWRITE,
-    saveSysMsgOVERWRITE,
-    saveSysMsgFORMAT1,
-    saveSysMsgFORMAT2,
-    saveSysMsgFORMATEND,
-    saveSysMsgFORMATERR,
-    saveSysMsgMKDIR1,
-    saveSysMsgMKDIR2,
-    saveSysMsgMKDIREND,
-    saveSysMsgMKDIRERR,
-    saveSysMsgNOCARD_Boot,
-    saveSysMsgMEMFULL_Boot,
-    saveSysMsgClrDataOVERWRITE_10,
-    saveSysMsgClrDataOVERWRITE_11,
-    saveSysMsgClrDataOVERWRITE_20,
-    saveSysMsgClrDataOVERWRITE_21,
-    saveSysMsgClrDataOVERWRITE_30,
-    saveSysMsgClrDataOVERWRITE_31,
-    saveSysMsgClrDataOVERWRITE_40,
-    saveSysMsgClrDataOVERWRITE_41,
-    saveSysMsgMissing,
-    saveSysMsgCreate,
-    saveSysMsgMissing,
-    saveSysMsgCreate,
-    saveSysMsgMissing,
-    saveSysMsgCreate,
-    saveSysMsgMissing,
-    saveSysMsgCreate,
-    saveSysMsgNOFORMAT,
-    saveSysMsgNODIR_10_LD,
-    saveSysMsgNODIR_20_LD,
-    saveSysMsgNODIR_30_LD,
-    saveSysMsgMissing,
-    saveSysMsgDATA_BRK,
+// Read each string after any language switch.
+static const char* const* const saveSysMsg[64] = {
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    &saveSysMsgNOCARD1,
+    &saveSysMsgNOCARD2,
+    &saveSysMsgTYPE,
+    &saveSysMsgMEMFULL,
+    &saveSysMsgMEMFULL2,
+    &saveSysMsgNOFORMAT,
+    &saveSysMsgNOFORMAT2,
+    &saveSysMsgNODIR,
+    &saveSysMsgSLOTSEL,
+    nullptr,
+    nullptr,
+    &saveSysMsgLOADSEL,
+    &saveSysMsgLOAD,
+    &saveSysMsgLOAD,
+    &saveSysMsgLOADING1,
+    &saveSysMsgLOADING2,
+    &saveSysMsgLOADING1,
+    &saveSysMsgLOADING2,
+    &saveSysMsgLOADEND,
+    &saveSysMsgLOADERR,
+    &saveSysMsgSAVESEL,
+    &saveSysMsgSAVE1,
+    &saveSysMsgSAVE2,
+    &saveSysMsgSAVEEND,
+    &saveSysMsgSAVEERR,
+    &saveSysMsgNEWWRITE,
+    &saveSysMsgOVERWRITE,
+    &saveSysMsgFORMAT1,
+    &saveSysMsgFORMAT2,
+    &saveSysMsgFORMATEND,
+    &saveSysMsgFORMATERR,
+    &saveSysMsgMKDIR1,
+    &saveSysMsgMKDIR2,
+    &saveSysMsgMKDIREND,
+    &saveSysMsgMKDIRERR,
+    &saveSysMsgNOCARD_Boot,
+    &saveSysMsgMEMFULL_Boot,
+    &saveSysMsgClrDataOVERWRITE_10,
+    &saveSysMsgClrDataOVERWRITE_11,
+    &saveSysMsgClrDataOVERWRITE_20,
+    &saveSysMsgClrDataOVERWRITE_21,
+    &saveSysMsgClrDataOVERWRITE_30,
+    &saveSysMsgClrDataOVERWRITE_31,
+    &saveSysMsgClrDataOVERWRITE_40,
+    &saveSysMsgClrDataOVERWRITE_41,
+    &saveSysMsgMissing,
+    &saveSysMsgCreate,
+    &saveSysMsgMissing,
+    &saveSysMsgCreate,
+    &saveSysMsgMissing,
+    &saveSysMsgCreate,
+    &saveSysMsgMissing,
+    &saveSysMsgCreate,
+    &saveSysMsgNOFORMAT,
+    &saveSysMsgNODIR_10_LD,
+    &saveSysMsgNODIR_20_LD,
+    &saveSysMsgNODIR_30_LD,
+    &saveSysMsgMissing,
+    &saveSysMsgDATA_BRK,
 };
 
 ccSaveSys* saveSys;
@@ -793,6 +794,12 @@ int ccSaveSys::ReadSlot(int vol, bool require_clear)
                 saveData->Init(1); // fields earlier volumes did not save
             }
             *saveData = *sd;
+            if (PC_Executable_Assets().JapaneseOnly) {
+                saveData->voice = 0;
+                if (saveData->dtWallpaper >= ccGetWallCount()) {
+                    saveData->dtWallpaper = ORIGINAL_WALL_1;
+                }
+            }
             if (hasEx) {
                 *saveDataEx = *reinterpret_cast<ccSaveDataEx*>(sd + 1);
             }
@@ -1053,9 +1060,11 @@ void ccSaveSys::NextProccess(int sel)
 
 const char* ccSaveSys::GetMessage(int pn)
 {
-    const char* str;
-
-    str = saveSysMsg[pn & 0xFFF];
+    const unsigned index = pn & 0xFFF;
+    if (index >= std::size(saveSysMsg) || !saveSysMsg[index]) {
+        return nullptr;
+    }
+    const char* str = *saveSysMsg[index];
     if (str == saveSysMsgMissing) { // (PC: ours, not in the game's language files)
         str = TRG("saves.no_imoq_save_data", "No IMOQ save data was found.\0All four volumes share the same\0save data.\0\0");
     }
@@ -1245,7 +1254,7 @@ void ccSaveData::Init(int flag)
     if (!flag) {
         camType = 0;
         vibration = 1;
-        voice = 1;
+        voice = PC_Executable_Assets().JapaneseOnly ? 0 : 1;
         screenX = 0;
         screenY = 0;
         mainVol = ccSnd->GetMainVol();

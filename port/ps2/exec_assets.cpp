@@ -1,8 +1,10 @@
 #include "include/pc_exec_assets.h"
+#include "assets/iso.h"
 #include "ps2/cdvd.h"
 #include "ps2/ps2.h"
 #include "ps2/ps2_log.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -37,6 +39,43 @@ bool read_file(uint32_t lsn, uint32_t file_size, uint32_t offset, uint32_t size,
     return true;
 }
 
+// The JP and KR sheets use full-width Latin characters. Combine adjacent pixels for
+// the two 16-column sheets used by the port's ASCII renderer.
+void half_width_font(const std::vector<uint8_t>& program, bool japanese, bool small, uint8_t* out)
+{
+    static constexpr unsigned short jp[] = {
+        0, 9, 40, 83, 79, 82, 84, 38, 41, 42, 85, 59, 3, 60, 4, 30,
+        203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 6, 7, 66, 64, 67, 8,
+        86, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234,
+        235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 45, 31, 46, 15, 17,
+        13, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266,
+        267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 47, 34, 48, 32, 3440,
+        3444, 3441, 3442, 3443, 97, 95, 90, 62, 105, 106, 104, 103, 89, 88, 91, 96,
+    };
+    static constexpr unsigned short kr_symbols[] = { 101, 419, 423, 426, 433, 439, 65, 63, 58, 30, 71, 72, 70, 69, 57, 56, 59, 64 };
+    const int height = small ? 16 : 20;
+    const int width = small ? 14 : 20;
+    const int cell = small ? 8 : 12;
+    std::fill_n(out, 112 * height * cell / 2, 0);
+    for (int index = 1; index < 112; index++) {
+        int slot = japanese ? jp[index] : index >= 94 ? kr_symbols[index - 94] : index == 60 ? 11 : index + 191;
+        int start = japanese ? (small ? 0x115780 : 0x173880) : (small ? 0xF3600 : 0x155D00);
+        if (japanese && slot >= 3440) {
+            start = small ? 0x224180 : 0x21B800;
+            slot -= 3440;
+        }
+        for (int y = 0; y < height; y++) {
+            const int src = start + ((slot / 16 * height + y) * 16 + slot % 16) * width / 2;
+            const int dst = ((index / 16 * height + y) * 16 + index % 16) * cell / 2;
+            for (int x = 0; x < width / 2; x++) {
+                const int pixels = program[src + x];
+                const int ink = std::max(pixels >> 4, pixels & 15);
+                out[dst + x / 2] |= std::min(ink / 3, 3) * 5 << ((x & 1) * 4);
+            }
+        }
+    }
+}
+
 } // namespace
 
 namespace ps2 {
@@ -44,54 +83,85 @@ namespace ps2 {
 // The Japanese Vol. 1/2 cutscene tables as the first launch built their banks (STREAM/STRJP.TBL:
 // port/assets/jp_banks.cpp): u16 stream, u16 row, u32 offset, size and unpacked size per row.
 extern "C" int PC_SetJpStreamRow(int code, int row, unsigned int ofs, unsigned int size, unsigned int gzip);
-void load_jp_stream_tables()
+extern "C" void PC_SetJapaneseAudio();
+extern "C" bool PC_SetStreamTables(const uint8_t* rows, size_t bytes);
+bool load_stream_tables()
 {
     uint32_t lsn, file_size;
-    if (!cdvd_find("\\STREAM\\STRJP.TBL;1", &lsn, &file_size) || !file_size || file_size % 16) {
-        return;
+    const auto region = assets::region_of_boot_file(cdvd_boot_file());
+    const bool regional = !region.empty() && region != "us";
+    if (!cdvd_find(regional ? "\\STREAM\\REGION.TBL;1" : "\\STREAM\\STRJP.TBL;1", &lsn, &file_size)) {
+        return !regional;
+    }
+    if (!file_size || file_size % 16 || file_size > 65536) {
+        return false;
     }
     std::vector<uint8_t> t(file_size);
     if (!read_file(lsn, file_size, 0, file_size, t.data())) {
-        return;
+        return false;
+    }
+    if (region == "jp") {
+        PC_SetJapaneseAudio();
+    }
+    if (regional) {
+        return PC_SetStreamTables(t.data(), t.size());
     }
     int n = 0;
     for (size_t at = 0; at + 16 <= t.size(); at += 16) {
         n += PC_SetJpStreamRow(le16(&t[at]), le16(&t[at + 2]), le32(&t[at + 4]), le32(&t[at + 8]), le32(&t[at + 12]));
     }
     ps2_log("[assets] the Japanese cutscene tables: %d rows from STRJP.TBL", n);
+    return true;
 }
 
 bool load_executable_assets()
 {
-    load_jp_stream_tables();
     auto& data = PC_Executable_Assets();
-    struct Asset {
-        const char* name;
-        unsigned char* destination;
-        uint32_t size;
-        uint32_t infection_offset;
-        uint32_t quarantine_offset;
-    };
-    const Asset assets[] = {
-        { "display list", data.DisplayList, sizeof(data.DisplayList), 0xDAC80, 0xEF400 },
-        { "VU0", data.VU0, sizeof(data.VU0), 0xDE790, 0xF2F10 },
-        { "ef12x20", data.Font12x20, sizeof(data.Font12x20), 0x1F2180, 0xF3200 },
-        { "ef8x16", data.Font8x16, sizeof(data.Font8x16), 0x1F5600, 0xF6680 },
-    };
-    uint32_t lsn;
-    uint32_t file_size;
-    if (cdvd_find("\\SLUS_205.64;1", &lsn, &file_size)) {
-        for (const Asset& a : assets) {
-            if (!read_file(lsn, file_size, a.quarantine_offset, a.size, a.destination)) {
-                ps2_log("[assets] could not read %s from SLUS_205.64", a.name);
+    const auto boot = cdvd_boot_file();
+    const auto region = assets::region_of_boot_file(boot);
+    data.JapaneseOnly = region == "jp";
+    data.PalBase = region == "pal";
+    uint32_t lsn, file_size;
+    if (assets::volume_of_boot_file(boot) == 4) {
+        const std::string path = "\\" + (data.PalBase ? "HACK.04E" : boot) + ";1";
+        if (!cdvd_find(path.c_str(), &lsn, &file_size) || file_size > 32 * 1024 * 1024) {
+            return false;
+        }
+        const uint32_t offset = data.JapaneseOnly ? 0x111980 : data.PalBase ? 0xF7100 : region == "kr" ? 0xEF800 : 0xEF400;
+        if (!read_file(lsn, file_size, offset, sizeof(data.DisplayList), data.DisplayList)
+            || !read_file(lsn, file_size, offset + sizeof(data.DisplayList), sizeof(data.VU0), data.VU0)) {
+            return false;
+        }
+        if (data.JapaneseOnly || region == "kr") {
+            if (file_size < (data.JapaneseOnly ? 0x224180u + 16 * 112 : 0x155D00u + 448 * 200)) {
                 return false;
             }
+            std::vector<uint8_t> program(file_size);
+            if (!read_file(lsn, file_size, 0, file_size, program.data())) {
+                return false;
+            }
+            half_width_font(program, data.JapaneseOnly, true, data.Font8x16);
+            half_width_font(program, data.JapaneseOnly, false, data.Font12x20);
         }
-        ps2_log("[assets] loaded the VU0 init list and fonts from SLUS_205.64");
+        else {
+            if (!read_file(lsn, file_size, data.PalBase ? 0xFAF00 : 0xF3200, sizeof(data.Font12x20), data.Font12x20)
+                || !read_file(lsn, file_size, data.PalBase ? 0x101F80 : 0xF6680, sizeof(data.Font8x16), data.Font8x16)) {
+                return false;
+            }
+            if (data.PalBase) {
+                for (auto& pair : data.Font12x20) {
+                    pair *= 15;
+                }
+                for (auto& pair : data.Font8x16) {
+                    pair *= 15;
+                }
+            }
+        }
+        ps2_log("[assets] loaded the VU0 init list and fonts from %s", path.c_str());
         return true;
     }
     if (!cdvd_find("\\SLUS_202.67;1", &lsn, &file_size)) {
-        ps2_log("[assets] SLUS_202.67 not found on the disc (USA release required)");
+        ps2_log("[assets] unsupported disc executable");
         return false;
     }
 
@@ -141,11 +211,12 @@ bool load_executable_assets()
         return false;
     }
 
-    for (const Asset& a : assets) {
-        if (a.infection_offset + a.size > main_size || !read_file(lsn, file_size, main_offset + a.infection_offset, a.size, a.destination)) {
-            ps2_log("[assets] could not read %s from SLUS_202.67", a.name);
-            return false;
-        }
+    if (main_size < 0x1F5600 + sizeof(data.Font8x16)
+        || !read_file(lsn, file_size, main_offset + 0xDAC80, sizeof(data.DisplayList), data.DisplayList)
+        || !read_file(lsn, file_size, main_offset + 0xDE790, sizeof(data.VU0), data.VU0)
+        || !read_file(lsn, file_size, main_offset + 0x1F2180, sizeof(data.Font12x20), data.Font12x20)
+        || !read_file(lsn, file_size, main_offset + 0x1F5600, sizeof(data.Font8x16), data.Font8x16)) {
+        return false;
     }
     ps2_log("[assets] loaded the VU0 init list and fonts from SLUS_202.67");
     return true;

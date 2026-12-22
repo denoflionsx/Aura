@@ -73,13 +73,18 @@ extern ccFont* fontSys;
 void fontSetup();
 void fontOnFlip();
 void fontOffFlip();
-void ccKanjiStrcat(const char* s0, const char* s1, int m);
+const char* ccKanjiSkipCells(const char* text, int cells);
+void ccKanjiStrcat(char* destination, unsigned int capacity, const char* source, int cells);
+
+template <unsigned int N>
+inline void ccKanjiStrcat(char (&destination)[N], const char* source, int cells)
+{
+    ccKanjiStrcat(destination, N, source, cells);
+}
 int sjis2dec(char* sj);
 
 extern ccLayer* fontLayer;
 extern ccSprite* fontTex;
-extern void* edFontData;
-extern void* edFontAlphaData;
 
 inline void SetKanjiType(ccKanji* k, int t)
 {

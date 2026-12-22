@@ -1,5 +1,8 @@
 // libgraph register words are 64 bits even on Windows.
 #include "include/pc_frames.h"
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/language.h"
+#endif
 #include "ps2/packet_census.h"
 #include "ps2/gs.h"
 #include "ps2/game_hooks.h"
@@ -316,6 +319,9 @@ int sceGsSwapDBuff(void* dbuff, int id)
     ps2::perf::add(ps2::perf::counters().game_frames, 1);
     ps2::census::frame();
     ps2::debug_save_poll();
+#ifdef IMOQ_HAVE_ASSETS
+    assets::language_poll();
+#endif
     imoq_party_poll();
     imoq_appearance_poll();
     imoq_drain_poll();

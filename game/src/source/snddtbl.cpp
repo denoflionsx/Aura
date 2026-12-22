@@ -349,6 +349,13 @@ VOICE_DATA bgmWavTbl[] = {
     { 0x67C9000, 1207296 }, { 0x68F0000, 17889280 }, { 0x0, 0 },
 };
 
+// The common sample bank and last BGM track are longer on the Japanese disc.
+extern "C" void PC_SetJapaneseAudio()
+{
+    commseTbl[2] = 1257424;
+    bgmWavTbl[7].siz = 20386816;
+}
+
 SQ_LOAD* ccGetStreamSequence(int code)
 {
     return code >= 0 && code < std::ssize(sqDataStream) ? &sqDataStream[code] : nullptr;

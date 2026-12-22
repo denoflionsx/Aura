@@ -35,7 +35,7 @@ TEMPLATE = """<!doctype html>
     {toc}
     {body}
   </article>
-  <footer class="foot"><a href="index.html">Aura modding wiki</a> · Unofficial fan project · No game data included</footer>
+  <footer class="foot"><a href="index.html">Aura modding wiki</a> · Unofficial fan project · Disc images not included</footer>
 </main>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">

@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <iterator>
 #include "libvu0.h"
+#include "pc_credits.h"
+#include "pc_exec_assets.h"
 #include "math.h"
 #include <vector>
 #include "stdlib.h"
@@ -72,7 +74,9 @@ public:
 
 class StfRoll4Ctrl {
 public:
-    std::vector<StfRoll4Text*> creditList;
+    std::vector<StfRoll4Text> creditList;
+    const StfRoll4Text* scroll = stfRoll4Credits;
+    const StfRoll4Text* closing = stfRoll4EndMsg;
     std::vector<StfRoll4Spline*> splineList;
     StfRoll4Spline* bookSpline;
     float scrollSpeed;
@@ -136,7 +140,7 @@ public:
     void DrawCreditsAndLogo();
     void PhaseCheck();
     void PopCredit();
-    void PushCredit(StfRoll4Text* line);
+    void PushCredit(StfRoll4Text line);
 };
 
 ccParticleGeneratorParam stfRoll4GenParam[11] = {
@@ -255,6 +259,14 @@ void StfRoll4Ctrl::Init(int mode)
 
     switch (mode) {
     case 0:
+        if (auto* credits = PC_Executable_Assets().Credits) {
+            if (auto* roll = credits->Roll(false)) {
+                scroll = roll;
+            }
+            if (auto* end = credits->Roll(true)) {
+                closing = end;
+            }
+        }
         kanjiNum = 17;
         scrollSpeed = -0.55f;
         holdTimer = 0;
@@ -286,7 +298,9 @@ void StfRoll4Ctrl::Init(int mode)
             SetKanjiType(&kanji[i], 4);
             kanji[i].SetDrawLayer(textLayer);
             kanji[i].SetColor(7);
-            PushCredit(&stfRoll4Credits[creditIdx]);
+            if (!creditEnd) {
+                PushCredit(scroll[creditIdx]);
+            }
         }
         changeCamera(3);
         camPos[1] = -350.0f;
@@ -321,7 +335,7 @@ void StfRoll4Ctrl::Init(int mode)
         fadeAlpha = 0.0f;
         holdTimer = 240;
         creditList.clear();
-        PushCredit(&stfRoll4EndMsg[0]);
+        PushCredit(closing[0]);
         break;
 
     case 3:
@@ -795,9 +809,9 @@ void StfRoll4Ctrl::SceneCheck()
 void StfRoll4Ctrl::ScrollCredits()
 {
     if (textPhase == 1) {
-        for (StfRoll4Text* p : creditList) {
-            p->y += scrollSpeed * PC_DtScale();
-            if (p->str == nullptr) {
+        for (auto& line : creditList) {
+            line.y += scrollSpeed * PC_DtScale();
+            if (line.str == nullptr) {
                 break;
             }
         }
@@ -835,12 +849,12 @@ void StfRoll4Ctrl::DrawCreditsAndLogo()
 
     switch (textPhase) {
     case 1:
-        for (StfRoll4Text* p : creditList) {
-            if (p->str == nullptr) {
+        for (auto& line : creditList) {
+            if (line.str == nullptr) {
                 break;
             }
-            kanji[i].SetPos(p->x, p->y);
-            kanji[i].Disp(p->str, -1, 1.0f, 1.0f);
+            kanji[i].SetPos(line.x, line.y);
+            kanji[i].Disp(line.str, -1, 1.0f, 1.0f);
             i++;
         }
         break;
@@ -887,17 +901,17 @@ void StfRoll4Ctrl::PhaseCheck()
 
     case 1:
         for (unsigned int i = 0; i < creditList.size(); ++i) {
-            StfRoll4Text* entry = creditList[i];
-            if (entry->str == nullptr) {
-                if (entry->y < 0.0f) {
+            const auto& entry = creditList[i];
+            if (entry.str == nullptr) {
+                if (entry.y < 0.0f) {
                     Init(2);
                     break;
                 }
             }
-            else if (entry->y < -fontHeight) {
+            else if (!creditEnd && entry.y < -fontHeight) {
                 creditIdx++;
                 PopCredit();
-                PushCredit(&stfRoll4Credits[creditIdx]);
+                PushCredit(scroll[creditIdx]);
             }
         }
         break;
@@ -916,7 +930,7 @@ void StfRoll4Ctrl::PhaseCheck()
             holdTimer = 240;
             logoDelay = 180;
             PopCredit();
-            PushCredit(&stfRoll4EndMsg[creditIdx]);
+            PushCredit(closing[creditIdx]);
             logoMask->SetTex("ending", "TEX_hack_url", 1);
             if (creditEnd != 0) {
                 Init(3);
@@ -936,22 +950,11 @@ void StfRoll4Ctrl::PopCredit()
     }
 }
 
-void StfRoll4Ctrl::PushCredit(StfRoll4Text* line)
+void StfRoll4Ctrl::PushCredit(StfRoll4Text line)
 {
-    if (creditEnd == 0) {
-        if (line->str == 0) {
-            creditEnd = 1;
-        }
-        if (creditList.size() != 0) {
-            StfRoll4Text* back = creditList.back();
-            line->y = back->y + fontHeight + lineSpace;
-            creditList.push_back(line);
-        }
-        else {
-            line->y = 400.0f;
-            creditList.push_back(line);
-        }
-    }
+    creditEnd = line.str == nullptr;
+    line.y = creditList.empty() ? 400.0f : creditList.back().y + fontHeight + lineSpace;
+    creditList.push_back(line);
 }
 
 void StfRoll4Spline::SetPoint(int idx, float* pos)

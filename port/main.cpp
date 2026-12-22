@@ -89,14 +89,13 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "ps2/game_hooks.h"
 
 #ifdef IMOQ_BUILD_GAME
-const short* PC_FontSpacing(int small); // (font.cpp)
+void PC_RefreshLanguage();
 #endif
 
 namespace {
 
 #ifdef IMOQ_BUILD_GAME
-extern "C" int PC_ExtractData(const char* dir); // game/src/source/filelib.cpp
-extern "C" int PC_AssetsUnpack(const char* dir);
+extern "C" int PC_AssetsUnpack(const char* dir, bool extract = false); // game/src/source/filelib.cpp
 #endif
 
 struct Args {
@@ -113,7 +112,7 @@ struct Args {
     std::string gs_replay; // render a GS capture and exit
     std::string assets;       // the asset overlay's folder (--assets, IMOQ_ASSETS)
     std::string extract_data; // write DATA.BIN's entries there and exit (--extract-data)
-    std::string language;    // the game's text: french, german, italian or spanish, from the European discs (--language)
+    std::string language;
     std::string unpack_text; // the game's text tables alone, as --unpack writes them (--unpack-text)
     std::string unpack; // the game data as the decomp's asset tools unpack it (--unpack)
     std::string pack_src, pack_out; // an unpacked tree packed for the asset overlay (--pack SRC OUT)
@@ -139,7 +138,7 @@ void usage(const char* exe)
     std::fprintf(stderr,
         "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
         "  --iso PATH     a disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base\n"
-        "                 archive; give all four volumes' images (--iso each), in any order\n"
+        "                 archive. Give all four volumes from a region (--iso each). Extra sets supply localized artwork.\n"
         "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
         "  --from-iso     run from the disc image itself, without the archive\n"
         "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
@@ -159,8 +158,7 @@ void usage(const char* exe)
         "                 DATA.BIN (town, field, pc, ...), DIR/STREAM/STR1.BIN a whole file ($IMOQ_ASSETS)\n"
         "  --extract-data DIR  write every DATA.BIN entry to DIR/DATA/<section>/<name> and exit\n"
         "  --unpack DIR        the game data as editable files (the decomp's tools/assets layout: DIR/DATA/DATA.BIN/...) and exit\n"
-        "  --language NAME     the game's text in french, german, italian or spanish, read once from your European disc images\n"
-        "                      (beside the game or your other disc images) into languages/NAME.zip; default english\n"
+        "  --language NAME     text language or translation mod ID (default: the base disc language)\n"
         "  --unpack-text DIR   the game's text and tables alone (DIR/TEXT/<unit>.json; no game data needed) and exit\n"
         "  --pack SRC OUT      an unpacked tree packed for the asset overlay (OUT/DATA/<category>/<name>; use --assets OUT) and exit\n"
         "  --blender PATH      a CCS folder of an unpacked tree (or every one under PATH) exported to <folder>/blender/ as glTF and exit;\n"
@@ -1046,7 +1044,7 @@ int main(int argc, char** argv)
         host::config::set_path("saves", std::filesystem::absolute(std::filesystem::u8path(mc && *mc ? mc : "memcard"), ec).u8string());
         host::config::set_path("mods", std::filesystem::absolute(args.mods.empty() ? std::filesystem::u8path(ps2::exe_dir()) / "mods" : std::filesystem::u8path(args.mods), ec).u8string());
     }
-    bool tool_from_base = !args.unpack.empty() && !args.from_iso && std::filesystem::exists(base_path); // (--unpack reads the archive when there is one)
+    bool tool_from_base = (!args.unpack.empty() || (!args.extract_data.empty() && !args.base.empty())) && std::filesystem::exists(base_path);
     if (args.from_iso || ((!args.unpack.empty() || !args.extract_data.empty()) && !tool_from_base)) {
         disc = ps2::cdvd_open(args.iso); // (the tools read the disc itself)
         identify(std::filesystem::u8path(args.iso));
@@ -1107,14 +1105,7 @@ int main(int argc, char** argv)
             bool asked = false;
             bool failed = false; // (the last build failed: the setup screen says why before another, not straight round again)
             for (;;) {
-                std::vector<std::string> by_volume(4);
-                for (const std::string& p : args.isos) {
-                    assets::IsoImage iso;
-                    int v = iso.open(p) ? assets::volume_of_boot_file(iso.boot_file()) : 0;
-                    if (v) {
-                        by_volume[v - 1] = p;
-                    }
-                }
+                const auto by_volume = assets::disc_set(args.isos);
                 std::string missing;
                 for (int v = 0; v < 4; v++) {
                     if (by_volume[v].empty()) {
@@ -1128,7 +1119,7 @@ int main(int argc, char** argv)
                     const bool say = true;
 #endif
                     if (why.empty() && !asked && say) {
-                        why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Disc images not found yet: " + missing + ".";
+                        why = missing.empty() ? "Quarantine's disc image couldn't be opened." : "Missing discs from the same region: " + missing + ".";
                     }
                     std::vector<std::string> chosen = host::ask_disc_images(by_volume, why);
                     if (chosen.empty()) {
@@ -1151,7 +1142,7 @@ int main(int argc, char** argv)
                 args.iso = by_volume[3];
                 std::string volumes_why;
                 {
-                    // The archive is 6.5 GB, and the Japanese scenes' banks (0.8 GB) are built beside it first.
+                    // Allow for the temporary Japanese cutscene banks built from US discs.
                     constexpr uint64_t kNeeded = 7'500'000'000;
                     std::error_code ec;
                     const std::filesystem::space_info space = std::filesystem::space(std::filesystem::absolute(base, ec).parent_path(), ec);
@@ -1175,9 +1166,8 @@ int main(int argc, char** argv)
                     int n = PC_AssetsUnpack(roundtrip ? tree.u8string().c_str() : "");
                     int b = roundtrip ? assets::unpack_sound(tree) : 1;
                     std::filesystem::create_directories(tree, ec);
-                    std::string quarantine;
                     std::vector<assets::BaseExtra> extras;
-                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &quarantine, &extras, &volumes_why);
+                    bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &extras, &volumes_why);
                     if (!volumes_why.empty()) {
                         ps2_log("[host] %s", volumes_why.c_str());
                     }
@@ -1224,94 +1214,32 @@ int main(int argc, char** argv)
     }
     ps2::cdvd_mark_base();
 #ifdef IMOQ_BUILD_GAME
-    // The text in another language: read before the mods change the tables, put in after them.
-    if (disc && !args.language.empty() && args.language != "english" && args.unpack.empty()) {
-        std::error_code ec;
-        const std::filesystem::path here = std::filesystem::u8path(ps2::exe_dir()), languages = here / "languages";
-        const std::filesystem::path pack = languages / std::filesystem::u8path(args.language + ".zip");
-        std::vector<std::filesystem::path> folders = { here, here / "isos" };
-        for (std::string p : args.isos.empty() ? std::vector<std::string> { args.iso } : args.isos) {
-            std::filesystem::path folder = std::filesystem::absolute(std::filesystem::u8path(p), ec).parent_path();
-            if (!ec && !folder.empty()) {
-                folders.push_back(folder);
-            }
+    if (disc && !ps2::cdvd_iso_open() && !ps2::load_stream_tables()) {
+        ps2_log("[assets] invalid or missing cutscene tables");
+        host::shutdown();
+        return 1;
+    }
+    const bool localize = disc && args.unpack.empty() && args.extract_data.empty();
+    if (localize) {
+        std::vector<std::string> paths = args.isos;
+        if (!args.iso.empty()) {
+            paths.push_back(args.iso);
         }
-        // The disc images chosen in an earlier start, for the next language too.
-        const std::filesystem::path list = languages / "discs.txt";
-        std::vector<std::string> chosen;
-        std::ifstream known(list);
-        for (std::string line; std::getline(known, line);) {
-            if (!line.empty()) {
-                chosen.push_back(line);
-            }
+        std::error_code error;
+        if (std::filesystem::remove(std::filesystem::u8path(host::config::language_discs_marker()), error)) {
+            const auto extra = host::ask_disc_images({}, "", true);
+            paths.insert(paths.end(), extra.begin(), extra.end());
         }
-        known.close();
-        bool ask = std::filesystem::remove(std::filesystem::u8path(host::config::language_discs_marker()), ec); // (PC Settings, Game, Language discs)
-        const bool known_language = assets::language_index(args.language) >= 0;
-        if (known_language) {
-            PC_LocLoadLanguage(assets::language_index(args.language), false); // (the port's own text too: the windows' now, for the one below)
-        }
-        std::string why, problem; // (what language_load says, for the log; what the window says)
-        bool ok = false, declined = false;
-        while (!ok) {
-            const std::array<bool, 4> have = assets::language_pack_volumes(pack);
-            std::array<std::string, 4> discs = assets::language_find_discs(folders, chosen);
-            host::DiscAnswer answer = host::DiscAnswer::Use;
-            if (known_language && (ask || !problem.empty() || (!have[3] && discs[3].empty()))) {
-                answer = host::ask_language_discs(have, &discs, problem);
-                if (answer == host::DiscAnswer::Closed) {
-                    host::shutdown();
-                    std::fflush(nullptr);
-                    std::_Exit(0);
-                }
-                if (answer == host::DiscAnswer::No && (!have[3] || !problem.empty())) {
-                    declined = true;
-                    break;
-                }
-                if (answer == host::DiscAnswer::Use) {
-                    chosen.clear();
-                    for (const std::string& d : discs) {
-                        if (!d.empty()) {
-                            chosen.push_back(ps2::is_content(d) ? d : std::filesystem::absolute(std::filesystem::u8path(d), ec).u8string());
-                        }
-                    }
-                    std::filesystem::create_directories(languages, ec);
-                    std::ofstream out(list, std::ios::trunc);
-                    for (const std::string& d : chosen) {
-                        out << d << '\n';
-                    }
-                }
-            }
-            ask = false;
-            ok = busy("Reading the game's text", [&] { return assets::language_load(args.language, pack, folders, chosen, &why) ? 1 : 0; }) == 1;
-            if (!ok) {
-                ps2_log("[language] %s", why.c_str());
-                problem = TR("discs.the_text_couldnt_be_read", "The text couldn't be read from the disc images (imoq.log says more).");
-                if (!known_language || answer == host::DiscAnswer::Unavailable) {
-                    break;
-                }
-            }
-        }
-        if (!ok) {
-            if (declined) {
-                ps2_log("[language] no European disc chosen: the game stays in English");
-            }
-            else {
-                host::show_error("Aura", why + "\n\nThe game starts in English.");
-            }
-            PC_LocLoadLanguage(-1, false);
-            host::config::set("language", "");
-        }
-        else {
-            PC_LocLoadLanguage(assets::language_index(args.language), true); // (mods' LANG/ go over both)
-        }
+        busy("Reading language artwork", [&] {
+            assets::language_prepare(paths);
+            return 1;
+        });
     }
 #endif
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)
             int mods = have_mods ? assets::mods_mount(mods_dir) : 0;
-            PC_LocLoad(assets::mods_folders()); // (their LANG/: the port's own text translated)
             if (!args.assets.empty()) {
                 ps2::status_set("Reading " + args.assets);
                 ps2::cdvd_overlay_open(args.assets);
@@ -1339,7 +1267,6 @@ int main(int argc, char** argv)
     }
 #endif
 #ifdef IMOQ_BUILD_GAME
-    assets::language_apply();
     if (disc && !args.unpack.empty()) {
         int n = busy("Unpacking the game data", [&] {
             int n = PC_AssetsUnpack(args.unpack.c_str());
@@ -1368,7 +1295,7 @@ int main(int argc, char** argv)
         return n > 0 ? 0 : 1;
     }
     if (disc && !args.extract_data.empty()) {
-        int n = busy("Extracting DATA.BIN", [&] { return PC_ExtractData(args.extract_data.c_str()); });
+        int n = busy("Extracting DATA.BIN", [&] { return PC_AssetsUnpack(args.extract_data.c_str(), true); });
         ps2_log("[host] wrote %d DATA.BIN entries to %s", n, args.extract_data.c_str());
         host::shutdown();
         return n > 0 ? 0 : 1;
@@ -1392,8 +1319,9 @@ int main(int argc, char** argv)
     }
     else if (disc) {
         assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
-        assets::language_fonts(PC_FontSpacing(0), PC_FontSpacing(1));
-        assets::language_japanese_scenes();
+        if (localize) {
+            assets::language_start(args.language, PC_RefreshLanguage);
+        }
     }
 #endif
     host::set_title(port::window_title(ps2::cdvd_boot_file())); // "Aura - " and the game on the disc
@@ -1490,6 +1418,7 @@ int main(int argc, char** argv)
         int pointer = 0; // 1: the mouse moves to (px, py) over the picture, 2: clicks there, 3: right-clicks, 4/5: wheel up/down
         float px = 0.0f, py = 0.0f;
         float qx = 0.0f, qy = 0.0f; // (uidrag: where the drag ends)
+        std::string language;
         std::string key; // key=NAME: a key (as SDL names it), down now and up two frames on (host::test_key)
     };
     std::vector<ScriptPress> script;
@@ -1543,6 +1472,9 @@ int main(int argc, char** argv)
                 if (name.rfind("camzoom=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f", &sp.px) == 1) {
                     sp.pointer = 10; // (camzoom=N: N notches of the wheel to the mouse camera, negative nearer)
                 }
+                if (name.rfind("lang=", 0) == 0) {
+                    sp.language = name.substr(5);
+                }
                 if (name.rfind("key=", 0) == 0) { // (key=P, key=F7: the keyboard, through SDL's events as the player's)
                     sp.key = name.substr(4);
                 }
@@ -1593,6 +1525,11 @@ int main(int argc, char** argv)
                     axis(pad.ly, 4, 5);
                     axis(pad.lx, 6, 7);
                 }
+#ifdef IMOQ_HAVE_ASSETS
+                if (!sp.language.empty() && clock == sp.frame) {
+                    assets::language_request(sp.language);
+                }
+#endif
                 if (!sp.key.empty() && (clock == sp.frame || clock == sp.frame + 2)) {
                     host::test_key(sp.key.c_str(), clock == sp.frame);
                 }

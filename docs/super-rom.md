@@ -6,12 +6,11 @@ for all four volumes. See [Building Aura](building.md#running) for setup and sav
 
 ## Data and engine
 
-- Quarantine supplies the shared DATA.BIN, sound, engine assets and most cutscene banks.
-- The other three discs supply their openings and volume-specific voices. Outbreak also supplies
-  the dual-audio STR3E cutscene bank and boss audio.
-- The base builder assembles Infection and Mutation's Japanese cutscene banks using their voice
-  chunks and Quarantine's English stream banks. The game stores the resulting tables in
-  `STREAM/STRJP.TBL`.
+- [One regional set](series.md#game-data) supplies all four volumes. Quarantine provides
+  shared DATA.BIN, sound and engine assets. The earlier discs supply openings and voices.
+- US builds combine Infection and Mutation's Japanese voice chunks with Quarantine's
+  cutscenes and save the tables in `STREAM/STRJP.TBL`. Other regions use their retail
+  cutscene banks and tables from the corresponding executables (`STREAM/REGION.TBL`).
 - Duplicate cutscene member names use their index, for example
   `STREAM/STRSUBE.BIN/tmp_003.ccs/`.
 - A clear save advances to the next volume. Extra slot data lives in `dhextNN` beside the save.

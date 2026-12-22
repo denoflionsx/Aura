@@ -11,3 +11,8 @@ Copyright 2011 Google Inc. All Rights Reserved.
 
 Droid Sans by Steve Matteson (Apache License 2.0).
 Digitized data copyright © 2007, Google Corporation.
+
+Unifont-JP 18.0.02 (SIL Open Font License 1.1, see OFL-1.1.txt).
+Copyright © 1998-2026 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller,
+Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt, Ho-Seok Ee, et al.
+https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds/unifont_jp-18.0.02.otf

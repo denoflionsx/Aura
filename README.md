@@ -1,19 +1,19 @@
 # Aura
 
-Aura is an unofficial source port of the four US PlayStation 2 *.hack* games for Windows, Linux, Android and the web.
+Aura is an unofficial source port of the four PlayStation 2 *.hack* games for Windows, Linux, Android and the web.
 It builds on the four-volume Super-ROM from [IMOQ_Decomp](https://github.com/denoflionsx/IMOQ_Decomp), the separate decompilation project.
 
 ## Play
 
-Use your own US disc images of **Infection**, **Mutation**, **Outbreak** and **Quarantine**.
-The game builds `base.zip` (about 6.5 GB) locally. Keep it beside `imoq.exe` or `imoq` and back up your `memcard` folder.
-No game data is included.
+Use your own disc images of **Infection**, **Mutation**, **Outbreak** and **Quarantine** from [one region](docs/series.md) (US, PAL, JP or KR).
+Aura builds `base.zip` locally. Keep it beside `imoq.exe` or `imoq` and back up your `memcard` folder.
 
 - Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux. For a phone, see [Aura on Android](docs/android.md).
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
 - The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
 - Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
-- The game's text and pictures can be French, German, Italian or Spanish: choose **PC Settings > Game > Language** and restart. The game finds your own **European** disc images beside it or with your US ones, or asks for them. Quarantine's disc is required; each other volume's adds its own story, and **Language discs** on the same page adds one later. Aura's own menus follow; the films are still English.
+- Switch text in **PC Settings → Game → Language** or the toolbar’s **Game → Language** menu. Aura includes US and PAL English, French, German, Italian, Spanish, Japanese and Korean.
+- Extra disc sets are optional. Each adds its region’s artwork. Without it, Aura uses the base artwork. See [Translations](docs/translations.md) for importing art and adding languages.
 - [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) provide alternative interfaces.
 
 ## Build

@@ -191,7 +191,7 @@ std::vector<ModEntry> mods_list();
 std::vector<std::string> mods_loaded();
 std::vector<std::pair<std::string, std::filesystem::path>> mods_loaded_folders(); // (the loaded mods in the folder layout: name in mods/, files)
 std::vector<std::filesystem::path> mods_folders(); // (the mounted mods' folders, in load order: archives' unpacked copies; port/ps2/loc_load.cpp reads their LANG/)
-bool encode_game_text(const std::string& utf8, std::string* out); // (text.cpp: UTF-8 as the game's Shift-JIS)
+bool encode_game_text(const std::string& utf8, std::string* out); // (text.cpp: UTF-8 with raw byte escapes)
 std::string decode_game_text(const std::string& game);             // (and back)
 bool mods_save(const std::vector<ModEntry>& mods);
 

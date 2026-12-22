@@ -12,7 +12,7 @@ build/linux/imoq
 ```
 
 Edit `game/` directly. `game/units.txt` lists the translation units.
-`IMOQ_Decomp` tracks the `IMOQ` branch's four-volume Super-ROM at `c543df0a`. It serves as the reference and supplies release notices. Merge later upstream code changes into `game/` and update the submodule to match.
+`IMOQ_Decomp` tracks the `IMOQ` branch's four-volume Super-ROM at `7f30b0d2`. It supplies the reference code, localization tools and release notices. Merge later upstream code changes into `game/` and update the submodule to match.
 
 ## Native builds
 
@@ -128,13 +128,17 @@ Game data stays on your machine.
 
 ## Running
 
-Start `imoq` (`imoq.exe` on Windows) in a writable folder. Select all four US disc images or pass them in any order.
+Start `imoq` (`imoq.exe` on Windows) in a writable folder. Select [all four disc images](series.md#game-data) from one region (US, PAL, JP or KR) or pass them in any order.
 
 ```sh
 build/linux/imoq --iso infection.iso --iso mutation.iso --iso outbreak.iso --iso quarantine.iso
 ```
 
-The first run builds `base.zip` (about 6.5 GB) beside the executable. With no `--iso` arguments, the setup screen can use `IMOQ_ISO` or `game.iso` as one of the discs. Use `--base PATH` for an existing archive, `--mods DIR` to choose a mod folder or `--no-mods` to disable mods. Saves live in `memcard/` unless you set `IMOQ_MEMCARD`. See `imoq --help` and the [environment reference](environment.md).
+Allow 7.5 GB of free space for setup. The first run builds `base.zip` beside the executable. With no `--iso` arguments, the setup screen can use `IMOQ_ISO` or `game.iso` as one of the discs. Use `--base PATH` for an existing archive, `--mods DIR` to choose a mod folder or `--no-mods` to disable mods. Saves live in `memcard/` unless you set `IMOQ_MEMCARD`. See `imoq --help` and the [environment reference](environment.md).
+
+All original text is included. Switch languages in **PC Settings → Game → Language** or **Game → Language** on the SDL toolbar.
+For another region's artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in PC Settings and restart.
+See [Translations](translations.md).
 
 Options can also go in `imoq.ini` next to the executable. Pass `--config PATH` for another file. Command-line options take precedence.
 

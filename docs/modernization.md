@@ -950,23 +950,15 @@ before going on with the whole conversion.
    are removed at the end of start-up. A tree with every folder exported for Blender (all 1,023
    members count as edited) starts in 8.4 s with an empty cache and 1.9 s after; editing one
    glTF repacks just that member.
-   *Packaging, part 1 (the base archive; the disc image read once):* the first launch builds
-   `base.zip` beside the executable (`--base PATH`) from the disc image behind the status screen:
-   DATA.BIN and the sound banks are unpacked into a temporary tree and repacked, each checked
-   against the disc (all 1,023 members and SNDDATA.BIN repack exactly; a member that didn't would
-   be logged), then every file of the disc goes into the zip by its path, DATA.BIN's members as
-   `DATA/<category>/<name>`, and the tree is deleted (`assets::write_base`, `ps2::ZipWriter`;
-   about a minute). Members stay gzipped as the disc has them (GNU gzip's bytes, which the tools
-   don't reproduce, so not rebuilt from the tree): served decompressed they'd load as about three
-   times the sectors, each paced as the drive was, which is slower and changes every scenario's
-   timing. Small files are deflated; STREAM, VOICE, the movies and SNDDATA.BIN are stored, so they
-   read in place. Later launches mount the archive (`cdvd_mount_archive`: entries get virtual
-   sectors on first use, stored ones read in place, deflated ones decompressed and kept within 256
-   MB) and never open the disc image; edited STREAM members and sound banks extend the archive's
-   files as they did the disc's. `--from-iso` runs from the disc as before (`tools/verify.py` uses
-   it unless given `--base`). Checked: every scenario run from the archive, with no disc image,
-   matches the disc's runs exactly; two builds give the same archive byte for byte. The tools
-   (`--unpack`, `--extract-data`) still read the disc.
+   *Packaging, part 1 (the base archive):* Setup builds `base.zip` from the
+   [four volumes](series.md#game-data) of one region. Quarantine supplies the DATA.BIN
+   catalog. The other discs supply openings, voices and cutscenes. Archive members keep
+   their retail gzip data under `DATA/<category>/<name>`. The builder normalizes paths
+   and stream tables so the same game code can read any region. STREAM, VOICE, movies
+   and SNDDATA.BIN are stored for direct reads. Small files are deflated. On later launches
+   `cdvd_mount_archive` assigns virtual sectors on demand. Original text ships with Aura.
+   [Localized artwork](translations.md) from additional sets is cached separately.
+
    *Packaging, part 2 (mods):* `mods/` beside the executable (`--mods DIR`, `--no-mods`) holds mod
    folders and `.zip` archives, read over the base in the order `mods/load_order.txt` gives (a line
    per mod, later over earlier; `-name` leaves one out; unlisted mods come after, by name; the file
@@ -1011,11 +1003,9 @@ before going on with the whole conversion.
    start-up, so a change applies at the next launch, and the window says when the saved list isn't
    the one loaded. Open folder shows the mods folder. `IMOQ_OVERLAY=mods` opens the window from the
    start (`mods_list`, `mods_save` in mods.cpp).
-   *Tools from the base archive:* `--unpack` reads `base.zip` when there is one (`--from-iso` for
-   the disc image): DATA.BIN's members by name (`DATA/<category>/<name>`, as the archive holds
-   them), directories listed from the archive (`cdvd_list` without a disc image). The tree is the
-   disc's file for file, `iso/` aside (the disc image's own layout, for building a disc, needs the
-   disc image): 54,402 files the same. `--blender` takes a file of the game data
+   *Tools from the base archive:* `--unpack` reads `base.zip` when present, including
+   the normalized regional files. The physical disc layout requires `--from-iso`.
+   `--blender` takes a file of the game data
    (`spc/CTU1BODY.CCS`), a category (`spc`) or `all` as well as a folder: each is unpacked from the
    archive into `--blender-out DIR` (default `blender-export/` beside the executable, a mod
    folder's layout) and exported there; a folder that's there already is left as it is, its

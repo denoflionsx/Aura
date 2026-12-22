@@ -6,6 +6,8 @@ The game itself (`imoq`, `imoq.exe` on Windows) carries the tools for making mod
 
 | Option | What it does |
 |---|---|
+| `--iso PATH` | Give one image per volume from US, PAL, JP or KR. Additional complete sets supply localized artwork. |
+| `--language ID` | Start with a built-in language or a [[Mod_folders#translations|translation mod]]. |
 | `--unpack DIR` | Writes the game's data into `DIR` as an unpacked tree (from `base.zip`, or the disc with `--from-iso`): the layout mod folders follow. [[Aura_Studio]] runs it for you the first time. |
 | `--unpack-ccs FILE DIR` | Unpacks a single model file (as stored or gzipped). |
 | `--extract-movies DIR` | Writes the disc's movies as `DIR/PSS/<NAME>.mkv`. |

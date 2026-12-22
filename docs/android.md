@@ -65,12 +65,15 @@ Turn on USB debugging in the phone's developer options, then:
 adb install -r build/android/Aura.apk
 ```
 
-The first start asks for your disc images of the four volumes (US) and builds the game data, as on a
-computer. Copy them to the phone, or to a USB drive plugged into it, and choose them in Android's file
-picker, all at once or one by one. It takes a few minutes and 7.5 GB of free space beside the images (about
-15 GB); keep Aura open meanwhile. Delete the images after it if you like: only the built data is read.
+Choose the four disc images from one region (US, PAL, JP or KR) in Android's file picker.
+Select them together or one by one from the phone or a USB drive. Allow 7.5 GB of free space
+in addition to the images. Keep Aura open during setup. Afterward you can remove the images.
 
-With less space, or a computer's Aura already set up, copy its `base.zip` instead (6.5 GB). Start the app
+All original text is included. Under **PC Settings → Game**, choose **Language** to switch
+languages or **Language discs** to import another region's artwork on the next start.
+You can also switch languages from **☰ → Game → Language**.
+
+With less space, or a computer's Aura already set up, copy its `base.zip` instead. Start the app
 once first, so Android makes its folder:
 
 ```sh

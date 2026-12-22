@@ -1,4 +1,6 @@
 #include <iterator>
+#include <cstddef>
+#include <cstring>
 #include "system/cdvd.h"
 #include "source/strtbl.h"
 
@@ -172,6 +174,37 @@ STREAMDATA* streamTblJp[] = {
     0,
 };
 static_assert(std::size(streamTblJp) == std::size(streamTbl));
+
+// REGION.TBL stores each retail STREAMDATA row without its 32-bit name pointer.
+extern "C" bool PC_SetStreamTables(const unsigned char* rows, size_t bytes)
+{
+    const unsigned char end[16] {};
+    static_assert(sizeof(STREAMDATA) == offsetof(STREAMDATA, ofs) + sizeof end);
+    auto read = [&](STREAMDATA* table) {
+        for (auto* row = table;; ++row) {
+            if (bytes < sizeof end || (row->name == nullptr) != (std::memcmp(rows, end, sizeof end) == 0)) {
+                return false;
+            }
+            std::memcpy(reinterpret_cast<unsigned char*>(row) + offsetof(STREAMDATA, ofs), rows, sizeof end);
+            rows += sizeof end;
+            bytes -= sizeof end;
+            if (!row->name) {
+                return true;
+            }
+        }
+    };
+    for (int code = 0; code < std::ssize(streamTbl); ++code) {
+        STREAMDATA* table = streamTbl[code];
+        if (!read(table) || table->type < 0 || table->type > 6) {
+            return false;
+        }
+        if (table == str_str7000E_319C40 && (!read(str7000TblPre) || !read(str7000TblTown) || !read(str7000TblTownC) || !read(str7000TblAfter))) {
+            return false;
+        }
+        streamTblJp[code] = nullptr;
+    }
+    return !bytes;
+}
 
 int ccGetStreamCount()
 {

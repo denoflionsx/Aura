@@ -81,48 +81,6 @@ static inline void BlinkMark(ccScrollMark* m, float y)
     }
 }
 
-static int ccStrRangeCopy(char* pDst, const char* pSrc, int nbegin, int nsize)
-{
-    int buffindex;
-    int nstart;
-    int nlast;
-
-    nstart = nbegin * 2;
-    nlast = nstart + nsize * 2;
-
-    for (buffindex = 0; nstart < nlast;) {
-        if (!pSrc[nstart]) {
-            break;
-        }
-
-        pDst[buffindex] = pSrc[nstart];
-        buffindex++;
-        if (pSrc[nstart] == '#' && nstart < nlast - 1) {
-            switch (pSrc[nstart + 1]) {
-            case 'R':
-            case 'G':
-            case 'B':
-            case 'Y':
-            case 'W':
-
-                pDst[buffindex] = pSrc[nstart + 1];
-                buffindex++;
-                nstart += 2;
-                nlast += 2;
-                break;
-            default:
-                nstart++;
-                break;
-            }
-        }
-        else {
-            nstart++;
-        }
-    }
-    pDst[buffindex] = 0;
-    return buffindex;
-}
-
 ccThBBSCtrl::ccThBBSCtrl()
 {
     m_initialized = 0;
@@ -393,7 +351,6 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     int rmax;
     ccKanji* kanjiTmp;
     int maxline;
-    char strbuff[128];
     const char* sentence;
     my = 216;
 
@@ -424,7 +381,7 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     }
 
     if (!start) {
-        dateX = strlen(pmsg->m_msgList->title) * 8 + 54;
+        dateX = ccKanjiStrlen(pmsg->m_msgList->title) * 8 + 54;
         dateY = 216;
 
         m_maskBbs->SetTexPos(32, pmsg->m_msgList->dateindex << 4, 1);
@@ -456,10 +413,9 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     if (lineIndex < maxline) {
         sentence = pmsg->m_sentenceTbl[lineIndex];
         if (sentence) {
-            ccStrRangeCopy(strbuff, sentence, 0, strCnt);
             kanjiTmp = m_MsgPage.m_kMsgTbl[nkanji];
             kanjiTmp->SetDrawPos(40.0f, my);
-            kanjiTmp->Disp(strbuff, -1, 1.0f, 1.0f);
+            kanjiTmp->Disp(sentence, strCnt * 2);
         }
     }
 
@@ -780,7 +736,7 @@ void ccThBBSCtrl::DrawMessagePage()
         m_maskBbs->SetDrawPos(96.0f, dateY);
         m_maskBbs->MakePacket(0, 1);
 
-        dateX = strlen(pmsg->m_msgList->title) * 8 + 126;
+        dateX = ccKanjiStrlen(pmsg->m_msgList->title) * 8 + 126;
 
         m_maskBbs->SetTexPos(32, pmsg->m_msgList->dateindex << 4, 1);
         m_maskBbs->SetTexelSize(64, 16);
@@ -916,7 +872,7 @@ void ccThBBSCtrl::ShowMessage()
         m_maskBbs->SetTexelSize(64, 16);
         m_maskBbs->SetDrawSize(64.0f, 16.0f);
 
-        m_maskBbs->SetDrawPos(strlen(pmsg->m_msgList->title) * 8 + 54, 216.0f);
+        m_maskBbs->SetDrawPos(ccKanjiStrlen(pmsg->m_msgList->title) * 8 + 54, 216.0f);
 
         m_maskBbs->MakePacket(0, 1);
     }
@@ -1111,40 +1067,7 @@ void ccBBSMsgObj::_SetupTimeIdolMessage()
 
 int ccBBSMsgObj::GetLineLengthNoColor(int line)
 {
-    const char* sentence;
-    int i;
-    int cnt;
-    int len;
-    sentence = m_sentenceTbl[line + 3];
-    cnt = 0;
-    len = strlen(sentence);
-
-    for (i = 0; i < len;) {
-        if (sentence[i] == 0) {
-            break;
-        }
-        if (sentence[i] == '#' && i < len - 1) {
-            switch (sentence[i + 1]) {
-            case 'R':
-            case 'G':
-            case 'B':
-            case 'Y':
-            case 'W':
-                i += 2;
-                break;
-            default:
-                cnt++;
-                i++;
-                break;
-            }
-        }
-        else {
-            i++;
-            cnt++;
-        }
-    }
-
-    return cnt;
+    return ccKanjiStrlen(m_sentenceTbl[line + 3]);
 }
 
 const char* ccBBSMsgObj::GetLineText(int line)

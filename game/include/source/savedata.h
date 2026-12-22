@@ -35,7 +35,7 @@ public:
     /* 0x038 */ int fn;
     /* 0x03C */ int delcount;
     /* 0x040 */ char* ProcChar;
-    /* 0x044 */ const char* SubCh;
+    /* 0x044 */ int SubMessage;
     /* 0x048 */ int dialog;
     /* 0x04C */ int tempPN;
     /* 0x050 */ float MoveY;

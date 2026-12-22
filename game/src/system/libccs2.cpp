@@ -1,9 +1,11 @@
 
+#include "pc_artwork.h"
 #include "cchalt.h"
 #include "math.h"
 #include <stdlib.h>
 #include <string.h>
 #include "pc_desktop.h"
+#include "pc_exec_assets.h"
 #include "system/anmctrl.h"
 #include "system/sysaxis.h"
 #include "system/libccs.h"
@@ -1955,6 +1957,7 @@ void ccStream::Decode_Clut()
     s->desc.flag |= (alpha & 0x7F000000) == 0 ? 0 : 4;
 
     if (!(s->desc.flag & 1)) {
+        PC_ArtPatch(this, ccsName, index - chunkIndex, chunk->bltData->dataAdrs, chunk->bltData->dataSize * 16, true);
         chunk->bltData->LoadData();
 
         chunk->DelBltData();
@@ -2069,6 +2072,9 @@ void ccStream::Decode_Texture()
     chunk->SetBuffAdrs(s->desc.pos);
     if (!(s->desc.flag & 1)) {
         for (int j = 0; j <= chunk->mipmap; j++) {
+            if (j == 0) {
+                PC_ArtPatch(this, ccsName, index - chunkIndex, chunk->bltData->dataAdrs, chunk->bltData->dataSize * 16, true);
+            }
             chunk->bltData[j].LoadData();
         }
 
@@ -2952,6 +2958,16 @@ void ccStream::DecodeFrameSection()
             }
 
             if (decf != nowf) {
+                const unsigned int script_frame = decf;
+                // Keep the script clock at 60 Hz when reading a 50 Hz PAL cutscene.
+                if (readBuff->buffType == 0 && PC_Executable_Assets().PalBase) {
+                    nowf = (nowf * 5 + 2) / 6;
+                    decf = (decf * 5 + 2) / 6;
+                    if (decf == nowf) {
+                        frameNow = script_frame;
+                        return;
+                    }
+                }
                 if (frameOffsetTbl) {
                     unsigned int i;
                     for (i = decf; i > nowf; i--) {
@@ -2970,7 +2986,7 @@ void ccStream::DecodeFrameSection()
                     InterpBeginFrame();
                 }
 
-                frameNow = decf;
+                frameNow = script_frame;
                 decf = DecodeFrameChunk(nowf, decf);
 
                 if (decf == static_cast<unsigned int>(-1)) {
@@ -3114,6 +3130,9 @@ unsigned int ccStream::DecodeFrameChunk(unsigned int nowf, unsigned int decf)
 void ccStream::Decode_Frame()
 {
     frameEnd = readBuff->ReadU32() - 1;
+    if (readBuff->buffType == 0 && PC_Executable_Assets().PalBase) {
+        frameEnd = (frameEnd * 6 + 2) / 5;
+    }
 }
 
 unsigned int ccStream::DecodeF_Top()
@@ -3127,7 +3146,15 @@ unsigned int ccStream::DecodeF_Top()
 void ccStream::DecodeF_Pcm()
 {
     CCSTRM_FSET_PCM header;
-    readBuff->ReadStruct(&header, sizeof(header));
+    if (PC_Executable_Assets().JapaneseOnly) {
+        header.myID = readBuff->ReadU32();
+        header.voice = 0;
+        header.dataNum = readBuff->ReadU32() & 0xFFFF;
+        header.dataSize = readBuff->ReadU32();
+    }
+    else {
+        readBuff->ReadStruct(&header, sizeof(header));
+    }
     bool play = header.voice == sysPcmSound.Voice && (!pcmTransStream || pcmTransStream == this);
     if (play && header.dataNum && header.dataSize) {
         FrameHasPcm = true;

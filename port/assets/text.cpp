@@ -83,16 +83,15 @@ void put_utf8(std::string& o, uint32_t cp)
 }
 
 // text.decode: Shift-JIS to UTF-8; bytes that don't decode (or don't encode back) as «XX» / «XXXX».
-std::string decode(const Str& raw)
+std::string decode(const Str& raw, bool native = false)
 {
     std::string out;
     size_t i = 0;
     auto lead = [](uint8_t b) { return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC); };
     while (i < raw.size()) {
-        char letter[3];
-        if (int n = language_on() ? PC_AccentUtf8(raw.c_str() + i, letter) : 0) { // (a letter of the language's font, as encode gives it)
-            out.append(letter, static_cast<size_t>(n));
-            i++;
+        if (int bytes = native ? PC_Utf8Length(raw.c_str() + i) : 0) {
+            out.append(raw, i, bytes);
+            i += bytes;
             continue;
         }
         uint8_t b = static_cast<uint8_t>(raw[i]);
@@ -102,8 +101,10 @@ std::string decode(const Str& raw)
             cp = kCp932Single[b];
         }
         else {
-            int index = (b <= 0x9F ? b - 0x81 : b - 0xE0 + 31) * 256 + static_cast<uint8_t>(raw[i + 1]);
-            cp = kCp932Pair[index] ? kCp932Pair[index] : -1;
+            cp = PC_LegacyPair(raw.c_str() + i);
+            if (!cp) {
+                cp = -1;
+            }
         }
         if (cp >= 0) {
             put_utf8(out, static_cast<uint32_t>(cp));
@@ -1537,10 +1538,10 @@ int unpack_fonts(const Elf& elf, const fs::path& out)
 
 } // namespace
 
-// The game's Shift-JIS as UTF-8 (port/ps2/loc_load.cpp: game text shown in an ImGui window).
+// Native text is UTF-8 except for the legacy controller and server symbols.
 std::string decode_game_text(const std::string& game)
 {
-    return decode(game);
+    return decode(game, true);
 }
 
 // text.unpack: TEXT/<unit>.json for every unit. The count written.
@@ -1747,7 +1748,7 @@ const std::map<uint32_t, std::string>& cp932_reverse()
     return m;
 }
 
-std::string encode(const std::string& utf8)
+std::string encode(const std::string& utf8, bool native = false)
 {
     std::string out;
     for (size_t i = 0; i < utf8.size();) {
@@ -1762,6 +1763,15 @@ std::string encode(const std::string& utf8)
                 continue;
             }
         }
+        if (native) {
+            int bytes = static_cast<unsigned char>(utf8[i]) < 0x80 ? 1 : PC_Utf8Length(utf8.c_str() + i);
+            if (!bytes) {
+                throw std::runtime_error("invalid UTF-8 in game text");
+            }
+            out.append(utf8, i, bytes);
+            i += bytes;
+            continue;
+        }
         uint8_t c = static_cast<uint8_t>(utf8[i]);
         uint32_t cp;
         int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
@@ -1770,11 +1780,6 @@ std::string encode(const std::string& utf8)
             cp = cp << 6 | (static_cast<uint8_t>(utf8[i + k]) & 0x3F);
         }
         auto it = cp932_reverse().find(cp);
-        if (it == cp932_reverse().end() && language_on() && PC_AccentByte(cp)) {
-            out += static_cast<char>(PC_AccentByte(cp)); // (a letter of the language's font)
-            i += n;
-            continue;
-        }
         if (it == cp932_reverse().end()) {
             throw std::runtime_error("a character Shift-JIS can't hold: " + utf8.substr(i, n));
         }
@@ -2344,12 +2349,11 @@ void patch_items(Patcher& pt, const Json& tables, const std::string& unit)
 
 } // namespace
 
-// UTF-8 as the game's Shift-JIS (with the «XX» byte escapes TEXT/<unit>.json uses), for the port's own
-// translated text (port/ps2/loc_load.cpp). False when a character has no Shift-JIS form.
+// Native text uses the same «XX» and «XXXX» byte escapes as TEXT/<unit>.json.
 bool encode_game_text(const std::string& utf8, std::string* out)
 {
     try {
-        *out = encode(utf8);
+        *out = encode(utf8, true);
         return true;
     }
     catch (const std::exception&) {
@@ -2712,13 +2716,13 @@ struct Reader {
         // a NUL ("a\0\0\0": a and two empty lines), the last one without when it doesn't end in one.
         Str raw = len > 0 ? Str(p, static_cast<size_t>(len - 1)) : Str(p);
         if (raw.find('\0') == Str::npos) {
-            return Json(decode(raw));
+            return Json(decode_game_text(raw));
         }
         std::vector<std::string> lines;
         size_t start = 0;
         while (start < raw.size()) {
             size_t z = raw.find('\0', start);
-            lines.push_back(decode(raw.substr(start, z == Str::npos ? Str::npos : z - start)));
+            lines.push_back(decode_game_text(raw.substr(start, z == Str::npos ? Str::npos : z - start)));
             if (z == Str::npos) {
                 break;
             }
@@ -2739,7 +2743,7 @@ struct Reader {
             while (n < static_cast<size_t>(f.count) && c[n]) {
                 n++;
             }
-            return Json(decode(Str(c, n)));
+            return Json(decode_game_text(Str(c, n)));
         }
         auto one = [&](const uint8_t* q) -> Json {
             switch (f.kind) {
@@ -3135,13 +3139,13 @@ struct Writer {
             // Lines, each ended by a NUL (the inverse of string_at)
             std::string bytes;
             for (const Json& l : v.items()) {
-                bytes += encode(l.str());
+                bytes += encode(l.str(), true);
                 bytes += '\0';
             }
             s = keep(bytes);
         }
         else if (!v.is_null()) {
-            s = keep(encode(v.str()));
+            s = keep(encode(v.str(), true));
         }
         std::memcpy(q, &s, sizeof s);
         changed++;
@@ -3190,7 +3194,7 @@ struct Writer {
     void field(uint8_t* p, const PcTextField& f, const Json& v)
     {
         if (f.kind == 'c') {
-            std::string b = encode(v.str());
+            std::string b = encode(v.str(), true);
             if (b.size() >= static_cast<size_t>(f.count)) {
                 throw std::runtime_error(std::string(f.name) + ": longer than its " + std::to_string(f.count - 1) + " bytes");
             }
@@ -3436,6 +3440,16 @@ std::vector<RegisteredTable> registered_tables_of_type(const std::string& type)
 }
 
 } // namespace assets
+
+unsigned PC_LegacyPair(const char* text)
+{
+    const unsigned lead = static_cast<unsigned char>(text[0]);
+    if ((lead < 0x81 || lead > 0x9F) && (lead < 0xE0 || lead > 0xFC)) {
+        return 0;
+    }
+    const unsigned row = lead <= 0x9F ? lead - 0x81 : lead - 0xE0 + 31;
+    return assets::kCp932Pair[row * 256 + static_cast<unsigned char>(text[1])];
+}
 
 extern "C" void PC_TextRegisterType(const char* type, size_t size, const PcTextField* fields, int count)
 {

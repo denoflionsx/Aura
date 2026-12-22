@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -36,18 +37,14 @@ private:
 // Which volume a disc is, by its executable: 1 Infection ... 4 Quarantine, 0 none of them.
 int volume_of_boot_file(const std::string& boot);
 
-} // namespace assets
-
-#include <filesystem>
-
-namespace assets {
+std::string region_of_boot_file(const std::string& boot);
+// A complete set in US, PAL, KR, JP order, or the closest set with blanks for missing discs.
+std::vector<std::string> disc_set(const std::vector<std::string>& isos);
 
 struct BaseExtra;
 
-// The four volumes' disc images among `isos` (any order): Quarantine's path, and what the base
-// archive takes from the other three (tools/build_iso.py's lists) plus the Japanese Vol. 1/2
-// cutscene banks, built into `tree`. False with `why` when one is missing or a build fails.
-bool collect_volumes(const std::vector<std::string>& isos, const std::filesystem::path& tree, std::string* quarantine, std::vector<BaseExtra>* extras, std::string* why);
+// Additional members for a base archive built from these four discs in volume order.
+bool collect_volumes(const std::vector<std::string>& paths, const std::filesystem::path& tree, std::vector<BaseExtra>* extras, std::string* why);
 
 int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation, const std::filesystem::path& out);
 

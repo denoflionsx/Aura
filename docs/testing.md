@@ -217,26 +217,20 @@ Load `to_desktop.txt`, then `start` (the Options menu), `down` presses to the pa
 page's rows step with `left`/`right` or a click. Pages that write `imoq.ini` need a scratch working
 folder with its own `imoq.ini`. Check the file afterwards: comments and other lines must survive.
 
-### The other languages
+### Languages
 
-`--language french` (german, italian, spanish) reads the text from the European discs, looked for
-beside the exe, in its `isos` folder and beside `--iso`, and keeps it in `languages/NAME.zip`; later
-runs need no disc. The log says how many texts it found, and names any table it left in English.
+Test each regional base alone. With no added sets, `--language french` must show French text and the base artwork. Add a complete PAL set, relaunch and check that `languages/artwork.zip` keeps the French pictures after the discs are removed. Re-importing the same discs should leave the cache unchanged.
 
-- The pictures with words come from Vol. 4's disc into the same pack (`DATA/...`, about 20 MB) and are mounted
-  over the base, under the mods. A pack without them is completed when the disc is there; until
-  then the pictures stay English. Check the title's fade-in, a news article, BATTLE MODE, a dungeon's map
-  (UP, DOWN), the login page, the game over screen, and the Epitaph in a new game's first scene.
-- A pack isn't rebuilt by itself: delete `languages/` after changing what `port/assets/language.cpp` reads.
+- Switch while the title is on screen with `IMOQ_INPUT=650:lang=french,900:lang=korean,1150:lang=english`. Check the labels at 800, 1050 and 1300 and confirm each switch in `imoq.log`.
+- Check a mod's own `textures/title1.ccs`, a mod that borrows another language's pictures and a text-only mod. Switching back should restore the previous pictures and labels.
+- Check the title fade, news, battle mode, map labels, login, game over and Epitaph. Verify the memory card menu and a new game's first scene in both English variants, Japanese and Korean.
 - Menus: `--quick-start 1` with `IMOQ_TEST_MENU=200:T` (1 personal, 8 status, 10 gate out, 28 the gate, 53 save),
   screenshot at 700. Some menus (32 a box's, 36 a statue's) need what they belong to and crash this way in every build.
 - Desktop: `to_desktop.txt` with `--deterministic`. Name entry: `1900:start,2000:up,2100:cross,
   2500:start,2700:start,3200:cross,3600:cross,3900:cross,4200:cross`, the grid up at 4300.
 - Party chat: `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 --debug-auto-text`.
-- English must not change: the same runs without `--language`, pictures compared with an older build's.
 
-`tools/gen_language_tables.py` regenerates `port/assets/language_tables.inc`, which says where on the
-discs each text is. Run it after a text table is added, renamed or gains rows.
+Verify the retail catalogs with `python tools/gen_language_tables.py /path/to/discs --check`. The disc-free `glyph_test` covers encoding, control codes and the fallback font. See [translations](translations.md) for the asset generators and mod format.
 
 ### Holiday decorations
 
@@ -374,7 +368,7 @@ screenshot. Click its widgets with `uiclick=x/y`.
 
 Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.
 
-The window for a language's European discs (`host::ask_language_discs`) has the same test variable: start with `--language french` (or `language = french` in `imoq.ini`) and no `languages/` beside the game, from a folder without those discs. The paths go in their volumes' rows, `setup-screen.bmp` shows the window before and `setup-chosen.bmp` after, and it answers **Use this language** when the discs allow it and **Stay in English** when they don't. Check no disc, the US one, Quarantine alone, all four, and a start after each (no window: `languages/discs.txt` remembers the paths). An empty `languages/choose.txt` is what PC Settings' Language discs leaves to open the window again.
+Select **Language discs** in PC Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
 
 ### Windows
 

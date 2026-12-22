@@ -13,40 +13,13 @@
 
 namespace {
 
-// The game's text, as UI mods get it: printable ASCII ('?' for other bytes), colour codes (#Y, #W,
-// ...) taken out, line n of a '\0'-separated block.
+// Line n in a block that ends with two NULs.
 void copy_text(char* dst, int size, const char* src, int line)
 {
-    int o = 0;
-    if (src) {
-        for (int l = 0; l < line && *src; l++) { // (to line n: past n terminators, in a block that ends "\0\0")
-            src += strlen(src) + 1;
-        }
-        for (int i = 0; src[i] && o < size - 1; i++) {
-            unsigned char c = (unsigned char)src[i];
-            if (c == '#' && src[i + 1]) { // (a colour code: two characters)
-                i++;
-                continue;
-            }
-            char u[3];
-            if (int n = PC_AccentUtf8(src + i, u)) {
-                for (int k = 0; o + n < size && k < n; k++) {
-                    dst[o + k] = u[k];
-                }
-                o += o + n < size ? n : 0;
-                continue;
-            }
-            if (c >= 0x80) { // (a two-byte character)
-                dst[o++] = '?';
-                if (src[i + 1]) {
-                    i++;
-                }
-                continue;
-            }
-            dst[o++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
-        }
+    while (src && *src && line-- > 0) {
+        src += strlen(src) + 1;
     }
-    dst[o] = 0;
+    PC_KanjiText(dst, size, src);
 }
 
 // The tables' sizes (equiptbl_text.inc, itemtbl_text.inc): the game's getters don't check.

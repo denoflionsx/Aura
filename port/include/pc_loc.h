@@ -1,12 +1,5 @@
-// The port's own text, translatable (docs/translations.md). Each string has an id ("party.invite")
-// and its English; a mod's LANG/ folder translates them in two files, each a JSON object from the id
-// to the translation:
-//   LANG/game.json  what the game draws in its own font (menus, help lines, its message boxes): the
-//                   game's Shift-JIS; "\u0000" for each of the game's line ends (a NUL in the source)
-//   LANG/ui.json    the ImGui windows and the chat and log lines (UTF-8)
-// lang/game.json and lang/ui.json list every id with its English, made by tools/gen_lang.py from the
-// uses of TRG and TR below: wrap only string literals in them (the tool reads the source). An id
-// keeps its translations when its English is reworded; give a string a new id when its meaning changes.
+// Aura menu translations (docs/translations.md). LANG/<id>/game.json and ui.json use UTF-8.
+// Preserve \u0000 line endings in game text. tools/gen_lang.py extracts IDs from literal calls.
 #pragma once
 
 #include <stddef.h>
@@ -46,6 +39,6 @@ const char* PC_LocGameText(PC_LocText text); // (to its first NUL)
 // TEXT with {0}, {1}, ... replaced by ARGS (a translation may put them in another order).
 std::string PC_LocFormat(const char* text, std::initializer_list<std::string> args);
 
-// Game text (a TRG translation, Shift-JIS) as UTF-8, for the times an ImGui window shows it too.
+// Game text as UTF-8, for the times an ImGui window shows it too.
 std::string PC_LocGameToUi(const std::string& game);
 #endif

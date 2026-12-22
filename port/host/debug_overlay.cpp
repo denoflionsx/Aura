@@ -6,6 +6,7 @@
 #include "host/mod_updates.h"
 #include "ps2/auto_attack.h"
 #include "include/pc_loc.h"
+#include "include/pc_unifont.h"
 #include "ps2/loc.h"
 #include "host/config_file.h"
 
@@ -27,6 +28,7 @@
 #include "include/pc_timestep.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/language.h"
 #include "ps2/zip.h"
 #endif
 #ifdef IMOQ_VULKAN
@@ -94,7 +96,7 @@ int g_confirm = 0;             // asking to confirm: 1 restart, 2 quit (issue #1
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f, g_applied_density = 0.0f;
 bool g_dpi_dirty = true;
-size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
+const unsigned char* g_applied_font = nullptr;
 
 double process_ram_mib()
 {
@@ -127,8 +129,9 @@ void apply_dpi_and_scale()
     float pd = SDL_GetWindowPixelDensity(g_window);
     if (pd < 0.5f || pd > 8.0f) pd = 1.0f;
 
+    const auto& lang = PC_LocFont();
     float total = std::clamp((ds / pd) * settings::get().imgui_scale, 0.5f, 4.0f);
-    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f && g_applied_font == PC_LocFont().size()) return;
+    if (!g_dpi_dirty && std::fabs(total - g_applied_scale) < 0.01f && std::fabs(pd - g_applied_density) < 0.01f && g_applied_font == lang.data()) return;
 
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetStyle() = g_base_style;
@@ -144,13 +147,13 @@ void apply_dpi_and_scale()
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
-    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
-        ImFontConfig more = cfg;
-        more.MergeMode = true;
-        more.FontDataOwnedByAtlas = false;
-        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    cfg.MergeMode = true;
+    cfg.FontDataOwnedByAtlas = false;
+    if (!lang.empty()) {
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &cfg);
     }
-    g_applied_font = PC_LocFont().size();
+    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(imoq_unifont), static_cast<int>(imoq_unifont_size), cfg.SizePixels, &cfg);
+    g_applied_font = lang.data();
 #if IMGUI_VERSION_NUM >= 19200
     ImGui::GetStyle().FontScaleMain = 1.0f / pd;
 #else
@@ -1167,6 +1170,17 @@ void draw_menu()
             config::set("smooth-running", smooth_running ? "true" : "");
         }
 #ifdef IMOQ_HAVE_ASSETS
+        if (assets::language_count() && ImGui::BeginMenu(TR("overlay.language", "Language"))) {
+            for (size_t index = 0; index < assets::language_count(); ++index) {
+                const auto option = assets::language_option(index);
+                ImGui::PushID(option.id.c_str());
+                if (ImGui::MenuItem(PC_LocGameToUi(option.name).c_str(), nullptr, option.selected)) {
+                    assets::language_request(option.id);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndMenu();
+        }
         ImGui::MenuItem(TR("overlay.mods", "Mods"), nullptr, &g_mods_visible);
 #endif
         ImGui::Separator();

@@ -335,13 +335,14 @@ SaveData_control::~SaveData_control()
 void SaveData_control::ReCheckData()
 {
     SetSavePar(&m_DammyInfoState, TempListNo);
-    InfoWindow(SubCh, 0);
+    InfoWindow(saveSys->GetMessage(SubMessage), 0);
 
     SlotStateData();
 }
 
 void SaveData_control::ResetData()
 {
+    SubMessage = 0;
     fn = -1;
     NowSaveNo = 0;
     listNO = 1;
@@ -416,7 +417,7 @@ void SaveData_control::DrawBack()
 
 void SaveData_control::DiaWindow()
 {
-    char ColStr[10] = "";
+    char ColStr[64] = "";
     imoq::CopyText(ColStr, "#G");
 
     diakanji[0].SetAlpha(alpha);
@@ -960,15 +961,13 @@ void SaveData_control::SaveData()
     str = saveSys->GetMessage(pn);
 
     if (str) {
-        SubCh = str;
-    }
-    if (str) {
+        SubMessage = pn;
         InfoWindow(str, pn);
     }
 
     if (RecheckFlg == 1) {
         SetSavePar(&m_DammyInfoState, TempListNo);
-        InfoWindow(SubCh, 0);
+        InfoWindow(saveSys->GetMessage(SubMessage), 0);
         RecheckFlg = 0;
     }
 

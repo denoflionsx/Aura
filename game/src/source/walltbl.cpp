@@ -1,4 +1,5 @@
 #include <iterator>
+#include "pc_exec_assets.h"
 #include "source/namemsg.h"
 #include "source/desktop_media.h"
 #include "source/walltbl.h"
@@ -208,7 +209,7 @@ WallData WallTbl[] = {
 
 int ccGetWallCount()
 {
-    return static_cast<int>(std::size(WallTbl)) - 1;
+    return static_cast<int>(std::size(WallTbl)) - 1 - (PC_Executable_Assets().JapaneseOnly ? 40 : 0);
 }
 
 #include "pc_text.h"

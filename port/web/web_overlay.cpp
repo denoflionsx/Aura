@@ -6,6 +6,7 @@
 #include "host/config_file.h"
 #include "host/debug_overlay.h"
 #include "include/pc_loc.h"
+#include "include/pc_unifont.h"
 #include "ps2/loc.h"
 #include "host/input.h"
 #include "host/settings.h"
@@ -49,7 +50,7 @@ bool g_ready = false;
 bool g_menu = false; // (`: the UI mods window)
 ImGuiStyle g_base_style;
 float g_applied_scale = 0.0f;
-size_t g_applied_font = 0; // (the translation font's size when the fonts were made: PC_LocFont)
+const unsigned char* g_applied_font = nullptr;
 unsigned g_fonts_gen = 0;
 Clock::time_point g_last;
 bool g_want_mouse = false, g_typing = false;
@@ -141,8 +142,9 @@ ImGuiKey imgui_key(int sc)
 
 void apply_scale(float pixel_ratio)
 {
+    const auto& lang = PC_LocFont();
     float total = std::clamp(pixel_ratio * host::settings::get().imgui_scale, 0.5f, 6.0f);
-    if (std::fabs(total - g_applied_scale) < 0.01f && g_applied_font == PC_LocFont().size()) {
+    if (std::fabs(total - g_applied_scale) < 0.01f && g_applied_font == lang.data()) {
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
@@ -154,13 +156,13 @@ void apply_scale(float pixel_ratio)
     cfg.SizePixels = std::round(13.0f * total);
     cfg.OversampleH = cfg.OversampleV = 2;
     io.Fonts->AddFontDefault(&cfg);
-    if (const std::vector<unsigned char>& lang = PC_LocFont(); !lang.empty()) { // (a translation's letters: docs/translations.md)
-        ImFontConfig more = cfg;
-        more.MergeMode = true;
-        more.FontDataOwnedByAtlas = false;
-        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &more);
+    cfg.MergeMode = true;
+    cfg.FontDataOwnedByAtlas = false;
+    if (!lang.empty()) {
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(lang.data()), static_cast<int>(lang.size()), cfg.SizePixels, &cfg);
     }
-    g_applied_font = PC_LocFont().size();
+    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(imoq_unifont), static_cast<int>(imoq_unifont_size), cfg.SizePixels, &cfg);
+    g_applied_font = lang.data();
     g_applied_scale = total;
 }
 

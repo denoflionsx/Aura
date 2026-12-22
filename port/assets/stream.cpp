@@ -6,6 +6,7 @@
 // point to each.
 #include "assets/ccs.h"
 #include "assets/elf.h"
+#include "assets/iso.h"
 #include "assets/json.h"
 
 #include "ps2/cdvd.h"
@@ -33,11 +34,9 @@ namespace assets {
 namespace {
 
 constexpr size_t SECTOR = 2048;
-// The cutscene banks by number (a stream table's header row's type: ccCd->fpStreamP), as the
-// four-volume game has them. 6 and 7, the Japanese Vol. 1/2 banks, are built from 1 and 2 at the
-// first launch (port/assets/jp_banks.cpp): not unpacked or edited themselves.
-const char* const BANKS[] = { "STRCMNE.BIN", "STR1E.BIN", "STR2E.BIN", "STR3E.BIN", "STR4E.BIN", "STRSUBE.BIN" };
-const char* const FILES[][2] = { { "", "STRCMNE.BIN" }, { "", "STR1E.BIN" }, { "", "STR2E.BIN" }, { "", "STR3E.BIN" }, { "", "STR4E.BIN" }, { "", "STRSUBE.BIN" } };
+// Bank 6 is STRKR on KR. The US-only Japanese banks (6 and 7) are rebuilt on import.
+const char* const BANKS[] = { "STRCMNE.BIN", "STR1E.BIN", "STR2E.BIN", "STR3E.BIN", "STR4E.BIN", "STRSUBE.BIN", "STRKR.BIN" };
+const char* const FILES[][2] = { { "", "STRCMNE.BIN" }, { "", "STR1E.BIN" }, { "", "STR2E.BIN" }, { "", "STR3E.BIN" }, { "", "STR4E.BIN" }, { "", "STRSUBE.BIN" }, { "", "STRKR.BIN" } };
 
 bool read_disc_file(const std::string& path, std::vector<uint8_t>* out)
 {
@@ -181,7 +180,7 @@ int unpack_stream(const fs::path& out, bool write_payloads)
     for (const auto& pair : FILES) {
         std::string japanese = pair[0];
         for (const char* name : pair) {
-            if (!*name) {
+            if (!*name || (std::strcmp(name, "STRKR.BIN") == 0 && region_of_boot_file(ps2::cdvd_boot_file()) != "kr")) {
                 continue;
             }
             std::vector<uint8_t> data;
@@ -457,7 +456,7 @@ int patch_streams_with(const Json& manifest, const std::map<std::string, fs::pat
                 first = 0;
             }
             int64_t bank = (*head)[0][3].as_int();
-            if (bank < 0 || bank >= static_cast<int64_t>(sizeof BANKS / sizeof BANKS[0])) {
+            if (bank < 0 || bank >= static_cast<int64_t>(std::size(BANKS)) || (bank == 6 && !manifest.at("files").has(BANKS[6]))) {
                 continue; // (the built Japanese banks, or a table that isn't a stream)
             }
             file = BANKS[bank];

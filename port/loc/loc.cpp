@@ -1,7 +1,4 @@
-// The port's own text, translated by mods' LANG/game.json and LANG/ui.json (include/pc_loc.h,
-// docs/translations.md): the lookups, a library of its own so port/net (imoq_net, built alone for
-// net_test) has them. port/ps2/loc_load.cpp reads the files at start-up; after that, lookups only
-// read (and mark a translation checked, atomically), from any thread.
+// Published tables stay immutable so callers can keep translated pointers across language changes.
 #include "include/pc_loc.h"
 #include "loc/loc_tables.h"
 
@@ -9,18 +6,17 @@
 #include <mutex>
 #include <set>
 #include <string_view>
-#include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
-LocTable g_game; // (translations as the game's bytes, NULs included)
-LocTable g_ui;
-std::vector<unsigned char> g_font;
+const LocLanguage sEnglish;
+std::atomic<const LocLanguage*> sCurrent { &sEnglish };
 void (*g_log)(const char* id, const char* why) = nullptr;
 
 // TR("lobby.join", "Join##lobby"): the "##..." part, ImGui's id, stays as it is; kept here
 std::mutex g_ids_mutex;
-std::unordered_map<std::string, std::string> g_ids;
+std::unordered_set<std::string> g_ids;
 
 // The game's line ends (NULs) and line breaks, which a translation keeps.
 std::string lines(std::string_view s)
@@ -94,7 +90,7 @@ std::string PC_LocShape(std::string_view s)
 
 extern "C" const char* PC_LocGame(const char* id, const char* english, size_t length)
 {
-    const LocEntry* entry = find(g_game, id, std::string_view(english, length));
+    const LocEntry* entry = find(sCurrent.load()->game, id, std::string_view(english, length));
     return entry ? entry->text.c_str() : english;
 }
 
@@ -102,20 +98,16 @@ extern "C" const char* PC_LocUi(const char* id, const char* english, size_t leng
 {
     std::string_view text(english, length);
     size_t mark = text.find("##");
-    const LocEntry* entry = find(g_ui, id, text.substr(0, mark));
+    const LocEntry* entry = find(sCurrent.load()->ui, id, text.substr(0, mark));
     if (!entry) {
         return english;
     }
     if (mark == std::string_view::npos) {
         return entry->text.c_str();
     }
-    std::string key = std::string(id) + '\1' + std::string(text.substr(mark));
+    std::string key = entry->text + std::string(text.substr(mark));
     std::lock_guard<std::mutex> lock(g_ids_mutex);
-    auto [kept, added] = g_ids.try_emplace(std::move(key));
-    if (added) {
-        kept->second = entry->text + std::string(text.substr(mark));
-    }
-    return kept->second.c_str(); // (unordered_map's values stay where they are)
+    return g_ids.insert(std::move(key)).first->c_str();
 }
 
 extern "C" const char* PC_LocUiText(PC_LocText text)
@@ -150,9 +142,9 @@ std::string PC_LocFormat(const char* text, std::initializer_list<std::string> ar
     return out;
 }
 
-LocTable& PC_LocTable(bool game)
+void PC_LocUse(const LocLanguage& language)
 {
-    return game ? g_game : g_ui;
+    sCurrent.store(&language);
 }
 
 void PC_LocSetLog(void (*log)(const char* id, const char* why))
@@ -160,12 +152,7 @@ void PC_LocSetLog(void (*log)(const char* id, const char* why))
     g_log = log;
 }
 
-void PC_LocSetFont(std::vector<unsigned char> font)
-{
-    g_font = std::move(font);
-}
-
 const std::vector<unsigned char>& PC_LocFont()
 {
-    return g_font;
+    return sCurrent.load()->font;
 }

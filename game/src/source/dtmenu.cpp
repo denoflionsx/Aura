@@ -21,6 +21,7 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
+#include <array>
 #include <iterator>
 
 #include "pc_input.h"
@@ -220,9 +221,9 @@ ccDtMenu::~ccDtMenu()
     delete menuLayer;
 }
 
-void ccDtMenu::InitMenuList()
+void PC_UpdateDesktopLabels()
 {
-    int i;
+    static const auto originals = std::to_array(dtMenuElementData);
     // PC: the port's pages, translated (pc_loc.h). Untranslated: as they are, or as a mod's TEXT made them.
     static const struct {
         int at;
@@ -238,15 +239,17 @@ void ccDtMenu::InitMenuList()
     };
 
     for (const auto& p : kPages) {
-        if (const char* s = PC_LocGameText(p.str); s != p.str.text) {
-            dtMenuElementData[p.at].str = (char*)s;
-        }
-        if (const char* s = PC_LocGameText(p.strT); s != p.strT.text) {
-            dtMenuElementData[p.at].strT = (char*)s;
-        }
+        auto& entry = dtMenuElementData[p.at];
+        const char* label = PC_LocGameText(p.str);
+        const char* title = PC_LocGameText(p.strT);
+        entry.str = label == p.str.text ? originals[p.at].str : const_cast<char*>(label);
+        entry.strT = title == p.strT.text ? originals[p.at].strT : const_cast<char*>(title);
     }
+}
 
-    for (i = 0; i < kDtMenuCount; i++) {
+void ccDtMenu::InitMenuList()
+{
+    for (int i = 0; i < kDtMenuCount; i++) {
         INIT_MENU_LIST_ENTRY(menuListDt[i], dtMenuElementData[i]);
     }
 }
@@ -678,7 +681,7 @@ void ccThDtMenu(void* data)
 void ccDtMenu::SystemMenu()
 {
     ccMenuList* ml = &menuListDt[menu];
-    char* str; // scratchpad buffer
+    char str[385];
     short* data;
     short n;
     int i;
@@ -686,7 +689,6 @@ void ccDtMenu::SystemMenu()
 
     switch (proccess) {
     case 0:
-        str = static_cast<char*>(ccSpadAlloc(0xC0));
         data = CurList(this)->data;
         n = CurList(this)->y;
         str[0] = 0;
@@ -695,7 +697,6 @@ void ccDtMenu::SystemMenu()
         }
 
         menuKanji->Extract(str);
-        ccSpadFree(str);
         if (game->GetStatus() != 1) {
             if (fade == -1) {
                 fade = menuFade->EntryFade(6, 0, 0x60000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
@@ -2574,7 +2575,7 @@ void ccDtMenu::SaveMenuDisp()
     int m;
     int sec;
     int col;
-    char buf[192];
+    char buf[385];
 
     switch (exceptionDisp) {
     case 1:
@@ -2682,7 +2683,7 @@ void ccDtMenu::SaveMenuDisp()
                 }
             }
             else {
-                ccKanjiStrcat(buf, recordMenuStr + 32, 16);
+                ccKanjiStrcat(buf, ccKanjiSkipCells(recordMenuStr, 32), 16);
                 settingKanji[k]->SetPos(x + 56, i * 20 + 96);
                 settingKanji[k]->MakePacket(col, 1);
             }
@@ -2710,9 +2711,9 @@ void ccDtMenu::VoiceMenu()
     case 0:
         str = dialogVoice;
         menuKanji->Extract(str);
-        ml->select = saveData->voice == 1 ? 0 : 1;
+        ml->select = saveData->voice == 1 || PC_Executable_Assets().JapaneseOnly ? 0 : 1;
         ml->x = 6;
-        ml->y = 2;
+        ml->y = PC_Executable_Assets().JapaneseOnly ? 1 : 2;
         if (saveData->voice == 1) {
             str = ccKanjiStrSeparate(voiceMenuInfo[0], 0);
         }
@@ -2759,7 +2760,7 @@ void ccDtMenu::VoiceMenu()
             menuWindow->InitCursol(1);
         }
         else if (key == saveData->assignPADok) {
-            if (ml->select == 0) {
+            if (ml->select == 0 && !PC_Executable_Assets().JapaneseOnly) {
                 saveData->voice = 1;
                 str = ccKanjiStrSeparate(voiceMenuInfo[0], 0);
             }
@@ -2799,7 +2800,7 @@ void ccDtMenu::VoiceMenuDisp()
             }
 
             // Highlight the current setting
-            if (i == 0) {
+            if (i == 0 && !PC_Executable_Assets().JapaneseOnly) {
                 if (saveData->voice == 1) {
                     menuKanji->SetColor(6);
                 }
@@ -2819,7 +2820,7 @@ void ccDtMenu::VoiceMenuDisp()
 
         menuKanji->SetAlpha(alpha);
         menuKanji->SetPos(214.0f, i * 20 + 264);
-        PC_DT_ROW(i, menuKanji->MakePacket(i, 1));
+        PC_DT_ROW(i, menuKanji->MakePacket(PC_Executable_Assets().JapaneseOnly ? 1 : i, 1));
     }
 }
 

@@ -1,6 +1,3 @@
-// Fills the translation tables (port/loc/loc.cpp, include/pc_loc.h, docs/translations.md): the
-// port's own French, German, Italian and Spanish when the game is in one of them, then the mods'
-// LANG/game.json and LANG/ui.json over them, once the mods are mounted.
 #include "include/pc_loc.h"
 #include "loc/loc_tables.h"
 #include "ps2/loc.h"
@@ -10,22 +7,13 @@
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/json.h"
+#include "assets/language.h"
 #endif
 
 #include <algorithm>
 #include <fstream>
 #include <iterator>
-#include <list>
-
-// lang/<language>/ (generated/lang_text.cpp, CMakeLists.txt)
-extern const char* const imoq_lang_french_game;
-extern const char* const imoq_lang_french_ui;
-extern const char* const imoq_lang_german_game;
-extern const char* const imoq_lang_german_ui;
-extern const char* const imoq_lang_italian_game;
-extern const char* const imoq_lang_italian_ui;
-extern const char* const imoq_lang_spanish_game;
-extern const char* const imoq_lang_spanish_ui;
+#include <map>
 
 namespace {
 
@@ -42,7 +30,7 @@ bool read_file(const std::filesystem::path& p, std::string* out)
     return true;
 }
 
-// UTF-8 as the game's Shift-JIS, NUL by NUL.
+// Preserve embedded line endings.
 bool encode_lines(const std::string& utf8, std::string* out)
 {
     out->clear();
@@ -122,59 +110,44 @@ std::string PC_LocGameToUi(const std::string& game)
     return game;
 }
 
-void PC_LocLoadLanguage(int language, bool game)
+void PC_LocLoadLanguage(const std::string& id, const std::vector<std::filesystem::path>& paths)
 {
 #ifdef IMOQ_HAVE_ASSETS
-    static const struct {
-        const char *name, *game, *ui;
-    } kLanguages[] = {
-        { "French", imoq_lang_french_game, imoq_lang_french_ui },
-        { "German", imoq_lang_german_game, imoq_lang_german_ui },
-        { "Italian", imoq_lang_italian_game, imoq_lang_italian_ui },
-        { "Spanish", imoq_lang_spanish_game, imoq_lang_spanish_ui },
-    };
-    if (language < 0 || language >= static_cast<int>(std::size(kLanguages))) {
-        // (back to English: the strings handed out stay, as PC_LocUi promises)
-        static std::list<Table> gone;
-        for (bool table : { true, false }) {
-            gone.push_back(std::move(PC_LocTable(table)));
-            PC_LocTable(table).clear();
-        }
+    static std::map<std::string, LocLanguage> languages;
+    auto [entry, added] = languages.try_emplace(id);
+    auto& tables = entry->second;
+    if (!added) {
+        PC_LocUse(tables);
         return;
     }
-    const auto& l = kLanguages[language];
-    PC_LocSetLog(log_misfit);
-    int count = parse_table(game ? l.game : l.ui, l.name, game, &PC_LocTable(game));
-    ps2_log("[lang] %s: %d %s strings", l.name, count, game ? "game" : "window");
-#else
-    (void)language;
-    (void)game;
-#endif
-}
-
-void PC_LocLoad(const std::vector<std::filesystem::path>& mod_folders)
-{
-#ifdef IMOQ_HAVE_ASSETS
-    PC_LocSetLog(log_misfit);
-    for (const std::filesystem::path& mod : mod_folders) {
-        std::filesystem::path lang = mod / "LANG";
-        std::error_code ec;
-        if (!std::filesystem::is_directory(lang, ec)) {
-            lang = mod / "lang";
-            if (!std::filesystem::is_directory(lang, ec)) {
-                continue;
-            }
-        }
-        int game = read_table(lang / "game.json", true, &PC_LocTable(true));
-        int ui = read_table(lang / "ui.json", false, &PC_LocTable(false));
-        std::string font;
-        if (read_file(lang / "font.ttf", &font) && !font.empty()) {
-            PC_LocSetFont(std::vector<unsigned char>(font.begin(), font.end()));
-        }
-        ps2_log("[lang] %s: %d game strings, %d window strings%s", mod.filename().u8string().c_str(), game, ui, font.empty() ? "" : ", a font");
+    if (languages.size() == 1) {
+        PC_LocSetLog(log_misfit);
     }
+    if (const auto text = assets::language_text(id, "game"); !text.empty()) {
+        parse_table(text, id, true, &tables.game);
+    }
+    if (const auto text = assets::language_text(id, "ui"); !text.empty()) {
+        parse_table(text, id, false, &tables.ui);
+    }
+    auto add = [&](const std::filesystem::path& dir) {
+        read_table(dir / "game.json", true, &tables.game);
+        read_table(dir / "ui.json", false, &tables.ui);
+        std::string font;
+        if (read_file(dir / "font.ttf", &font) && !font.empty()) {
+            tables.font.assign(font.begin(), font.end());
+        }
+    };
+    for (const auto& path : paths) {
+        add(path);
+    }
+    // Legacy unscoped translations still override every language.
+    for (const auto& mod : assets::mods_folders()) {
+        std::error_code error;
+        add(mod / (std::filesystem::is_directory(mod / "LANG", error) ? "LANG" : "lang"));
+    }
+    PC_LocUse(tables);
 #else
-    (void)mod_folders;
+    (void)id;
+    (void)paths;
 #endif
 }
-

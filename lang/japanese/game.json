@@ -1,0 +1,9 @@
+{
+  "dataload.import_infection_clear_data": "「感染拡大」クリアデータを引継ぐ",
+  "dataload.import_mutation_clear_data": "「悪性変異」クリアデータを引継ぐ",
+  "dataload.import_outbreak_clear_data": "「侵食汚染」クリアデータを引継ぐ",
+  "dataload.left_right_to_change_source": "左右でデータを選択します。",
+  "dataload.load_imoq": "IMOQのデータをロード",
+  "saves.create_new_imoq_save_data": "ＩＭＯＱのセーブデータを作成しますか？\u0000\u0000\u0000\u0000",
+  "saves.no_imoq_save_data": "ＩＭＯＱのセーブデータがありません。\u0000全４巻でセーブデータを共有します。\u0000\u0000\u0000"
+}

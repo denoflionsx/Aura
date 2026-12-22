@@ -26,6 +26,7 @@
 #include "source/player.h"
 #include "source/dtmenu.h"
 #include "pc_input.h"
+#include "pc_exec_assets.h"
 #include "pc_timestep.h"
 #include "source/skill.h"
 #include "source/skilltbl.h"
@@ -531,6 +532,9 @@ const char* option_set(int which, int v)
     case IMOQ_OPT_VOICE:
         if (v < 0 || v > 1) {
             return "out of range";
+        }
+        if (v == 0 && PC_Executable_Assets().JapaneseOnly) {
+            return "this disc set only has Japanese voices";
         }
         saveData->voice = v == 0 ? 1 : 0; // (row 0 English: voice 1)
         return 0;

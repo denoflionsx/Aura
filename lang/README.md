@@ -1,6 +1,5 @@
-# lang
+# Languages
 
-`game.json` and `ui.json` list every string of the port's own text, from its id to its English
-(made by `tools/gen_lang.py`; don't edit them by hand). `french/`, `german/`, `italian/` and
-`spanish/` hold the translations built into the game: correct those there. For another language,
-copy the two files into a mod's `LANG/` folder and change the values: docs/translations.md.
+`game.json` and `ui.json` list Aura's own menu strings. Run `python tools/gen_lang.py` to update the English templates. Edit their French, German, Italian and Spanish translations in the language folders.
+
+`<id>/retail.json` contains the original game text that differs from US English. US text lives in the game sources. See [translations](../docs/translations.md) for regeneration, language mods and optional artwork.

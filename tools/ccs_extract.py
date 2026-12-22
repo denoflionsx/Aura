@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract paletted CCS textures from the retail US Quarantine disc.
+"""Extract paletted CCS textures from a retail Quarantine disc.
 
     python3 tools/ccs_extract.py ISO OUTDIR CATEGORY:FILE [CATEGORY:FILE ...] [--list]
 
@@ -46,32 +46,46 @@ def iso_file(iso, path):
 
 
 @cache
-def tables():
-    """{category name: (DATA.BIN offset, {file: (ofs, size, unpacked size or 0)})}."""
-    offsets = (CATALOG / "datatbl_offsets.inc").read_text(encoding="utf-8")
-    offsets = re.sub(r"//[^\n]*", "", offsets)
-    offs = [int(value, 16) for value in re.findall(r"0x[0-9A-Fa-f]+", offsets)]
+def tables(iso):
+    """Read the regional DATA.BIN catalog from the Quarantine executable."""
+    start, size = iso_file(iso, "SYSTEM.CNF")
+    with open(iso, "rb") as f:
+        f.seek(start)
+        boot = re.search(rb"\\([^;]+);", f.read(size))
+        if not boot or boot[1] not in (b"SLUS_205.64", b"SLES_524.68", b"SLKA_251.74", b"SLPS_252.02"):
+            raise SystemExit(f"{iso}: use a retail Quarantine disc")
+        name = "HACK.04E" if boot[1] == b"SLES_524.68" else boot[1].decode("ascii")
+        start, size = iso_file(iso, name)
+        f.seek(start)
+        program = f.read(size)
+    base, size = iso_file(iso, "DATA/DATA.BIN")
     text = (CATALOG / "datatbl_files.inc").read_text(encoding="utf-8")
-    cats = {}
-    for i, (name, body) in enumerate(re.findall(r"FILEDATA (\w+)CCSTbl\[\d+\] = \{(.*?)\n\};", text, re.S)):
+    pos = program.index(b"FRAMEBUF.CCS" + bytes(20))
+    row = struct.Struct("<32sIII")
+    categories = {}
+    offset = 0
+    for category in re.findall(r"FILEDATA (\w+)CCSTbl\[", text):
         files = {}
-        for fn, ofs, size, flag in re.findall(r'\{ "([^"]*)", (0x[0-9A-Fa-f]+|\d+), (-?\d+), (\d+) \}', body):
-            if fn:
-                files[fn.upper()] = (int(ofs, 0), int(size), int(flag))
-        cats[name] = (offs[i], files)
-    return cats
+        while True:
+            raw, ofs, length, flag = row.unpack_from(program, pos)
+            pos += row.size
+            name = raw.partition(b"\0")[0].decode("ascii")
+            if not name:
+                break
+            files[name] = (ofs, length, flag)
+        categories[category] = (base + offset, files)
+        offset += (max(ofs + length for ofs, length, _ in files.values()) + 2047) & ~2047
+        pos = (pos + 15) & ~15
+    if offset != size:
+        raise SystemExit(f"{iso}: invalid DATA.BIN catalog")
+    return categories
 
 
 def read_ccs(iso, cat, fn):
-    try:
-        iso_file(iso, "SLUS_205.64")
-    except SystemExit:
-        raise SystemExit(f"{iso}: use the retail US Quarantine disc (SLUS-20564)") from None
-    base, _ = iso_file(iso, "DATA/DATA.BIN")
-    cofs, files = tables()[cat]
+    base, files = tables(iso)[cat]
     ofs, size, flag = files[fn.upper()]
     with open(iso, "rb") as f:
-        f.seek(base + cofs + (ofs + 0x7FF) // 0x800 * 0x800)
+        f.seek(base + ofs)
         data = f.read(size)
     return gzip.decompress(data) if flag else data
 

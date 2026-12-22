@@ -14,7 +14,8 @@ A mod folder is laid out like the game's unpacked data, and holds only what it c
 | `FONT/ef12x20.png`, `FONT/ef8x16.png`, `FONT/spacing.json` | The English font sheets and their spacing. |
 | `PSS/<NAME>.mp4` | A movie, replaced by a modern video file. |
 | `textures/<key>.png` | A texture pack's replacement ([[Texture_packs]]). |
-| `LANG/game.json`, `LANG/ui.json`, `LANG/font.ttf` | A translation of Aura's own text, and a font for its letters. |
+| `LANG/<id>/` | A selectable [[Mod_folders#translations|translation]] and optional artwork. |
+| `LANG/game.json`, `LANG/ui.json`, `LANG/font.ttf` | Overrides for Aura’s menus and interface across all languages. |
 | `ui/*.lua`, `ui/**.png`, `ui/**.ttf` | A UI mod's scripts, images and fonts ([[UI_mods]]). |
 | Any other path | A whole file of the game's data, by its path on the disc. |
 
@@ -27,6 +28,12 @@ A zip may hold this layout at its top, or one folder down (a zip made of the mod
 Text units are JSON, written the way the unpacked data writes them. [[Aura_Studio]] edits them in words: every table is named for what it holds, and every field is labelled. Two mods that edit the same unit don't merge: the later one in the load order wins.
 
 Some things can't change. A table's number of rows is fixed, because the game's code counts on it: a shop's empty slots can be filled, but there's no 25th recovery item. Fields that are really the game's code, such as an NPC's behaviour or an enemy's animations, stay as they are.
+
+## Translations
+
+Add `LANG/<id>/retail.json` to translate the game's text. Put Aura's menus and interface in `game.json` and `ui.json` alongside it. Aura discovers the language at startup. Choose it in **PC Settings → Game → Language**.
+
+For custom textures, put uncompressed CCS files or unpacked CCS folders in `LANG/<id>/textures/`. Set `"textures"` in `language.json` to another language ID to use its artwork. Missing artwork falls back to the base. See the [translation guide](https://github.com/denoflionsx/Aura/blob/main/docs/translations.md).
 
 ## Models
 

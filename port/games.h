@@ -1,4 +1,4 @@
-// The games the port runs, by their disc (docs: the other volumes join when their decomps do).
+// Disc titles by boot executable.
 #pragma once
 
 #include <string>

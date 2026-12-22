@@ -175,33 +175,34 @@ int Data_Control::Slot_Select()
     imoq::AppendText(colortitle[0], STR_SLOT1);
     imoq::AppendText(colortitle[1], STR_SLOT2);
 
-    // (the other languages take a line more: "slot for", MEMORY CARD and its number; German has the
-    // card first)
+    // PAL puts the slot number on its own line. Korean splits the card name.
     const int language = PC_Language();
-    const int step = m_hi * (language ? 4 : 3);
-    const bool card_first = language == 0 || language == 2;
+    const bool split_card = PC_TextLines(STR_MEMORYCARD, 1) > 1;
+    const char* numbers[] = { PC_Text("STR_SLOT1_NO"), PC_Text("STR_SLOT2_NO") };
+    const int step = m_hi * (split_card || numbers[0] || numbers[1] ? 4 : 3);
+    const bool card_first = split_card || language == 0 || language == 2;
     for (n = 0; n < 2; n++) {
         StrPos = Slot_Y + n * step;
         PC_HIT_BEGIN(pc_slots);
-        if (language) {
+        if (split_card || numbers[n]) {
             char number[34] = "";
             if (n == m_CurNo) {
                 imoq::CopyText(number, "#G");
             }
-            imoq::AppendText(number, n ? PC_TrName("STR_SLOT2_NO", "") : PC_TrName("STR_SLOT1_NO", ""));
-            m_KanjiSlotNo[n].SetDrawPos(Slot_X - 7, StrPos + m_hi);
+            imoq::AppendText(number, split_card ? ccKanjiStrSeparate(STR_MEMORYCARD, 1) : numbers[n]);
+            m_KanjiSlotNo[n].SetDrawPos(Slot_X - 7, split_card ? StrPos : StrPos + m_hi);
             m_KanjiSlotNo[n].Disp(number, -1, 1.0f, 1.0f);
         }
         m_MEMORYCARD[n].SetDrawPos(Slot_X - 7, card_first ? StrPos - m_hi : StrPos);
         m_MEMORYCARD[n].Disp(colortitleMEMORY[n], -1, 1.0f, 1.0f);
 
-        m_KanjiSlot[n].SetDrawPos(Slot_X, card_first ? StrPos : StrPos - m_hi);
+        m_KanjiSlot[n].SetDrawPos(Slot_X, split_card ? StrPos + m_hi : card_first ? StrPos : StrPos - m_hi);
         m_KanjiSlot[n].Disp(colortitle[n], -1, 1.0f, 1.0f);
         PC_HIT_END(pc_slots, n);
     }
 
     m_CurXY.X = Slot_X - 12;
-    m_CurXY.Y = Slot_Y + m_CurNo * step + (card_first ? 3 : 4 - m_hi);
+    m_CurXY.Y = Slot_Y + m_CurNo * step + (split_card ? m_hi + 3 : card_first ? 3 : 4 - m_hi);
 
     TimeAlphaCurDraw(m_CurXY.X, m_CurXY.Y, 0);
 
@@ -626,7 +627,7 @@ void Data_Control::InfoMessage(int pn, bool FLG)
 
 void Data_Control::YesNoDialogue(int dialog, bool FLG)
 {
-    char ColStr[10] = "";
+    char ColStr[64] = "";
     int Y;
     int Y2;
     imoq::CopyText(ColStr, "#G");

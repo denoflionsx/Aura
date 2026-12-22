@@ -1,4 +1,5 @@
 
+#include "pc_artwork.h"
 #include "cchalt.h"
 #include "libvu0.h"
 #include "math.h"
@@ -160,6 +161,7 @@ static bool OwnsIndex(const ccStream* stream, const ccChunkIndex* index)
 // Unbinds other streams' references first; index 0 is the stream
 ccStream::~ccStream()
 {
+    PC_ForgetArtwork(this);
     ccStream* ccs;
     int i;
     ccChunkIndex* index;
@@ -489,6 +491,7 @@ void ccStream::DecodeSetup()
         ccHalt();
     }
     DecodeSetupSection();
+    PC_LocalizeArtwork(this, false);
 }
 
 // '#' paths are external references and never match

@@ -66,6 +66,7 @@ void host_tune_pacing_thread();
 // Fills the data the game links from its executable (VU0 init list, fonts) from the disc.
 // Needs cdvd_open() first.
 bool load_executable_assets();
+bool load_stream_tables();
 
 // Controller state pushed by the host each frame.
 // Buttons use the PS2 bit layout, active-high (1 = pressed); libpad inverts on read.

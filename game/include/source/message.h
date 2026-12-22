@@ -38,12 +38,12 @@ public:
     const ccMsgData* messageData = nullptr;
     const ccEvMsgData* eventData = nullptr;
     /* 0x48 */ ccMsgData msg;
-    /* 0x60 */ char msgStr[4][73];
-    /* 0x184 */ float dx;
-    /* 0x188 */ float dy;
-    /* 0x18C */ int ln;
-    /* 0x190 */ int grpNum;
-    /* 0x194 */ int msgNum;
+    char msgStr[4][72 * 4 + 1];
+    float dx;
+    float dy;
+    int ln;
+    int grpNum;
+    int msgNum;
 
     ccMessage();
     ~ccMessage();
@@ -93,12 +93,12 @@ class ccChatMsg {
 public:
     /* 0x000 */ ccSprite* window;
     /* 0x004 */ ccKanji* chat[4];
-    /* 0x014 */ char data[4][71];
-    /* 0x130 */ signed short cf[4];
-    /* 0x138 */ signed short cn[4];
-    /* 0x140 */ ccChar* chatChar[4];
-    /* 0x150 */ ccLayer* layer;
-    /* 0x160 */ sceVu0IVECTOR scope[4];
+    char data[4][70 * 4 + 1];
+    signed short cf[4];
+    signed short cn[4];
+    ccChar* chatChar[4];
+    ccLayer* layer;
+    sceVu0IVECTOR scope[4];
 
     ccChatMsg();
     ~ccChatMsg();
@@ -107,7 +107,7 @@ public:
     int OpenChat(ccChar* c, const char* m);
     void CloseChat();
     void DrawWindow(int h, int v, int n, int col, int a);
-}; /* size 0x1a0 */
+};
 
 extern ccMessage* ccMsg;
 extern ccChatMsg* ccChat;

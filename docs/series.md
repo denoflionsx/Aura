@@ -4,16 +4,23 @@ Aura uses one executable for Infection, Mutation, Outbreak and Quarantine. The e
 
 ## Game data
 
-The setup screen accepts the four US disc images in any order. For command-line setup, pass `--iso` once per disc. The game identifies each disc from its boot file.
+Select one disc per volume from a single region. Pass `--iso` once per image in any order
+or use the setup screen. Aura identifies each image by its boot file.
 
-| Volume | Disc ID | Data used |
-| --- | --- | --- |
-| Infection | SLUS-20267 | Opening movie and voice banks |
-| Mutation | SLUS-20562 | Opening movie and voice banks |
-| Outbreak | SLUS-20563 | Opening movie, voice banks, boss audio and dual-audio cutscene bank |
-| Quarantine | SLUS-20564 | Shared game and sound data, and the remaining movie, voice and cutscene banks |
+| Volume | US | PAL | KR | JP |
+| --- | --- | --- | --- | --- |
+| Infection | SLUS-20267 | SLES-52237 | SLKA-25080 | SLPS-25121 |
+| Mutation | SLUS-20562 | SLES-52467 | SLKA-25138 | SLPS-25143 |
+| Outbreak | SLUS-20563 | SLES-52469 | SLKA-25145 | SLPS-25158 |
+| Quarantine | SLUS-20564 | SLES-52468 | SLKA-25174 | SLPS-25202 |
 
-`base.zip` combines these files and the rebuilt Japanese cutscene banks for Infection and Mutation. Keep the archive beside the executable. The browser can build or read the same archive.
+If you pass multiple complete sets on the first run, Aura builds `base.zip` from the first
+available region in the order US, PAL, KR, JP. The base determines the default artwork and
+voice options. The Japanese discs have Japanese voices only.
+
+All original text is available immediately, including separate US and PAL English.
+Additional sets supply [localized artwork](translations.md). When artwork is missing,
+Aura keeps the base textures. The browser and native builds use the same `base.zip`.
 
 ## Saves
 

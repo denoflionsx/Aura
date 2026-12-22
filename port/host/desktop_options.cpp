@@ -242,7 +242,9 @@ const std::vector<IniRow>& display_ini_rows()
 const std::vector<IniRow>& game_rows()
 {
     static const std::vector<IniRow> rows = {
-        { TRGN("options.language", "Language"), "language", { { PC_LOC_AS_IS("English"), "" }, { PC_LOC_AS_IS("French"), "french" }, { PC_LOC_AS_IS("German"), "german" }, { PC_LOC_AS_IS("Italian"), "italian" }, { PC_LOC_AS_IS("Spanish"), "spanish" } }, true, PC_DT_CHOICE, nullptr }, // (port/assets/language.cpp)
+#ifdef IMOQ_HAVE_ASSETS
+        { TRGN("options.language", "Language"), "language", {}, false, PC_DT_CHOICE, nullptr },
+#endif
         { TRGN("options.two_players", "Two players"), "coop", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
         { TRGN("options.start_in_the_world", "Start in The World"), "quick-start", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, true, PC_DT_CHOICE, nullptr },
         { TRGN("options.quick_pickup", "Quick pickup"), "quick-pickup", { { TRGN("options.off", "Off"), "" }, { TRGN("options.on", "On"), "true" } }, false, PC_DT_CHOICE, nullptr }, // (issue #6: imoq_quick_pickup)
@@ -261,7 +263,7 @@ const std::vector<IniRow>& game_rows()
         std::vector<IniRow> v;
         for (const IniRow& r : rows) {
             const std::string_view k = r.key;
-            if (k == "quick-pickup" || k == "auto-attack" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
+            if (k == "language" || k == "quick-pickup" || k == "auto-attack" || k == "autosave" || k == "autosave-files" || k == "room-changes" || k == "smooth-running" || k == "party-orders") {
                 v.push_back(r);
             }
         }
@@ -329,17 +331,10 @@ struct Facts {
     bool fresh = false;
     bool base = false, marker = false, iso = false, iso_set = false;
     uint64_t base_size = 0;
-    bool ask_discs = false;   // (the next start asks for the language's discs)
-    int language_volumes = 0; // (the volumes the language's pack has)
+    bool ask_discs = false;
 };
 Facts g_facts;
 bool g_mods_stale = true; // the mods' list to be read again
-
-bool english()
-{
-    const std::string l = config::get("language");
-    return l.empty() || l == "english";
-}
 
 const Facts& facts()
 {
@@ -351,14 +346,7 @@ const Facts& facts()
         g_facts.marker = exists(config::rebuild_marker());
         g_facts.iso = exists(config::path("iso"));
         g_facts.iso_set = set.empty() ? g_facts.iso : exists(set);
-        g_facts.ask_discs = !english() && exists(config::language_discs_marker());
-        g_facts.language_volumes = 0;
-#ifdef IMOQ_HAVE_ASSETS
-        if (const std::string language = config::get("language"); assets::language_index(language) >= 0) {
-            const auto have = assets::language_pack_volumes(std::filesystem::u8path(config::path("folder")) / "languages" / std::filesystem::u8path(language + ".zip"));
-            g_facts.language_volumes = static_cast<int>(std::count(have.begin(), have.end(), true));
-        }
-#endif
+        g_facts.ask_discs = exists(config::language_discs_marker());
         g_facts.fresh = true;
     }
     return g_facts;
@@ -641,15 +629,12 @@ const Row* rows_of(int page, int* n)
     return nullptr;
 }
 
-// ---- the Game page's Language discs: the next start asks for the language's European disc images
-// (host::ask_language_discs), to add the volumes it lacks ----
-
 void language_discs_row(char* label, int label_size, char* value, int value_size)
 {
     copy(label, label_size, TRG("options.language_discs", "Language discs"));
-    char v[48];
-    std::snprintf(v, sizeof v, TRG("options.d_of_4_volumes", "%d of 4 volumes"), facts().language_volumes);
-    copy(value, value_size, facts().ask_discs ? TRG("options.asked_on_restart", "Asked on restart") : english() ? TRG("options.not_needed", "Not needed") : v);
+#ifdef IMOQ_HAVE_ASSETS
+    copy(value, value_size, facts().ask_discs ? TRG("options.asked_on_restart", "Asked on restart") : assets::language_pictures());
+#endif
 }
 
 int language_discs_step()
@@ -660,11 +645,11 @@ int language_discs_step()
         std::filesystem::remove(marker, ec); // (pressed again: not now)
         return 1;
     }
-    if (english() || facts().language_volumes == 4 || marker.empty()) {
+    if (marker.empty()) {
         return 0;
     }
     std::filesystem::create_directories(marker.parent_path(), ec);
-    std::ofstream(marker) << "The next start asks for the European disc images of the game's language.\n";
+    std::ofstream(marker) << "Choose a set of four discs for additional language artwork.\n";
     return 1;
 }
 
@@ -978,6 +963,12 @@ extern "C" void imoq_dt_row(int page, int i, char* label, int label_size, char* 
     if (it.what == Item::kIni) {
         const IniRow& r = *it.ini;
         copy(label, label_size, PC_LocGameText(r.label));
+#ifdef IMOQ_HAVE_ASSETS
+        if (std::string_view(r.key) == "language") {
+            copy(value, value_size, assets::language_name());
+            return;
+        }
+#endif
         if (r.kind == PC_DT_TEXT) {
             std::string v = config::get(r.key);
             copy(value, value_size, v.empty() ? r.text_default : v);
@@ -1042,6 +1033,16 @@ static int step_impl(int page, int i, int dir)
     }
     if (it.what == Item::kIni && it.ini->kind == PC_DT_CHOICE) {
         const IniRow& r = *it.ini;
+#ifdef IMOQ_HAVE_ASSETS
+        if (std::string_view(r.key) == "language") {
+            const auto& id = assets::language_step(way);
+            if (id.empty()) {
+                return 0;
+            }
+            config::set(r.key, id);
+            return 1;
+        }
+#endif
         int count = static_cast<int>(r.choices.size());
         int next = (choice_of(r, config::get(r.key)) + way + count) % count;
         return config::set(r.key, r.choices[static_cast<size_t>(next)].value) ? 1 : 0;

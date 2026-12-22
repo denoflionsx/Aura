@@ -1537,7 +1537,7 @@ void BOOK::Disp01()
     memset(help, 0, 128);
     memset(str, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle1) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle1) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -2365,7 +2365,7 @@ void BOOK::Disp02()
     memset(help, 0, 128);
     memset(str, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle2) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle2) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -2589,7 +2589,7 @@ void BOOK::Disp03()
     memset(s1, 0, 128);
     memset(help, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle3) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle3) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -2803,7 +2803,7 @@ void BOOK::Disp03()
             msg[2]->Disp(bookOnLine);
         }
 
-        x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTradeItem) / 2 * 14) / 2;
+        x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTradeItem) / 2 * 14) / 2;
         msg[3]->SetDrawPos(x, y + 20);
 
         msg[3]->SetColor(17);
@@ -2869,7 +2869,7 @@ void BOOK::Disp04()
     memset(s1, 0, 128);
     memset(help, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle4) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle4) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -3190,7 +3190,7 @@ void BOOK::Disp05()
     memset(s4, 0, 128);
     memset(time, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle5) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle5) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -3344,7 +3344,7 @@ void BOOK::Disp06()
     memset(s1, 0, 128);
     memset(help, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle6) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle6) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -3535,7 +3535,7 @@ void BOOK::Disp07()
     memset(s1, 0, 128);
     memset(help, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle7) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle7) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);
@@ -3765,7 +3765,7 @@ void BOOK::Disp08()
     memset(s1, 0, 128);
     memset(s2, 0, 128);
 
-    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - strlen(bookTitle8) / 2 * 20) / 2;
+    x = BOOK_WIN_X(type) + (BOOK_WIN_W(type) - ccKanjiStrlen(bookTitle8) / 2 * 20) / 2;
     y = BookOfs[type * 3] + 10;
     title->SetDrawPos(x, y);
     title->SetColor(7);

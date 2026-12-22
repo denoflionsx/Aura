@@ -62,9 +62,8 @@ void ccCdInit()
     while (!sceCdSearchFile(&ccCd->fpStreamP[4], "\\STREAM\\STR4E.BIN;1")) {
     }
 
-    // The Japanese banks are built from Infection's and Mutation's voices (the Super-ROM's
-    // repack): without them, the English ones play (strtbl.cpp, ccGetStreamData).
-    if (!sceCdSearchFile(&ccCd->fpStreamP[6], "\\STREAM\\STR1.BIN;1")) {
+    // Bank 6 holds the Korean title and opening scenes or the US Japanese-audio bank.
+    if (!sceCdSearchFile(&ccCd->fpStreamP[6], "\\STREAM\\STRKR.BIN;1") && !sceCdSearchFile(&ccCd->fpStreamP[6], "\\STREAM\\STR1.BIN;1")) {
         ccCd->fpStreamP[6].size = 0;
     }
     if (!sceCdSearchFile(&ccCd->fpStreamP[7], "\\STREAM\\STR2.BIN;1")) {

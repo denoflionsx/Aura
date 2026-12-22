@@ -1022,7 +1022,7 @@ static int PcInfoCentre(int message, int line)
         "Registering your first name.\0\0",
         "Registering character name.\0for use in the game.\0",
     };
-    if (!PC_Language() || message < 0 || message >= 7) {
+    if (message < 0 || message >= 7) {
         return 0;
     }
     return (ccKanjiStrWidth(ccKanjiStrSeparate(english[message], line), 2) - ccKanjiStrWidth(ccKanjiStrSeparate(InfoMsg(message), line), 2)) / 2;
@@ -1030,14 +1030,14 @@ static int PcInfoCentre(int message, int line)
 
 // The grid's last row in another language: its words where the English ones start (the hand points
 // there), the chosen one green.
-static const char* PcEnterRow(char (&row)[96], int chosen)
+static const char* PcEnterRow(char (&row)[256], int chosen)
 {
     static const char* const words[3] = { "Default       ", "One Back       ", "Enter" };
     static const int places[3] = { 0, 108, 226 };
     int n = 0, x = 0;
     for (int i = 0; i < 3; i++) {
-        char word[24] = {};
-        strncpy(word, PC_Tr(words[i]), sizeof word - 1);
+        char word[64] = {};
+        ccKanjiStrcat(word, PC_Tr(words[i]), 15);
         for (int k = (int)strlen(word) - 1; k >= 0 && word[k] == ' '; k--) {
             word[k] = 0;
         }
@@ -1064,13 +1064,6 @@ void NameEntry_Control::KanjiDraw()
     unsigned char AffName;
     int DmyMain;
     ccKanji* mlist;
-
-    static const char* MenuBlockE[4] = {
-        "Default        One Back        Enter",
-        "#GDefault#W        One Back        Enter",
-        "Default        #GOne Back#W        Enter",
-        "Default        One Back        #GEnter#W",
-    };
 
     pointX = 0;
     pointY = 0;
@@ -1387,8 +1380,8 @@ void NameEntry_Control::KanjiDraw()
 
     if (EntEndFlg) {
         m_EnterEnd->SetDrawPos(m_EnterEndPos.X, m_EnterEndPos.Y);
-        char row[96];
-        m_EnterEnd->Disp(PC_Language() ? PcEnterRow(row, m_CurAct) : MenuBlockE[m_CurAct]);
+        char row[256];
+        m_EnterEnd->Disp(PcEnterRow(row, m_CurAct));
         switch (m_CurAct) {
         case 1:
             m_DispCurPos.X = m_EnterEndPos.X - 26;

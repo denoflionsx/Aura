@@ -1,0 +1,60 @@
+word	pal	french	german	italian	spanish	jp	kr
+Area Information	.	4g2932E0:16	4g293078:11	4g2931F8:14	4g293450:16	4g308EE8	4g315688
+BreedingMenu/0	.	.	4g2937F0:22	.	4g293AB0:26	.	.
+Default       	.	4d3C790:16	4d3C840:10	4d3C790:15	4d3C670:11	.	.
+Default Map	.	4g29AD58:12	4g29ACC8:13	4g29AC80:17	4g29AFB8:11	4g322B68	4g32DE98
+ENEMY	.	4g2933A0:6	4g293130:5	4g2932B0:6	4g293510:7	.	.
+Enter	.	4d3C7C8:6	4d3C878:8	4m200100:7	4d3C6A0:10	.	.
+Execute/0	.	.	.	.	4m1CB9C0:13	.	.
+GP	.	4g27AB89:2	4g287CE8:2	4g288088:2	4g27AC89:2	.	.
+GetItemMenu/0	.	.	4g293660:24	.	.	.	.
+I wanna eat Bear Cat Eggs oink!	.	4m24EA30:27	4m24ACF0:29	4m2492C0:32	4m24A060:34	4g2CC590	4g2DA070
+I wanna eat Bloody Eggs oink!	.	4m24EA70:31	4m24ADC0:28	4m249320:31	4m24A140:33	4g2CC5D0	4g2DA0B0
+I wanna eat Cordyceps oink!	.	4m24E8B0:22	4m24AA20:25	4m249170:30	4m249D40:30	4g2CC430	4g2D9F70
+I wanna eat Golden Eggs oink!	.	4m24EAA0:29	4m24AE20:28	4m249350:30	4m24A1B0:29	4g2CC5F0	4g2DA0D0
+I wanna eat Immature Eggs oink!	.	4m24EA10:23	4m24AC90:26	4m249290:29	4m249FE0:31	4g2CC570	4g2DA050
+I wanna eat Invisible Eggs oink!	.	4m24EA50:28	4m24AD60:32	4m2492F0:29	4m24A0D0:32	4g2CC5B0	4g2DA090
+I wanna eat La Pumpkins oink!	.	4m24E920:25	4m24AB50:27	4m2491F0:26	4m249E40:33	4g2CC4B0	4g2D9FD0
+I wanna eat Mandragoras oink!	.	4m24E9A0:26	4m24ABF0:27	4m249230:30	4m249F10:32	4g2CC510	4g2DA010
+I wanna eat Mushrooms oink!	.	4m24E970:33	4m24ABA0:21	4m249210:24	4m249EA0:32	4g2CC4E0	4g2D9FF0
+I wanna eat Oh No Melon oink!	.	4m24E890:24	4m24A9D0:28	4m249140:31	4m249CE0:32	4g2CC410	4g2D9F50
+I wanna eat Piney Apples oink!	.	4m24E9F0:27	4m24AC40:22	4m249260:32	4m249F70:34	4g2CC540	4g2DA030
+I wanna eat Root Vegetables oink!	.	4m24E900:25	4m24AAF0:28	4m2491C0:29	4m249E10:31	4g2CC490	4g2D9FB0
+I wanna eat Snakey Cactus oink!	.	4m24E860:34	4m24A960:31	4m249110:31	4m249CB0:34	4g2CC3F0	4g2D9F30
+I wanna eat Twilight Onions oink!	.	4m24E830:34	4m24A8F0:29	4m2490E0:34	4m249C50:22	4g2CC3C0	4g2D9F10
+I wanna eat White Cherries oink!	.	4m24E8D0:30	4m24AA80:30	4m2491A0:28	4m249DB0:30	4g2CC460	4g2D9F90
+I wanna eat some Grunt Mints oink!	.	4m24E7C0:33	4m24A880:31	4m2490B0:32	4m249BE0:31	4g2CC390	4g2D9EF0
+ItemDepositMenu/0	.	.	.	.	4g293C30:32	.	.
+ItemDrawMenu/0	.	.	4g2939C0:15	.	4g293CA0:31	.	.
+ItemDrawMenu/1	.	.	4g2939D0:18	.	.	.	.
+Lv.	.	4m1E3758:3	4g293968:3	4g293988:3	4m1DE7A8:3	.	.
+One Back       	.	4d3C7A8:12	4d3C850:16	4d3C7A0:14	4d3C680:14	.	.
+Overall Map	.	4g29AD48:13	4g29ACB8:11	4g29AC68:13	4g29AFA8:12	4g322B58	4g32DE88
+P A U S E	.	4m1BAFF0:9	4m1BA070:9	4m1BA070:5	4m1BA050:9	.	.
+PartyInMenu/0	.	.	4g2935B0:25	.	.	.	.
+PartyInMenuT/0	.	.	4g2935B0:25	.	.	.	.
+PartyOutMenu/0	.	.	4g2935E0:24	.	.	.	.
+PresentMenu/0	.	.	4g2937F0:22	.	4g293AB0:26	.	.
+RegistMenu/0	.	.	.	4g293EC0:33	4g2941A0:29	.	.
+RegistMenu/1	.	.	.	4g293EF0:27	4m22F02C:24	.	.
+RegistMenu/2	.	.	.	4g293EC0:33	4g2941E0:31	.	.
+RegistMenu/3	.	.	.	4g293F10:31	4g294200:36	.	.
+RegistMenu/4	.	.	4g293ED0:42	4g293F30:22	4g294230:33	.	.
+RegistMenu/5	.	.	4g293F00:43	4g293F50:28	4g294260:26	.	.
+RegistMenu/6	.	.	4g293F30:36	4g293F70:29	4g294280:29	.	.
+ReplaceItemMenu/0	.	.	4g2936A0:20	.	.	.	.
+ReplaceItemMenu/1	.	.	4g2936C0:16	.	.	.	.
+ReplaceItemMenu/2	.	.	4g2936E0:26	.	.	.	.
+ReplaceItemMenu/3	.	.	4g293700:20	.	.	.	.
+ReplaceItemMenu/4	.	.	4g293720:15	.	.	.	.
+ReplaceItemMenu/5	.	.	4g293660:24	.	.	.	.
+START button: Return to game	.	4m1BB000:31	4m1BA080:49	4m1BA080:29	4m1BA060:28	.	.
+STATUS	.	4g293938:6	4g2937E8:6	4g293838:5	4g293AA8:6	.	.
+STR_SLOT1_NO	.	4m1E3798:7	4m1DF1F8:7	4m1DE4C8:6	4m1DE7E0:7	.	.
+STR_SLOT2_NO	.	4m1E37A0:7	4m1DF200:7	4m1DE4D0:6	4m1DE7E8:7	.	.
+SymbolMenu/0	.	.	4g293750:22	.	.	.	.
+ThrowItemMenu/0	.	.	4g293400:22	.	.	.	.
+WAIT	.	4m1E1278:7	4m1DCCD8:5	4m1DBFA8:7	4m1DC2C8:6	.	.
+WORD	.	4g293B28:5	4g293A38:4	4g293A28:6	4g293D08:7	.	.
+ccUseItemRequest/0	.	.	4g295270:20	.	.	.	.
+ccUseItemRequest/2	.	.	4g295290:21	.	.	.	.

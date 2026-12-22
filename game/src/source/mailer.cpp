@@ -701,8 +701,8 @@ void MailList_control::WriteTitle(int breakRemit)
 {
     int counter = 0;
     int n = 0;
-    char colortitle[34] = "";
-    char colorfrom[20] = "";
+    char colortitle[98] = "";
+    char colorfrom[56] = "";
     int csr;
     std::vector<ccMailData*>::iterator theIterator;
     csr = 0;

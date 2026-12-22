@@ -78,16 +78,7 @@ void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const
     if (!name && kind == IMOQ_MAP_OBJECT && index >= 0 && index < 45) {
         name = gimmickTbl[index].param.base.name; // (the dungeon's objects: the game's own names)
     }
-    int o = 0;
-    for (int i = 0; name && name[i] && o < (int)sizeof ic->name - 3; i++) {
-        unsigned char c = (unsigned char)name[i];
-        if (int n = PC_AccentUtf8(name + i, ic->name + o)) {
-            o += n;
-            continue;
-        }
-        ic->name[o++] = c >= 0x20 && c < 0x7f ? (char)c : '?';
-    }
-    ic->name[o] = 0;
+    PC_KanjiText(ic->name, sizeof ic->name, name);
 }
 
 // A dungeon room the map shows (explored), by its centre.

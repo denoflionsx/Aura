@@ -1,0 +1,9 @@
+{
+  "dataload.import_infection_clear_data": "감염확대 클리어 데이터 가져오기",
+  "dataload.import_mutation_clear_data": "악성변이 클리어 데이터 가져오기",
+  "dataload.import_outbreak_clear_data": "침식오염 클리어 데이터 가져오기",
+  "dataload.left_right_to_change_source": "좌우로 데이터를 선택합니다.",
+  "dataload.load_imoq": "IMOQ 데이터 로드",
+  "saves.create_new_imoq_save_data": "ＩＭＯＱ 저장 데이터를 만드시겠습니까?\u0000\u0000\u0000\u0000",
+  "saves.no_imoq_save_data": "ＩＭＯＱ 저장 데이터가 없습니다.\u0000전 ４편이 저장 데이터를 공유합니다.\u0000\u0000\u0000"
+}

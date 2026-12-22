@@ -211,7 +211,7 @@
             <button class="quiet" id="forget" title="Delete game data from this browser">Delete game data</button>
         </div>
         <label id="base-label">
-            <span id="base-title">Choose base.zip or all four US disc images</span>
+            <span id="base-title">Choose base.zip or four disc images from one region</span>
             <input type="file" id="base" accept=".zip,.iso" multiple>
             <span class="hint" id="base-hint">Aura reads your files locally. Building game data from the Infection, Mutation, Outbreak and Quarantine ISOs
                 takes a few minutes and uses about 6.5 GB of browser storage.</span>
@@ -365,7 +365,7 @@ async function showStored() {
     storedBytes = navigator.storage && navigator.storage.getDirectory ? await readStored() : 0;
     $('stored').hidden = !storedBytes;
     $('stored-size').textContent = (storedBytes / 1e9).toFixed(1) + ' GB';
-    $('base-title').textContent = storedBytes ? 'Replace game data with a ZIP or four US ISOs' : BASE_TITLE;
+    $('base-title').textContent = storedBytes ? 'Replace game data with a ZIP or four ISOs from one region' : BASE_TITLE;
     updateStart();
 }
 $('forget').addEventListener('click', async () => {

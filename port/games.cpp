@@ -1,31 +1,23 @@
 // See games.h.
 #include "games.h"
 
+#ifdef IMOQ_HAVE_ASSETS
+#include "assets/iso.h"
+#endif
+
 namespace port {
-
-namespace {
-
-struct Game {
-    const char* boot; // SYSTEM.CNF BOOT2's executable
-    const char* name;
-};
-
-// One row per game the port runs (the others in the series as their decomps are added).
-const Game kGames[] = {
-    { "SLUS_202.67", ".hack//INFECTION" },
-    { "SLUS_205.64", ".hack//QUARANTINE" }, // (the Super-ROM boots Quarantine's)
-};
-
-} // namespace
 
 const char* game_name(const std::string& boot_file)
 {
-    for (const Game& g : kGames) {
-        if (boot_file == g.boot) {
-            return g.name;
-        }
+#ifdef IMOQ_HAVE_ASSETS
+    static const char* const names[] = { nullptr, ".hack//INFECTION", ".hack//MUTATION", ".hack//OUTBREAK", ".hack//QUARANTINE" };
+    return names[assets::volume_of_boot_file(boot_file)];
+#else
+    if (boot_file == "SLUS_202.67") {
+        return ".hack//INFECTION";
     }
-    return nullptr;
+    return boot_file == "SLUS_205.64" ? ".hack//QUARANTINE" : nullptr;
+#endif
 }
 
 std::string window_title(const std::string& boot_file)

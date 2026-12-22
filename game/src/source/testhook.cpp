@@ -1,5 +1,6 @@
 #include <vector>
 #include "source/testhook.h"
+#include "pc_exec_assets.h"
 #include "imoq/text.h"
 
 #include "string.h"
@@ -463,7 +464,7 @@ bool ccTestSkipStreams()
 
 void ccTestApplyBootOptions()
 {
-    if (ccTestArmed() && ccTestHook.bootVoice) {
+    if (ccTestArmed() && ccTestHook.bootVoice && !PC_Executable_Assets().JapaneseOnly) {
         saveData->voice = ccTestHook.bootVoice - 1;
     }
 }

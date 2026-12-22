@@ -474,14 +474,9 @@ void present_status()
     publish_busy(what.empty() ? g_busy_title : g_busy_title + ": " + what);
 }
 
-std::vector<std::string> ask_disc_images(const std::vector<std::string>&, const std::string&)
+std::vector<std::string> ask_disc_images(const std::vector<std::string>&, const std::string&, bool)
 {
     return {};
-}
-
-DiscAnswer ask_language_discs(const std::array<bool, 4>&, std::array<std::string, 4>*, const std::string&)
-{
-    return DiscAnswer::Unavailable;
 }
 
 void show_error(const std::string& title, const std::string& message)

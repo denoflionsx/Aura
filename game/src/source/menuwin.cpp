@@ -1135,6 +1135,12 @@ void ccMenuWindow::DispPageCursol(int f)
 
         // WAIT (or the language's word) between its brackets, a letter each 9 wide
         const char* word = PC_Tr("WAIT");
+        for (const char* letter = word; *letter; letter++) {
+            if (*letter < 'A' || *letter > 'Z') {
+                word = "WAIT"; // Only capital A-Z have sprites.
+                break;
+            }
+        }
         const int letters = static_cast<int>(strlen(word));
         for (int i = -1; i <= letters; i++) {
             SetPos(x, y);

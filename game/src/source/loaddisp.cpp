@@ -224,7 +224,8 @@ void ccLoadDisp::serverSetup()
     }
     imoq::CopyText(svname1, serverNameTbl[game->server]);
 
-    imoq::CopyText(svname2, PC_Language() ? PC_Tr("server") : "Server");
+    const char* server = PC_Text("server");
+    imoq::CopyText(svname2, server ? server : "Server");
     sx = 364.0f;
     sy = 40.0f;
 }

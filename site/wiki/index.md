@@ -9,6 +9,7 @@ Start with [[Getting_started]] to install a mod. To make one, use [[Aura_Studio]
 | Area | What it covers | Where to read |
 |---|---|---|
 | **Text and tables** | Items, equipment, skills, enemies, shops, treasure, dialogue, mail, the board, menus | [[Aura_Studio]], [[Mod_folders#text-and-tables|Text and tables]] |
+| **Translations** | A selectable language with optional artwork | [[Mod_folders#translations|Translations]] |
 | **Textures** | Recoloured or redrawn textures in the game's files, and HD texture packs drawn at up to 8× | [[Texture_packs]], [[Aura_Studio#pictures|Studio: Pictures]] |
 | **Models** | Characters, weapons, enemies and towns, edited in Blender; character swaps; imported characters | [[Models]] |
 | **Sound** | Voice lines, sound effects, music (samples and sequences), cutscene audio | [[Aura_Studio#sound|Studio: Sound]], [[Mod_folders]] |

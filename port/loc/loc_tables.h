@@ -1,4 +1,3 @@
-// The translation tables (port/loc/loc.cpp), filled by port/ps2/loc_load.cpp at start-up.
 #pragma once
 
 #include <atomic>
@@ -17,8 +16,12 @@ struct LocEntry {
 
 using LocTable = std::map<std::string, LocEntry, std::less<>>; // (from the id)
 
-LocTable& PC_LocTable(bool game); // (game: translations as the game's bytes)
-void PC_LocSetFont(std::vector<unsigned char> font);
+struct LocLanguage {
+    LocTable game, ui;
+    std::vector<unsigned char> font;
+};
+
+void PC_LocUse(const LocLanguage& language);
 // Where a translation left out at its first use is told (once each).
 void PC_LocSetLog(void (*log)(const char* id, const char* why));
 

@@ -117,25 +117,26 @@ def shape(text):
 
 def check_languages(game, ui):
     errors = []
-    for language in LANGUAGES:
-        # (the game's letters in a language are Windows-1252, ImGui's built-in font's Latin-1)
-        for name, strings, codec in (("game.json", game, "cp1252"), ("ui.json", ui, "latin-1")):
+    for language in (*LANGUAGES, "japanese", "korean"):
+        for name, strings in (("game.json", game), ("ui.json", ui)):
+            if language not in LANGUAGES and name == "ui.json":
+                continue
             where = f"lang/{language}/{name}"
             pairs = json.load(open(os.path.join(ROOT, "lang", language, name), encoding="utf-8"), object_pairs_hook=list)
             have = dict(pairs)
             if len(have) != len(pairs):
                 errors.append(f"{where}: an id is in it twice")
-            errors += [f"{where}: not translated: {k}" for k in sorted(set(strings) - set(have))]
+            if language in LANGUAGES:
+                errors += [f"{where}: not translated: {k}" for k in sorted(set(strings) - set(have))]
             errors += [f"{where}: no longer used: {k}" for k in sorted(set(have) - set(strings))]
             for k in sorted(set(have) & set(strings)):
                 if shape(have[k]) != shape(strings[k]):
                     errors.append(f"{where}: {k}: not the English's %-codes, {{n}} places and line ends")
                 if not have[k].strip():
                     errors.append(f"{where}: {k}: empty")
-                try:
-                    have[k].encode(codec)
-                except UnicodeEncodeError as e:
-                    errors.append(f"{where}: {k}: {have[k][e.start]!r} isn't in the font")
+                for char in have[k]:
+                    if ord(char) > 0xffff or 0xd800 <= ord(char) <= 0xdfff:
+                        errors.append(f"{where}: {k}: {char!r} isn't in the bundled BMP font")
     return errors
 
 
@@ -143,6 +144,8 @@ def compare(mod, game, ui):
     lang = os.path.join(mod, "LANG")
     if not os.path.isdir(lang):
         lang = os.path.join(mod, "lang")
+    if not os.path.isdir(lang):
+        lang = mod
     for name, strings in (("game.json", game), ("ui.json", ui)):
         path = os.path.join(lang, name)
         have = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}

@@ -1,3 +1,4 @@
+#include "pc_artwork.h"
 #include <algorithm>
 #include <iterator>
 #include <stdio.h>
@@ -348,18 +349,22 @@ static void LoadSceneFiles(ccTscb* tsm)
     for (const auto& read : pending) {
         auto& req = g_sceneList[read.request];
         // Fall back to streaming when the entry does not fit in memory.
-        if (req.category != kDirectCategory && PC_FastLoad()) {
+        unsigned artwork_size;
+        const auto* artwork = PC_ArtFile(req.name, &artwork_size);
+        if (artwork || (req.category != kDirectCategory && PC_FastLoad())) {
             unsigned int need = read.file.compressed ? read.file.unpacked : read.file.size;
-            char* mem = static_cast<char*>(ccMemalignTryTop(0x40, need));
-            if (mem && PC_ReadEntry(read.file.sector, read.file.size, read.file.compressed, mem, need)) {
+            char* mem = artwork ? nullptr : static_cast<char*>(ccMemalignTryTop(0x40, need));
+            if (artwork || (mem && PC_ReadEntry(read.file.sector, read.file.size, read.file.compressed, mem, need))) {
                 ccStreamReader* rm = new ccStreamReader;
-                rm->OpenDataSize(mem, need);
+                rm->OpenDataSize(artwork ? const_cast<unsigned char*>(artwork) : static_cast<void*>(mem), artwork ? artwork_size : need);
                 req.stream = new ccStream(rm);
                 req.stream->DecodeSetup();
                 delete rm;
                 req.stream->reader = 0;
                 req.stream->readBuff = 0;
-                ccFree(mem);
+                if (mem) {
+                    ccFree(mem);
+                }
                 req.added = tsm->param[1] != 0;
                 continue;
             }
@@ -474,31 +479,10 @@ void PC_SceneFileListLog()
     }
 }
 
-// --extract-data DIR (pc_files.h): every DATA.BIN entry written out as the disc has it, by section.
-extern "C" int PC_ExtractData(const char* dir)
-{
-    sceCdlFILE fp;
-    int c;
-    int n;
-    FILEDATA* fd;
-
-    n = 0;
-    if (!sceCdSearchFile(&fp, "\\DATA\\DATA.BIN;1")) {
-        return 0;
-    }
-    for (c = 0; c < 19; c++) {
-        for (fd = kCategoryFdTbl[c]; fd->fn[0] && strcmp(fd->fn, "NULL"); fd++) { // (a table ends at an empty name)
-            unsigned int lsn = fp.lsn + (unsigned int)(kCateCdOfsTbl[c] >> 11) + (unsigned int)((fd->ofs + 0x7FF) / 0x800);
-            n += PC_ExtractEntry(dir, categoryPathTbl[c], fd->fn, lsn, (unsigned int)fd->size);
-        }
-    }
-    return n;
-}
-
-// --unpack DIR: every DATA.BIN entry as the decomp's asset tools unpack it (port/assets/archive.cpp).
+// --extract-data and --unpack share the regional DATA.BIN catalog (port/assets/archive.cpp).
 extern "C" void PC_AssetsEntry(const char* category_path, const char* name, unsigned int lsn, unsigned int size);
-extern "C" int PC_AssetsUnpackAll(const char* dir);
-extern "C" int PC_AssetsUnpack(const char* dir)
+extern "C" int PC_AssetsUnpackAll(const char* dir, bool extract);
+extern "C" int PC_AssetsUnpack(const char* dir, bool extract)
 {
     sceCdlFILE fp;
     int c;
@@ -513,7 +497,7 @@ extern "C" int PC_AssetsUnpack(const char* dir)
             PC_AssetsEntry(categoryPathTbl[c], fd->fn, lsn, (unsigned int)fd->size);
         }
     }
-    return PC_AssetsUnpackAll(dir);
+    return PC_AssetsUnpackAll(dir, extract);
 }
 
 

@@ -2,7 +2,6 @@
 // host_sdl.cpp (default) and host_headless.cpp (CI and automated tests).
 #pragma once
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -57,17 +56,8 @@ void present_status();
 // An error the player has to see before the game closes: a message box over the window (headless:
 // the log only).
 void show_error(const std::string& title, const std::string& message);
-// First start, no game data and not the disc images to build it from (docs/desktop.md, milestone 4):
-// a setup screen asks for the four volumes' disc images (a file dialog, files dropped on the
-// window, or their paths typed; each told apart by its executable). Returns the four paths by
-// volume ([0] Infection ... [3] Quarantine), or none when the player quits (headless: none at
-// once). tried: what was found so far, by volume; why: what went wrong.
-std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why);
-// The same screen for a language's European discs, when Quarantine's isn't found or PC Settings'
-// Language discs asks for it. have: the volumes set up already; discs: the paths by volume, found so
-// far and then the player's; why: what went wrong. Unavailable: this host can't ask (headless).
-enum class DiscAnswer { Use, No, Closed, Unavailable };
-DiscAnswer ask_language_discs(const std::array<bool, 4>& have, std::array<std::string, 4>* discs, const std::string& why);
+// Pick a complete four-disc set in volume order. Optional imports can be skipped.
+std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why, bool optional = false);
 
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it
 // (0..1 across and down); false off the picture or without a window.

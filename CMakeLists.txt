@@ -156,21 +156,14 @@ foreach(glb IN LISTS IMOQ_HOLIDAY_GLBS)
     list(APPEND IMOQ_PS2_SOURCES "${IMOQ_HOLIDAY_CPP}")
 endforeach()
 
-# The port's own text in the European discs' languages (lang/<language>/, port/ps2/loc_load.cpp).
-set(IMOQ_LANG_TEXT "// Generated from lang/<language>/ (CMakeLists.txt).\n")
-foreach(language IN ITEMS french german italian spanish)
-    foreach(table IN ITEMS game ui)
-        set(IMOQ_LANG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/lang/${language}/${table}.json")
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IMOQ_LANG_FILE}")
-        file(READ "${IMOQ_LANG_FILE}" IMOQ_LANG_JSON)
-        string(REPLACE "\\" "\\\\" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
-        string(REPLACE "\"" "\\\"" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
-        string(REPLACE "\n" "\\n\"\n    \"" IMOQ_LANG_JSON "${IMOQ_LANG_JSON}")
-        string(APPEND IMOQ_LANG_TEXT "extern const char* const imoq_lang_${language}_${table};\nconst char* const imoq_lang_${language}_${table} = \"${IMOQ_LANG_JSON}\";\n")
-    endforeach()
-endforeach()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/lang_text.cpp" CONTENT "@IMOQ_LANG_TEXT@" @ONLY)
-list(APPEND IMOQ_PS2_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/generated/lang_text.cpp")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+function(embed_language_data name)
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.cpp")
+    set(embed "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_languages.py")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND Python3::Interpreter "${embed}" "${output}" ${ARGN}
+        DEPENDS "${embed}" ${ARGN} VERBATIM)
+endfunction()
 
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
@@ -184,7 +177,21 @@ list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/scene_capture.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/interp.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/mesh_decode.cpp")
+
+# Both UI and game fonts use ImGui's stb_truetype.
+set(IMOQ_IMGUI_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+if(EXISTS "${IMOQ_IMGUI_SUBMODULE}/imgui.cpp")
+    set(imgui_SOURCE_DIR "${IMOQ_IMGUI_SUBMODULE}")
+else()
+    include(FetchContent)
+    FetchContent_Declare(imgui
+        URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    FetchContent_MakeAvailable(imgui)
+endif()
+
 add_library(ps2rt STATIC ${IMOQ_PS2_SOURCES})
+target_include_directories(ps2rt PRIVATE "${imgui_SOURCE_DIR}")
 target_include_directories(ps2rt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_compile_options(ps2rt PRIVATE ${IMOQ_QUOTE_INCLUDES} -Wall -Wextra -Wno-unused-parameter)
 # The GS/VU models run per pixel and per instruction; optimize them fully.
@@ -199,7 +206,9 @@ if(TARGET imoq_miniz)
     target_link_libraries(ps2rt PUBLIC imoq_miniz)
     # The asset tree (milestone 7): the decomp's tools/assets ported (port/assets/).
     file(GLOB IMOQ_ASSETS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/assets/*.cpp")
-    target_sources(ps2rt PRIVATE ${IMOQ_ASSETS_SOURCES})
+    file(GLOB IMOQ_LANGUAGE_TEXT CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/*/*.json")
+    embed_language_data(language_text ${IMOQ_LANGUAGE_TEXT})
+    target_sources(ps2rt PRIVATE ${IMOQ_ASSETS_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/generated/language_text.cpp")
     target_compile_definitions(ps2rt PUBLIC IMOQ_HAVE_ASSETS=1)
 endif()
 
@@ -207,7 +216,8 @@ target_link_libraries(ps2rt PUBLIC ${CMAKE_DL_LIBS}) # the GS backend library is
 
 # The port's own text's translations (port/loc/loc.cpp, docs/translations.md): the lookups, filled
 # at start-up by port/ps2/loc_load.cpp
-add_library(imoq_loc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/loc/loc.cpp")
+embed_language_data(unifont "${CMAKE_CURRENT_SOURCE_DIR}/third_party/unifont_jp.otf")
+add_library(imoq_loc STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/loc/loc.cpp" "${CMAKE_CURRENT_BINARY_DIR}/generated/unifont.cpp")
 target_include_directories(imoq_loc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port")
 target_link_libraries(imoq_loc PUBLIC Threads::Threads)
 
@@ -558,16 +568,6 @@ if(IMOQ_HOST STREQUAL "sdl")
     target_link_libraries(imoq_host PRIVATE SDL3::SDL3)
 
     # Dear ImGui for the debug overlay & Graphics/HUD UI (Vulkan + SDL3 renderer backends).
-    set(IMOQ_IMGUI_SUBMODULE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
-    if(EXISTS "${IMOQ_IMGUI_SUBMODULE}/imgui.cpp")
-        set(imgui_SOURCE_DIR "${IMOQ_IMGUI_SUBMODULE}")
-    else()
-        include(FetchContent)
-        FetchContent_Declare(imgui
-            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
-            DOWNLOAD_EXTRACT_TIMESTAMP ON)
-        FetchContent_MakeAvailable(imgui)
-    endif()
     set(IMOQ_IMGUI_SOURCES
         "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp" "${imgui_SOURCE_DIR}/imgui_tables.cpp"
         "${imgui_SOURCE_DIR}/imgui_widgets.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
@@ -615,7 +615,8 @@ if(IMOQ_WEB)
     # files only (JavaScript-based, which the fibers' Asyncify allows; wasm exceptions it doesn't),
     # the rest left without, as their speed matters. Without, a throw stops the game.
     file(GLOB IMOQ_WEB_EH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/assets/*.cpp")
-    list(APPEND IMOQ_WEB_EH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/cdvd.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp")
+    list(APPEND IMOQ_WEB_EH_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/generated/language_text.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/ps2/cdvd.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/port/main.cpp")
     set_property(SOURCE ${IMOQ_WEB_EH_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -fexceptions)
     target_link_options(imoq PRIVATE -fexceptions)
     # docs/web.md. The game's threads are fibers (Asyncify, port/ps2/fiber.cpp); main() runs on a
@@ -647,7 +648,6 @@ if(IMOQ_WEB)
             # UI mods (docs/ui-mods.md) on the web: Dear ImGui drawn by the WebGPU renderer, in place
             # of the native overlay (port/web/web_overlay.cpp; port/web/sdl_shim for the SDL names
             # the shared code takes).
-            set(imgui_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
             if(TARGET imoq_lua AND TARGET imoq_miniz AND EXISTS "${imgui_SOURCE_DIR}/imgui.cpp")
                 add_library(imgui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp"
                     "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
@@ -699,8 +699,15 @@ if(WIN32)
     # The Aura mark (tools/make_aura_icon.py). Icon 1 is also the window's (host_sdl.cpp:
     # SDL_HINT_WINDOWS_INTRESOURCE_ICON); elsewhere the window's is port/host/aura_icon.inc.
     set(icon "${CMAKE_CURRENT_SOURCE_DIR}/port/host/aura.ico")
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest\"\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc\"\n")
-    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon};${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest;${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc")
+    set(manifest "${CMAKE_CURRENT_SOURCE_DIR}/port/imoq.manifest")
+    if(IMOQ_MSVC_CLANG)
+        target_sources(imoq PRIVATE "${manifest}")
+        set(manifest_resource "")
+    else()
+        set(manifest_resource "1 24 \"${manifest}\"")
+    endif()
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" "1 ICON \"${icon}\"\n${manifest_resource}\n#include \"${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc\"\n")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc" PROPERTIES OBJECT_DEPENDS "${icon};${manifest};${CMAKE_CURRENT_SOURCE_DIR}/port/version.rc")
     target_sources(imoq PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/imoq_icon.rc")
 endif()
 
@@ -774,6 +781,20 @@ if(NOT IMOQ_BUILD_GAME AND NOT IMOQ_WEB)
     target_link_libraries(config_test PRIVATE ps2rt)
     target_link_options(config_test PRIVATE ${IMOQ_LINK_FLAGS})
     add_test(NAME config_test COMMAND config_test)
+
+    add_executable(glyph_test tools/glyph_test.cpp)
+    target_compile_options(glyph_test PRIVATE -UNDEBUG)
+    target_link_libraries(glyph_test PRIVATE ps2rt)
+    target_link_options(glyph_test PRIVATE ${IMOQ_LINK_FLAGS})
+    add_test(NAME glyph_test COMMAND glyph_test)
+
+    if(TARGET imoq_miniz)
+        add_executable(language_test tools/language_test.cpp)
+        target_compile_options(language_test PRIVATE -UNDEBUG)
+        target_link_libraries(language_test PRIVATE ps2rt)
+        target_link_options(language_test PRIVATE "${IMOQ_LINK_FLAGS}")
+        add_test(NAME language_test COMMAND language_test)
+    endif()
 
     add_executable(memory_test tools/memory_test.cpp game/src/system/sysmem.cpp game/src/system/ringbuff.cpp)
     target_compile_options(memory_test PRIVATE ${IMOQ_QUOTE_INCLUDES} -DPC_PORT=1 -UNDEBUG)

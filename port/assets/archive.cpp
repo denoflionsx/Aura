@@ -9,6 +9,7 @@
 #include "assets/ccs.h"
 #include "assets/iso.h"
 #include "assets/json.h"
+#include "include/pc_files.h"
 
 #include "ps2/cdvd.h"
 #include "ps2/memory.h"
@@ -91,6 +92,73 @@ bool gunzip(const std::vector<uint8_t>& m, std::vector<uint8_t>* payload, assets
     return true;
 }
 
+// DATA.BIN offsets differ between regions. Keep the game's canonical paths while reading
+// each region's 19 FILEDATA tables. PAL also contains alternate localized versions.
+bool regional_members()
+{
+    const auto boot = ps2::cdvd_boot_file();
+    const auto region = assets::region_of_boot_file(boot);
+    if (region.empty() || region == "us") {
+        return true;
+    }
+    uint32_t lsn, size, data_lsn, data_size;
+    const std::string executable = "\\" + (region == "pal" ? "HACK.04E" : boot) + ";1";
+    if (!ps2::cdvd_find(executable.c_str(), &lsn, &size) || !ps2::cdvd_find("\\DATA\\DATA.BIN;1", &data_lsn, &data_size) || size > 32 * 1024 * 1024) {
+        return false;
+    }
+    std::string program((size + 2047) & ~2047u, '\0');
+    if (!ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(program.size() / 2048), program.data())) {
+        return false;
+    }
+    const char marker[32] = "FRAMEBUF.CCS";
+    size_t pos = program.find(marker, 0, sizeof marker);
+    if (pos == std::string::npos) {
+        return false;
+    }
+    if (region == "jp") {
+        g_members.erase(std::remove_if(g_members.begin(), g_members.end(), [](const Member& member) {
+            return member.category == "desktop" && member.name >= "XDDWAL56.CCS" && member.name <= "XDDWAL95.CCS";
+        }), g_members.end());
+    }
+    std::string category;
+    std::map<std::string, std::pair<uint32_t, uint32_t>> files;
+    uint32_t base = 0;
+    for (Member& member : g_members) {
+        if (category != member.category) {
+            category = member.category;
+            files.clear();
+            uint32_t end = 0;
+            for (;;) {
+                if (pos + 44 > size) {
+                    return false;
+                }
+                const char* row = program.data() + pos;
+                pos += 44;
+                if (!*row) {
+                    break;
+                }
+                uint32_t offset, length;
+                std::memcpy(&offset, row + 32, 4);
+                std::memcpy(&length, row + 36, 4);
+                if (offset % 2048 || base + uint64_t(offset) + length > data_size || !std::memchr(row, 0, 32)) {
+                    return false;
+                }
+                files[row] = { data_lsn + (base + offset) / 2048, length };
+                end = std::max(end, (offset + length + 2047) & ~2047u);
+            }
+            pos = (pos + 15) & ~size_t(15);
+            base += end;
+        }
+        auto it = files.find(member.name);
+        if (it == files.end()) {
+            return false;
+        }
+        member.lsn = it->second.first;
+        member.size = it->second.second;
+    }
+    return base == data_size;
+}
+
 } // namespace
 
 extern "C" {
@@ -119,9 +187,22 @@ void PC_AssetsEntry(const char* category_path, const char* name, unsigned int ls
 }
 
 // ... then the unpacking, every member at once (as many at a time as there are cores). The count unpacked.
-int PC_AssetsUnpackAll(const char* dir)
+int PC_AssetsUnpackAll(const char* dir, bool extract)
 {
     ps2::HostAllocScope host_alloc;
+    if (ps2::cdvd_iso_open() && !regional_members()) {
+        ps2_log("[assets] the regional catalog does not match DATA.BIN");
+        g_members.clear();
+        return 0;
+    }
+    if (extract) {
+        int count = 0;
+        for (const Member& member : g_members) {
+            count += PC_ExtractEntry(dir, ("DATA/" + member.category).c_str(), member.name.c_str(), member.lsn, member.size);
+        }
+        g_members.clear();
+        return count;
+    }
     if (!dir || !*dir) { // (no folder: the members only listed, for the base archive: S1)
         g_unpacked = std::move(g_members);
         g_members.clear();
@@ -283,6 +364,15 @@ void walk_disc(const std::string& dir, std::vector<DiscFile>* out)
         else {
             std::string p = path;
             std::replace(p.begin(), p.end(), '\\', '/');
+            if (p == "IOPRP255.IMG") {
+                p = "IOPRP243.IMG";
+            }
+            else if (p == "VOICE1E/BGM.BIN") {
+                p = "VOICE/BGM.BIN";
+            }
+            else if (p.rfind("VOICE", 0) == 0 && p.size() > 7 && p[7] == '/' && (p[5] == '1' || p[5] == '2') && (p[6] == 'E' || p[6] == 'J')) {
+                p.replace(5, 2, std::string(p[5] == '2' ? "2" : "") + (p[6] == 'E' ? "_E" : ""));
+            }
             out->push_back({ p, e.lsn, e.size });
         }
     }
@@ -385,7 +475,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
         return b;
     };
     for (size_t i = 0; i < disc.size(); i++) {
-        if (replaced.count(disc[i].path)) {
+        if (replaced.count(disc[i].path) || (replaced.count("STREAM/REGION.TBL") && disc[i].path.rfind("STREAM/", 0) == 0)) {
             continue;
         }
         if (disc[i].path == "DATA/DATA.BIN") {

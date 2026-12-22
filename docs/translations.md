@@ -1,74 +1,61 @@
 # Translations
 
-The game's own text (its messages, menus, items, mail and board posts) comes from the player's
-European discs in French, German, Italian and Spanish (PC Settings, Game, Language), or from a mod's
-`TEXT/<unit>.json` files (docs/modernization.md, mods). This page is about the text the port adds on
-top: PC Settings, the pick-up and target notices, and the ImGui windows. The online branch has
-more of it (The World's sign-in, parties, trades, chat), with the same ids and files. That text is in English in the source. Its French, German, Italian
-and Spanish are built into the game and go on with PC Settings' Language; a mod can change them, or
-translate the text into another language, with two files. (Not translatable: the first start's window for the US discs, shown before mods are read, and
-the testing windows under Debug.)
+Aura uses one complete set of four US, PAL, Japanese or Korean discs. Choose **Game → Language** in the desktop window or **PC Settings → Game → Language** in the game. Both switch immediately and save your choice. To start in a specific language, use `--language ID` or `language = ID` in `imoq.ini`.
 
-## The languages in the game
+| ID | Text |
+| --- | --- |
+| `english` | English (US) |
+| `pal` | English (PAL) |
+| `french`, `german`, `italian`, `spanish` | European translations |
+| `japanese`, `korean` | Japanese and Korean |
 
-`lang/french/`, `lang/german/`, `lang/italian/` and `lang/spanish/` each hold a `game.json` and a
-`ui.json` like a mod's below. CMake builds them into the game, and `PC_LocLoadLanguage` puts them in:
-`ui.json` first, for the window that asks for the European discs, then `game.json` once their text is
-read (its accented letters come with it). A mod's `LANG/` goes over them string by string.
+All eight sets of game text are built in. By default the text follows the base discs. Aura's own menus have English, French, German, Italian and Spanish translations. Some port-specific prompts also have Japanese and Korean translations. Voice options depend on the base.
 
-To correct a translation, change its value there and run `python3 tools/gen_lang.py --check`. Use
-the official European game's words (its class names, Data Drain, Chaos Gate, SP), and call the player
-"tu" or "du" as it does. `ui.json` can only use the built-in font's letters (Latin-1: no œ, curly
-quotes or `…`), and `game.json` Windows-1252's. PC Settings' names have room for about 20 characters and
-their values for about 21, and lines on these pages without a value for 32. The
-window captions (`options.title_*`, but not `options.title_logo`, a row's name) have capitals, digits and spaces only.
+For localized pictures, put additional complete sets beside the executable or in its `isos/` folder, or choose **Language discs** in PC Settings and select the files at next launch. Aura also checks the folders of discs passed with `--iso`. It keeps only the differing artwork in `languages/artwork.zip`, sharing identical chunks across languages. The extra discs can then be put away. Text works without any additional discs.
 
-## The files for a mod
+## Add a language
 
-A translation is a mod (a folder or zip in `mods/`, turned on in the Mods window) with a `LANG/`
-folder:
+Put a folder like this in `mods/`, or zip its contents. Use a lowercase ID with letters, digits, underscores or hyphens. An existing ID overrides that language. A new ID adds an option at launch.
 
-| File | What it translates | Text |
-| --- | --- | --- |
-| `LANG/game.json` | What the game draws in its own font: menus, help lines, its yes/no and message boxes, the desktop pages' rows | The game's characters only (Shift-JIS); `\u0000` is the game's line end |
-| `LANG/ui.json` | The ImGui windows (menus and notices the port draws) | UTF-8, any language |
-| `LANG/font.ttf` | Optional: a font for `ui.json`'s letters the built-in font lacks (Cyrillic, Japanese, ...) | Merged into the windows' font |
+```text
+MyTranslation/LANG/portuguese/
+    language.json
+    retail.json
+    game.json
+    ui.json
+    textures/title1.ccs/
+```
 
-Each string has an id, and each JSON file is an object from the id to its translation:
+Each file is optional. For example, `language.json` can name the language and borrow Spanish pictures.
 
 ```json
 {
-  "options.display": "Anzeige",
-  "windows.obtained_0_x_1": "{0} x{1} erhalten!"
+  "name": "Português",
+  "textures": "spanish"
 }
 ```
 
-Start from the repository's `lang/game.json` and `lang/ui.json`, which list every id with its
-English; copy them into the mod's `LANG/` and change the values. A string left out or left empty
-stays English. With several translation mods, later ones in the load order win string by string.
+Omit `textures` to use the language's own artwork if available. Missing artwork falls back to the base. Files in the language's `textures/` override that choice. Use an uncompressed CCS file named after its stream, or an editable `<stream>.ccs/` directory from `--unpack` with `ccs.json` and edited PNGs. Keep the base file's texture slots, dimensions and pixel formats. Only textures and palettes are applied.
 
-Because the ids stay put, a translation keeps working when the English is reworded. To see what a
-translation lacks after an update, and which of its ids the game no longer uses:
+Generate a US text template without discs from the repository root.
 
-```bash
-python3 tools/gen_lang.py --compare mods/my_translation
+```sh
+python tools/gen_language_tables.py --template mods/MyTranslation/LANG/portuguese/retail.json
 ```
 
-## Rules a translation has to keep
+- `retail.json` contains numbered game strings grouped by table, short labels in `words` and the staff rolls. Keep the table names, indices, control codes, format fields and line endings. Remove entries you don't want to change.
+- `game.json` and `ui.json` translate Aura's own menus and windows. Start with the files in [lang](../lang). Keep their IDs and change the values.
+- All text files use UTF-8. Aura includes a Unifont fallback for the game and the window menus. An optional `font.ttf` adds glyphs to the window menus.
 
-The first time the game shows a string, it checks the translation against the English; one that
-breaks these is left out (the English is shown, and imoq.log gets a line starting `[lang]` that
-names its id):
+Later mods override earlier ones per string. A missing entry keeps the underlying translation. New languages start with US English text. Legacy `LANG/game.json`, `LANG/ui.json` and `LANG/font.ttf` still apply to every language.
 
-- The same `%` codes in the same order (`%d`, `%s`, `%.1f`, ...) and the same `{0}`, `{1}`, ...
-  places, in any order.
-- The same line ends and line breaks, in the same order. In `game.json` a `\u0000` ends a line of a
-  help text or message box (two end the text), and a `\n` breaks one. Only characters the game's text can hold (Shift-JIS; the
-  `«XX»` byte escapes of `TEXT/<unit>.json` work too). The US font draws Latin letters; a mod's
-  `FONT/` sheets can add more (docs/modernization.md).
-- Keep game text about as long as the English: the game's menus and help lines don't wrap.
+Compare a translation's Aura menu IDs to the current source with `python tools/gen_lang.py --compare mods/MyTranslation/LANG/portuguese`.
 
-The `##...` part of an ImGui label is its id and isn't in `ui.json`; it's kept as it is.
+## Text formatting
+
+Keep printf codes such as `%d` and `%s` in order. Numbered fields such as `{0}` and `{1}` can move. Keep `\u0000` and `\n` breaks in order. The game uses NULs to separate lines and terminate messages. The `«XX»` escapes in game text represent raw bytes. Keep labels short enough for the original menus.
+
+For Aura's menus the runtime checks formatting on first use, logs invalid translations under `[lang]` and shows English. ImGui's `##` suffix is kept automatically.
 
 ## For developers
 
@@ -94,5 +81,11 @@ Wrap player-visible text you add in `port/` or `game/` (include `port/include/pc
   files. The test `lang_strings` (ctest) fails when `lang/` isn't current, an id has two Englishes,
   or a language lacks a string or has one that doesn't fit its English.
 
-The lookups are `port/loc/loc.cpp` (each translation checked against its English at its first use);
-`port/ps2/loc_load.cpp` puts in the game's language, then the mounted mods' `LANG/` over it.
+Game catalogs are sparse differences from the US tables. Use a folder with all 16 original discs to regenerate them and the artwork index after a submodule update.
+
+```sh
+python tools/gen_language_tables.py /path/to/discs
+python tools/gen_language_art.py /path/to/discs
+```
+
+`tools/gen_language_tables.py /path/to/discs --check` verifies the checked-in text. The artwork index stores offsets and hashes. No disc images or texture data belong in the repository.

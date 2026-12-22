@@ -4748,23 +4748,17 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv >= 1) {
             if (lv > 1) {
                 ccSeOn(74);
-                char str0[64];
-
-                imoq::CopyText(str0, "#Y");
-                const char* str1 = ccKanjiStrSeparate(getItemMenuStr, 0);
-                if (PC_Language() == 0) {
-                    imoq::AppendText(str0, saveData->GetSpcParam(eos->code)->base.name);
-                    imoq::AppendText(str0, ccKanjiStrSeparate(getItemMenuStr, 6));
+                char first[128], second[128];
+                const char* name = saveData->GetSpcParam(eos->code)->base.name;
+                const char* sentence = PC_Text("Execute/0");
+                PC_Fill(first, sentence ? sentence : ccKanjiStrSeparate(getItemMenuStr, 0), name);
+                if (const char* format = PC_Text("Execute/1")) {
+                    PC_Fill(second, format, name);
                 }
-                else { // (the name last)
-                    imoq::AppendText(str0, ccKanjiStrSeparate(getItemMenuStr, 6));
-                    imoq::AppendText(str0, saveData->GetSpcParam(eos->code)->base.name);
+                else {
+                    PC_Fill(second, "#Y%s%s", name, ccKanjiStrSeparate(getItemMenuStr, 6));
                 }
-                if (const char* sentence = PC_Language() == 4 ? PC_Text("Execute/0") : nullptr) {
-                    str1 = sentence;
-                    imoq::AppendText(str0, "!");
-                }
-                DispInfo(str1, str0, 0);
+                DispInfo(first, second, nullptr);
             }
 
             SetPartyMemberFlag(saveData, eos->code);
@@ -6029,12 +6023,8 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             sceVu0FVECTOR zero;
             ZERO_VECTOR(zero);
             sceVu0CopyVector(plw.pw->pos, zero);
-            edFontData = ccCd->Read("\\DATA\\KFED.BIN", 0);
-            edFontAlphaData = ccCd->Read("\\DATA\\KFAED.BIN", 0);
             ccLoadFLAdd(endingFL);
             ccStartStaffRoll4();
-            ccFree(edFontData);
-            ccFree(edFontAlphaData);
         }
         break;
     }
