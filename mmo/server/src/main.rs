@@ -1286,7 +1286,7 @@ impl Server {
             proto::K_STORY_DONE => {
                 if let (Some((grp, ev, played)), Some(o), Some(events)) = (proto::parse_story_done(&data), self.stories.get_mut(&peer), self.events.clone()) {
                     let ctx = imoq_world::story::Ctx { world: &self.tables.world, parody: o.facts.parody };
-                    let sent = o.take_sent(grp, ev);
+                    let theirs = o.take_sent(grp, ev);
                     let unbanned = o.banned == Some((grp, ev));
                     if unbanned {
                         o.banned = None;
@@ -1304,8 +1304,8 @@ impl Server {
                         if let Some(v) = finished {
                             self.told_volume(peer, v);
                         }
-                    } else if sent && o.shares() {
-                        // a member sharing the leader's story: the step goes into theirs as played
+                    } else if theirs {
+                        // a member sharing the leader's story (or who did as it was sent): the step goes into theirs as played
                         let had = o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev));
                         if let Some(step) = step.filter(|_| !had) {
                             let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::Flags };
@@ -2553,14 +2553,14 @@ impl Server {
         // a member following from now: the notes its leader's runner sent at the place the leader
         // is (the member is on its way there, or there behind it), so its game plays them too
         for (q, l) in joined {
-            let notes = self.stories.get(&l).map(|o| o.place_notes.clone()).unwrap_or_default();
+            let (place, notes) = self.stories.get(&l).map(|o| (o.ev_place, o.place_notes.clone())).unwrap_or_default();
             let steps = notes.iter().filter(|n| n.0.is_some()).count();
             if steps > 0 {
                 log(&format!("story: player {q} gets the {steps} step(s) player {l}'s story played where they are"));
             }
             for (step, m) in notes {
                 if let (Some((grp, ev)), Some(f)) = (step, self.stories.get_mut(&q)) {
-                    f.sent(grp, ev);
+                    f.sent(grp, ev, place);
                     if let Some(st) = events.scripts.get(&(grp as usize)).and_then(|s| s.steps.get(ev)) {
                         let gains = imoq_world::story::gains(&st.actions);
                         self.credit_gains(q, grp, ev, &gains);
@@ -2675,7 +2675,7 @@ impl Server {
                 }
                 for &q in &to {
                     if let (imoq_world::story_runner::Note::Step { grp, ev, .. }, Some(f)) = (n, self.stories.get_mut(&q)) {
-                        f.sent(*grp, *ev);
+                        f.sent(*grp, *ev, story::note_place(&facts));
                         if events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)).is_some_and(|st| imoq_world::story::begins_banned(&st.actions)) {
                             f.banned = Some((*grp, *ev));
                         }
