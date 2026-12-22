@@ -14,6 +14,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Obsidian: choices that can't be picked are dimmed.
 - New: mods can add weapons (weapons.json), in single player and online.
 - New: servers send their mods to players who join without them. They are used only on that server.
+- Data Drain: infection notices are chat lines on servers. Quick pickup covers drained items in single player.
 - Fixed: a crash in towns after changing weapons with another player using the same one nearby.
 - Fixed: party members losing a story step on servers when the leader moved on or left first.
 - Fixed: Kyvia fights on servers could stop, with ailments coming back again and again or Kite unable to act. Ailments also stay gone after a boss is beaten.
