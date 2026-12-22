@@ -298,6 +298,11 @@ pub struct Zone {
 /// (their position reaches the server a little late).
 pub const RANGE_SLACK: f32 = 150.0;
 
+/// How many frames back an enemy's places still count for a player's reach (half a second): their game
+/// shows it where it was when the server's word left, and their hit takes as long to come back,
+/// so a runner (the goblins of the tag events) is well past where they struck it.
+pub const TRAIL_FRAMES: usize = FRAMES_PER_SECOND as usize / 2;
+
 impl Zone {
     pub fn new(tables: Arc<Tables>, seed: u64) -> Zone {
         Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, no_death: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
@@ -441,7 +446,7 @@ impl Zone {
             return;
         }
         let reach = sk.trigger_range.max(sk.target_range) + self.enemies[ei].table.param.base.width + RANGE_SLACK;
-        if self.dist(self.players[pi].pos, self.enemies[ei].pos) > reach {
+        if self.trail_dist(self.players[pi].pos, ei) > reach {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return;
         }
@@ -506,7 +511,7 @@ impl Zone {
         }
         // (Data Drain, skill 2, reaches 2000)
         let range = self.tables.skill(2).map_or(2000.0, |s| s.trigger_range.max(s.target_range));
-        if self.dist(self.players[pi].pos, self.enemies[ei].pos) > range + self.enemies[ei].table.param.base.width + RANGE_SLACK {
+        if self.trail_dist(self.players[pi].pos, ei) > range + self.enemies[ei].table.param.base.width + RANGE_SLACK {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return None;
         }
@@ -549,6 +554,10 @@ impl Zone {
             let world = motion::Surroundings { terrain: terrain.as_deref(), bodies: &bodies };
             let view = enemy::View { pcs: &pcs, allies: &allies, active, frame: self.frame as u32 };
             let e = &mut self.enemies[i];
+            if e.trail.len() >= TRAIL_FRAMES {
+                e.trail.pop_front();
+            }
+            e.trail.push_back(e.pos);
             let done = e.step(&view, &mut self.rng, &world);
             e.exclusive(&self.tables, &mut self.rng);
             if let Some(b) = bodies.iter_mut().find(|b| b.enemy == e.id) {
@@ -631,7 +640,7 @@ impl Zone {
         }
         let ei = self.enemies.iter().position(|e| e.id == enemy && e.dead == 0)?;
         let reach = sk.trigger_range.max(sk.target_range) + self.enemies[ei].table.param.base.width + RANGE_SLACK;
-        if self.dist(self.players[pi].pos, self.enemies[ei].pos) > reach {
+        if self.trail_dist(self.players[pi].pos, ei) > reach {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return None;
         }
@@ -649,7 +658,7 @@ impl Zone {
         let Some(pos) = self.players.iter().find(|p| p.id == id && p.alive()).map(|p| p.pos) else { return false };
         let Some(ei) = self.enemies.iter().position(|e| e.id == enemy && e.dead == 0) else { return false };
         let widest = self.tables.skills.iter().map(|s| s.target_range.max(s.trigger_range)).fold(0.0f32, f32::max);
-        if self.dist(pos, self.enemies[ei].pos) > widest + self.enemies[ei].table.param.base.width + RANGE_SLACK {
+        if self.trail_dist(pos, ei) > widest + self.enemies[ei].table.param.base.width + RANGE_SLACK {
             self.events.push(Event::Refused { player: id, why: "out of reach" });
             return false;
         }
@@ -684,6 +693,13 @@ impl Zone {
     /// The distance on the ground the short way round (across a seam when that is shorter).
     pub fn dist(&self, a: [f32; 3], b: [f32; 3]) -> f32 {
         dist2d(near_copy(self.wrap, a, b), b)
+    }
+
+    /// How near `pos` is to enemy `ei`, where it is or was in the last `TRAIL_FRAMES`: what a
+    /// player's hit, condition, hold or drain on it is measured by.
+    fn trail_dist(&self, pos: [f32; 3], ei: usize) -> f32 {
+        let e = &self.enemies[ei];
+        e.trail.iter().chain([&e.pos]).map(|&p| self.dist(pos, p)).fold(f32::INFINITY, f32::min)
     }
 
     /// The events since the last call.

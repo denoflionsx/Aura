@@ -103,6 +103,32 @@ fn hits_out_of_reach_are_refused() {
 }
 
 #[test]
+fn a_hit_on_a_runner_is_measured_where_it_just_was() {
+    // a goblin that runs reaches the player's screen late: their hit lands where it was up to
+    // half a second ago, not where the server has it now; older places and ones it never was don't count
+    let t = tables();
+    let struck = |frames: usize, at: [f32; 3]| {
+        let mut z = Zone::new(t.clone(), 3);
+        z.add_player(player(&t, at));
+        let e = z.spawn(0, [0.0, 0.0, 0.0], 0.0).unwrap();
+        z.step(); // (its trail holds where it came in)
+        z.enemies[0].pos = [3000.0, 0.0, 0.0];
+        z.enemies[0].home = [3000.0, 0.0, 0.0];
+        for _ in 1..frames {
+            z.step();
+        }
+        assert!(z.dist(z.players[0].pos, z.enemies[0].pos) > 1000.0, "the player isn't beside it now");
+        z.take_events();
+        z.player_hit(7, e, 1);
+        !z.take_events().iter().any(|ev| matches!(ev, Event::Refused { .. }))
+    };
+    assert!(struck(1, [0.0, 0.0, 0.0]));
+    assert!(struck(TRAIL_FRAMES, [0.0, 0.0, 0.0]), "half a second ago");
+    assert!(!struck(TRAIL_FRAMES + 1, [0.0, 0.0, 0.0]), "longer ago");
+    assert!(!struck(1, [1500.0, 0.0, 0.0]), "where it never was");
+}
+
+#[test]
 fn across_the_seam_is_near() {
     // a field 48000 wide that wraps: the player's game reports them at -100, beside an enemy at
     // 47800 the short way round (100 off); it sees them and their hit is taken
