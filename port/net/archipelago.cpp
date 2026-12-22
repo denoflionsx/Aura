@@ -126,6 +126,7 @@ struct Hold {
     int drain = 0, ending = 0;
     bool operator==(const Hold&) const = default;
 } g_held;                         // what it was last told the save plays with
+int g_took = -1;                  // ... and how many of the items it has
 
 #ifdef __EMSCRIPTEN__
 EM_JS_DEPS(imoq_ap_websocket, "emscripten_websocket_new");
@@ -1090,6 +1091,7 @@ void join_server()
     std::vector<unsigned char> m { kRoom, 0, static_cast<unsigned char>(slot.size()) };
     m.insert(m.end(), slot.begin(), slot.end());
     g_to_server.push_back(std::move(m));
+    g_took = -1;
     g_state = slot.empty() ? 0 : 1;
     g_status = slot.empty() ? kNotConnected : kConnecting;
 }
@@ -1147,6 +1149,7 @@ void hear_server(const std::vector<unsigned char>& m)
         say("this server has an Archipelago room");
         g_by_server = true;
         g_held = {};
+        g_took = -1;
         restart_locked(true);
         return;
     }
@@ -1466,9 +1469,28 @@ extern "C" void imoq_ap_hold(const unsigned* locations, int n, int drain, int en
     }
 }
 
-// The server the player's own game runs lets the room's items stay in a field (own_server.h).
+extern "C" void imoq_ap_took(int n)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_by_server || n == g_took) {
+        return;
+    }
+    g_took = n;
+    const unsigned char m[] = { kRoom, 4, static_cast<unsigned char>(n), static_cast<unsigned char>(n >> 8) };
+    imoq_room_send(m, sizeof m);
+}
+
+// The server lets the room's items stay in a field: the room is its own (imoq_ap_took), or the
+// player's own game runs it (own_server.h).
 extern "C" int imoq_ap_server_keeps()
 {
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_by_server) {
+            return 1;
+        }
+    }
     return host::own_server_keeps_gains() ? 1 : 0;
 }
 

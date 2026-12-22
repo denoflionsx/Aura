@@ -97,6 +97,10 @@ unsigned long long belongings()
         add(&p.equipment, sizeof p.equipment);
     }
     add(saveExt.randomizer.data(), saveExt.randomizer.size() * sizeof(u32)); // (its randomizer seed)
+    // (its Archipelago room's record: the items it has, the finds)
+    const auto& ap = saveExt.archipelago;
+    const unsigned room[] = { ap.applied, ap.goal, ap.sprint, (unsigned)ap.checked.size(), (unsigned)ap.locations.size(), (unsigned)ap.seed.size() };
+    add(room, sizeof room);
     return h;
 }
 
@@ -441,7 +445,10 @@ int PC_WorldEnter()
         g_serial = imoq_character_serial();
         g_first = true;
         g_sent_quiet.assign(1, false);
-        g_kept_known = false;
+        g_seen = g_kept = belongings(); // (what changes before its answer comes is sent after it)
+        g_kept_known = true;
+        g_changed_ms = 0;
+        g_last_ms = imoq_clock_ms();
         notice(TR("saves.this_server_keeps_players_characters", "This server keeps players' characters: sending it yours..."));
     }
     return 0;

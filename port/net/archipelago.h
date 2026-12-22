@@ -39,6 +39,9 @@ int imoq_ap_locations(long long* out, int max);
    save plays with too, so it's told (when that changes): the slot's locations (none: no room's
    save), whether the Data Drain is held back, and the goal's event group. */
 void imoq_ap_hold(const unsigned* locations, int n, int drain, int ending);
+/* ... and how many of the room's items are in the save, said as soon as one is put in: the server
+   then knows where it came from, in its fields too. */
+void imoq_ap_took(int n);
 /* A line in the overlay's toasts. */
 void imoq_ap_toast(const char* text);
 

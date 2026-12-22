@@ -11,6 +11,7 @@
   "actions.not_now": "Pas maintenant.",
   "actions.nothing_in_reach": "Rien à portée.",
   "actions.out_of_reach": "Hors de portée.",
+  "archipelago.bag_full": "Plus de place dans le sac pour {0}",
   "archipelago.cant_connect": "Connexion à Archipelago impossible : {0}",
   "archipelago.connected_as": "Connecté à Archipelago en tant que {0}",
   "archipelago.connection_lost": "Archipelago : connexion perdue, reconnexion",

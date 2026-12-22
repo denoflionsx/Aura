@@ -140,6 +140,13 @@ impl Runner {
         Some(effects)
     }
 
+    /// What an item of the owner's Archipelago room does to their story, as their game does it: an
+    /// area's keyword (the area listed, its words known) or a member's address (invitable).
+    pub fn room_gives(&mut self, ctx: &Ctx, tag: i16, code: i16) {
+        let step = [Command { kind: imoq_data::events::Kind::Action, tag, args: vec![code] }];
+        crate::story::execute(&mut self.story, ctx, 0, 0, &step, Level::Flags);
+    }
+
     /// The owner gone with a step still playing: the steps of its event that set up this load are
     /// taken back (their flags; their story changes stand), so the next load sets the scene up
     /// again, as the game always plays such a chain in one load (it can't save mid-scene).

@@ -1176,6 +1176,11 @@ mod tests {
         // held back wherever it's given, a find only at its location
         assert_eq!(execute_held(&mut s, &ctx, 104, 1, &[cmd(0x59, &[43]), cmd(0x5a, &[43]), cmd(0x50, &[2]), cmd(0x7e, &[])], Level::Flags, &held), []);
         assert_eq!(execute_held(&mut s, &ctx, 101, 1, &[cmd(0x50, &[2])], Level::Flags, &held), [Effect::Found(10_117_003)]);
+        // the room's address itself, whatever is held back of events
+        let mut r = crate::story_runner::Runner::new(blank());
+        r.held = std::sync::Arc::new(held.clone());
+        r.room_gives(&ctx, 0x50, 2);
+        assert_eq!((r.story.i32_at(field::MEMBER_FLAG), r.story.i32_at(field::MEMBER_EXP)), (4, 4));
         // another event's gift of the same item is the event's own; a party member's gift too
         execute_held(&mut s, &ctx, 104, 2, &[cmd(0x5d, &[0, 15, 15, 1])], Level::Play, &held);
         assert_eq!(s.key_item(15), 1);

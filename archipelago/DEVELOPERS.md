@@ -164,11 +164,12 @@ Test aids: `IMOQ_TEST_STATUE`, `IMOQ_TEST_CHEST` and `IMOQ_TEST_SPRINT`
 ## Playing through a server
 
 The game always plays The World through a server: the one it runs itself when the player hosts,
-or one they join. A server checks what players gain in its fields, and knows nothing of the room.
+or one they join. A server checks what players gain in its fields, and knows nothing of the room
+(unless the room is its own: see the next section).
 
 - The game's own server is started with `--keep-gains` when `archipelago-server` is set, so the
   room's items can arrive anywhere.
-- On any other server, or if Archipelago is set up after hosting began, items wait until the
+- On any other server without a room of its own, or if Archipelago is set up after hosting began, items wait until the
   player is in a town. In a field they would be taken back and lost.
 - A Gott Statue that is a location is reported with two items instead of three, and the server
   leaves its own treasure out for that player.
@@ -196,8 +197,15 @@ itself.
 - Event finds and the goal are told by both the server's story and the game; statues, chests and
   milestones by the game alone.
 
-Not done yet: hosting from the game still connects from the game itself. On a server, items wait
-for a town, and several slots in one party haven't been tried.
+- Items: the game puts each into the save at a calm moment, in towns, fields and dungeons, and at
+  once tells the server how many the save has. The server counts each new one as a source for its
+  bag check, and puts key items, keywords and member addresses into its copy of the story. An
+  older save's missing items come again; the count can only go back outside a field.
+- An item the bag has no room for waits, and those after it. The player is told.
+- A character kept on the server keeps its room's record there with the rest of the save.
+
+Not done yet: hosting from the game still connects from the game itself (with `--keep-gains`),
+and several slots in one party haven't been tried.
 
 ## Not verified yet
 

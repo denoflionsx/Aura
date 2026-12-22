@@ -192,7 +192,7 @@ impl Story {
     /// A save file (as `from_file` takes) with this story in place of its own (milestone 7d3:
     /// the server's story in every save it hands back): the regions written over the save's, and
     /// the extension rewritten with this story's lists, keeping the save's own storage, enemy
-    /// records, trade counts and optional sections. A save without an extension gets one.
+    /// records and trade counts, and what follows the lists. A save without an extension gets one.
     pub fn write_into(&self, file: &[u8]) -> Result<Vec<u8>, StoryError> {
         if file.len() < SAVE_SIZE {
             return Err(StoryError::Short(file.len()));
@@ -208,6 +208,7 @@ impl Story {
         }
         // the save's own: storage, enemy records, trade counts
         let (mut storage, mut enemies, mut trades) = (Vec::new(), Vec::new(), Vec::new());
+        // (and what follows the lists: its Archipelago room's record)
         let mut rest: &[u8] = &[];
         if file.len() > SLOT_SIZE {
             let mut r = Words { b: &file[SLOT_SIZE..], at: 0 };
@@ -1015,6 +1016,8 @@ mod tests {
         let order = b"ACQ1\x01\0\0\0\x06\0\x0a\0";
         let acquired = [&f[..], order].concat();
         assert!(s.write_into(&acquired).unwrap().ends_with(order));
+        let room = [&f[..], b"AP01 and its record"].concat();
+        assert!(s.write_into(&room).unwrap().ends_with(b"AP01 and its record"), "the room's record stays");
         assert_eq!((same.len(), &same[..SLOT_SIZE]), (f.len(), &f[..SLOT_SIZE]), "its own story: the same save");
         assert_eq!(Story::from_file(&same).unwrap(), s, "(table rows: the trade counts after the story's)");
         let mut other = s.clone();

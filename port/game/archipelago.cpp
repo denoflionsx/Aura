@@ -5,9 +5,10 @@
 //  - an event's gift to Kite (evmng.cpp 0x5d, 0x5e) that is one of the slot's locations isn't
 //    given: it's a find, told to the server, and the toast says what it was ("Sword for Friend");
 //  - the items the room sends (the slot's own finds too) go into Kite's items at a calm moment
-//    (no menu, no scene), each once: the save counts how many it has. A server takes back what a
-//    player gains in its fields from nothing it knows: on one that isn't the game's own (started
-//    with --keep-gains, own_server.cpp) they wait for the next town;
+//    (no menu, no scene), each once: the save counts how many it has. One the bag has no room for
+//    waits, with those after it. A server takes back what a player gains in its fields from
+//    nothing it knows: one with a room of its own is told of each (imoq_ap_took), one the game
+//    runs lets them be (--keep-gains, own_server.cpp), and on any other they wait for the next town;
 //  - an area keyword the room holds (the slot has a location for it: an event's 0x5a) isn't given
 //    by any event (0x59, 0x5a): the shown one is a find; the room sends the keyword as an item;
 //  - a member address the room holds (an event's 0x50 for it is a location) isn't given by any
@@ -55,10 +56,13 @@ extern "C" int imoq_ap_location_text(long long id, char* out, int size);
 extern "C" int imoq_ap_locations(long long* out, int max);
 extern "C" void imoq_ap_toast(const char* text);
 extern "C" int imoq_ap_server_keeps();
+extern "C" void imoq_ap_took(int n);
 extern "C" int imoq_owner_is_server(void); // (port/net/presence.h)
 extern "C" int imoq_field_served(void);    // (online.cpp)
 extern "C" int imoq_story_host(void);      // (online.cpp: the server running our story, -1 none)
 extern "C" int imoq_ap_slot_int(const char* key, int fallback);
+int PC_NetTradeOffering();  // net_trade.cpp
+void PC_KeepNow();          // net_saves.cpp
 
 namespace {
 
@@ -166,7 +170,8 @@ bool attach()
         }
     }
     unsigned session = imoq_ap_session();
-    if (session != g_session) {
+    static size_t checked;
+    if (session != g_session || ap.locations.empty() || ap.checked.size() != checked) { // (or another save's in play)
         g_session = session;
         long long ids[1024];
         int n = imoq_ap_locations(ids, 1024);
@@ -176,6 +181,7 @@ bool attach()
         for (unsigned id : ap.checked) {
             imoq_ap_check(id);
         }
+        checked = ap.checked.size();
         if (ap.goal) {
             imoq_ap_goal();
         }
@@ -221,6 +227,17 @@ bool member_held(int code)
         }
     }
     return false;
+}
+
+// Whether Kite can take one more of an item: AddItem drops what the bag has no room for (40 kinds,
+// 99 of each). A key item never waits: past 99 one more is nothing, and none can be thrown away.
+bool bag_takes(int category, int id)
+{
+    if (category >= 15) {
+        return true;
+    }
+    int have = saveData->GetItemNum(0, category, id);
+    return have > 0 ? have < 99 : saveData->GetItemSlot(0) >= 0;
 }
 
 // A member address item: what the event would have done (evmng.cpp 0x50), the member listed
@@ -510,15 +527,28 @@ void game_archipelago_poll()
     if (served && !imoq_ap_server_keeps()) {
         return; // (its fields take back what they don't know of: in the next town)
     }
+    imoq_ap_took(static_cast<int>(ap.applied));
+    if (PC_NetTradeOffering()) {
+        return; // (the server has both bags as they were offered)
+    }
+    const unsigned before = ap.applied;
     int count = imoq_ap_item_count();
     for (int given = 0; ap.applied < static_cast<unsigned>(count) && given < 4; given++) { // (a few a frame)
         char text[128];
         long long item = imoq_ap_item(static_cast<int>(ap.applied), text, sizeof text);
+        int category = static_cast<int>((item - 1) / 1000), id = static_cast<int>((item - 1) % 1000);
+        if (item > 0 && !bag_takes(category, id)) {
+            static unsigned said = ~0u;
+            if (said != ap.applied) {
+                said = ap.applied;
+                imoq_ap_toast(PC_LocFormat(TR("archipelago.bag_full", "No room in your bag for {0}"), { text }).c_str());
+            }
+            break;
+        }
         ap.applied++;
         if (item <= 0) {
             continue;
         }
-        int category = static_cast<int>((item - 1) / 1000), id = static_cast<int>((item - 1) % 1000);
         if (category == kKeywords) {
             give_keyword(id);
         }
@@ -544,6 +574,10 @@ void game_archipelago_poll()
             saveData->AddItem(0, category, id, 1);
         }
         imoq_ap_toast(PC_LocFormat(TR("archipelago.received", "Received {0}"), { text }).c_str());
+    }
+    if (ap.applied != before) {
+        imoq_ap_took(static_cast<int>(ap.applied)); // (before what Kite carries is next told)
+        PC_KeepNow(); // (a server's copy of the character has the items and their count together)
     }
 }
 

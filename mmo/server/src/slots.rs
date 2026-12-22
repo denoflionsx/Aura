@@ -15,6 +15,8 @@
 //!                   (nothing: it's no room's): held back in their story here too
 //!                 [62, 2, ids u32...]: locations found
 //!                 [62, 3]: the goal
+//!                 [62, 4, n u16]: their save has the first n of its items. The game puts an item in
+//!                   and says so at once, before what they carry next: its source here, once each
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,6 +32,9 @@ const K: u8 = proto::K_ROOM;
 const PART: usize = 900;
 const NAME: usize = 64;
 const LOCATIONS: usize = 4096;
+/// The items' categories past the bag's and the key items.
+const KEYWORDS: u32 = 16;
+const MEMBERS: u32 = 17;
 /// A player's connections to the room are at least this far apart.
 const BETWEEN: u64 = 3 * FRAMES_PER_SECOND as u64;
 
@@ -45,6 +50,21 @@ pub struct Slot {
     /// What the player's save plays with, and the parts of it so far.
     pub held: Arc<Held>,
     coming: Vec<u32>,
+    /// The slot's items (ids), how many of them count as given, and how many their save says it has:
+    /// fewer once they load an older save, whose later items come again.
+    items: Vec<u32>,
+    given: Option<usize>,
+    says: usize,
+}
+
+/// The items of a slot that `n` in their save makes new, and `given` from now on. Fewer than
+/// before counts only out of the fields run here: a save is never loaded in one.
+fn newly(given: Option<usize>, n: usize, in_field: bool, items: usize) -> (std::ops::Range<usize>, usize) {
+    match given {
+        None => (0..0, n),
+        Some(g) if n < g => (0..0, if in_field { g } else { n }),
+        Some(g) => (g.min(items)..n.min(items), n),
+    }
 }
 
 fn text(out: &mut Vec<u8>, s: &str) {
@@ -161,6 +181,8 @@ impl Server {
                     s.due = Some(s.opened.map_or(frame, |f| f + BETWEEN));
                 }
                 s.locations.clear();
+                s.items.clear();
+                s.given = None;
                 s.name = name;
             }
             (1, [first, last, drain, e0, e1, rest @ ..]) => {
@@ -187,6 +209,7 @@ impl Server {
                 }
             }
             (3, []) => self.slot_goal(peer),
+            (4, [a, b]) => self.slot_took(peer, u16::from_le_bytes([*a, *b]) as usize),
             _ => {}
         }
     }
@@ -198,6 +221,42 @@ impl Server {
         if s.locations.is_empty() || s.locations.contains(&location) {
             link.found(location as i64);
             log(&format!("archipelago: player {peer} ({}) found {location} ({how})", s.name));
+        }
+    }
+
+    /// Their save has the first `n` of the slot's items: the new ones came from the room, to their
+    /// bag's check and to their story.
+    fn slot_took(&mut self, peer: Peer, n: usize) {
+        let in_field = self.conns.get(&peer).is_some_and(|c| c.field.is_some());
+        let Some(s) = self.slots.get_mut(&peer) else { return };
+        let (new, given) = newly(s.given, n, in_field, s.items.len());
+        if s.given.is_none_or(|g| given < g) {
+            log(&format!("archipelago: player {peer} ({})'s save has {n} of its items", s.name));
+        }
+        s.given = Some(given);
+        s.says = n;
+        for id in s.items[new.clone()].to_vec() {
+            self.room_item(peer, id);
+        }
+        if !new.is_empty() {
+            let name = &self.slots[&peer].name;
+            log(&format!("archipelago: player {peer} ({name}) took items {} to {}", new.start, new.end - 1));
+        }
+    }
+
+    /// An item is category * 1000 + id + 1 (archipelago/export_world.py).
+    fn room_item(&mut self, peer: Peer, item: u32) {
+        let Some(item) = item.checked_sub(1) else { return };
+        let (category, id) = (item / 1000, item % 1000);
+        let tag = match category {
+            0..=15 => return self.credit_gift(peer, (category as u8, id as u16), 1, "the Archipelago room"),
+            KEYWORDS => 0x59,
+            MEMBERS if (1..21).contains(&id) => 0x50,
+            _ => return, // (the Data Drain, sprint and traps are the game's own)
+        };
+        if let Some(o) = self.stories.get_mut(&peer) {
+            o.runner.room_gives(&imoq_world::story::Ctx { world: &self.tables.world, parody: o.facts.parody }, tag, id as i16);
+            self.keep_story(peer);
         }
     }
 
@@ -230,6 +289,8 @@ impl Server {
                     News::Refused(_, why) => log(&format!("archipelago: the room refused player {peer}'s slot {}: {why}", s.name)),
                     News::Lost(why) => log(&format!("archipelago: player {peer} ({}): {why}", s.name)),
                     News::Items { index, items } => {
+                        s.items.truncate(*index);
+                        s.items.extend(items.iter().map(|i| i.id as u32));
                         for (i, it) in items.iter().enumerate() {
                             log(&format!("archipelago: {}'s item {}: {} from {}", s.name, index + i, it.name, it.from));
                         }
@@ -241,6 +302,11 @@ impl Server {
                 if refused {
                     s.link = None;
                 }
+            }
+        }
+        for (peer, s) in self.slots.iter_mut() {
+            if s.given.is_some_and(|g| s.says < g) && self.conns.get(peer).is_some_and(|c| c.field.is_none()) {
+                s.given = Some(s.says); // (an older save, loaded as they left a field)
             }
         }
         for (peer, all) in out {
@@ -264,6 +330,17 @@ pub type Slots = BTreeMap<Peer, Slot>;
 mod tests {
     use super::*;
     use crate::archipelago::Item;
+
+    #[test]
+    fn each_item_counts_once() {
+        assert_eq!(newly(None, 5, true, 9), (0..0, 5), "what the save came with");
+        assert_eq!(newly(Some(5), 7, true, 9), (5..7, 7));
+        assert_eq!(newly(Some(7), 7, true, 9), (7..7, 7));
+        assert_eq!(newly(Some(7), 2, true, 9), (0..0, 7), "not again in a field");
+        assert_eq!(newly(Some(7), 2, false, 9), (0..0, 2), "an older save's come again");
+        assert_eq!(newly(Some(7), 60000, true, 9).0, 7..9, "no more than the room sent");
+        assert!(newly(Some(60000), 60000, true, 9).0.is_empty());
+    }
 
     #[test]
     fn long_lists_go_in_parts_that_fit() {
