@@ -1292,7 +1292,7 @@ impl Server {
             proto::K_STORY_FACTS => {
                 if let Some(o) = self.stories.get_mut(&peer) {
                     if proto::parse_story_facts(&data, &mut o.facts) == Some(proto::FACTS_CORE) {
-                        o.core = true;
+                        o.core_came();
                         if o.facts.unlisted {
                             o.banned = None; // (what their game says counts from here)
                         }
@@ -2682,6 +2682,11 @@ impl Server {
                     let label = events.scripts.get(&(*grp as usize)).map_or("", |s| s.label.as_str());
                     log(&format!("story: player {p}'s {grp}.{ev} ({label}) plays{} for {to:?}", if *waits { ", waiting for it" } else { "" }));
                     self.pending_effects.push((p, *grp, *ev, effects.clone()));
+                    // (the gate's words: seen once, as in the game: 23.9 may open any number of times)
+                    let asks = events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)).is_some_and(|st| st.conditions.iter().any(|c| c.tag == 0xC));
+                    if let Some(o) = self.stories.get_mut(&p).filter(|_| asks) {
+                        o.words = None;
+                    }
                 }
                 let m = story::note_message(n, &facts);
                 if let Some(o) = self.stories.get_mut(&p) {

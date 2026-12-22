@@ -8013,8 +8013,11 @@ void PC_StoryFactsSend(int now)
     static std::vector<unsigned char> sent[6];
     static unsigned last_ms[6];
     unsigned t = imoq_clock_ms();
+    // The Chaos Gate's words last one tick (ccThEvent): they never wait. The press on "Warp" has
+    // just changed the core, so they came within its 100 ms and the server's story missed them.
+    const bool words = e->areaCodeSet[0] >= 0;
     for (int k = 0; k < 6; k++) {
-        if (sec[k].b == sent[k] || (!now && t - last_ms[k] < 100)) {
+        if (sec[k].b == sent[k] || (!now && !(k == 0 && words) && t - last_ms[k] < 100)) {
             continue;
         }
         imoq_story_facts_send(k, sec[k].b.data(), (int)sec[k].b.size());
