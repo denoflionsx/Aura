@@ -254,7 +254,9 @@ server's. A field nobody has been in for a minute closes.
   (6 standing, 7 moving, the attack's own number, 8/9 flinching, 10 dying). Facing goes out as the
   game's `dirc[2]` (atan2 + pi/2); the server's own yaw is 0 along +x.
 - **Hits:** a player's `kAffect` t 1 names the enemy and the skill; the server checks the skill,
-  the enemy and the reach (the skill's range, the enemy's width and 150 of slack) and rolls the
+  the enemy and the reach (the skill's range, the enemy's width and 150 of slack, from where the
+  enemy is or was in the last half second: `TRAIL_FRAMES`, since a player strikes it where their game
+  shows it, a round trip late; the tag events' goblins ran out of good hits) and rolls the
   damage itself. Everyone there, the hitter too, sees the server's number as `kAffect 1000+1`; the
   client doesn't show its own on a server's enemy (it showed numbers for hits the server refused),
   and a refused hit shows as a miss. An enemy's hit goes to its victim as `kAffect` t 1 (skill

@@ -191,6 +191,8 @@ pub struct Enemy {
     pub part: i32,
     pub ene_type: i32,
     pub pos: [f32; 3],
+    /// Its places in the last `TRAIL_FRAMES`, oldest first (`Zone::trail_dist`).
+    pub trail: std::collections::VecDeque<[f32; 3]>,
     /// Where it came in (`bpos`): its territory's centre.
     pub home: [f32; 3],
     /// The way it moves (`mdirc[2]`) and faces (`dirc[2]`).
@@ -386,6 +388,7 @@ impl Enemy {
             part,
             ene_type: 0,
             pos,
+            trail: Default::default(),
             home: pos,
             mdirc: d,
             dirc: d,
