@@ -25,6 +25,7 @@ Options", or write one by hand:
 name: YourName
 game: Aura
 Aura:
+  volumes: vol_1              # vol_1, vol_1_and_2, or vol_2 (for a save past Vol. 1)
   shuffle_data_drain: true    # Data Drain is an item; the story after MG0150 needs it
   progressive_sprint: true    # two Progressive Sprint items: L3 (F) toggles a run
   trap_percentage: 10         # how much of the filler is traps (0-100)
@@ -54,7 +55,8 @@ connection first and then a plain one, so either kind of room works.
 
 Start Aura and load (or start) the save to play the seed with. The first save
 that loads into The World, or gets an item from an event, while the room is
-connected belongs to that room from then on. A save of another room keeps its
+connected belongs to that room from then on. With `volumes: vol_2`, load a save that has
+finished Vol. 1. A save of another room keeps its
 items to itself.
 
 Secure connections use the system's own TLS (Windows, or OpenSSL on Linux) and

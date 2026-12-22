@@ -1,17 +1,23 @@
 from . import AuraTestBase
 from .. import ABILITIES, TRAPS
-from ..data import DRAIN_EVENT, DRAIN_GROUPS, ENDING_GROUP, FILLERS, GOAL_NEEDS, ITEMS, KEYWORD_CODES, LOCATIONS, MEMBER_CODES
+from ..data import FILLERS, ITEMS, LOCATIONS, SETS
+
+VOL1, BOTH, VOL2 = SETS["vol_1"], SETS["vol_1_and_2"], SETS["vol_2"]
+GOAL_NEEDS, KEYWORD_CODES, MEMBER_CODES = VOL1["goal_needs"], VOL1["keywords"], VOL1["members"]
+
+
+def needs(st: dict, name: str) -> list:
+    return st["locations"][name][1]
 
 
 class TestVirusCores(AuraTestBase):
     def test_story_after_the_first_protected_area_needs_virus_core_m(self) -> None:
-        after = [name for name, (_, _, needs) in LOCATIONS.items() if "Virus Core M" in needs]
+        after = [name for name, (_, items) in VOL1["locations"].items() if "Virus Core M" in items]
         self.assertTrue(after)
         self.assertAccessDependency(after, [["Virus Core M"]], only_check_listed=True)
 
     def test_events_before_any_gate_need_nothing(self) -> None:
-        free = [name for name, (id, group, needs) in LOCATIONS.items()
-                if not needs and group not in DRAIN_GROUPS and not 34000000 <= id < 35000000]
+        free = [name for name, (drain, items) in VOL1["locations"].items() if not items and not drain]
         self.assertTrue(free)
         for name in free:
             self.assertTrue(self.can_reach_location(name), name)
@@ -70,39 +76,39 @@ class TestChests(AuraTestBase):
 
     def test_the_remedy_chests_stay(self) -> None:
         self.assertFalse([name for name in LOCATIONS if name.startswith("Chest ") and name.endswith(": Putrid Hot-blooded Scaffold")])
-        self.assertFalse([name for name, (id, _, _) in LOCATIONS.items() if 31031000 <= id < 31032000])
+        self.assertFalse([name for name, id in LOCATIONS.items() if 31031000 <= id < 31032000])
 
 
 class TestQuests(AuraTestBase):
     def test_sanjuros_reward_needs_the_kotetsu_sword(self) -> None:
         # (event 58 checks the player holds it, from Far Thunder's statue, before the reward)
-        self.assertIn("Kotetsu Sword", LOCATIONS["SANJURO (58): Tolerance Book"][2])
-        self.assertEqual(ITEMS["Kotetsu Sword"][3], "progression")
-        self.assertNotIn("Kotetsu Sword", LOCATIONS["SANJURO (58): Keyword: Hideous Destroyer's Far Thunder"][2])
+        self.assertIn("Kotetsu Sword", needs(VOL1, "SANJURO (58): Tolerance Book"))
+        self.assertEqual(VOL1["items"]["Kotetsu Sword"][1], "progression")
+        self.assertNotIn("Kotetsu Sword", needs(VOL1, "SANJURO (58): Keyword: Hideous Destroyer's Far Thunder"))
 
 
 class TestMembers(AuraTestBase):
     def test_every_address_is_once_in_the_pool(self) -> None:
         for code in MEMBER_CODES:
-            names = [n for n, (id, _, _, _) in ITEMS.items() if id == 17000 + code + 1]
+            names = [n for n, (id, _) in ITEMS.items() if id == 17000 + code + 1]
             self.assertEqual(len(names), 1, code)
         self.assertNotIn(2, MEMBER_CODES)  # Orca's, the tutorial's, stays
 
     def test_the_story_after_blackrose_joins_needs_her_address(self) -> None:
         self.assertIn("Member Address: BlackRose", GOAL_NEEDS)
-        self.assertEqual(ITEMS["Member Address: BlackRose"][3], "progression")
+        self.assertEqual(VOL1["items"]["Member Address: BlackRose"][1], "progression")
         self.assertAccessDependency(["MG0150 (11): Virus Core M"], [["Member Address: BlackRose"]],
                                     only_check_listed=True)
 
     def test_her_own_address_needs_nothing(self) -> None:
-        self.assertEqual(LOCATIONS["MG0150 (11): Member Address: BlackRose"][2], [])
+        self.assertEqual(needs(VOL1, "MG0150 (11): Member Address: BlackRose"), [])
 
 
 class TestMilestones(AuraTestBase):
     def test_milestones_need_nothing(self) -> None:
         for name in ("Open 5 Chests", "Open 50 Chests", "Open 1 Gott Statue", "Open 12 Gott Statues",
                      "Seal 100 Magic Portals", "Gate to 40 Areas"):
-            self.assertEqual(LOCATIONS[name][2], [], name)
+            self.assertEqual(needs(VOL1, name), [], name)
             self.assertTrue(self.can_reach_location(name), name)
 
     def test_drain_milestones_need_data_drain(self) -> None:
@@ -110,11 +116,11 @@ class TestMilestones(AuraTestBase):
                                     only_check_listed=True)
 
     def test_milestone_ids(self) -> None:
-        self.assertEqual(LOCATIONS["Open 10 Chests"][0], 32000010)
-        self.assertEqual(LOCATIONS["Open 3 Gott Statues"][0], 33000003)
-        self.assertEqual(LOCATIONS["Data Drain 5 Times"][0], 34000005)
-        self.assertEqual(LOCATIONS["Seal 25 Magic Portals"][0], 35000025)
-        self.assertEqual(LOCATIONS["Gate to 10 Areas"][0], 36000010)
+        self.assertEqual(LOCATIONS["Open 10 Chests"], 32000010)
+        self.assertEqual(LOCATIONS["Open 3 Gott Statues"], 33000003)
+        self.assertEqual(LOCATIONS["Data Drain 5 Times"], 34000005)
+        self.assertEqual(LOCATIONS["Seal 25 Magic Portals"], 35000025)
+        self.assertEqual(LOCATIONS["Gate to 10 Areas"], 36000010)
 
 
 class TestPool(AuraTestBase):
@@ -126,9 +132,11 @@ class TestPool(AuraTestBase):
 
 class TestDataDrain(AuraTestBase):
     def test_the_bracelet_is_mg0150s(self) -> None:
-        self.assertEqual(DRAIN_EVENT, 11)
-        self.assertIn(ENDING_GROUP, DRAIN_GROUPS)
-        self.assertNotIn(11, DRAIN_GROUPS)
+        for name, (drain, _) in VOL1["locations"].items():
+            if "(11): " in name:
+                self.assertFalse(drain, name)
+            elif "(12): " in name or "(30): " in name:
+                self.assertTrue(drain, name)
 
     def test_it_is_once_in_the_pool_as_progression(self) -> None:
         names = [item.name for item in self.multiworld.itempool if item.player == self.player]
@@ -136,7 +144,7 @@ class TestDataDrain(AuraTestBase):
         self.assertTrue(self.world.create_item("Data Drain").advancement)
 
     def test_the_story_after_the_bracelet_needs_it(self) -> None:
-        after = [name for name, (_, group, _) in LOCATIONS.items() if group in DRAIN_GROUPS]
+        after = [name for name, (drain, _) in VOL1["locations"].items() if drain]
         self.assertTrue(after)
         self.assertAccessDependency(after, [["Data Drain"]], only_check_listed=True)
 
@@ -180,3 +188,92 @@ class TestAllTraps(AuraTestBase):
         self.assertFalse([item for item in pool if item.name in FILLERS and item.name not in ITEMS])
         self.assertTrue(all(item.trap for item in traps))
 
+
+
+class TestVol1Only(AuraTestBase):
+    def test_nothing_of_vol_2(self) -> None:
+        self.assertFalse([n for n in VOL1["locations"] if 10000000 <= LOCATIONS[n] < 30000000])
+        self.assertEqual(self.world.fill_slot_data()["ending_group"], 31)
+
+    def test_nothing_waits_for_the_last_event(self) -> None:
+        # (the ending plays by itself after event 30: SERVER1 (62), which needs it, comes too late)
+        self.assertFalse([n for n in VOL1["locations"] if "(62): " in n or n.endswith("Hideous Someone's Giant")])
+
+
+class TestBothVolumes(AuraTestBase):
+    options = {"volumes": "vol_1_and_2"}
+
+    def test_the_goal_is_vol_2s_ending(self) -> None:
+        data = self.world.fill_slot_data()
+        self.assertEqual((data["ending_group"], data["volume"], data["data_drain"]), (116, 2, 1))
+        self.assertEqual(self.multiworld.get_location("Vol. 2 ending", self.player).item.name, "Victory")
+
+    def test_it_holds_both(self) -> None:
+        self.assertLessEqual(set(VOL1["locations"]), set(BOTH["locations"]))
+        self.assertLessEqual(set(VOL2["locations"]), set(BOTH["locations"]))
+        # (Vol. 1's last side quest can be played now)
+        self.assertIn("SERVER1 (62): Virus Core T", BOTH["locations"])
+
+    def test_vol_2_needs_vol_1s_story(self) -> None:
+        first = needs(BOTH, "M201 (101): BK of Absolute")
+        for name in GOAL_NEEDS:
+            self.assertIn(name, first)
+        self.assertTrue(BOTH["locations"]["SIGN-02 (165): M:Wavemaster"][0])
+
+    def test_the_second_m_gate_needs_a_second_core(self) -> None:
+        # (Twin Hills' gate uses the first Virus Core M up)
+        self.assertEqual(BOTH["items"]["Virus Core M"][0], 2)
+        self.assertEqual(needs(BOTH, "M203 (103): Virus Core P").count("Virus Core M"), 1)
+        self.assertEqual(needs(BOTH, "M208 (108): Forestlore").count("Virus Core M"), 2)
+        self.collect_by_name([n for n in BOTH["goal_needs"] if n != "Virus Core M"] + ["Data Drain"])
+        cores = self.get_items_by_name("Virus Core M")
+        self.collect(cores[0])
+        self.assertTrue(self.can_reach_location("M203 (103): Virus Core P"))
+        self.assertFalse(self.can_reach_location("M208 (108): Forestlore"))
+        self.assertBeatable(False)
+        self.collect(cores[1])
+        self.assertTrue(self.can_reach_location("M208 (108): Forestlore"))
+        self.assertBeatable(True)
+
+    def test_a_lambda_statue_waits_for_its_server(self) -> None:
+        statue = "Gott Statue: Nameless Seeker's Prairie"
+        self.collect_by_name(["Keyword: Nameless Seeker's Prairie"])
+        self.assertFalse(self.can_reach_location(statue))
+        self.collect_by_name(GOAL_NEEDS + ["Data Drain", "Keyword: Soaring Sky Bounded Abyss"])
+        self.assertTrue(self.can_reach_location(statue))
+
+
+class TestVol2Only(AuraTestBase):
+    options = {"volumes": "vol_2"}
+
+    def test_nothing_of_vol_1(self) -> None:
+        self.assertFalse([n for n in VOL2["locations"] if LOCATIONS[n] < 10000000])
+        self.assertNotIn(15, VOL2["keywords"])
+        self.assertNotIn("Member Address: BlackRose", VOL2["items"])
+
+    def test_data_drain_is_not_an_item(self) -> None:
+        names = {item.name for item in self.multiworld.itempool if item.player == self.player}
+        self.assertNotIn("Data Drain", names)
+        self.assertEqual(self.world.fill_slot_data()["data_drain"], 0)
+        self.assertTrue(self.can_reach_location("Data Drain 1 Time"))
+
+    def test_the_story_alone_wins(self) -> None:
+        self.collect_by_name(VOL2["goal_needs"][1:])
+        self.assertBeatable(False)
+        self.collect_by_name(VOL2["goal_needs"])
+        self.assertBeatable(True)
+
+    def test_quests_that_shuffling_would_stop_stay(self) -> None:
+        # (what an event gives, checks and takes back; and the statues whose treasure a quest wants)
+        for name in ("Paper Cloak", "Basin Shield", "Mad Opener", "Love Archery", "Demonic Sword"):
+            self.assertNotIn(name, ITEMS)
+        self.assertNotIn("M213 (113): Spark Sword (E)", LOCATIONS)
+        self.assertFalse({30000600, 30000630} & set(LOCATIONS.values()))
+        self.assertNotIn(15063, {v[0] for v in ITEMS.values()})  # the Spark Sword the event carries
+
+    def test_nothing_waits_for_the_last_event(self) -> None:
+        self.assertFalse([n for n in LOCATIONS if "(154): " in n or "(163): " in n])
+
+    def test_party_chatter_is_not_a_need(self) -> None:
+        # (events 105 and 114 say a line for whoever is there: nobody has to be)
+        self.assertFalse([n for n in VOL2["goal_needs"] if n.startswith("Member Address: ")])

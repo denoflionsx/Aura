@@ -2,9 +2,10 @@
 
 ## What does randomization do to this game?
 
-The items Vol. 1's events give you, its event areas' keywords, the member addresses
-its events give, its Gott Statues' fixed treasure and the chests of its event areas' dungeons are shuffled into the
-multiworld. When an event would hand you an item
+Aura plays Vol. 1 (Infection), Vol. 2 (Mutation), or both in a row: the Volumes option
+picks. The items the story and side quests give you, the event areas' keywords, the member
+addresses the events give, the Gott Statues' fixed treasure and the chests of the event
+areas' dungeons are shuffled into the multiworld. When an event would hand you an item
 or a keyword, it finds a check instead, and you receive whatever the multiworld puts
 there. Opening a Gott Statue in an event area finds a check too; it still gives you its
 two random items. Opening one of those chests finds a check instead of its item.
@@ -17,7 +18,7 @@ keyword you receive opens its area at the Chaos Gate. A member address you recei
 you invite that member; until it arrives, a story step that needs them in your party
 waits.
 
-With the Shuffle Data Drain option (on by default), the bracelet Aura's book gives Kite
+With the Shuffle Data Drain option (on by default; it does nothing with Vol. 2 alone), the bracelet Aura's book gives Kite
 in MG0150 comes without Data Drain: the "Data Drain" item teaches it, and the story
 after MG0150 expects it. With Progressive Sprint (on), two Progressive Sprint items let
 you run: press L3 (F on the keyboard) to turn it on or off, 1.3 times as fast with one
@@ -28,16 +29,20 @@ charms.
 
 ## What is the goal?
 
-Finish Vol. 1: reach its ending.
+Reach the ending of the last volume you play: Vol. 1's, or Vol. 2's with "Vol 1 and 2" or
+"Vol 2". With "Vol 1 and 2" the game goes on into Vol. 2 after Vol. 1's ending, in the same
+save. "Vol 2" is for a save that has finished Vol. 1.
 
 ## Which items can be in another player's world?
 
-Key items (including Virus Cores M, O and T), books and equipment that Vol. 1's
-story and side quests give you, the keywords of its event areas (except the
-tutorial's), the member addresses of BlackRose, Mistral, Piros, Sanjuro, Gardenia and
-Natsume, the fixed treasure of their Gott Statues, and the fixed items of their
+Key items (including Virus Cores M, O, P, Q and T), books and equipment that the story
+and side quests give you, the keywords of the event areas (Vol. 1's on the Delta server,
+except the tutorial's, and Vol. 2's), the member addresses of BlackRose, Mistral, Piros,
+Sanjuro, Gardenia and Natsume in Vol. 1 and of Nuke Usagimaru, Marlo, Rachel, Moonstone and
+Wiseman in Vol. 2, the fixed treasure of their Gott Statues, and the fixed items of their
 dungeons' chests. The remedies in Putrid Hot-blooded Scaffold's chests stay there
-(the story needs them in that area). Chests in ordinary areas, the statues' random
+(the story needs them in that area), and so do the Spark Sword Wiseman asks for, what
+Rachel's quest trades and the Demonic Sword Sanjuro looks for. Chests in ordinary areas, the statues' random
 items and Data Drain drops are not shuffled in this version. With the options on, so
 are Data Drain itself, Progressive Sprint and traps.
 

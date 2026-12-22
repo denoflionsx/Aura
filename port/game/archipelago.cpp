@@ -59,7 +59,7 @@ extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 
 namespace {
 
-constexpr int kVol1Ending = 31;
+constexpr int kVol1Ending = 31;             // (the goal of a save bound before it kept its ending)
 constexpr int kKeywords = 16;               // the keywords' item and location category
 constexpr int kMembers = 17;                // the member addresses' item and location category
 constexpr int kAbilities = 18;              // items: Data Drain (0), Progressive Sprint (1)
@@ -153,6 +153,9 @@ bool attach()
     }
     auto& ap = saveExt.archipelago;
     ap.drainShuffled = imoq_ap_slot_int("data_drain", 0) ? 1 : 0;
+    if (int ending = imoq_ap_ending_group(); ending > 0) {
+        ap.ending = static_cast<unsigned>(ending);
+    }
     for (int i = 0; i < ap.kBases; i++) { // (the milestones count from here)
         if (ap.bases[i] == ap.kUnset) {
             ap.bases[i] = static_cast<unsigned>(std::max(0, kMilestoneKinds[i].count()));
@@ -362,8 +365,10 @@ void PC_ApEnding(int grp)
     if (!bound()) {
         return;
     }
-    int ending = imoq_ap_ending_group();
-    if (grp != (ending >= 0 ? ending : kVol1Ending)) {
+    attach();
+    int ending = saveExt.archipelago.ending ? static_cast<int>(saveExt.archipelago.ending) : kVol1Ending;
+    if (grp != ending) {
+        ps2_log("[archipelago] ending %d reached; the goal is ending %d", grp, ending);
         return;
     }
     saveExt.archipelago.goal = true;

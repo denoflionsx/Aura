@@ -1,26 +1,27 @@
-"""Aura: the .hack PC port's Archipelago world. Vol. 1.
+"""Aura: the .hack PC port's Archipelago world. Vols. 1 and 2.
 
-Shuffled: the items Vol. 1's events give the player, the Delta server's area
-keywords (the tutorial's stay), and the Gott Statue treasure of each event area's
-dungeon. Logic follows the event chain: an event's gifts need the keyword of every
-area the story enters before it, and the virus cores of the protected ones; a
-statue needs its area's keyword and cores. Options add Data Drain (held back from
+The Volumes option picks what a slot plays (data.py's SETS): Vol. 1, both, or Vol. 2
+alone. Shuffled: the items the volumes' events give the player, their event areas'
+keywords (the tutorial's stay) and member addresses, and their dungeons' Gott Statues
+and chests. Logic follows the event chain: an event's gifts need the keyword of every
+area the story enters before it, and the virus cores of the protected ones (gates use
+them up, so a later one can need a second); a statue or chest needs its area's keyword
+and cores, and the story up to where its server opens. Options add Data Drain (held back from
 the bracelet's event: everything after it needs it), Progressive Sprint and traps.
 The game data comes from data.py, which archipelago/export_world.py writes.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 
 from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
-from Options import DefaultOnToggle, PerGameCommonOptions, Range
+from Options import Choice, DefaultOnToggle, PerGameCommonOptions, Range
 from worlds.AutoWorld import WebWorld, World
 
-from .data import (DRAIN_GROUPS, ENDING_GROUP, FILLER, FILLER_ID, FILLERS, GOAL_NEEDS, ITEMS, KEYWORD_CODES,
-                   LOCATIONS, MEMBER_CODES, VOLUME)
+from .data import FILLER, FILLER_ID, FILLERS, ITEMS, LOCATIONS, SETS
 
 GAME = "Aura"
 VICTORY = "Victory"
-VICTORY_LOCATION = f"Vol. {VOLUME} ending"
 
 # Abilities (category 18) and traps (category 19): the game's client knows these ids.
 DATA_DRAIN = "Data Drain"
@@ -28,7 +29,6 @@ SPRINT = "Progressive Sprint"
 ABILITIES = {DATA_DRAIN: 18001, SPRINT: 18002}
 TRAPS = {"Poison Trap": 19001, "Paralysis Trap": 19002, "Slow Trap": 19003, "Sleep Trap": 19004,
          "Confusion Trap": 19005, "Curse Trap": 19006}
-DRAIN_MILESTONES = range(34000000, 35000000)
 
 CLASSIFICATION = {
     "progression": ItemClassification.progression,
@@ -45,9 +45,22 @@ class AuraLocation(Location):
     game = GAME
 
 
+class Volumes(Choice):
+    """Which volumes this slot plays; the last one's ending is the goal.
+    Vol 1: from a new game, or a save in Vol. 1.
+    Vol 1 and 2: the same, and on through Vol. 2.
+    Vol 2: Vol. 2's checks and items only, for a save that has finished Vol. 1."""
+    display_name = "Volumes"
+    option_vol_1 = 0
+    option_vol_1_and_2 = 1
+    option_vol_2 = 2
+    default = 0
+
+
 class ShuffleDataDrain(DefaultOnToggle):
     """The bracelet's event (MG0150) gives Kite no Data Drain: it's an item somewhere in the
-    multiworld, and everything after that event needs it."""
+    multiworld, and everything after that event needs it. It does nothing with Vol. 2 alone:
+    Kite has Data Drain by then."""
     display_name = "Shuffle Data Drain"
 
 
@@ -68,6 +81,7 @@ class TrapPercentage(Range):
 
 @dataclass
 class AuraOptions(PerGameCommonOptions):
+    volumes: Volumes
     shuffle_data_drain: ShuffleDataDrain
     progressive_sprint: ProgressiveSprint
     trap_percentage: TrapPercentage
@@ -99,7 +113,7 @@ class AuraWorld(World):
 
     item_name_to_id = ({name: v[0] for name, v in ITEMS.items()} | {FILLER: FILLER_ID}
                        | {name: v[0] for name, v in FILLERS.items()} | ABILITIES | TRAPS)
-    location_name_to_id = {name: v[0] for name, v in LOCATIONS.items()}
+    location_name_to_id = dict(LOCATIONS)
     item_name_groups = {
         "Virus Cores": {name for name in ITEMS if name.startswith("Virus Core")},
         "Keywords": {name for name in ITEMS if name.startswith("Keyword: ")},
@@ -110,14 +124,30 @@ class AuraWorld(World):
     location_name_groups = {
         "Gott Statues": {name for name in LOCATIONS if name.startswith("Gott Statue: ")},
         "Chests": {name for name in LOCATIONS if name.startswith("Chest ")},
-        "Milestones": {name for name, (id, _, _) in LOCATIONS.items() if 32000000 <= id < 40000000},
+        "Milestones": {name for name, id in LOCATIONS.items() if 32000000 <= id < 40000000},
         "Keywords": {name for name in LOCATIONS if ": Keyword: " in name},
         "Member Addresses": {name for name in LOCATIONS if ": Member Address: " in name},
     }
 
+    @property
+    def set(self) -> dict:
+        """What this slot's volumes hold (data.py)."""
+        return SETS[self.options.volumes.current_key]
+
+    @property
+    def drain(self) -> bool:
+        """Whether Data Drain is an item: the option, where the bracelet's event is played."""
+        return bool(self.options.shuffle_data_drain) and self.set["drain"]
+
+    @property
+    def goal_name(self) -> str:
+        return f"Vol. {self.set['ending'] // 100 + 1} ending"
+
     def create_item(self, name: str) -> AuraItem:
         if name in ITEMS:
-            kind = CLASSIFICATION[ITEMS[name][3]]
+            # (an item of another set can still come from start_inventory or an item link)
+            tables = [self.set["items"]] + [s["items"] for s in SETS.values()]
+            kind = CLASSIFICATION[next(t[name][1] for t in tables if name in t)]
         elif name == DATA_DRAIN:
             kind = ItemClassification.progression
         elif name == SPRINT:
@@ -136,40 +166,46 @@ class AuraWorld(World):
 
     def create_regions(self) -> None:
         menu = Region(self.origin_region_name, self.player, self.multiworld)
-        for name, (id, _, _) in LOCATIONS.items():
-            menu.locations.append(AuraLocation(self.player, name, id, menu))
-        ending = AuraLocation(self.player, VICTORY_LOCATION, None, menu)
+        for name in self.set["locations"]:
+            menu.locations.append(AuraLocation(self.player, name, LOCATIONS[name], menu))
+        ending = AuraLocation(self.player, self.goal_name, None, menu)
         ending.place_locked_item(AuraItem(VICTORY, ItemClassification.progression, None, self.player))
         menu.locations.append(ending)
         self.multiworld.regions.append(menu)
 
     def create_items(self) -> None:
-        pool = [self.create_item(name) for name, (_, _, count, _) in ITEMS.items() for _ in range(count)]
-        if self.options.shuffle_data_drain:
+        pool = [self.create_item(name) for name, (count, _) in self.set["items"].items()
+                for _ in range(count)]
+        if self.drain:
             pool.append(self.create_item(DATA_DRAIN))
         if self.options.progressive_sprint:
             pool += [self.create_item(SPRINT) for _ in range(2)]
         # (statues whose treasure the game rolls, and the rest: filler and traps)
-        pool += [self.create_item(self.get_filler_item_name()) for _ in range(len(LOCATIONS) - len(pool))]
+        pool += [self.create_item(self.get_filler_item_name())
+                 for _ in range(len(self.set["locations"]) - len(pool))]
         self.multiworld.itempool += pool
 
     def set_rules(self) -> None:
         player = self.player
-        drain = bool(self.options.shuffle_data_drain)
-        for name, (id, group, needs) in LOCATIONS.items():
-            if drain and (group in DRAIN_GROUPS or id in DRAIN_MILESTONES):
-                needs = needs + [DATA_DRAIN]
-            if needs:
-                self.multiworld.get_location(name, player).access_rule = \
-                    lambda state, needs=tuple(needs): state.has_all(needs, player)
-        goal = GOAL_NEEDS + ([DATA_DRAIN] if drain and ENDING_GROUP in DRAIN_GROUPS else [])
-        self.multiworld.get_location(VICTORY_LOCATION, player).access_rule = \
-            lambda state: state.has_all(goal, player)
+
+        def rule(needs: list, after_drain: bool):
+            counts = Counter(needs)  # (an item needed twice is listed twice)
+            if after_drain and self.drain:
+                counts[DATA_DRAIN] = 1
+            return lambda state: state.has_all_counts(counts, player)
+
+        for name, (after_drain, needs) in self.set["locations"].items():
+            if needs or after_drain:
+                self.multiworld.get_location(name, player).access_rule = rule(needs, after_drain)
+        # (every ending comes after the bracelet's event)
+        self.multiworld.get_location(self.goal_name, player).access_rule = rule(self.set["goal_needs"], True)
         self.multiworld.completion_condition[player] = lambda state: state.has(VICTORY, player)
 
     def fill_slot_data(self) -> dict:
         # The game works out location ids from its own numbers (see export_world.py);
         # this tells it which volume's ending is the goal and which areas' keywords it
         # holds back (they come from the room instead).
-        return {"volume": VOLUME, "ending_group": ENDING_GROUP, "keywords": KEYWORD_CODES, "members": MEMBER_CODES,
-                "data_drain": int(bool(self.options.shuffle_data_drain)), "data_version": 4}
+        ending = self.set["ending"]
+        return {"volume": ending // 100 + 1, "volumes": self.options.volumes.current_key, "ending_group": ending,
+                "keywords": self.set["keywords"], "members": self.set["members"],
+                "data_drain": int(self.drain), "data_version": 5}

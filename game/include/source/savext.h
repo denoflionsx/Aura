@@ -88,6 +88,9 @@ public:
         // the Progressive Sprint items received (0-2). Kept so they hold while not connected.
         unsigned int drainShuffled = 0;
         unsigned int sprint = 0;
+        // The goal: the event group of the ending the room asks for (31, Vol. 1's; 116, Vol. 2's).
+        // Kept so another volume's ending isn't taken for it while not connected. 0: not known.
+        unsigned int ending = 0;
     };
     Archipelago archipelago;
 

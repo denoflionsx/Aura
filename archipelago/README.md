@@ -3,13 +3,32 @@
 New here? Start with [DEVELOPERS.md](DEVELOPERS.md): status, how the pieces fit, the
 logic, protocol support and what's not verified. This page is the detailed reference.
 
-`aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vol. 1. Shuffled:
-the items Vol. 1's events give the player, the keywords of its event areas, the member
-addresses its events give, the fixed treasure of their Gott Statues, their dungeons'
+`aura/` is Aura's [Archipelago](https://archipelago.gg) world, for Vols. 1 and 2. Shuffled:
+the items the volumes' events give the player, the keywords of their event areas, the member
+addresses their events give, the fixed treasure of their Gott Statues, their dungeons'
 chests, and milestones; options add Data Drain itself, Progressive Sprint and traps.
 The statues' random items, the chests of ordinary areas (but for the milestones they
 count toward) and Data Drain's drops stay as they are.
 
+- The `volumes` option picks what a slot plays (`SETS` in `data.py`), the last volume's ending
+  being the goal:
+  - `vol_1` (the default): from a new game or a save in Vol. 1. The goal is event 31.
+  - `vol_1_and_2`: on through Vol. 2, in the same save. The goal is event 116; Vol. 1's
+    ending is played on the way.
+  - `vol_2`: Vol. 2's checks and items only, for a save that has finished Vol. 1. Vol. 1's
+    keywords, addresses and Data Drain aren't items: the save has them.
+- Some things stay where the game puts them, because shuffling could stop a quest for good:
+  what an event gives, checks for and takes back itself (the Spark Sword Wiseman asks for,
+  the trades of Rachel's quest but the last), and the statues whose treasure a quest wants
+  (Collapsed Pagan Remains, Bitter Hot-blooded Sand Trap).
+- What waits for a volume's last event isn't a location when that volume is the last one
+  played: its ending starts by itself at the next desktop (event 62 for `vol_1`; 154 and
+  163 for `vol_2` and `vol_1_and_2`).
+- A gate uses up the virus cores it takes, so an area needs as many of a core as events have
+  given by then: with both volumes, Resurrecting Confused Judgment needs both Virus Cores M.
+  (The rest of what gates take comes from Data Drain, as in the game.)
+- Vol. 2's statues and chests also need the story up to the event that opens their server:
+  101 for the Theta server's, 103 for the Lambda server's.
 - A keyword is an item ("Keyword: Hidden Forbidden Holy Ground", one per area an event
   shows with its "got keyword" window, the tutorial's area excepted): the event that
   would show it finds a check instead, and the area opens when the item arrives. An
@@ -19,7 +38,8 @@ count toward) and Data Drain's drops stay as they are.
   instead, and the member can be invited when the item arrives. The event's own call
   (0x51, 0x52: the member answers) still happens. Events check a member is in the party
   (if 0x17, 0x19) before going on, so the steps after such a check, and the events after
-  that one, need the address. Steps after a check that the player holds an item (if 0x21:
+  that one, need the address. It counts only where the event also has a step for when the
+  member is absent (if 0x18): others only pick who says a line. Steps after a check that the player holds an item (if 0x21:
   Sanjuro's Kotetsu Sword) need that item the same way.
 - Milestones are locations: "Open 5 Chests" (5, 10, 15, 20, 30, 40, 50), "Open 1 Gott
   Statue" (1, 2, 3, 5, 8, 12), "Data Drain 1 Time" (1, 3, 5, 10, 15, 20), "Seal 10 Magic
@@ -141,6 +161,10 @@ A statue: `IMOQ_TEST_STATUE=CODE` (docs/testing.md) gates from town to event are
 goes to its statue room and opens the statue, for example with `--quick-start 1` and a
 save past G11; the log shows `area 14's Gott Statue is location 30000140`.
 `IMOQ_TEST_CHEST=CODE` does the same for the area's first chest (`area 14's chest 1 is
-location 31014000`). Event areas match only on their own server: a save past Vol. 1's
+location 31014000`). For Vol. 2, a Vol. 2-only room and a kept Vol. 2 save: `--from 113 --to 116` from the
+save after 112 plays to the goal, with `goal_needs` (`SETS["vol_2"]` in `data.py`) in the
+slot's `start_inventory`. From the save after 29, `--from 30 --to 102` with a room of both
+volumes takes a bound save across the volume change.
+Event areas match only on their own server: a save past Vol. 1's
 Δ server areas gates to ordinary areas with those words. A kept save bound to an older
 room can be freed by cutting its `dhext` file at the `AP01` section.

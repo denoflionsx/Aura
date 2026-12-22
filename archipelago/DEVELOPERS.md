@@ -2,7 +2,8 @@
 
 This page is the starting point for working on Aura's Archipelago support. Aura is a
 source port of the four US PlayStation 2 *.hack* games (see the [repository
-README](../README.md)). The Archipelago world covers **Vol. 1, Infection**. Each part
+README](../README.md)). The Archipelago world covers **Vol. 1, Infection**, and
+**Vol. 2, Mutation**: the Volumes option picks Vol. 1, both, or Vol. 2 alone. Each part
 links on to the page with the details: [README.md](README.md) for this folder,
 [en_Aura.md](aura/docs/en_Aura.md) for players and [setup_en.md](aura/docs/setup_en.md)
 for setup.
@@ -18,7 +19,7 @@ for setup.
 - **Game name:** the world's game is called "Aura", the project's public name, not
   ".hack//Infection". This is a deliberate choice: the world plays Aura's own build, not
   the PS2 disc.
-- **Tests:** the world's 66 tests pass, seeds generate, and each feature below was tested
+- **Tests:** the world's 88 tests pass, seeds generate, and each feature below was tested
   live against a local room with the Windows build (see "Testing" in
   [README.md](README.md)). Gaps are listed under "Not verified yet".
 
@@ -27,7 +28,7 @@ for setup.
 | Part | Where | What it does |
 |---|---|---|
 | The world | [aura/](aura/) | Options, the item pool, logic, tests and the two web pages. |
-| Game data | [aura/data.py](aura/data.py) | Generated; don't edit it by hand. It holds items, locations with what each needs, filler weights, and the events after Data Drain. |
+| Game data | [aura/data.py](aura/data.py) | Generated; don't edit it by hand. It holds the items, locations and filler weights, and for each choice of volumes (`SETS`) its pool, what each location needs, and the goal. |
 | Exporter | [export_world.py](export_world.py) | Writes `data.py` from the game's own data (see "Regenerating the data"). |
 | Packer | [build_apworld.py](build_apworld.py) | Builds `archipelago/build/aura.apworld`. |
 | Connection | [port/net/archipelago.cpp](../port/net/archipelago.cpp), [port/net/tls.cpp](../port/net/tls.cpp) | The WebSocket client and the protocol, on a thread of its own. It handles `wss://` and compression, uses the browser's socket in the web build, and holds the PC Settings > Archipelago page. |
@@ -36,21 +37,32 @@ for setup.
 
 ## What's shuffled
 
-- **Items (about 50):**
-  - Every item Vol. 1's events give the player: key items including Virus Cores M, O and
-    T, books and equipment.
-  - The keywords of the event areas, except the tutorial's.
-  - Six member addresses: BlackRose, Mistral, Piros, Sanjuro, Gardenia and Natsume.
+The Volumes option decides how much:
+
+| Volumes | Items in the pool, before filler and abilities | Locations | Goal |
+|---|---|---|---|
+| Vol. 1 (default) | 47 | 110 | Vol. 1's ending |
+| Vol. 1 and 2 | 198 | 310 | Vol. 2's ending |
+| Vol. 2 | 147 | 221 | Vol. 2's ending |
+
+- **Items:**
+  - Every item the events give the player: key items including the virus cores, books and
+    equipment. A few that a quest hands over and takes back itself stay
+    ([README.md](README.md) lists them).
+  - The keywords of the event areas: Vol. 1's Delta server ones except the tutorial's, and
+    Vol. 2's.
+  - Member addresses: BlackRose, Mistral, Piros, Sanjuro, Gardenia and Natsume in Vol. 1;
+    Nuke Usagimaru, Marlo, Rachel, Moonstone and Wiseman in Vol. 2.
   - The fixed treasure of the event areas' Gott Statues and chests.
-  - With the options on: Data Drain and two Progressive Sprints.
+  - With the options on: Data Drain (not with Vol. 2 alone) and two Progressive Sprints.
   - The rest is weighted filler or traps.
-- **Locations (116):**
+- **Locations:**
   - The event gifts, keywords and member addresses those events would give.
   - The event areas' Gott Statues and dungeon chests.
   - Milestones: chests and statues opened, Data Drains, magic portals sealed and areas
     gated to, counted from when the save joins the room.
-  - The goal is a locked event location: Vol. 1's ending.
-- **Options:** Shuffle Data Drain (on), Progressive Sprint (on) and Trap Percentage (10).
+  - The goal is a locked event location: the last volume's ending.
+- **Options:** Volumes (Vol. 1), Shuffle Data Drain (on), Progressive Sprint (on) and Trap Percentage (10).
   [README.md](README.md) explains what each does in the game.
 
 Ids are worked out from the game's own numbers, so the client needs no table and ids stay
@@ -64,18 +76,22 @@ event scripts and follows the event chain, where an event needs the events befor
 
 - **An event location needs:**
   - the keyword of every area the story enters up to it;
-  - the virus cores of the protected areas among those;
-  - the addresses of members a step checks are in the party (event condition 0x17 or 0x19);
+  - the virus cores of the protected areas among those. Gates use cores up, so with both
+    volumes the second gate that takes Virus Core M needs both of them;
+  - the addresses of members a step checks are in the party (event condition 0x17 or 0x19, with an
+    absent case, 0x18);
   - items a step checks the player holds (condition 0x21, for example Sanjuro's Kotetsu
     Sword).
-- **A statue or chest needs** its area's keyword and cores.
+- **A statue or chest needs** its area's keyword and cores and, in Vol. 2, the story up to
+  the event that opens its server.
 - **Ordinary areas** need nothing: they're open from the Chaos Gate.
 - **With Data Drain shuffled,** every event after MG0150 (G11, the bracelet's event) needs
   the Data Drain item, and so do the goal and the Data Drain milestones. This is cautious
   on purpose: the story's data-bug bosses need it, but some side quests after G11 likely
   don't.
-- **Missable quests:** Vol. 1 locations past the ending can't be reached, because the game
-  moves on to Vol. 2, so they aren't locations.
+- **After the last boss:** the ending plays by itself at the next desktop, so a quest that
+  waits for the last volume's last event can't be played before the goal, and isn't a
+  location.
 
 ## The client and the protocol
 
@@ -160,9 +176,8 @@ or one they join. A server checks what players gain in its fields, and knows not
 ## Not verified yet
 
 - More than one Archipelago player in the same party.
-
-- Saving and reloading a save that holds the newest AP01 fields (milestone bases, Data
-  Drain and Sprint).
+- Vol. 2's events 104 to 112 against a room, and most of its side quests: 101 to 103, 113
+  to the ending, 155 and 157 were played.
 - Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
   game's log.
 - A story step actually waiting for a missing member address in play.
@@ -171,8 +186,10 @@ or one they join. A server checks what players gain in its fields, and knows not
 
 ## Ideas not done
 
-- Volumes 2-4. Each needs its own exported data and a way to handle the volume change:
-  some Vol. 2 and 3 quests are lost when the game moves to the next volume.
+- Volumes 3 and 4. The exporter's `SETS`, `SERVERS` and `OPENERS` are where a volume goes.
+  Vol. 4's event numbers (300 and up) would run into the statues' location ids, so its
+  events need another base. Some Vol. 2 and 3 quests are lost when the game moves on to the
+  next volume (events 165-168 and 265), which matters once a later volume follows.
 - Per-monster kill or drain checks, from the save's `enemyKillCount`.
 - Shop slots.
 - DeathLink.
