@@ -15,6 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Gott Statue items are rolled for on servers. Quest items go to each member on the quest.
 - Hosted games run on a server. Hosting starts from a town. Servers can update themselves (update auto).
 - Fixed: the ghost town's portal (SERVER2), unseen portals on dungeon floors gone back to, and stories with your own saves on servers.
+- Fixed: hits on running enemies, such as the goblins, not counting on servers.
 - Fixed: members stuck on a black screen or sent to another field when following the leader.
 - Fixed: the screen staying dark after using a book from Obsidian.
 - Fixed: mod windows leaving out some storage items, party members and portraits.
