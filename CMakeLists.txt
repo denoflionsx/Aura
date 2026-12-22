@@ -156,7 +156,7 @@ foreach(glb IN LISTS IMOQ_HOLIDAY_GLBS)
     list(APPEND IMOQ_PS2_SOURCES "${IMOQ_HOLIDAY_CPP}")
 endforeach()
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 function(embed_language_data name)
     set(output "${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.cpp")
     set(embed "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_languages.py")
@@ -206,7 +206,25 @@ if(TARGET imoq_miniz)
     target_link_libraries(ps2rt PUBLIC imoq_miniz)
     # The asset tree (milestone 7): the decomp's tools/assets ported (port/assets/).
     file(GLOB IMOQ_ASSETS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/assets/*.cpp")
-    file(GLOB IMOQ_LANGUAGE_TEXT CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/*/*.json")
+    file(GLOB IMOQ_LANGUAGE_TEXT CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/lang/*/game.json" "${CMAKE_CURRENT_SOURCE_DIR}/lang/*/ui.json")
+    set(language_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    set(language_tool "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_language_tables.py")
+    set(decomp "${CMAKE_CURRENT_SOURCE_DIR}/IMOQ_Decomp")
+    if(NOT EXISTS "${decomp}/config/languages/discs.tsv")
+        message(FATAL_ERROR "Missing language offsets. Run git submodule update --init IMOQ_Decomp")
+    endif()
+    file(GLOB language_inputs CONFIGURE_DEPENDS "${decomp}/config/languages/*.tsv" "${decomp}/include/source/*_text.inc"
+        "${decomp}/src/source/*.cpp" "${IMOQ_GAME}/include/source/*_registry.inc" "${IMOQ_GAME}/include/source/*_text.inc" "${IMOQ_GAME}/src/source/*.cpp")
+    foreach(id pal french german italian spanish jp kr)
+        list(APPEND language_indexes "${language_dir}/${id}/index.json")
+    endforeach()
+    add_custom_command(OUTPUT ${language_indexes} "${language_dir}/language_codecs.inc"
+        COMMAND Python3::Interpreter "${language_tool}" --index "${language_dir}"
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_language_codecs.py" "${language_dir}/language_codecs.inc"
+        DEPENDS "${language_tool}" tools/gen_language_codecs.py tools/language_words.tsv ${language_inputs}
+            "${decomp}/include/source/namemsg.h" "${decomp}/config/language_credits.tsv" "${decomp}/tools/build_languages.py" "${decomp}/tools/discs.py" VERBATIM)
+    list(APPEND IMOQ_LANGUAGE_TEXT ${language_indexes})
+    target_include_directories(ps2rt PRIVATE "${language_dir}")
     embed_language_data(language_text ${IMOQ_LANGUAGE_TEXT})
     target_sources(ps2rt PRIVATE ${IMOQ_ASSETS_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/generated/language_text.cpp")
     target_compile_definitions(ps2rt PUBLIC IMOQ_HAVE_ASSETS=1)

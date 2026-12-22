@@ -22,6 +22,7 @@ std::map<std::string, std::string> g_values;
 std::map<std::string, std::string> g_paths;
 std::atomic<bool> g_restart { false };
 std::atomic<bool> g_quit { false };
+std::atomic<bool> gLanguageDiscsPending { false };
 bool (*g_opener)(const std::string&) = nullptr;
 
 std::filesystem::path Config_Path()
@@ -196,6 +197,34 @@ std::string language_discs_marker()
 {
     std::string f = path("folder");
     return f.empty() ? std::string() : (std::filesystem::u8path(f) / "languages" / "choose.txt").u8string();
+}
+
+bool Language_Discs_Pending()
+{
+    return gLanguageDiscsPending.load();
+}
+
+bool Set_Language_Discs_Pending(bool pending)
+{
+    const auto marker = std::filesystem::u8path(language_discs_marker());
+    if (marker.empty()) {
+        return false;
+    }
+    std::error_code error;
+    if (pending) {
+        std::filesystem::create_directories(marker.parent_path(), error);
+        if (error || !std::ofstream(marker)) {
+            return false;
+        }
+    }
+    else {
+        std::filesystem::remove(marker, error);
+        if (error) {
+            return false;
+        }
+    }
+    gLanguageDiscsPending.store(pending);
+    return true;
 }
 
 void request_restart()

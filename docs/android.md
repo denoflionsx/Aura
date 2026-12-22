@@ -69,8 +69,8 @@ Choose the four disc images from one region (US, PAL, JP or KR) in Android's fil
 Select them together or one by one from the phone or a USB drive. Allow 7.5 GB of free space
 in addition to the images. Keep Aura open during setup. Afterward you can remove the images.
 
-All original text is included. Under **PC Settings → Game**, choose **Language** to switch
-languages or **Language discs** to import another region's artwork on the next start.
+Under **PC Settings → Game**, choose **Language** to switch languages or
+**Language discs** to import another region's text and artwork on the next start.
 You can also switch languages from **☰ → Game → Language**.
 
 With less space, or a computer's Aura already set up, copy its `base.zip` instead. Start the app

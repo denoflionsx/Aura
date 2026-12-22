@@ -18,8 +18,8 @@ If you pass multiple complete sets on the first run, Aura builds `base.zip` from
 available region in the order US, PAL, KR, JP. The base determines the default artwork and
 voice options. The Japanese discs have Japanese voices only.
 
-All original text is available immediately, including separate US and PAL English.
-Additional sets supply [localized artwork](translations.md). When artwork is missing,
+Setup extracts your region's text. US English is always available.
+Additional sets supply [text and artwork](translations.md). When artwork is missing,
 Aura keeps the base textures. The browser and native builds use the same `base.zip`.
 
 ## Saves

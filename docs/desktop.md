@@ -21,7 +21,7 @@ settings in `imoq.ini`. See [the web build](web.md) for browser storage and cont
 Switch fullscreen with **Alt+Enter** or the **Display** page. These **Game** page settings, among others, apply at once.
 
 - **Language** switches text and available artwork. The SDL toolbar also has **Game → Language**.
-  To import more [localized artwork](translations.md), select **Language discs** and restart.
+  To import more [text and artwork](translations.md), select **Language discs** and restart.
 - **Quick pickup** skips confirmation for items that fit in the bag, Data Drain's included.
 - **Party orders** keeps skill orders between fights and areas by default. Select **Original** to let them expire.
 - **Auto-attack** set to **Hold attack** keeps Kite attacking an enemy in reach for as long as you hold the attack button.

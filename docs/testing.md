@@ -219,7 +219,7 @@ folder with its own `imoq.ini`. Check the file afterwards: comments and other li
 
 ### Languages
 
-Test each regional base alone. With no added sets, `--language french` must show French text and the base artwork. Add a complete PAL set, relaunch and check that `languages/artwork.zip` keeps the French pictures after the discs are removed. Re-importing the same discs should leave the cache unchanged.
+Test each regional base alone. With only a US base, `--language french` should fall back to English. Add a complete PAL set, relaunch and check that `languages/artwork.zip` keeps the French text and pictures after the discs are removed. Re-importing the same discs should leave the cache unchanged.
 
 - Switch while the title is on screen with `IMOQ_INPUT=650:lang=french,900:lang=korean,1150:lang=english`. Check the labels at 800, 1050 and 1300 and confirm each switch in `imoq.log`.
 - Check a mod's own `textures/title1.ccs`, a mod that borrows another language's pictures and a text-only mod. Switching back should restore the previous pictures and labels.
@@ -230,7 +230,7 @@ Test each regional base alone. With no added sets, `--language french` must show
   2500:start,2700:start,3200:cross,3600:cross,3900:cross,4200:cross`, the grid up at 4300.
 - Party chat: `IMOQ_TEST_GATE=0,13,28 IMOQ_TEST_PARTY_ADD=1 --debug-auto-text`.
 
-Verify the retail catalogs with `python tools/gen_language_tables.py /path/to/discs --check`. The disc-free `glyph_test` covers encoding, control codes and the fallback font. See [translations](translations.md) for the asset generators and mod format.
+Run `language_test /path/to/discs` with all regional sets in a clean build to check the imported catalogs and glyphs. Verify the cache with `python tools/gen_language_tables.py /path/to/discs --check /path/to/languages/artwork.zip`. The disc-free `glyph_test` covers encoding, control codes and the fallback font. See [translations](translations.md) for the asset generators and mod format.
 
 ### Holiday decorations
 

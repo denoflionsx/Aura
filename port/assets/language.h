@@ -12,7 +12,7 @@ struct PcTextField;
 namespace assets {
 
 std::string language_text(std::string_view id, std::string_view table);
-void language_prepare(const std::vector<std::string>& discs);
+bool language_prepare(const std::vector<std::string>& discs);
 void language_start(const std::string& name, void (*refresh)());
 struct LanguageOption {
     const std::string& id;

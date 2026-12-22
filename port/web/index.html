@@ -216,6 +216,14 @@
             <span class="hint" id="base-hint">Aura reads your files locally. Building game data from the Infection, Mutation, Outbreak and Quarantine ISOs
                 takes a few minutes and uses about 6.5 GB of browser storage.</span>
         </label>
+        <div class="field" id="language-field" hidden>
+            <label for="language-discs">Add language discs (optional)</label>
+            <div class="row">
+                <input type="file" id="language-discs" accept=".iso" multiple>
+                <button class="quiet" id="language-clear" hidden>Clear</button>
+            </div>
+            <span class="hint" id="language-hint">Select all four ISOs per region. Aura keeps the text and artwork in this browser and leaves your base.zip unchanged.</span>
+        </div>
         <div id="saves-kept" class="row" hidden>
             <span>Saves in this browser (<span id="saves-count"></span>)</span>
             <button class="quiet" id="saves-download">Download saves</button>
@@ -327,7 +335,7 @@ function chosenData() {
         return { base: zips[0], isos: [] };
     }
     if (isos.length && isos.length === files.length) {
-        return { base: null, isos, short: isos.length < 4 };
+        return { base: null, isos };
     }
     return { base: null, isos: [], mixed: files.length > 0 };
 }
@@ -335,20 +343,32 @@ let storedBytes = 0;
 let starting = false;
 const BASE_TITLE = $('base-title').textContent;
 const BASE_HINT = $('base-hint').textContent;
+const LANGUAGE_HINT = $('language-hint').textContent;
 function updateStart() {
     const c = chosenData();
     let hint = '';
     if (c.mixed) {
         hint = 'Select one ZIP or all four ISOs.';
-    } else if (c.short) {
-        hint = `${c.isos.length} of 4 ISOs selected. Choose all four together.`;
+    } else if (c.isos.length % 4) {
+        hint = `${c.isos.length} ISOs selected. Choose all four volumes for each region.`;
     }
     $('base-hint').dataset.warn = hint ? '1' : '';
     $('base-hint').textContent = hint || BASE_HINT;
-    const ready = baseUrl || c.base || c.isos.length >= 4 || (storedBytes && !c.mixed && !c.short);
-    $('start').disabled = !self.crossOriginIsolated || !ready || starting;
+    const haveBase = baseUrl || c.base || (storedBytes && !$('base').files.length);
+    $('language-field').hidden = !haveBase;
+    const discs = haveBase ? [...$('language-discs').files] : [];
+    const invalid = discs.length % 4 !== 0 || discs.some(file => !/\.iso$/i.test(file.name));
+    $('language-clear').hidden = !discs.length;
+    $('language-hint').dataset.warn = invalid ? '1' : '';
+    $('language-hint').textContent = invalid ? 'Choose four ISO files for each region or clear the selection.' : LANGUAGE_HINT;
+    $('start').disabled = !self.crossOriginIsolated || !(haveBase || c.isos.length) || !!hint || invalid || starting;
 }
 $('base').addEventListener('change', updateStart);
+$('language-discs').addEventListener('change', updateStart);
+$('language-clear').addEventListener('click', () => {
+    $('language-discs').value = '';
+    updateStart();
+});
 
 // Read the active OPFS slot written by boot.js.
 async function readStored() {
@@ -818,12 +838,13 @@ $('start').addEventListener('click', async () => {
     const chosen = baseUrl ? { base: null, isos: [] } : chosenData();
     const baseFile = chosen.base;
     const isos = chosen.isos.length >= 4 ? chosen.isos : [];
+    const languageDiscs = isos.length ? [] : [...$('language-discs').files];
     if ($('start').disabled) {
         return;
     }
     starting = true;
     updateStart();
-    if (isos.length && navigator.storage && navigator.storage.persist) {
+    if ((isos.length || languageDiscs.length) && navigator.storage && navigator.storage.persist) {
         navigator.storage.persist().then(ok => addLog('[web] persistent storage: ' + (ok ? 'granted' : 'unavailable'))).catch(e => addLog(e.message));
     }
     // Request folder access while the click is still active.
@@ -850,7 +871,7 @@ $('start').addEventListener('click', async () => {
     $('bar').style.display = 'flex';
     $('status-setup').style.display = 'none';
     createAudio();
-    launch({ base: baseFile, baseUrl, isos, memcard, mods, args, useGpu: params.get('gpu') !== '0' });
+    launch({ base: baseFile, baseUrl, isos, languageDiscs, memcard, mods, args, useGpu: params.get('gpu') !== '0' });
     requestAnimationFrame(pollPad);
 });
 

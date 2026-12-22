@@ -54,8 +54,10 @@ IMOQ_MEMCARD=/path/to/memcard node build/web-node/imoq.js --base /path/to/base.z
 - Select a `base.zip` or all four ISOs together. A selected `base.zip` is
   read in slices. When you choose ISOs, Aura builds and stores the archive in
   the browser's origin-private filesystem. Allow 7.6 GB for setup.
-- Switch between all original text languages under **PC Settings → Game → Language**.
-  For additional artwork, include another region's complete set of ISOs in the selection.
+- With a stored or selected `base.zip`, use **Add language discs** on the start
+  page and select all four ISOs for each additional region. Start the game to
+  import their text and artwork. The browser keeps them in IndexedDB for future
+  launches. Switch languages under **PC Settings → Game → Language**.
 - Saves and `imoq.ini` stay in IndexedDB. Import a memory card folder, a single
   save folder, or a ZIP containing either. Use **Download saves** to export
   the card. You can extract the ZIP into the native client's `memcard` folder.

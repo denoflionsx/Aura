@@ -138,7 +138,7 @@ void usage(const char* exe)
     std::fprintf(stderr,
         "usage: %s [--iso PATH] [--frames N] [--scale N] [--fullscreen] [--gs-backend NAME] [--ss N] [--gpu-scale N]\n"
         "  --iso PATH     a disc image (default: $IMOQ_ISO, then game.iso): read once, on first launch, to build the base\n"
-        "                 archive. Give all four volumes from a region (--iso each). Extra sets supply localized artwork.\n"
+        "                 archive. Give all four volumes from a region (--iso each). Extra sets supply text and artwork.\n"
         "  --base PATH    the game data archive (default: base.zip beside the executable; built from the disc when missing)\n"
         "  --from-iso     run from the disc image itself, without the archive\n"
         "  --mods DIR     the mods folder (default: mods/ beside the executable; its load_order.txt orders them)\n"
@@ -1231,14 +1231,18 @@ int main(int argc, char** argv)
             paths.push_back(args.iso);
         }
         std::error_code error;
+        bool importing = false;
         if (std::filesystem::remove(std::filesystem::u8path(host::config::language_discs_marker()), error)) {
             const auto extra = host::ask_disc_images({}, "", true);
+            importing = !extra.empty();
             paths.insert(paths.end(), extra.begin(), extra.end());
         }
-        busy("Reading language artwork", [&] {
-            assets::language_prepare(paths);
-            return 1;
+        const int imported = busy("Reading game text and artwork", [&] {
+            return assets::language_prepare(paths);
         });
+        if (importing && imported <= 0) {
+            host::show_error("Aura", "Some language files could not be imported. Check your discs and the languages folder. See imoq.log for details.");
+        }
     }
 #endif
     if (disc && (have_mods || !args.assets.empty())) {

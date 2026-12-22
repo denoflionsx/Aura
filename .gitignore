@@ -1,6 +1,8 @@
 # Game data: never commit copyrighted files
 *.iso
 iso/
+/lang/*/retail.json
+/languages/
 
 # Build output and local tools
 build/

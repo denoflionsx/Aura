@@ -1185,6 +1185,13 @@ void draw_menu()
                 }
                 ImGui::PopID();
             }
+#ifndef __EMSCRIPTEN__
+            ImGui::Separator();
+            bool pending = config::Language_Discs_Pending();
+            if (ImGui::MenuItem(TR("overlay.add_languages", "Import from discs on next launch"), nullptr, &pending)) {
+                config::Set_Language_Discs_Pending(pending);
+            }
+#endif
             ImGui::EndMenu();
         }
         ImGui::MenuItem(TR("overlay.mods", "Mods"), nullptr, &g_mods_visible);

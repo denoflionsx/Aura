@@ -62,6 +62,7 @@ bool g_setup_active = false;
 std::vector<std::string> g_setup_given; // (g_setup_mutex)
 int g_setup_slot = -1;                     // (g_setup_mutex: the row whose Choose button opened the dialog)
 char g_setup_paths[4][1024];
+std::map<std::string, std::vector<std::string>> gSetupQueued;
 std::string g_setup_why;
 int g_setup_result = 0;
 bool g_setup_optional = false;
@@ -676,11 +677,11 @@ void draw_setup()
     ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.7f, 0), ImGuiCond_Always);
     ImGui::Begin("##setup", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_optional ? "LANGUAGE ARTWORK" : "WELCOME TO THE WORLD");
+    ImGui::TextColored(rgb(0xFF9900), "%s", g_setup_optional ? "ADD LANGUAGES" : "WELCOME TO THE WORLD");
     ImGui::Separator();
     ImGui::TextWrapped("Choose one disc per volume, all from the same region (US, PAL, JP or KR).");
-    ImGui::TextWrapped("%s", g_setup_optional ? "Import the localized pictures from an additional set. Text is available without the discs."
-        : "Aura builds the game data once. After that, the disc images aren't needed to play.");
+    ImGui::TextWrapped("%s", g_setup_optional ? "Import game text and artwork from other regions. Your base.zip stays unchanged."
+        : "Aura builds the game data and imports this region's languages. You can add more later in Game > Language.");
     if (kPicker) {
         ImGui::TextWrapped("Choose them one by one, or all at once from any of the buttons. Keep Aura open while it builds.");
     }
@@ -694,6 +695,7 @@ void draw_setup()
     const char* choose = "Choose...";
     const char* hint = "the disc image's path (or drop the files on this window)";
     bool all = true;
+    bool empty = true;
     std::string region;
     for (int i = 0; i < 4; i++) {
         ImGui::PushID(i);
@@ -728,6 +730,7 @@ void draw_setup()
             region = disc.region;
         }
         const int v = disc.volume;
+        empty = empty && v == -2;
         all = all && v == i + 1 && region == disc.region;
         if (v == -2) {
             ImGui::TextDisabled("No disc image chosen yet.");
@@ -754,14 +757,39 @@ void draw_setup()
         ImGui::PopID();
     }
     ImGui::Spacing();
-    g_setup_ready = all;
-    ImGui::BeginDisabled(!all);
-    if (ImGui::Button(g_setup_optional ? "Import artwork" : "Build the game data")) {
+    if (!gSetupQueued.empty()) {
+        std::string regions;
+        for (const auto& entry : gSetupQueued) {
+            regions += " " + entry.first;
+        }
+        ImGui::Text("Queued%s", regions.c_str());
+        if (all && gSetupQueued.count(region)) {
+            ImGui::TextDisabled("This region is already in the list.");
+            all = false;
+        }
+    }
+    g_setup_ready = all || (empty && !gSetupQueued.empty());
+    ImGui::BeginDisabled(!g_setup_ready);
+    if (ImGui::Button(g_setup_optional ? "Import" : "Build the game data")) {
         g_setup_result = 1;
     }
     ImGui::EndDisabled();
+    if (g_setup_optional) {
+        ImGui::SameLine();
+        const bool clear = !all && !empty && !gSetupQueued.empty();
+        ImGui::BeginDisabled(!all && !clear);
+        if (ImGui::Button(clear ? "Clear selection" : "Add another set")) {
+            if (all) {
+                gSetupQueued[region].assign(std::begin(g_setup_paths), std::end(g_setup_paths));
+            }
+            for (auto& path : g_setup_paths) {
+                path[0] = 0;
+            }
+        }
+        ImGui::EndDisabled();
+    }
     ImGui::SameLine();
-    if (ImGui::Button(g_setup_optional ? "Skip" : "Quit")) {
+    if (ImGui::Button(g_setup_optional ? "Cancel" : "Quit")) {
         g_setup_result = -1;
     }
     ImGui::End();
@@ -820,10 +848,14 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, 
     run_setup(tried.data(), static_cast<int>(tried.size()), why);
     std::vector<std::string> out;
     if (g_setup_result > 0) {
-        for (int i = 0; i < 4; i++) {
-            out.push_back(g_setup_paths[i]);
+        for (const auto& entry : gSetupQueued) {
+            out.insert(out.end(), entry.second.begin(), entry.second.end());
+        }
+        if (g_setup_paths[0][0]) {
+            out.insert(out.end(), std::begin(g_setup_paths), std::end(g_setup_paths));
         }
     }
+    gSetupQueued.clear();
     return out;
 }
 

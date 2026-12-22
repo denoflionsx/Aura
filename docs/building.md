@@ -1,6 +1,6 @@
 # Building Aura
 
-Use Clang with C++20 support, CMake 3.24+, Ninja, Git and Python 3. The preset commands below run from the repository root.
+Use Clang with C++20 support, CMake 3.24+, Ninja, Git and Python 3.11+. The preset commands below run from the repository root.
 Each preset puts its output in `build/<preset>`. To use a directory you created yourself, run
 `cmake --preset linux -S .. -B . -DIMOQ_BUILD_GAME=ON` from `build/`, then `cmake --build .`.
 
@@ -136,8 +136,8 @@ build/linux/imoq --iso infection.iso --iso mutation.iso --iso outbreak.iso --iso
 
 Allow 7.5 GB of free space for setup. The first run builds `base.zip` beside the executable. With no `--iso` arguments, the setup screen can use `IMOQ_ISO` or `game.iso` as one of the discs. Use `--base PATH` for an existing archive, `--mods DIR` to choose a mod folder or `--no-mods` to disable mods. Saves live in `memcard/` unless you set `IMOQ_MEMCARD`. See `imoq --help` and the [environment reference](environment.md).
 
-All original text is included. Switch languages in **PC Settings → Game → Language** or **Game → Language** on the SDL toolbar.
-For another region's artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in PC Settings and restart.
+Switch languages in **PC Settings → Game → Language** or **Game → Language** on the SDL toolbar.
+For another region's text and artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in PC Settings and restart.
 See [Translations](translations.md).
 
 Options can also go in `imoq.ini` next to the executable. Pass `--config PATH` for another file. Command-line options take precedence.

@@ -1,6 +1,7 @@
 // See iso.h.
 #include "assets/iso.h"
 #include "assets/ccs.h"
+#include "assets/language_text.h"
 #include "ps2/ps2_log.h"
 
 #include "ps2/zip.h"
@@ -260,7 +261,7 @@ std::vector<std::string> disc_set(const std::vector<std::string>& isos)
 
 bool collect_volumes(const std::vector<std::string>& paths, const std::filesystem::path& tree, std::vector<BaseExtra>* extras, std::string* why)
 {
-    IsoImage discs[4];
+    std::array<IsoImage, 4> discs;
     const Region* region = nullptr;
     for (int i = 0; i < 4; i++) {
         if (i >= static_cast<int>(paths.size()) || !discs[i].open(paths[i])) {
@@ -336,8 +337,19 @@ bool collect_volumes(const std::vector<std::string>& paths, const std::filesyste
             if (name == "kr") {
                 take(4, "STREAM/STRKR.BIN");
             }
-            stream_tables(discs, *region, tree / "STREAM/REGION.TBL");
+            stream_tables(discs.data(), *region, tree / "STREAM/REGION.TBL");
             built("STREAM/REGION.TBL");
+            for (const auto& [language, text] : Extract_Language_Text(name, discs)) {
+                const std::string path = "LANG/" + language + "/retail.json";
+                std::filesystem::create_directories((tree / path).parent_path());
+                std::ofstream output(tree / path, std::ios::binary);
+                output << text;
+                output.close();
+                if (!output) {
+                    throw std::runtime_error("Could not write " + path);
+                }
+                built(path);
+            }
             if (name == "pal" || name == "kr") {
                 // A second common bank precedes the US-layout SNDDATA in PAL and KR.
                 take(4, "DATA/SNDDATA.BIN");

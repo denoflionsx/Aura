@@ -331,7 +331,6 @@ struct Facts {
     bool fresh = false;
     bool base = false, marker = false, iso = false, iso_set = false;
     uint64_t base_size = 0;
-    bool ask_discs = false;
 };
 Facts g_facts;
 bool g_mods_stale = true; // the mods' list to be read again
@@ -346,7 +345,6 @@ const Facts& facts()
         g_facts.marker = exists(config::rebuild_marker());
         g_facts.iso = exists(config::path("iso"));
         g_facts.iso_set = set.empty() ? g_facts.iso : exists(set);
-        g_facts.ask_discs = exists(config::language_discs_marker());
         g_facts.fresh = true;
     }
     return g_facts;
@@ -429,7 +427,7 @@ int mods_shown()
 
 bool restart_pending()
 {
-    return ini_restart_pending() || rebuild_asked() || facts().ask_discs || mods_pending();
+    return ini_restart_pending() || rebuild_asked() || config::Language_Discs_Pending() || mods_pending();
 }
 
 bool g_confirm_rebuild = false; // ("press again")
@@ -632,25 +630,7 @@ const Row* rows_of(int page, int* n)
 void language_discs_row(char* label, int label_size, char* value, int value_size)
 {
     copy(label, label_size, TRG("options.language_discs", "Language discs"));
-#ifdef IMOQ_HAVE_ASSETS
-    copy(value, value_size, facts().ask_discs ? TRG("options.asked_on_restart", "Asked on restart") : assets::language_pictures());
-#endif
-}
-
-int language_discs_step()
-{
-    const std::filesystem::path marker = std::filesystem::u8path(config::language_discs_marker());
-    std::error_code ec;
-    if (facts().ask_discs) {
-        std::filesystem::remove(marker, ec); // (pressed again: not now)
-        return 1;
-    }
-    if (marker.empty()) {
-        return 0;
-    }
-    std::filesystem::create_directories(marker.parent_path(), ec);
-    std::ofstream(marker) << "Choose a set of four discs for additional language artwork.\n";
-    return 1;
+    copy(value, value_size, config::Language_Discs_Pending() ? TRG("options.asked_on_restart", "Asked on restart") : TRG("options.import", "Import"));
 }
 
 // ---- Display and Game: a list too long for the window (16 rows) comes in pages, as the lobby's
@@ -1019,7 +999,7 @@ static int step_impl(int page, int i, int dir)
         return 1;
     }
     if (it.what == Item::kDiscs) {
-        return language_discs_step();
+        return config::Set_Language_Discs_Pending(!config::Language_Discs_Pending());
     }
     if (!dir) {
         return 0;

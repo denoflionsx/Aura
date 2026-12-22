@@ -9,9 +9,17 @@ Aura uses one complete set of four US, PAL, Japanese or Korean discs. Choose **G
 | `french`, `german`, `italian`, `spanish` | European translations |
 | `japanese`, `korean` | Japanese and Korean |
 
-All eight sets of game text are built in. By default the text follows the base discs. Aura's own menus have English, French, German, Italian and Spanish translations. Some port-specific prompts also have Japanese and Korean translations. Voice options depend on the base.
+US English is always available. Setup extracts the other languages from your discs into `base.zip`. PAL discs supply PAL English, French, German, Italian and Spanish. Japanese and Korean sets each supply their own language. The base region determines the default language and voice options.
 
-For localized pictures, put additional complete sets beside the executable or in its `isos/` folder, or choose **Language discs** in PC Settings and select the files at next launch. Aura also checks the folders of discs passed with `--iso`. It keeps only the differing artwork in `languages/artwork.zip`, sharing identical chunks across languages. The extra discs can then be put away. Text works without any additional discs.
+## Import another region
+
+1. Choose **PC Settings → Game → Language discs** or **Game → Language → Import from discs on next launch** and restart Aura.
+2. Select all four volumes from one region. Choose **Add another set** to queue another region, then **Import**. Cancel discards the queue.
+3. Choose an imported language in **Game → Language**. You can put the discs away.
+
+Aura caches additional text and differing artwork in `languages/artwork.zip` and keeps your base intact. For an older base without catalogs, import the original region this way too. Aura also checks the executable folder, its `isos/` subfolder and the folders of images passed with `--iso`. In the [browser](web.md), use **Add language discs** before starting.
+
+Aura's own menus have English, French, German, Italian and Spanish translations. Some port-specific prompts also have Japanese and Korean translations.
 
 ## Add a language
 
@@ -81,11 +89,12 @@ Wrap player-visible text you add in `port/` or `game/` (include `port/include/pc
   files. The test `lang_strings` (ctest) fails when `lang/` isn't current, an id has two Englishes,
   or a language lacks a string or has one that doesn't fit its English.
 
-Game catalogs are sparse differences from the US tables. Use a folder with all 16 original discs to regenerate them and the artwork index after a submodule update.
+Game catalogs contain differences from the US tables. The build uses the `IMOQ_Decomp` submodule to generate an index of disc offsets. After a submodule update, verify each generated archive against your discs and regenerate the artwork index with all 16 discs.
 
 ```sh
-python tools/gen_language_tables.py /path/to/discs
+python tools/gen_language_tables.py /path/to/discs --check /path/to/base.zip
+python tools/gen_language_tables.py /path/to/discs --check /path/to/languages/artwork.zip
 python tools/gen_language_art.py /path/to/discs
 ```
 
-`tools/gen_language_tables.py /path/to/discs --check` verifies the checked-in text. The artwork index stores offsets and hashes. No disc images or texture data belong in the repository.
+Keep disc images, extracted text and textures out of the repository.

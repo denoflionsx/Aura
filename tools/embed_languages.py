@@ -1,4 +1,4 @@
-"""Embed the font and compressed retail text without relying on the working directory."""
+"""Embed the font, Aura menus and disc extraction indexes."""
 from pathlib import Path
 import sys
 import zlib

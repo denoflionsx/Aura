@@ -532,7 +532,7 @@ self.onmessage = event => {
     if (!msg.start) {
         return;
     }
-    const { base, baseUrl, isos, memcard, mods, args, useGpu } = msg.start;
+    const { base, baseUrl, isos, languageDiscs = [], memcard, mods, args, useGpu } = msg.start;
     canvas = msg.start.canvas;
     const pageSize = msg.start.size;
     chooseGameData(base, baseUrl, isos).then(gameArgs => {
@@ -542,6 +542,10 @@ self.onmessage = event => {
     });
 
     function startRuntime(gameArgs) {
+        const discs = languageDiscs.map((data, index) => ({ name: index + '.iso', data }));
+        for (const disc of discs) {
+            gameArgs.push('--iso', '/discs/' + disc.name);
+        }
         self.Module = {
             arguments: [...gameArgs, ...args],
             // (the pthreads' workers load the runtime itself, not this file)
@@ -568,10 +572,14 @@ self.onmessage = event => {
                     // From a server, by byte ranges (synchronous requests: workers only), a megabyte at a time
                     FS.createLazyFile('/data', 'base.zip', baseUrl, true, false);
                 }
+                if (discs.length) {
+                    FS.mkdir('/discs');
+                    FS.mount(WORKERFS, { blobs: discs }, '/discs');
+                }
                 mountMods();
                 FS.mkdir('/save');
                 FS.mount(IDBFS, {}, '/save');
-                FS.chdir('/save'); // (memcard/ and imoq.ini, the game's defaults, are found here)
+                FS.chdir('/save'); // Keep memcard/, imoq.ini and languages/artwork.zip in IndexedDB.
                 addRunDependency('saves');
                 probeIndexedDB();
                 let settled = false;

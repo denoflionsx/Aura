@@ -56,7 +56,7 @@ void present_status();
 // An error the player has to see before the game closes: a message box over the window (headless:
 // the log only).
 void show_error(const std::string& title, const std::string& message);
-// Pick a complete four-disc set in volume order. Optional imports can be skipped.
+// Choose one complete set in volume order. Optional imports accept multiple sets or cancel.
 std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, const std::string& why, bool optional = false);
 
 // Where a window point (SDL window coordinates) falls on the game's picture, in fractions of it

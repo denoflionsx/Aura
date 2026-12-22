@@ -956,8 +956,8 @@ before going on with the whole conversion.
    their retail gzip data under `DATA/<category>/<name>`. The builder normalizes paths
    and stream tables so the same game code can read any region. STREAM, VOICE, movies
    and SNDDATA.BIN are stored for direct reads. Small files are deflated. On later launches
-   `cdvd_mount_archive` assigns virtual sectors on demand. Original text ships with Aura.
-   [Localized artwork](translations.md) from additional sets is cached separately.
+   `cdvd_mount_archive` assigns virtual sectors on demand. Setup stores regional text in the base.
+   [Text and artwork](translations.md) from additional sets are cached separately.
 
    *Packaging, part 2 (mods):* `mods/` beside the executable (`--mods DIR`, `--no-mods`) holds mod
    folders and `.zip` archives, read over the base in the order `mods/load_order.txt` gives (a line

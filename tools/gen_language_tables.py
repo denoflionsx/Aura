@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Aura's UTF-8 retail text from the four complete regional disc sets."""
+"""Build disc indexes, export a mod template or verify extracted game text."""
 import argparse
 import csv
 import json
@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,6 +182,8 @@ def credits(images):
     with Path('config/language_credits.tsv').open(encoding='utf-8') as file:
         for row in csv.DictReader(file, delimiter='\t'):
             lang = row['language']
+            if lang not in images:
+                continue
             data = images[lang][row['bank']]
             base = int(row['base'], 16)
             start = int(row['offset'], 16)
@@ -237,8 +240,18 @@ def english_credits():
     return result
 
 
-def catalogs(images):
-    result = {lang: {'words': {}} for lang in (LANGUAGES if images else ['us'])}
+def reference(name, base, lang, ref):
+    if ref.startswith('!') or ref == '-':
+        # Port-specific translations without a disc offset.
+        return '!' + translate(name, base, retail.extract({}, lang, ref), lang)
+    if lang in retail.CODECS and name in retail.FIXED_MENUS | {'dialogPgRace', 'tradeMenuStr'}:
+        return [ref, name, base.decode('ascii')]
+    return ref
+
+
+def catalogs(images=None, *, offsets=False):
+    languages = LANGUAGES if offsets else images or ['us']
+    result = {lang: {'words': {}} for lang in languages}
     for source, manifest in retail.sources().items():
         if not manifest:
             continue
@@ -247,11 +260,14 @@ def catalogs(images):
                 if (name, index) in VOICE:
                     refs = dict(zip(LANGUAGES, VOICE[name, index], strict=True))
                 for lang in result:
-                    if images and refs[lang] == '.':
+                    if lang != 'us' and refs[lang] == '.':
                         continue
                     words = result[lang]['words']
                     base = literals[index]
-                    value = translate(name, base, retail.extract(images, lang, refs[lang]), lang) if images else decode(base, 'us')
+                    if offsets:
+                        value = reference(name, base, lang, refs[lang])
+                    else:
+                        value = translate(name, base, retail.extract(images, lang, refs[lang]), lang) if images else decode(base, 'us')
                     if key != 'words':
                         result[lang].setdefault(key, {})[slot] = value
                     elif name.startswith('STR_'):
@@ -272,17 +288,26 @@ def catalogs(images):
                     if '/' not in row['word'] and not row['word'].startswith('STR_'):
                         result[lang]['words'][row['word']] = row['word']
                 elif row[lang] != '.':
-                    result[lang]['words'][row['word']] = decode(retail.extract(images, lang, row[lang]), lang)
+                    result[lang]['words'][row['word']] = row[lang] if offsets else decode(retail.extract(images, lang, row[lang]), lang)
     for tables in result.values():
         # Two Outbreak scenes also have their own copies in the port.
         if 'strmsg.strMsg1040' in tables:
             tables['strmsg.strMsg_31D010'] = tables['strmsg.strMsg1040']
         for slot, text in tables.get('strmsg.strMsg_211240', {}).items():
             tables.setdefault('strmsg.out_strMsg_31D760', {})[8 + slot] = text
+    if offsets:
+        with Path('config/language_credits.tsv').open(encoding='utf-8') as file:
+            for row in csv.DictReader(file, delimiter='\t'):
+                result[row['language']].setdefault('credits', {})[row['bank']] = [
+                    int(row[key] or '0', 16) for key in ('offset', 'base', 'ending')]
+        for row in discs.DISCS:
+            if row['language'] in result:
+                result[row['language']].setdefault('files', {})[row['volume'] + row['bank']] = [row['path'], row['sha1']]
+        return result
     if not images:
         result['us']['credits'] = english_credits()
         return result
-    for lang in LANGUAGES:
+    for lang in result:
         menu_formats(lang, result[lang])
     for lang, key, rows in credits(images):
         result[lang].setdefault('credits', {})[key] = rows
@@ -291,29 +316,38 @@ def catalogs(images):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', nargs='?', type=Path, help='Folder containing all 16 retail ISOs')
+    parser.add_argument('directory', nargs='?', type=Path, help='folder with complete regional disc sets')
+    parser.add_argument('--index', type=Path, help='write build-time extraction indexes')
     parser.add_argument('--template', type=Path, help='write a US retail.json template from game/ without ISOs')
-    parser.add_argument('--check', action='store_true', help='verify the checked-in catalogs')
+    parser.add_argument('--check', type=Path, help='compare extracted catalogs in a base.zip or artwork.zip with the discs')
     args = parser.parse_args()
-    if bool(args.template) == bool(args.directory):
-        parser.error('Specify the ISO directory or --template FILE')
+    if sum(map(bool, (args.template, args.index, args.directory))) != 1 or bool(args.directory) != bool(args.check):
+        parser.error('Specify --index DIR, --template FILE or the ISO directory and --check ZIP')
     template = args.template and args.template.resolve()
+    index = args.index and args.index.resolve()
+    archive = args.check and args.check.resolve()
     directory = args.directory and args.directory.resolve()
     os.chdir(ROOT / 'IMOQ_Decomp')
-    images = None
     if directory:
-        sets = discs.discover(directory, discs.REGIONS)
-        images, _ = retail.read_images({region: [directory / name for name in names] for region, names in sets.items()})
-    for lang, data in catalogs(images).items():
-        path = template or ROOT / 'lang' / NAMES.get(lang, lang) / 'retail.json'
-        text = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
-        if args.check:
-            if path.read_text(encoding='utf-8') != text:
-                raise SystemExit(f'{path} is outdated')
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding='utf-8', newline='\n')
-        print(path if template else path.relative_to(ROOT), len(data), 'tables')
+        with zipfile.ZipFile(archive) as source:
+            paths = {path.lower(): path for path in source.namelist() if path.lower().endswith('/retail.json')}
+            regions = {region for region, name in NAMES.items() if f'lang/{name}/retail.json' in paths}
+            if any(f'lang/{lang}/retail.json' in paths for lang in LANGUAGES[:5]):
+                regions.add('pal')
+            if not regions:
+                raise SystemExit('No regional catalogs in archive')
+            sets = discs.discover(directory, regions)
+            images, _ = retail.read_images({region: [directory / name for name in names] for region, names in sets.items()})
+            for lang, data in catalogs(images).items():
+                key = f'lang/{NAMES.get(lang, lang)}/retail.json'
+                if key not in paths or json.loads(source.read(paths[key])) != json.loads(json.dumps(data)):
+                    raise SystemExit(f'{key} missing or differs from the discs')
+                print(paths[key], len(data), 'tables')
+        return
+    for lang, data in catalogs(offsets=bool(index)).items():
+        path = template or index / lang / 'index.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2 if template else None) + '\n', encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':

@@ -12,8 +12,8 @@ Aura builds `base.zip` locally. Keep it beside `imoq.exe` or `imoq` and back up 
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
 - The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
 - Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Use the in-game desktop’s **PC Settings** for widescreen, rendering, autosave and mods.
-- Switch text in **PC Settings → Game → Language** or the toolbar’s **Game → Language** menu. Aura includes US and PAL English, French, German, Italian, Spanish, Japanese and Korean.
-- Extra disc sets are optional. Each adds its region’s artwork. Without it, Aura uses the base artwork. See [Translations](docs/translations.md) for importing art and adding languages.
+- Setup adds your region’s text to `base.zip`. Switch languages in **PC Settings → Game → Language** or the toolbar’s **Game → Language** menu.
+- To add [languages and artwork](docs/translations.md), select **PC Settings → Game → Language discs**, restart and choose all four discs for each additional region.
 - [Aura Studio](studio/README.md) edits mods. [Obsidian and Aero](examples/ui-mods/) provide alternative interfaces.
 
 ## Build

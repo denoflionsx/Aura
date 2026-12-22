@@ -48,6 +48,7 @@ struct Language {
 };
 
 std::vector<Language> sLanguages;
+std::map<std::string, std::string> sCatalogs;
 std::map<std::string, std::vector<Slot>> sTables;
 std::unordered_map<const char*, int> sLines;
 std::string sBase;
@@ -194,7 +195,14 @@ void select_language(size_t index)
     ps2::HostAllocScope host;
     auto& language = sLanguages[index];
     if (!language.loaded) {
-        load_text(language, language_text(language.id, "retail"));
+        if (auto catalog = sCatalogs.extract(language.id)) {
+            try {
+                load_text(language, catalog.mapped());
+            }
+            catch (const std::exception& ex) {
+                ps2_log("[language] %s catalog: %s", language.id.c_str(), ex.what());
+            }
+        }
         for (const fs::path& path : language.paths) {
             try {
                 load_text(language, read(path / "retail.json"));
@@ -258,14 +266,21 @@ void select_language(size_t index)
 
 } // namespace
 
-void language_prepare(const std::vector<std::string>& discs)
+bool language_prepare(const std::vector<std::string>& discs)
 {
     ps2::HostAllocScope host;
     sBase = canonical(region_of_boot_file(ps2::cdvd_boot_file()));
     if (sBase.empty()) {
         sBase = "english";
     }
-    import_artwork(sBase, discs);
+    const bool imported = Import_Languages(sBase, discs);
+    // Read the base before mod archives are mounted.
+    for (const char* id : { "pal", "french", "german", "italian", "spanish", "japanese", "korean" }) {
+        auto catalog = Retail_Catalog(id);
+        if (!catalog.empty()) {
+            sCatalogs.emplace(id, std::move(catalog));
+        }
+    }
     text_tables([](const std::string& unit, const PcTextTable& table) {
         const std::string type = table.type ? table.type : "";
         auto& entries = sTables[unit + "." + table.name];
@@ -283,6 +298,7 @@ void language_prepare(const std::vector<std::string>& discs)
             }
         }
     });
+    return imported;
 }
 
 void language_start(const std::string& name, void (*refresh)())
@@ -311,10 +327,16 @@ void language_start(const std::string& name, void (*refresh)())
             }
         }
     }
+    sLanguages.erase(std::remove_if(sLanguages.begin(), sLanguages.end(), [](const Language& language) {
+        return language.id != "english" && !sCatalogs.count(language.id) && language.paths.empty();
+    }), sLanguages.end());
     Language* language = find_language(name.empty() ? sBase : canonical(name));
     if (!language) {
-        ps2_log("[language] Unknown language %s, using %s", name.c_str(), sBase.c_str());
         language = find_language(sBase);
+        if (!language) {
+            language = &sLanguages.front();
+        }
+        ps2_log("[language] Language unavailable, using %s. Import regional discs in PC Settings.", language->id.c_str());
     }
     select_language(static_cast<size_t>(language - sLanguages.data()));
 }

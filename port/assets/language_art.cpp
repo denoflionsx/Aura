@@ -2,8 +2,10 @@
 
 #include "assets/ccs.h"
 #include "assets/iso.h"
+#include "assets/language_text.h"
 #include "host/sha256.h"
 #include "pc_artwork.h"
+#include "ps2/cdvd.h"
 #include "ps2/dynlib.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
@@ -145,7 +147,7 @@ void collect(const Source& source, assets::IsoImage& disc, Pieces& pieces)
     }
 }
 
-void save_art(const fs::path& path, const Pieces& additions)
+void Save_Cache(const fs::path& path, const Pieces& additions)
 {
     fs::create_directories(path.parent_path());
     fs::path part = path;
@@ -330,7 +332,21 @@ void apply_mod(const fs::path& path)
 
 namespace assets {
 
-void import_artwork(const std::string& base, const std::vector<std::string>& paths)
+std::string Retail_Catalog(const std::string& id)
+{
+    const std::string path = "lang/" + id + "/retail.json";
+    Bytes data;
+    if (ps2::cdvd_read_file(path, &data)) {
+        return { data.begin(), data.end() };
+    }
+    const auto* entry = sArchive ? sArchive->find(path) : nullptr;
+    if (entry && sArchive->extract(*entry, &data)) {
+        return { data.begin(), data.end() };
+    }
+    return {};
+}
+
+bool Import_Languages(const std::string& base, const std::vector<std::string>& paths)
 {
     sBase = base;
     for (const Source& source : kSources) {
@@ -354,7 +370,6 @@ void import_artwork(const std::string& base, const std::vector<std::string>& pat
         if (path.empty()) {
             continue;
         }
-        images.insert(path);
         if (!ps2::is_content(path)) {
             folders.insert(fs::absolute(fs::u8path(path), error).parent_path());
         }
@@ -369,7 +384,7 @@ void import_artwork(const std::string& base, const std::vector<std::string>& pat
         }
     }
     std::map<std::string, std::array<IsoImage, 4>> sets;
-    for (const auto& path : images) {
+    auto add_disc = [&](const std::string& path) {
         IsoImage disc;
         if (disc.open(path)) {
             const std::string boot = disc.boot_file();
@@ -377,13 +392,34 @@ void import_artwork(const std::string& base, const std::vector<std::string>& pat
                 sets[region_of_boot_file(boot)][volume - 1] = std::move(disc);
             }
         }
+    };
+    for (const auto& path : paths) {
+        images.erase(path);
     }
+    for (const auto& path : images) {
+        add_disc(path);
+    }
+    for (const auto& path : paths) {
+        if (!path.empty()) {
+            add_disc(path);
+        }
+    }
+    bool success = true;
     Pieces additions;
     for (auto& [key, set] : sets) {
         if (std::any_of(set.begin(), set.end(), [](const auto& image) { return image.path().empty(); })) {
+            ps2_log("[language] Incomplete %s disc set, skipping", key.c_str());
             continue;
         }
         try {
+            const std::string id = key == "jp" ? "japanese" : key == "kr" ? "korean" : key;
+            const std::string path = "lang/" + id + "/retail.json";
+            uint32_t sector, size;
+            if (key != "us" && !(sArchive && sArchive->find(path)) && !ps2::cdvd_find(path.c_str(), &sector, &size)) {
+                for (const auto& [language, text] : Extract_Language_Text(key, set)) {
+                    additions.emplace("lang/" + language + "/retail.json", Bytes(text.begin(), text.end()));
+                }
+            }
             for (const Source& source : kSources) {
                 if (key == region(source.language)) {
                     collect(source, set[source.volume - 1], additions);
@@ -391,22 +427,25 @@ void import_artwork(const std::string& base, const std::vector<std::string>& pat
             }
         }
         catch (const std::exception& ex) {
-            ps2_log("[language] %s artwork: %s", key.c_str(), ex.what());
+            ps2_log("[language] %s import failed: %s", key.c_str(), ex.what());
+            success = false;
         }
     }
     if (!additions.empty()) {
         try {
-            save_art(cache, additions);
-            ps2_log("[language] Cached %zu new artwork chunks", additions.size());
+            Save_Cache(cache, additions);
+            ps2_log("[language] Cached %zu new language files", additions.size());
         }
         catch (const std::exception& ex) {
             ps2_log("[language] %s", ex.what());
+            success = false;
             auto part = cache;
             part += ".part";
             fs::remove(part, error);
         }
         open();
     }
+    return success;
 }
 
 const std::string& select_artwork(const std::string& id, const std::vector<fs::path>& inherited, const std::vector<fs::path>& overrides)
