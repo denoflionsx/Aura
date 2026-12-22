@@ -229,7 +229,10 @@ impl Runner {
                 None if facts.phase < 0 => break,
                 None => {
                     let w = self.story.event_word(grp);
-                    let skip = w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
+                    let done = |g| self.story.event_word(g) >> COMPLETE & 1 != 0;
+                    // (evmng.cpp eventSub: SIGN-02 to SIGN-05 wait for Vol. 3's M304, in the same cathedral)
+                    let waits = (165..=168).contains(&grp) && done(203) && !done(204);
+                    let skip = waits || w >> COMPLETE & 1 != 0 || w >> FINISHED & 1 != 0;
                     let script = events.scripts.get(&(grp as usize));
                     match script {
                         Some(sc) if !skip && check_open(&self.story, ctx, facts, &CurrentOpen::default(), grp, -1, &sc.header) => (0, CurrentOpen::default()),
@@ -507,6 +510,29 @@ mod tests {
         assert_eq!(r.frame(&ctx, &f, &e), vec![Note::Phase(1)], "phase 0 again");
         assert!(r.story.event_bit(8, COMPLETE), "complete from the new scene");
         assert!(r.story.event_bit(499, COMPLETE), "late mail also completes");
+    }
+
+    /// SIGN-02 to SIGN-05 share Vol. 3's cathedral with M304 (204): none of their steps while it is open.
+    #[test]
+    fn sign_side_quests_wait_for_m304() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: true };
+        let mut e = Events::default();
+        for grp in [165, 168, 169] {
+            let steps = vec![Step { contexts: Vec::new(), conditions: Vec::new(), actions: vec![cmd(Kind::Action, 0x2, &[0])] }];
+            e.scripts.insert(grp, Script { group: grp, label: "test".into(), table: "test".into(), header: Vec::new(), steps, len: 0 });
+        }
+        let f = Facts { status: 5, area: 1, town: 0, field: 15, dungeon: -1, floor: -1, block: 1, phase: 5, volume: 3, ..Default::default() };
+        let played = |m303: bool, m304: bool| {
+            let mut r = Runner::new(blank());
+            r.story.set_event_bit(203, COMPLETE, m303);
+            r.story.set_event_bit(204, COMPLETE, m304);
+            r.frame(&ctx, &f, &e);
+            [165, 168, 169].map(|g| r.story.event_bit(g, 0))
+        };
+        assert_eq!(played(false, false), [true, true, true], "Vol. 2, and Vol. 3 before it");
+        assert_eq!(played(true, false), [false, false, true], "M304 open");
+        assert_eq!(played(true, true), [true, true, true], "M304 done");
     }
 
     /// 7g: the volume's end (the ending's 0x94 then 0x93, at level 2): the clear counted, the
