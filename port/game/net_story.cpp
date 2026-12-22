@@ -719,6 +719,8 @@ void PC_StoryAnswerWait(ccMessage* box, int grp, int msg)
     }
 }
 
+void PC_StoryTaken(int played);
+
 // net_actions.cpp: a story note from the party (only the leader's count, but a member's asking).
 void PC_NetStoryNote(int peer, int kind, const void* data, int size)
 {
@@ -758,10 +760,9 @@ void PC_NetStoryNote(int peer, int kind, const void* data, int size)
         if (g_queued && (g_queue[g_queued - 1].area != n.area || g_queue[g_queued - 1].field != n.field
                             || g_queue[g_queued - 1].dungeon != n.dungeon || g_queue[g_queued - 1].part != n.part)) {
             ps2_log("[story] the leader has moved on: %d event(s) of where they were taken flags only", g_queued);
-            for (int i = 0; i < g_queued; i++) { // the leader is elsewhere now: what they played where this game never got
-                catch_up(g_queue[i].grp, g_queue[i].ev);
+            while (g_queued) { // the leader is elsewhere now: what they played where this game never got
+                PC_StoryTaken(0); // (and a server running our story told: it goes into ours there too)
             }
-            g_queued = 0;
         }
         if (g_queued < kQueue) {
             g_queue[g_queued++] = n;

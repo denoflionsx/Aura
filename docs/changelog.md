@@ -12,6 +12,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.
 - The Class Master example lists all classes on one page. New example: the Core Decompiler, who takes a Virus Core apart into two simpler ones.
 - Obsidian: choices that can't be picked are dimmed.
+- Fixed: party members losing a story step on servers when the leader moved on or left first.
 
 ## 2026-12-21
 - New: Obsidian has a quest log (O) and a quest tracker. Mods can read quests.

@@ -63,8 +63,12 @@ pub struct Owner {
     /// portal beside them.
     pub settling: Option<u64>,
     /// Steps sent to them (their own runner's or a leader's) and not yet played: only those count
-    /// (a shared story, the gains a step gives).
-    pub expected: VecDeque<(i32, usize)>,
+    /// (a shared story, the gains a step gives). With the area and field each was for.
+    pub expected: VecDeque<(i32, usize, [i32; 2])>,
+    /// Of those, the ones for the place they were at when they stopped following a leader whose
+    /// story they shared: theirs too once their game says so. The leader may be out first at a
+    /// chapter's last step, their own scene still on.
+    pub late: VecDeque<(i32, usize)>,
     /// The notes their runner sent since they came to `ev_place` (a step's (grp, ev), the
     /// message): a party member who starts following them there gets these first. Members trail
     /// their leader through gates, stairs and event points; before, the steps that open as the
@@ -74,7 +78,7 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(story: Story) -> Owner {
-        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, agreed: None, expected: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), follows: None, agreed: None, expected: VecDeque::new(), late: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
     }
 
     /// Following `leader` (whose story is `theirs`) from now, or no one: shares when in its chapter,
@@ -86,6 +90,12 @@ impl Owner {
         });
         if now.map(|n| n.0) == self.follows.map(|f| f.0) {
             return None;
+        }
+        if self.shares() {
+            // (not what their leader's story went on to elsewhere: they come to that themselves)
+            let here = note_place(&self.facts);
+            self.late.extend(self.expected.iter().filter(|e| e.2 == here[..2]).map(|e| (e.0, e.1)));
+            self.late.drain(..self.late.len().saturating_sub(64));
         }
         self.follows = now;
         self.expected.clear();
@@ -122,18 +132,19 @@ impl Owner {
             return false;
         }
         self.runner.quiet = on;
+        self.late.clear();
         if let (true, Some(f)) = (on, &mut self.follows) {
             f.1 = false;
         }
         true
     }
 
-    /// A step sent to them.
-    pub fn sent(&mut self, grp: i32, ev: usize) {
+    /// A step sent to them, for `place` (`note_place`).
+    pub fn sent(&mut self, grp: i32, ev: usize, place: [i32; 4]) {
         if self.expected.len() >= 64 {
             self.expected.pop_front();
         }
-        self.expected.push_back((grp, ev));
+        self.expected.push_back((grp, ev, [place[0], place[1]]));
     }
 
     /// Whether enemies and portals leave them alone: an event holds their scene.
@@ -148,11 +159,12 @@ impl Owner {
         frames >= 5 * second || frames >= second && looked
     }
 
-    /// Their game played a step: whether it was one sent to them (then no longer expected).
+    /// Their game played a step: whether it goes into their own story, being one sent to them (then
+    /// no longer expected) while they share their leader's, or shared it (`late`).
     pub fn take_sent(&mut self, grp: i32, ev: usize) -> bool {
-        let Some(i) = self.expected.iter().position(|&e| e == (grp, ev)) else { return false };
-        self.expected.remove(i);
-        true
+        let now = self.expected.iter().position(|e| (e.0, e.1) == (grp, ev)).and_then(|i| self.expected.remove(i));
+        let late = self.late.iter().position(|&e| e == (grp, ev)).and_then(|i| self.late.remove(i));
+        now.is_some() && self.shares() || late.is_some()
     }
 
     /// What a save of theirs says of their own things (`Story::take_players`). The key items of a
@@ -161,13 +173,15 @@ impl Owner {
     /// Taken from both, RACHEL-1's traded item counted twice, and the next trade wants exactly one.
     pub fn take_players(&mut self, theirs: &Story, events: Option<&Events>) {
         let story = &self.runner.story;
-        let shared = self.expected.iter().filter(|&&(grp, ev)| self.shares() && !story.event_bit(grp, step_bit(ev)));
+        let sent = self.expected.iter().filter(|_| self.shares()).map(|e| (e.0, e.1)).chain(self.late.iter().copied());
+        let shared = sent.filter(|&(grp, ev)| !story.event_bit(grp, step_bit(ev)));
         let held: Vec<(i32, i32)> = self
             .runner
             .waiting
             .iter()
+            .copied()
             .chain(shared)
-            .filter_map(|&(grp, ev)| events?.scripts.get(&(grp as usize))?.steps.get(ev))
+            .filter_map(|(grp, ev)| events?.scripts.get(&(grp as usize))?.steps.get(ev))
             .flat_map(|s| imoq_world::story::key_items(&s.actions))
             .map(|id| (id, story.key_item(id)))
             .collect();
@@ -317,7 +331,7 @@ mod tests {
         assert_eq!(m.follow(Some((1, &base))), Some(true));
         assert_eq!(m.follow(Some((1, &ahead))), None, "decided when following began");
         assert!(m.shares());
-        m.sent(2, 0);
+        m.sent(2, 0, [2, 5, 0, 0]);
         assert!(!m.take_sent(2, 1), "not sent");
         assert!(m.take_sent(2, 0));
         assert!(!m.take_sent(2, 0), "once");
@@ -332,6 +346,32 @@ mod tests {
         assert!(m.borrows(false));
         m.follow(None);
         assert_eq!(m.follow(Some((1, &base))), Some(true));
+    }
+
+    #[test]
+    fn a_shared_step_counts_after_the_leader_left() {
+        let mut b = vec![0u8; SLOT_SIZE];
+        b[field::MAIL_ORDER.0..field::MAIL_ORDER.0 + 1024].fill(0xFF);
+        let base = Story::from_file(&b).unwrap();
+        let mut m = Owner::new(base.clone());
+        (m.facts.area, m.facts.field) = (2, 51);
+        m.follow(Some((1, &base)));
+        m.sent(114, 21, [2, 51, 0, 515]);
+        m.sent(115, 0, [0, -1, -1, 0]); // the leader in town already, their story going on there
+        m.follow(None);
+        assert!(!m.take_sent(115, 0), "theirs to play in town");
+        assert!(!m.take_sent(114, 20), "never sent");
+        assert!(m.take_sent(114, 21));
+        assert!(!m.take_sent(114, 21), "once");
+        // borrowed: never theirs, not even one sent before
+        m.follow(Some((1, &base)));
+        m.sent(114, 21, [2, 51, 0, 515]);
+        m.follow(None);
+        assert!(m.borrows(true) && !m.take_sent(114, 21));
+        m.follow(Some((1, &base)));
+        m.sent(114, 21, [2, 51, 0, 515]);
+        m.follow(None);
+        assert!(!m.take_sent(114, 21));
     }
 
     #[test]
