@@ -163,6 +163,19 @@ void ccInitFileList()
     g_existCheckFlag = 0;
 }
 
+// port/game/net_presence.cpp: one more user of a loaded file, which then stays until the scene
+// changes whoever else lets go of it (ccFileListDeleteOne).
+void PC_FileHold(ccStream* stream)
+{
+    for (auto* list : { &g_loadedList, &g_sceneList }) {
+        for (auto& entry : *list) {
+            if (stream && entry.stream == stream) {
+                ++entry.references;
+            }
+        }
+    }
+}
+
 int ccFileListDeleteOne(ccFileList* fl)
 {
     if (!fl || fl->category == -1 || !fl->name) {

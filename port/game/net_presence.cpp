@@ -61,6 +61,10 @@ int PC_NetMemberIs(ccChar* c);
 void PC_NetMembersLeaveAll();
 ccChar* PC_NetMemberChar(int k, int* body, const char** name, int* peer);
 
+// filelib.cpp: an avatar's files may be ones Kite or a party member loaded, which changing weapons
+// or leaving the party would free under it.
+void PC_FileHold(ccStream* stream);
+
 namespace {
 
 const int kSlots = IMOQ_AVATAR_SLOTS;    // other players' avatars and a server's script NPCs (docs/server-scripting.md)
@@ -215,6 +219,7 @@ void hold_weapon(ccRtownPC* pc, int job, int weapon)
         ps2_log("[presence] weapon %s did not load", ep->ccsname);
         return;
     }
+    PC_FileHold(ccs);
     pc->objHandL = (ccObj*)pc->clump->GetObjAdrsF("OBJ_t0 l hand", 1, 0);
     pc->objHandR = (ccObj*)pc->clump->GetObjAdrsF("OBJ_t0 r hand", 1, 0);
     char name[64];
@@ -258,6 +263,7 @@ bool create(Slot& s, const imoq_remote& r)
         ps2_log("[presence] %s: body %d's file did not load", r.name, r.body);
         return false;
     }
+    PC_FileHold(ccs);
     const bool shop = r.body >= kShopBody;
     char shop_file[8];
     sprintf(shop_file, "ctr%d", (r.body - kShopBody + 1) & 7);
@@ -758,6 +764,7 @@ void PC_CharacterFrame(); // net_saves.cpp
 // ---- A server's items and shops (docs/server-scripting.md, milestone 4) ----
 
 extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp
+bool PC_AddedWeaponAt(int n, int* category, int* id); // weapons.cpp: the mods' weapons (weapons.json)
 int PC_NetTradeOffering(); // net_trade.cpp
 
 // "Received NAME xN." (n > 0) or "Handed over NAME xN." in the chat log.
@@ -945,17 +952,23 @@ void server_items()
         for (int c = 0; c < 10; c++) {
             worn[c] = (c < 6 && c != job) ? -1 : saveData->GetEquipmentNum(0, c);
         }
-        for (int c = 0; c < 16 && n < 250; c++) {
-            for (int i = 0; PC_NetItemValid(c, i) && n < 250; i++) {
-                int have = saveData->GetItemNum(0, c, i) + (c < 10 && worn[c] == i ? 1 : 0);
-                if (have > 0) {
-                    items[n * 3] = c;
-                    items[n * 3 + 1] = i;
-                    items[n * 3 + 2] = have;
-                    n++;
-                    h = (h ^ (unsigned int)(c << 24 | i << 8 | have)) * 16777619u;
-                }
+        auto carried = [&](int c, int i) {
+            int have = saveData->GetItemNum(0, c, i) + (c < 10 && worn[c] == i ? 1 : 0);
+            if (have > 0 && n < 250) {
+                items[n * 3] = c;
+                items[n * 3 + 1] = i;
+                items[n * 3 + 2] = have;
+                n++;
+                h = (h ^ (unsigned int)(c << 24 | i << 8 | have)) * 16777619u;
             }
+        };
+        for (int c = 0; c < 16; c++) {
+            for (int i = 0; PC_NetItemValid(c, i); i++) {
+                carried(c, i);
+            }
+        }
+        for (int k = 0, c, i; PC_AddedWeaponAt(k, &c, &i); k++) { // (the mods' weapons)
+            carried(c, i);
         }
         // (and every 5 seconds anyway: a field a server has just opened for us hasn't had it)
         static int resend;

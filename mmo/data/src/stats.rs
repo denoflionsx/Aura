@@ -57,8 +57,7 @@ fn piece(table: &[Equipment], i: i32) -> Option<&Equipment> {
 impl Gear {
     /// The pieces in the game's order (head, body, arm, leg, weapon); a missing one is skipped.
     pub fn pieces<'a>(&self, eq: &'a EquipmentTables) -> Vec<&'a Equipment> {
-        let weapons = usize::try_from(self.job).ok().and_then(|j| eq.weapons.get(j)).map(Vec::as_slice).unwrap_or(&[]);
-        [piece(&eq.head, self.head), piece(&eq.body, self.body), piece(&eq.arm, self.arm), piece(&eq.leg, self.leg), piece(weapons, self.weapon)]
+        [piece(&eq.head, self.head), piece(&eq.body, self.body), piece(&eq.arm, self.arm), piece(&eq.leg, self.leg), eq.weapon(self.job, self.weapon)]
             .into_iter()
             .flatten()
             .collect()
@@ -130,6 +129,18 @@ mod tests {
         t.equipment.leg = vec![eq(1, 0)];
         t.equipment.weapons[2] = vec![eq(0, 0), eq(50, 10)];
         t
+    }
+
+    /// A weapon a mod adds (weapons.json) counts as the game's do, for its own class only.
+    #[test]
+    fn a_mods_weapon_counts() {
+        let mut t = tables();
+        t.equipment.added.weapons.insert((2, 20610), eq(400, 0));
+        let gear = |weapon, job| Gear { head: -1, body: -1, arm: -1, leg: -1, weapon, job };
+        let atk = |g: Gear| player_real(&t, &Element::default(), &g, &Element::default()).battle_ability.p_atk;
+        assert!(atk(gear(20610, 2)) > atk(gear(1, 2)));
+        assert_eq!(gear(20610, 2).pieces(&t.equipment).len(), 1);
+        assert_eq!(gear(20610, 1).pieces(&t.equipment).len() + gear(20611, 2).pieces(&t.equipment).len(), 0);
     }
 
     #[test]

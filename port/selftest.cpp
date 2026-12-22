@@ -36,6 +36,12 @@ int sceGsSyncV(int mode);
 
 }
 
+// net_valid.cpp's, from the game: here there are no mods' weapons.
+bool PC_AddedWeaponKnown(int, int)
+{
+    return false;
+}
+
 namespace {
 
 int g_failures;

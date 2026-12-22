@@ -107,7 +107,7 @@ bool editable_archive(const ps2::ZipReader& zip, std::string* prefix)
     for (const auto& e : zip.entries()) {
         std::string n = lower(e.name.substr(prefix->size()));
         size_t slashes = static_cast<size_t>(std::count(n.begin(), n.end(), '/'));
-        if (n.rfind("data/data.bin/", 0) == 0 || n.rfind("text/", 0) == 0 || n.rfind("data/snddata/", 0) == 0 || n.rfind("ui/", 0) == 0 || n.rfind("lang/", 0) == 0 || n.rfind("font/", 0) == 0 || (n.rfind("stream/", 0) == 0 && slashes >= 3)) {
+        if (n.rfind("data/data.bin/", 0) == 0 || n.rfind("text/", 0) == 0 || n.rfind("data/snddata/", 0) == 0 || n.rfind("ui/", 0) == 0 || n.rfind("lang/", 0) == 0 || n.rfind("font/", 0) == 0 || n == "weapons.json" || (n.rfind("stream/", 0) == 0 && slashes >= 3)) {
             return true;
         }
     }

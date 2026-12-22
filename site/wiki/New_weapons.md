@@ -2,7 +2,7 @@
 
 A mod can add weapons to the game's own, with a `weapons.json` at its root. They work like any weapon: they can be bought, worn, sold, stored and saved.
 
-> **Note** Only the online builds read `weapons.json`, and added weapons are for single player so far. Servers don't know them: a server's character can't keep one, and other players' games refuse them in trades.
+> **Note** Only the online builds read `weapons.json`. To play online with added weapons, the server and every player need the same mod ([Online](#online)).
 
 ## weapons.json
 
@@ -54,6 +54,14 @@ A save keeps the weapon by its `id` alone, so other mods and the load order don'
 Without the mod, the weapon shows as **Missing weapon**. It stays in the save, can't be put on, and comes back with the mod.
 
 > **Warning** Don't take a save with added weapons to a PS2 or a PS2 emulator: the original game doesn't check for weapons it doesn't know.
+
+## Online
+
+The server and every player need the same `weapons.json`. A game without it can't join, and is told which mods differ. A game you host shares your own mods' weapons with its server by itself. A dedicated server takes the mod's folder with `--mods`, or a `mods` line in its options file.
+
+Added weapons then work like the game's: server characters keep them, players trade them, and staff can `give` them by name.
+
+If a server drops the mod, its players keep their weapons as **Missing weapon** until the mod is back.
 
 ## See also
 

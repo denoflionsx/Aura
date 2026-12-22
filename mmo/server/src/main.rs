@@ -665,6 +665,9 @@ fn element(elm: &[i32; 16]) -> Element {
 fn item_in_tables(t: &Tables, c: u8, id: u16) -> bool {
     const GAME: [usize; 16] = [82, 77, 97, 75, 74, 76, 69, 68, 67, 68, 24, 72, 34, 3, 22, 291];
     let e = &t.equipment;
+    if e.added.weapons.contains_key(&(c as i32, id as i32)) {
+        return true; // (a mod's, which the players' games have too: the content fingerprint)
+    }
     let n = match c {
         0..=5 => e.weapons[c as usize].len(),
         6 => e.head.len(),
@@ -682,7 +685,7 @@ fn item_name(t: &Tables, c: u8, id: u16) -> Option<&str> {
     let e = &t.equipment;
     let i = id as usize;
     let name = match c {
-        0..=5 => &e.weapons[c as usize].get(i)?.name,
+        0..=5 => &e.weapon(c as i32, id as i32)?.name,
         6 => &e.head.get(i)?.name,
         7 => &e.body.get(i)?.name,
         8 => &e.arm.get(i)?.name,
@@ -698,6 +701,7 @@ fn items_called(t: &Tables, name: &str) -> Vec<(u8, u16)> {
     let name = name.trim();
     (0..16u8)
         .flat_map(|c| (0..=u16::MAX).take_while(move |&id| item_in_tables(t, c, id)).map(move |id| (c, id)))
+        .chain(t.equipment.added.weapons.keys().map(|&(c, id)| (c as u8, id as u16)))
         .filter(|&(c, id)| item_name(t, c, id).is_some_and(|n| n.trim().eq_ignore_ascii_case(name)))
         .collect()
 }
@@ -1668,7 +1672,7 @@ impl Server {
         // (gap 4) judged as the engine server's PC_CharacterCheck: the game's ranges, and the same
         // character as the one kept
         let before = had.then(|| unhex(&account.save)).flatten();
-        let judged = saves::check(&file, before.as_deref());
+        let judged = saves::check(&self.tables.equipment.added, &file, before.as_deref());
         let why = if !(proto::CHAR_FILE_MIN..=proto::CHAR_FILE_MAX).contains(&file.len()) {
             Some("the save isn't whole")
         } else if what == proto::UP_FIRST && had {
@@ -2147,7 +2151,7 @@ impl Server {
             Some(&proto::TRADE_OFFER) => {
                 let key = |p: Peer| self.conns.get(&p).and_then(|c| c.key.clone());
                 self.offers.retain(|o| (o.from, o.to) != (peer, to));
-                if let (Some((want, give)), Some(from_key)) = (saves::parse_offer(d), key(peer)) {
+                if let (Some((want, give)), Some(from_key)) = (saves::parse_offer(&self.tables.equipment.added, d), key(peer)) {
                     self.offers.push(Offer { from: peer, to, from_key, want, give });
                 }
             }
@@ -2929,6 +2933,14 @@ fn main() {
         return; // (it could start; the data folder and the port are the running server's)
     }
     log(&format!("tables: {} skills, {} enemies, {} bosses", tables.skills.len(), tables.enemies.len(), tables.bosses.len()));
+    let added = &tables.equipment.added;
+    if !added.weapons.is_empty() {
+        let names: Vec<&str> = added.weapons.values().filter_map(|w| w.name.as_deref()).collect();
+        log(&format!("weapons from mods: {}: {}", names.len(), names.join(", ")));
+    }
+    for n in &added.notes {
+        log(&format!("weapons from mods: {n}"));
+    }
     let store = match Store::open(&args.data) {
         Ok(s) => s,
         Err(e) => {

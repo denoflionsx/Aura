@@ -149,6 +149,24 @@ bool ready()
 
 } // namespace
 
+// Whether a mod that's loaded adds this one.
+bool PC_AddedWeaponKnown(int category, int id)
+{
+    return id >= IMOQ_ADDED_WEAPON_FIRST && ready()
+        && std::any_of(g_added.begin(), g_added.end(), [&](const Added& a) { return a.from.cls == category && a.from.id == id; });
+}
+
+// The n-th added weapon's class and number; false past the last.
+bool PC_AddedWeaponAt(int n, int* category, int* id)
+{
+    if (!ready() || n < 0 || n >= (int)g_added.size()) {
+        return false;
+    }
+    *category = g_added[n].from.cls;
+    *id = g_added[n].from.id;
+    return true;
+}
+
 // common.cpp, ccGetEquipParam: a weapon past the game's own table, or null.
 ccEquipmentParam* PC_AddedWeapon(int category, int id)
 {
