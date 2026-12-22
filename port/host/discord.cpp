@@ -347,7 +347,11 @@ void join_clicked(const std::string& json)
         if (named != 1) { // (none, or which of them isn't known)
             j.error = PC_LocFormat(TR("join.not_listed", "{0} isn't in the list of servers. It may be offline, or need another version of Aura."), { j.name });
         }
-        else if (found->content != net::content_short(mine.content)) {
+        else if (found->content != net::content_short(mine.content)
+#ifndef __EMSCRIPTEN__
+            && found->mods.empty() // (one with mods can send them: host/server_mods.h)
+#endif
+        ) {
             j.error = PC_LocFormat(TR("join.other_mods", "{0} and your game have different mods that change the game."), { j.name });
         }
         else if (found->players >= found->max) {

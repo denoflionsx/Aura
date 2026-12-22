@@ -20,6 +20,7 @@
 
 mod ws;
 pub mod lobby;
+pub mod share;
 pub use ws::is_websocket;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -118,6 +119,7 @@ const ACCEPT: u8 = 2;
 const REJECT: u8 = 3;
 const DATA: u8 = 4;
 const DISCONNECT: u8 = 5;
+// 7-9: the host's mods (share.rs)
 const PUNCH: u8 = 6; // (to a guest the lobby introduced: opens the host's router to it; ignored there)
 
 /// Lobby protocol magic. See docs/wire-protocol.md.
@@ -628,6 +630,7 @@ pub struct Host {
     bytes_in: u64,
     bytes_out_gone: u64,
     lobby: Option<Lobby>,
+    sharing: share::Sharing,
 }
 
 impl Host {
@@ -657,7 +660,19 @@ impl Host {
             bytes_in: 0,
             bytes_out_gone: 0,
             lobby: None,
+            sharing: share::Sharing::new(None, [0; 16]),
         })
+    }
+
+    /// The mods players without them can ask for (None: a host with none to send says so);
+    /// `secret`: random.
+    pub fn set_share(&mut self, share: Option<share::Share>, secret: [u8; 16]) {
+        self.sharing = share::Sharing::new(share, secret);
+    }
+
+    /// Bytes of mods sent, and players who came to the end, since last asked.
+    pub fn take_shared(&mut self) -> (u64, u32) {
+        self.sharing.take()
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -1114,6 +1129,11 @@ impl Host {
                 }
             }
             (DISCONNECT, Some(id)) => self.drop_guest(id, "left"),
+            (share::ASK, _) => {
+                for w in self.sharing.on_ask(from, &mut r, p.len(), t) {
+                    let _ = self.sock.send_to(&w, from);
+                }
+            }
             _ => {}
         }
     }

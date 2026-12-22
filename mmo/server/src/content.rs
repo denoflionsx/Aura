@@ -72,7 +72,7 @@ fn sha1_hex(data: &[u8]) -> String {
     imoq_net::sha1(data).iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub fn crc32(data: &[u8]) -> u32 {
     let mut c = 0xFFFF_FFFFu32;
     for &b in data {
         c ^= b as u32;

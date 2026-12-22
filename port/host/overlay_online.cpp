@@ -4,6 +4,7 @@
 // overlay: nothing here uses SDL or Vulkan, only ImGui, the overlay's scale (px) and the online code.
 #include "host/own_server.h"
 #include "host/overlay_online.h"
+#include "host/server_mods.h"
 
 #include "host/debug_overlay.h"
 #include "host/discord.h"
@@ -751,6 +752,7 @@ void draw_lobby(bool ended)
         bool no_browsers = s.ws.empty(); // (a game's session, or a server without a public WebSocket)
 #else
         bool no_browsers = false;
+        other = other && s.mods.empty(); // (one with mods can send them: host/server_mods.h)
 #endif
         ImGui::BeginDisabled(full || other || no_browsers);
         if (ImGui::Button(full ? TR("windows.full", "Full###join") : other ? TR("windows.other_mods", "Other mods###join") : no_browsers ? TR("windows.no_browsers", "No browsers###join") : TR("windows.join", "Join###join"))) {
@@ -1223,6 +1225,109 @@ void draw_join_notice()
             text(g_join_said);
             if (ImGui::Button("OK", wide)) {
                 join_step(Joining::None);
+            }
+        }
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
+namespace {
+server_mods::Phase g_server_mods = server_mods::Phase::kNone;
+bool g_go_back = false, g_go_back_seen = false; // (the server's mods are still on, and it's been left)
+} // namespace
+
+bool server_mods_update()
+{
+    g_server_mods = server_mods::update();
+    const online::Status st = online::status();
+    const bool on = st.active && st.failed.empty();
+    if (on) {
+        g_go_back_seen = false;
+    }
+    // (once they've saved and logged out, and read why the session ended)
+    const bool ended_panel = g_conn == Conn::Ended && !g_ended_seen;
+    g_go_back = server_mods::playing() && !on && !g_go_back_seen && !in_the_world() && !ended_panel;
+    return g_server_mods != server_mods::Phase::kNone || g_go_back;
+}
+
+bool server_mods_asking()
+{
+    return g_server_mods != server_mods::Phase::kNone || g_go_back;
+}
+
+void draw_server_mods()
+{
+    using server_mods::Phase;
+    if (!server_mods_asking()) {
+        return;
+    }
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    host::picture_window_rect(&rx, &ry, &rw, &rh);
+    ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowBgAlpha(0.95f);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.75f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+    if (ImGui::Begin("##server_mods", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::PushTextWrapPos(std::min(px(380), rw * 0.8f));
+        auto text = [](const std::string& s) { ImGui::TextWrapped("%s", s.c_str()); };
+        auto title = [&](const char* s) {
+            ImGui::SetWindowFontScale(1.25f);
+            text(s);
+            ImGui::SetWindowFontScale(1.0f);
+        };
+        auto megabytes = [](size_t n) {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.1f", std::max(0.1, static_cast<double>(n) / 1e6));
+            return std::string(b);
+        };
+        const net::ModsOffer o = server_mods::offer();
+        if (g_server_mods == Phase::kOffered) {
+            const bool here = server_mods::here();
+            title(TR("servermods.title", "This server plays with mods"));
+            text(PC_LocFormat(TR("servermods.names", "Mods: {0}"), { o.mods }));
+            text(here ? std::string(TR("servermods.here", "You got them before. The game starts again with them and joins."))
+                      : PC_LocFormat(TR("servermods.ask", "The server can send them ({0} MB). The game then starts again with them and joins. They're only used here: your own mods stay as they are."), { megabytes(o.size) }));
+            ImGui::TextDisabled("%s", TR("servermods.trust", "Only take mods from servers you trust."));
+            ImGui::Spacing();
+            if (ImGui::Button(here ? TR("servermods.join", "Restart and join###get") : TR("servermods.get", "Get and join###get"))) {
+                server_mods::accept();
+            }
+            if (ImGui::IsWindowAppearing()) {
+                ImGui::SetItemDefaultFocus();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(TR("join.cancel", "Cancel###cancel"))) {
+                server_mods::refuse();
+            }
+        }
+        else if (g_server_mods == Phase::kGetting) {
+            title(TR("servermods.getting", "Getting the server's mods"));
+            const std::string label = megabytes(o.done) + " / " + megabytes(o.size) + " MB";
+            ImGui::ProgressBar(o.size ? static_cast<float>(o.done) / static_cast<float>(o.size) : 0.0f, ImVec2(std::min(px(340), rw * 0.7f), 0), label.c_str());
+            if (ImGui::Button(TR("join.cancel", "Cancel###cancel"))) {
+                server_mods::refuse();
+            }
+        }
+        else if (g_server_mods == Phase::kChecking) {
+            text(TR("servermods.checking", "Checking the server's mods..."));
+        }
+        else if (g_server_mods == Phase::kRestarting) {
+            text(TR("servermods.restarting", "Starting again..."));
+        }
+        else {
+            title(TR("servermods.left", "You're still playing with a server's mods"));
+            text(TR("servermods.back", "Start again to have your own mods back. The next time you open the game it has them too."));
+            ImGui::Spacing();
+            if (ImGui::Button(TR("servermods.restart", "Restart now###back"))) {
+                server_mods::leave();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(TR("servermods.later", "Later###later"))) {
+                g_go_back_seen = true;
             }
         }
         ImGui::PopTextWrapPos();

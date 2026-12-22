@@ -13,7 +13,20 @@ Players in an online session must agree on everything the game shares or replays
 
 ## The content fingerprint
 
-The game makes a fingerprint of the base data and every shared file of the mods, in load order. Joining a session sends it, and the host refuses a different one, naming both sides' shared mods ("different game data: mods the host plays with: …; yours: …"). The Online window (F4) greys out sessions whose game data differs from yours.
+The game makes a fingerprint of the base data and every shared file of the mods, in load order. Joining a session sends it, and the host refuses a different one, naming both sides' shared mods ("different game data: mods the host plays with: …; yours: …"). The Online window (F4) says when a session's mods differ from yours.
+
+## Getting a server's mods
+
+If you join a server or a hosted game that plays with other mods, Aura can get them from it. It shows their names and size and asks first. After the download it starts again with them and joins.
+
+- They're used only for that session. The next time you start Aura, your own mods are back. After you leave the server and log out, **Restart now** brings them back at once.
+- Your UI mods, texture packs and looks stay on. Your own mods that change shared files are left out meanwhile.
+- A server can't send UI mods, sounds, movies or programs.
+- Joining the same server again needs no new download, unless its mods changed.
+
+> **Warning** Only take mods from servers you trust.
+
+A server can turn this off, and some mods can't be sent. The browser version can't take mods. You then need to add the mods yourself ([[Mod_folders]]).
 
 Mods load when the game starts, so a session's mods never change while it runs.
 
@@ -33,7 +46,7 @@ A look is a recipe rebuilt on the receiver's own game data, never a file that's 
 - **Body edits.** Models, textures and palettes replaced, each held to the shape of what it replaces. Everything else is the receiver's own.
 - **Whole models.** New meshes, materials and textures of their own, checked against everything the game's loader trusts: names defined, every part on one skeleton of at most 64 bones, at most four weights a vertex, textures of 8 to 512 pixels a side, motions only of the kinds the game reads.
 - **New bodies** go as a look of the body they stand in for, so players without the mod still see them ([[New_bodies]]).
-- **New weapons** aren't sent. Everyone needs the same `weapons.json`, the server too ([[New_weapons]]).
+- **New weapons** aren't looks. They come with the server's mods, above ([[New_weapons]]).
 - **Voices.** Parts of a voice bank replaced. The bank stays the same size as the game's.
 
 A mod that changes more than that (its own skeleton, added motions) works on your screen, but isn't shared. Your log and the Online window say so.
