@@ -6,7 +6,8 @@
 // three lines a page: a page with more after it has a Next row, the last the question's choices
 // (or OK). Each page is a question of its own: the party menu opens for it once Kite is free, its
 // answer closes it, and the next opens. The last page's answer goes to the server (a question's
-// choice, from 1; 0 backed out).
+// choice, from 1; 0 backed out). More choices than the window's seven rows go in pages of six and a
+// More row, which goes round; backing out goes to the page before, and from the first out.
 #include "portability.h"
 #include "source/mother.h"
 #include "string.h"
@@ -29,15 +30,18 @@ bool g_asked;        // the party menu was opened for this page
 bool g_closed;       // a page was just answered: no outcome line after it
 char g_lines[kMaxLines][kWidth + 1];
 int g_nlines;
-char g_choices[3 * 16];
+const int kRows = 7;  // rows the window has room for under the lines
+char g_choices[IMOQ_DIALOG_CHOICES * 16];
 int g_nchoices;
+unsigned g_greyed;   // choices that can't be chosen
+int g_choice_page;   // the page of choices shown
 
 // The first waiting dialogue, wrapped into g_lines; false when none.
 bool current()
 {
     char name[32], text[640];
     int ask = 0;
-    if (!imoq_online_active() || !imoq_dialog_front(name, sizeof name, text, sizeof text, g_choices, &g_nchoices, &ask)) {
+    if (!imoq_online_active() || !imoq_dialog_front(name, sizeof name, text, sizeof text, g_choices, &g_nchoices, &g_greyed, &ask)) {
         return false;
     }
     char all[680];
@@ -80,6 +84,28 @@ int pages()
     return (g_nlines + kLines - 1) / kLines;
 }
 
+// The choices the page shown has: the first, how many, and whether a More row follows.
+int choices_shown(int* first, bool* more)
+{
+    *more = g_nchoices > kRows;
+    if (!*more) {
+        *first = 0;
+        return g_nchoices;
+    }
+    int each = kRows - 1;
+    if (g_choice_page * each >= g_nchoices) {
+        g_choice_page = 0;
+    }
+    *first = g_choice_page * each;
+    int n = g_nchoices - *first;
+    return n < each ? n : each;
+}
+
+bool choosing()
+{
+    return g_nchoices && g_page + 1 >= pages();
+}
+
 } // namespace
 
 // net_party.cpp (PC_InviteMenuRequest): the party menu (9) for a page waiting, once a page.
@@ -87,6 +113,7 @@ int PC_DialogAsk()
 {
     if (!current()) {
         g_page = 0;
+        g_choice_page = 0;
         g_asked = false;
         return 0;
     }
@@ -119,9 +146,10 @@ int PC_DialogQuestion(char* str)
 // UI mods: the page without the "Name: " its first line starts with, and the name apart.
 int PC_DialogPage(char* text, int size, char* name, int name_size)
 {
-    char q[192] = {}, t[640], rows[3 * 16];
+    char q[192] = {}, t[640], rows[IMOQ_DIALOG_CHOICES * 16];
     int n = 0, ask = 0;
-    if (!PC_DialogQuestion(q) || !imoq_dialog_front(name, name_size, t, sizeof t, rows, &n, &ask)) {
+    unsigned greyed = 0;
+    if (!PC_DialogQuestion(q) || !imoq_dialog_front(name, name_size, t, sizeof t, rows, &n, &greyed, &ask)) {
         return 0;
     }
     size_t len = strlen(name);
@@ -136,27 +164,44 @@ int PC_DialogPage(char* text, int size, char* name, int name_size)
     return 1;
 }
 
-// ... (PC_InviteRows): its rows (16 columns each): Next, the choices, or OK.
+// ... (PC_InviteRows): its rows (16 columns each, eight at most): Next, the choices, or OK.
 int PC_DialogRows(char* rows)
 {
     if (!current()) {
         return 0;
     }
     int n = 1;
-    if (g_page + 1 < pages() || !g_nchoices) {
-        rows[0] = 0;
+    rows[0] = 0;
+    if (!choosing()) {
         PC_NetMenuRow(rows, g_page + 1 < pages() ? TRG("dialogue.next", "Next") : TRG("dialogue.ok", "OK"));
     }
     else {
-        rows[0] = 0;
-        n = g_nchoices < 3 ? g_nchoices : 3;
+        int first;
+        bool more;
+        n = choices_shown(&first, &more);
         for (int i = 0; i < n; i++) {
             char row[17];
-            snprintf(row, sizeof row, "%-16s", g_choices + i * 16);
+            snprintf(row, sizeof row, "%-16s", g_choices + (first + i) * 16);
             strcat(rows, row);
+        }
+        if (more) {
+            PC_NetMenuRow(rows, TRG("dialogue.more", "More..."));
+            n++;
         }
     }
     return n;
+}
+
+// menu.cpp (PartyMenu): the rows shown grey, which can't be chosen (a bit each).
+unsigned PC_DialogGreyed()
+{
+    if (!current() || !choosing()) {
+        return 0;
+    }
+    int first;
+    bool more;
+    int n = choices_shown(&first, &more);
+    return g_greyed >> first & ((1u << n) - 1);
 }
 
 // ... (PC_InviteAnswer): the row chosen (from 1; 0 backed out). A page with more after it goes
@@ -172,8 +217,26 @@ int PC_DialogAnswer(int choice)
         g_page++;
         return 1;
     }
-    imoq_dialog_answer(g_nchoices && g_page + 1 >= pages() ? choice : 0);
+    if (choosing()) {
+        int first;
+        bool more;
+        int n = choices_shown(&first, &more);
+        if (more && choice > n) {
+            g_choice_page++; // (past the last: choices_shown starts over)
+            return 1;
+        }
+        if (!choice && g_choice_page > 0) {
+            g_choice_page--;
+            return 1;
+        }
+        choice = choice ? first + choice : 0;
+    }
+    else {
+        choice = 0;
+    }
+    imoq_dialog_answer(choice);
     g_page = 0;
+    g_choice_page = 0;
     return 1;
 }
 

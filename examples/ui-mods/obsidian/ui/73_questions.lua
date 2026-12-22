@@ -28,7 +28,7 @@ local function question_window(m, o)
     ui.spacing()
     for i, it in ipairs(o.items) do
       if i > 1 then ui.same_line() end
-      if O.button("##q" .. i, it.label, 110 * s, 22 * s, o.selected == i) and it.enabled then
+      if O.button("##q" .. i, it.label, 110 * s, 22 * s, o.selected == i, nil, not it.enabled) and it.enabled then
         local ok, why = menu.choose(i)
         if not ok then O.toast(title .. ": " .. why, O.C.bad) end
       end

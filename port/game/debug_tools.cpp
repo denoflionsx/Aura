@@ -944,10 +944,10 @@ void test_rooms_frame()
 extern volatile unsigned int ccPadInject[2]; // syspad.cpp: buttons held as if pressed
 int PC_ScriptNpcTalk(ccChar* c);             // port/game/net_presence.cpp
 
-// IMOQ_TEST_TALK=N[:C] (testing, mmo-server 7h3): N frames into a town, the action button on the
+// IMOQ_TEST_TALK=N[:C[,C...]] (testing, mmo-server 7h3): N frames into a town, the action button on the
 // script NPC Kite faces (as gamectrl.cpp's: PC_ScriptNpcTalk); then each dialogue page shown is
 // answered with choice C (default 1: Down C-1 times, then OK, pressed into the party menu:
-// PC_TestTalkPad).
+// PC_TestTalkPad; 0 backs out), each page with its own of a list, the last for those after it.
 void test_talk_frame()
 {
     static int at = -2, frames, talked;
@@ -1123,23 +1123,28 @@ unsigned int PC_TestSpringPad()
 // gamectrl's frame doesn't): IMOQ_TEST_TALK's answers, pressed into the party menu.
 void PC_TestTalkPad()
 {
-    static int on = -1, choice = 1, wait;
+    static int on = -1, list[16], count, at, wait;
+    static bool answered; // (its press closes the window, which ends the wait)
     if (on < 0) {
         const char* e = getenv("IMOQ_TEST_TALK");
         const char* c = e ? strchr(e, ':') : 0;
         on = e && *e;
-        choice = c ? atoi(c + 1) : 1;
-        if (choice < 1 || choice > 3) {
-            choice = 1;
+        for (; c && count < 16; c = strchr(c + 1, ',')) {
+            list[count++] = std::clamp(atoi(c + 1), 0, 8);
+        }
+        if (!count) {
+            list[count++] = 1;
         }
     }
     if (!on || !saveData) {
         return;
     }
     ccPadInject[0] = 0;
-    char name[32], text[640], choices[48];
+    char name[32], text[640], choices[IMOQ_DIALOG_CHOICES * 16];
     int n = 0, ask = 0;
-    if (!imoq_dialog_front(name, sizeof name, text, sizeof text, choices, &n, &ask)) {
+    unsigned greyed = 0;
+    // (its window up and waiting: menu.cpp, PartyMenu step 51)
+    if (!ccMenu || ccMenu->menu != 9 || ccMenu->proccess != 51 || !imoq_dialog_front(name, sizeof name, text, sizeof text, choices, &n, &greyed, &ask)) {
         wait = 0;
         return;
     }
@@ -1147,16 +1152,22 @@ void PC_TestTalkPad()
     if (++wait < 60) {
         return;
     }
-    int presses = choice; // (Down choice - 1 times, then OK)
+    if (wait == 60 && answered) {
+        at += at + 1 < count;
+        answered = false;
+    }
+    int choice = list[at];
+    int presses = choice ? choice : 1; // (Down choice - 1 times, then OK)
     int k = (wait - 60) / 8, held = (wait - 60) % 8 < 2;
     if (k >= presses) {
         wait = 0; // (the next page, if the menu shows one)
         return;
     }
     if (held) {
-        ccPadInject[0] = k + 1 < presses ? 0x4000 : saveData->assignPADok; // (PAD_DOWN, then OK)
+        ccPadInject[0] = k + 1 < presses ? 0x4000 : choice ? saveData->assignPADok : saveData->assignPADcancel; // (PAD_DOWN, then OK)
         if (k + 1 == presses && (wait - 60) % 8 == 0) {
             ps2_log("[debug] IMOQ_TEST_TALK: answering %s's page (%d choices) with %d", name, n, choice);
+            answered = true;
         }
     }
 }

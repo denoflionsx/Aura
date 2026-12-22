@@ -65,10 +65,12 @@ int imoq_presence_remotes(imoq_remote* out, int max); /* how many were written *
 #define IMOQ_AVATAR_SLOTS (IMOQ_MAX_REMOTES + IMOQ_NPC_AVATARS)
 int imoq_script_npcs(imoq_remote* out, int max);
 /* Their dialogue (milestone 3): Kite talked to one (its avatar's peer number); the first line or
-   question waiting from a server (the NPC's name, the text, up to 3 choices of 16 bytes each, its
-   ask id: 0 a line); its answer (choice from 1, 0 backed out), which takes it off. */
+   question waiting from a server (the NPC's name, the text, up to IMOQ_DIALOG_CHOICES choices of
+   16 bytes each, those that can't be chosen (a bit each), its ask id: 0 a line); its answer (choice
+   from 1, 0 backed out), which takes it off. */
+#define IMOQ_DIALOG_CHOICES 24
 void imoq_npc_talk(int avatar_peer);
-int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, int* ask);
+int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, unsigned* greyed, int* ask);
 void imoq_dialog_answer(int choice);
 /* Items and shops (milestone 4): the next item a server gives (count > 0) or takes (count < 0);
    what Kite carries, (category, id, count) triples, for the servers; the next shop a server opens
@@ -76,10 +78,17 @@ void imoq_dialog_answer(int choice);
 int imoq_item_order(int* category, int* id, int* count);
 void imoq_inventory(const int* triples, int n);
 /* The next class change a server's script asks for (0 none), and our answer once it's done or
-   refused (need: how many more bag slots the gear coming off needs). */
-enum { IMOQ_CLASS_DONE = 0, IMOQ_CLASS_BAG = 1, IMOQ_CLASS_SAME = 2, IMOQ_CLASS_PLACE = 3, IMOQ_CLASS_BUSY = 4 };
-int imoq_class_order(int* server, int* cls, int* ticket);
+   refused (need: how many more bag slots the gear coming off needs). cost: the items it takes with
+   it, (category, id, count) triples, up to IMOQ_EXCHANGE_ITEMS. */
+#define IMOQ_EXCHANGE_ITEMS 8
+enum { IMOQ_CLASS_DONE = 0, IMOQ_CLASS_BAG = 1, IMOQ_CLASS_SAME = 2, IMOQ_CLASS_PLACE = 3, IMOQ_CLASS_BUSY = 4, IMOQ_CLASS_MISSING = 5 };
+int imoq_class_order(int* server, int* cls, int* ticket, int* cost, int* ncost);
 void imoq_class_answer(int server, int ticket, int result, int need);
+/* The next exchange a server's script asks for (0 none): what to take and what to give, triples as
+   above, all of it or nothing; and our answer (need: how many more bag slots it needs). */
+enum { IMOQ_EXCHANGE_DONE = 0, IMOQ_EXCHANGE_MISSING = 1, IMOQ_EXCHANGE_BAG = 2, IMOQ_EXCHANGE_BUSY = 3 };
+int imoq_exchange_order(int* server, int* ticket, int* take, int* ntake, int* give, int* ngive);
+void imoq_exchange_answer(int server, int ticket, int result, int need);
 int imoq_shop_order(int* npc_peer, int* kind, int* items, int* n);
 /* Server-side saves (online::character_state and its kin): 0 not with a server that keeps
    characters, 1 waiting for it, 2 it has none of ours, 3 it sent the one it keeps (take: into out,

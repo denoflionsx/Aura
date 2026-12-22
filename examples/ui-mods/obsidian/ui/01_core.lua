@@ -295,7 +295,7 @@ end
 
 -- A themed button: the generated button textures under an invisible button, the label centred.
 -- Returns clicked (a click counts as the player's, as ui.button's does).
-function O.button(id, label, w, h, selected, icon)
+function O.button(id, label, w, h, selected, icon, dim)
   local x, y = ui.cursor_screen_pos()
   local clicked = ui.invisible_button(id, w, h)
   local hovered = ui.is_item_hovered()
@@ -309,7 +309,7 @@ function O.button(id, label, w, h, selected, icon)
     tx = tx + is / 2
   end
   if label and label ~= "" then
-    O.text(dl, tx, y + (h - 13 * O.s) / 2 - 1, selected and settings.accent or O.C.text, label, 13, "center")
+    O.text(dl, tx, y + (h - 13 * O.s) / 2 - 1, dim and O.C.dim or selected and settings.accent or O.C.text, label, 13, "center")
   end
   return clicked, hovered
 end

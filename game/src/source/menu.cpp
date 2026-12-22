@@ -820,6 +820,7 @@ void PC_NetInviteText(int id, int result, char* str);
 int PC_InviteQuestion(char* str);
 int* PC_ShopList(); // port/game/net_presence.cpp: a server's script NPC's shop's stock, while open
 void PC_InviteAnswer(int choice, char* str); // the row chosen, from 1 (0: backed out)
+unsigned PC_DialogGreyed(); // port/game/net_dialogue.cpp: a question's rows that can't be chosen
 int PC_InviteRows(char* rows); // ... the question's rows if not yes and no (how many)
 void PC_NetOcarinaUsed(); // port/game/net_presence.cpp: a member's Sprite Ocarina takes the party
 void PC_InviteOutcome(char* str);
@@ -11841,11 +11842,12 @@ void ccMenuCtrl::Disp()
                 ml->x = 6;
                 ml->select = 0;
                 {
-                    char rows[64];
+                    char rows[16 * 8 + 1];
                     int n = PC_InviteRows(rows); // a party further in the story: catch up, join, decline
 
                     ml->y = n ? n : 2;
                     SetKanji(menuKanji, n ? rows : dialogDefault);
+                    reverseHead = PC_DialogGreyed();
                 }
                 PC_InviteQuestion(qstr);
                 {
@@ -11877,6 +11879,10 @@ void ccMenuCtrl::Disp()
                     break;
                 }
                 Select(0, 0, 0);
+                if (reverseHead & (1 << ml->select) && (ccSys->pad[0].push & saveData->assignPADok)) {
+                    ccSeOn(20); // (a greyed row: stays)
+                    break;
+                }
                 i = OkCancelPush();
                 if (i == saveData->assignPADcancel || i == saveData->assignPADok) {
                     menuStatus = 3;

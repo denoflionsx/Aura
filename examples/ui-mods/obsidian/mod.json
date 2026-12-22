@@ -1,6 +1,6 @@
 {
   "name": "Obsidian",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "New: the town's traders (N), who is here and what they offer; the Word List says where its keywords come from."
+  "notes": "A question's choices that can't be picked are dimmed."
 }
