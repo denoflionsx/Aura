@@ -2980,6 +2980,27 @@ int PC_LootMenuRequest()
     return 29;
 }
 
+// net_story.cpp (the event thread, before a step of the server's story plays): what the server gave
+// before it goes into Kite's items first. The two come together, and this frame's take_loot may be
+// still to run: a step that takes the item (Piros and the remedies, 22.21 to 22.24) found none, and
+// it stayed with Kite for good.
+void PC_NetLootBeforeStory()
+{
+    if (!imoq_online_active() || !in_field() || !shared() || !imoq_owner_is_server()) {
+        return;
+    }
+    take_loot();
+    for (int i = 0; i < g_won_n;) { // (won against others: the key items, not left for the item menu)
+        if (g_won[i] >> 16 == 15 && PC_QuickTakeWon(g_won[i])) {
+            g_won_n--;
+            memmove(g_won + i, g_won + i + 1, (g_won_n - i) * sizeof g_won[0]);
+        }
+        else {
+            i++;
+        }
+    }
+}
+
 // gmcircle.cpp: whether an opened circle's enemies come from this game (not a member's
 // following the leader's: those come from the leader).
 int PC_NetCircleSpawns()
