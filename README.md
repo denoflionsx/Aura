@@ -10,8 +10,9 @@ Aura builds `base.zip` locally. Keep it beside `imoq.exe` or `imoq` and back up 
 
 - Download the **x64** build for Intel or AMD, or **ARM64** for Windows on Arm and 64-bit Arm Linux. For a phone, see [Aura on Android](docs/android.md).
 - In a [browser](docs/web.md), select the same four images or an existing `base.zip`. Export your saves before clearing site data.
-- The original story is playable offline. Use `--coop` for a second local player. For multiplayer, see the [online branch](https://github.com/denoflionsx/Aura/tree/online).
-- Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Open **Aura Settings** from **OPTION** at the title, **Start** or Triangle on the desktop, or **Personal** in The World.
+- Choose **The World** to play alone, host (US base) or join. Use matching game and server builds. See [online play](docs/online.md) and the [server guide](docs/mmo-admins.md).
+- Use `--coop` for a second local player.
+- Open the toolbar with the backtick key or both controller sticks (**L3 + R3**). Open **Aura Settings** from **OPTION** at the title, **Start** or Triangle on the desktop, and **Personal** or **Start** in The World.
 - Setup adds your region’s text to `base.zip`. Switch languages in **Aura Settings → Game → Language** or the toolbar’s **Game → Language** menu.
 - To add [languages and artwork](docs/translations.md), select **Aura Settings → Game → Language discs**, restart and choose all four discs for each additional region.
 - On native Vulkan, open **Aura Settings → Graphics → Modern lighting** for [real-time lighting, diffuse GI, toon shading and grass](docs/lighting.md). The original lighting is the default.
