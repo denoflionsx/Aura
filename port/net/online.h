@@ -66,7 +66,7 @@ struct LobbyView {
     std::vector<net::LobbySession> sessions;
 };
 LobbyView lobby_view();
-bool host_session();                           // hosts with the defaults (listed on the lobby): a server beside this game
+bool host_session(bool alone = false);          // (alone: this player only, on this PC) hosts with the defaults (listed on the lobby): a server beside this game
 bool can_host();                               // not in a field or dungeon: a server can't take over what goes on there
 bool join_lobby_session(const net::LobbySession& s); // joins one through the lobby
 // The public lobby's address, and joining a server it lists, whichever lobby the player's own list is from.

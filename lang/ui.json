@@ -14,7 +14,6 @@
   "archipelago.bag_full": "No room in your bag for {0}",
   "archipelago.cant_connect": "Can't connect to Archipelago: {0}",
   "archipelago.connected_as": "Connected to Archipelago as {0}",
-  "archipelago.connection_lost": "Archipelago: connection lost, reconnecting",
   "archipelago.found": "Found {0}",
   "archipelago.goal_complete": "Archipelago goal complete!",
   "archipelago.item_for_player": "{0} for {1}",

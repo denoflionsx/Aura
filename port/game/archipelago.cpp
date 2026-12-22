@@ -1,14 +1,13 @@
-// Archipelago multiworld, the game's side (the connection: port/net/archipelago.cpp). With
-// imoq.ini's archipelago-server set, the save in play belongs to the room once The World is
+// Archipelago multiworld, the game's side (the runtime's: port/net/archipelago.cpp). On a server
+// with a room, with imoq.ini's archipelago-slot set, the save in play belongs to the room once The World is
 // loaded, or an event gives Kite an item (the desktop's mail too), while connected
 // (saveExt.archipelago keeps the room's seed). In a room's save:
 //  - an event's gift to Kite (evmng.cpp 0x5d, 0x5e) that is one of the slot's locations isn't
 //    given: it's a find, told to the server, and the toast says what it was ("Sword for Friend");
 //  - the items the room sends (the slot's own finds too) go into Kite's items at a calm moment
 //    (no menu, no scene), each once: the save counts how many it has. One the bag has no room for
-//    waits, with those after it. A server takes back what a player gains in its fields from
-//    nothing it knows: one with a room of its own is told of each (imoq_ap_took), one the game
-//    runs lets them be (--keep-gains, own_server.cpp), and on any other they wait for the next town;
+//    waits, with those after it. The server takes back what a player gains in its fields from
+//    nothing it knows, so it's told of each at once (imoq_ap_took);
 //  - an area keyword the room holds (the slot has a location for it: an event's 0x5a) isn't given
 //    by any event (0x59, 0x5a): the shown one is a find; the room sends the keyword as an item;
 //  - a member address the room holds (an event's 0x50 for it is a location) isn't given by any
@@ -58,11 +57,7 @@ extern "C" long long imoq_ap_item(int i, char* text, int size);
 extern "C" int imoq_ap_location_text(long long id, char* out, int size);
 extern "C" int imoq_ap_locations(long long* out, int max);
 extern "C" void imoq_ap_toast(const char* text);
-extern "C" int imoq_ap_server_keeps();
 extern "C" void imoq_ap_took(int n);
-extern "C" int imoq_owner_is_server(void); // (port/net/presence.h)
-extern "C" int imoq_field_served(void);    // (online.cpp)
-extern "C" int imoq_story_host(void);      // (online.cpp: the server running our story, -1 none)
 extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 int PC_NetTradeOffering();  // net_trade.cpp
 void PC_KeepNow();          // net_saves.cpp
@@ -547,7 +542,7 @@ void game_archipelago_poll()
         sprint_frame();
         traps_frame();
     }
-    if (imoq_ap_state() == 0 || !in_world() || !attach()) { // (the first call starts the connection)
+    if (imoq_ap_state() == 0 || !in_world() || !attach()) {
         return;
     }
     auto& ap = saveExt.archipelago;
@@ -555,13 +550,6 @@ void game_archipelago_poll()
         return;
     }
     milestones();
-    bool served = imoq_field_served() != 0; // (also while the town after it loads: the server still has us there)
-    if (game->area == 1 || game->area == 2) { // (between two of them nobody owns the place for a moment)
-        served = served || imoq_owner_is_server() || imoq_story_host() >= 0;
-    }
-    if (served && !imoq_ap_server_keeps()) {
-        return; // (its fields take back what they don't know of: in the next town)
-    }
     imoq_ap_took(static_cast<int>(ap.applied));
     if (PC_NetTradeOffering()) {
         return; // (the server has both bags as they were offered)

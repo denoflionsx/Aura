@@ -1,17 +1,16 @@
-// Archipelago (archipelago.gg) multiworld client: the runtime's side (archipelago.cpp). A thread
-// keeps a WebSocket to the room's server and speaks its JSON protocol; the game's side
+// Archipelago (archipelago.gg) multiworld: the runtime's side (archipelago.cpp). The server we play
+// on is connected to the room; this game tells it which slot plays here. The game's side
 // (port/game/archipelago.cpp) calls the imoq_ap_* functions below on the game thread each frame.
 //
-// imoq.ini: archipelago-server (host:port; wss:// TLS only, ws:// plain only, no scheme tries TLS
-// and then plain), archipelago-slot, archipelago-password.
-// No server set: everything here is off.
+// imoq.ini: archipelago-slot; and for the servers this game starts (own_server.h) the room,
+// archipelago-server (host:port, wss:// or ws:// before it if need be) and archipelago-password.
 #pragma once
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* The game thread, each frame: starts the connection the first time. 0 off (no server set),
+/* The game thread, each frame. 0 off (no server with a room, or no slot name),
    1 connecting, 2 connected to the room (the slot accepted), 3 refused (wrong slot, password...). */
 int imoq_ap_state(void);
 /* Counts each time the slot is accepted: the game sends its finds again when it changes. */
@@ -20,7 +19,7 @@ unsigned imoq_ap_session(void);
 int imoq_ap_seed(char* out, int size);
 /* Whether a location id is one of this slot's (as the server listed them). */
 int imoq_ap_has_location(long long id);
-/* A location was found: told to the server (now, or once connected). */
+/* A location was found: told to the server (once, with no room: nothing). */
 void imoq_ap_check(long long id);
 /* The goal is done (StatusUpdate 30). */
 void imoq_ap_goal(void);
@@ -35,8 +34,8 @@ long long imoq_ap_item(int i, char* text, int size);
 int imoq_ap_location_text(long long id, char* out, int size);
 /* The slot's locations (up to max of them): how many there are, 0 before the first connection. */
 int imoq_ap_locations(long long* out, int max);
-/* On a server with an Archipelago room the room comes through it: its story holds back what the
-   save plays with too, so it's told (when that changes): the slot's locations (none: no room's
+/* The server's copy of the story holds back what the save plays with too, so it's told (when that
+   changes): the slot's locations (none: no room's
    save), whether the Data Drain is held back, and the goal's event group. */
 void imoq_ap_hold(const unsigned* locations, int n, int drain, int ending);
 /* ... and how many of the room's items are in the save, said as soon as one is put in: the server

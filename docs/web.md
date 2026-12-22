@@ -95,7 +95,7 @@ reloads scripts and Ctrl+F6 toggles layout mode.
 
 ## Online play
 
-**PC Settings > Archipelago** connects through the browser's WebSocket. When playing over HTTPS, use a `wss://` room.
+For Archipelago, set your slot name in **Aura Settings > Archipelago** and join a server that has a room.
 
 A browser can't send UDP, so `net.cpp` joins an mmo server's WebSocket instead
 (`imoq_mmo`'s listener: TCP on the game's port, path `/imoq`; docs/mmo-admins.md, "Browser

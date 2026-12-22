@@ -76,14 +76,9 @@ count toward) and Data Drain's drops stay as they are.
 
 The game's client:
 
-- `port/net/archipelago.cpp` (the runtime) holds the WebSocket to the room and
-  speaks the protocol in a thread of its own. `wss://` goes through `port/net/tls.cpp`:
-  the system's TLS (SChannel on Windows, `libssl.so.3` loaded at run time elsewhere),
-  certificates checked. Messages are compressed (permessage-deflate, with the bundled
-  miniz) when the server agrees, as Archipelago's server asks. In the browser build the
-  socket is the browser's WebSocket (`Socket` under `__EMSCRIPTEN__`: its TLS, compression
-  and certificate checks; events on the runtime's main thread, queued for the connection
-  thread); a page served over https can open only `wss://` rooms.
+- The room's connection is the server's (`mmo/server/src/archipelago.rs`; [DEVELOPERS.md](DEVELOPERS.md),
+  "A server with its own room"). `port/net/archipelago.cpp` (the runtime) tells the server which
+  slot plays here and keeps what it hears of the slot.
 - `port/game/archipelago.cpp` (the game) binds a save to the room, catches event gifts
   that are locations (`evmng.cpp` 0x5d, 0x5e), keywords shown or added by events
   (0x5a, 0x59: `PC_ApKeyword`), member addresses (0x50: `PC_ApMember`), opened statues
@@ -93,10 +88,10 @@ The game's client:
   `partyMemberFlag` and `partyMemberExp` bits) at a calm moment and reports the ending
   (0x94). Its state is a section at the end of the save's extension file
   (`savext.cpp`, "AP01"), which older builds skip.
-- `imoq.ini`: `archipelago-server`, `archipelago-slot`, `archipelago-password`, which
-  the desktop's PC Settings > Archipelago page edits (`imoq_dt_ap_*` in
-  `port/net/archipelago.cpp`, page 7 / menu 20 in `dtmenu.cpp`), with the connection's
-  status, Connect and Disconnect.
+- `imoq.ini`: `archipelago-slot`, and for the servers the game starts itself
+  (`port/host/own_server.cpp`) `archipelago-server` and `archipelago-password`. The desktop's PC
+  Settings > Archipelago page edits them (`imoq_dt_ap_*` in `port/net/archipelago.cpp`, page 7 /
+  menu 20 in `dtmenu.cpp`) and shows the status.
 
 - `export_world.py BASE` writes `aura/data.py` from a Studio-unpacked base: the event
   scripts (through `mmo/data`'s event dumper), the item tables, the event areas
@@ -143,15 +138,16 @@ SKIP_REQUIREMENTS_UPDATE=1 ../venv/bin/python MultiServer.py --host 127.0.0.1 --
 
 For TLS, give the server `--cert cert.pem --cert_key key.pem` (a self-signed pair:
 `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -subj /CN=localhost`)
-and run the game with `IMOQ_TEST_AP_TLS_INSECURE=1` (test builds only; through WSL add
-`WSLENV=IMOQ_TEST_AP_TLS_INSECURE/w`). Without it the game refuses the certificate, as it should.
+and give `imoq_mmo` the certificate with `--archipelago-ca cert.pem`. Without it the server
+refuses the certificate, as it should. A server the game starts has no such setting.
 
-Put `archipelago-server = localhost:38281` and `archipelago-slot = <name>` in the
+Put `archipelago-server = ws://localhost:38281` and `archipelago-slot = <name>` in the
 test folder's `imoq.ini`, then run the story runner from a kept save so events give
 items, for example `tools/runner/port_test.py --windows --test story --resume --from 10 --to 11
 "--game-args=--host --port 47950"` with `IMOQ_STORY_SAVES` pointing at a copy of the
 kept saves (the runner keeps new ones, bound to the room). `--host` runs the game's own server, so
-`imoq_mmo.exe` (`tools/build_mmo.sh`) goes beside the game; its log is `hosting/server.log`. The game's log shows each
+`imoq_mmo.exe` (`tools/build_mmo.sh`) goes beside the game; its log is `hosting/server.log`.
+`IMOQ_TEST_ALONE=1` in place of `--host` chooses Play offline, which plays the room alone. The game's log shows each
 step under `[archipelago]`. Another slot's finds can be sent with a few lines of
 Python over the same protocol (a `Connect`, then `LocationChecks`).
 

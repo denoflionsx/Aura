@@ -100,10 +100,6 @@ fn in_reach(gim: [f32; 3], room: usize, me: [f32; 3], here: Option<i8>) -> bool 
 pub const MOST_DROPS: usize = 64;
 /// How long a skill's payment covers its hits (a spell's cast and its hits after).
 pub const PAID_FRAMES: u64 = 600;
-/// `--keep-gains`: items with no source here stay the player's (a hosting game's Archipelago room
-/// sends them past this server), for the fields opened from then on.
-pub static KEEP_GAINS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// `--log-rolls` (and the console's `rolls on|off`): every player hit's roll in the log.
 pub static LOG_ROLLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// kAffect p2 flag: a hit by the player's AI party member (a cast member in their own party),
@@ -354,8 +350,6 @@ pub struct Field {
     boss_gone_sent: bool,
     /// Per player: their items (mmo-server 5e).
     pub bags: std::collections::BTreeMap<Peer, Bag>,
-    /// `--keep-gains`: an item gained from nothing here stays (`KEEP_GAINS`).
-    pub keep_gains: bool,
     population: usize,
     respawn_frames: u64,
     pub drops: Vec<Drop>,
@@ -527,7 +521,6 @@ impl Field {
             hp: std::collections::BTreeMap::new(),
             boss_gone_sent: false,
             bags: std::collections::BTreeMap::new(),
-            keep_gains: KEEP_GAINS.load(std::sync::atomic::Ordering::Relaxed),
             population,
             respawn_frames: respawn_s as u64 * FRAMES_PER_SECOND as u64,
             drops: Vec::new(),
@@ -2648,9 +2641,7 @@ impl Field {
                     None => refused += 1,
                 }
             }
-            if refused > 0 && self.keep_gains {
-                out.push(Out::Log(format!("{zone}: player {peer} gained item {}:{} x{refused} from nothing here: kept (--keep-gains)", k.0, k.1)));
-            } else if refused > 0 {
+            if refused > 0 {
                 out.push(Out::Log(format!("{zone}: player {peer} gained item {}:{} x{refused} from nothing here: taken back", k.0, k.1)));
                 out.push(Out::To { peer, data: proto::take_item(k, refused), reliable: true });
                 kept.insert(k, n - refused);

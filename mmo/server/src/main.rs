@@ -242,7 +242,7 @@ fn usage() -> ! {
         "usage: imoq_mmo --build-base <disc.iso or its folder> [base.zip]\n\
          \x20      imoq_mmo [--base base.zip] [--mods <dir>]... [--data <dir>] [--bind IPv4] [--port N] [--name S]\n\
          \x20               [--enemies N] [--respawn SECONDS] [--no-keep] [--fresh-characters] [--frames N] [--content <dir>]\n\
-         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls] [--keep-gains]\n\
+         \x20               [--backup-hours H] [--backups N] [--metrics SECONDS] [--any-content] [--log-rolls]\n\
          \x20               [--log FILE] [--log-mb N] [--logs N] [--ws-bind IPv4] [--ws-port N] [--no-websocket]\n\
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
@@ -267,7 +267,7 @@ const CONFIG_VALUES: &[&str] = &[
     "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "randomizer-api", "randomizer-bind", "webhook", "progress-webhook", "staff-webhook",
     "discord-bot-token", "discord-channel", "discord-chat", "discord-role", "archipelago", "archipelago-password", "archipelago-ca", "mod-sharing-speed",
 ];
-const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted", "keep-gains"];
+const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
 
 /// An options file as command-line words: `key = value` per line, the options' names without
 /// `--` (`mods` may repeat); switches take true or false (yes/no, on/off, 1/0). `#` and `;` start
@@ -343,7 +343,7 @@ impl Default for Args {
             randomizer_api: None,
             randomizer_bind: std::net::Ipv4Addr::LOCALHOST,
             archipelago: None,
-            archipelago_password: Default::default(),
+            archipelago_password: archipelago::Password(std::env::var("IMOQ_MMO_ARCHIPELAGO_PASSWORD").unwrap_or_default()), // (a hosting game's way)
             archipelago_ca: None,
             webhook: None,
             progress_webhook: None,
@@ -460,7 +460,6 @@ fn args() -> Args {
             "--archipelago-password" => a.archipelago_password = archipelago::Password(v()),
             "--check-start" => a.check_start = true,
             "--hosted" => a.hosted = true,
-            "--keep-gains" => field::KEEP_GAINS.store(true, std::sync::atomic::Ordering::Relaxed),
             "--log" => a.log = Some(v().into()),
             "--log-mb" => a.log_mb = v().parse().unwrap_or_else(|_| usage()),
             "--config" => {

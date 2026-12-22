@@ -8,7 +8,7 @@
 //!                   reached (text), 2 the slot is in, 3 it was refused (reason, text)
 //!                 [62, 1, seed text, n, n of (key text, value i32)]: the room, the slot's numbers
 //!                 [62, 2, first, ids u32...]: the slot's locations
-//!                 [62, 3, index u16, (id u32, name, from)...]: its items ("" from: its own)
+//!                 [62, 3, index u16, (id u32, name, from)...]: its items ("" from: its own, or the room's)
 //!                 [62, 4, (location u32, name, whose)...]: what its locations hold ("" its own)
 //!   From a player [62, 0, slot text]: their slot's name ("": none)
 //!                 [62, 1, first, last, drain, ending u16, ids u32...]: what their save plays with
@@ -297,7 +297,8 @@ impl Server {
                         s.items.truncate(*index);
                         s.items.extend(items.iter().map(|i| i.id as u32));
                         for (i, it) in items.iter().enumerate() {
-                            log(&format!("archipelago: {}'s item {}: {} from {}", s.name, index + i, it.name, it.from));
+                            let from = if it.from.is_empty() { String::new() } else { format!(" from {}", it.from) };
+                            log(&format!("archipelago: {}'s item {}: {}{from}", s.name, index + i, it.name));
                         }
                     }
                     _ => {}

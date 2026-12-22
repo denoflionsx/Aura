@@ -6,8 +6,8 @@
   `archipelago` branch of [Aura's repository](https://github.com/denoflionsx/Aura/tree/archipelago),
   built as [docs/building.md](https://github.com/denoflionsx/Aura/blob/archipelago/docs/building.md)
   says (with `-DIMOQ_BUILD_GAME=ON`). Use all four disc images from one region
-  (US, PAL, JP or KR) to build `base.zip`. Only Aura's built-in multiplayer hosting
-  requires a US base. Change text languages in **PC Settings → Game → Language**.
+  (US, PAL, JP or KR) to build `base.zip`. To play alone or host you need the US set,
+  as Aura's server needs it; to join someone's server any region works. Change text languages in **PC Settings → Game → Language**.
 - Archipelago 0.6 or later, from the [Archipelago releases page](https://github.com/ArchipelagoMW/Archipelago/releases).
 - `aura.apworld`, built from the same branch: `python3 archipelago/build_apworld.py`
   writes `archipelago/build/aura.apworld`.
@@ -35,30 +35,49 @@ Aura:
 
 ## Connecting
 
-On the desktop, open Options, then PC Settings, then Archipelago. Type the room's
-address in Server, your slot's name in Slot name, and the password if the room has
-one, then choose Connect. Status shows what the connection is doing. Disconnect
-ends it; Connect again uses the settings as they are now.
+Aura plays Archipelago through a server, which connects to the room for everyone on it. On
+Windows and Linux your own game can start that server. In a browser or on Android, join
+someone else's.
 
-The page saves these in `imoq.ini`, beside the game, and the game connects with
-them at every start. You can also write them there yourself:
+The settings are on the desktop, in Options, PC Settings, Archipelago.
+
+### Playing alone, or hosting (Windows and Linux)
+
+1. Type your slot's name in **Slot name**.
+2. Type the room's address and port in **Room**, as the room's page shows them, and its
+   password in **Room password** if it has one.
+3. Choose **The World**:
+   - **Play offline** plays the room alone. Your game starts a server that only this PC can
+     reach.
+   - **Host a game** lets others join you. They need no room address or password.
+
+A room changed while your server runs is used the next time you host.
+
+### Joining a server
+
+Type only your slot's name in **Slot name**, then join the server from **The World**. The
+server's owner has set the room. **Status** says so if the server has none.
+
+On a server with a room the page also has **Connect**, to use a slot name you have just
+changed, and **Disconnect**, to play on without your slot.
+
+### Your save
+
+Load (or start) the save to play the seed with. The first save that enters The World, or gets
+an item from an event, while your slot is connected belongs to that room from then on. With
+`volumes: vol_2`, load a save that has finished Vol. 1. A save of another room keeps its
+items to itself. To play another save without the room, clear **Slot name** first.
+
+### Settings file
+
+The page saves these in `imoq.ini`, beside the game:
 
 ```ini
-archipelago-server = archipelago.gg:38281
 archipelago-slot = YourName
+archipelago-server = archipelago.gg:38281
 archipelago-password =
 ```
 
-Use the address and port the room's page shows. Rooms on archipelago.gg use secure
-connections (`wss://`); a server address without `wss://` or `ws://` tries a secure
-connection first and then a plain one, so either kind of room works.
-
-Start Aura and load (or start) the save to play the seed with. The first save
-that loads into The World, or gets an item from an event, while the room is
-connected belongs to that room from then on. With `volumes: vol_2`, load a save that has
-finished Vol. 1. A save of another room keeps its
-items to itself.
-
-Secure connections use the system's own TLS (Windows, or OpenSSL on Linux) and
-check the server's certificate. The browser version uses the browser's own connection;
-from a page served over https it can join only `wss://` rooms, which archipelago.gg's are.
+An address without `wss://` or `ws://` tries a secure connection first and then a plain one.
+Rooms on archipelago.gg are secure. To run a dedicated server with a room, see the
+[server guide](https://github.com/denoflionsx/Aura/blob/archipelago/docs/mmo-admins.md).

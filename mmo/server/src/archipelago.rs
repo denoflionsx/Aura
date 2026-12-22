@@ -110,7 +110,7 @@ pub struct Room {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub id: i64,
-    /// Whose world it was found in, by their name there, and its own name.
+    /// Whose world it was found in, by their name there ("": the slot's own, or the room gave it), and its own name.
     pub from: String,
     pub name: String,
 }
@@ -396,7 +396,9 @@ impl Worker {
                 }
                 let items: Vec<Item> = m["items"].as_array().into_iter().flatten().map(|it| {
                     let id = it["item"].as_i64().unwrap_or(0);
-                    Item { id, from: self.player(it["player"].as_i64().unwrap_or(0)), name: self.item_name(self.me, id) }
+                    let who = it["player"].as_i64().unwrap_or(0);
+                    let from = if who == 0 || who == self.me { String::new() } else { self.player(who) };
+                    Item { id, from, name: self.item_name(self.me, id) }
                 }).collect();
                 self.received = index + items.len();
                 self.tell(News::Items { index, items });

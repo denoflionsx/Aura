@@ -11,8 +11,9 @@ namespace host {
 bool own_server_there(); // the server program is beside the game (a phone and a browser have none)
 // What the game reads besides its base.zip and mods: an --assets folder, the disc itself (--from-iso).
 void own_server_data(const std::string& assets, const std::string& disc);
-// Starts it (at once: it takes connections some seconds later). False: why, for the log.
-bool own_server_start(uint16_t port, const std::string& name, const std::string& lobby, std::string* why);
+// Starts it (at once: it takes connections some seconds later), with imoq.ini's Archipelago room if one
+// is set. alone: for this player only (this PC's games, no lobby). False: why, for the log.
+bool own_server_start(uint16_t port, const std::string& name, const std::string& lobby, bool alone, std::string* why);
 // Started and not ended by itself.
 bool own_server_running();
 bool own_server_randomizer(); // it serves the randomizer API (imoq.ini's randomizer-api)

@@ -13,6 +13,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <vector>
 
@@ -34,7 +35,7 @@ namespace {
 std::mutex g_mutex;
 std::string g_assets; // the --assets folder in use
 std::string g_disc;   // the disc image the game runs from (--from-iso)
-bool g_keeps_gains;   // (own_server_keeps_gains)
+std::string g_room, g_password; // the Archipelago room it was started with
 
 #ifdef _WIN32
 const char* const kProgram = "imoq_mmo.exe";
@@ -160,9 +161,25 @@ std::wstring quoted(const std::string& s)
 }
 #endif
 
-bool launch(const std::vector<std::string>& args, const fs::path& folder)
+// The room's password goes in the server's environment: a command line is anyone's to see.
+const char* const kPasswordName = "IMOQ_MMO_ARCHIPELAGO_PASSWORD";
+
+bool launch(const std::vector<std::string>& args, const fs::path& folder, const std::string& password)
 {
 #ifdef _WIN32
+    std::wstring env; // (ours, and that: each ends with a 0, and the whole with another)
+    if (wchar_t* ours_env = GetEnvironmentStringsW()) {
+        const wchar_t* end = ours_env;
+        while (*end) {
+            end += wcslen(end) + 1;
+        }
+        env.assign(ours_env, static_cast<size_t>(end - ours_env));
+        FreeEnvironmentStringsW(ours_env);
+    }
+    if (!password.empty()) {
+        env += fs::u8path(std::string(kPasswordName) + "=" + password).wstring() + L'\0';
+    }
+    env += L'\0';
     std::wstring cmd;
     for (const std::string& a : args) {
         cmd += (cmd.empty() ? L"" : L" ") + quoted(a);
@@ -191,7 +208,7 @@ bool launch(const std::vector<std::string>& args, const fs::path& folder)
     bool ok = out != INVALID_HANDLE_VALUE && InitializeProcThreadAttributeList(list, 1, 0, &size);
     if (ok) {
         ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, pass, sizeof pass, nullptr, nullptr)
-            && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, folder.c_str(), &si.StartupInfo, &pi);
+            && CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, env.data(), folder.c_str(), &si.StartupInfo, &pi);
         DeleteProcThreadAttributeList(list);
     }
     CloseHandle(in);
@@ -212,6 +229,15 @@ bool launch(const std::vector<std::string>& args, const fs::path& folder)
         argv.push_back(const_cast<char*>(a.c_str()));
     }
     argv.push_back(nullptr);
+    std::string word = std::string(kPasswordName) + "=" + password;
+    std::vector<char*> env;
+    for (char** e = environ; e && *e; e++) {
+        env.push_back(*e);
+    }
+    if (!password.empty()) {
+        env.push_back(word.data());
+    }
+    env.push_back(nullptr);
     const std::string out = (folder / "start.log").string(), in = folder.string();
     int fd[2];
     if (pipe2(fd, O_CLOEXEC) != 0) {
@@ -223,7 +249,7 @@ bool launch(const std::vector<std::string>& args, const fs::path& folder)
         if (o < 0 || dup2(fd[0], STDIN_FILENO) < 0 || dup2(o, STDOUT_FILENO) < 0 || dup2(o, STDERR_FILENO) < 0 || chdir(in.c_str()) != 0) {
             _exit(127);
         }
-        execv(argv[0], argv.data());
+        execve(argv[0], argv.data(), env.data());
         _exit(127);
     }
     close(fd[0]);
@@ -261,7 +287,7 @@ bool host::own_server_there()
 #endif
 }
 
-bool host::own_server_start(uint16_t port, const std::string& name, const std::string& lobby, std::string* why)
+bool host::own_server_start(uint16_t port, const std::string& name, const std::string& lobby, bool alone, std::string* why)
 {
 #if defined(_WIN32) || defined(OWN_SERVER_POSIX)
     ps2::HostAllocScope scope;
@@ -285,9 +311,6 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
         args.push_back("--mods");
         args.push_back(fs::absolute(m, ec).u8string());
     }
-    if (!g_assets.empty()) {
-        args.push_back("--no-mod-sharing"); // (a whole unpacked disc: not ours to hand out)
-    }
 #ifdef IMOQ_HAVE_ASSETS
     // The game data players must have: what this game says it plays with, packed files and all.
     const assets::ContentId content = assets::content_id();
@@ -297,12 +320,13 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
     }
     args.insert(args.end(), { "--content-id", content.fingerprint, "--content-mods", names });
 #endif
-    // An Archipelago room's items come to the game past the server, which would take them back.
-    g_keeps_gains = !host::config::get("archipelago-server").empty();
-    if (g_keeps_gains) {
-        args.push_back("--keep-gains");
+    g_room = host::config::get("archipelago-server");
+    g_password = host::config::get("archipelago-password");
+    if (!g_room.empty()) {
+        args.push_back("--archipelago");
+        args.push_back(g_room);
     }
-    if (!lobby.empty()) {
+    if (!lobby.empty() && !alone) {
         args.push_back("--lobby");
         args.push_back(lobby);
     }
@@ -310,18 +334,18 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
         args.push_back("--randomizer-api");
         args.push_back(std::to_string(api));
     }
-    if (const char* local = std::getenv("IMOQ_NET_LOCAL"); local && *local && *local != '0') {
+    if (const char* local = std::getenv("IMOQ_NET_LOCAL"); alone || (local && *local && *local != '0')) {
         args.push_back("--bind");
         args.push_back("127.0.0.1");
     }
-    if (!launch(args, folder)) {
+    if (!launch(args, folder, g_room.empty() ? std::string() : g_password)) {
         *why = "the server couldn't be started";
         return false;
     }
     ps2_log("[host] the server is starting on UDP port %u (its log: hosting/server.log)", port);
     return true;
 #else
-    (void)port, (void)name, (void)lobby;
+    (void)port, (void)name, (void)lobby, (void)alone;
     *why = "no server here";
     return false;
 #endif
@@ -348,15 +372,33 @@ bool host::own_server_running()
 #endif
 }
 
-bool host::own_server_keeps_gains()
+bool host::own_server_other_room()
 {
 #if defined(_WIN32) || defined(OWN_SERVER_POSIX)
     ps2::HostAllocScope scope;
     std::lock_guard<std::mutex> lock(g_mutex);
-    return g_keeps_gains && running();
+    return running() && (g_room != host::config::get("archipelago-server") || (!g_room.empty() && g_password != host::config::get("archipelago-password")));
 #else
     return false;
 #endif
+}
+
+std::string host::own_server_last_words()
+{
+    std::string last;
+#if defined(_WIN32) || defined(OWN_SERVER_POSIX)
+    ps2::HostAllocScope scope;
+    std::ifstream in(fs::u8path(ps2::exe_dir()) / "hosting" / "start.log");
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (!line.empty()) {
+            last = line;
+        }
+    }
+#endif
+    return last;
 }
 
 void host::own_server_stop()

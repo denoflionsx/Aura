@@ -3049,7 +3049,7 @@ bool can_host()
     return g_can_host;
 }
 
-bool host_session()
+bool host_session(bool alone)
 {
     // A server of our own runs the session, and this game is its first guest (docs/online.md).
     if (!g_can_host) {
@@ -3066,7 +3066,7 @@ bool host_session()
     }
     end_session();
     std::string why;
-    if (!host::own_server_start(c.port, c.name, c.lobby, &why)) {
+    if (!host::own_server_start(c.port, c.name, c.lobby, alone, &why)) {
         ps2_log("[host] couldn't host: %s", why.c_str());
         return false;
     }

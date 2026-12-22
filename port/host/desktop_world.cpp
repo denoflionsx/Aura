@@ -10,6 +10,7 @@
 #include "host/host.h"
 #include "host/own_server.h"
 #include "net/online.h"
+#include "ps2/ps2_log.h"
 
 #include <atomic>
 #include <cstdio>
@@ -25,7 +26,7 @@ namespace {
 
 std::mutex g_mutex;
 std::string g_address;   // another server's address, as typed (this run only: imoq.ini's join would join at every start)
-std::string g_note;      // why hosting couldn't start
+std::string g_note;      // why hosting couldn't start (or playing an Archipelago room alone)
 std::string g_join_note; // why a join couldn't start (a join that started and ended: online::status().failed)
 std::atomic<int> g_result { 0 }; // 1: go on to The World
 std::atomic<bool> g_alone { false }; // the player chose to log in alone this run: not asked again
@@ -45,7 +46,7 @@ const int kFixedRows = 5;
 const int kMaxGames = 16 - kFixedRows; // all of them when they fit; past that a page of one fewer, and More
 std::atomic<int> g_first { 0 }; // the list's first game shown (More moves it on a page)
 // Where the last join came from (the list, or an address): that row's value shows how it went.
-enum JoinFrom { kFromList, kFromAddress, kFromHost };
+enum JoinFrom { kFromList, kFromAddress, kFromHost, kFromAlone };
 std::atomic<int> g_join_from { kFromList };
 int join_cursor(); // (the row of the last join, to put the cursor back on)
 
@@ -359,7 +360,7 @@ int sign_in_index(SignIn what)
 
 int join_cursor()
 {
-    return sign_in_index(g_join_from.load() == kFromAddress ? kAddress : g_join_from.load() == kFromHost ? kHost : kList);
+    return sign_in_index(g_join_from.load() == kFromAlone ? kOffline : g_join_from.load() == kFromAddress ? kAddress : g_join_from.load() == kFromHost ? kHost : kList);
 }
 
 // The lobby the sign-in lists games from: imoq.ini's (none when the player cleared it), else the
@@ -381,7 +382,32 @@ std::string join_status(JoinFrom from)
         return g_join_note;
     }
     online::Status st = online::status();
-    return joining(st) ? (from == kFromHost ? std::string(TRG("world.starting", "Starting...")) : std::string(TRG("world.joining", "Joining..."))) : !st.failed.empty() ? st.failed : "";
+    return joining(st) ? (from == kFromHost || from == kFromAlone ? std::string(TRG("world.starting", "Starting...")) : std::string(TRG("world.joining", "Joining..."))) : !st.failed.empty() ? st.failed : "";
+}
+
+// An Archipelago slot and room are set, and this game can start a server: playing offline is playing
+// that room alone, on a server only this PC's games reach (the room comes through a server).
+bool room_alone()
+{
+    return host::own_server_there() && !host::config::get("archipelago-server").empty() && !host::config::get("archipelago-slot").empty();
+}
+
+// Starts this game's own server, for others too or this player alone, and joins it.
+int host_from(JoinFrom from)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_note.clear();
+        g_join_note.clear();
+    }
+    g_join_from = from;
+    if (!online::host_session(from == kFromAlone)) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
+        return 1;
+    }
+    g_waiting = true; // (in once the server takes us)
+    return 1;
 }
 
 // Joins a server by its address (Join by address's value shows how it goes): the default port
@@ -448,6 +474,10 @@ extern "C" void imoq_dt_world_begin(void)
     }
     // (--join's session still trying, or its characters not here yet: wait for it here)
     g_waiting = joining(st) || (st.connected && st.failed.empty() && s.state == 1);
+    if (std::getenv("IMOQ_TEST_ALONE") && room_alone() && !st.active) { // (testing: Play offline chosen)
+        host_from(kFromAlone);
+        return;
+    }
     if (s.state >= 2) {
         if (s.state == 3) {
             online::slot_list(); // (its levels as they are now)
@@ -472,7 +502,7 @@ extern "C" int imoq_dt_world_skip(void)
         return 0;
     }
     static const bool test_alone = std::getenv("IMOQ_TEST_ALONE") != nullptr; // (testing: Offline chosen)
-    if (g_alone.load() || test_alone) {
+    if (g_alone.load() || (test_alone && !room_alone())) {
         return 1;
     }
     online::Status st = online::status();
@@ -499,8 +529,9 @@ extern "C" int imoq_dt_world_result(void)
         else if (!joining(st)) {
             g_waiting = false;
         }
-        else if (g_join_from.load() == kFromHost && !host::own_server_running()) { // (it ended: its log says why)
+        else if ((g_join_from.load() == kFromHost || g_join_from.load() == kFromAlone) && !host::own_server_running()) { // (it ended)
             g_waiting = false;
+            ps2_log("[host] the server ended: %s", host::own_server_last_words().c_str());
             online::stop();
             std::lock_guard<std::mutex> lock(g_mutex);
             g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
@@ -543,6 +574,11 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
     switch (what) {
     case kOffline:
         copy(label, label_size, TRG("world.play_offline", "Play offline"));
+        if (room_alone()) {
+            std::string status = g_join_from.load() == kFromAlone && !g_note.empty() ? g_note : join_status(kFromAlone);
+            copy(value, value_size, !status.empty() ? status : std::string(TRG("world.your_archipelago_room", "your Archipelago room")));
+            return;
+        }
         copy(value, value_size, "");
         return;
     case kList: {
@@ -586,7 +622,7 @@ extern "C" void imoq_dt_world_row(int i, char* label, int label_size, char* valu
 #else
         {
             std::string status = join_status(kFromHost);
-            copy(value, value_size, !g_note.empty() ? g_note : !status.empty() ? status : std::string(TRG("world.from_this_pc", "from this PC")));
+            copy(value, value_size, g_join_from.load() == kFromHost && !g_note.empty() ? g_note : !status.empty() ? status : std::string(TRG("world.from_this_pc", "from this PC")));
         }
 #endif
         return;
@@ -712,6 +748,9 @@ extern "C" int imoq_dt_world_step(int i)
             online::stop(); // (offline after all: the join waiting for an answer stops)
         }
         g_waiting = false;
+        if (room_alone()) {
+            return host_from(kFromAlone);
+        }
         g_alone = true;
         g_result = 1;
         return 1;
@@ -749,18 +788,7 @@ extern "C" int imoq_dt_world_step(int i)
         return 1;
     }
     case kHost:
-        {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_note.clear();
-        }
-        if (!online::host_session()) {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_note = TRG("world.couldnt_host_the_log_says_why", "Couldn't host (the log says why)");
-            return 1;
-        }
-        g_join_from = kFromHost; // (in once the server takes us)
-        g_waiting = true;
-        return 1;
+        return host_from(kFromHost);
     case kAddress:
     case kLobby:
     case kNone:

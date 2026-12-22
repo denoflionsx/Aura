@@ -31,7 +31,8 @@ for setup.
 | Game data | [aura/data.py](aura/data.py) | Generated; don't edit it by hand. It holds the items, locations and filler weights, and for each choice of volumes (`SETS`) its pool, what each location needs, and the goal. |
 | Exporter | [export_world.py](export_world.py) | Writes `data.py` from the game's own data (see "Regenerating the data"). |
 | Packer | [build_apworld.py](build_apworld.py) | Builds `archipelago/build/aura.apworld`. |
-| Connection | [port/net/archipelago.cpp](../port/net/archipelago.cpp), [port/net/tls.cpp](../port/net/tls.cpp) | The WebSocket client and the protocol, on a thread of its own. It handles `wss://` and compression, uses the browser's socket in the web build, and holds the PC Settings > Archipelago page. |
+| Connection | [mmo/server/src/archipelago.rs](../mmo/server/src/archipelago.rs), [slots.rs](../mmo/server/src/slots.rs) | The server's WebSocket client and the protocol, one thread per slot, and what games and server tell each other. |
+| Runtime | [port/net/archipelago.cpp](../port/net/archipelago.cpp) | The game's end of that, and the PC Settings > Archipelago page. |
 | Game client | [port/game/archipelago.cpp](../port/game/archipelago.cpp) | Binds a save to a room, turns finds into location checks, gives received items, and handles milestones, Sprint, traps and the goal. |
 | Game hooks | `game/src/source/evmng.cpp`, `menu.cpp`, `savext.cpp` | The few places where the game's own code asks the client (`PC_Ap*`), and the save section ("AP01"). |
 
@@ -95,7 +96,7 @@ event scripts and follows the event chain, where an event needs the events befor
 
 ## The client and the protocol
 
-The client connects as game "Aura" with `items_handling` 0b111: other worlds' items, its
+The server connects each slot as game "Aura" with `items_handling` 0b111: other worlds' items, its
 own, and the starting inventory.
 
 | Protocol feature | Supported |
@@ -125,13 +126,14 @@ If the client says it's a location, the event finds a check instead of giving th
 ## Building
 
 Use one complete US, PAL, Japanese or Korean set for the [game data](../docs/series.md).
-The multiplayer server used by `--host` requires the US base.
+The server, which playing alone and hosting start too, requires the US base.
 
 1. **The game client:** check out the `archipelago` branch and follow
    [docs/building.md](../docs/building.md). For example:
    `cmake --preset linux -DIMOQ_BUILD_GAME=ON && cmake --build --preset linux`. Use
    `windows-clang` on Windows, or `windows` to cross-compile from Linux. The web presets
-   work too: the browser build uses the browser's WebSocket.
+   work too: a browser joins a server that has a room. Build the server as well
+   (`tools/build_mmo.sh`) and put it beside the game.
 2. **The world:** `python3 archipelago/build_apworld.py` writes `archipelago/build/aura.apworld`. For
    development, link `archipelago/aura` into Archipelago's `worlds/` instead (see "Testing"
    in [README.md](README.md)).
@@ -161,23 +163,16 @@ Test aids: `IMOQ_TEST_STATUE`, `IMOQ_TEST_CHEST` and `IMOQ_TEST_SPRINT`
 ([docs/testing.md](../docs/testing.md)). The game logs every step it takes under
 `[archipelago]`.
 
-## Playing through a server
-
-The game always plays The World through a server: the one it runs itself when the player hosts,
-or one they join. A server checks what players gain in its fields, and knows nothing of the room
-(unless the room is its own: see the next section).
-
-- The game's own server is started with `--keep-gains` when `archipelago-server` is set, so the
-  room's items can arrive anywhere.
-- On any other server without a room of its own, or if Archipelago is set up after hosting began, items wait until the
-  player is in a town. In a field they would be taken back and lost.
-- A Gott Statue that is a location is reported with two items instead of three, and the server
-  leaves its own treasure out for that player.
-
 ## A server with its own room
 
-Being built: the server holds the room's connection, so a party's games agree with it on what is
-held back. A server's owner sets one room for everyone on it (`imoq_mmo.ini`):
+The game always plays Archipelago through a server, which holds the room's connection, so a
+party's games agree with it on what is held back. The game never connects to a room itself.
+
+- **Playing alone or hosting:** the game starts its own server (`port/host/own_server.cpp`) with
+  `--archipelago` from `archipelago-server`. The password goes in the environment
+  (`IMOQ_MMO_ARCHIPELAGO_PASSWORD`), as a command line can be seen by others. Play offline
+  starts one for this PC only: bound to 127.0.0.1, in no lobby.
+- **A dedicated server:** its owner sets one room for everyone on it (`imoq_mmo.ini`):
 
 ```ini
 archipelago = archipelago.gg:12345
@@ -186,8 +181,7 @@ archipelago-ca = file.pem
 ```
 
 `archipelago-ca` is only for a `wss://` room with a certificate of its own. Each player gives only
-a slot name (`archipelago-slot`); their game then uses the server's room and makes no connection
-itself.
+a slot name (`archipelago-slot`).
 
 - `mmo/server/src/archipelago.rs`: the connections, one thread per slot. Finds are kept and sent
   again after a lost connection.
@@ -221,8 +215,6 @@ In a party, each member plays their own slot, or none:
 - Towns and the desktop aren't shared: each player plays the steps there themselves, the ending (their
   goal) too.
 
-Not done yet: hosting from the game still connects from the game itself (with `--keep-gains`).
-
 ## Not verified yet
 
 - A party of three, and two players on the same slot.
@@ -231,8 +223,9 @@ Not done yet: hosting from the game still connects from the game itself (with `-
 - Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
   game's log.
 - A story step actually waiting for a missing member address in play.
-- Any of this on Linux or in the browser. Those builds compile, but the live tests ran
-  on Windows.
+- Much on Linux or in the browser version. Each has played one statue against a local room
+  (Linux alone, the browser version in Node on a server with a room); the rest ran on Windows.
+  Android and a real browser page haven't been tried, nor has a room on archipelago.gg.
 
 ## Ideas not done
 

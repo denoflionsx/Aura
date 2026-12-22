@@ -103,7 +103,9 @@ unknown option stops the server with the file's line number.
 | `no-keep` | false | players keep their own characters instead of the server keeping them. Their stories still run here, from the save their game shows when they enter The World |
 | `fresh-characters` | false | a new character must be [a New Game's](#characters-saves-and-backups), not made from a save the player already has |
 | `hosted` | false | run by a player's game while it hosts: stops when its standard input closes, and the lobby lists it as a player's game |
-| `keep-gains` | false | items a player gains in a field from nothing the server knows stay theirs instead of being taken back. A hosting game passes it when Archipelago is set up, whose items come past the server. Not for a public server: it turns the item check off |
+| `archipelago` | none | An [Archipelago](https://archipelago.gg) room for everyone on this server, such as `archipelago.gg:12345`. Players set only their slot name. One without a slot plays as usual. |
+| `archipelago-password` | none | The room's password. Players never see it. |
+| `archipelago-ca` | none | A PEM file, for a `wss://` room with a certificate of its own. |
 | `any-content` | false | let in players whose game data differs (testing only) |
 | `log-rolls` | false | every player hit's roll in the log: the draw, the bonus and its parts (hit, the skill's, the enemy's evasion), hit or miss. For checking miss streaks; the console's `rolls on` and `rolls off` switch it while running |
 | `backup-hours H` | 6 | back up the data folder every H hours (0: never) |

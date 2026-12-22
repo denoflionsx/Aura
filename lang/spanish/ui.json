@@ -14,7 +14,6 @@
   "archipelago.bag_full": "No queda sitio en la bolsa para {0}",
   "archipelago.cant_connect": "No se puede conectar a Archipelago: {0}",
   "archipelago.connected_as": "Conectado a Archipelago como {0}",
-  "archipelago.connection_lost": "Archipelago: conexión perdida, reconectando",
   "archipelago.found": "Encontrado: {0}",
   "archipelago.goal_complete": "¡Objetivo de Archipelago cumplido!",
   "archipelago.item_for_player": "{0} para {1}",

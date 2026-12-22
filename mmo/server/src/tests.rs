@@ -835,13 +835,6 @@ fn items_gained_in_a_field_need_a_source() {
     let out = f.take_inventory(1, &[(herb, 4), ((6, 2), 1)]);
     assert_eq!(takes(&out), vec![proto::take_item(herb, 2)]);
     assert_eq!(f.bags[&1].items[&herb], 2);
-    // (with --keep-gains it stays)
-    f.keep_gains = true;
-    let out = f.take_inventory(1, &[(herb, 3), ((6, 2), 1)]);
-    assert!(takes(&out).is_empty());
-    assert_eq!(f.bags[&1].items[&herb], 3);
-    f.keep_gains = false;
-    f.take_inventory(1, &[(herb, 2), ((6, 2), 1)]);
     // a roll won covers its item, once
     f.credit(1, vec![herb], "a roll won");
     let out = f.take_inventory(1, &[(herb, 4), ((6, 2), 1)]);
