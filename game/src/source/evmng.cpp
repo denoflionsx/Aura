@@ -7503,6 +7503,11 @@ static void eventSub(int grp)
     if (ccEventWordValue(grp) & (imoq::kEventCompleteBit | imoq::kEventLockedBit)) {
         return;
     }
+    // (Super-ROM: SIGN-02 to SIGN-05 were only on Vol. 2's disc. Vol. 3's M304 plays in the same cathedral,
+    // and theirs would send Kite to town in the middle of it: they wait for it.)
+    if (grp >= 165 && grp <= 168 && (ccEventWordValue(203) & imoq::kEventCompleteBit) && !(ccEventWordValue(204) & imoq::kEventCompleteBit)) {
+        return;
+    }
     tbl = FindEvent(grp);
     eot = tbl ? tbl->tbl : 0;
     if (!eot) {

@@ -15,6 +15,9 @@ static std::vector<u_long128*> sSubmittedTextures;
 void ccRetireTexture(u_long128* data)
 {
     if (data) {
+        if (!sRetiredTextures.capacity()) {
+            sRetiredTextures.reserve(512); // a town's worth, so neither list grows later in the game's heap
+        }
         sRetiredTextures.push_back(data);
     }
 }

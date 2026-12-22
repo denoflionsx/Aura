@@ -258,6 +258,7 @@ def write(folder, models, second, snow):
                     {"type": "Texture", "words": 1081, "texture": tex, "clut": clut, "blit": 0, "flag": 1, "psm": 19, "aref": 112, "x": 960, "y": 768, "images": [{"image": "textures/TEX_holiday.png"}]}]
     for name, m in models.items():
         node, model, palette, own, skin = (obj(kind + name) for kind in ("OBJ_", "MDL_", "CLT_", "TEX_", "MAT_"))
+        part = obj(f"MDL_{name}_0")  # (as the game's files: reading the model empties this entry, so naming the object would lose its chunk)
         v = []
         k = 4096 / m.scale
         x, y, cx, cy = PLACES[name]
@@ -269,7 +270,7 @@ def write(folder, models, second, snow):
             for i, (p, n, uv) in enumerate(t):  # (each triangle its own strip, as the game's: the third ends it)
                 v.append([round(x * k) for x in p] + [int(x * 63) for x in n] + [0 if i == 2 else 1, 128, 128, 128, 128, round(uv[0] * 256), round((1 - uv[1]) * 256)])
         json.dump({"model": model, "scale": m.scale, "kind": 0, "flags": 0, "depth_offset": 0, "reserved": 112,
-                   "parts": [{"parent": node, "material": skin, "vertices": v}]}, open(f"{folder}/models/MDL_{name}.json", "w"))
+                   "parts": [{"parent": part, "material": skin, "vertices": v}]}, open(f"{folder}/models/MDL_{name}.json", "w"))
         body += [{"type": "Obj", "object": node, "parent": 0, "model": model, "shadow": 0, "name": "OBJ_" + name}, {"type": "Model", "data": f"models/MDL_{name}.json"}]
         if m.walls:
             hit = obj("HIT_" + name)
