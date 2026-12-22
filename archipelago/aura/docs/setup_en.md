@@ -5,8 +5,9 @@
 - Aura built with Archipelago support. No release has it yet: it's on the
   `archipelago` branch of [Aura's repository](https://github.com/denoflionsx/Aura/tree/archipelago),
   built as [docs/building.md](https://github.com/denoflionsx/Aura/blob/archipelago/docs/building.md)
-  says (with `-DIMOQ_BUILD_GAME=ON`). Like any Aura build, it needs your own US disc images,
-  from which it builds its `base.zip`; no game data comes with it.
+  says (with `-DIMOQ_BUILD_GAME=ON`). Use all four disc images from one region
+  (US, PAL, JP or KR) to build `base.zip`. Only Aura's built-in multiplayer hosting
+  requires a US base. Change text languages in **PC Settings → Game → Language**.
 - Archipelago 0.6 or later, from the [Archipelago releases page](https://github.com/ArchipelagoMW/Archipelago/releases).
 - `aura.apworld`, built from the same branch: `python3 archipelago/build_apworld.py`
   writes `archipelago/build/aura.apworld`.

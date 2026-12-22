@@ -108,8 +108,8 @@ If the client says it's a location, the event finds a check instead of giving th
 
 ## Building
 
-The game needs the player's own US disc images; no game data is included. The repository
-README covers setting up `base.zip`.
+Use one complete US, PAL, Japanese or Korean set for the [game data](../docs/series.md).
+The multiplayer server used by `--host` requires the US base.
 
 1. **The game client:** check out the `archipelago` branch and follow
    [docs/building.md](../docs/building.md). For example:
