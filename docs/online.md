@@ -230,9 +230,12 @@ at all. The game's skin and hair recolouring is left out on new bodies (their te
 cast's). `bodies.json` is ignored by the content fingerprint: like `spc`, a body is only seen.
 
 **New weapons** (`weapons.json`, port/assets/mod_weapons.cpp and port/game/weapons.cpp; the site's
-wiki, New weapons) are for single player so far. The file is part of the content fingerprint, so a
-game with one joins only servers with the same. A server's save checks (mmo/server/src/saves.rs) and
-other games (port/game/net_valid.cpp) still refuse the added numbers (1000 and up).
+wiki, New weapons). The file is part of the content fingerprint, so a game with one joins only servers
+with the same. The server reads it from its `--mods` folders by the same rules
+(mmo/data/src/mod_weapons.rs: change both readers together) and logs the weapons and whatever it
+left out. They then count as the game's: damage, saves, trades, `give`, shops and scripts. A number
+(1000 and up) no loaded mod adds is refused, but a server whose mod is gone still takes one its kept
+copy of the save already holds, so nobody is locked out (mmo/server/src/saves.rs `held`).
 
 A weapon a mod gave its own colours (a new material, or a repainted picture) keeps them; the game's
 weapons take the character's clothes colour (`imoq_mods_weapon`).

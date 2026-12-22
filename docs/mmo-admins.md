@@ -77,7 +77,7 @@ unknown option stops the server with the file's line number.
 | Option | Default | What |
 |---|---|---|
 | `base FILE` | `base.zip` | the game data `--build-base` made (or a folder `imoq --unpack DIR` wrote) |
-| `mods DIR` | none | a mod everyone plays with; repeat in load order. Players need the same ones |
+| `mods DIR` | none | a mod everyone plays with; repeat in load order. Players need the same ones. Weapons a mod adds (`weapons.json`) are listed in the log as the server starts |
 | `name NAME` | `Aura` | the session's name in the lobby and players' games |
 | `bind IPv4` | `0.0.0.0` | local address for the game's UDP listener |
 | `port N` | 47267 | UDP port players join on |

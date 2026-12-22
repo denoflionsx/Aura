@@ -576,7 +576,7 @@ fn item_name(t: &Tables, c: i32, id: i32) -> Option<(String, String)> {
     let e = &t.equipment;
     let gear = |l: &[imoq_data::Equipment]| l.get(i).map(|x| (x.name.clone(), x.code.clone()));
     let (name, code) = match c {
-        0..=5 => gear(&e.weapons[c as usize]),
+        0..=5 => e.weapon(c, id).map(|x| (x.name.clone(), x.code.clone())),
         6 => gear(&e.head),
         7 => gear(&e.body),
         8 => gear(&e.arm),
@@ -591,6 +591,7 @@ fn item_name(t: &Tables, c: i32, id: i32) -> Option<(String, String)> {
 fn items(t: &Tables) -> Value {
     let all: Vec<Value> = (0..16u8)
         .flat_map(|c| (0..400u16).map(move |i| (c, i)))
+        .chain(t.equipment.added.weapons.keys().map(|&(c, i)| (c as u8, i as u16)))
         .filter(|&(c, i)| item_in_tables(t, c, i))
         .filter_map(|(c, i)| item_name(t, c as i32, i as i32).map(|(n, code)| json!({ "category": c, "id": i, "name": n, "code": code })))
         .collect();

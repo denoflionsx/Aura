@@ -3,6 +3,8 @@
 //! keeps, the same character. The bounds are the game's tables' fixed sizes (net_valid.cpp), not
 //! the loaded tables, as the engine's.
 
+use imoq_data::mod_weapons::Added;
+
 /// Equipment categories 0-5 (a class's weapons) and 6-9 (head, body, arm, leg) (kEquipCount).
 const EQUIP_COUNT: [i32; 10] = [82, 77, 97, 75, 74, 76, 69, 68, 67, 68];
 /// Item categories 10-15; 15 is the key items (kItemCount).
@@ -41,6 +43,19 @@ pub fn item_valid(category: i32, id: i32) -> bool {
             10..=15 => id < ITEM_COUNT[category as usize - 10],
             _ => false,
         }
+}
+
+/// `item_valid`, or a weapon a mod adds.
+fn known(added: &Added, category: i32, id: i32) -> bool {
+    item_valid(category, id) || added.weapons.contains_key(&(category, id))
+}
+
+/// The added weapons a save holds, whatever mods there are now: the bag's, the storage's, worn.
+fn held(f: &[u8]) -> Vec<(i32, i32)> {
+    let bags = (0..18 * 40).map(|i| ITEMS + i * 4);
+    let items = bags.chain((0..99).map(|i| STORAGE + i * 4)).map(|at| (f[at + 2] as i8 as i32, i16_at(f, at)));
+    let worn = (i16_at(f, SPC + JOB), i16_at(f, SPC + EQUIPMENT + 8));
+    items.chain([worn]).filter(|&(c, id)| (0..CLASSES).contains(&c) && id >= imoq_data::mod_weapons::FIRST).collect()
 }
 
 fn weapon_valid(job: i32, weapon: i32) -> bool {
@@ -110,10 +125,13 @@ pub fn sheet(f: &[u8]) -> Option<Sheet> {
 
 /// Whether a save (at least the PS2 layout's size) may be a server's character; given the one the
 /// server keeps (`before`), also that it's the same character (the player's name). Why not.
-pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
+pub fn check(added: &Added, file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
     if file.len() < imoq_data::story::SAVE_SIZE {
         return Err("the save isn't whole".into());
     }
+    // (an added weapon whose mod this server no longer has stays with whoever had it: their game
+    // shows it as "Missing weapon")
+    let had = before.filter(|b| b.len() >= imoq_data::story::SAVE_SIZE).map(held).unwrap_or_default();
     for p in 0..18 {
         for i in 0..40 {
             let at = ITEMS + (p * 40 + i) * 4;
@@ -122,7 +140,7 @@ pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
                 continue; // (an empty slot)
             }
             let (category, num) = (file[at + 2] as i8 as i32, file[at + 3] as i32);
-            if !item_valid(category, id) {
+            if !known(added, category, id) && !had.contains(&(category, id)) {
                 return Err(format!("an item the game doesn't have ({category}:{id})"));
             }
             if !(1..=99).contains(&num) {
@@ -152,7 +170,8 @@ pub fn check(file: &[u8], before: Option<&[u8]>) -> Result<(), String> {
     }
     let kite = SPC;
     let e = |k: usize| i16_at(file, kite + EQUIPMENT + 2 * k);
-    if !weapon_valid(i16_at(file, kite + JOB), e(4)) || !(0..4).all(|s| armour_valid(s, e(s))) {
+    let worn = (i16_at(file, kite + JOB), e(4));
+    if !(weapon_valid(worn.0, worn.1) || added.weapons.contains_key(&worn) || had.contains(&worn)) || !(0..4).all(|s| armour_valid(s, e(s))) {
         return Err("equipment the game doesn't have".into());
     }
     if let Some(was) = before.filter(|b| b.len() >= NAME + 24) {
@@ -199,11 +218,11 @@ pub struct Item {
 }
 
 /// A trade's offer (kTrade, kind 3): the item wanted, then those given for it.
-pub fn parse_offer(d: &[u8]) -> Option<(Item, Vec<Item>)> {
+pub fn parse_offer(added: &Added, d: &[u8]) -> Option<(Item, Vec<Item>)> {
     let item = |at: usize| {
         let b = d.get(at..at + 5)?;
         let i = Item { category: b[0] as i8 as i32, id: i16_at(b, 1), num: i16_at(b, 3) };
-        (item_valid(i.category, i.id) && i.category != 15 && (1..=99).contains(&i.num)).then_some(i)
+        (known(added, i.category, i.id) && i.category != 15 && (1..=99).contains(&i.num)).then_some(i)
     };
     let want = item(2)?;
     let n = *d.get(7)? as usize;
@@ -319,61 +338,89 @@ mod tests {
         assert!(!ext(1), "something stored past the save's own places");
     }
 
+    /// A mod's weapons (weapons.json) are the server's too; one whose mod is gone stays with whoever
+    /// had it, but can't come in from elsewhere.
+    #[test]
+    fn a_mods_weapons() {
+        let mut added = Added::default();
+        added.weapons.insert((0, 29317), Default::default());
+        let none = Added::default();
+        let mut f = save("Kite");
+        f[ITEMS..ITEMS + 4].copy_from_slice(&[0x85, 0x72, 0, 1]); // (29317, category 0, one)
+        assert_eq!(check(&added, &f, None), Ok(()));
+        assert!(check(&none, &f, None).unwrap_err().contains("doesn't have (0:29317)"));
+        assert_eq!(check(&none, &f, Some(&f)), Ok(()));
+        assert!(check(&none, &f, Some(&save("Kite"))).is_err());
+        f[ITEMS + 2] = 1; // (another class's)
+        assert!(check(&added, &f, None).unwrap_err().contains("(1:29317)"));
+        // worn, then taken off
+        let mut w = save("Kite");
+        w[SPC + JOB..SPC + JOB + 2].copy_from_slice(&0i16.to_le_bytes());
+        w[SPC + EQUIPMENT + 8..SPC + EQUIPMENT + 10].copy_from_slice(&29317i16.to_le_bytes());
+        assert_eq!(check(&added, &w, None), Ok(()));
+        assert_eq!(check(&none, &w, None).unwrap_err(), "equipment the game doesn't have");
+        assert_eq!(check(&none, &w, Some(&w)), Ok(()));
+        // a trade of one: category i8, id i16, count i16
+        let d = [16, 3, 0, 0x85, 0x72, 1, 0, 1, 10, 3, 0, 1, 0];
+        assert_eq!(parse_offer(&added, &d).unwrap().0.id, 29317);
+        assert_eq!(parse_offer(&none, &d), None);
+    }
+
     #[test]
     fn a_save_is_judged_as_the_engine_server_judges_it() {
         let ok = save("Kite");
-        assert_eq!(check(&ok, None), Ok(()));
-        assert_eq!(check(&ok[..100], None).unwrap_err(), "the save isn't whole");
+        assert_eq!(check(&Added::default(), &ok, None), Ok(()));
+        assert_eq!(check(&Added::default(), &ok[..100], None).unwrap_err(), "the save isn't whole");
         // items: one the game has, 1 to 99
         let mut f = ok.clone();
         set16(&mut f, ITEMS, 3);
         f[ITEMS + 2] = 10;
         f[ITEMS + 3] = 5;
-        assert_eq!(check(&f, None), Ok(()));
+        assert_eq!(check(&Added::default(), &f, None), Ok(()));
         f[ITEMS + 3] = 100;
-        assert!(check(&f, None).unwrap_err().contains("100 of an item (10:3)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("100 of an item (10:3)"));
         f[ITEMS + 3] = 1;
         set16(&mut f, ITEMS, 24);
-        assert!(check(&f, None).unwrap_err().contains("an item the game doesn't have (10:24)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("an item the game doesn't have (10:24)"));
         f[ITEMS + 2] = 0xF0; // (category -16)
-        assert!(check(&f, None).unwrap_err().contains("doesn't have (-16:24)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("doesn't have (-16:24)"));
         // key items
         let mut f = ok.clone();
         f[KEY_ITEMS + 290] = 99;
-        assert_eq!(check(&f, None), Ok(()));
+        assert_eq!(check(&Added::default(), &f, None), Ok(()));
         f[KEY_ITEMS + 291] = 1;
-        assert!(check(&f, None).unwrap_err().contains("key item (15:291)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("key item (15:291)"));
         // a member's level, GP, HP; Kite's level
         let mut f = ok.clone();
         set16(&mut f, SPC + 3 * SPC_SIZE + LEVEL, 100);
-        assert!(check(&f, None).unwrap_err().contains("level out of the game's range (100)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("level out of the game's range (100)"));
         let mut f = ok.clone();
         set16(&mut f, SPC + LEVEL, 0);
-        assert!(check(&f, None).unwrap_err().contains("(0)"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("(0)"));
         let mut f = ok.clone();
         f[SPC + GOLD..SPC + GOLD + 4].copy_from_slice(&10_000_000i32.to_le_bytes());
-        assert!(check(&f, None).unwrap_err().contains("GP"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("GP"));
         let mut f = ok.clone();
         set16(&mut f, SPC + 2 * SPC_SIZE + MAX_SP, -1);
-        assert!(check(&f, None).unwrap_err().contains("HP or SP"));
+        assert!(check(&Added::default(), &f, None).unwrap_err().contains("HP or SP"));
         // Kite's equipment: a weapon of their class, armour the game has
         let mut f = ok.clone();
         set16(&mut f, SPC + JOB, 2);
         set16(&mut f, SPC + EQUIPMENT + 8, 96);
         set16(&mut f, SPC + EQUIPMENT + 2, 67);
-        assert_eq!(check(&f, None), Ok(()));
+        assert_eq!(check(&Added::default(), &f, None), Ok(()));
         set16(&mut f, SPC + EQUIPMENT + 8, 97);
-        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        assert_eq!(check(&Added::default(), &f, None).unwrap_err(), "equipment the game doesn't have");
         let mut f = ok.clone();
         set16(&mut f, SPC + EQUIPMENT + 6, 68);
-        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        assert_eq!(check(&Added::default(), &f, None).unwrap_err(), "equipment the game doesn't have");
         let mut f = ok.clone();
         set16(&mut f, SPC + JOB, 6);
         set16(&mut f, SPC + EQUIPMENT + 8, 0);
-        assert_eq!(check(&f, None).unwrap_err(), "equipment the game doesn't have");
+        assert_eq!(check(&Added::default(), &f, None).unwrap_err(), "equipment the game doesn't have");
         // the same character as the one kept
-        assert_eq!(check(&ok, Some(&save("Kite"))), Ok(()));
-        assert_eq!(check(&ok, Some(&save("Kites"))).unwrap_err(), "a different character than the one this server keeps");
+        assert_eq!(check(&Added::default(), &ok, Some(&save("Kite"))), Ok(()));
+        assert_eq!(check(&Added::default(), &ok, Some(&save("Kites"))).unwrap_err(), "a different character than the one this server keeps");
     }
 
     #[test]
@@ -387,13 +434,13 @@ mod tests {
         let b = trade(&a, &[item(10, 3, 2), item(6, 24, 1)], &[item(11, 7, 1)]).unwrap();
         assert_eq!(bag(&b), [item(10, 3, 3), item(11, 7, 1)], "what's gone leaves its place free");
         assert_eq!(bag(&trade(&b, &[], &[item(10, 3, 98)]).unwrap())[0].num, 99, "as the game: 99 at most");
-        assert_eq!(check(&b, Some(&a)), Ok(()));
+        assert_eq!(check(&Added::default(), &b, Some(&a)), Ok(()));
         assert!(trade(&b, &[item(10, 3, 4)], &[]).is_err());
         // the offer as the game writes it
         let d = [16, 3, 10, 3, 0, 2, 0, 2, 6, 24, 0, 1, 0, 11, 7, 0, 1, 0];
-        assert_eq!(parse_offer(&d), Some((item(10, 3, 2), vec![item(6, 24, 1), item(11, 7, 1)])));
-        assert_eq!(parse_offer(&d[..17]), None);
-        assert_eq!(parse_offer(&[16, 3, 15, 3, 0, 2, 0, 1, 6, 24, 0, 1, 0]), None, "no key items");
+        assert_eq!(parse_offer(&Added::default(), &d), Some((item(10, 3, 2), vec![item(6, 24, 1), item(11, 7, 1)])));
+        assert_eq!(parse_offer(&Added::default(), &d[..17]), None);
+        assert_eq!(parse_offer(&Added::default(), &[16, 3, 15, 3, 0, 2, 0, 1, 6, 24, 0, 1, 0]), None, "no key items");
     }
 
     /// Real saves (`IMOQ_MMO_SAVES=DIR`: every file under it the size of a save or more, with a
@@ -415,7 +462,7 @@ mod tests {
                     continue;
                 }
                 seen += 1;
-                if let Err(why) = check(&f, None) {
+                if let Err(why) = check(&Added::default(), &f, None) {
                     bad.push(format!("{}: {why}", p.display()));
                 }
             }
