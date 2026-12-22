@@ -55,6 +55,8 @@ python tools/gen_language_tables.py --template mods/MyTranslation/LANG/portugues
 - `game.json` and `ui.json` translate Aura's own menus and windows. Start with the files in [lang](../lang). Keep their IDs and change the values.
 - All text files use UTF-8. Aura includes a Unifont fallback for the game and the window menus. An optional `font.ttf` adds glyphs to the window menus.
 
+Translations are personal in [online play](online.md). Each player can use a different language. Party and channel menu rows fit about 15 characters.
+
 Later mods override earlier ones per string. A missing entry keeps the underlying translation. New languages start with US English text. Legacy `LANG/game.json`, `LANG/ui.json` and `LANG/font.ttf` still apply to every language.
 
 Compare a translation's Aura menu IDs to the current source with `python tools/gen_lang.py --compare mods/MyTranslation/LANG/portuguese`.

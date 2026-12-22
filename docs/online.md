@@ -2,7 +2,8 @@
 
 On the desktop, choose **The World** to host a session, join by address or browse a lobby.
 You can join a dedicated server the same way. Use the same client build and content as the
-host. See the [server guide](mmo-admins.md) to run a dedicated server.
+host. Each player can select a different language. Hosting from the game requires a US base
+because the server reads the US executable's gameplay tables. See the [server guide](mmo-admins.md) to run a dedicated server.
 
 The sections below record the design and development of Aura's multiplayer.
 

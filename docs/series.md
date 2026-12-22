@@ -28,4 +28,4 @@ At the end of each volume, make the clear save when prompted. The game converts 
 
 ## Multiplayer
 
-Match game builds and content across the session. The dedicated server builds a separate, much smaller `base.zip` from the Quarantine disc and reads rules and event data for all four volumes. See the [server guide](mmo-admins.md).
+Match game builds and content across the session. The dedicated server builds a separate, much smaller `base.zip` from the US Quarantine disc and reads rules and event data for all four volumes. See the [server guide](mmo-admins.md).
