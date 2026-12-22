@@ -29,6 +29,7 @@
 bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
 extern ccBoss* PC_KyviaBody;
 extern kyviaCore* PC_KyviaCore;
+bool PC_KyviaCoreDown(kyviaCore* core, int stop);
 
 class ccBossKyvia02 : public ccBoss {
 public:
@@ -941,7 +942,9 @@ void ccBossKyvia02::CheckDiscMove()
         }
     }
 
-    else if (SlaveCore->DeadFlg) {
+    // (a server's boss: its next core can come after the disc has stopped here. Until it does, the
+    // last core's death isn't this stop's: PC_KyviaCoreDown)
+    else if (PC_KyviaCoreDown(SlaveCore, DiscLV)) {
         if (DiscLV < DiscMaxLV) {
             WaitDiscCount++;
             switch (WaitDiscCount) {

@@ -495,6 +495,13 @@ impl Enemy {
         self.entry_affect(1, dmg, view);
     }
 
+    /// `virusFlag` (enemy.cpp): a Data Bug (a middle boss whose protection can be broken). A hit
+    /// takes a tenth of its damage from it, and never brings it below half its HP: only a Data
+    /// Drain ends it.
+    pub(crate) fn virus(&self) -> bool {
+        self.table.param.base.ty == 0x40 && self.table.param.max_pp != -1
+    }
+
     /// `EntryAffect` and `affectEnemy`: 1 and 3 hurt by `p0` (below 0: no harm) and make it look
     /// for its target again, 7 and 9 heal, 4 takes SP, 10 gives it, 20 raises it if down; the
     /// rest (a condition told: 0x11, 0x12) only mark it touched. Its next tick reacts
@@ -504,7 +511,9 @@ impl Enemy {
         match t {
             7 | 9 => self.hp = short((self.hp + p0).min(self.max_hp)),
             1 | 3 => {
-                if p0 >= 0 {
+                if p0 >= 0 && self.virus() {
+                    self.hp = short((self.hp - p0 / 10).max(self.max_hp / 2));
+                } else if p0 >= 0 {
                     self.hp = short((self.hp - p0).max(0));
                 }
                 self.select_target(view);

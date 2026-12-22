@@ -1023,6 +1023,7 @@ void ccRestoreSpcCondition(ccChar* ch)
     }
 }
 
+void PC_CondCleared(); // port/game/net_enemies.cpp: a server hears of it as a cure
 void ccClearSpcCondition()
 {
     int i;
@@ -1052,6 +1053,7 @@ void ccClearSpcCondition()
             }
         }
     }
+    PC_CondCleared();
 }
 
 ccLevelUpTbl* PC_LevelUpTbl(int id); // port/game/body.cpp: a character's growth (a created Kite's: his class's)
