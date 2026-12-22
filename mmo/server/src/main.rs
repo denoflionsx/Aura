@@ -1668,19 +1668,22 @@ impl Server {
                 Ok(theirs) => {
                     account.save = hex(&file);
                     // (the story running here first: it may be ahead of the account's)
-                    let kept = match self.stories.get(&peer) {
+                    let events = self.events.clone();
+                    let kept = match self.stories.get_mut(&peer) {
                         _ if what == proto::UP_FIRST => None,
-                        Some(o) => Some(o.runner.story.clone()),
-                        None => self.kept_story(&mut account),
+                        // what their own game changes in it: key items, protects broken...
+                        Some(o) => {
+                            o.take_players(&theirs, events.as_deref());
+                            Some(o.runner.story.clone())
+                        }
+                        None => self.kept_story(&mut account).map(|mut kept| {
+                            kept.take_players(&theirs);
+                            kept
+                        }),
                     };
                     let story = match kept {
-                        Some(mut kept) => {
-                            // what their own game changes in it: key items, protects broken...
-                            kept.take_players(&theirs);
+                        Some(kept) => {
                             account.story = hex(&kept.capture());
-                            if let Some(o) = self.stories.get_mut(&peer) {
-                                o.runner.story = kept.clone();
-                            }
                             if kept != theirs && what != proto::UP_AUTO {
                                 log(&format!("characters: {name}'s save has a story of its own ({}): the server keeps its own ({})", story_summary(&theirs), story_summary(&kept)));
                             }
@@ -1742,7 +1745,7 @@ impl Server {
             }
             Ok(t) => {
                 let Some(o) = self.stories.get_mut(&peer) else { return };
-                o.runner.story.take_players(&t);
+                o.take_players(&t, self.events.as_deref());
                 o.runner.story.clone()
             }
             Err(e) => {
