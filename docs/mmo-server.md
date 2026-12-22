@@ -885,8 +885,9 @@ What the plan listed, as it turned out:
 On a field a server runs, the Data Drain menu (`menu.cpp` `DataDrainMenu`) works as the game's
 "no Data Drain scene" option does (`saveData->drainDemo` 0), whatever the save says. The rest of
 the drain doesn't stop Kite's game either:
-- the infection's warning and its effect's notice have no still screen and go by themselves after
-  two seconds instead of waiting for OK;
+- the infection's warning and its effect's notice are lines in the chat window, not boxes (since
+  2026-12-22). Only the system error, which ends the game, keeps its box: no still screen, and it
+  goes by itself after two seconds;
 - the bracelet's evolution pages turn by themselves after two seconds each;
 - the drained items go straight into Kite's items with the toast (`DataDrainSubMenu`, as quick
   pickup), instead of the item menu for each.
