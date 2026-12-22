@@ -3569,6 +3569,63 @@ fn a_story_runs_from_a_save_that_stays_the_players() {
     assert!(s.stories.is_empty());
 }
 
+/// A save sent while a trade's scene still plays has the traded key items already: the step counts
+/// them once (RACHEL-1's second trade wants exactly one of the first's), whoever keeps the save.
+#[test]
+fn a_save_from_during_a_trade_doesnt_count_its_item_twice() {
+    use imoq_data::events::{Command, Kind};
+    let mut events = story_events();
+    let item = |tag, id| Command { kind: Kind::Action, tag, args: vec![0, 15, id, 1] };
+    events.scripts.get_mut(&50).unwrap().steps[1].actions.extend([item(0x5e, 63), item(0x5f, 66)]);
+    for keep in [true, false] {
+        let mut s = server(if keep { "trade_kept" } else { "trade_shown" });
+        s.args.keep = keep;
+        s.events = Some(Arc::new(events.clone()));
+        let mut g = Guest::connect(s.host.local_addr().unwrap(), "Kite", ONLINE_BUILD, "c").unwrap();
+        let mut heard = Vec::new();
+        assert!(run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        if keep {
+            g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[9u8; 16]].concat(), true);
+            g.send(HOST, APP_CHANNEL, &PICK_FIRST, true);
+            assert!(run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_CHARACTER, proto::CHAR_NEW])));
+        }
+        let up = |g: &mut Guest, what: u8, file: &[u8]| {
+            let parts = file.len().div_ceil(proto::CHAR_PART);
+            for (i, c) in file.chunks(proto::CHAR_PART).enumerate() {
+                g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, what, i as u8, parts as u8][..], c].concat(), true);
+            }
+        };
+        let mut file = saves::valid_save("Kite");
+        file[0x2464..0x2464 + 1024].fill(0xFF); // (no mail yet)
+        file[0xCFC + 66] = 1;
+        up(&mut g, if keep { proto::UP_FIRST } else { proto::UP_SHOW }, &file);
+        assert!(run(&mut s, &mut g, &mut heard, 1200, |_, _| {}, |h| h.iter().any(|(_, d)| *d == vec![proto::K_STORY_ON, 1])));
+        g.send(HOST, APP_CHANNEL, &facts_core(5, 1, 17, 5), true);
+        assert!(run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_MEMBER && d[1] == proto::NOTE_STEP && d[2..6] == [50, 0, 1, 0])));
+        let counts = |s: &Server| [63, 66, 54].map(|id| s.stories.values().next().unwrap().runner.story.key_item(id));
+        // mid-scene: the trade made in their game, and something else found
+        (file[0xCFC + 63], file[0xCFC + 66], file[0xCFC + 54]) = (1, 0, 1);
+        up(&mut g, proto::UP_AUTO, &file);
+        for _ in 0..10 {
+            run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
+        }
+        assert_eq!(counts(&s), [0, 1, 1], "keep {keep}: the trade's wait for its step, the rest is taken");
+        g.send(HOST, APP_CHANNEL, &[proto::K_STORY_DONE, 50, 0, 1, 0, 1], true);
+        for _ in 0..10 {
+            run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
+        }
+        assert_eq!(counts(&s), [1, 0, 1], "keep {keep}: once");
+        // the save after it counts as ever
+        file[0xCFC + 63] = 0;
+        up(&mut g, proto::UP_AUTO, &file);
+        for _ in 0..10 {
+            run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
+        }
+        assert_eq!(counts(&s), [0, 0, 1], "keep {keep}: after the scene");
+        let _ = std::fs::remove_dir_all(&s.args.data);
+    }
+}
+
 #[test]
 fn update_auto_is_kept_over_a_restart() {
     let mut s = server("update_auto");

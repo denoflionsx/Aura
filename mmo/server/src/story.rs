@@ -155,6 +155,29 @@ impl Owner {
         true
     }
 
+    /// What a save of theirs says of their own things (`Story::take_players`). The key items of a
+    /// step their game is playing stay as they are here: the save may have them already (it's sent
+    /// two seconds after a change, the scene still on), and the step gives them here once played.
+    /// Taken from both, RACHEL-1's traded item counted twice, and the next trade wants exactly one.
+    pub fn take_players(&mut self, theirs: &Story, events: Option<&Events>) {
+        let story = &self.runner.story;
+        let shared = self.expected.iter().filter(|&&(grp, ev)| self.shares() && !story.event_bit(grp, step_bit(ev)));
+        let held: Vec<(i32, i32)> = self
+            .runner
+            .waiting
+            .iter()
+            .chain(shared)
+            .filter_map(|&(grp, ev)| events?.scripts.get(&(grp as usize))?.steps.get(ev))
+            .flat_map(|s| imoq_world::story::key_items(&s.actions))
+            .map(|id| (id, story.key_item(id)))
+            .collect();
+        let story = &mut self.runner.story;
+        story.take_players(theirs);
+        for (id, n) in held {
+            story.set_key_item(id, n);
+        }
+    }
+
     /// Following a leader whose story they share.
     pub fn shares(&self) -> bool {
         self.follows.is_some_and(|f| f.1)
