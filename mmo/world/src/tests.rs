@@ -1323,6 +1323,36 @@ fn innis_missiles_land_when_the_effects_do() {
     assert!((95..=100).contains(&blaze), "{blaze}");
 }
 
+/// enemy.cpp `affectEnemy`, `virusFlag`: a Data Bug takes a tenth of a hit and keeps half its HP
+/// whatever hits it; one whose protection can't be broken, and any other enemy, dies of hits.
+#[test]
+fn hits_never_kill_a_data_bug() {
+    for (ty, max_pp, dies) in [(0x40, 6740, false), (0x40, -1, true), (0x20, 6740, true)] {
+        let mut t = (*tables()).clone();
+        t.enemies[0].param.base.ty = ty;
+        t.enemies[0].param.max_pp = max_pp;
+        t.enemies[0].param.max_hp = 21092;
+        let t = Arc::new(t);
+        let mut z = Zone::new(t.clone(), 3);
+        z.add_player(player(&t, [100.0, 0.0, 0.0]));
+        z.mercy = true; // (every hit that lands: 9999)
+        let id = z.spawn(0, [0.0, 0.0, 0.0], 0.0).unwrap();
+        let hp = |z: &Zone| z.enemies.iter().find(|e| e.id == id).map_or(0, |e| e.hp);
+        for _ in 0..20 {
+            if hp(&z) == 21092 { // (a miss)
+                z.player_hit(7, id, 1);
+            }
+        }
+        assert_eq!(hp(&z), 21092 - if dies { 9999 } else { 999 });
+        let broken = z.enemies.iter().any(|e| e.id == id && e.pp_count > 0);
+        assert_eq!(broken, !dies, "its protection breaks at once, with mercy");
+        for _ in 0..40 {
+            z.player_hit(7, id, 1);
+        }
+        assert_eq!(hp(&z), if dies { 0 } else { 10546 }, "type {ty:#x}, protection {max_pp}");
+    }
+}
+
 /// IMOQ_MMO_TEST_MERCY: as the debug build's runs, players take no damage and their landed
 /// hits do the most there is.
 #[test]
