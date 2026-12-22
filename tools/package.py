@@ -115,7 +115,8 @@ def manifest(out, platform, path, commit, built):
     temp.replace(dest)
 
 
-def game_files(build, executable):
+def check_configuration(build):
+    """The build has the game, a window and the Vulkan renderer: CMake leaves the renderer out without slangc."""
     cache = {}
     for line in (build / "CMakeCache.txt").read_text(encoding="utf-8").splitlines():
         if "=" in line:
@@ -127,6 +128,10 @@ def game_files(build, executable):
     slangc = cache.get("IMOQ_SLANGC")
     if cache.get("IMOQ_VULKAN") in enabled and (not slangc or slangc.endswith("NOTFOUND")):
         raise SystemExit(f"{build} has no Vulkan renderer. Configure with -DIMOQ_SLANGC=PATH.")
+
+
+def game_files(build, executable):
+    check_configuration(build)
     names = (build / "package-files.txt").read_text(encoding="utf-8").splitlines()
     if executable not in names or any(Path(name).name != name for name in names):
         raise SystemExit(f"Invalid package file list in {build}")
@@ -137,9 +142,18 @@ def package_android(args, version, commit, built):
     out = args.out.resolve()
     build = args.build_dir or ROOT / "build/android-release"
     movies = (ROOT / "third_party/ffmpeg-build/android/lib/libavformat.a").is_file()
+    if not movies and not args.without_movies:
+        raise SystemExit("No FFmpeg for Android, so no movies: run tools/build_ffmpeg.sh android, or pass --without-movies.")
+    build_android.check_release_key()
+    if args.bundle:
+        build_android.check_upload_key()
+    if not args.no_build:
+        build_android.compile_library(build.resolve(), release=True)
+    check_configuration(build / "native")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         licenses.collect(Path(temp), movies=movies, android=build_android.TOOLS)
-        apk = build_android.build_app(build, release=True, compile=not args.no_build, licenses=Path(temp) / "licenses", commit=commit)
+        apk = build_android.build_app(build, release=True, compile=False, bundle=args.bundle,
+                                      licenses=Path(temp) / "licenses", commit=commit)
         shutil.copytree(Path(temp) / "licenses", out / "licenses", dirs_exist_ok=True)
     name = f"Aura-{version}-{ANDROID}"
     symbols = (args.symbols or out) / (name + "-symbols")
@@ -149,6 +163,10 @@ def package_android(args, version, commit, built):
     shutil.copy2(apk, dest)
     manifest(out, ANDROID, dest, commit, built)
     print(f"{dest} ({dest.stat().st_size // 1024} KiB)")
+    if args.bundle:  # (for Google Play, not a download: not in downloads.json)
+        bundle = out / f"{name}.aab"
+        shutil.copy2(apk.with_suffix(".aab"), bundle)
+        print(f"{bundle} ({bundle.stat().st_size // 1024} KiB)")
 
 
 def package(platform, args, version, commit, built):
@@ -202,7 +220,11 @@ def main():
     parser.add_argument("--symbols", type=Path)
     parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--test-switches", action="store_true", help="keep the testing switches (IMOQ_TEST_*, the debug options): not for packages that ship")
+    parser.add_argument("--bundle", action="store_true", help="android-arm64: make the .aab for Google Play too")
+    parser.add_argument("--without-movies", action="store_true", help="android-arm64: package it though FFmpeg wasn't built")
     args = parser.parse_args()
+    if (args.bundle or args.without_movies) and args.platform != ANDROID:
+        parser.error(f"--bundle and --without-movies go with {ANDROID}")
     if args.build_dir:
         if args.platform == "all":
             parser.error("--build-dir expects one game target")

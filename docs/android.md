@@ -27,7 +27,7 @@ bash tools/build_ffmpeg.sh android
 python3 tools/build_android.py
 ```
 
-The first puts Google's NDK and build tools and a JDK in `~/tools/android` (`ANDROID_TOOLS` names another
+The first puts Google's NDK, build tools and bundletool and a JDK in `~/tools/android` (`ANDROID_TOOLS` names another
 folder); the option says you accept the [Android SDK License Agreement](https://developer.android.com/studio/terms).
 The second is for the movies. The last makes `build/android/Aura.apk`, signed with a debug key it makes
 for this computer. Another computer's build has another key: uninstall the app before installing that one, and
@@ -47,7 +47,10 @@ signed with the same key. It goes in `~/.config/aura/android-release.keystore`, 
 the key lost, players would have to uninstall the app, and lose their saves, to get another version.
 
 The second makes `dist/Aura-VERSION-android-arm64.apk`: without the testing switches, and without `args` (below).
-Its licenses are in the app and in `dist/licenses`, and the library with its symbols beside it.
+Its licenses are in the app and in `dist/licenses`, and the library with its symbols beside it. It stops without
+`slangc` or the movies' FFmpeg; `--without-movies` packages it without the second.
+
+A commit tagged `v1.2.3` makes version 1.2.3. Four commits later it's 1.2.3-4-g and the commit.
 
 A debug build's key is another one. To move a phone from a debug build of this computer to the release and keep its
 saves, install this once; releases install over it:
@@ -56,6 +59,52 @@ saves, install this once; releases install over it:
 python3 tools/build_android.py --release --over-debug
 adb install -r build/android-release/Aura.apk
 ```
+
+### For Google Play
+
+Google Play takes an app bundle (`.aab`), and makes the APK players get from it. `bundletool` builds it, still without Gradle:
+
+```sh
+python3 tools/build_android.py --make-upload-key
+python3 -I tools/package.py android-arm64 --bundle
+```
+
+The first makes the upload key, once: `~/.config/aura/android-upload.keystore`, its password beside it
+(`AURA_ANDROID_UPLOAD_KEY` names another place). It only shows Google that a bundle is ours, and Google can replace a
+lost one. The second makes `dist/Aura-VERSION-android-arm64.aab` beside the APK. The bundle has the function names for
+Play's crash reports.
+
+Players get the app signed with Play's *app signing key*. Unless you give Play the release key for that, before
+the first open testing or production release, Google makes another, and neither Play's app nor the APK from here
+installs over the other: players would have to uninstall, and lose their saves.
+
+Play takes each version code once. It's the commit's time in minutes, so a new upload needs a new commit.
+
+### Releases by GitHub
+
+`.github/workflows/android.yml` builds both when a version tag is pushed:
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The APK goes in a draft release, for you to check and publish. The `.aab` and the symbols are in the run's files
+for 90 days: keep the symbols. Nothing is sent to Google Play: upload the `.aab` in the Play Console.
+
+It needs the keys once. In the repository's **Settings → Environments**, make `android-release`, let only tags
+`v*` use it, and add these secrets:
+
+| Secret | What to put in it |
+| --- | --- |
+| `ANDROID_RELEASE_KEY` | `base64 -w0 ~/.config/aura/android-release.keystore` |
+| `ANDROID_RELEASE_KEY_PASSWORD` | what's in `android-release.keystore.password` |
+| `ANDROID_UPLOAD_KEY` | `base64 -w0 ~/.config/aura/android-upload.keystore` |
+| `ANDROID_UPLOAD_KEY_PASSWORD` | what's in `android-upload.keystore.password` |
+
+To test the build without them, run the workflow by hand on a branch: it signs with keys made for that run, so
+its app doesn't install over a real one. GitHub shows that button once the workflow is on the default branch.
+The workflow passes `--accept-sdk-license` to `tools/fetch_android.sh`, which accepts Google's license for you.
 
 ## Install
 
