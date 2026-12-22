@@ -43,6 +43,14 @@ bool PC_KyviaFollows()
     return PC_KyviaBody && PC_KyviaCore && PC_BossFollows(PC_KyviaBody);
 }
 
+// Whether the core of its body's stop (from 1: one core each) is down. Offline the next core is out
+// the tick the disc stops. A server's comes when it says: if later, the dead one is still the last
+// stop's, and taking it for this one's would move the disc on again or end the fight here alone.
+bool PC_KyviaCoreDown(kyviaCore* core, int stop)
+{
+    return core->DeadFlg && (!PC_KyviaFollows() || core->GetDeadCount() >= stop);
+}
+
 static void ccThkyviaCoreDelete(void* bs)
 {
     delete (kyviaCore*)bs;

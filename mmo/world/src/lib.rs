@@ -277,7 +277,8 @@ pub struct Zone {
     pub boss: Option<boss::Boss>,
     /// Testing (the server's IMOQ_MMO_TEST_MERCY): as the game's debug mode does it
     /// (common.cpp `DebugAffectAmount`), players take no damage and their landed hits do the
-    /// most there is, so a debug build's test runs and the server agree.
+    /// most there is, so a debug build's test runs and the server agree. A Data Bug's protection
+    /// breaks with the first that lands, for its Data Drain.
     pub mercy: bool,
     /// Enemies' hits leave players at 1 HP at least: the tutorial's field (event area 14), where
     /// a weak character downed had no way on (Orca's party stands by in it). Its holds count
@@ -469,6 +470,10 @@ impl Zone {
         if let Some((pp, count)) = out.pp {
             e.pp = pp;
             e.pp_count = count;
+            if self.mercy && out.dmg >= 0 && count == 0 && e.virus() {
+                // (testing: its protection breaks at once, as common.cpp DebugHoldProtectBreak)
+                (e.pp, e.pp_count) = (0, 300);
+            }
         }
         let view = enemy::View { pcs: &pcs, allies: &allies, active, frame: self.frame as u32 };
         e.struck(out.dmg, &view);

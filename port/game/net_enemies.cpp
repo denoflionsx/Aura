@@ -1156,6 +1156,18 @@ void note_claim(ccChar* target, int t, int p0)
     }
 }
 
+} // namespace
+
+// The game itself cleared the party's conditions (common.cpp: ccClearSpcCondition, a boss's end):
+// the server hears of it as a cure, or it would put his ailments back on him.
+void PC_CondCleared()
+{
+    g_claim_cond |= IMOQ_COND_CURE;
+    g_claim_cond_age = 0;
+}
+
+namespace {
+
 // Each frame in a server's field: Kite's conditions go to the server when they change (with what
 // changed them, if this game knows) and now and then; when the server's word has differed from
 // his for a second with nothing in flight, he takes it (docs/server.md: the server keeps them).

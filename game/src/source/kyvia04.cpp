@@ -28,6 +28,7 @@
 bool PC_BossFollows(ccBoss* b); // (mmo-server: a copy of the server's Kyvia; kyviaCore.cpp)
 extern ccBoss* PC_KyviaBody;
 extern kyviaCore* PC_KyviaCore;
+bool PC_KyviaCoreDown(kyviaCore* core, int stop);
 
 static inline void SetCursolOff(short f, ccMenuCtrl* m)
 {
@@ -1069,7 +1070,9 @@ void ccBossKyvia04::DeadCheck()
                 }
             }
         }
-        else if (SlaveCore->HP == 0) {
+        // (a server's boss: dead when the server says so, its action 14. Until its new core comes
+        // after the rebirth, the one here is the old one, still at 0 HP)
+        else if (PC_BossFollows(this) ? actNum == 14 : SlaveCore->HP == 0) {
             if (!checkPartyAnnihilation() && !compulsionGameOver) {
                 ccClearSpcCondition();
                 ChangeAction(14, 2, 4);
@@ -1383,7 +1386,7 @@ void ccBossKyvia04::CheckDiscMove()
             }
         }
     }
-    else if (SlaveCore->DeadFlg && DiscLV < DiscMaxLV) {
+    else if (PC_KyviaCoreDown(SlaveCore, DiscLV) && DiscLV < DiscMaxLV) {
         WaitDiscCount++;
         switch (WaitDiscCount) {
         case 1:
