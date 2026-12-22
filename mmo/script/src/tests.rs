@@ -474,6 +474,58 @@ fn the_class_change_example_charges_only_for_a_change() {
     assert!(String::from_utf8_lossy(&to(&h.take_out(), 2)[0]).contains("24 hours"), "the cooldown");
 }
 
+#[test]
+fn the_core_decompiler_example_changes_cores() {
+    let script = include_str!("../../../examples/server-content/core_decompiler.lua");
+    for (text, combine) in [(script.to_string(), false), (script.replace("COMBINE = nil", "COMBINE = 3"), true)] {
+        let mut h = host(if combine { "cores_combine" } else { "cores" }, &[("cores.lua", &text)]);
+        h.player_joined(2, "Kite");
+        h.player_at(2, [0, 0, 0, -1, -1], 0, [-350.0, 5100.0, 600.0]);
+        h.inventory(2, &[((15, 0), 4), ((15, 1), 98), ((15, 12), 1)]);
+        h.take_log();
+        let (mut ask, mut ticket) = (0u16, 0u16);
+        let mut go = |h: &mut Host, answers: &[u8]| {
+            h.talk(2, 1);
+            h.frame(Instant::now());
+            let mut said = to(&h.take_out(), 2);
+            for &c in answers {
+                ask += 1;
+                h.answer(2, ask, c);
+                h.frame(Instant::now());
+                let mut out = to(&h.take_out(), 2);
+                if let Some(x) = out.iter().find(|m| m[0] == 63) {
+                    ticket += 1;
+                    assert_eq!(x[1], ticket as u8);
+                    assert!(!h.exchange_answer(2, ticket, 0, 0).is_empty());
+                    h.frame(Instant::now());
+                    out.extend(to(&h.take_out(), 2));
+                }
+                said.append(&mut out);
+            }
+            said
+        };
+        if combine { // 3 Core A for a Core E, then out; and none of what isn't there
+            let m = go(&mut h, &[2, 1, 2, 0]);
+            assert!(m.contains(&vec![63, 1, 0, 1, 1, 15, 0, 0, 3, 15, 4, 0, 1]), "{m:?}");
+            assert!(h.take_log().iter().any(|l| l.contains("Kite: 3 Core A for 1 Core E")));
+            continue;
+        }
+        // nothing to take apart (the story's core M doesn't count)
+        let m = go(&mut h, &[]);
+        assert!(m.len() == 1 && String::from_utf8_lossy(&m[0]).contains("D to L"), "{m:?}");
+        h.inventory(2, &[((15, 0), 4), ((15, 1), 98), ((15, 3), 1), ((15, 11), 7)]);
+        // L (after D) for G, all 7; then one G (after D) for D, and out
+        let m = go(&mut h, &[2, 1, 3, 2, 1, 1, 0]);
+        assert!(m[0].ends_with(b"\x02\x0aCore D  x1\x0aCore L  x7"), "the cores they carry: {m:?}");
+        assert!(m.contains(&vec![63, 1, 0, 1, 1, 15, 11, 0, 7, 15, 6, 0, 14]), "{m:?}");
+        assert!(m.contains(&vec![63, 2, 0, 1, 1, 15, 6, 0, 1, 15, 3, 0, 2]), "{m:?}");
+        // D for B: 98 of them, no room for two more
+        let m = go(&mut h, &[1]);
+        assert_eq!(m[1][m[1].len() - 3..], [0b010, 0, 0]);
+        assert!(h.take_log().iter().all(|l| l.contains(" Core ")), "no errors");
+    }
+}
+
 /// Items 10:0 (Health Drink), 10:3 (Antidote) and two called Twin.
 fn names(h: &mut Host) {
     const N: [((u8, u16), &str); 4] = [((10, 0), "Health Drink"), ((10, 3), "Antidote"), ((11, 1), "Twin"), ((11, 2), "Twin")];

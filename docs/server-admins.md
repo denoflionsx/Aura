@@ -279,7 +279,8 @@ end
 | `player:level()` | their level; `nil` before their game has said |
 | `player:set_class(class [, { cost = items }] [, fn(ok, why, slots, player)])` | have their game change their class, in a town. Their weapon, and armour the new class can't wear, go into their bag. `cost` (as `exchange`'s `take`) is taken with the change, never without it. Returns, or calls `fn` with, `ok` once it's done, or why not, with nothing changed: `"bag"` (`slots`: how many more to free), `"missing"` (the cost), `"same"`, `"place"` (not in a town) or `"busy"` |
 
-`examples/server-content/class_change.lua` in Aura's source is a whole class change NPC.
+`examples/server-content/class_change.lua` in Aura's source is a whole class change NPC, and
+`core_decompiler.lua` beside it one that takes Virus Cores apart into simpler ones.
 
 ### Their story
 
