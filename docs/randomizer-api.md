@@ -14,7 +14,7 @@ location IDs and Archipelago connection. Only its game layer (`DotHackInterface.
 - Everything that client reads or writes today has a named equivalent (see [Mapping](#mapping-from-archipelago-infection)).
 - No memory addresses, and no polling: full state on connecting, then changes.
 - A lost connection, a restart or an older save never loses or doubles an item.
-- Works the same alone, hosting, in a party and on a dedicated server.
+- Works the same on a hosted session, alone or in a party, and on a dedicated server.
 
 **Not goals:** running a world without an outside client, or general remote control of the game.
 
@@ -29,13 +29,14 @@ location IDs and Archipelago connection. Only its game layer (`DotHackInterface.
 
 | Where | Setting | Default |
 |---|---|---|
-| `imoq.ini` (playing alone or hosting) | `randomizer-api = on`, or a port number | off |
+| `imoq.ini` (hosting) | `randomizer-api = on`, or a port number | off |
 | `imoq_mmo` | `--randomizer-api PORT`, `--randomizer-bind IPv4` | off, 127.0.0.1 |
 
 - The proposed port is 47271 (TCP), at `ws://127.0.0.1:47271/randomizer`.
 - If the port is taken, the server logs it and runs without the API.
-- Hosting starts a server on the player's PC, and the game passes the setting to it. Playing alone doesn't start one
-  today; with this setting on, it would, for that PC only.
+- Hosting starts a server on the player's PC, and the game passes the setting to it. To play alone, host and play
+  there by yourself; `lobby = none` in `imoq.ini` keeps the session off the public list. Play offline has no server,
+  so the API isn't there.
 - A browser or phone player can use it only through a dedicated server, because neither runs a server of its own.
 
 ## Security
@@ -334,7 +335,6 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 | Server's story copy | Already holds events, Word Lists, key items, members, servers and mail. Needs change detection, `skip`, and to be told of gifts. |
 | Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. |
 | Game | Rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the question before binding. |
-| Playing alone | Start a server for this PC only, in no lobby, when the setting is on. |
 | Save | A new section in the save extension: binding, `applied`, rules, counter bases, `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
