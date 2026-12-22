@@ -11,6 +11,8 @@
 #include "string.h"
 #include "../ps2/ui_state.h"
 
+ccEquipmentParam* PC_AddedWeapon(int category, int id); // port/game/weapons.cpp: a mod's, or "Missing weapon"
+
 namespace {
 
 // Line n in a block that ends with two NULs.
@@ -87,7 +89,7 @@ extern "C" int imoq_ui_enemy_info_get(int id, imoq_ui_enemy_info* out)
 
 extern "C" int imoq_ui_item_info_get(int category, int id, imoq_ui_item_info* out)
 {
-    if (!out || id < 0 || id >= table_size(category)) {
+    if (!out || id < 0 || (id >= table_size(category) && !PC_AddedWeapon(category, id))) {
         return 0;
     }
     memset(out, 0, sizeof *out);

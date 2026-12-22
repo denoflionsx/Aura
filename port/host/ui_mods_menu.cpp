@@ -600,7 +600,7 @@ const char* precheck(const imoq_ui_action& a)
         return it->count < a.count ? "not that many" : nullptr;
     case IMOQ_ACT_BUY: {
         bool sold = false;
-        for (int i = 0; i < s.shop_count && i < 24; i++) {
+        for (int i = 0; i < s.shop_count && i < 64; i++) {
             sold = sold || s.shop_items[i] == ((a.category << 16) | (a.id & 0xFFFF));
         }
         imoq_ui_item_info info;

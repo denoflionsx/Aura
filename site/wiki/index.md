@@ -13,6 +13,7 @@ Start with [[Getting_started]] to install a mod. To make one, use [[Aura_Studio]
 | **Textures** | Recoloured or redrawn textures in the game's files, and HD texture packs drawn at up to 8× | [[Texture_packs]], [[Aura_Studio#pictures|Studio: Pictures]] |
 | **Models** | Characters, weapons, enemies and towns, edited in Blender; character swaps; imported characters | [[Models]] |
 | **New bodies** | Extra player bodies, chosen in character creation, with moves borrowed from the cast or from a motion kit | [[New_bodies]] |
+| **New weapons** | Extra weapons with their own stats, skills, models and prices, sold in the towns' shops | [[New_weapons]] |
 | **Sound** | Voice lines, sound effects, music (samples and sequences), cutscene audio | [[Aura_Studio#sound|Studio: Sound]], [[Mod_folders]] |
 | **Fonts and movies** | The English font sheets and spacing; the opening movies replaced by modern video files | [[Mod_folders#fonts|Fonts]], [[Mod_folders#movies|Movies]] |
 | **Interface** | UI mods: Lua scripts drawing unit frames, hotbars, minimaps, menus or a whole HUD with Dear ImGui | [[UI_mods]], [[Lua_API]] |
@@ -39,4 +40,4 @@ UI mods run in a Lua 5.5 sandbox. Each frame, they read a snapshot of the game. 
 
 ## Pages
 
-[[Getting_started]] · [[Mod_folders]] · [[Aura_Studio]] · [[Texture_packs]] · [[Models]] · [[New_bodies]] · [[Mods_online]] · [[Browser_player_mods]] · [[UI_mods]] · [[Example_mods]] · [[Tools_reference]] · [[Glossary]]
+[[Getting_started]] · [[Mod_folders]] · [[Aura_Studio]] · [[Texture_packs]] · [[Models]] · [[New_bodies]] · [[New_weapons]] · [[Mods_online]] · [[Browser_player_mods]] · [[UI_mods]] · [[Example_mods]] · [[Tools_reference]] · [[Glossary]]

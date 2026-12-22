@@ -941,6 +941,7 @@ void test_rooms_frame()
     }
 }
 
+ccChar* PC_SortRoot();                       // port/game/ui_state.cpp
 extern volatile unsigned int ccPadInject[2]; // syspad.cpp: buttons held as if pressed
 int PC_ScriptNpcTalk(ccChar* c);             // port/game/net_presence.cpp
 
@@ -965,6 +966,54 @@ void test_talk_frame()
                 ps2_log("[debug] IMOQ_TEST_TALK: talked to the NPC Kite faces");
             }
         }
+    }
+}
+
+// IMOQ_TEST_SHOP=N (testing): N frames into a town, Kite is put beside the weapon shop's merchant,
+// and its menu (Talk, Buy, Sell) opened; back where he was once it's closed.
+void test_shop_frame()
+{
+    static int at = -2, frames, opened;
+    static float from[3];
+    if (at == -2) {
+        const char* e = getenv("IMOQ_TEST_SHOP");
+        at = e && *e ? atoi(e) : -1;
+    }
+    if (opened && ccMenu && plw.pw && ++opened > 10 && ccMenu->CheckMenuType() == -1) { // (left: as gamectrl.cpp lets him go)
+        opened = 0;
+        plw.pw->pauseSW = 0;
+        plw.pw->pos[0] = from[0];
+        plw.pw->pos[1] = from[1];
+        plw.pw->pos[2] = from[2];
+        ps2_log("[debug] IMOQ_TEST_SHOP: closed, Kite back where he was");
+    }
+    if (at < 0 || !game || !ccMenu || !plw.pw || game->area != 0 || game->request[0] || ++frames < at) {
+        return;
+    }
+    ccChar* c = cmndObjRoot; // (merchants are entry objects: merchan.cpp)
+    while (c && !(TypeOf(c) & 0x100)) {
+        c = c->cmndLink;
+    }
+    if (!c) {
+        ps2_log("[debug] IMOQ_TEST_SHOP: no weapon merchant here");
+        at = -1;
+    }
+    else if (frames == at) {
+        from[0] = plw.pw->pos[0];
+        from[1] = plw.pw->pos[1];
+        from[2] = plw.pw->pos[2];
+        plw.pw->pos[0] = c->pos[0] + 250.0f;
+        plw.pw->pos[1] = c->pos[1];
+    }
+    else if (frames >= at + 120) {
+        ps2_log("[debug] IMOQ_TEST_SHOP: the weapon shop's menu");
+        ccChangeCmndTarget(c);
+        ccMenu->openReqNum = kMenuVender;
+        ccMenu->mode = 1;
+        ccMenu->firstTime = 1;
+        plw.pw->pauseSW = 1;
+        opened = 1;
+        at = -1;
     }
 }
 
@@ -1434,6 +1483,7 @@ void PC_GameCtrlFrame()
     test_rooms_frame();
     test_door_frame();
     test_talk_frame();
+    test_shop_frame();
     test_spring_frame();
     test_trap_frame();
     // IMOQ_TEST_GAMEOVER=N (testing): N frames into a field (boss:N: into a story boss's fight), the

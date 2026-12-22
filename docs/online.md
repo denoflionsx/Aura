@@ -229,6 +229,11 @@ play instead (`has_kites_moves`). So a body needs only the shared skeleton's par
 at all. The game's skin and hair recolouring is left out on new bodies (their textures aren't the
 cast's). `bodies.json` is ignored by the content fingerprint: like `spc`, a body is only seen.
 
+**New weapons** (`weapons.json`, port/assets/mod_weapons.cpp and port/game/weapons.cpp; the site's
+wiki, New weapons) are for single player so far. The file is part of the content fingerprint, so a
+game with one joins only servers with the same. A server's save checks (mmo/server/src/saves.rs) and
+other games (port/game/net_valid.cpp) still refuse the added numbers (1000 and up).
+
 A weapon a mod gave its own colours (a new material, or a repainted picture) keeps them; the game's
 weapons take the character's clothes colour (`imoq_mods_weapon`).
 

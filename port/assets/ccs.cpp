@@ -2616,7 +2616,7 @@ void ccs_unpack(const Bytes& data, const fs::path& directory)
     write_text(directory / "ccs.json", dumps(root));
 }
 
-Bytes ccs_pack(const fs::path& directory)
+static Bytes pack_folder(const fs::path& directory)
 {
     if (fs::is_directory(directory / "blender")) { // (archive.pack_member: Blender's edits first)
         for (const std::string& path : gltf_import(directory)) {
@@ -2844,6 +2844,97 @@ std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data)
     size_t end = out.empty() ? 0 : out.back().end;
     if (end != data.size()) {
         throw std::runtime_error("bytes after the last chunk");
+    }
+    return out;
+}
+
+namespace {
+
+// Where a plain CCS file's names are: 30 bytes each. The Header's after "CCSF"; the Index's parts
+// after its two counts and its 32-byte source paths, each followed by its path's number.
+struct NamePlaces {
+    size_t file = 0;
+    std::vector<size_t> parts;
+};
+
+NamePlaces name_places(const std::vector<uint8_t>& data)
+{
+    NamePlaces out;
+    for (const CcsChunk& c : ccs_chunks(data)) {
+        if (c.kind == 0x0001 && !out.file && c.end - c.offset >= 8 + 4 + 32) {
+            out.file = c.offset + 8 + 4;
+        }
+        else if (c.kind == 0x0002 && out.parts.empty() && c.end - c.offset >= 16) {
+            const uint64_t paths = u32(data, c.offset + 8), parts = u32(data, c.offset + 12);
+            const uint64_t at = c.offset + 16 + paths * 32;
+            if (at + parts * 32 > c.end) {
+                throw std::runtime_error("its index runs past its end");
+            }
+            for (uint64_t i = 0; i < parts; i++) {
+                out.parts.push_back(static_cast<size_t>(at + i * 32));
+            }
+        }
+    }
+    if (!out.file) {
+        throw std::runtime_error("no header");
+    }
+    return out;
+}
+
+const size_t kNameBytes = 30;
+
+std::string name_at(const std::vector<uint8_t>& data, size_t at)
+{
+    const char* s = reinterpret_cast<const char*>(data.data() + at);
+    return std::string(s, strnlen(s, kNameBytes));
+}
+
+} // namespace
+
+CcsNames ccs_names(const std::vector<uint8_t>& data)
+{
+    NamePlaces places = name_places(data);
+    CcsNames out;
+    out.file = name_at(data, places.file);
+    for (size_t at : places.parts) {
+        out.parts.push_back(name_at(data, at));
+    }
+    return out;
+}
+
+void ccs_rename(std::vector<uint8_t>& data, const std::string& to)
+{
+    NamePlaces places = name_places(data);
+    const std::string from = name_at(data, places.file);
+    auto put = [&](size_t at, const std::string& name) {
+        if (name.size() >= kNameBytes) {
+            throw std::runtime_error("the name " + name + " is too long");
+        }
+        std::fill_n(data.begin() + static_cast<std::ptrdiff_t>(at), kNameBytes, uint8_t(0));
+        std::copy(name.begin(), name.end(), data.begin() + static_cast<std::ptrdiff_t>(at));
+    };
+    for (size_t at : places.parts) {
+        std::string name = name_at(data, at); // ("MDL_cw2hsw00", "OBJ_cwdhsw00l": a kind, then the file's name)
+        if (!from.empty() && name.size() > 4 && name[3] == '_' && name.compare(4, from.size(), from) == 0) {
+            put(at, name.substr(0, 4) + to + name.substr(4 + from.size()));
+        }
+    }
+    put(places.file, to);
+}
+
+Bytes ccs_pack(const fs::path& directory)
+{
+    Bytes out = pack_folder(directory);
+    // A weapon's folder copied under a new name (a mod's weapons.json) still has the original's names inside.
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    if (lower(directory.parent_path().filename().u8string()) == "equip") {
+        const std::string name = lower(directory.stem().u8string());
+        if (lower(ccs_names(out).file) != name) {
+            ccs_rename(out, name);
+        }
     }
     return out;
 }

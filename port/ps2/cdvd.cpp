@@ -1764,6 +1764,9 @@ extern "C" void PC_TextRegisterType(const char*, unsigned long, const PcTextFiel
 extern "C" void imoq_mod_bodies_read(void) {}
 extern "C" int imoq_mod_body_count(void) { return 0; }
 extern "C" int imoq_mod_body(int, char*, int, char*, int, int*, int*) { return 0; }
+extern "C" void imoq_mod_weapons_read(void) {} // (port/assets/mod_weapons.cpp)
+extern "C" int imoq_mod_weapon_count(void) { return 0; }
+extern "C" int imoq_mod_weapon_get(int, struct imoq_mod_weapon*) { return 0; }
 extern "C" int imoq_base_body_name_count(int) { return -1; } // (port/assets/looks.cpp)
 extern "C" int imoq_mods_weapon(const char*, int, int, const void*, int) { return 0; }
 #endif

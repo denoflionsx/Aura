@@ -250,7 +250,7 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
         set_str(L, "kind", s.shop_kind >= 0 && s.shop_kind <= 2 ? kinds[s.shop_kind] : "items");
         lua_createtable(L, s.shop_count, 0);
         int n = 0;
-        for (int i = 0; i < s.shop_count && i < 24; i++) {
+        for (int i = 0; i < s.shop_count && i < 64; i++) {
             push_shop_item(L, s.shop_items[i]);
             if (lua_isnil(L, -1)) {
                 lua_pop(L, 1);
