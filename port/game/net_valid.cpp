@@ -5,8 +5,10 @@
 // array (a key item's count is impItemList[id]) or read a table out of its bounds.
 //
 // The sizes are the tables' own (game/include/source/*_text.inc); a mod's TEXT patch can't change
-// them (a table whose size differs is left as it is: port/assets/text.cpp).
+// them (a table whose size differs is left as it is: port/assets/text.cpp). Its weapons.json adds past them.
 #include "portability.h"
+
+bool PC_AddedWeaponKnown(int category, int id); // weapons.cpp: a mod's weapon (weapons.json), its mod loaded
 
 namespace {
 
@@ -30,7 +32,7 @@ extern "C" int PC_NetItemValid(int category, int id)
         return 0;
     }
     if (category >= 0 && category < 10) {
-        return id < kEquipCount[category];
+        return id < kEquipCount[category] || PC_AddedWeaponKnown(category, id);
     }
     if (category >= 10 && category < 16) {
         return id < kItemCount[category - 10];
@@ -66,7 +68,7 @@ extern "C" int PC_NetClassValid(int job)
 // A class's weapon (-1: none).
 extern "C" int PC_NetWeaponValid(int job, int weapon)
 {
-    return weapon == -1 || (PC_NetClassValid(job) && weapon >= 0 && weapon < kEquipCount[job]);
+    return weapon == -1 || (PC_NetClassValid(job) && PC_NetItemValid(job, weapon));
 }
 
 // A piece of armour by slot (0 head, 1 body, 2 arm, 3 leg; -1: none).

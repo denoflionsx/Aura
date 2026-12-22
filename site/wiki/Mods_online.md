@@ -33,7 +33,7 @@ A look is a recipe rebuilt on the receiver's own game data, never a file that's 
 - **Body edits.** Models, textures and palettes replaced, each held to the shape of what it replaces. Everything else is the receiver's own.
 - **Whole models.** New meshes, materials and textures of their own, checked against everything the game's loader trusts: names defined, every part on one skeleton of at most 64 bones, at most four weights a vertex, textures of 8 to 512 pixels a side, motions only of the kinds the game reads.
 - **New bodies** go as a look of the body they stand in for, so players without the mod still see them ([[New_bodies]]).
-- **New weapons** are for single player so far. Servers check for the same `weapons.json`, and don't keep its weapons ([[New_weapons]]).
+- **New weapons** aren't sent. Everyone needs the same `weapons.json`, the server too ([[New_weapons]]).
 - **Voices.** Parts of a voice bank replaced. The bank stays the same size as the game's.
 
 A mod that changes more than that (its own skeleton, added motions) works on your screen, but isn't shared. Your log and the Online window say so.

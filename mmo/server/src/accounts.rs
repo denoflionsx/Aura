@@ -822,7 +822,7 @@ mod tests {
         assert_eq!((s.summary("b").unwrap().name.as_str(), s.name_of("b").as_deref()), ("Mia & Elk", Some("Mia & Elk")));
         // nothing else in the save changed, and the kept one is who the next upload must be
         let (file, want) = (unhex(&s.load("b").unwrap().save).unwrap(), saves::valid_save("Mia & Elk"));
-        assert!(file == want && saves::check(&want, Some(&file)).is_ok() && saves::check(&saves::valid_save("Kite"), Some(&file)).is_err());
+        assert!(file == want && saves::check(&Default::default(), &want, Some(&file)).is_ok() && saves::check(&Default::default(), &saves::valid_save("Kite"), Some(&file)).is_err());
         // its own name in other letters; a name left is free
         s.rename("b", "MIA & elk").unwrap();
         assert_eq!(s.name_of("b").as_deref(), Some("MIA & elk"));

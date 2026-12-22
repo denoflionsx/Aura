@@ -818,6 +818,12 @@ impl Server {
                 }
             }
         }
+        for (&(c, i), w) in &e.added.weapons {
+            let name = w.name.clone().unwrap_or_default();
+            if !text.is_empty() && name.to_lowercase().contains(&text) {
+                out.push((c as u8, i as u16, String::new(), name));
+            }
+        }
         // (the whole name, or the code, is that one)
         if let Some(k) = out.iter().position(|x| x.2.eq_ignore_ascii_case(&text) || x.3.eq_ignore_ascii_case(&text)) {
             out.swap(0, k);
@@ -851,7 +857,8 @@ impl Server {
         let b = id.to_le_bytes();
         self.send(peer, &[proto::K_GIVE_ITEM, c, b[0], b[1], n], true);
         self.credit_gift(peer, (c, id), n, "a gift from the staff");
-        log(&format!("{to} gets {name} x{n} ({code}) from {}", by.name));
+        let code = if code.is_empty() { code } else { format!(" ({code})") }; // (a mod's weapon has none)
+        log(&format!("{to} gets {name} x{n}{code} from {}", by.name));
     }
 }
 

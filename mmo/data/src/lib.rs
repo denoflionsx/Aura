@@ -14,6 +14,7 @@ pub mod disc;
 pub mod event_layout;
 pub mod events;
 pub mod files;
+pub mod mod_weapons;
 pub mod story;
 pub mod stats;
 pub mod world;
@@ -281,6 +282,16 @@ pub struct EquipmentTables {
     pub arm: Vec<Equipment>,
     pub leg: Vec<Equipment>,
     pub weapons: [Vec<Equipment>; 6],
+    /// Those the mods add, by class and number (from 1000).
+    pub added: mod_weapons::Added,
+}
+
+impl EquipmentTables {
+    /// A class's weapon (`ccGetEquipParam`, 0-5): the game's, or one a mod adds.
+    pub fn weapon(&self, class: i32, id: i32) -> Option<&Equipment> {
+        let own = usize::try_from(class).ok().and_then(|c| self.weapons.get(c))?;
+        usize::try_from(id).ok().and_then(|i| own.get(i)).or_else(|| self.added.weapons.get(&(class, id)))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -415,8 +426,10 @@ impl Tables {
         let eq: EquipUnit = unit(&dirs, "equiptbl")?;
         let it: ItemUnit = unit(&dirs, "itemtbl")?;
         let en: EnemyUnit = unit(&dirs, "enemytbl")?;
+        let skills = unit::<SkillUnit>(&dirs, "skilltbl")?.skill_tbl;
+        let added = mod_weapons::load(mods, &skills);
         Ok(Tables {
-            skills: unit::<SkillUnit>(&dirs, "skilltbl")?.skill_tbl,
+            skills,
             enemies: en.enemy_tbl,
             races: en.race_tbl,
             bosses: unit::<BossUnit>(&dirs, "bosstbl")?.boss_tbl,
@@ -427,6 +440,7 @@ impl Tables {
                 arm: eq.equipment_arm_tbl,
                 leg: eq.equipment_leg_tbl,
                 weapons: [eq.w1, eq.w2, eq.w3, eq.w4, eq.w5, eq.w6],
+                added,
             },
             items: [it.itemTblR, it.itemTblD, it.itemTblU, it.itemTblX, it.itemTblT, it.itemTblE],
             level_up: unit::<LevelUnit>(&dirs, "LvUpPar")?.level_up_param_tbl,
