@@ -251,6 +251,9 @@ impl Boss {
 
     /// One tick of `ccBoss05::Think`.
     pub(super) fn gorre_tick(&mut self, pcs: &[Pc], rng: &mut impl CcRand) {
+        // (the curse draws its own animation on, and nothing else does: twice a tick, the server's ended
+        // and hit 1.5 s before the game's, and cut each player's copy short with the stage still dark)
+        self.anim_held = self.act == 3;
         match self.act {
             0 | 15 => self.think_neutral(pcs),
             1 | 2 => {
@@ -672,7 +675,7 @@ impl Boss {
                     }
                     self.gor().fade = t;
                 }
-                // (its own step draws the animation on, as its PreDrawAnm does too)
+                // (its own step draws the animation on: gorre_tick)
                 if let Some(a) = self.anims.get(self.anim) {
                     self.anm_status = self.anim_pos.forward(a, self.anim_spd).0;
                 }

@@ -149,6 +149,7 @@ public:
     void OnThinkDrainAtk();
     void CalcAroundPos(float* cp, float* center, float dirc, float x, float z);
     void OnThinkExecPrediction();
+    void PcCutAction(int next);
     int OnMeteoSworm();
     int OnIceBreak();
     int OnThunderStorm();
@@ -1144,6 +1145,44 @@ void ccBoss04::OnThinkExecPrediction()
         setTransparency = transparency = t;
         m_predInfo.transparency = t;
         break;
+    }
+}
+
+void ccBoss04::PcCutAction(int)
+{
+    if ((actNum != 3 && actNum != 5) || (!actProccess && !actCount)) {
+        return;
+    }
+    bool dark = false; // the stage's layer switched and its light changed
+    if (actNum == 3) {
+        dark = actProccess >= 1;
+    }
+    else if (actProccess == 2) {
+        const bool ice = m_predId == 1;
+        dark = !ice || (actSubProccess >= 1 && actSubProccess <= 3);
+        if (ice && actSubProccess == 4) {
+            delete m_br;
+            delete m_predInfo.revLayer;
+            m_br = 0;
+            m_predInfo.revLayer = 0;
+        }
+        OnDraw();
+    }
+    else if (actProccess == 3) {
+        dark = m_predId != 1;
+    }
+    if (dark) {
+        ((EVENTAREAB0*)worldman->eventmap)->SwitchLayer();
+        if (m_stageEffId >= 0) {
+            EndStageEffect(m_stageEffId, 0x64000000, 15);
+        }
+    }
+    m_stageEffId = -1;
+    setTransparency = transparency = m_predInfo.transparency = 1.0f;
+    OffMagicCamera(actNum == 5 && m_predId == 3);
+    ShowCommandTarget(this);
+    if (_g_bossEffManager) {
+        _g_bossEffManager->OffCinemaMode();
     }
 }
 

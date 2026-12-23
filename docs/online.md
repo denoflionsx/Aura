@@ -366,7 +366,7 @@ once they're back in a town (they join again), as a change of body does.
    player count, for the same build only; a listing expires 8 seconds after its host's last
    heartbeat, and a quitting host unlists at once. Tested by `net_test` (`tools/net_test/run.py`) over loopback.
    *Launcher built*, then retired (docs/desktop.md): the game's desktop does its work now (The
-   World's sign-in, PC Settings, Updates), and `launcher/` was removed on 2026-12-10.
+   World's sign-in, Aura Settings, Updates), and `launcher/` was removed on 2026-12-10.
 7. **NPC party members** (the leader's): a cast member the leader invites the game's own way
    is its game's alone; the leader sends who they are (level, stats, class, weapon) and where
    they are, and members' games keep a copy in their party, steered like a player's member
@@ -397,7 +397,7 @@ once they're back in a town (they join again), as a change of body does.
    Cross), and skills used without a menu go to it alone ("Out of reach." rather than another
    enemy). It lets go when the enemy dies or leaves the list, or on Esc. Ctrl+F1-F3 choose who heals
    go to: Kite, the first or the second member.
-   *Auto-attack* (`port/game/auto_attack.cpp`, 2026-12-15, held since 2026-12-20): with PC Settings'
+   *Auto-attack* (`port/game/auto_attack.cpp`, 2026-12-15, held since 2026-12-20): with Aura Settings'
    Game page Auto-attack row on Hold attack (off by default), holding the attack button down keeps
    Kite attacking until it's let go, walking or not. R, or the touch screen's AUTO, turns the same on
    and off as a toggle in a field (a UI mod: `input.auto_attack`, whatever the row says). While it's on, each frame it
@@ -437,6 +437,26 @@ once they're back in a town (they join again), as a change of body does.
    (`--debug-strong` breaks a Data Bug's protection so it can be drained), MG0510 with the leader's
    NPC Elk and a player standing in for Mia, and Natsume's Give / Keep question (the member's box
    takes the leader's answer).
+
+   **Scenes in a dungeon's room.** The leader's events play where the leader is: the same floor and
+   room. A member on that floor but in another room is brought there when one of the steps waiting
+   for it shows a scene (`evmng.cpp`, `PC_StoryStepScene`: it takes the menus or plays a stream), out
+   of a fight too, through a door into the room (`net_presence.cpp`, `follow_room`; `dungeon.cpp`,
+   `PC_DungeonDoorInto`). Steps that only set flags or place characters move nobody. A member on
+   another floor or outside still has 15 s to get there, then takes the flags. *Tested*: G14's
+   scenes with a member standing at the floor's entrance.
+
+   **Following into a dungeon.** Three special areas' entrances lead into their dungeon as an ordinary
+   one does (fields 16, 66 and 91: side quests 62, 163 and 263), so a member follows there too. A leader
+   whom a story scene takes from a town to a field (G313.14) is followed the same way (`kStoryField`).
+
+   **Virus Cores.** A step that opens a protected gate (0x7c), caught up on, leaves the member's cores and
+   the gate in their own save as they are, as playing the step does. The game's own whole-group
+   completion (`ccEventFlagSet`) still takes them. The server: `Level::CatchUp` (mmo/world, story.rs).
+
+   **A reload of the same place** (after a boss: G108.23): the member's may start before the
+   leader's, whose last phase told is still its old load's. The member then waits for the leader's
+   new load, 15 s at most (`PC_StoryHold`). *Tested*: G108's stream after the fight.
 
    **Catching up.** A member takes what it missed of the leader's story flags only (an event at
    level 1, as the game takes a finished volume's: `evmng.cpp`, `eventCatchUp`), once it is free:

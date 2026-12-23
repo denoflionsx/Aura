@@ -352,7 +352,7 @@ impl Zone {
         }
         let hit = Hit { by: self.players[pi].attacker(), to, skill: sk.rules(), mag: 1.0, h: -1, forbid: false, plcol: true };
         let mut out = damage::calc(&hit, &mut self.rng);
-        out.dmg = self.mercy_by_player(out.dmg);
+        out.dmg = self.mercy_on_boss(out.dmg);
         let pcs = self.boss_pcs();
         let parity = self.frame & 1 == 1;
         let b = self.boss.as_mut().unwrap();
@@ -419,7 +419,7 @@ impl Zone {
         };
         let hit = Hit { by: self.players[pi].attacker(), to, skill: sk.rules(), mag: 1.0, h: -1, forbid: false, plcol: true };
         let mut out = damage::calc(&hit, &mut self.rng);
-        out.dmg = self.mercy_by_player(out.dmg);
+        out.dmg = self.mercy_on_boss(out.dmg);
         let pcs = self.boss_pcs();
         let b = self.boss.as_mut().unwrap();
         if killers {
@@ -473,7 +473,7 @@ impl Zone {
         };
         let hit = Hit { by: self.players[pi].attacker(), to, skill: sk.rules(), mag: 1.0, h: -1, forbid: false, plcol: true };
         let mut out = damage::calc(&hit, &mut self.rng);
-        out.dmg = self.mercy_by_player(out.dmg);
+        out.dmg = self.mercy_on_boss(out.dmg);
         let parity = self.frame & 1 == 1;
         self.boss.as_mut().unwrap().kyvia_part_struck(n, out.dmg, parity);
         self.events.push(Event::Hit { by: Who::Player(id), to: Who::Enemy(BOSS + 1 + n as EnemyId), skill, dmg: out.dmg, critical: out.critical });

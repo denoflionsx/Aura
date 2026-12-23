@@ -273,6 +273,7 @@ void SwapRoom(DUNGEON* dungeon, int room)
 // Set by EnterThroughDoor; the player's own update takes it (ccTestTakeDoorEnter). Dropped if the
 // player has not moved on it within kDoorEnterFrames, so it cannot fire later somewhere else.
 bool doorEnterPending = false;
+sceVu0FVECTOR doorEnterAt; // the door's cell: he may have moved on (or been moved) since
 int doorEnterAge = 0;
 constexpr int kDoorEnterFrames = 120;
 
@@ -294,6 +295,7 @@ void EnterThroughDoor(DUNGEON* dungeon, int here, int next)
                 door[0] = (x + 0.5f) * DUNGEON::kCellUnits;
                 door[1] = (y + 0.5f) * DUNGEON::kCellUnits;
                 MovePlayer(door);
+                sceVu0CopyVector(doorEnterAt, door);
                 doorEnterPending = true;
                 doorEnterAge = 0;
                 return;
@@ -1093,6 +1095,19 @@ int Attack()
             bestDist = dx * dx + dy * dy;
         }
     }
+    // IMOQ_TEST_FULL_FIGHTS: Magus itself, not the nearest of its leaves (they grow back: the fight
+    // never went on). The others as they come: Kyvia's core can't be hit while its parts live.
+    static const bool fullFights = getenv("IMOQ_TEST_FULL_FIGHTS") && *getenv("IMOQ_TEST_FULL_FIGHTS") != '0';
+    const int kMagus = 2;
+    for (ccChar* c = fullFights && eventMng->bossTscb && eventMng->bossEntry == kMagus ? cmndEneRoot : 0; c; c = c->cmndLink) {
+        if (c != best && best && (c->base->type & 0x80) && !c->condition.dead && !InactiveEntry(c) && InPlayersRoom(c)
+            && (!(best->base->type & 0x80) || MaxHPOf(c) > MaxHPOf(best))) {
+            const float dx = c->pos[0] - plw.pw->pos[0];
+            const float dy = c->pos[1] - plw.pw->pos[1];
+            best = c;
+            bestDist = dx * dx + dy * dy;
+        }
+    }
     if (!best) {
         return 0;
     }
@@ -1334,5 +1349,9 @@ bool ccTestTakeDoorEnter()
 {
     const bool pending = doorEnterPending;
     doorEnterPending = false;
+    if (pending && plw.pw) {
+        plw.pw->pos[0] = doorEnterAt[0];
+        plw.pw->pos[1] = doorEnterAt[1];
+    }
     return pending;
 }

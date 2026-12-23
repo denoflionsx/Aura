@@ -334,6 +334,12 @@ public:
 
     virtual void ChangeNextPattern();
 
+    // (the port: a copy of a server's boss is about to leave its action for the server's next. One cut
+    // in the middle of a scene puts back what its last step would have: the boss drawn, the stage's light)
+    virtual void PcCutAction(int /*next*/)
+    {
+    }
+
     virtual int CheckEpitaph()
     {
         return epitaph;

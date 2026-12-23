@@ -7507,6 +7507,50 @@ static inline unsigned char MapDir(DUNGEON* d, int y, int x)
     return d->realmap[d->level][x][y].d;
 }
 
+// Online (port/game/net_presence.cpp: a member brought to the leader's room for a scene): the floor's
+// rooms let go and a door that leads into `target` in `door`, for WORLD_MAN::Enter to go through as if
+// Kite had touched it. 0: no such door, or a room this save may not enter or that leads out to a stage.
+int PC_DungeonDoorInto(DUNGEON* d, int target, float* door)
+{
+    const int level = d->level;
+    if (target < 0 || target >= d->NoRoom()) {
+        return 0;
+    }
+    if (EventRoomType(d->edit, level, target)) {
+        const int area = d->isEventArea;
+        if (area == 27 || area == 46 || area == 66 || area == 47 || area == 73 || area == 108
+            || saveData->CheckAreaBan(area == 16 || area == 91 ? 108 : area, game->GetDungeon(), level, target)) {
+            return 0;
+        }
+    }
+    const auto& map = d->realmap[level];
+    for (int x = 0; x < map.Width(); x++) {
+        for (int y = 0; y < map.Height(); y++) {
+            const MAP_INFO& cell = map[x][y];
+            if (!cell.d || cell.here == target || cell.here >= d->NoRoom() || cell.next != target) {
+                continue;
+            }
+            if (d->isEventArea) { // (an exit with a warp leads elsewhere: GotoNextRoom)
+                const ROOMDATA* r = FindEditRoom(d->edit, level, cell.here);
+                if (r && ((cell.next == r->next0 && r->nFlag) || (cell.next == r->next1 && r->sFlag) || (cell.next == r->next2 && r->wFlag) || (cell.next == r->next3 && r->eFlag))) {
+                    continue;
+                }
+            }
+            sceVu0CopyVector(door, plw.pw->pos);
+            door[0] = (x + 0.5f) * DUNGEON::kCellUnits;
+            door[1] = (y + 0.5f) * DUNGEON::kCellUnits;
+            for (int i = 0; i < d->room.Height(); i++) {
+                if (d->room[level][i]) {
+                    d->room[level][i]->HitDisable();
+                    d->DeleteRoom(level, i);
+                }
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int DUNGEON::GotoNextRoom(float* nxt, float* now)
 {
     sceVu0FVECTOR p = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -7528,9 +7572,11 @@ int DUNGEON::GotoNextRoom(float* nxt, float* now)
     p[1] = pos[level][here][1];
     worldman->SetPrevRoom(p);
 
-    room[level][here]->HitDisable();
+    if (room[level][here]) { // (the port: PC_DungeonDoorInto has let go of the rooms)
+        room[level][here]->HitDisable();
 
-    DeleteRoom(level, here);
+        DeleteRoom(level, here);
+    }
 
     worldman->specialRoom = -1;
 

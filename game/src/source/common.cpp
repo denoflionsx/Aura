@@ -100,6 +100,7 @@ ccChar::~ccChar()
 }
 
 #ifdef IMOQ_DEBUG_BUILD
+int PC_ServersBossHere(); // net_enemies.cpp: the boss here is a copy of a server's
 namespace {
 
 // Character type bits (ccCharBaseParam::type)
@@ -115,6 +116,12 @@ bool IsSpc(ccChar* c)
     return ccCheckTarget(c) && (c->base->type & kTypeSpc);
 }
 
+bool FullFights() // IMOQ_TEST_FULL_FIGHTS
+{
+    static const bool on = getenv("IMOQ_TEST_FULL_FIGHTS") && *getenv("IMOQ_TEST_FULL_FIGHTS") != '0';
+    return on;
+}
+
 // Debug mode: the party takes no HP or SP damage, and every hit it lands on an enemy deals the maximum
 short DebugAffectAmount(ccChar* target, ccChar* source, short type, short amount)
 {
@@ -125,8 +132,7 @@ short DebugAffectAmount(ccChar* target, ccChar* source, short type, short amount
     }
     // (IMOQ_TEST_FULL_FIGHTS=1: hits on bosses as they are, so boss fights run their course for
     // timing runs, docs/mmo-server.md gap 6)
-    static const bool fullFights = getenv("IMOQ_TEST_FULL_FIGHTS") && *getenv("IMOQ_TEST_FULL_FIGHTS") != '0';
-    if (hpDamage && (target->base->type & kTypeEnemy) && IsSpc(source) && !(fullFights && (target->base->type & 0x80))) {
+    if (hpDamage && (target->base->type & kTypeEnemy) && IsSpc(source) && !(FullFights() && (target->base->type & 0x80))) {
         return imoq::kMaxDamage;
     }
     return amount;
@@ -148,6 +154,11 @@ bool PlayerInControl()
 void DebugHoldProtectBreak(ccChar* c, short& count, short& pp, int maxPP, int effectSize)
 {
     if (!saveData->plcol || maxPP < 0 || pp < 0 || c->condition.dead || !PlayerInControl()) {
+        return;
+    }
+    // (a server's boss in a full fight, and its parts, Gorre's brothers: their gauge is the server's
+    // word, or the runner drains it in vain)
+    if (FullFights() && (c->base->type & 0x80) && PC_ServersBossHere()) {
         return;
     }
     if (!count) {
