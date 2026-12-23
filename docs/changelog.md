@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-23
 - Fixed: pressing the action button while a Fortune Wire was in use set off the trap or gave a second item.
 - Fixed: with Obsidian or Aero, Ryu Books opened behind the menu and couldn't be closed.
+- First setup: names a damaged disc image, says when Aura's folder can't be written to, and accepts quoted and long paths.
 
 ## 2026-12-22
 - Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.
