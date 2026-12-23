@@ -291,6 +291,7 @@
   "quests.unknown_area": "Encuentra las palabras clave de la próxima zona.",
   "quests.use_gate": "Usa la Puerta del caos.",
   "randomizer.bag_full": "No hay sitio en la bolsa: {0}",
+  "randomizer.class_bag": "Haz sitio en tu bolsa para cambiar de clase: {0}",
   "randomizer.storage_full": "No hay sitio en el almacén: {0}",
   "saves.not_sent_on_your_card_only": "No se pudo enviar la partida al servidor: está solo en tu tarjeta de memoria.",
   "saves.not_with_the_server_that_keeps": "No estás con el servidor que guarda este personaje: no se puede guardar.",

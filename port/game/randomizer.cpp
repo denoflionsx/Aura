@@ -5,7 +5,10 @@
 // The binding is a section of the save's extension (savext.h: `randomizer`), as words: how many of
 // the seed's gifts the save has, the nine counters as they were when it was bound, then the world,
 // the seed and the slot, each its bytes' count and the bytes, four a word. What a later build put
-// after them stays.
+// after them stays: sections, each a word (its kind << 16 | its words) and the words. Kind 1 is the
+// rules the program set (Rules below), which hold while it's away and offline too. The menus ask
+// them where they read the save's servers, members, areas and key items (PC_Rule...): the save's own
+// record of those stays as the story made it.
 #include "portability.h"
 #include "source/mother.h"
 #include "source/ccSaveData.h"
@@ -21,6 +24,7 @@
 #include "string.h"
 #include "pc_loc.h"
 #include "../net/presence.h"
+#include "randomizer.h"
 
 #include <algorithm>
 #include <string>
@@ -47,6 +51,7 @@ struct Binding {
     unsigned applied = 0;
     unsigned bases[kCounters] = {};
     std::string names[3]; // world, seed, slot
+    size_t end = 0;       // the words it takes
 };
 
 // areas, portals, fields_cleared, dungeons_cleared, chests, breakables, symbols, statues, data_drains
@@ -77,7 +82,116 @@ bool read(Binding* b)
         }
         at += (n + 3) / 4;
     }
+    b->end = at;
     return true;
+}
+
+// ---- The rules ----
+
+struct Rules {
+    enum { Servers = 1, Members = 2, Areas = 4, Books = 8, Class = 16, ReadMail = 32 }; // (which there are)
+    unsigned has = 0;
+    unsigned servers = 0; // bits, as townMoveFlag
+    unsigned members = 0; // ... as partyMemberFlag
+    unsigned books = 0;   // ... I to VIII
+    int cls = 0;
+    unsigned paused = 0;               // counters that don't count now, bits
+    unsigned held[kCounters] = {};     // ... and what each of those stands at
+    std::vector<int> areas;            // the areas that aren't hidden
+    std::vector<std::pair<int, int>> keep; // key items and the counts they're kept at
+};
+const unsigned kRulesSection = 1;
+const int kBookFirst = 273; // (key items: menu.cpp's kRyuBookFirst)
+
+// Where the save has the rules' section: its first word, 0 none.
+size_t rules_at(const std::vector<u32>& w, size_t at)
+{
+    for (; at < w.size(); at += 1 + (w[at] & 0xFFFF)) {
+        if (w[at] >> 16 == kRulesSection) {
+            return at;
+        }
+    }
+    return 0;
+}
+
+// The rules of the save in play: read again when its words change.
+const Rules& rules()
+{
+    static std::vector<u32> of;
+    static Rules r;
+    const std::vector<u32>& w = saveExt.randomizer;
+    if (w == of) {
+        return r;
+    }
+    of = w;
+    r = Rules();
+    Binding b;
+    const size_t at = read(&b) ? rules_at(w, b.end) : 0;
+    const size_t end = at ? at + 1 + (w[at] & 0xFFFF) : 0;
+    if (!at || end > w.size()) {
+        return r;
+    }
+    size_t i = at + 1;
+    auto next = [&] { return i < end ? w[i++] : 0; };
+    r.has = next();
+    const unsigned small = next();
+    r.servers = small & 0xFF;
+    r.books = small >> 8 & 0xFF;
+    r.cls = small >> 16 & 0xFF;
+    r.members = next();
+    r.paused = next();
+    for (unsigned& h : r.held) {
+        h = next();
+    }
+    const unsigned areas = next();
+    for (unsigned k = 0; k < areas && i < end; k++) {
+        r.areas.push_back(static_cast<int>(next()));
+    }
+    const unsigned keep = next();
+    for (unsigned k = 0; k < keep && i < end; k++) {
+        const unsigned v = next();
+        r.keep.emplace_back(v & 0xFFFF, v >> 16);
+    }
+    return r;
+}
+
+// What a counter stands at for the program: since the binding, without what came while it was paused.
+int counted(const Binding& b, const Rules& r, const int* now, int i)
+{
+    return r.paused >> i & 1 ? static_cast<int>(r.held[i]) : std::max(0, now[i] - static_cast<int>(b.bases[i]));
+}
+
+// New rules into the save, in place of the last ones.
+void set_rules(Rules r)
+{
+    Binding b;
+    if (!read(&b)) {
+        return;
+    }
+    const Rules was = rules();
+    int now[kCounters];
+    counters(now);
+    std::vector<u32> w = saveExt.randomizer;
+    for (int i = 0; i < kCounters; i++) {
+        r.held[i] = counted(b, was, now, i);
+        if (was.paused >> i & 1) {
+            w[1 + i] = now[i] - r.held[i]; // (it goes on from where it stood)
+        }
+    }
+    std::vector<u32> s = { r.has, r.servers | r.books << 8 | static_cast<unsigned>(r.cls) << 16, r.members, r.paused };
+    s.insert(s.end(), r.held, r.held + kCounters);
+    s.push_back(static_cast<u32>(r.areas.size()));
+    s.insert(s.end(), r.areas.begin(), r.areas.end());
+    s.push_back(static_cast<u32>(r.keep.size()));
+    for (const auto& [id, count] : r.keep) {
+        s.push_back(static_cast<u32>(id | count << 16));
+    }
+    if (const size_t at = rules_at(w, b.end)) {
+        w.erase(w.begin() + at, w.begin() + std::min(w.size(), at + 1 + (w[at] & 0xFFFF)));
+    }
+    w.push_back(kRulesSection << 16 | static_cast<u32>(s.size()));
+    w.insert(w.end(), s.begin(), s.end());
+    saveExt.randomizer = std::move(w);
 }
 
 void write(const Binding& b)
@@ -161,7 +275,7 @@ void report()
         m.put(PC_StoryBorrowing() ? -1 : saveData->erosion, 2);
         m.put(b.applied, 4);
         for (int i = 0; i < kCounters; i++) {
-            m.put(bound ? std::max(0, now[i] - static_cast<int>(b.bases[i])) : now[i], 4);
+            m.put(bound ? counted(b, rules(), now, i) : now[i], 4);
         }
         const char* name = saveData->plName;
         m.text(PC_LocGameToUi(std::string(name, strnlen(name, sizeof saveData->plName))));
@@ -300,16 +414,20 @@ void give(const Gift& g)
 
 void report();
 
+// Nothing going on that a change to the save could get in the way of: no menu, no scene, no autosave
+// being written (it has packed some of the save already), no offered trade (it counts on the bag).
+bool calm()
+{
+    return PC_InTheWorld() && game && game->area >= 0 && game->area <= 2 && ccGetCharParam(0) && ccMenu && ccMenu->CheckMenuType() == -1 && eventMng
+        && !eventMng->puppetShow && !PC_AutosaveWriting() && !PC_NetTradeOffering();
+}
+
 // The gifts next in number, at a calm moment, each counted in the save as it's given.
 void gifts()
 {
     const int save = PC_SaveShown();
     take_gifts(save);
-    if (g_gifts.empty() || !save || !PC_InTheWorld() || !game || game->area < 0 || game->area > 2 || !ccGetCharParam(0) || !worldman) {
-        return;
-    }
-    // (an autosave being written has packed some of the save already; an offered trade counts on the bag)
-    if (!ccMenu || ccMenu->CheckMenuType() != -1 || !eventMng || eventMng->puppetShow || PC_AutosaveWriting() || PC_NetTradeOffering()) {
+    if (g_gifts.empty() || !save || !worldman || !calm()) {
         return;
     }
     Binding b;
@@ -356,12 +474,95 @@ void gifts()
     }
 }
 
+// The rules sent (proto.rs: randomizer_rules), into the save they're for.
+void take_rules()
+{
+    unsigned char m[1024];
+    const int save = PC_SaveShown();
+    if (!save || PC_AutosaveWriting()) {
+        return;
+    }
+    const int n = imoq_randomizer_rules(m, sizeof m);
+    if (n < 19 || static_cast<int>(word(m + 2)) != save) {
+        return; // (another save's: the server sends them again for this one)
+    }
+    Rules r;
+    r.has = m[6];
+    r.servers = m[7];
+    r.books = m[8];
+    r.cls = m[9];
+    r.members = word(m + 10);
+    r.paused = m[14] | m[15] << 8;
+    int at = 18;
+    for (int k = m[16] | m[17] << 8; k > 0 && at + 2 <= n; k--, at += 2) {
+        r.areas.push_back(m[at] | m[at + 1] << 8);
+    }
+    for (int k = at < n ? m[at++] : 0; k > 0 && at + 3 <= n; k--, at += 3) {
+        r.keep.emplace_back(m[at] | m[at + 1] << 8, m[at + 2]);
+    }
+    set_rules(r);
+    ps2_log("[randomizer] rules: %x, servers %x, members %x, books %x, class %d, paused %x, %d areas, %d kept", r.has, r.servers, r.members, r.books, r.cls,
+        r.paused, static_cast<int>(r.areas.size()), static_cast<int>(r.keep.size()));
+}
+
+// What the rules do by themselves, looked at now and then: mail read, key items topped up.
+void keep_rules()
+{
+    static unsigned looked;
+    static std::vector<int> unread; // the mail unread at the last look
+    const unsigned now = imoq_clock_ms();
+    if (now - looked < 3000) {
+        return;
+    }
+    looked = now;
+    const Rules& r = rules();
+    // (a server other than one that runs our story from this save keeps the character itself; and the
+    // leader's story has the leader's mail and key items)
+    if ((!(r.has & Rules::ReadMail) && r.keep.empty()) || !calm() || PC_StoryBorrowing() || (imoq_online_active() && !PC_SaveShown())) {
+        unread.clear();
+        return;
+    }
+    if (r.has & Rules::ReadMail) {
+        // One seen at two looks: the server has it in its copy of the story by then, to read there too.
+        std::vector<int> still;
+        for (int no = 0, mail; (mail = saveData->GetMailOrder(no)) >= 0; no++) {
+            const int status = saveData->GetMailStatus(mail);
+            if (status != 1 && status != 2) {
+                continue;
+            }
+            if (std::find(unread.begin(), unread.end(), mail) != unread.end()) {
+                saveData->SetMailStatus(mail, 4);
+                ps2_log("[randomizer] mail %d read by the rules", mail);
+            }
+            else {
+                still.push_back(mail);
+            }
+        }
+        unread = std::move(still);
+    }
+    for (const auto& [id, count] : r.keep) {
+        const std::span<char> keys = saveData->KeyItems();
+        if (id >= static_cast<int>(keys.size()) || keys[id] >= count || !PC_NetItemValid(15, id)) {
+            continue;
+        }
+        const int more = count - keys[id];
+        Message m(4);
+        m.put(PC_SaveShown(), 4);
+        m.put(id, 2);
+        m.put(more, 1);
+        m.send(); // (before what Kite carries is next told)
+        saveData->AddItem(0, 15, id, more);
+        ps2_log("[randomizer] key item %d topped up to %d by the rules", id, count);
+    }
+}
+
 // The question put to the player.
 struct {
     int number = 0; // 0 none
     int save = 0;   // the save it was asked of
     int session = 0; // ... in which session (the window outlives it)
     int abilities = 0;
+    std::vector<unsigned char> skip; // story steps done from the start: a group (u16), how many (u8), each one's bit
     std::string names[3];
 } g_ask;
 
@@ -373,12 +574,27 @@ void answer(int number, int what)
     m.send();
 }
 
+// The steps to skip, marked done in this save's own story; the server marks them in its copy.
+void skip_steps(int, int)
+{
+    const std::vector<unsigned char>& s = g_ask.skip;
+    for (size_t at = 0; at + 3 <= s.size();) {
+        const int grp = s[at] | s[at + 1] << 8;
+        const size_t n = s[at + 2];
+        at += 3;
+        for (size_t i = 0; i < n && at < s.size(); i++, at++) {
+            ccSetEventBit(grp, s[at], true);
+        }
+    }
+}
+
 void questions()
 {
-    int number = 0, abilities = 0;
+    int number = 0, abilities = 0, nskip = 0;
+    unsigned char skip[1024];
     char program[kNameMost + 1], names[3][kNameMost + 1];
     // (in a town: elsewhere enemies go on around the window)
-    if (PC_InTheWorld() && game && game->area == 0 && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities)) {
+    if (PC_InTheWorld() && game && game->area == 0 && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities, skip, sizeof skip, &nskip)) {
         Binding b;
         const int save = PC_SaveShown();
         if (g_ask.number) {
@@ -391,6 +607,7 @@ void questions()
             g_ask.number = number;
             g_ask.save = save;
             g_ask.abilities = abilities;
+            g_ask.skip.assign(skip, skip + nskip);
             g_ask.session = imoq_randomizer_session();
             std::copy(names, names + 3, g_ask.names);
             std::string shown = program;
@@ -424,6 +641,9 @@ void questions()
         write(b);
         if (g_ask.abilities & 1) {
             saveData->AddSkill(0, 2); // (the Data Drain, as G11's bracelet gives it: evmng.cpp 0x7e)
+        }
+        if (!g_ask.skip.empty()) {
+            PC_WithOwnStory(skip_steps, 0, 0, 0);
         }
         ps2_log("[randomizer] this save is bound: %s, seed %s, slot %s", b.names[0].c_str(), b.names[1].c_str(), b.names[2].c_str());
         report(); // (the server has the binding before the answer)
@@ -467,6 +687,49 @@ void PC_RandomizerFrame()
     }
     questions(); // (also without the program: the player may answer after it went)
     if (imoq_randomizer_on()) {
+        take_rules();
         gifts();
     }
+}
+
+// Each frame of play, in a session or not (net_presence.cpp).
+void PC_RandomizerKeep()
+{
+    if (saveData && !saveExt.randomizer.empty()) {
+        keep_rules();
+    }
+}
+
+int PC_RuleTowns(int open)
+{
+    const Rules& r = rules();
+    return r.has & Rules::Servers ? static_cast<int>((open & ~31) | (r.servers & 31)) : open;
+}
+
+int PC_RuleMember(int id, int listed)
+{
+    const Rules& r = rules();
+    return r.has & Rules::Members && id > 0 && id < 32 ? static_cast<int>(r.members >> id & 1) : listed;
+}
+
+int PC_RuleAreaHidden(int code)
+{
+    const Rules& r = rules();
+    return r.has & Rules::Areas && std::find(r.areas.begin(), r.areas.end(), code) == r.areas.end();
+}
+
+int PC_RuleKeyItem(int id, int count)
+{
+    const Rules& r = rules();
+    const int book = id - kBookFirst;
+    if (!(r.has & Rules::Books) || book < 0 || book > 7) {
+        return count;
+    }
+    return r.books >> book & 1 ? std::max(count, 1) : 0;
+}
+
+int PC_RuleClass()
+{
+    const Rules& r = rules();
+    return r.has & Rules::Class && calm() && game->area == 0 ? r.cls : -1;
 }

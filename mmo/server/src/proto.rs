@@ -86,6 +86,10 @@ pub const RANDOMIZER_KILLS: u8 = 2;
 pub const RANDOMIZER_GIFT: u8 = 2;
 pub const RANDOMIZER_LINE: u8 = 3;
 pub const RANDOMIZER_WAITING: u8 = 3;
+/// ... the rules to the game (`randomizer_rules`); from it, [64, 4, save u32, item u16, count u8]: a key
+/// item it tops up by the rules' `keep`.
+pub const RANDOMIZER_RULES: u8 = 4;
+pub const RANDOMIZER_KEPT: u8 = 4;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
@@ -894,7 +898,8 @@ pub fn parse_randomizer_kills(d: &[u8]) -> Option<(usize, usize, &[u8])> {
     (all <= 4096 && first + part.len() <= all).then_some((first, all, part))
 }
 
-pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8) -> Vec<u8> {
+/// `skip`, the story steps done from the start: [group u16, how many u8, each one's bit u8] each.
+pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8, skip: &[(i32, Vec<u8>)]) -> Vec<u8> {
     let mut m = vec![K_RANDOMIZER, RANDOMIZER_ASK];
     m.extend_from_slice(&number.to_le_bytes());
     for n in names {
@@ -902,6 +907,33 @@ pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8) -> Vec<u8> {
         m.extend_from_slice(n.as_bytes());
     }
     m.push(abilities);
+    for (group, bits) in skip {
+        m.extend_from_slice(&(*group as u16).to_le_bytes());
+        m.push(bits.len() as u8);
+        m.extend_from_slice(bits);
+    }
+    m
+}
+
+/// [64, 4, save u32, which there are u8 (1 servers, 2 members, 4 areas, 8 Ryu Books, 16 class, 32 mail
+/// read), servers u8, books u8, class u8, members u32, counters paused u16, areas' count u16, each
+/// u16, key items' count u8, each: id u16, count u8].
+pub fn randomizer_rules(save: u32, r: &crate::randomizer::Rules) -> Vec<u8> {
+    let has = [r.servers.is_some(), r.members.is_some(), r.areas.is_some(), r.books.is_some(), r.class.is_some(), r.read_mail];
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_RULES];
+    m.extend_from_slice(&save.to_le_bytes());
+    m.push(has.iter().enumerate().map(|(i, &h)| (h as u8) << i).sum());
+    m.extend_from_slice(&[r.servers.unwrap_or(0), r.books.unwrap_or(0), r.class.unwrap_or(0)]);
+    m.extend_from_slice(&r.members.unwrap_or(0).to_le_bytes());
+    m.extend_from_slice(&r.paused.to_le_bytes());
+    let areas = r.areas.as_deref().unwrap_or_default();
+    m.extend_from_slice(&(areas.len() as u16).to_le_bytes());
+    m.extend(areas.iter().flat_map(|a| a.to_le_bytes()));
+    m.push(r.keep.len() as u8);
+    for (id, count) in &r.keep {
+        m.extend_from_slice(&id.to_le_bytes());
+        m.push(*count);
+    }
     m
 }
 

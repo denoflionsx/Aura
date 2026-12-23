@@ -3853,15 +3853,17 @@ fn a_randomizer_client_follows_the_hosting_player() {
     p.turn(&mut s, &mut g);
     g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
     let m = p.hear(&mut s, &mut g);
-    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message"])));
+    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules"])));
     assert_eq!(m["save"], json!({ "status": "unbound", "character": "Kite", "volume": 1 }));
 
     // what isn't built is refused, and a binding never leaves out what it was asked to start with
-    p.say(json!({ "type": "rules", "id": 6 }));
+    p.say(json!({ "type": "stock", "id": 6 }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "unsupported");
+    p.say(json!({ "type": "rules", "id": 6 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
     p.say(json!({ "type": "give", "id": 6, "first": 0, "gifts": [] }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
-    p.say(json!({ "type": "bind", "id": 7, "start": { "skip": [[2, [0]]] } }));
+    p.say(json!({ "type": "bind", "id": 7, "start": { "members": [{ "member": "mia" }] } }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "unsupported");
     // the player says no
     p.say(json!({ "type": "bind", "id": 8, "start": { "skip": [] } }));
@@ -4068,4 +4070,81 @@ fn a_randomizer_client_gives() {
     let first = p.game.iter().find(|m| m[1] == proto::RANDOMIZER_LINE).expect("a line");
     assert_eq!((&first[2..6], &first[8..]), (&[0u8; 4][..], &b"line 0"[..]));
     let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+#[test]
+fn a_randomizer_client_sets_rules() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer_rules");
+    {
+        let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
+        t.items[5] = vec![Default::default(); 14];
+        t.world.event_areas = vec![imoq_data::world::EventArea { code: 14, server: 1, ..Default::default() }];
+    }
+    s.args.randomizer_api = Some(0);
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let (mut p, _) = Program::ask(&mut s, &mut g, at, &format!("Host: {at}\r\n"));
+    p.say(json!({ "type": "hello", "api": 1, "client": "Test", "world": "W", "seed": "1", "slot": "Kite" }));
+    p.turn(&mut s, &mut g);
+    g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
+    assert_eq!(p.hear(&mut s, &mut g)["save"]["status"], "unbound");
+    let settle = |p: &mut Program, s: &mut Server, g: &mut Guest| (0..20).for_each(|_| p.turn(s, g));
+
+    // steps to start past: ones that can't be refuse the binding, the rest are marked once it's made
+    for (skip, code) in [(json!([[2, 3]]), "bad_message"), (json!([[-1, [0]]]), "unknown"), (json!([[2, [300]]]), "unknown")] {
+        p.say(json!({ "type": "bind", "start": { "skip": skip } }));
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code);
+    }
+    p.say(json!({ "type": "bind", "start": { "skip": [[2, [1, 0, 62, 63]], [11, [70]]] } }));
+    settle(&mut p, &mut s, &mut g);
+    assert!(!s.stories[&peer].runner.story.event_bit(2, 0), "not before the player's yes");
+    let bound = |save: u32| randomizer_report(save, 0, ["W", "1", "Kite"]);
+    g.send(HOST, APP_CHANNEL, &bound(1), true);
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_ANSWER, 1, 0, 1], true);
+    assert_eq!(p.hear(&mut s, &mut g)["type"], "bound");
+    let story = &s.stories[&peer].runner.story;
+    assert_eq!((story.event_bits(2), story.event_bit(11, 70)), (vec![0, 1, 62, 63], true));
+    assert_eq!(p.hear(&mut s, &mut g)["events"]["2"], json!([0, 1, 62, 63]));
+    p.game.clear();
+
+    // rules with something wrong in them change nothing
+    for (rules, code) in [
+        (json!({ "open": 3 }), "bad_message"),
+        (json!({ "open": { "servers": ["alpha"] } }), "unknown"),
+        (json!({ "open": { "members": ["kite"] } }), "unknown"),
+        (json!({ "open": { "areas": [15] } }), "unknown"),
+        (json!({ "open": { "ryu_books": [9] } }), "unknown"),
+        (json!({ "counters_paused": ["steps"] }), "unknown"),
+        (json!({ "class": "Kite" }), "unknown"),
+        (json!({ "read_mail": 1 }), "bad_message"),
+        (json!({ "keep": [{ "key_item": 999 }] }), "unknown"),
+    ] {
+        let mut m = rules.clone();
+        m["type"] = "rules".into();
+        p.say(m);
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code, "{rules}");
+    }
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty());
+    // the whole set, then one that leaves all of it to the game
+    p.say(json!({ "type": "rules", "open": { "servers": ["delta", "lambda"], "members": ["mia", "black_rose"], "areas": [14], "ryu_books": [1, 8] },
+        "counters_paused": ["portals"], "class": "Long Arm", "read_mail": true, "keep": [{ "key_item": 12, "count": 2 }] }));
+    settle(&mut p, &mut s, &mut g);
+    let whole = |save: u8| vec![64, 4, save, 0, 0, 0, 63, 5, 0x81, 4, 2, 0x80, 0, 0, 2, 0, 1, 0, 14, 0, 1, 12, 0, 2];
+    assert_eq!(p.game, [whole(1)]);
+    // another save of the seed has older rules: they're sent for it
+    g.send(HOST, APP_CHANNEL, &bound(2), true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[1..], [whole(2)]);
+    p.say(json!({ "type": "rules", "open": { "members": [] } }));
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[2..], [[&[64u8, 4, 2, 0, 0, 0, 2][..], &[0; 12]].concat()]);
+    // a key item their game tops up is theirs
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_KEPT, 2, 0, 0, 0, 12, 0, 1], true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(s.stories[&peer].runner.story.key_item(12), 1);
 }

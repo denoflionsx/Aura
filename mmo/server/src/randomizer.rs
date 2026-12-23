@@ -1,7 +1,8 @@
 //! The randomizer API (docs/randomizer-api.md): an outside program, such as an Archipelago client,
 //! follows one player's progress over a WebSocket of its own, in JSON, and gives them things. Built:
 //! the connection, the binding of a save to a seed, the save's state with its changes (phase 1), and
-//! gifts and lines to show (phase 2).
+//! gifts and lines to show (phase 2), and rules: what the world locks (phase 3).
+//! The rules too are kept in the save, by their game, which holds to them with no program about.
 //!
 //! What the server's story knows (events, Word Lists, key items, the volume) comes from there; the
 //! rest (counters, kills, Kite) the player's game reports (kRandomizer), and only while a program
@@ -36,6 +37,18 @@ const GIFTS_AHEAD: u32 = 16;
 const LINES_MOST: usize = 20;
 const LINE_FRAMES: u64 = FRAMES_PER_SECOND as u64 / 2;
 const LINE_LETTERS: usize = 200;
+/// The rules' areas and kept key items, and the bytes of `start.skip`: a message to their game has room.
+const AREAS_MOST: usize = 400;
+const KEEP_MOST: usize = 32;
+const SKIP_MOST: usize = 600;
+/// Event groups in the retail save (a script past them counts too).
+const GROUPS: i32 = 512;
+
+const SERVERS: [&str; 5] = ["delta", "theta", "lambda", "sigma", "omega"];
+const CLASSES: [&str; 6] = ["Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster"];
+const COUNTERS: [&str; 9] = ["areas", "portals", "fields_cleared", "dungeons_cleared", "chests", "breakables", "symbols", "statues", "data_drains"];
+/// The cast, from id 1.
+const MEMBERS: [&str; 17] = ["mia", "orca", "marlo", "sanjuro", "nuke_usagimaru", "balmung", "moonstone", "piros", "wiseman", "elk", "natsume", "rachel", "gardenia", "terajima_ryoko", "black_rose", "mistral", "helba"];
 
 const REPLACED: u16 = 4001;
 const REFUSED: u16 = 1008;
@@ -94,6 +107,20 @@ pub struct Gift {
     pub line: Line,
 }
 
+/// What the world locks: None leaves that to the game. Sets are bits: a server's, a member's id, a
+/// Ryu Book from I, a counter's place in `COUNTERS`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rules {
+    pub servers: Option<u8>,
+    pub members: Option<u32>,
+    pub areas: Option<Vec<u16>>,
+    pub books: Option<u8>,
+    pub class: Option<u8>,
+    pub read_mail: bool,
+    pub paused: u16,
+    pub keep: Vec<(u16, u8)>,
+}
+
 struct Client {
     id: SocketAddr,
     /// The frame it said hello, and that message's number, until it's answered.
@@ -110,6 +137,9 @@ struct Client {
     sent: u32,
     /// How many gifts it was last told the save has.
     told: Option<u32>,
+    /// Its last rules, and the save they were sent for (0 none): a save loaded since has older ones.
+    rules: Option<Rules>,
+    ruled: u32,
 }
 
 /// A question put to the player: its number, whose, and the message that asked for it.
@@ -117,6 +147,8 @@ struct Asked {
     number: u16,
     client: SocketAddr,
     re: Value,
+    /// The story steps the save starts past: a group and its bits.
+    skip: Vec<(i32, Vec<u8>)>,
 }
 
 pub struct Api {
@@ -229,7 +261,107 @@ fn gives(m: &Value, tables: &Tables, area: impl Fn(i32) -> bool) -> Result<Gives
 }
 
 fn server_name(n: usize) -> Option<&'static str> {
-    ["delta", "theta", "lambda", "sigma", "omega"].get(n).copied()
+    SERVERS.get(n).copied()
+}
+
+/// A list of names as bits, each its place in `names`; None when it isn't there.
+fn named(v: &Value, what: &str, names: &[&str]) -> Result<Option<u32>, (&'static str, String)> {
+    let list = match v {
+        Value::Null => return Ok(None),
+        Value::Array(l) => l,
+        _ => return Err(("bad_message", format!("{what} must be a list"))),
+    };
+    let mut bits = 0;
+    for n in list {
+        let at = n.as_str().and_then(|n| names.iter().position(|x| *x == n));
+        bits |= 1 << at.ok_or_else(|| ("unknown", format!("{what}: no {n}")))?;
+    }
+    Ok(Some(bits))
+}
+
+/// A list of numbers, each of which `ok`.
+fn numbers(v: &Value, what: &str, ok: impl Fn(u16) -> bool) -> Result<Option<Vec<u16>>, (&'static str, String)> {
+    let list = match v {
+        Value::Null => return Ok(None),
+        Value::Array(l) => l,
+        _ => return Err(("bad_message", format!("{what} must be a list"))),
+    };
+    let one = |n: &Value| n.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| ok(*n)).ok_or_else(|| ("unknown", format!("{what}: no {n}")));
+    let mut out = list.iter().map(one).collect::<Result<Vec<_>, _>>()?;
+    out.sort_unstable();
+    out.dedup();
+    Ok(Some(out))
+}
+
+/// The rules a message sets; else the error's code and message: they're taken whole or not at all.
+fn rules(m: &Value, tables: &Tables, area: impl Fn(i32) -> bool) -> Result<Rules, (&'static str, String)> {
+    let bad = |why: &str| ("bad_message", why.to_string());
+    if !matches!(m["open"], Value::Null | Value::Object(_)) {
+        return Err(bad("open must be an object"));
+    }
+    let open = &m["open"];
+    let areas = numbers(&open["areas"], "open.areas", |a| area(a as i32))?;
+    if areas.as_ref().is_some_and(|a| a.len() > AREAS_MOST) {
+        return Err(bad(&format!("open.areas has {AREAS_MOST} at most")));
+    }
+    let class = match &m["class"] {
+        Value::Null => None,
+        c => Some(c.as_str().and_then(|c| CLASSES.iter().position(|x| *x == c)).ok_or_else(|| ("unknown", format!("no class {c}")))? as u8),
+    };
+    let read_mail = match &m["read_mail"] {
+        Value::Null => false,
+        v => v.as_bool().ok_or_else(|| bad("read_mail must be true or false"))?,
+    };
+    let mut keep = Vec::new();
+    for k in match &m["keep"] {
+        Value::Null => &[][..],
+        Value::Array(l) if l.len() <= KEEP_MOST => &l[..],
+        _ => return Err(bad(&format!("keep must be a list, of {KEEP_MOST} at most"))),
+    } {
+        let id = k["key_item"].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|id| item_in_tables(tables, 15, *id));
+        let id = id.ok_or_else(|| ("unknown", format!("no key item {}", k["key_item"])))?;
+        let count = match &k["count"] {
+            Value::Null => 1,
+            c => c.as_u64().filter(|c| (1..=99).contains(c)).ok_or_else(|| bad("count must be 1 to 99"))? as u8,
+        };
+        keep.push((id, count));
+    }
+    Ok(Rules {
+        servers: named(&open["servers"], "open.servers", &SERVERS)?.map(|b| b as u8),
+        members: named(&open["members"], "open.members", &MEMBERS)?.map(|b| b << 1),
+        areas,
+        books: numbers(&open["ryu_books"], "open.ryu_books", |b| (1..=8).contains(&b))?.map(|l| l.iter().map(|b| 1 << (b - 1)).sum()),
+        class,
+        read_mail,
+        paused: named(&m["counters_paused"], "counters_paused", &COUNTERS)?.unwrap_or(0) as u16,
+        keep,
+    })
+}
+
+/// `start.skip`: groups, each with the numbers `events` has for its steps.
+fn skips(v: &Value, group: impl Fn(i32) -> bool) -> Result<Vec<(i32, Vec<u8>)>, (&'static str, String)> {
+    let bad = || ("bad_message", "start.skip must be a list of [group, [steps]]".to_string());
+    let mut out: BTreeMap<i32, Vec<u8>> = BTreeMap::new();
+    let list = match v {
+        Value::Null => return Ok(Vec::new()),
+        v => v.as_array().ok_or_else(bad)?,
+    };
+    for e in list {
+        let (Some(g), Some(steps), None) = (e[0].as_i64(), e[1].as_array(), e.get(2)) else { return Err(bad()) };
+        let g = i32::try_from(g).ok().filter(|g| group(*g)).ok_or_else(|| ("unknown", format!("no event group {g}")))?;
+        for s in steps {
+            let bit = s.as_u64().and_then(|s| u8::try_from(s).ok()).ok_or_else(|| ("unknown", format!("event group {g} has no step {s}")))?;
+            out.entry(g).or_default().push(bit);
+        }
+    }
+    for bits in out.values_mut() {
+        bits.sort_unstable();
+        bits.dedup();
+    }
+    if out.values().map(|b| b.len() + 3).sum::<usize>() > SKIP_MOST || out.values().any(|b| b.len() > 255) {
+        return Err(("bad_message", "start.skip is too long".into()));
+    }
+    Ok(out.into_iter().collect())
 }
 
 /// What of `new` differs from `old`, as `changed` has it: an object's entries on their own (null for
@@ -263,10 +395,9 @@ fn state(p: &Player, story: &Story) -> Value {
     if let (2..=4, Some(s)) = (r.place, usize::try_from(r.server).ok().and_then(server_name)) {
         place["server"] = s.into();
     }
-    let class = ["Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster"].get(r.class as usize);
+    let class = CLASSES.get(r.class as usize);
     let infection = if r.infection < 0 { story.i16_at(at::EROSION) } else { r.infection };
-    let names = ["areas", "portals", "fields_cleared", "dungeons_cleared", "chests", "breakables", "symbols", "statues", "data_drains"];
-    let counters: Map<String, Value> = names.iter().zip(r.counters).map(|(n, c)| (n.to_string(), c.into())).collect();
+    let counters: Map<String, Value> = COUNTERS.iter().zip(r.counters).map(|(n, c)| (n.to_string(), c.into())).collect();
     let kills = p.kills.iter().enumerate().filter(|(_, &n)| n > 0).map(|(i, &n)| (i as i32, n.into())).collect();
     let keys = (0..story.key_item_count() as i32).map(|i| (i, story.key_item(i))).filter(|k| k.1 > 0).map(|(i, n)| (i, n.into())).collect();
     let events = story.event_groups().into_iter().map(|g| (g, story.event_bits(g).into())).collect();
@@ -353,6 +484,13 @@ impl Server {
                     r.say(id, &Value::Null, json!({ "type": "waiting", "gift": gift, "why": why }));
                 }
             }
+            Some(&proto::RANDOMIZER_KEPT) if d.len() == 9 => {
+                let (save, id) = (u32::from_le_bytes([d[2], d[3], d[4], d[5]]), u16::from_le_bytes([d[6], d[7]]));
+                // (rules hold without the program too, and then the save isn't reported: 0 here)
+                if (c.randomizer.report.save == 0 || c.randomizer.report.save == save) && item_in_tables(&self.tables, 15, id) {
+                    self.credit_gift(peer, (15, id), d[8].min(99), "the randomizer's rules");
+                }
+            }
             Some(&proto::RANDOMIZER_ANSWER) if d.len() == 5 => self.randomizer_answered(u16::from_le_bytes([d[2], d[3]]), d[4]),
             _ => {}
         }
@@ -409,6 +547,13 @@ impl Server {
                 c.sent = n + 1;
             }
         }
+        let seed = self.conns.get(&peer).map(|c| c.randomizer.report.bound.clone());
+        if let Some(c) = r.clients.iter_mut().find(|c| c.hello.is_none() && c.ruled != r.gifts_of && Some(&c.seed) == seed.as_ref()) {
+            if let Some(rules) = &c.rules {
+                out.push(proto::randomizer_rules(r.gifts_of, rules));
+                c.ruled = r.gifts_of;
+            }
+        }
         if frame % LINE_FRAMES == 0 {
             out.extend(r.lines.pop_front().map(|l| proto::randomizer_line(&l)));
         }
@@ -439,6 +584,18 @@ impl Server {
         let save = self.randomizer_save(&seed);
         let Some(r) = &mut self.randomizer else { return };
         if answer == 1 && save.0["status"] == "bound" {
+            if let Some(peer) = r.player.filter(|_| !a.skip.is_empty()) {
+                // (their game has marked them in the save)
+                let shown = self.conns.get_mut(&peer).and_then(|c| c.story.as_mut());
+                for story in self.stories.get_mut(&peer).map(|o| &mut o.runner.story).into_iter().chain(shown) {
+                    for (group, bits) in &a.skip {
+                        bits.iter().for_each(|&b| story.set_event_bit(*group, b as usize, true));
+                    }
+                }
+                log(&format!("randomizer: player {peer}'s story starts past {} steps", a.skip.iter().map(|s| s.1.len()).sum::<usize>()));
+                self.keep_story(peer);
+            }
+            let Some(r) = &mut self.randomizer else { return };
             log(&format!("randomizer: the player's save is bound: {} seed {}, slot {}", seed[0], seed[1], seed[2]));
             r.say(a.client, &a.re, json!({ "type": "bound" }));
             if let Some(c) = r.client(a.client) {
@@ -545,7 +702,8 @@ impl Server {
             (Some("bind"), Some(seed)) => self.randomizer_bind(from, &re, &m, &seed),
             (Some("give"), Some(seed)) => self.randomizer_give(from, &re, &m, &seed),
             (Some("message"), Some(seed)) => self.randomizer_line(from, &re, &m, &seed),
-            (Some(t @ ("rules" | "stock")), Some(_)) => r.error(from, &re, "unsupported", &format!("{t} isn't in this build's features")),
+            (Some("rules"), Some(seed)) => self.randomizer_rules(from, &re, &m, &seed),
+            (Some(t @ "stock"), Some(_)) => r.error(from, &re, "unsupported", &format!("{t} isn't in this build's features")),
             _ => {} // (a later API's)
         }
     }
@@ -571,7 +729,7 @@ impl Server {
         // (what a program says isn't ours: no line of its own in the log)
         let client: String = client.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
         log(&format!("randomizer: {client} connected"));
-        r.clients.push(Client { id: from, hello: Some((frame, re.clone())), name: client, seed, save: None, state: None, given: 0, sent: 0, told: None });
+        r.clients.push(Client { id: from, hello: Some((frame, re.clone())), name: client, seed, save: None, state: None, given: 0, sent: 0, told: None, rules: None, ruled: 0 });
         r.lines.clear();
     }
 
@@ -590,17 +748,19 @@ impl Server {
         let Some(c) = r.client(id) else { return };
         let re = c.hello.take().map_or(Value::Null, |h| h.1);
         c.save = Some(save.clone());
-        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message"] }));
+        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message", "rules"] }));
     }
 
     fn randomizer_bind(&mut self, from: SocketAddr, re: &Value, m: &Value, seed: &[String; 3]) {
         let save = self.randomizer_save(seed);
+        let events = self.events.clone();
+        let skip = skips(&m["start"]["skip"], |g| (0..GROUPS).contains(&g) || events.as_ref().is_some_and(|e| usize::try_from(g).is_ok_and(|g| e.scripts.contains_key(&g))));
         let Some(r) = &mut self.randomizer else { return };
         // A binding is for good, and so is a start left out of it: nothing it asks for is skipped.
         let mut abilities = 0;
         let start = match &m["start"] {
             Value::Null => None,
-            Value::Object(o) => o.iter().find(|(k, v)| *k != "abilities" && !(v.is_null() || v.as_array().is_some_and(|a| a.is_empty()))).map(|(k, _)| k.clone()),
+            Value::Object(o) => o.iter().find(|(k, v)| *k != "abilities" && *k != "skip" && !(v.is_null() || v.as_array().is_some_and(|a| a.is_empty()))).map(|(k, _)| k.clone()),
             _ => return r.error(from, re, "bad_message", "start must be an object"),
         };
         match &m["start"]["abilities"] {
@@ -618,6 +778,10 @@ impl Server {
         if let Some(k) = start {
             return r.error(from, re, "unsupported", &format!("start.{k} isn't in this build's features"));
         }
+        let skip = match skip {
+            Ok(s) => s,
+            Err((code, why)) => return r.error(from, re, code, &why),
+        };
         match save.0["status"].as_str() {
             Some("bound") => return r.say(from, re, json!({ "type": "bound" })), // (its answer was lost, say)
             Some("unbound") => {}
@@ -630,8 +794,8 @@ impl Server {
         }
         let client = r.client(from).map(|c| c.name.clone()).unwrap_or_default();
         r.next = r.next.wrapping_add(1);
-        r.asked = Some(Asked { number: r.next, client: from, re: re.clone() });
-        let ask = proto::randomizer_ask(r.next, &[&client, &seed[0], &seed[1], &seed[2]], abilities);
+        let ask = proto::randomizer_ask(r.next, &[&client, &seed[0], &seed[1], &seed[2]], abilities, &skip);
+        r.asked = Some(Asked { number: r.next, client: from, re: re.clone(), skip });
         self.send(peer, &ask, true);
     }
 
@@ -681,6 +845,26 @@ impl Server {
         }
         if end <= applied as u64 {
             r.say(from, re, json!({ "type": "given", "applied": applied })); // (the save has them all)
+        }
+    }
+
+    /// The whole of what's locked, in place of the last: to their game, for the save (`randomizer_send`).
+    fn randomizer_rules(&mut self, from: SocketAddr, re: &Value, m: &Value, seed: &[String; 3]) {
+        if self.randomizer_bound(from, re, seed).is_none() {
+            return;
+        }
+        let tables = self.tables.clone();
+        let story = self.randomizer.as_ref().and_then(|r| r.player).and_then(|p| self.stories.get(&p));
+        let known = |code: i32| story.is_some_and(|o| imoq_world::story::area_exists(&o.runner.story, &imoq_world::story::Ctx { world: &tables.world, parody: o.facts.parody }, code));
+        let rules = rules(m, &tables, known);
+        let Some(r) = &mut self.randomizer else { return };
+        match rules {
+            Ok(rules) => {
+                if let Some(c) = r.client(from) {
+                    (c.rules, c.ruled) = (Some(rules), 0);
+                }
+            }
+            Err((code, why)) => r.error(from, re, code, &why),
         }
     }
 

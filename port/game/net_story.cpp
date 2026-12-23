@@ -38,6 +38,7 @@
 // it is behind in the same volume and chooses to catch up for good first (PC_StoryCatchUpTo: the
 // groups before the leader's done as --story-to does them, and the events of the leader's current
 // group the leader has, flags only, without their scenes). Another volume's is borrowed too.
+#include "randomizer.h"
 #include "portability.h"
 #include "source/mother.h"
 #include "source/ccSaveData.h"
@@ -1334,14 +1335,15 @@ void settle_town(int was_volume)
         return;
     }
     int town = game->town;
-    bool open = town >= 0 && town < 16 && (saveData->townMoveFlag & (1 << town));
+    const int towns = PC_RuleTowns(saveData->townMoveFlag); // (a randomizer's servers count as open)
+    bool open = town >= 0 && town < 16 && ((towns | saveData->townMoveFlag) & (1 << town));
     if (volumeNum == was_volume && open) {
         return;
     }
     if (!open) {
         town = 0;
         for (int t = 0; t < 16; t++) {
-            if (saveData->townMoveFlag & (1 << t)) {
+            if (towns & (1 << t)) {
                 town = t;
                 break;
             }
