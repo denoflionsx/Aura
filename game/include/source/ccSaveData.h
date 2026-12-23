@@ -185,7 +185,7 @@ public:
     void SetSpcItemTown();
     void SetTradeItemTown();
     void NewGame(int f);
-    bool LoadGame();
+    bool LoadGame(bool next_volume = false); // next_volume: a cleared save goes on to the next volume
     void ConvGame();
 
     void CheckWriteBbs(int& th, int& msg);

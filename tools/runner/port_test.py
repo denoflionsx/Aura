@@ -138,6 +138,7 @@ def main():
     ap.add_argument('--debug-mode', choices=('on', 'off', 'auto'), default='auto',
                     help="auto protects the party during story and drain runs")
     ap.add_argument('--pine-port', type=int, default=PINE_PORT, help='the test hook\'s port; another for each game run at once (each with its own --work and IMOQ_STORY_SAVES)')
+    ap.add_argument('--credits', action='store_true', help="play the volumes' credits (skipped otherwise: minutes each)")
     ap.add_argument('--keep', action='store_true', help='leave the game running at the end')
     ap.add_argument('--game-args', default='', help='additional game arguments')
     ap.add_argument('--test', default='desktop', help='drain runs the first Data Bug fight unless --load or --words selects a field test')
@@ -229,8 +230,12 @@ def main():
     game += ['--debug-mode'] if debug else []
     game += shlex.split(args.game_args, posix=os.name != 'nt')
     env = dict(os.environ, IMOQ_MEMCARD=str(card), IMOQ_NO_LOG_FILE='1')
+    if args.credits:
+        env.pop('IMOQ_TEST_SKIP_CREDITS', None)
+    else:
+        env['IMOQ_TEST_SKIP_CREDITS'] = '1'
     if args.windows:
-        env['WSLENV'] = env.get('WSLENV', '') + ':IMOQ_MEMCARD/pw:IMOQ_NO_LOG_FILE/w'
+        env['WSLENV'] = env.get('WSLENV', '') + ':IMOQ_MEMCARD/pw:IMOQ_NO_LOG_FILE/w:IMOQ_TEST_SKIP_CREDITS/w'
     if args.headless:
         env.update(SDL_VIDEO_DRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
         if '--gs-backend' not in game:

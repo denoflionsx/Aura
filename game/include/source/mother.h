@@ -146,6 +146,9 @@ extern unsigned char ResetOpFlg;
 extern ccGame* game;
 
 int ccGetVolumeFromClearFlag(int clearFlag);
+class ccSaveData;
+bool ccSaveBetweenVolumes(const ccSaveData* save);
+int ccGetVolumeFromSave(const ccSaveData* save);
 void ccSyncVolumeFromSave();
 
 void ccResetPlayTime();
