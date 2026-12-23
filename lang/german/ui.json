@@ -291,6 +291,7 @@
   "quests.unknown_area": "Finde die Schlüsselwörter des nächsten Gebiets.",
   "quests.use_gate": "Benutze das Chaos-Tor.",
   "randomizer.bag_full": "Kein Platz in deiner Tasche: {0}",
+  "randomizer.class_bag": "Mach Platz in deiner Tasche für den Klassenwechsel: {0}",
   "randomizer.storage_full": "Kein Platz in deinem Lager: {0}",
   "saves.not_sent_on_your_card_only": "Der Spielstand konnte nicht an den Server gesendet werden: Er ist nur auf deiner Memory Card.",
   "saves.not_with_the_server_that_keeps": "Nicht mit dem Server verbunden, der diesen Charakter verwaltet: Speichern nicht möglich.",

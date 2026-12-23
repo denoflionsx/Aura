@@ -291,6 +291,7 @@
   "quests.unknown_area": "Trova le parole chiave della prossima area.",
   "quests.use_gate": "Usa il Portale del caos.",
   "randomizer.bag_full": "Non c'è posto nella borsa: {0}",
+  "randomizer.class_bag": "Fai spazio nella borsa per cambiare classe: {0}",
   "randomizer.storage_full": "Non c'è posto nel deposito: {0}",
   "saves.not_sent_on_your_card_only": "Impossibile inviare il salvataggio al server: è solo sulla tua memory card.",
   "saves.not_with_the_server_that_keeps": "Non sei sul server che conserva questo personaggio: impossibile salvare.",

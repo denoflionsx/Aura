@@ -1,8 +1,8 @@
 # Aura randomizer API: draft spec
 
-**Status:** draft 3, 2026-12-23. [Phases 1 and 2](#phases) are built, for hosted sessions: `hello`, `bind` (with
-`start.abilities` only), `save`, `state`, `changed`, `give` and `message`. Everything else here is a plan, tokens for
-dedicated servers included. Names, numbers and message shapes can still change.
+**Status:** draft 4, 2026-12-23. [Phases 1 to 3](#phases) are built, for hosted sessions: `hello`, `bind` (with
+`start.abilities` and `start.skip`), `save`, `state`, `changed`, `give`, `message` and `rules`. Everything else here is
+a plan, tokens for dedicated servers included. Names, numbers and message shapes can still change.
 
 This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
 what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
@@ -97,7 +97,8 @@ client                          server
  "features": ["state", "give", "message", "rules", "shops", "trades"]}
 ```
 
-Today `features` is `["state", "give", "message"]`. `give` includes `start.abilities`.
+Today `features` is `["state", "give", "message", "rules"]`. `give` includes `start.abilities`, and `rules` includes
+`start.skip`.
 
 `features` lists what this build supports, so a client can say what is missing instead of failing halfway.
 
@@ -128,7 +129,8 @@ When any of this changes, or the player logs in with another save, the server se
 2. `start` is applied once, with the binding, and never again.
 3. The server answers `{"type": "bound", "re": 1}` and then sends `state`.
 
-`skip` marks story steps as done without playing them or giving what they would give. `members` sets levels and gear,
+`skip` marks story steps as done without playing them or giving what they would give: each entry is an event group and
+its steps, numbered as in `events`. `members` sets levels and gear,
 for the world's Equal Start option. Everything in `start` is optional.
 
 Until a build does what `start` asks for, it refuses the whole `bind` with `unsupported`: a binding made without it
@@ -199,14 +201,19 @@ What the world locks. The client sends the whole set whenever it changes; it rep
 |---|---|
 | `open.servers` | exactly these can be chosen at the Chaos Gate |
 | `open.members` | exactly these can be invited, whether or not the story gave their address |
-| `open.areas` | areas received but not listed here are hidden on the Word List; listing one doesn't give it |
-| `open.ryu_books` | exactly these are among the key items |
+| `open.areas` | areas received but not listed here are hidden on the Word List; listing one doesn't give it. The player can still go to one by picking keywords they know |
+| `open.ryu_books` | exactly these (1 to 8) are among the key items and can be read; `state`'s `key_items` still has the ones the save itself has |
 | `counters_paused` | these don't count for now |
-| `class` | Kite's class; the change waits until he is in a town |
-| `read_mail` | new mail is marked as read |
-| `keep` | a key item is topped up to this count when it falls below |
+| `class` | Kite's class. The change waits until he is free in a town and has room in his bag for the weapon he puts away, and for armor the new class can't wear |
+| `read_mail` | mail is marked as read a few seconds after it comes, or once Kite is in The World |
+| `keep` | a key item is topped up to this count within a few seconds when it falls below; `count` is 1 if left out |
 
-- A part left out of `open` leaves that to the game.
+- A part left out of `open` leaves that to the game, and so does `class`. An empty list opens nothing.
+- **Names:** servers are `delta`, `theta`, `lambda`, `sigma` and `omega`. Members are `mia`, `orca`, `marlo`, `sanjuro`,
+  `nuke_usagimaru`, `balmung`, `moonstone`, `piros`, `wiseman`, `elk`, `natsume`, `rachel`, `gardenia`,
+  `terajima_ryoko`, `black_rose`, `mistral` and `helba`. Classes and counters are named as in `state`.
+- Good rules get no answer. If anything in them is wrong, the answer is an `error` and the last rules stay.
+- The server sends a connected client's last rules again when the player loads another save of the same seed.
 - **Rules are kept in the save.** They hold while the client is away, so closing it doesn't unlock anything.
 - **Rules limit the player's choices, not the story.** The save's own record of servers and members isn't changed, a
   scene can still move Kite or bring in a member, and the story's conditions read the unlocked record. This differs
@@ -367,10 +374,10 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 | Part | Work |
 |---|---|
 | Server, `randomizer.rs` | **Built:** the listener, on a port apart from the players' WebSocket, the binding, `state` and `changed`. Needs tokens for dedicated servers. |
-| Server's story copy | **Built:** events, Word Lists and key items are read from it. It takes in gifts too. Needs `skip`. |
-| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding; gifts and lines go the other way. Needs purchases, rules and stock. |
-| Game, `port/game/randomizer.cpp` | **Built:** the reports, the question before binding, gifts. Needs rule checks where the menus read servers, members and the Word List; Ryu Books; the token in PC Settings. |
-| Save | **Built:** a section in the save extension with the binding, `applied` and the counter bases. Needs rules, `bought`, `traded`. |
+| Server's story copy | **Built:** events, Word Lists and key items are read from it. It takes in gifts and `skip` too. |
+| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding; gifts, lines and rules go the other way. Needs purchases and stock. |
+| Game, `port/game/randomizer.cpp` | **Built:** the reports, the question before binding, gifts, and the rules, which the menus ask where they read servers, members, the Word List and key items. Needs the token in PC Settings. |
+| Save | **Built:** a section in the save extension with the binding, `applied`, the counter bases and the rules. Needs `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
 
@@ -381,7 +388,8 @@ It belongs on the `online` branch, with the server.
 1. **Read only:** connection, security, binding, `state` and `changed`. Covers events, counters, level, monsters and
    Word List checks. Built for hosted sessions; tokens for dedicated servers are left.
 2. **Giving:** `give`, `message` and `start.abilities`. Built for hosted sessions.
-3. **Rules:** `rules` and `start.skip`. The world is playable from here, without Equal Start, Shopsanity and Tradesanity.
+3. **Rules:** `rules` and `start.skip`. Built for hosted sessions. The world is playable from here, without Equal Start,
+   Shopsanity and Tradesanity.
 4. **Shops and trades:** `stock`.
 5. **Equal Start:** `start.members`.
 
