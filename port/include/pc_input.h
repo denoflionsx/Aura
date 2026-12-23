@@ -30,6 +30,7 @@ extern "C" int PC_PointerDrag(float* dx, float* dy);
 // Presses pad 1's buttons (`bits` as the game's ccPad has them: saveData->assignPADok...) for the
 // next two frames: a click's OK, the right button's Cancel.
 extern "C" void PC_PadPress(unsigned int bits);
+extern "C" int PC_PadPressing(void); // ... that press isn't over (a new one would run into it)
 
 // Where something is drawn: the models and sprites (text too) drawn between Begin and End, their bounding boxes projected,
 // in the same fractions (box: left, top, right, bottom). End returns 0 when nothing was drawn.

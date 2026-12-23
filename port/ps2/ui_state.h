@@ -368,6 +368,7 @@ typedef struct imoq_ui_state {
     float map_rooms[15][2];
     /* An event scene plays (ccEvent::MenuBan, puppetShow: the game's HUD is off). */
     int cutscene;
+    int book; /* a Ryu Book's pages are open (game.book) */
     int hud_hidden; /* the game has its own party panels off (or fading out): an event's, a menu's (request 53) */
     /* The message window, when the game drew it this frame or the last: 1 a character's message, 2 a
        notice, 3 a yes/no question, 4 narration (words with no window; 0 none); its rectangle in

@@ -31,6 +31,7 @@
 #include "source/boss.h"
 
 ccChar* PC_SortRoot(); // below: the sorted target list, or null while out of date
+extern int PC_BookUp;          // book.cpp: a Ryu Book has the screen
 int PC_UiPersonalReady();     // ui_actions.cpp: the Personal menu could open now
 const char* PC_UiGateOutCheck(int log_out); // menu.cpp: Gate Out (Log Out) could be done here
 int PC_UiAreaBattleLevel(); // menu.cpp: the Area Info page's Battle Level
@@ -1366,6 +1367,10 @@ void game_ui_state(imoq_ui_state* s)
             t = -1;
             menu_scene = true;
         }
+        if (PC_BookUp) { // (a Ryu Book, over the Key Items page that waits for it)
+            t = -1;
+            menu_scene = true;
+        }
         if (t >= 0 && t < kMenuCount) {
             s->menu_type = (short)t;
             s->menu_parent = (short)PC_MenuParent(t);
@@ -1396,6 +1401,7 @@ void game_ui_state(imoq_ui_state* s)
     // A stream scene (the game's recorded scenes: Aura chased by Skeith, Orca drained; request 53)
     // plays from strPtr's start to its end, its own camera and no HUD, whatever the event state says.
     s->cutscene = (menu_scene || strPtr || (eventMng && (eventMng->puppetShow || (eventMng->status && s->hud_hidden))) || dneFlag) && s->menu_type < 0 ? 1 : 0;
+    s->book = PC_BookUp == 2;
     s->dialog_kind = 0;
     if (g_dialog_when && gSwapCount.load() + 1 - g_dialog_when <= 2) {
         s->dialog_kind = (short)g_dialog_kind;

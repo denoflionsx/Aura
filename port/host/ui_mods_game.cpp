@@ -1420,6 +1420,7 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
     // game's threads sleep and the state stays as it was before it, so the movie is asked here.
     const bool movie = ps2::movie_active();
     set_bool(L, "cutscene", movie || (s && s->valid && s->cutscene != 0));
+    set_bool(L, "book", s && s->valid && s->book != 0); // (a Ryu Book's pages: the game draws them, and its own messages)
     set_bool(L, "hud_hidden", movie || (s && s->valid && s->hud_hidden != 0));
     if (s && s->valid && s->dialog_kind > 0 && s->dialog_kind <= 4) {
         // game.dialog: the message window, in the window's pixels (as game.screen). Narration
