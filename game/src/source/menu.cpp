@@ -876,11 +876,12 @@ int PC_NetRollPending(); // port/game/net_enemies.cpp: a loot roll to choose in
 void PC_NetRollQuestion(char* str); // ... its question (lines split at '\n')
 void PC_NetRollChoose(int choice); // ... 1 need, 2 greed, 3 pass
 int PC_NetLootOpened(int item); // ... a party's drop: rolled for instead of taken (1)
+#include "../../../port/game/randomizer.h" // what a randomizer locks
 static inline int CanInvite(int id)
 {
     int ret = 0;
 
-    if (saveData->partyMemberFlag & (1 << id)) {
+    if (PC_RuleMember(id, saveData->partyMemberFlag & (1 << id))) {
         if (ccPartyManager.CheckMemberID(id) == -1) {
             ret = 1;
         }
@@ -1015,7 +1016,7 @@ static inline const char* NameOf(ccChar* c)
 // Reachable by mail
 static inline int CanCall(ccSaveData* s, int id)
 {
-    return s->partyMemberCall & (1 << id);
+    return PC_RuleMember(id, s->partyMemberCall & (1 << id));
 }
 
 // UI mods' party actions (issue #2, request 27; port/game/ui_actions.cpp), without the Party menu: what
@@ -1116,7 +1117,7 @@ const char* PC_UiPartyDisband()
 // Party menu's Add lists them), and whether they'd come now.
 int PC_UiMemberListed(int id)
 {
-    return (saveData->partyMemberFlag >> id) & 1;
+    return PC_RuleMember(id, (saveData->partyMemberFlag >> id) & 1);
 }
 
 int PC_UiMemberCallable(int id)
@@ -4816,7 +4817,7 @@ void ccMenuCtrl::Disp()
             std::span<char> keys = saveData->KeyItems();
             const int count = std::min(ccGetItemCount(15), static_cast<int>(std::ssize(keys)));
             for (int id = 0; id < count; ++id) {
-                const char quantity = keys[id];
+                const char quantity = static_cast<char>(PC_RuleKeyItem(id, keys[id]));
                 if (quantity <= 0) {
                     continue;
                 }
@@ -22510,7 +22511,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 ExtractListNames(this);
                 y = 0;
                 for (i = 0; i < std::ssize(saveData->gateOrderList[0]); i++) {
-                    if (saveData->gateOrderList[game->GetServer()][i] >= 0) {
+                    if (saveData->gateOrderList[game->GetServer()][i] >= 0 && !PC_RuleAreaHidden(saveData->gateOrderList[game->GetServer()][i])) {
                         y++;
                     }
                 }
@@ -22528,7 +22529,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 }
                 y = 0;
                 for (i = 0; i < 5; i++) {
-                    if (saveData->townMoveFlag & (1 << i)) {
+                    if (PC_RuleTowns(saveData->townMoveFlag) & (1 << i)) {
                         if (i != game->town) {
                             y++;
                         }
@@ -22910,7 +22911,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 }
                 for (i = 0; i < 64 && !ok; i++) {
                     int a = saveData->gateOrderList[server][i];
-                    EVENTAREA_INFO* e = a >= 0 ? worldman->GetEventAreaInfo(a) : 0;
+                    EVENTAREA_INFO* e = a >= 0 && !PC_RuleAreaHidden(a) ? worldman->GetEventAreaInfo(a) : 0;
                     ok = e && worldman->GetWordParamID(e->wordA) == w0 && worldman->GetWordParamID(e->wordB) == w1 && worldman->GetWordParamID(e->wordC) == w2;
                 }
             }
@@ -22938,7 +22939,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             if (ccMenu->CheckMenuType() != 28 || ccMenu->proccess != 1) {
                 return "not on the first page";
             }
-            if (town < 0 || town >= 5 || !(saveData->townMoveFlag & (1 << town)) || town == game->town) {
+            if (town < 0 || town >= 5 || !(PC_RuleTowns(saveData->townMoveFlag) & (1 << town)) || town == game->town) {
                 return "can't go there";
             }
             if (!eventMng->CheckOperate(16, 0)) {
@@ -23923,7 +23924,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             ml = &menuList[menu];
             ml->my = 0;
             for (i = 0; i < std::ssize(saveData->gateOrderList[0]); i++) {
-                if (saveData->gateOrderList[game->GetServer()][i] >= 0) {
+                if (saveData->gateOrderList[game->GetServer()][i] >= 0 && !PC_RuleAreaHidden(saveData->gateOrderList[game->GetServer()][i])) {
                     gateList[ml->my] = saveData->gateOrderList[game->GetServer()][i];
                     ml->my++;
                 }
@@ -24164,7 +24165,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             my = 0;
 
             for (i = 0; i < std::ssize(saveData->gateOrderList[0]); i++) {
-                if (saveData->gateOrderList[game->GetServer()][i] >= 0) {
+                if (saveData->gateOrderList[game->GetServer()][i] >= 0 && !PC_RuleAreaHidden(saveData->gateOrderList[game->GetServer()][i])) {
                     gateList[my] = saveData->gateOrderList[game->GetServer()][i];
                     my++;
                 }
@@ -24580,7 +24581,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 ml->y = 0;
                 str[0] = 0;
                 for (i = 0; i < 5; i++) {
-                    if ((saveData->townMoveFlag & (1 << i)) && i != game->town) {
+                    if ((PC_RuleTowns(saveData->townMoveFlag) & (1 << i)) && i != game->town) {
                         townList[ml->y] = i;
                         ml->y++;
                         ccKanjiStrcat(str, ccKanjiStrSeparate(gtTownMenuStr, i), 16);
@@ -24614,7 +24615,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             case 2:
                 y = 0;
                 for (i = 0; i < 5; i++) {
-                    if ((saveData->townMoveFlag & (1 << i)) && i != game->town) {
+                    if ((PC_RuleTowns(saveData->townMoveFlag) & (1 << i)) && i != game->town) {
                         townList[y] = i;
                         y++;
                     }
@@ -24857,7 +24858,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             int j;
             ty = 0;
             for (i = 0; i < 5; i++) {
-                if (saveData->townMoveFlag & (1 << i)) {
+                if (PC_RuleTowns(saveData->townMoveFlag) & (1 << i)) {
                     if (i != game->town) {
                         townList[ty] = i;
                         ty++;
@@ -24867,7 +24868,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
 
             for (i = 0; i < ty; i++) {
                 for (j = 0; j < 160; j++) {
-                    if (GateMark(saveData, townList[i], j)) {
+                    if (GateMark(saveData, townList[i], j) && !PC_RuleAreaHidden(j)) {
                         menuWindowPr->SetType(1);
                         menuWindowPr->SetColor(7);
                         menuWindowPr->SetAlpha(alpha);

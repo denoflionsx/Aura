@@ -527,6 +527,7 @@
   "windows.yours": "I tuoi: {0}",
   "windows.yours_arent_sent_looks_receive": "I tuoi non vengono inviati (--looks receive).",
   "windows.yours_differ": " (i tuoi sono diversi)",
+  "randomizer.class_bag": "Fai spazio nella borsa per cambiare classe: {0}",
   "randomizer.bag_full": "Non c'è posto nella borsa: {0}",
   "randomizer.storage_full": "Non c'è posto nel deposito: {0}"
 }

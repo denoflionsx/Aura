@@ -345,6 +345,7 @@
   "quests.unknown_area": "Find the keywords of the next area.",
   "quests.use_gate": "Use the Chaos Gate.",
   "randomizer.bag_full": "No room in your bag: {0}",
+  "randomizer.class_bag": "Make room in your bag to become a {0}",
   "randomizer.storage_full": "No room in your storage: {0}",
   "saves.not_sent_on_your_card_only": "The save couldn't be sent to the server: it's on your memory card only.",
   "saves.not_with_the_server_that_keeps": "Not with the server that keeps this character: it can't be saved.",

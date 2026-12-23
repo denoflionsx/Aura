@@ -762,6 +762,7 @@ int PC_NetAvatarSetup(ccRtownPC* pc)
 // rtownnpc.cpp, at the top of ccRtownPC::main: a network avatar is placed and animated from the
 // network instead of thinking for itself (1: it is one).
 void PC_CharacterFrame(); // net_saves.cpp
+void PC_RandomizerKeep(); // randomizer.cpp
 void PC_RandomizerFrame(); // randomizer.cpp
 
 // ---- A server's items and shops (docs/server-scripting.md, milestone 4) ----
@@ -1654,6 +1655,7 @@ void PC_NetFrame()
     if (host_at && ++host_frame == atoi(host_at)) {
         ps2_log("[test] host a game: %s", imoq_host_session() ? "started" : "no");
     }
+    PC_RandomizerKeep(); // (the randomizer's rules hold offline too)
     if (!imoq_online_active()) {
         return;
     }

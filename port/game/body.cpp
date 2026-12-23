@@ -12,7 +12,9 @@
 // overlay can also change it mid-game (imoq_body_change): the current scene is entered again and
 // the new body takes over between the old scene's end and the new one's file list
 // (mother.cpp: PC_SceneSetup), when nothing holds the old body by name.
+#include "randomizer.h"
 #include "pc_memory.h"
+#include "pc_loc.h"
 #include "portability.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
@@ -291,6 +293,7 @@ struct ClassChange {
     int server, cls, ticket;
     int cost[IMOQ_EXCHANGE_ITEMS * 3], ncost; // the items it takes with it (category, id, count each)
 } g_class;
+unsigned g_class_asked;  // when the randomizer's rules last asked for one
 bool g_class_loading; // its area is being entered again
 bool g_class_made;    // made: to be saved, then answered, once the area is in
 
@@ -394,6 +397,17 @@ ClassSwap class_swap(int cls)
 
 void class_answer(int result, int need)
 {
+    if (g_class.server < 0) { // (the randomizer's rules ask, not a server: tried again until it's done)
+        g_class.on = false;
+        g_class_asked = imoq_clock_ms();
+        static int told = -1; // (once each time the bag is in the way)
+        if (result == IMOQ_CLASS_BAG && told != g_class.cls) {
+            imoq_randomizer_note(PC_LocFormat(TR("randomizer.class_bag", "Make room in your bag to become a {0}"), { kClassNames[g_class.cls] }).c_str(), 0);
+        }
+        told = result == IMOQ_CLASS_BAG ? g_class.cls : -1;
+        ps2_log("[class] the randomizer's change to %s: %s", kClassNames[g_class.cls], result == IMOQ_CLASS_DONE ? "done" : "not yet");
+        return;
+    }
     ps2_log("[class] the server's change to %s: %s", kClassNames[g_class.cls],
         result == IMOQ_CLASS_DONE ? "done" : result == IMOQ_CLASS_BAG ? "no room in the bag" : result == IMOQ_CLASS_SAME ? "already that class"
             : result == IMOQ_CLASS_PLACE ? "not in a town" : result == IMOQ_CLASS_MISSING ? "the cost isn't carried" : "busy");
@@ -501,6 +515,15 @@ void PC_BodyFrame()
     }
     if (!g_class.on && imoq_class_order(&g_class.server, &g_class.cls, &g_class.ticket, g_class.cost, &g_class.ncost)) {
         g_class.on = true;
+    }
+    if (!g_class.on && !g_class_made && imoq_clock_ms() - g_class_asked >= 5000) {
+        const int cls = saveData ? PC_RuleClass() : -1; // (what a randomizer says he is)
+        if (cls >= 0 && cls <= 5 && saveData->spcParam[0].job != cls) {
+            g_class = {};
+            g_class.on = true;
+            g_class.server = -1;
+            g_class.cls = cls;
+        }
     }
     if (g_class_made) { // (kept by the server before its script hears of it, and charges for it)
         if (!game || !saveData || game->area < 0 || game->request[0] || !game->enableReset) {

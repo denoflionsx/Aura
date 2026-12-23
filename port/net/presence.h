@@ -80,11 +80,12 @@ int imoq_question_answer(int* tag, int* choice);
 int imoq_randomizer_session(void);
 /* The randomizer API (port/game/randomizer.cpp): whether the server's program wants reports (0 no,
    else a number that's new each time it begins), its question whether to bind the save (taken once;
-   each name at most size - 1 bytes; abilities: 1 the Data Drain), the next gift as it came (its bytes,
-   0 none), a line in the chat window (colour: 1 << 24 | RGB, 0 the usual), and kRandomizer to the server. */
+   each name at most size - 1 bytes; abilities: 1 the Data Drain; skip: the story steps to begin past),
+   the next gift as it came (its bytes, 0 none), the rules likewise, a line in the chat window (colour: 1 << 24 | RGB, 0 the usual), and kRandomizer to the server. */
 int imoq_randomizer_on(void);
-int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size, int* abilities);
+int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size, int* abilities, void* skip, int skip_size, int* nskip);
 int imoq_randomizer_gift(void* out, int size);
+int imoq_randomizer_rules(void* out, int size);
 void imoq_randomizer_note(const char* text, unsigned colour);
 void imoq_randomizer_send(const void* data, int size);
 /* Items and shops (milestone 4): the next item a server gives (count > 0) or takes (count < 0);
