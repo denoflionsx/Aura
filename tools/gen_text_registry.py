@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Generate native text and data tables for port/assets/text.cpp."""
+"""Generate native text and data tables for port/assets/text.cpp.
+
+Languages and mods write into these tables while the game runs, so none may be const: Linux keeps
+const data read-only, and writing there crashes. --check only looks for that, and writes nothing.
+"""
 import re
+import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -443,6 +448,7 @@ class Walker:
 
 tables_by_file = {}
 problems = []
+read_only = []
 for src in sources:
     code = all_code[src]
     # Scan tables declared in the source and its includes.
@@ -537,9 +543,23 @@ for src in sources:
                     except Exception as e:
                         problems.append(f'{src.stem}/{name}: {e}')
                         lengths = None
+            if 'const' in m.group(4).split('*')[-1] or (ptr == 0 and m.group(2)):
+                if f'"source/{src.stem}_registry.inc"' not in src.read_text(encoding='utf-8'):
+                    continue  # (the port's own data, such as holiday.cpp's: never registered)
+                read_only.append(f'{src.relative_to(root)}: {name}')
             found.append((name, base, ptr, len(dims_text), kind, lengths))
     if found:
         tables_by_file[src] = found
+
+
+if read_only:
+    print('These tables are const, but languages and mods write into them. Make them non-const:')
+    for name in read_only:
+        print(f'  {name}')
+    sys.exit(1)
+if '--check' in sys.argv[1:]:
+    print(f'{sum(len(found) for found in tables_by_file.values())} tables, none const')
+    sys.exit(0)
 
 
 # ---- writing ----
