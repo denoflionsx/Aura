@@ -33,6 +33,7 @@ static inline int PC_MenuWait(short& wc)
 #include "source/itemlist.h"
 #include "source/itemtbl.h"
 #include "source/shoplist.h"
+#include "../../../port/game/randomizer.h" // what a randomizer locks, and what it sells
 #include "source/skill.h"
 #include "source/trapitemlist.h"
 #include "source/useitem.h"
@@ -565,20 +566,19 @@ int PC_ShopItems(int* out, int* kind)
         return n;
     }
     if (menuList[24].index & 0x100) {
-        il = PC_EquipShopList(game->server);
+        il = PC_StockShop(PC_EquipShopList(game->server), ShopListSlots, game->server, 0);
         *kind = 1;
     }
     else if (menuList[24].index & 0x800) {
-        il = magicShopItemListVol()[game->server];
+        il = PC_StockShop(magicShopItemListVol()[game->server], ShopStockSlots, game->server, 2);
         *kind = 2;
     }
     else {
-        il = itemShopItemListVol()[game->server];
+        il = PC_StockShop(itemShopItemListVol()[game->server], ShopStockSlots, game->server, 1);
         *kind = 0;
     }
-    const int most = *kind == 1 ? ShopListSlots : ShopStockSlots;
     int n = 0;
-    for (; il && n < most && il[n] != -1; n++) {
+    for (; n < ShopListSlots && il[n] != -1; n++) {
         out[n] = il[n];
     }
     return n;
@@ -878,7 +878,6 @@ int PC_NetRollPending(); // port/game/net_enemies.cpp: a loot roll to choose in
 void PC_NetRollQuestion(char* str); // ... its question (lines split at '\n')
 void PC_NetRollChoose(int choice); // ... 1 need, 2 greed, 3 pass
 int PC_NetLootOpened(int item); // ... a party's drop: rolled for instead of taken (1)
-#include "../../../port/game/randomizer.h" // what a randomizer locks
 static inline int CanInvite(int id)
 {
     int ret = 0;
@@ -14379,6 +14378,7 @@ void ccMenuCtrl::Disp()
                     break;
                 }
                 ExtractListNames(this);
+                ml->index = TypeOf(cmndTarget); // (which shop, for PC_ShopItems: mods ask before Buy or Sell sets it)
                 if (firstTime) {
                     base = cmndTarget->GetBaseParam();
                     if (base->msg) {
@@ -17814,14 +17814,14 @@ void ccMenuCtrl::Disp()
                     return PC_NetTradeList(t);
                 }
                 if (base->type & 4) {
-                    return saveData->GetSpcTradeList(base->id - 1);
+                    return PC_StockTrades(saveData->GetSpcTradeList(base->id - 1), 0, base->id);
                 }
                 if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
                         trader_offers = tpcTradeListVol()[base->id - 66];
                         return trader_offers[0];
                     }
-                    return saveData->GetNpcTradeList(base->id);
+                    return PC_StockTrades(saveData->GetNpcTradeList(base->id), 1, saveData->GetNpcTradeIndex(base->id));
                 }
                 return 0;
             }
@@ -17947,7 +17947,7 @@ void ccMenuCtrl::Disp()
                 return 0;
             }
             TraderOffers trader_offers = npc >= 66 && npc < 80 ? tpcTradeListVol()[npc - 66] : nullptr;
-            ccItemList* tsil = trader_offers ? trader_offers[0] : saveData->GetNpcTradeList(npc);
+            ccItemList* tsil = trader_offers ? trader_offers[0] : PC_StockTrades(saveData->GetNpcTradeList(npc), 1, saveData->GetNpcTradeIndex(npc));
             short ts[16];
             int n = PcTradeSlots(npc, tsil, trader_offers, ts);
             ccItemList* bag = saveData->GetItemList(0);
@@ -18160,14 +18160,14 @@ void ccMenuCtrl::Disp()
                 }
                 else
                     if (base->type & 4) {
-                    tsil = saveData->GetSpcTradeList(base->id - 1);
+                    tsil = PC_StockTrades(saveData->GetSpcTradeList(base->id - 1), 0, base->id);
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
                         trader_offers = tpcTradeListVol()[base->id - 66];
                     }
                     else {
-                        tsil = saveData->GetNpcTradeList(base->id);
+                        tsil = PC_StockTrades(saveData->GetNpcTradeList(base->id), 1, saveData->GetNpcTradeIndex(base->id));
                     }
                 }
 
@@ -18460,14 +18460,14 @@ void ccMenuCtrl::Disp()
                 }
                 else
                     if (base->type & 4) {
-                    tsil = saveData->GetSpcTradeList(base->id - 1);
+                    tsil = PC_StockTrades(saveData->GetSpcTradeList(base->id - 1), 0, base->id);
                 }
                 else if (base->type & 0x02000018) {
                     if (base->id >= 66 && base->id < 80) {
                         trader_offers = tpcTradeListVol()[base->id - 66];
                     }
                     else {
-                        tsil = saveData->GetNpcTradeList(base->id);
+                        tsil = PC_StockTrades(saveData->GetNpcTradeList(base->id), 1, saveData->GetNpcTradeIndex(base->id));
                     }
                 }
 
@@ -18892,7 +18892,8 @@ void ccMenuCtrl::Disp()
                         break;
                     }
 
-                    if (saveData->GetItemSlot(0) < 0 && in0 <= 0 && (in1 == 0 || in1 - temp[1] > 0) && (in2 == 0 || in2 - temp[2] > 0)
+                    const bool stock = drainItem[0] >> 16 == kStockCategory; // (a randomizer's: he gets nothing by it)
+                    if (!stock && saveData->GetItemSlot(0) < 0 && in0 <= 0 && (in1 == 0 || in1 - temp[1] > 0) && (in2 == 0 || in2 - temp[2] > 0)
                         && (in3 == 0 || in3 - temp[3] > 0)) {
                         PcTradeEnd(0, "Kite's items full");
                         ml->index = 0;
@@ -18920,7 +18921,12 @@ void ccMenuCtrl::Disp()
                         saveData->DelItem(0, drainItem[3] >> 16, drainItem[3] & 0xFFFF, temp[3]);
                     }
 
-                    saveData->AddItem(0, drainItem[0] >> 16, drainItem[0] & 0xFFFF, temp[0]);
+                    if (stock) {
+                        PC_StockTake(drainItem[0] & 0xFFFF);
+                    }
+                    else {
+                        saveData->AddItem(0, drainItem[0] >> 16, drainItem[0] & 0xFFFF, temp[0]);
+                    }
                     ccSeOn(74);
                     PcTradeEnd(1, 0);
                     AddTradeCount(CharBaseType(cmndTargetPrev), CharBaseIdNoCSE(cmndTargetPrev));
@@ -18930,7 +18936,9 @@ void ccMenuCtrl::Disp()
                         char str[177];
 
                         base = BaseOf(cmndTargetPrev);
-                        if (base->type & 4) {
+                        if (stock) { // (gone from the stock: their own list hasn't got it)
+                        }
+                        else if (base->type & 4) {
                             saveData->DelSpcTradeList(base->id - 1, ts[temp[4]]);
                         }
                         else if (base->type & 0x02000018) {
@@ -19278,14 +19286,14 @@ void ccMenuCtrl::Disp()
                     }
                     else
                         if (base->type & 4) {
-                        tsil = saveData->GetSpcTradeList(base->id - 1);
+                        tsil = PC_StockTrades(saveData->GetSpcTradeList(base->id - 1), 0, base->id);
                     }
                     else if (base->type & 0x02000018) {
                         if (base->id >= 66 && base->id < 80) {
                             trader_offers = tpcTradeListVol()[base->id - 66];
                         }
                         else {
-                            tsil = saveData->GetNpcTradeList(base->id);
+                            tsil = PC_StockTrades(saveData->GetNpcTradeList(base->id), 1, saveData->GetNpcTradeIndex(base->id));
                         }
                     }
 
@@ -20693,13 +20701,13 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             ml = &menuList[menu];
             mlPrev = &menuList[ml->prev];
             if (mlPrev->index & 0x100) {
-                il = PC_EquipShopList(game->server);
+                il = PC_StockShop(PC_EquipShopList(game->server), ShopListSlots, game->server, 0);
             }
             else if (mlPrev->index & 0x800) {
-                il = magicShopItemListVol()[game->server];
+                il = PC_StockShop(magicShopItemListVol()[game->server], ShopStockSlots, game->server, 2);
             }
             else {
-                il = itemShopItemListVol()[game->server];
+                il = PC_StockShop(itemShopItemListVol()[game->server], ShopStockSlots, game->server, 1);
             }
             if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
                 il = script;
@@ -20716,7 +20724,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 {
                     int i;
 
-                    const int slots = !PC_ShopList() && (mlPrev->index & 0x100) ? ShopListSlots : ShopStockSlots;
+                    const int slots = PC_ShopList() ? ShopStockSlots : ShopListSlots;
                     for (i = 0; i < slots; i++) {
                         if (il[i] >= 0) {
                             ml->my++;
@@ -20807,7 +20815,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                 int gold;
 
                 il = &il[ml->select];
-                mn = 99 - saveData->GetItemNum(0, *il >> 16, *il & 0xFFFF);
+                mn = *il >> 16 == kStockCategory ? 1 : 99 - saveData->GetItemNum(0, *il >> 16, *il & 0xFFFF);
                 if (mn > 0) {
                     if (ccSys->pad[0].repeat & 0x1000) {
                         waitCount++;
@@ -20874,7 +20882,7 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                         proccess = 10;
                         break;
                     }
-                    if (saveData->GetItemSlot(0) < 0 && saveData->GetItemNum(0, *il >> 16, *il & 0xFFFF) <= 0) {
+                    if (*il >> 16 != kStockCategory && saveData->GetItemSlot(0) < 0 && saveData->GetItemNum(0, *il >> 16, *il & 0xFFFF) <= 0) {
                         temp[0] = 3;
                         proccess = 10;
                         break;
@@ -20952,7 +20960,12 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
                             int g = mn2 - waitCount * ccGetItemPrice(*il >> 16, *il & 0xFFFF);
                             SetGold(plw.pw, g);
                         }
-                        saveData->AddItem(0, *il >> 16, *il & 0xFFFF, waitCount);
+                        if (*il >> 16 == kStockCategory) {
+                            PC_StockTake(*il & 0xFFFF); // (a randomizer's: he gets nothing by it)
+                        }
+                        else {
+                            saveData->AddItem(0, *il >> 16, *il & 0xFFFF, waitCount);
+                        }
                         menuStatus = 3;
                         proccess++;
                     }
@@ -21054,13 +21067,13 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             int df;
 
             if (mlPrev->index & 0x100) {
-                il = PC_EquipShopList(game->server);
+                il = PC_StockShop(PC_EquipShopList(game->server), ShopListSlots, game->server, 0);
             }
             else if (mlPrev->index & 0x800) {
-                il = magicShopItemListVol()[game->server];
+                il = PC_StockShop(magicShopItemListVol()[game->server], ShopStockSlots, game->server, 2);
             }
             else {
-                il = itemShopItemListVol()[game->server];
+                il = PC_StockShop(itemShopItemListVol()[game->server], ShopStockSlots, game->server, 1);
             }
             if (int* script = PC_ShopList()) { // a server's script NPC's shop (port/game/net_presence.cpp)
                 il = script;

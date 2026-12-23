@@ -1,8 +1,9 @@
 //! The randomizer API (docs/randomizer-api.md): an outside program, such as an Archipelago client,
 //! follows one player's progress over a WebSocket of its own, in JSON, and gives them things. Built:
 //! the connection, the binding of a save to a seed, the save's state with its changes (phase 1), and
-//! gifts and lines to show (phase 2), and rules: what the world locks (phase 3).
-//! The rules too are kept in the save, by their game, which holds to them with no program about.
+//! gifts and lines to show (phase 2), rules: what the world locks (phase 3), and entries of its own
+//! in the shops and trade lists (phase 4).
+//! Rules and stock too are kept in the save, by their game, which holds to them with no program about.
 //!
 //! What the server's story knows (events, Word Lists, key items, the volume) comes from there; the
 //! rest (counters, kills, Kite) the player's game reports (kRandomizer), and only while a program
@@ -41,12 +42,23 @@ const LINE_LETTERS: usize = 200;
 const AREAS_MOST: usize = 400;
 const KEEP_MOST: usize = 32;
 const SKIP_MOST: usize = 600;
+/// The entries a stock has, those one shop and one trader can have, and an entry's texts in letters
+/// (the menus' widths; `text` is three lines of 40). A trader's own offers leave 7 free at least.
+const STOCK_MOST: usize = 256;
+/// (the save's extension holds 32 KB, its other parts too)
+const STOCK_BYTES: usize = 8000;
+const SHOP_MOST: usize = 20;
+const TRADER_MOST: usize = 6;
+const ENTRY_ID: usize = 32;
+const ENTRY_NAME: usize = 16;
+const ENTRY_TEXT: usize = 120;
 /// Event groups in the retail save (a script past them counts too).
 const GROUPS: i32 = 512;
 
 const SERVERS: [&str; 5] = ["delta", "theta", "lambda", "sigma", "omega"];
 const CLASSES: [&str; 6] = ["Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster"];
 const COUNTERS: [&str; 9] = ["areas", "portals", "fields_cleared", "dungeons_cleared", "chests", "breakables", "symbols", "statues", "data_drains"];
+const SHOPS: [&str; 3] = ["weapon", "item", "magic"];
 /// The cast, from id 1.
 const MEMBERS: [&str; 17] = ["mia", "orca", "marlo", "sanjuro", "nuke_usagimaru", "balmung", "moonstone", "piros", "wiseman", "elk", "natsume", "rachel", "gardenia", "terajima_ryoko", "black_rose", "mistral", "helba"];
 
@@ -81,6 +93,8 @@ pub struct Player {
     /// It has reported since it was told to.
     heard: bool,
     kills: Vec<u8>,
+    /// The entries of its stock the save has taken: whether traded for, and the entry's id.
+    taken: Vec<(bool, String)>,
 }
 
 /// A line of text for the player, and its colour (RGB).
@@ -121,6 +135,17 @@ pub struct Rules {
     pub keep: Vec<(u16, u8)>,
 }
 
+/// An entry a program puts in a shop or a trader's list, for GP or for what's worth that much.
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    /// 0 a shop (its server x 3 + its kind), 1 a member (their id), 2 an NPC (their trade list's number).
+    place: (u8, u8),
+    id: String,
+    name: String,
+    text: String,
+    worth: u32,
+}
+
 struct Client {
     id: SocketAddr,
     /// The frame it said hello, and that message's number, until it's answered.
@@ -140,6 +165,9 @@ struct Client {
     /// Its last rules, and the save they were sent for (0 none): a save loaded since has older ones.
     rules: Option<Rules>,
     ruled: u32,
+    /// Its last stock (`stock_bytes`), likewise.
+    stock: Option<Vec<u8>>,
+    stocked: u32,
 }
 
 /// A question put to the player: its number, whose, and the message that asked for it.
@@ -338,6 +366,83 @@ fn rules(m: &Value, tables: &Tables, area: impl Fn(i32) -> bool) -> Result<Rules
     })
 }
 
+/// The stock a message sets; else the error's code and message: it's taken whole or not at all.
+fn stock(m: &Value) -> Result<Vec<Entry>, (&'static str, String)> {
+    let bad = |why: String| ("bad_message", why);
+    let mut out: Vec<Entry> = Vec::new();
+    for (key, worth) in [("shops", "price"), ("trades", "value")] {
+        let list = match &m[key] {
+            Value::Null => &[][..],
+            Value::Array(l) => &l[..],
+            _ => return Err(bad(format!("{key} must be a list"))),
+        };
+        let from = out.len();
+        for e in list {
+            let id = e["id"].as_str().filter(|i| (1..=ENTRY_ID).contains(&i.len())).ok_or_else(|| bad(format!("{key}: id must be text, 1 to {ENTRY_ID} bytes")))?;
+            if out[from..].iter().any(|o| o.id == id) {
+                return Err(bad(format!("{key}: two entries have the id {id:?}")));
+            }
+            let place = if key == "shops" {
+                let named = e["shop"].as_str().and_then(|s| s.split_once('_'));
+                let at = named.and_then(|(s, k)| Some(SERVERS.iter().position(|x| *x == s)? * SHOPS.len() + SHOPS.iter().position(|x| *x == k)?));
+                (0, at.ok_or_else(|| ("unknown", format!("{key}: no shop {}", e["shop"])))? as u8)
+            } else {
+                let t = &e["trader"];
+                let member = t["member"].as_str().and_then(|n| MEMBERS.iter().position(|x| *x == n)).map(|i| (1, i as u8 + 1));
+                let npc = t["npc"].as_u64().filter(|n| matches!(n, 0..=44 | 48..=53)).map(|n| (2, n as u8));
+                match (member, npc) {
+                    (Some(p), None) | (None, Some(p)) => p,
+                    _ => return Err(("unknown", format!("{key}: no trader {t}"))),
+                }
+            };
+            let most = if key == "shops" { SHOP_MOST } else { TRADER_MOST };
+            if out.iter().filter(|o| o.place == place).count() == most {
+                return Err(bad(format!("{key}: {most} entries at most in one place")));
+            }
+            // (the menus' font has these letters, and # starts a colour there)
+            let plain = |v: &Value, most: usize| -> String {
+                v.as_str().unwrap_or_default().chars().map(|c| if c == '#' || c.is_control() { ' ' } else if c.is_ascii() { c } else { '?' }).take(most).collect()
+            };
+            let name = plain(&e["name"], ENTRY_NAME);
+            if name.trim().is_empty() {
+                return Err(bad(format!("{key}: name must be text")));
+            }
+            let worth = e[worth].as_u64().filter(|n| (1..=9_999_999).contains(n)).ok_or_else(|| bad(format!("{key}: {worth} must be a number from 1 to 9999999")))?;
+            out.push(Entry { place, id: id.to_string(), name, text: plain(&e["text"], ENTRY_TEXT), worth: worth as u32 });
+        }
+    }
+    if out.len() > STOCK_MOST {
+        return Err(bad(format!("a stock has {STOCK_MOST} entries at most")));
+    }
+    Ok(out)
+}
+
+/// A stock as their game keeps it in the save (port/game/randomizer.cpp reads it): how many texts
+/// u16, each str8; then each entry: its place u8 u8, its id's, name's and text's number u16 each, its
+/// worth u32.
+fn stock_bytes(stock: &[Entry]) -> Vec<u8> {
+    let mut texts: Vec<&str> = Vec::new();
+    let mut entries = Vec::new();
+    for e in stock {
+        entries.extend([e.place.0, e.place.1]);
+        for t in [&e.id, &e.name, &e.text] {
+            let at = texts.iter().position(|x| x == t).unwrap_or_else(|| {
+                texts.push(t);
+                texts.len() - 1
+            });
+            entries.extend((at as u16).to_le_bytes());
+        }
+        entries.extend(e.worth.to_le_bytes());
+    }
+    let mut out = (texts.len() as u16).to_le_bytes().to_vec();
+    for t in texts {
+        out.push(t.len() as u8);
+        out.extend(t.as_bytes());
+    }
+    out.extend(entries);
+    out
+}
+
 /// `start.skip`: groups, each with the numbers `events` has for its steps.
 fn skips(v: &Value, group: impl Fn(i32) -> bool) -> Result<Vec<(i32, Vec<u8>)>, (&'static str, String)> {
     let bad = || ("bad_message", "start.skip must be a list of [group, [steps]]".to_string());
@@ -402,6 +507,7 @@ fn state(p: &Player, story: &Story) -> Value {
     let keys = (0..story.key_item_count() as i32).map(|i| (i, story.key_item(i))).filter(|k| k.1 > 0).map(|(i, n)| (i, n.into())).collect();
     let events = story.event_groups().into_iter().map(|g| (g, story.event_bits(g).into())).collect();
     let areas: Map<String, Value> = (0..5).map(|s| (server_name(s).unwrap_or_default().to_string(), story.gate_areas(s).into())).collect();
+    let taken = |traded: bool| p.taken.iter().filter(|t| t.0 == traded).map(|t| t.1.clone()).collect::<Vec<_>>();
     json!({
         "applied": r.applied,
         "place": place,
@@ -411,8 +517,8 @@ fn state(p: &Player, story: &Story) -> Value {
         "kills": entries(kills),
         "areas_received": areas,
         "key_items": entries(keys),
-        "bought": [],
-        "traded": [],
+        "bought": taken(false),
+        "traded": taken(true),
     })
 }
 
@@ -474,6 +580,13 @@ impl Server {
                     let kills = &mut c.randomizer.kills;
                     kills.resize(total, 0);
                     kills[first..first + part.len()].copy_from_slice(part);
+                }
+            }
+            Some(&proto::RANDOMIZER_TAKEN) => {
+                if let Some((first, _, part)) = proto::parse_randomizer_taken(d) {
+                    let taken = &mut c.randomizer.taken;
+                    taken.truncate(first);
+                    taken.extend(part);
                 }
             }
             Some(&proto::RANDOMIZER_WAITING) if d.len() == 11 => {
@@ -552,6 +665,12 @@ impl Server {
             if let Some(rules) = &c.rules {
                 out.push(proto::randomizer_rules(r.gifts_of, rules));
                 c.ruled = r.gifts_of;
+            }
+        }
+        if let Some(c) = r.clients.iter_mut().find(|c| c.hello.is_none() && c.stocked != r.gifts_of && Some(&c.seed) == seed.as_ref()) {
+            if let Some(stock) = &c.stock {
+                out.extend(proto::randomizer_stock(r.gifts_of, stock));
+                c.stocked = r.gifts_of;
             }
         }
         if frame % LINE_FRAMES == 0 {
@@ -703,7 +822,7 @@ impl Server {
             (Some("give"), Some(seed)) => self.randomizer_give(from, &re, &m, &seed),
             (Some("message"), Some(seed)) => self.randomizer_line(from, &re, &m, &seed),
             (Some("rules"), Some(seed)) => self.randomizer_rules(from, &re, &m, &seed),
-            (Some(t @ "stock"), Some(_)) => r.error(from, &re, "unsupported", &format!("{t} isn't in this build's features")),
+            (Some("stock"), Some(seed)) => self.randomizer_stock(from, &re, &m, &seed),
             _ => {} // (a later API's)
         }
     }
@@ -729,7 +848,7 @@ impl Server {
         // (what a program says isn't ours: no line of its own in the log)
         let client: String = client.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
         log(&format!("randomizer: {client} connected"));
-        r.clients.push(Client { id: from, hello: Some((frame, re.clone())), name: client, seed, save: None, state: None, given: 0, sent: 0, told: None, rules: None, ruled: 0 });
+        r.clients.push(Client { id: from, hello: Some((frame, re.clone())), name: client, seed, save: None, state: None, given: 0, sent: 0, told: None, rules: None, ruled: 0, stock: None, stocked: 0 });
         r.lines.clear();
     }
 
@@ -748,7 +867,7 @@ impl Server {
         let Some(c) = r.client(id) else { return };
         let re = c.hello.take().map_or(Value::Null, |h| h.1);
         c.save = Some(save.clone());
-        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message", "rules"] }));
+        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message", "rules", "shops", "trades"] }));
     }
 
     fn randomizer_bind(&mut self, from: SocketAddr, re: &Value, m: &Value, seed: &[String; 3]) {
@@ -862,6 +981,23 @@ impl Server {
             Ok(rules) => {
                 if let Some(c) = r.client(from) {
                     (c.rules, c.ruled) = (Some(rules), 0);
+                }
+            }
+            Err((code, why)) => r.error(from, re, code, &why),
+        }
+    }
+
+    /// The whole of what the program has in shops and trade lists, in place of the last, as the rules.
+    fn randomizer_stock(&mut self, from: SocketAddr, re: &Value, m: &Value, seed: &[String; 3]) {
+        if self.randomizer_bound(from, re, seed).is_none() {
+            return;
+        }
+        let Some(r) = &mut self.randomizer else { return };
+        match stock(m).map(|s| stock_bytes(&s)) {
+            Ok(stock) if stock.len() > STOCK_BYTES => r.error(from, re, "bad_message", "the stock's texts are too long together"),
+            Ok(stock) => {
+                if let Some(c) = r.client(from) {
+                    (c.stock, c.stocked) = (Some(stock), 0);
                 }
             }
             Err((code, why)) => r.error(from, re, code, &why),
