@@ -169,6 +169,8 @@ void ccThStaffRoll4Delete(void* data)
     delete (StfRoll4Ctrl*)data;
 }
 
+bool PC_SkipCredits(); // stfroll.cpp
+
 void ccThStaffRoll4(void* data)
 {
     ccTscb* tscb = (ccTscb*)data;
@@ -181,7 +183,7 @@ void ccThStaffRoll4(void* data)
     do {
         tscb->Breath(1);
         ctrl->Main();
-    } while (ctrl->exitFlag == 0);
+    } while (ctrl->exitFlag == 0 && !PC_SkipCredits());
     tscb->param[0] = 1;
     for (;;) {
         tscb->Breath(1);

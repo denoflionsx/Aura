@@ -170,7 +170,7 @@ No" and "it waits for a press here".
 
 ## Story and gameplay tests
 
-`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. The following examples use the paths from [the unattended run](#running-the-game-unattended).
+`tools/runner/port_test.py` starts Aura and drives its PINE test hook on port 28011. Run one instance on that port at a time. The driver keeps saves in `build/story-saves/` or `IMOQ_STORY_SAVES`. It skips the volumes' credits (`IMOQ_TEST_SKIP_CREDITS=1`, which any test run can set); `--credits` plays them. The following examples use the paths from [the unattended run](#running-the-game-unattended).
 
 ```bash
 runner=(python3 tools/runner/port_test.py --exe "$game" --base "$IMOQ_BASE" --headless)

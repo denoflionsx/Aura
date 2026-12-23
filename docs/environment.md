@@ -81,6 +81,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SELFTEST_EXIT` | `port/selftest.cpp` |  |
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | DMA chains run at once, not on their own thread |
 | `IMOQ_TEST_ADD_MOD` | `port/host/debug_overlay.cpp` | IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one (see testing.md) |
+| `IMOQ_TEST_ASK_VOLUME` | `game/src/source/evmng.cpp` | (testing: asks in the story runner too; its answers in turn, 1 stay, 2 go on, the last for the rest) (see super-rom.md) |
 | `IMOQ_TEST_AUTOSAVE` | `port/game/autosave.cpp` | into the first town or field, with the setting as it is (or both ways when it's off) (see testing.md) |
 | `IMOQ_TEST_AUTO_ATTACK` | `port/game/auto_attack.cpp` | `1`: on at each fight's start; `2`: only logs, for the attack button held (see testing.md) |
 | `IMOQ_TEST_CLICK` | `port/host/debug_overlay.cpp` | (see testing.md) |
@@ -98,7 +99,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_ORDER_ADD` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
+| `IMOQ_TEST_QUEST_SAVES` | `port/game/quests.cpp` | (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
+| `IMOQ_TEST_SKIP_CREDITS` | `game/src/source/stfroll.cpp` | (testing: the credits load and end at once; the story runner sets it) (see testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -256,6 +259,8 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
 | `IMOQ_FAST` | `port/main.cpp` |  |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
+| `IMOQ_LOG_QUESTS` | `port/game/quests.cpp` | (see testing.md) |
+| `IMOQ_LOG_TRADERS` | `port/game/ui_state.cpp` | (see testing.md) |
 | `IMOQ_MOD_UPDATES_DIR` | `port/host/mod_updates.cpp` | IMOQ_MOD_UPDATES_DIR=DIR (testing): mods' update files are read from DIR by name (obsidian.json), not from their sites; automated runs check then too (see testing.md) |
 | `IMOQ_PACKET_CENSUS` | `port/ps2/packet_census.cpp` | IMOQ_PACKET_CENSUS=1: what the GS gets that isn't a record, logged at exit (see modernization.md) |
 | `IMOQ_ROOM_CHANGES` | `port/host/config_file.cpp` | `quick` or `instant`, over `imoq.ini`'s `room-changes` |

@@ -36,6 +36,8 @@ extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
 #include "source/equiptbl.h"
 #include "source/itemtbl.h"
 #include "source/pgrace.h"
+
+void PC_AskNextVolume(int ask); // evmng.cpp
 #include "imoq/text.h"
 
 short f_limitTbl[20] = {
@@ -1556,7 +1558,7 @@ void ccSaveData::Init(int flag)
 #endif
     }
 
-    bool ccSaveData::LoadGame()
+    bool ccSaveData::LoadGame(bool next_volume)
     {
         int i;
         ccCharBaseParam* base;
@@ -1564,9 +1566,11 @@ void ccSaveData::Init(int flag)
         char* nl;
         int j;
 
-        volumeNum = ccGetVolumeFromClearFlag(clearFlag);
+        const bool stay = !next_volume && ccSaveBetweenVolumes(this);
+        volumeNum = stay ? clearFlag : ccGetVolumeFromClearFlag(clearFlag);
+        PC_AskNextVolume(1); // (on the desktop, when it stays)
         const int first_event = clearFlag * imoq::kEventBankStride;
-        const bool start_volume = clearFlag >= 1 && clearFlag < kMaxVolume && !(eventFlag[first_event] & imoq::kEventCompleteBit);
+        const bool start_volume = !stay && clearFlag >= 1 && clearFlag < kMaxVolume && !(eventFlag[first_event] & imoq::kEventCompleteBit);
         if (start_volume) {
             eventFlag[first_event] |= imoq::kEventCompleteBit;
             ConvGame();

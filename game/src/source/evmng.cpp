@@ -1,5 +1,6 @@
 #include "source/itemtbl.h"
 #include "pc_language.h"
+#include "pc_loc.h"
 #include "source/savext.h"
 #include "source/testhook.h"
 #include "source/evmng.h"
@@ -2185,6 +2186,62 @@ static bool Wait_For_Event_Menu(bool desktop, bool dialogue)
         }
     }
     return false;
+}
+
+// After a volume's credits, and each time a cleared save is loaded: stay in the volume (its party
+// members, dungeons and shops as they are) or go on to the next.
+static bool s_pc_ask_volume;
+void PC_AskNextVolume(int ask) { s_pc_ask_volume = ask; } // (sdmng.cpp LoadGame: asked on the desktop, if the save stays)
+
+static bool Go_To_Next_Volume()
+{
+    s_pc_ask_volume = false;
+    const char* test = getenv("IMOQ_TEST_ASK_VOLUME"); // (testing: asks in the story runner too; its answers in turn, 1 stay, 2 go on, the last for the rest)
+    if (ccTestArmed() && !test) {
+        return true; // (the story runner plays on)
+    }
+    static const char* const names[kMaxVolume] = { "INFECTION", "MUTATION", "OUTBREAK", "QUARANTINE" };
+    if (!Wait_For_Event_Menu(true, false) || !ccMsg) {
+        return false;
+    }
+    const char* now = names[volumeNum - 1];
+    const char* next = names[volumeNum];
+    const std::string question = PC_LocFormat(TRG("next_volume.go_on_now", "Go on to {0} now?"), { next });
+    const std::string stay = PC_LocFormat(TRG("next_volume.stay_in", "Stay in {0}"), { now });
+    const std::string go = PC_LocFormat(TRG("next_volume.go_on_to", "Go on to {0}"), { next });
+    const ccMsgData data { 3, nullptr, { nullptr, question.c_str(), stay.c_str(), go.c_str() } };
+    auto* message = ccMsg;
+    auto* menu = dtMenu;
+    message->Change(&data, nullptr, -1, -1);
+    if (test && *test) {
+        static int asked;
+        const int count = (int)strlen(test);
+        message->select = test[asked < count ? asked : count - 1] == '2';
+        asked++;
+    }
+    ccBreathThread(5);
+    int answer = 0;
+    while (ccMsg == message && dtMenu == menu && !(answer = message->Check())) {
+        ccBreathThread(1);
+    }
+    if (dtMenu == menu) {
+        menu->externFlag = 1;
+    }
+    ccBreathThread(10);
+    ps2_log("[volume] Vol. %d cleared: %s", volumeNum, answer == 2 ? "going on" : "staying");
+    return answer == 2;
+}
+
+static void Start_Next_Volume()
+{
+    if (saveData->LoadGame(true)) {
+        ccAllSoundOff();
+        Play_Volume_Opening(volumeNum);
+        ccBreathThread(1);
+    }
+    ccWakeAllThread();
+    SetDtForbid(dtMenu, 0);
+    game->ChangeRequest(3, 7);
 }
 
 template <typename OpenMessage> static int Show_Standalone_Message(OpenMessage open, int close_ticks)
@@ -5770,15 +5827,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 }
             }
 
-            if (!saveData->parodyFlag && volumeNum < kMaxVolume) {
-                if (saveData->LoadGame()) {
-                    ccAllSoundOff();
-                    Play_Volume_Opening(volumeNum);
-                    ccBreathThread(1);
-                }
-                ccWakeAllThread();
-                SetDtForbid(dtMenu, 0);
-                game->ChangeRequest(3, 7);
+            const bool stays = !saveData->parodyFlag && volumeNum < kMaxVolume && !Go_To_Next_Volume();
+            if (!saveData->parodyFlag && volumeNum < kMaxVolume && !stays) {
+                Start_Next_Volume();
             }
             else {
                 if (volumeNum < kMaxVolume) {
@@ -5787,6 +5838,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 ccBreathThread(1);
                 ccWakeAllThread();
                 SetDtForbid(dtMenu, 0);
+                if (stays) {
+                    DispInfo(TRG("next_volume.you_can_go_on_when", "You can go on when you next load this save."), 0, 0);
+                }
             }
         }
         break;
@@ -7465,6 +7519,17 @@ void ccThEvent(ccTscb* tscb)
                         eventSub(group);
                     }
                 }
+            }
+        }
+
+        if (s_pc_ask_volume && game->status == 2 && eventMng->enablePhase >= 4 && ccTestHook.desktopIdle) { // (the desktop up, nothing open)
+            if (!ccSaveBetweenVolumes(saveData)) {
+                s_pc_ask_volume = false;
+            }
+            else if (Go_To_Next_Volume()) {
+                SetDtForbid(dtMenu, 1);
+                ccSleepAllThread();
+                Start_Next_Volume();
             }
         }
 
