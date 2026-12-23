@@ -526,5 +526,7 @@
   "windows.youre_in_a_party_of_you": "Gruppo di %d: segui il Portale del capogruppo.",
   "windows.yours": "I tuoi: {0}",
   "windows.yours_arent_sent_looks_receive": "I tuoi non vengono inviati (--looks receive).",
-  "windows.yours_differ": " (i tuoi sono diversi)"
+  "windows.yours_differ": " (i tuoi sono diversi)",
+  "randomizer.bag_full": "Non c'è posto nella borsa: {0}",
+  "randomizer.storage_full": "Non c'è posto nel deposito: {0}"
 }

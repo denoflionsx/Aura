@@ -205,7 +205,9 @@ constexpr uint8_t kRandomizer = 64;
 struct RandomizerAsk {
     int number = 0;
     std::string names[4]; // the program, the world, the seed, the slot
+    int abilities = 0;    // what the save starts with
 };
+std::deque<std::vector<uint8_t>> g_randomizer_gifts; // as they came (randomizer.cpp reads them)
 int g_randomizer_on = 0;    // a program follows this player: a new number each time, 0 none
 int g_randomizer_count = 0;
 int g_randomizer_session = 1; // counts the sessions, for a question left open past its own
@@ -715,6 +717,14 @@ void party_log(const std::string& text)
 {
     ps2_log("[party] %s", text.c_str());
     log_line("*", text, false);
+}
+
+void coloured_note(const std::string& text, unsigned colour)
+{
+    party_log(text);
+    if (!g_chat.empty()) {
+        g_chat.back().colour = colour;
+    }
 }
 
 // An mmo server writes a player the receiver doesn't have in view as 0xFE in the fields that name
@@ -1691,8 +1701,19 @@ void on_message(const net::Event& e)
                 name.assign(e.data.begin() + at, e.data.begin() + at + n);
                 at += n;
             }
+            a.abilities = at < e.data.size() ? e.data[at] : 0;
             a.names[0] = clean_text(a.names[0]); // (shown; the others are kept as they came)
             g_randomizer_asks.push_back(a);
+        }
+        else if (e.data[1] == 2 && g_randomizer_gifts.size() < 256) {
+            g_randomizer_gifts.push_back(e.data);
+        }
+        else if (e.data[1] == 3 && e.data.size() >= 8) {
+            const unsigned colour = e.data[2] | e.data[3] << 8 | e.data[4] << 16 | (unsigned)e.data[5] << 24;
+            const size_t n = e.data[6] | e.data[7] << 8;
+            if (8 + n <= e.data.size()) {
+                coloured_note(std::string(e.data.begin() + 8, e.data.begin() + 8 + n), colour);
+            }
         }
         return;
     case kNpc:
@@ -2382,6 +2403,7 @@ static void end_session()
     g_randomizer_on = 0;
     g_randomizer_session++;
     g_randomizer_asks.clear();
+    g_randomizer_gifts.clear();
     g_servers.clear();
     g_char_keeps = false;
     slots_reset();
@@ -4839,7 +4861,7 @@ extern "C" int imoq_randomizer_session(void)
     return online::g_randomizer_session;
 }
 
-extern "C" int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size)
+extern "C" int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size, int* abilities)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(online::g_mutex);
@@ -4849,11 +4871,33 @@ extern "C" int imoq_randomizer_ask(int* number, char* program, char* world, char
     const online::RandomizerAsk a = online::g_randomizer_asks.front();
     online::g_randomizer_asks.pop_front();
     *number = a.number;
+    *abilities = a.abilities;
     char* const out[4] = { program, world, seed, slot };
     for (int i = 0; i < 4; i++) {
         std::snprintf(out[i], size, "%s", a.names[i].c_str());
     }
     return 1;
+}
+
+extern "C" int imoq_randomizer_gift(void* out, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_randomizer_gifts.empty()) {
+        return 0;
+    }
+    const std::vector<uint8_t> g = std::move(online::g_randomizer_gifts.front());
+    online::g_randomizer_gifts.pop_front();
+    const int n = std::min(size, (int)g.size());
+    std::memcpy(out, g.data(), n);
+    return n;
+}
+
+extern "C" void imoq_randomizer_note(const char* text, unsigned colour)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    online::coloured_note(text, colour);
 }
 
 extern "C" void imoq_randomizer_send(const void* data, int size)

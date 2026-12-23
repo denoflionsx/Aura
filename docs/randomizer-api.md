@@ -1,8 +1,8 @@
 # Aura randomizer API: draft spec
 
-**Status:** draft 2, 2026-12-23. [Phase 1](#phases) is built, for hosted sessions: `hello`, `bind` (without `start`),
-`save`, `state` and `changed`. Everything else here is a plan, tokens for dedicated servers included. Names, numbers
-and message shapes can still change.
+**Status:** draft 3, 2026-12-23. [Phases 1 and 2](#phases) are built, for hosted sessions: `hello`, `bind` (with
+`start.abilities` only), `save`, `state`, `changed`, `give` and `message`. Everything else here is a plan, tokens for
+dedicated servers included. Names, numbers and message shapes can still change.
 
 This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
 what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
@@ -97,7 +97,7 @@ client                          server
  "features": ["state", "give", "message", "rules", "shops", "trades"]}
 ```
 
-Today `features` is `["state"]`.
+Today `features` is `["state", "give", "message"]`. `give` includes `start.abilities`.
 
 `features` lists what this build supports, so a client can say what is missing instead of failing halfway.
 
@@ -236,15 +236,30 @@ Gifts are one numbered list for the whole seed, in the order Archipelago sent th
 | `ability` | `data_drain` |
 | `none` | nothing by itself, such as an unlock sent in `rules`; it keeps the numbers in step |
 
-1. `first` is the number of the first gift, counted from 0. The game skips those the save already has.
-2. A gap (`first` above `applied`) is refused with `gap` and the number wanted.
-3. The game applies gifts in order at a calm moment, with no menu or scene open.
+- A gift has exactly one of these. `count` is 1 to 99 (1 when left out), `infection` -100 to 100, `gp` 1 to 9,999,999.
+- `text` is shown when the gift arrives, in `color` (`#RRGGBB`). Without `text`, an item is named in the game's own
+  words and the rest arrives silently.
+- Kite can have 99 of a key item, 9,999,999 GP and 100% infection. What goes past that is lost.
+
+1. `first` is the number of the first gift, counted from 0. Those the save has, or that wait already, are skipped.
+2. A gap (`first` above the next number) is refused with `gap` and the number wanted. 4096 gifts can wait; more are
+   refused with `busy`.
+3. The game applies gifts in order at a calm moment, with no menu, scene or trade open, in a town, field or dungeon.
 4. The count goes into the save together with the gift, so one can't be saved without the other.
 5. The server then hears of it and counts it as a source, so its bag check doesn't take the item back.
-6. The answer is `{"type": "given", "applied": 14}`, sent as the number goes up.
+6. The answer is `{"type": "given", "applied": 14}`, sent as the number goes up. If the save has them all already, it
+   comes at once.
+7. After connecting, and whenever `state` comes, give again from its `applied`: what hadn't arrived is forgotten.
 
-A gift that doesn't fit yet holds up those after it: `{"type": "waiting", "gift": 14, "why": "storage_full"}`.
-An unknown item is an error for that gift only. It still counts, so a mistake in a world's data can't block a seed.
+A gift that doesn't fit yet holds up those after it: `{"type": "waiting", "gift": 14, "why": "storage_full"}` (or
+`bag_full`), sent once. All of its `count` must fit, 99 of an item at most. The player is told too, and it arrives when
+there is room.
+
+An unknown item, or a gift that isn't understood, is an error for that gift only, with its number in `gift`. It still
+counts and its `text` is shown, so a mistake in a world's data can't block a seed.
+
+A member borrowing the party leader's story gets key items, areas and infection in their own story. Virus cores, Grunty
+food and Ryu Books are of use at once.
 
 ## Messages
 
@@ -252,7 +267,8 @@ An unknown item is an error for that gift only. It still counts, so a mistake in
 {"type": "message", "text": "Sent Bursting Passed Over Aqua Field to Alice", "color": "#D8A0D8"}
 ```
 
-One line in the game's own notices, 200 characters at most. Twenty can wait; more are dropped with error `busy`. A
+One line in the game's chat window, cut to 200 characters. Two are shown a second and twenty can wait; more are dropped
+with error `busy`. The save must be bound. A
 gift's `text` is shown when the gift arrives, so it needs no message of its own.
 
 ## Shops and trades
@@ -286,7 +302,7 @@ This replaces rewriting five key items' names and prices, and working out purcha
 | `token` | missing or wrong; the connection closes |
 | `no_save`, `not_bound`, `other_save` | nothing to act on now |
 | `declined` | the player refused the binding |
-| `gap` | gifts are missing before `first` |
+| `gap` | gifts are missing before `first`; `want` is the number to give from |
 | `unknown` | no such item, server, member, shop or event |
 | `busy` | too many at once; try again shortly |
 | `unsupported` | this build doesn't do that yet (see `features`) |
@@ -351,9 +367,9 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 | Part | Work |
 |---|---|
 | Server, `randomizer.rs` | **Built:** the listener, on a port apart from the players' WebSocket, the binding, `state` and `changed`. Needs tokens for dedicated servers. |
-| Server's story copy | **Built:** events, Word Lists and key items are read from it. Needs `skip`, and to be told of gifts. |
-| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding. Needs purchases, and rules, gifts and stock going the other way. |
-| Game, `port/game/randomizer.cpp` | **Built:** the reports and the question before binding. Needs rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the token in PC Settings. |
+| Server's story copy | **Built:** events, Word Lists and key items are read from it. It takes in gifts too. Needs `skip`. |
+| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding; gifts and lines go the other way. Needs purchases, rules and stock. |
+| Game, `port/game/randomizer.cpp` | **Built:** the reports, the question before binding, gifts. Needs rule checks where the menus read servers, members and the Word List; Ryu Books; the token in PC Settings. |
 | Save | **Built:** a section in the save extension with the binding, `applied` and the counter bases. Needs rules, `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
@@ -364,7 +380,7 @@ It belongs on the `online` branch, with the server.
 
 1. **Read only:** connection, security, binding, `state` and `changed`. Covers events, counters, level, monsters and
    Word List checks. Built for hosted sessions; tokens for dedicated servers are left.
-2. **Giving:** `give`, `message` and `start.abilities`.
+2. **Giving:** `give`, `message` and `start.abilities`. Built for hosted sessions.
 3. **Rules:** `rules` and `start.skip`. The world is playable from here, without Equal Start, Shopsanity and Tradesanity.
 4. **Shops and trades:** `stock`.
 5. **Equal Start:** `start.members`.

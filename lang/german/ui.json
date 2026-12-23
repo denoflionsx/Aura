@@ -526,5 +526,7 @@
   "windows.youre_in_a_party_of_you": "Gruppe von %d: Du folgst ihrem Chaos-Tor.",
   "windows.yours": "Deins: {0}",
   "windows.yours_arent_sent_looks_receive": "Deins wird nicht gesendet (--looks receive).",
-  "windows.yours_differ": " (deine sind anders)"
+  "windows.yours_differ": " (deine sind anders)",
+  "randomizer.bag_full": "Kein Platz in deiner Tasche: {0}",
+  "randomizer.storage_full": "Kein Platz in deinem Lager: {0}"
 }

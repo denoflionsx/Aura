@@ -526,5 +526,7 @@
   "windows.youre_in_a_party_of_you": "Groupe de %d : tu suis la Porte chaos du chef.",
   "windows.yours": "Les tiennes : {0}",
   "windows.yours_arent_sent_looks_receive": "Les tiennes ne sont pas envoyées (--looks receive).",
-  "windows.yours_differ": " (les tiens diffèrent)"
+  "windows.yours_differ": " (les tiens diffèrent)",
+  "randomizer.bag_full": "Plus de place dans votre sac : {0}",
+  "randomizer.storage_full": "Plus de place dans votre réserve : {0}"
 }
