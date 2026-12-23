@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-23
+- Fixed: pressing the action button while a Fortune Wire was in use set off the trap or gave a second item.
+
 ## 2026-12-22
 - Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.
 - The Class Master example lists all classes on one page. New example: the Core Decompiler, who takes a Virus Core apart into two simpler ones.

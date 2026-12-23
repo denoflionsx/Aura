@@ -163,6 +163,7 @@ static inline int ActDisable(ccCondition* c)
 }
 
 void PC_GameCtrlFrame(); // port/game/debug_tools.cpp: each frame (the debug warp; online also a body change, other players)
+int PC_UiUsingItem(); // port/game/ui_actions.cpp: an item is in use without a menu: no other command until it's done
 
 void ccThGameCtrl(ccTscb* tsm)
 {
@@ -395,7 +396,7 @@ void ccThGameCtrl(ccTscb* tsm)
 
         switch (cmndNum) {
         case 0:
-            if (ccMenu->CheckMenuType() != -1) {
+            if (ccMenu->CheckMenuType() != -1 || PC_UiUsingItem()) {
                 break;
             }
             if ((ccMenu->openReqNum & ~kMenuOpenNoWindow) != kMenuStream) {

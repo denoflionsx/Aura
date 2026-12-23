@@ -45,6 +45,7 @@
 #include "source/camera.h"
 #include "source/calc.h"
 #include "pc_room.h"
+#include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 void ccEventFlagSet(int grp); // evmng.cpp
@@ -53,6 +54,11 @@ void PC_PartyGateOut(int w0, int w1, int w2); // net_presence.cpp: a party follo
 void PC_NetStoryJump();                        // net_story.cpp: progress for invitations, catch-ups
 void PC_BodyFrame();                           // body.cpp
 void PC_OracleFrame();                         // oracle.cpp
+extern "C" void PC_PadPress(unsigned int bits); // port/ps2/libpad.cpp: a press, as the player's
+int PC_UiUsingItem(); // port/game/ui_actions.cpp: an item is in use without a menu
+namespace ps2 {
+bool menu_act_queue(const imoq_ui_action& a); // port/ps2/ui_state.cpp: menu.act's queue
+}
 void PC_MouseCameraResetFrame();               // mouse_camera.cpp: the middle button's camera reset
 void PC_NetFrame();                            // net_presence.cpp
 void PC_ActionsFrame();                        // actions.cpp
@@ -1113,7 +1119,8 @@ void test_spring_frame()
     }
 }
 
-// IMOQ_TEST_TRAP=1 opens a Risky Treasure. Use 2 to place an exploding box first.
+// IMOQ_TEST_TRAP=1 opens a Risky Treasure. Use 2 to place an exploding box first, 3 to use a Fortune Wire on that box
+// without the menu, with the action button pressed again and again from then on.
 void test_trap_frame()
 {
     static int wait, after = -1, hp = -1;
@@ -1122,6 +1129,19 @@ void test_trap_frame()
         return;
     }
     if (after >= 0) {
+        if (mode == 3 && after < 600) {
+            // (from when the wire is in use, a press every 4 ticks at any frame rate)
+            static unsigned used, last;
+            const unsigned tick = (unsigned)PC_FixedTickCount();
+            if (!used && PC_UiUsingItem()) {
+                used = tick;
+                ps2_log("[debug] IMOQ_TEST_TRAP: the wire is in use");
+            }
+            if (used && tick - used < 240 && tick - last >= 4) {
+                last = tick;
+                PC_PadPress(saveData->assignPADaction);
+            }
+        }
         if (plw.pw->HP != hp) {
             ps2_log("[debug] IMOQ_TEST_TRAP: %d frames on, Kite's HP %d -> %d", after, hp, plw.pw->HP);
             hp = plw.pw->HP;
@@ -1135,7 +1155,7 @@ void test_trap_frame()
         return;
     }
     static bool made;
-    if (!made && mode == 2) {
+    if (!made && mode >= 2 && !imoq_online_active()) { // (on a server its box: the console's `chest 1 explosion`)
         made = true;
         ccEntryParam ep;
         ep.type = 1;
@@ -1157,6 +1177,22 @@ void test_trap_frame()
     for (int i = 0; i < g_entCtrl->gimNum && o; i++, o = o->next) {
         if (!o->base || !(o->base->type & 0x8000)) {
             continue;
+        }
+        if (mode == 3 && (fabsf(o->pos[0] - plw.pw->pos[0]) > 500.0f || fabsf(o->pos[1] - plw.pw->pos[1]) > 500.0f)) {
+            continue; // (one of the floor's own: the one left for Kite is still to come)
+        }
+        if (mode == 3) {
+            hp = plw.pw->HP;
+            after = 0;
+            saveData->AddItem(0, 13, 0, 1);
+            imoq_ui_action a;
+            memset(&a, 0, sizeof a);
+            a.kind = IMOQ_ACT_USE_ITEM;
+            a.category = 13;
+            a.count = 1;
+            const bool queued = ps2::menu_act_queue(a);
+            ps2_log("[debug] IMOQ_TEST_TRAP: a Fortune Wire %s, the action button pressed over and over; Kite's HP %d", queued ? "used" : "not taken", hp);
+            return;
         }
         plw.pw->pos[0] = o->pos[0] + 150.0f;
         plw.pw->pos[1] = o->pos[1];
