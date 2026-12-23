@@ -767,6 +767,7 @@ fn scripts_read_a_players_story_and_never_change_it() {
     st.set_event_word(30, 1 << 62);
     st.set_event_status(3, -2);
     st.count_clear();
+    st.go_on();
     let before = st.clone();
     let mut h = host("story", &[("a.lua", "on('join', function(p) who = p end)")]);
     h.player_joined(2, "Kite");
@@ -779,7 +780,7 @@ fn scripts_read_a_players_story_and_never_change_it() {
         h.eval("who:event_done('x')");
     });
     let log = h.take_log();
-    assert_eq!(log[..3], ["= 2\t1\t12,30".to_string(), "= true\tfalse\ttrue\tfalse\t-2\tfalse\t0".to_string(), "= 2".to_string()], "{log:?}");
+    assert_eq!(log[..3], ["= 2\t1\t12,30,100".to_string(), "= true\tfalse\ttrue\tfalse\t-2\tfalse\t0".to_string(), "= 2".to_string()], "{log:?}");
     assert!(log[3].contains("a number"), "{log:?}");
     assert_eq!(st, before, "read only");
     // outside a lent call (and for a player the server has no story of): nil

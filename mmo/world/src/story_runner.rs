@@ -535,26 +535,31 @@ mod tests {
         assert_eq!(played(true, true), [true, true, true], "M304 done");
     }
 
-    /// 7g: the volume's end (the ending's 0x94 then 0x93, at level 2): the clear counted, the
-    /// story in the next volume; parody mode counts none.
+    /// 7g: the volume's end (the ending's 0x94 then 0x93, at level 2): the clear counted, the story
+    /// still in the volume until the player goes on; parody mode counts none.
     #[test]
     fn a_volumes_end_counts_its_clear() {
         let w = WorldTables::default();
         let acts = vec![cmd(Kind::Action, 0x94, &args(Kind::Action, 0x94)), cmd(Kind::Action, 0x93, &args(Kind::Action, 0x93))];
         let mut s = blank();
         assert_eq!(s.volume(), 1);
+        assert!(!s.go_on(), "nothing cleared");
         let ctx = crate::story::Ctx { world: &w, parody: false };
         crate::story::execute(&mut s, &ctx, 31, 1, &acts, crate::story::Level::Flags);
-        assert_eq!(s.volume(), 1, "(level 1: nothing)");
+        assert_eq!((s.clears(), s.volume()), (0, 1), "(level 1: nothing)");
         crate::story::execute(&mut s, &ctx, 31, 1, &acts, crate::story::Level::Play);
+        assert_eq!((s.clears(), s.volume()), (1, 1), "cleared, not gone on");
+        assert!(!s.completed().contains(&100));
+        assert!(s.go_on() && !s.go_on(), "once");
         assert_eq!(s.volume(), 2);
         assert!(s.completed().contains(&100), "LoadGame marks Vol. 2's first event complete");
         let parody = crate::story::Ctx { world: &w, parody: true };
         crate::story::execute(&mut s, &parody, 31, 1, &acts, crate::story::Level::Play);
-        assert_eq!(s.volume(), 2, "parody mode counts no clear");
-        // Vol. 2's, 3's and 4's ends: a Vol. 4 cleared stays in Vol. 4 (ccGetVolumeFromClearFlag)
+        assert_eq!((s.clears(), s.volume()), (1, 2), "parody mode counts no clear");
+        // Vol. 2's, 3's and 4's ends: a Vol. 4 cleared stays in Vol. 4
         for _ in 0..3 {
             crate::story::execute(&mut s, &ctx, 31, 1, &acts, crate::story::Level::Play);
+            s.go_on();
         }
         assert_eq!((s.clears(), s.volume()), (4, 4));
         assert!(s.completed().contains(&200) && s.completed().contains(&300) && !s.completed().contains(&400));
