@@ -11,7 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-22
 - Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.
 - The Class Master example lists all classes on one page. New example: the Core Decompiler, who takes a Virus Core apart into two simpler ones.
-- Obsidian: choices that can't be picked are dimmed.
+- Obsidian: menus and tutorial reworked for mouse, keyboard and pad.
 - New: mods can add weapons (weapons.json), in single player and online.
 - New: servers send their mods to players who join without them. They are used only on that server.
 - Data Drain: infection notices are chat lines on servers. Quick pickup covers drained items in single player.
