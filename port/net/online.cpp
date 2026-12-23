@@ -199,6 +199,18 @@ std::map<int, NpcIn> g_npcs_in; // a player: the servers' NPCs, by (server, id)
 // Dialogue (milestone 3): kTalk (a player used the action button on a script NPC: its id),
 // kDialog (the server: a line or a question for that player: ask id, 0 for a line; the NPC's id;
 // its name; the text; the choices), kDialogAnswer (the player: ask id, choice from 1, 0 backed out).
+// kRandomizer (mmo/server/src/proto.rs has the messages): the randomizer API's, between the server
+// and port/game/randomizer.cpp.
+constexpr uint8_t kRandomizer = 64;
+struct RandomizerAsk {
+    int number = 0;
+    std::string names[4]; // the program, the world, the seed, the slot
+};
+int g_randomizer_on = 0;    // a program follows this player: a new number each time, 0 none
+int g_randomizer_count = 0;
+int g_randomizer_session = 1; // counts the sessions, for a question left open past its own
+std::deque<RandomizerAsk> g_randomizer_asks;
+std::deque<std::pair<int, int>> g_own_answers; // this game's own questions answered: tag, choice
 std::deque<Dialog> g_dialogs;                               // a player: lines and questions to show
 // Items and shops (milestone 4): kInventory (a player's game: what it carries, a (category u8,
 // id u16, count u8) for each it has, when that changes), kGiveItem and kTakeItem (the server:
@@ -1660,6 +1672,29 @@ void on_message(const net::Event& e)
             g_dialogs.push_back(g);
         }
         return;
+    case kRandomizer:
+        if ((int)e.peer != g_server_peer || e.data.size() < 3) {
+            return;
+        }
+        if (e.data[1] == 0) {
+            g_randomizer_on = e.data[2] ? ++g_randomizer_count : 0;
+        }
+        else if (e.data[1] == 1 && e.data.size() >= 4 && g_randomizer_asks.size() < 4) {
+            RandomizerAsk a;
+            a.number = e.data[2] | e.data[3] << 8;
+            size_t at = 4;
+            for (std::string& name : a.names) {
+                const size_t n = at < e.data.size() ? e.data[at++] : 0;
+                if (!n || n > 64 || at + n > e.data.size()) {
+                    return;
+                }
+                name.assign(e.data.begin() + at, e.data.begin() + at + n);
+                at += n;
+            }
+            a.names[0] = clean_text(a.names[0]); // (shown; the others are kept as they came)
+            g_randomizer_asks.push_back(a);
+        }
+        return;
     case kNpc:
         if (is_server_locked(e.peer) && e.data.size() == sizeof(NpcMsg)) {
             NpcMsg m;
@@ -2344,6 +2379,9 @@ static void end_session()
     g_story_host = -1;
     g_story_server = false;
     g_show = 0;
+    g_randomizer_on = 0;
+    g_randomizer_session++;
+    g_randomizer_asks.clear();
     g_servers.clear();
     g_char_keeps = false;
     slots_reset();
@@ -2497,6 +2535,10 @@ void dialog_answer(int choice)
     }
     Dialog g = g_dialogs.front();
     g_dialogs.pop_front();
+    if (g.own) {
+        g_own_answers.emplace_back(g.own, choice == 1 ? 1 : 0);
+        return;
+    }
     if (g.ask && g_session) {
         uint8_t m[4] = { kDialogAnswer, (uint8_t)g.ask, (uint8_t)(g.ask >> 8), (uint8_t)std::clamp(choice, 0, (int)g.choices.size()) };
         g_session->send((uint8_t)g.server, kPresenceChannel, m, 4, true);
@@ -4759,6 +4801,72 @@ extern "C" int imoq_dialog_front(char* name, int name_size, char* text, int text
 extern "C" void imoq_dialog_answer(int choice)
 {
     online::dialog_answer(choice);
+}
+
+extern "C" void imoq_question(const char* name, const char* text, const char* yes, const char* no, int tag)
+{
+    ps2::HostAllocScope host;
+    online::Dialog d;
+    d.name = name;
+    d.text = text;
+    d.choices = { yes, no };
+    d.own = tag;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    online::g_dialogs.push_back(d);
+}
+
+extern "C" int imoq_question_answer(int* tag, int* choice)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_own_answers.empty()) {
+        return 0;
+    }
+    std::tie(*tag, *choice) = online::g_own_answers.front();
+    online::g_own_answers.pop_front();
+    return 1;
+}
+
+extern "C" int imoq_randomizer_on(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    return online::g_randomizer_on;
+}
+
+extern "C" int imoq_randomizer_session(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    return online::g_randomizer_session;
+}
+
+extern "C" int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_randomizer_asks.empty()) {
+        return 0;
+    }
+    const online::RandomizerAsk a = online::g_randomizer_asks.front();
+    online::g_randomizer_asks.pop_front();
+    *number = a.number;
+    char* const out[4] = { program, world, seed, slot };
+    for (int i = 0; i < 4; i++) {
+        std::snprintf(out[i], size, "%s", a.names[i].c_str());
+    }
+    return 1;
+}
+
+extern "C" void imoq_randomizer_send(const void* data, int size)
+{
+    ps2::HostAllocScope host;
+    if (size < 2 || size > (int)net::kMaxMessage) {
+        return;
+    }
+    const uint8_t* b = static_cast<const uint8_t*>(data);
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_server_peer >= 0) {
+        online::send_to(online::g_server_peer, std::vector<uint8_t>(b, b + size));
+    }
 }
 
 extern "C" int imoq_script_npcs(imoq_remote* out, int max)

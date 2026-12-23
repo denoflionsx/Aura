@@ -69,6 +69,17 @@ pub const K_CLASS: u8 = 61;
 /// (category u8, id u16, n u8)...]`; their game's answer `[63, ticket u16, result u8 (0 done, 1 they
 /// don't carry it, 2 no room in the bag, 3 busy), slots short u8]`. (62 is the Archipelago branch's.)
 pub const K_EXCHANGE: u8 = 63;
+/// kRandomizer (randomizer.rs; 62 is another branch's): the server to the player's game: [64, 0,
+/// on u8] report from now on, or no more; [64, 1, number u16, program str8, world str8, seed str8,
+/// slot str8] ask the player whether their save is bound to that. Their game: [64, 0, ...] what
+/// `parse_randomizer_report` reads; [64, 1, number u16, answer u8] 0 no, 1 yes (and it's done), 2
+/// asking already; [64, 2, first u16, all u16, kills u8...] kills by monster number, from `first`.
+pub const K_RANDOMIZER: u8 = 64;
+pub const RANDOMIZER_ON: u8 = 0;
+pub const RANDOMIZER_ASK: u8 = 1;
+pub const RANDOMIZER_REPORT: u8 = 0;
+pub const RANDOMIZER_ANSWER: u8 = 1;
+pub const RANDOMIZER_KILLS: u8 = 2;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
@@ -836,6 +847,53 @@ pub enum Loot {
     Choice { id: u16, choice: u8 },
     /// They used the statue at `pos`, which gave these (category << 16 | id; up to 3).
     Statue { pos: [f32; 3], items: Vec<i32> },
+}
+
+/// [64, 0, save u32, place u8, server i8, level i16, class u8, gp i32, infection i16, applied u32,
+/// nine counters i32, character str8, world str8, seed str8, slot str8] (the names UTF-8).
+pub fn parse_randomizer_report(d: &[u8]) -> Option<crate::randomizer::Report> {
+    const NAMES: usize = 21 + 9 * 4;
+    if d.len() < NAMES {
+        return None;
+    }
+    let mut at = NAMES;
+    let mut name = || {
+        let n = *d.get(at)? as usize;
+        let text = d.get(at + 1..at + 1 + n)?;
+        at += 1 + n;
+        Some(String::from_utf8_lossy(text).into_owned())
+    };
+    Some(crate::randomizer::Report {
+        name: name()?,
+        bound: [name()?, name()?, name()?],
+        save: u32_at(d, 2),
+        place: d[6],
+        server: d[7] as i8,
+        level: i16_at(d, 8) as i16,
+        class: d[10],
+        gp: i32_at(d, 11),
+        infection: i16_at(d, 15) as i16,
+        applied: u32_at(d, 17),
+        counters: std::array::from_fn(|i| i32_at(d, 21 + i * 4)),
+    })
+}
+
+/// The first monster's number, how many there are, and the kills of those from it on.
+pub fn parse_randomizer_kills(d: &[u8]) -> Option<(usize, usize, &[u8])> {
+    let head = d.get(2..6)?;
+    let (first, all) = (u16::from_le_bytes([head[0], head[1]]) as usize, u16::from_le_bytes([head[2], head[3]]) as usize);
+    let part = &d[6..];
+    (all <= 4096 && first + part.len() <= all).then_some((first, all, part))
+}
+
+pub fn randomizer_ask(number: u16, names: &[&str]) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_ASK];
+    m.extend_from_slice(&number.to_le_bytes());
+    for n in names {
+        m.push(n.len() as u8);
+        m.extend_from_slice(n.as_bytes());
+    }
+    m
 }
 
 fn str8(d: &[u8], at: usize) -> String {

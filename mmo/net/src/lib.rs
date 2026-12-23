@@ -19,6 +19,7 @@
 //! build) carry the same datagrams, one per binary message (`ws`, `Host::listen_websocket`).
 
 mod ws;
+pub use ws::{Heard, Programs};
 pub mod lobby;
 pub mod share;
 pub use ws::is_websocket;
