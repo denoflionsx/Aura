@@ -1286,6 +1286,22 @@ int main(int argc, char** argv)
                 }
                 args.iso = by_volume[3];
                 std::string volumes_why;
+                {
+                    // The folder has to take new files. (imoq.log isn't there either when it doesn't.)
+                    const std::filesystem::path test = std::filesystem::u8path(base.u8string() + ".tmp");
+                    std::FILE* f = ps2::open_file(test, "wb");
+                    if (!f) {
+                        std::error_code ec;
+                        why = setup_error = "Aura can't write to its folder (" + std::filesystem::absolute(base, ec).parent_path().u8string()
+                            + "). Move Aura to a folder of your own, such as one in Documents, or allow it in your virus scanner, and start it again.";
+                        ps2_log("[host] %s", why.c_str());
+                        failed = true;
+                        continue;
+                    }
+                    std::fclose(f);
+                    std::error_code ec;
+                    std::filesystem::remove(test, ec);
+                }
 #ifndef __EMSCRIPTEN__ // (its file system gives a made-up 2 GB: the page asks the browser itself, port/web/boot.js)
                 {
                     // Allow for the temporary Japanese cutscene banks built from US discs.
@@ -1315,10 +1331,10 @@ int main(int argc, char** argv)
                     std::filesystem::create_directories(tree, ec);
                     std::vector<assets::BaseExtra> extras;
                     bool volumes = n > 0 && b > 0 && assets::collect_volumes(by_volume, tree, &extras, &volumes_why);
-                    if (!volumes_why.empty()) {
+                    int files = volumes ? assets::write_base(tree, base, extras, &volumes_why) : 0;
+                    if (!files && !volumes_why.empty()) {
                         ps2_log("[host] %s", volumes_why.c_str());
                     }
-                    int files = volumes ? assets::write_base(tree, base, extras) : 0;
                     ps2::status_set("Removing the unpacked files");
                     std::filesystem::remove_all(tree, ec);
                     return files;
@@ -1332,7 +1348,7 @@ int main(int argc, char** argv)
                     }
                     break;
                 }
-                setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\nThe log (imoq.log) says why. The game's folder has to be one it can write to (not Program Files, say).";
+                setup_error = "The game data couldn't be built from the disc images into " + base.u8string() + ".\n\n" + (volumes_why.empty() ? "The log (imoq.log) says why." : volumes_why);
                 why = volumes_why.empty() ? "The game data couldn't be built from these disc images (imoq.log says more)." : volumes_why;
                 failed = true;
             }

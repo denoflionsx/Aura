@@ -294,8 +294,8 @@ bool sub_row(const JpRow& r, int i)
 } // namespace
 
 // The two banks and STRJP.TBL into out/STREAM; the number of sub-streams written (0 on failure,
-// logged).
-int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation, const fs::path& out)
+// logged, and in WHY).
+int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation, const fs::path& out, std::string* why)
 {
     struct Source {
         IsoImage* en_iso;
@@ -468,6 +468,7 @@ int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation
     }
     catch (const std::exception& e) {
         ps2_log("[assets] base: the Japanese cutscene banks: %s", e.what());
+        *why = e.what();
         return 0;
     }
     return written;

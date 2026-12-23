@@ -137,7 +137,7 @@ struct BaseExtra {
 // IMOQ_BASE_ROUNDTRIP=1: the base build unpacks DATA.BIN and the sound archive to the tree and
 // checks each repacks as the disc has it (the tools' test); otherwise members are only listed.
 bool base_roundtrip();
-int write_base(const std::filesystem::path& tree, const std::filesystem::path& out, const std::vector<BaseExtra>& extras = {});
+int write_base(const std::filesystem::path& tree, const std::filesystem::path& out, const std::vector<BaseExtra>& extras = {}, std::string* why = nullptr);
 // The layout write_base writes (imoq-base.json's "format"); bump it when that changes, and a base
 // archive written before is built again (from the disc images) instead of read. 2: the four
 // volumes' (an archive built from Infection's disc alone is 1, and can't run this game).

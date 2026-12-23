@@ -46,6 +46,6 @@ struct BaseExtra;
 // Additional members for a base archive built from these four discs in volume order.
 bool collect_volumes(const std::vector<std::string>& paths, const std::filesystem::path& tree, std::vector<BaseExtra>* extras, std::string* why);
 
-int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation, const std::filesystem::path& out);
+int build_jp_banks(IsoImage& quarantine, IsoImage& infection, IsoImage& mutation, const std::filesystem::path& out, std::string* why);
 
 } // namespace assets

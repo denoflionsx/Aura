@@ -62,7 +62,16 @@ std::FILE* open_file(const std::filesystem::path& path, const char* mode)
     }
 #ifdef _WIN32
     std::wstring m(mode, mode + std::strlen(mode));
-    return _wfopen(path.wstring().c_str(), m.c_str());
+    std::wstring name = path.wstring();
+    if (name.size() >= 248 && name.rfind(L"\\\\?\\", 0) != 0) { // (longer ones open only in this form)
+        std::error_code ec;
+        const std::filesystem::path full = std::filesystem::absolute(path, ec);
+        if (!ec) {
+            name = std::filesystem::path(full).make_preferred().lexically_normal().wstring();
+            name = name.rfind(L"\\\\", 0) == 0 ? L"\\\\?\\UNC" + name.substr(1) : L"\\\\?\\" + name;
+        }
+    }
+    return _wfopen(name.c_str(), m.c_str());
 #else
     return std::fopen(path.c_str(), mode);
 #endif
