@@ -90,6 +90,10 @@ pub const RANDOMIZER_WAITING: u8 = 3;
 /// item it tops up by the rules' `keep`.
 pub const RANDOMIZER_RULES: u8 = 4;
 pub const RANDOMIZER_KEPT: u8 = 4;
+/// ... the stock to the game (`randomizer_stock`); from it, [64, 5, first u16, all u16, each: traded u8,
+/// id str8]: the entries the save has bought (0) and traded for (1), from number `first` of `all`.
+pub const RANDOMIZER_STOCK: u8 = 5;
+pub const RANDOMIZER_TAKEN: u8 = 5;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
@@ -935,6 +939,34 @@ pub fn randomizer_rules(save: u32, r: &crate::randomizer::Rules) -> Vec<u8> {
         m.push(*count);
     }
     m
+}
+
+/// [64, 5, save u32, from u16, all u16, bytes...] each: the stock's bytes (`randomizer::stock_bytes`)
+/// from `from` on, of `all`.
+pub fn randomizer_stock(save: u32, bytes: &[u8]) -> Vec<Vec<u8>> {
+    const PART: usize = 1000;
+    let part = |(i, b): (usize, &[u8])| {
+        let mut m = vec![K_RANDOMIZER, RANDOMIZER_STOCK];
+        m.extend_from_slice(&save.to_le_bytes());
+        m.extend_from_slice(&((i * PART) as u16).to_le_bytes());
+        m.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+        m.extend_from_slice(b);
+        m
+    };
+    bytes.chunks(PART).enumerate().map(part).collect()
+}
+
+/// The first one's number, how many there are, and those from it on (traded for, not bought; its id).
+pub fn parse_randomizer_taken(d: &[u8]) -> Option<(usize, usize, Vec<(bool, String)>)> {
+    let head = d.get(2..6)?;
+    let (first, all) = (u16::from_le_bytes([head[0], head[1]]) as usize, u16::from_le_bytes([head[2], head[3]]) as usize);
+    let (mut at, mut out) = (6, Vec::new());
+    while at < d.len() {
+        let n = *d.get(at + 1)? as usize;
+        out.push((d[at] != 0, String::from_utf8_lossy(d.get(at + 2..at + 2 + n)?).into_owned()));
+        at += 2 + n;
+    }
+    (first + out.len() <= all).then_some((first, all, out))
 }
 
 /// [64, 2, save u32, number u32, kind u8, to u8 (1 the bag), category u8, id u16, count i32,

@@ -3853,12 +3853,12 @@ fn a_randomizer_client_follows_the_hosting_player() {
     p.turn(&mut s, &mut g);
     g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
     let m = p.hear(&mut s, &mut g);
-    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules"])));
+    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules", "shops", "trades"])));
     assert_eq!(m["save"], json!({ "status": "unbound", "character": "Kite", "volume": 1 }));
 
     // what isn't built is refused, and a binding never leaves out what it was asked to start with
     p.say(json!({ "type": "stock", "id": 6 }));
-    assert_eq!(p.hear(&mut s, &mut g)["code"], "unsupported");
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
     p.say(json!({ "type": "rules", "id": 6 }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
     p.say(json!({ "type": "give", "id": 6, "first": 0, "gifts": [] }));
@@ -4147,4 +4147,96 @@ fn a_randomizer_client_sets_rules() {
     g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_KEPT, 2, 0, 0, 0, 12, 0, 1], true);
     settle(&mut p, &mut s, &mut g);
     assert_eq!(s.stories[&peer].runner.story.key_item(12), 1);
+}
+
+#[test]
+fn a_randomizer_client_stocks_shops_and_trades() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer_stock");
+    s.args.randomizer_api = Some(0);
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let (mut p, _) = Program::ask(&mut s, &mut g, at, &format!("Host: {at}\r\n"));
+    p.say(json!({ "type": "hello", "api": 1, "client": "Test", "world": "W", "seed": "1", "slot": "Kite" }));
+    p.turn(&mut s, &mut g);
+    let bound = |save: u32| randomizer_report(save, 0, ["W", "1", "Kite"]);
+    let taken = |first: u8, all: u8, ids: &[(u8, &str)]| {
+        let mut m = vec![proto::K_RANDOMIZER, proto::RANDOMIZER_TAKEN, first, 0, all, 0];
+        for (traded, id) in ids {
+            m.extend([*traded, id.len() as u8]);
+            m.extend(id.as_bytes());
+        }
+        m
+    };
+    g.send(HOST, APP_CHANNEL, &taken(0, 0, &[]), true);
+    g.send(HOST, APP_CHANNEL, &bound(1), true);
+    assert_eq!(p.hear(&mut s, &mut g)["save"]["status"], "bound");
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["bought"], &m["traded"]), (&json!([]), &json!([])));
+    let settle = |p: &mut Program, s: &mut Server, g: &mut Guest| (0..20).for_each(|_| p.turn(s, g));
+
+    // a stock with something wrong in it changes nothing
+    let shop = |shop: &str, id: &str, price: i64| json!({ "shop": shop, "id": id, "name": "AP Item", "text": "What's inside?", "price": price });
+    let trade = |trader: serde_json::Value, id: &str| json!({ "trader": trader, "id": id, "name": "AP Item", "value": 1450 });
+    let many: Vec<_> = (0..21).map(|i| shop("delta_item", &i.to_string(), 5)).collect();
+    for (stock, code) in [
+        (json!({ "shops": 3 }), "bad_message"),
+        (json!({ "shops": [shop("delta_armor", "A", 5)] }), "unknown"),
+        (json!({ "shops": [shop("delta", "A", 5)] }), "unknown"),
+        (json!({ "shops": [shop("delta_item", "", 5)] }), "bad_message"),
+        (json!({ "shops": [shop("delta_item", "A", 0)] }), "bad_message"),
+        (json!({ "shops": [shop("delta_item", "A", 5), shop("theta_item", "A", 5)] }), "bad_message"),
+        (json!({ "shops": many }), "bad_message"),
+        (json!({ "shops": [{ "shop": "delta_item", "id": "A", "price": 5 }] }), "bad_message"),
+        (json!({ "trades": [trade(json!({ "member": "kite" }), "A")] }), "unknown"),
+        (json!({ "trades": [trade(json!({ "npc": 45 }), "A")] }), "unknown"),
+        (json!({ "trades": [trade(json!({ "npc": 0, "member": "mia" }), "A")] }), "unknown"),
+    ] {
+        let mut m = stock.clone();
+        m["type"] = "stock".into();
+        p.say(m);
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code, "{stock}");
+    }
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty());
+
+    // the whole of it: a text is written once, and an id may be in both lists
+    let whole = json!({ "type": "stock", "shops": [shop("theta_magic", "A", 1450)],
+        "trades": [{ "trader": { "member": "helba" }, "id": "A", "name": "Gift #1 \u{e9}", "value": 9_999_999 }, trade(json!({ "npc": 53 }), "B")] });
+    p.say(whole);
+    settle(&mut p, &mut s, &mut g);
+    let mut bytes = vec![6, 0];
+    for t in ["A", "AP Item", "What's inside?", "Gift  1 ?", "", "B"] {
+        bytes.push(t.len() as u8);
+        bytes.extend(t.as_bytes());
+    }
+    for (place, texts, worth) in [([0, 5], [0, 1, 2], 1450u32), ([1, 17], [0, 3, 4], 9_999_999), ([2, 53], [5, 1, 4], 1450)] {
+        bytes.extend(place);
+        texts.iter().for_each(|t: &u8| bytes.extend([*t, 0]));
+        bytes.extend(worth.to_le_bytes());
+    }
+    let sent = |save: u8| [&[64, 5, save, 0, 0, 0, 0, 0, bytes.len() as u8, 0][..], &bytes].concat();
+    assert_eq!(p.game, [sent(1)]);
+    // what the save has taken, in two parts; another save has less, and is sent the stock too
+    g.send(HOST, APP_CHANNEL, &taken(0, 2, &[(0, "A")]), true);
+    g.send(HOST, APP_CHANNEL, &taken(1, 2, &[(1, "B")]), true);
+    settle(&mut p, &mut s, &mut g);
+    let heard: Vec<_> = (0..2).map(|_| p.hear(&mut s, &mut g)).filter(|m| !m.is_null()).collect();
+    assert!(heard.iter().any(|m| m["bought"] == json!(["A"])) && heard.iter().any(|m| m["traded"] == json!(["B"])), "{heard:?}");
+    g.send(HOST, APP_CHANNEL, &taken(0, 0, &[]), true);
+    g.send(HOST, APP_CHANNEL, &bound(2), true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[1..], [sent(2)]);
+    assert!((0..3).any(|_| p.hear(&mut s, &mut g)["bought"] == json!([])));
+    // a long one comes in parts
+    let long: Vec<_> = (0..60).map(|i| shop(["delta_item", "theta_item", "sigma_item"][i / 20], &format!("an entry with a long id {i}"), 5)).collect();
+    p.say(json!({ "type": "stock", "shops": long }));
+    settle(&mut p, &mut s, &mut g);
+    let parts = &p.game[2..];
+    assert!(parts.len() > 1 && parts.iter().all(|m| m.len() <= 1010));
+    let all = u16::from_le_bytes([parts[0][8], parts[0][9]]) as usize;
+    assert_eq!(parts.iter().map(|m| m.len() - 10).sum::<usize>(), all);
 }

@@ -209,6 +209,8 @@ struct RandomizerAsk {
     std::vector<uint8_t> skip; // the story steps it starts past, as they came
 };
 std::vector<uint8_t> g_randomizer_rules; // the last that came, until randomizer.cpp takes them
+std::vector<uint8_t> g_randomizer_stock; // likewise, the save it's for before it; whole once g_randomizer_stock_all bytes long
+size_t g_randomizer_stock_all = 0;
 std::deque<std::vector<uint8_t>> g_randomizer_gifts; // as they came (randomizer.cpp reads them)
 int g_randomizer_on = 0;    // a program follows this player: a new number each time, 0 none
 int g_randomizer_count = 0;
@@ -1714,6 +1716,16 @@ void on_message(const net::Event& e)
         else if (e.data[1] == 4) {
             g_randomizer_rules = e.data;
         }
+        else if (e.data[1] == 5 && e.data.size() >= 10) { // (in parts)
+            const size_t from = e.data[6] | e.data[7] << 8;
+            if (!from) {
+                g_randomizer_stock.assign(e.data.begin() + 2, e.data.begin() + 6);
+                g_randomizer_stock_all = 4 + (e.data[8] | e.data[9] << 8);
+            }
+            if (g_randomizer_stock.size() == 4 + from) {
+                g_randomizer_stock.insert(g_randomizer_stock.end(), e.data.begin() + 10, e.data.end());
+            }
+        }
         else if (e.data[1] == 3 && e.data.size() >= 8) {
             const unsigned colour = e.data[2] | e.data[3] << 8 | e.data[4] << 16 | (unsigned)e.data[5] << 24;
             const size_t n = e.data[6] | e.data[7] << 8;
@@ -2411,6 +2423,7 @@ static void end_session()
     g_randomizer_asks.clear();
     g_randomizer_gifts.clear();
     g_randomizer_rules.clear();
+    g_randomizer_stock.clear();
     g_servers.clear();
     g_char_keeps = false;
     slots_reset();
@@ -4915,6 +4928,20 @@ extern "C" int imoq_randomizer_rules(void* out, int size)
     online::g_randomizer_rules.clear();
     const int n = std::min(size, (int)r.size());
     std::copy(r.begin(), r.begin() + n, static_cast<uint8_t*>(out));
+    return n;
+}
+
+extern "C" int imoq_randomizer_stock(void* out, int size)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_randomizer_stock.empty() || online::g_randomizer_stock.size() != online::g_randomizer_stock_all) {
+        return 0;
+    }
+    const std::vector<uint8_t> s = std::move(online::g_randomizer_stock);
+    online::g_randomizer_stock.clear();
+    const int n = std::min(size, (int)s.size());
+    std::copy(s.begin(), s.begin() + n, static_cast<uint8_t*>(out));
     return n;
 }
 

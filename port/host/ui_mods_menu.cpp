@@ -608,6 +608,9 @@ const char* precheck(const imoq_ui_action& a)
         if (!sold || a.count < 1 || !imoq_ui_item_info_get(a.category, a.id, &info)) {
             return "not sold here";
         }
+        if (a.category == 16 && a.count > 1) { // (a randomizer's entry: there's one)
+            return "not that many";
+        }
         if ((it ? it->count : 0) + a.count > 99) {
             return "full";
         }
