@@ -1404,8 +1404,8 @@ found:
     return coord;
 }
 
-extern const BossSkillNameTbl bossSkillNameTbl[7];
-const BossSkillNameTbl bossSkillNameTbl[7] = {
+extern BossSkillNameTbl bossSkillNameTbl[7];
+BossSkillNameTbl bossSkillNameTbl[7] = {
     { "xeffect", "TEX_detadrain", 0 }, { "x01", "TEX_kbi_skl", 2 }, { "x02", "TEX_kbi_skl", 2 }, { "x03", "TEX_kbi_skl", 2 },
     { "x04", "TEX_kbi_skl", 2 },       { "x51", "TEX_gol_skl", 1 }, { "x71", "TEX_tal_skl", 1 },
 };
@@ -2569,7 +2569,7 @@ static ccEffPartParam0580 p0580_4 = {
 static ccObjPartParam0580 p0580_3 = { 15.0f, -0.0f, 80.0f, 20.0f, -6.0f, 800.0f, 1.0f, 10.0f, 2.0f, 20.0f, { 12288, 8192, 1 } };
 static ccPartParam0580 p0580_0 = { &p0580_2, &p0580_3 };
 
-static const ccEventObjTbl eventObjTbl_0580[104] = {
+static ccEventObjTbl eventObjTbl_0580[104] = {
     { 0, "EXT_t0", 2, &p0580_0 },
     { 500, "OBJ_pas_center01", 2, &p0580_0 },
     { 501, "OBJ_pas_center02", 2, &p0580_0 },
@@ -2676,7 +2676,7 @@ static const ccEventObjTbl eventObjTbl_0580[104] = {
     { 100000, 0, 0, 0 },
 };
 
-static const ccEventObjTbl eventObjTbl_0581[6] = {
+static ccEventObjTbl eventObjTbl_0581[6] = {
     { 0, "EXT_t0", 2, &p0580_0 },   { 602, "EXT_t0", 0, &p0580_1 },       { 603, "EXT_t0", 0, &p0580_1 },
     { 604, "EXT_t0", 0, &p0580_1 }, { 607, "OBJ_marker01", 0, &p0580_4 }, { 100000, 0, 0, 0 },
 };
@@ -3444,7 +3444,7 @@ extern const char str0710ClosingLine1[];
 extern const char str0710ClosingLine2[];
 extern const char str0710ClosingParody1[];
 extern const char str0710ClosingParody2[];
-extern const ccEventObjTbl evObjTbl0710[6];
+extern ccEventObjTbl evObjTbl0710[6];
 const char str0710ClosingLine1[] = "We had come so far,\nbut we knew so little...";
 const char str0710ClosingLine2[] = "And now, the true battle is\nabout to begin...";
 const char str0710ClosingParody1[] =
@@ -3452,7 +3452,7 @@ const char str0710ClosingParody1[] =
 const char str0710ClosingParody2[] = "\x82\xDC\x82\x9F\x81\x41\x82\xBB\x82\xA4\x82\xA2\x82\xA4\x82\xB1\x82\xC6\x81\x63\x81\x63";
 
 // The same objects as str0581
-const ccEventObjTbl evObjTbl0710[6] = {
+ccEventObjTbl evObjTbl0710[6] = {
     { 0, "EXT_t0", 2, &p0580_0 },   { 602, "EXT_t0", 0, &p0580_1 },       { 603, "EXT_t0", 0, &p0580_1 },
     { 604, "EXT_t0", 0, &p0580_1 }, { 607, "OBJ_marker01", 0, &p0580_4 }, { 100000, 0, 0, 0 },
 };
@@ -7123,7 +7123,7 @@ void Func_str3430(ccTscb* tscb);
 void Func_str3440(ccTscb* tscb);
 void Func_str3450(ccTscb* tscb);
 
-static const demoFuncTbl StreamDemoFuncTbl[121] = {
+static demoFuncTbl StreamDemoFuncTbl[121] = {
     { "str7100", Func_str7100 },
     { "str8000", Func_str8000 },
     { "str8800", Func_str8800 },

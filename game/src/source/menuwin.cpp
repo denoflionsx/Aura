@@ -1319,7 +1319,7 @@ void ccNoiz::Draw()
 
 // Portrait stream and texture per character ID (Vol. 4 set). The last row is the player
 // character before a colour is chosen.
-static const char* const menuFaceTbl[][2] = {
+static const char* menuFaceTbl[][2] = {
     { "xwin_f00", "TEX_xwin_f00" }, { "xwin_f00", "TEX_xwin_f01" }, { "xwin_f00", "TEX_xwin_f02" }, { "xwin_f00", "TEX_xwin_f03" }, { "xwin_f00", "TEX_xwin_f04" },
     { "xwin_f00", "TEX_xwin_f05" }, { "xwin_f00", "TEX_xwin_f06" }, { "xwin_f00", "TEX_xwin_f07" }, { "xwin_f00", "TEX_xwin_f08" }, { "xwin_f00", "TEX_xwin_f09" },
     { "xwin_f00", "TEX_xwin_f10" }, { "xwin_f00", "TEX_xwin_f11" }, { "xwin_f00", "TEX_xwin_f12" }, { "xwin_f00", "TEX_xwin_f13" }, { "xwin_f00", "TEX_xwin_f14" },

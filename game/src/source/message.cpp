@@ -528,7 +528,7 @@ void ccMessage::SetMsg(const ccEvMsgData* m, const char* n)
     cursol = 0;
 }
 
-static const ccEvMsgData errorData = {
+static ccEvMsgData errorData = { // (not const: languages and mods replace its text)
     0x100,
     "#R\x82\x64\x82\x71\x82\x71\x82\x6E\x82\x71#W",
     "#R\x83\x81\x83\x62\x83\x5A\x81\x5B\x83\x57\x83\x66\x81\x5B\x83\x5E\x82\xAA\x82\xA0\x82\xE8\x82\xDC\x82\xB9\x82\xF1#W",

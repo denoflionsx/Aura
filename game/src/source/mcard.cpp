@@ -34,7 +34,7 @@ static const char* SaveDir(int index)
 }
 
 // ".hack IMOQ" in full-width Shift-JIS for the unified save directory
-static const char* const kUnifiedTitleName = "\x81\x44\x82\x88\x82\x81\x82\x83\x82\x8B\x81\x40\x82\x68\x82\x6C\x82\x6E\x82\x70";
+static const char* kUnifiedTitleName = "\x81\x44\x82\x88\x82\x81\x82\x83\x82\x8B\x81\x40\x82\x68\x82\x6C\x82\x6E\x82\x70";
 
 // ".hack INFECTION" etc. in full-width Shift-JIS
 
