@@ -418,7 +418,17 @@ void sell(imoq_ui_action* a)
 // mod sees it meanwhile as game.dialog.
 namespace {
 int g_ui_acting, g_ui_act_frames;
+bool g_ui_using_item; // (a hotbar's or a mod's item, which no open menu shows to the game control)
+unsigned g_ui_used_tick; // ... the tick it was done at
 } // namespace
+
+// gamectrl.cpp: an item is in use with no menu open. The action button waits, or a press during a
+// Fortune Wire opens the trapped box after it was disarmed: its item, and the new box's as well.
+int PC_UiUsingItem()
+{
+    // (and 2 ticks on: the disarmed box is replaced at the next one, some frames later at a high frame rate)
+    return g_ui_using_item || (g_ui_used_tick && (unsigned)PC_FixedTickCount() - g_ui_used_tick < 3);
+}
 
 // The game's Personal menu could open now: gamectrl.cpp's checks for its button (no menu open, menus
 // not forbidden, Kite free to act, the event manager allowing it), and out of battle and scenes
@@ -1022,6 +1032,7 @@ void PC_UiActions()
         else {
             bool no_menu = !gate && !shop && !personal_open(t); // (request 27: run without the menu)
             g_ui_acting = 1;
+            g_ui_using_item = a.kind == IMOQ_ACT_USE_ITEM;
             g_ui_act_frames = 0;
             switch (a.kind) {
             case IMOQ_ACT_USE_ITEM:
@@ -1068,6 +1079,10 @@ void PC_UiActions()
                 if (plw.pw) {
                     plw.pw->pauseSW = 0;
                 }
+            }
+            if (g_ui_using_item) {
+                g_ui_using_item = false;
+                g_ui_used_tick = (unsigned)PC_FixedTickCount();
             }
         }
         if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {

@@ -150,6 +150,7 @@ static int PcLockInReach(ccChar* pl, ccChar* t)
     float ds = game->inBattle ? 150.0f : 300.0f;
     return t->cmndDist <= t->GetBaseParam()->width + ds + pl->GetBaseParam()->width;
 }
+int PC_UiUsingItem(); // port/game/ui_actions.cpp: an item is in use without a menu: no other command until it's done
 int PC_DrainMenuRequest(); // port/game/actions.cpp: a Data Drain used without a menu (menu 66), else 0
 
 void ccThGameCtrl(ccTscb* tsm)
@@ -380,7 +381,7 @@ void ccThGameCtrl(ccTscb* tsm)
 
         switch (cmndNum) {
         case 0:
-            if (ccMenu->CheckMenuType() != -1) {
+            if (ccMenu->CheckMenuType() != -1 || PC_UiUsingItem()) {
                 break;
             }
             if ((ccMenu->openReqNum & ~kMenuOpenNoWindow) != kMenuStream) {

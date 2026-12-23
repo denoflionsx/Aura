@@ -67,7 +67,7 @@ See [the environment reference](environment.md) for more switches.
 | `IMOQ_TEST_QUEST_SAVES=FILE` | Once a character is loaded, the quests of every save FILE lists (a line each: `.../volN_gGGG/dhdata01`, the runner's story saves), logged after `[quests] SAVE`, up to `every save done`. A UI mod must be on; `--quick-start 1 --frames 60` is enough. |
 | `IMOQ_TEST_SPRING=1` | Visit the spring and confirm its menu. Use 2 to test the copy across the field boundary. |
 | `IMOQ_TEST_STREAM=N` | Play cutscene stream N on the way into the first place (with `--quick-start 1`): its place in `strtbl.cpp`'s `streamTbl`, the number beside each movie in `MediaTbl.cpp`. |
-| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first. |
+| `IMOQ_TEST_TRAP=1` | Open a Risky Treasure and log Kite's HP. Use 2 to place an exploding box first, 3 to use a Fortune Wire on that box from outside the menu while the action button is mashed: one item, from the disarmed box. |
 | `IMOQ_TEST_MENU=N:T[:S]` | After N frames in a town or field, open menu T. Examples include the save menu (53), deposit (54) and withdrawal (55). Give party member S (1 or 2) for a trade (48) or present (50). |
 | `IMOQ_TEST_AUTOSAVE=N` | Attempt an autosave N ticks after entering the first town or field. Use `IMOQ_AUTOSAVE_TRACE=1` for timing. |
 | `IMOQ_TEST_AUTO_ATTACK=1` | Auto-attack goes on as each fight starts, as if the player pressed R, and picks a target as Tab does. `=2` presses nothing and only logs, for holding the attack button: put `auto-attack = true` in `imoq.ini` and hold it with a recorded pad (`--record-input`, then `--replay-input`). Both log `[auto-attack] test:` lines: what holds it back, and each swing with the target's HP. |
