@@ -39,6 +39,7 @@ extern "C" void imoq_savedata_loaded(const unsigned char* data, int n);
 
 void PC_AskNextVolume(int ask); // evmng.cpp
 #include "imoq/text.h"
+#include "../../../port/game/randomizer.h" // PC_Stock...: a randomizer's own entries
 
 short f_limitTbl[20] = {
     5, 15, 26, 38, 51, 11, 21, 36, 52, 69, 9, 19, 30, 42, 55, 15, 25, 40, 56, 73,
@@ -3503,6 +3504,9 @@ void ccSaveData::Init(int flag)
         case 15:
             str = ccGetItemParam((category << 16) + (id & 0xFFFF))->name;
             break;
+        case kStockCategory:
+            str = PC_StockName(id);
+            break;
         }
         return str;
     }
@@ -3536,6 +3540,9 @@ void ccSaveData::Init(int flag)
         case 14:
         case 15:
             str = ccGetItemParam((category << 16) + (id & 0xFFFF))->str;
+            break;
+        case kStockCategory:
+            str = PC_StockText(id);
             break;
         }
         return str;
@@ -3592,6 +3599,7 @@ void ccSaveData::Init(int flag)
             ret = 17;
             break;
         case 15:
+        case kStockCategory:
             ret = 8;
             break;
         }
@@ -3627,6 +3635,9 @@ void ccSaveData::Init(int flag)
         case 14:
         case 15:
             r = ccGetItemParam((category << 16) + (id & 0xFFFF))->price;
+            break;
+        case kStockCategory:
+            r = PC_StockWorth(id);
             break;
         }
         return r;

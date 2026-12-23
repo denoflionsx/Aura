@@ -1,8 +1,8 @@
 # Aura randomizer API: draft spec
 
-**Status:** draft 4, 2026-12-23. [Phases 1 to 3](#phases) are built, for hosted sessions: `hello`, `bind` (with
-`start.abilities` and `start.skip`), `save`, `state`, `changed`, `give`, `message` and `rules`. Everything else here is
-a plan, tokens for dedicated servers included. Names, numbers and message shapes can still change.
+**Status:** draft 5, 2026-12-23. [Phases 1 to 4](#phases) are built, for hosted sessions: `hello`, `bind` (with
+`start.abilities` and `start.skip`), `save`, `state`, `changed`, `give`, `message`, `rules` and `stock`. Everything else
+here is a plan, tokens for dedicated servers included. Names, numbers and message shapes can still change.
 
 This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
 what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
@@ -294,12 +294,31 @@ The client puts entries of its own into shops and trade lists. Each has an `id` 
             {"trader": {"npc": 0}, "id": "Wing", "name": "AP Item", "value": 1450}]}
 ```
 
-- Like `rules`, this is the whole list, it replaces the last one, and the save keeps it.
+- Like `rules`, this is the whole list, it replaces the last one, and the save keeps it. They stay in the shops with
+  the client closed. A new list shows once no menu is open.
 - Buying one takes the GP and adds its `id` to `bought`. Trading adds it to `traded`. The entry then leaves the list
   for good. The player gets no item from it.
+- An `id` that was taken isn't offered again, even when a later `stock` still lists it. Loading an older save brings back
+  what was taken after it: `bought` and `traded` get shorter, and those entries are for sale again.
 - `shop` is a server (`delta`, `theta`, ...) and a kind (`weapon`, `item`, `magic`).
-- `value` is what the trader wants in return, on the game's own scale for trades.
-- Entries come after the shop's or trader's own, which don't change.
+- `trader` is a party member by name, or the number of a town NPC's trade list: 0 to 44, or 48 to 53. The NPCs that ask
+  for fixed items in return have no such list.
+- `value` is in GP: the trader takes items worth that much at the game's usual rate for trades.
+- Entries come after the shop's own. In a trade list they come after the trader's own, or among them.
+- A player buys or trades for one entry at a time, and needs no free space in their bag.
+
+| Limit | |
+|---|---|
+| Entries in all | 256, and 8,000 bytes with their texts (the same text counts once) |
+| In one shop | 20 |
+| For one trader | 6 |
+| `id` | 1 to 32 bytes. Not twice in `shops`, nor twice in `trades`; the same one may be in both. |
+| `name` | 16 letters |
+| `text` | 120 letters, which the game breaks into three lines |
+| `price`, `value` | 1 to 9,999,999 |
+
+Names and texts are in the game's own letters: a letter outside ASCII shows as `?`, and `#` as a space. A list with
+anything wrong in it is refused whole, and the last one stays.
 
 This replaces rewriting five key items' names and prices, and working out purchases from Kite's GP and the menu cursor.
 
@@ -380,10 +399,10 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 |---|---|
 | Server, `randomizer.rs` | **Built:** the listener, on a port apart from the players' WebSocket, the binding, `state` and `changed`. Needs tokens for dedicated servers. |
 | Server's story copy | **Built:** events, Word Lists and key items are read from it. It takes in gifts and `skip` too. |
-| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding; gifts, lines and rules go the other way. Needs purchases and stock. |
+| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding; gifts, lines and rules go the other way. The stock goes to the game, and what was bought or traded for comes back. |
 | Game, `port/game/randomizer.cpp` | **Built:** the reports, the question before binding, gifts, and the rules, which the menus ask where they read servers, members, the Word List and key items. Needs the token in PC Settings. |
-| Save | **Built:** a section in the save extension with the binding, `applied`, the counter bases and the rules. Needs `bought`, `traded`. |
-| Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
+| Save | **Built:** a section in the save extension with the binding, `applied`, the counter bases and the rules, one with the stock, and one with the `id`s taken from it. |
+| Shops and trades | **Built:** the entries, in the game's own menus and in what UI mods read of them. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
 
 It belongs on the `online` branch, with the server.
@@ -395,7 +414,7 @@ It belongs on the `online` branch, with the server.
 2. **Giving:** `give`, `message` and `start.abilities`. Built for hosted sessions.
 3. **Rules:** `rules` and `start.skip`. Built for hosted sessions. The world is playable from here, without Equal Start,
    Shopsanity and Tradesanity.
-4. **Shops and trades:** `stock`.
+4. **Shops and trades:** `stock`. Built for hosted sessions.
 5. **Equal Start:** `start.members`.
 
 ### Tests that decide a phase is done

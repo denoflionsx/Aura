@@ -6,7 +6,8 @@
 // the seed's gifts the save has, the nine counters as they were when it was bound, then the world,
 // the seed and the slot, each its bytes' count and the bytes, four a word. What a later build put
 // after them stays: sections, each a word (its kind << 16 | its words) and the words. Kind 1 is the
-// rules the program set (Rules below), which hold while it's away and offline too. The menus ask
+// rules the program set (Rules below), which hold while it's away and offline too; kind 2 the entries
+// it put in shops and trade lists, and 3 those the player took (Stock below). The menus ask
 // them where they read the save's servers, members, areas and key items (PC_Rule...): the save's own
 // record of those stays as the story made it.
 #include "portability.h"
@@ -21,13 +22,17 @@
 #include "source/player.h"
 #include "source/entctrl.h"
 #include "source/menu.h"
+#include "source/shoplist.h"
 #include "string.h"
 #include "pc_loc.h"
+#include "pc_language.h"
 #include "pc_desktop.h"
 #include "../net/presence.h"
 #include "randomizer.h"
 
 #include <algorithm>
+#include <array>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -105,15 +110,25 @@ struct Rules {
 const unsigned kRulesSection = 1;
 const int kBookFirst = 273; // (key items: menu.cpp's kRyuBookFirst)
 
-// Where the save has the rules' section: its first word, 0 none.
-size_t rules_at(const std::vector<u32>& w, size_t at)
+// Where the save has a section: its first word, 0 none.
+size_t section_at(const std::vector<u32>& w, size_t at, unsigned kind)
 {
     for (; at < w.size(); at += 1 + (w[at] & 0xFFFF)) {
-        if (w[at] >> 16 == kRulesSection) {
+        if (w[at] >> 16 == kind) {
             return at;
         }
     }
     return 0;
+}
+
+// A section in place of the last of its kind.
+void set_section(std::vector<u32>& w, size_t from, unsigned kind, const std::vector<u32>& s)
+{
+    if (const size_t at = section_at(w, from, kind)) {
+        w.erase(w.begin() + at, w.begin() + std::min(w.size(), at + 1 + (w[at] & 0xFFFF)));
+    }
+    w.push_back(kind << 16 | static_cast<u32>(s.size()));
+    w.insert(w.end(), s.begin(), s.end());
 }
 
 // The rules of the save in play: read again when its words change.
@@ -128,7 +143,7 @@ const Rules& rules()
     of = w;
     r = Rules();
     Binding b;
-    const size_t at = read(&b) ? rules_at(w, b.end) : 0;
+    const size_t at = read(&b) ? section_at(w, b.end, kRulesSection) : 0;
     const size_t end = at ? at + 1 + (w[at] & 0xFFFF) : 0;
     if (!at || end > w.size()) {
         return r;
@@ -188,12 +203,145 @@ void set_rules(Rules r)
     for (const auto& [id, count] : r.keep) {
         s.push_back(static_cast<u32>(id | count << 16));
     }
-    if (const size_t at = rules_at(w, b.end)) {
-        w.erase(w.begin() + at, w.begin() + std::min(w.size(), at + 1 + (w[at] & 0xFFFF)));
-    }
-    w.push_back(kRulesSection << 16 | static_cast<u32>(s.size()));
-    w.insert(w.end(), s.begin(), s.end());
+    set_section(w, b.end, kRulesSection, s);
     saveExt.randomizer = std::move(w);
+}
+
+// ---- The stock: the program's entries in shops and trade lists ----
+
+struct Entry {
+    enum { Shop, Member, Npc }; // (randomizer.rs: Entry::place)
+    int where = 0, place = 0;   // a shop (its server x 3 + its kind), a member's id, an NPC's trade list
+    std::string id, name, text; // (text: its lines, each ended by a NUL)
+    int worth = 0;
+    bool taken = false;
+};
+const unsigned kStockSection = 2; // the bytes' count, then the bytes as the server made them (stock_bytes)
+const unsigned kTakenSection = 3; // likewise: a byte each for traded and the id's length, the id
+const int kStockMost = 8192;
+
+using Bytes = std::vector<unsigned char>;
+
+Bytes section_bytes(const std::vector<u32>& w, size_t from, unsigned kind)
+{
+    const size_t at = section_at(w, from, kind), words = at ? w[at] & 0xFFFF : 0;
+    if (!words || at + 1 + words > w.size() || w[at + 1] > (words - 1) * 4) {
+        return {};
+    }
+    Bytes b(w[at + 1]);
+    for (size_t i = 0; i < b.size(); i++) {
+        b[i] = static_cast<unsigned char>(w[at + 2 + i / 4] >> (i % 4 * 8));
+    }
+    return b;
+}
+
+void set_section_bytes(std::vector<u32>& w, size_t from, unsigned kind, const Bytes& b)
+{
+    std::vector<u32> s(1 + (b.size() + 3) / 4, 0);
+    s[0] = static_cast<u32>(b.size());
+    for (size_t i = 0; i < b.size(); i++) {
+        s[1 + i / 4] |= static_cast<u32>(b[i]) << (i % 4 * 8);
+    }
+    set_section(w, from, kind, s);
+}
+
+// A text as an item's help has it: up to three lines of 40 letters.
+std::string in_lines(const std::string& text)
+{
+    std::string out;
+    size_t at = 0;
+    for (int line = 0; line < 3; line++) {
+        size_t n = std::min<size_t>(40, text.size() - at), next = at + n;
+        if (next < text.size()) {
+            const size_t gap = text.rfind(' ', next);
+            if (gap != std::string::npos && gap > at) {
+                n = gap - at;
+                next = gap + 1;
+            }
+        }
+        out.append(text, at, n);
+        out += '\0';
+        at = next;
+    }
+    return out;
+}
+
+std::vector<Entry> read_stock(const Bytes& b)
+{
+    size_t at = 0;
+    auto next = [&](int bytes) {
+        unsigned v = 0;
+        for (int i = 0; i < bytes; i++, at++) {
+            v |= at < b.size() ? static_cast<unsigned>(b[at]) << (i * 8) : 0;
+        }
+        return v;
+    };
+    std::vector<std::string> texts;
+    for (unsigned n = next(2); n > 0 && at < b.size(); n--) {
+        const size_t len = next(1);
+        if (at + len > b.size()) {
+            return {};
+        }
+        texts.emplace_back(b.begin() + at, b.begin() + at + len);
+        at += len;
+    }
+    std::vector<Entry> out;
+    while (at + 12 <= b.size()) {
+        Entry e;
+        e.where = static_cast<int>(next(1));
+        e.place = static_cast<int>(next(1));
+        const unsigned id = next(2), name = next(2), text = next(2);
+        e.worth = static_cast<int>(next(4));
+        if (id >= texts.size() || name >= texts.size() || text >= texts.size()) {
+            return {};
+        }
+        e.id = texts[id];
+        e.name = texts[name];
+        e.text = in_lines(texts[text]);
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::mutex g_shown_mutex;
+std::vector<Entry> g_shown; // the stock, for other threads (PC_StockInfo)
+Bytes g_stock_of, g_taken_of; // the save's bytes g_stock is read from
+std::vector<Entry> g_stock;
+
+// The stock of the save in play: read again when its bytes change, which they do while no menu that
+// shows it is open (take_stock). Taking an entry only marks it: the menus still show its name.
+std::vector<Entry>& stock()
+{
+    const std::vector<u32>& w = saveExt.randomizer;
+    static std::vector<u32> of;
+    if (w == of) {
+        return g_stock;
+    }
+    of = w;
+    Binding b;
+    const bool bound = read(&b);
+    Bytes s = bound ? section_bytes(w, b.end, kStockSection) : Bytes(), taken = bound ? section_bytes(w, b.end, kTakenSection) : Bytes();
+    if (s == g_stock_of && taken == g_taken_of) {
+        return g_stock;
+    }
+    g_stock = read_stock(s);
+    for (size_t at = 0; at + 2 <= taken.size() && at + 2 + taken[at + 1] <= taken.size(); at += 2 + taken[at + 1]) {
+        for (Entry& e : g_stock) {
+            e.taken = e.taken
+                || ((e.where != Entry::Shop) == (taken[at] != 0) && e.id == std::string(taken.begin() + at + 2, taken.begin() + at + 2 + taken[at + 1]));
+        }
+    }
+    g_stock_of = std::move(s);
+    g_taken_of = std::move(taken);
+    const std::lock_guard<std::mutex> lock(g_shown_mutex);
+    g_shown = g_stock;
+    return g_stock;
+}
+
+const Entry* stocked(int id)
+{
+    const std::vector<Entry>& s = stock();
+    return id >= 0 && id < static_cast<int>(s.size()) ? &s[id] : nullptr;
 }
 
 void write(const Binding& b)
@@ -237,6 +385,8 @@ struct Message {
 
 std::vector<unsigned char> g_sent;       // the report last sent
 std::vector<unsigned char> g_sent_kills; // ... and the kills
+std::vector<unsigned char> g_sent_taken; // ... and the stock's entries taken
+bool g_told_taken;                       // (none is told too)
 
 // The report, and the kills, when they changed. The kills first: a report of another save comes
 // with them there.
@@ -258,6 +408,31 @@ void report()
             m.send();
         }
         g_sent_kills = kills;
+        Binding b;
+        const Bytes taken = read(&b) ? section_bytes(saveExt.randomizer, b.end, kTakenSection) : Bytes();
+        if (!g_told_taken || taken != g_sent_taken) {
+            std::vector<size_t> at; // where each one starts, and the end
+            for (size_t i = 0; i + 2 <= taken.size() && i + 2 + taken[i + 1] <= taken.size(); i += 2 + taken[i + 1]) {
+                at.push_back(i);
+            }
+            const size_t all = at.size();
+            at.push_back(all ? at.back() + 2 + taken[at.back() + 1] : 0);
+            size_t first = 0;
+            do {
+                size_t end = first;
+                while (end < all && at[end + 1] - at[first] <= 900) {
+                    end++;
+                }
+                Message m(5);
+                m.put(static_cast<long long>(first), 2);
+                m.put(static_cast<long long>(all), 2);
+                m.b.insert(m.b.end(), taken.begin() + at[first], taken.begin() + at[end]);
+                m.send();
+                first = end;
+            } while (first < all);
+            g_sent_taken = taken;
+            g_told_taken = true;
+        }
     }
     Message m(0);
     m.put(save, 4);
@@ -507,6 +682,27 @@ void take_rules()
         r.paused, static_cast<int>(r.areas.size()), static_cast<int>(r.keep.size()));
 }
 
+// The stock sent (proto.rs: randomizer_stock), into the save it's for.
+void take_stock()
+{
+    static unsigned char m[4 + kStockMost];
+    const int save = PC_SaveShown();
+    if (!save || PC_AutosaveWriting() || (ccMenu && ccMenu->CheckMenuType() != -1)) {
+        return;
+    }
+    const int n = imoq_randomizer_stock(m, sizeof m);
+    Binding b;
+    if (n < 6 || static_cast<int>(word(m)) != save || !read(&b)) {
+        return; // (another save's: the server sends it again for this one)
+    }
+    std::vector<u32> w = saveExt.randomizer;
+    set_section_bytes(w, b.end, kStockSection, Bytes(m + 4, m + n));
+    saveExt.randomizer = std::move(w);
+    const std::vector<Entry>& s = stock();
+    ps2_log("[randomizer] stock: %d entries, %d taken already", static_cast<int>(s.size()),
+        static_cast<int>(std::count_if(s.begin(), s.end(), [](const Entry& e) { return e.taken; })));
+}
+
 // What the rules do by themselves, looked at now and then: mail read, key items topped up.
 void keep_rules()
 {
@@ -688,6 +884,7 @@ void game_randomizer_poll()
         on = now_on;
         g_sent.clear();
         g_sent_kills.clear();
+        g_told_taken = false;
         g_gifts.clear();
         g_waiting = ~0u;
         looked = 0;
@@ -712,6 +909,7 @@ void PC_RandomizerFrame()
     questions(); // (also without the program: the player may answer after it went)
     if (imoq_randomizer_on()) {
         take_rules();
+        take_stock();
         gifts();
     }
 }
@@ -809,4 +1007,109 @@ int PC_RuleClass()
 {
     const Rules& r = rules();
     return r.has & Rules::Class && calm() && game->area == 0 ? r.cls : -1;
+}
+
+const char* PC_StockName(int id)
+{
+    const Entry* e = stocked(id);
+    return e ? e->name.c_str() : "?";
+}
+
+const char* PC_StockText(int id)
+{
+    const Entry* e = stocked(id);
+    return e ? e->text.c_str() : "\0\0";
+}
+
+int PC_StockWorth(int id)
+{
+    const Entry* e = stocked(id);
+    return e ? e->worth : 0;
+}
+
+int* PC_StockShop(int* own, int slots, int server, int kind)
+{
+    static std::array<int, ShopListSlots + 1> list; // (the game thread's)
+    list.fill(-1);
+    const std::vector<Entry>& s = stock();
+    auto here = [&](const Entry& e) { return !e.taken && e.where == Entry::Shop && e.place == server * 3 + kind; };
+    const int more = static_cast<int>(std::count_if(s.begin(), s.end(), here));
+    int n = 0;
+    for (; own && n < slots && n < ShopListSlots - more && own[n] >= 0; n++) {
+        list[n] = own[n];
+    }
+    for (int i = 0; i < static_cast<int>(s.size()) && n < ShopListSlots; i++) {
+        if (here(s[i])) {
+            list[n++] = kStockCategory << 16 | i;
+        }
+    }
+    return list.data();
+}
+
+ccItemList* PC_StockTrades(ccItemList* own, int npc, int index)
+{
+    const int kSlots = 16;
+    static ccItemList list[kSlots]; // (the game thread's)
+    const std::vector<Entry>& s = stock();
+    int at = -1, last = -1;
+    for (int i = 0; i < static_cast<int>(s.size()); i++) {
+        const Entry& e = s[i];
+        if (e.taken || e.where != (npc ? Entry::Npc : Entry::Member) || e.place != index) {
+            continue;
+        }
+        if (at < 0) {
+            std::copy(own, own + kSlots, list);
+            for (int k = 0; k < kSlots; k++) {
+                last = list[k].category >= 0 && list[k].id >= 0 ? k : last;
+            }
+            at = last + 1;
+        }
+        // (after their own, then in the gaps between; own is as it was, so the slots stay the save's)
+        int k = 0;
+        while (k < kSlots && list[(at + k) % kSlots].category >= 0 && list[(at + k) % kSlots].id >= 0) {
+            k++;
+        }
+        if (k == kSlots) {
+            break; // (one more once they've traded something away)
+        }
+        list[(at + k) % kSlots] = { static_cast<short>(i), kStockCategory, 1 };
+    }
+    return at < 0 ? own : list;
+}
+
+void PC_StockTake(int id)
+{
+    Binding b;
+    const Entry* e = stocked(id);
+    if (!e || e->taken || !read(&b) || e->id.size() > 255) {
+        return;
+    }
+    const bool traded = e->where != Entry::Shop;
+    Bytes taken = g_taken_of;
+    taken.push_back(traded);
+    taken.push_back(static_cast<unsigned char>(e->id.size()));
+    taken.insert(taken.end(), e->id.begin(), e->id.end());
+    g_stock[id].taken = true;
+    g_taken_of = taken; // (so stock() doesn't read it all again, under the menu that shows it)
+    std::vector<u32> w = saveExt.randomizer;
+    set_section_bytes(w, b.end, kTakenSection, taken);
+    saveExt.randomizer = std::move(w);
+    PC_KeepSoon();
+    ps2_log("[randomizer] %s: %s", traded ? "traded for" : "bought", g_stock[id].id.c_str());
+}
+
+extern "C" int PC_StockInfo(int id, char* name, int name_size, char* lines, int line_size, int* price)
+{
+    const std::lock_guard<std::mutex> lock(g_shown_mutex);
+    if (id < 0 || id >= static_cast<int>(g_shown.size())) {
+        return 0;
+    }
+    const Entry& e = g_shown[id];
+    PC_KanjiText(name, name_size, e.name.c_str());
+    const char* line = e.text.c_str();
+    for (int l = 0; l < 3; l++, line += strlen(line) + 1) {
+        PC_KanjiText(lines + l * line_size, line_size, line);
+    }
+    *price = e.worth;
+    return 1;
 }

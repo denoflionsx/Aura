@@ -87,6 +87,7 @@ int imoq_randomizer_hosted(void); // this game hosts, with the API on (imoq.ini'
 int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size, int* abilities, void* skip, int skip_size, int* nskip);
 int imoq_randomizer_gift(void* out, int size);
 int imoq_randomizer_rules(void* out, int size);
+int imoq_randomizer_stock(void* out, int size); // the save it's for (u32), then its bytes, once all of it came; 0 none
 void imoq_randomizer_note(const char* text, unsigned colour);
 void imoq_randomizer_send(const void* data, int size);
 /* Items and shops (milestone 4): the next item a server gives (count > 0) or takes (count < 0);

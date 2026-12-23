@@ -390,9 +390,14 @@ void buy(imoq_ui_action* a)
         fail(a, "not sold here");
         return;
     }
+    const bool stock = a->category == kStockCategory; // (a randomizer's: there's one, and he gets nothing by it)
+    if (stock && a->count > 1) {
+        fail(a, "not that many");
+        return;
+    }
     int has = saveData->GetItemNum(0, a->category, a->id);
     long long price = (long long)a->count * ccGetItemPrice(a->category, a->id);
-    if (has + a->count > 99 || (saveData->GetItemSlot(0) < 0 && has <= 0)) {
+    if (!stock && (has + a->count > 99 || (saveData->GetItemSlot(0) < 0 && has <= 0))) {
         fail(a, "full");
         return;
     }
@@ -401,7 +406,12 @@ void buy(imoq_ui_action* a)
         return;
     }
     plw.pw->base->gold = (int)(plw.pw->base->gold - price); // (SetGold: never above the cap here)
-    saveData->AddItem(0, a->category, a->id, a->count);
+    if (stock) {
+        PC_StockTake(a->id);
+    }
+    else {
+        saveData->AddItem(0, a->category, a->id, a->count);
+    }
     ccSeOn(18);
     a->ok = 1;
 }
