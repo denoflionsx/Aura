@@ -16,11 +16,13 @@ and leave reasons, instructions and details to the docs and the commit.
 - New: servers send their mods to players who join without them. They are used only on that server.
 - Data Drain: infection notices are chat lines on servers. Quick pickup covers drained items in single player.
 - Fixed: a crash in towns after changing weapons with another player using the same one nearby.
-- Fixed: party members losing a story step on servers when the leader moved on or left first.
-- Fixed: story lines at the Chaos Gate not playing on servers, such as Kite's about too few Virus Cores.
-- Fixed: quest items staying in the bag on servers after the story used them, such as Piros's remedies.
-- Fixed: Volume 3's cathedral scene in Hidden Forbidden Holy Ground stopping early when the area's side quests were unfinished.
-- Fixed: Kyvia fights on servers could stop, with ailments coming back again and again or Kite unable to act. Ailments also stay gone after a boss is beaten.
+- Fixed: party members losing story steps or scenes on servers when the leader moved on or loaded slower.
+- Dungeon story scenes bring party members on the floor to the leader. Members follow into every dungeon. Catching up keeps Virus Cores.
+- Fixed: story lines at the Chaos Gate not playing on servers.
+- Fixed on servers: quest items staying in the bag after use, and drained items lost at a door.
+- Fixed: Volume 3's cathedral scene stopping early when the area's side quests were unfinished.
+- Fixed: Kyvia fights on servers stopping, with ailments that kept coming back or Kite unable to act. Ailments stay gone after a boss is beaten.
+- Fixed server boss fights: crashes, stuck attack names, stray brothers.
 - Fixed: on servers, Data Bugs took ten times the damage they should and could be killed by hits. They need a Data Drain, as offline.
 
 ## 2026-12-21

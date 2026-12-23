@@ -1237,6 +1237,7 @@ fn gorre_fights_through_its_brothers_is_drained_and_goes() {
     let mut boss_skills = std::collections::BTreeSet::new();
     let mut streams = std::collections::BTreeSet::new();
     let (mut hits_on, mut drained, mut gone_at) = ([0; 2], None, None);
+    let (mut curse_at, mut curses) = (None, Vec::new());
     // (the boss itself can't be hit)
     let before = z.events.len();
     z.player_hit_boss(7, 1);
@@ -1272,6 +1273,12 @@ fn gorre_fights_through_its_brothers_is_drained_and_goes() {
             match e {
                 Event::BossAct { act, .. } => {
                     acts.insert(act);
+                    if let Some(at) = curse_at.take() {
+                        curses.push(f - at);
+                    }
+                    if act == 3 {
+                        curse_at = Some(f);
+                    }
                 }
                 Event::BossDrain { player: 7, stream } => {
                     streams.insert(stream);
@@ -1299,6 +1306,9 @@ fn gorre_fights_through_its_brothers_is_drained_and_goes() {
     }
     assert!(hits_on[0] > 0 && hits_on[1] > 0, "both brothers hit");
     assert!(streams.contains(&71) && streams.contains(&72), "its talk and its drain: {streams:?}");
+    // (the game's: steps of 1, 16, 110, 71, 16, 16 and 16 ticks, IMOQ_LOG_BOSS)
+    let full = *curses.iter().max().unwrap();
+    assert!((243..=250).contains(&full), "its curse takes as long as the game's: {curses:?}");
     let d = drained.expect("its protection broke and the drain took");
     assert!(acts.contains(&12), "Epitaph");
     let g = gone_at.expect("it died and went");
@@ -1363,7 +1373,11 @@ fn mercy_spares_players_and_their_hits_kill() {
     assert_eq!(z.mercy_on_player(-1), -1, "a miss stays a miss");
     assert_eq!(z.mercy_by_player(12), 9999);
     assert_eq!(z.mercy_by_player(-1), -1);
+    assert_eq!(z.mercy_on_boss(12), 9999);
+    z.boss_hit = 400;
+    assert_eq!((z.mercy_on_boss(12), z.mercy_on_boss(-1), z.mercy_by_player(12)), (400, -1, 9999), "a boss's fight runs its course");
     z.mercy = false;
+    assert_eq!(z.mercy_on_boss(12), 12);
     assert_eq!(z.mercy_on_player(120), 120);
     assert_eq!(z.mercy_by_player(12), 12);
 }

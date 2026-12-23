@@ -118,7 +118,7 @@ impl Owner {
             if let Some(script) = events.scripts.get(&(grp as usize)) {
                 for (ev, step) in script.steps.iter().enumerate() {
                     if theirs.event_bit(grp, step_bit(ev)) && !self.runner.story.event_bit(grp, step_bit(ev)) {
-                        out.push((grp, ev, execute(&mut self.runner.story, ctx, grp, ev, &step.actions, Level::Flags)));
+                        out.push((grp, ev, execute(&mut self.runner.story, ctx, grp, ev, &step.actions, Level::CatchUp)));
                     }
                 }
             }

@@ -265,6 +265,7 @@ public:
     void ChangeAction(short n, short forbid, int af);
     void CalcCamera();
     void SetupLaserShock();
+    void PcCutAction(int next);
     void Action();
     void Think();
     void Slave();
@@ -2611,6 +2612,25 @@ void ccBoss03::OnThinkRise()
             }
         }
         break;
+    }
+}
+
+// (port) His laser, or his rise and fall, cut short by the server's next action: as their last steps leave
+// him. The server's fall ends some frames before a copy's (the copy starts it anew at the server's word),
+// and the camera, the bars and the attack's name stayed through the fight.
+void ccBoss03::PcCutAction(int next)
+{
+    const bool laser = actNum == 25, rise = actNum == 27, fall = actNum == 28;
+    if (!(laser || rise || fall) || next == actNum || (rise && next == 28) || (!fall && !actProccess && !actCount)) {
+        return;
+    }
+    changeCamera(1);
+    m_camID = 1;
+    pos[2] = 0.0f;
+    moveVector[2] = 0.0f;
+    ShowCommandTarget(this);
+    if (_g_bossEffManager) {
+        _g_bossEffManager->OffCinemaMode();
     }
 }
 

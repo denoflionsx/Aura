@@ -80,6 +80,10 @@ int PC_NetMemberPeerOf(ccChar* c);
 int PC_NetNpcCopy(ccChar* c); // a copy of the leader's NPC party member (its cast id), else 0
 ccChar* PC_NetNpcChar(int id); // the NPC party member with cast id here
 
+int PC_StorySceneStarts(); // evmng.cpp: scenes started
+void PC_BossBarsOff(ccBoss* b, int next); // boss.cpp
+int PC_BossInAttackScene(ccBoss* b);        // boss.cpp
+
 namespace {
 bool test_pay(ccChar* kite, int skill); // (below)
 
@@ -422,14 +426,15 @@ bool make(Puppet& p, const imoq_enemy& t)
 // A new place (another field, event area, floor or room: its scene's enemies were freed with the old one):
 // every puppet is forgotten, not touched, so a late hit or kill for its id can't reach freed
 // memory, and its slot is free again. (drop_all leaves the removal to the enemy's next frame,
-// which a freed enemy never has.)
+// which a freed enemy never has.) A scene loaded anew at the same place is one too: a step may reload
+// the room Kite is in (0x82: G213.11, whose enemies' deaths then crashed the game, 2026-12-22).
 void forget_all_on_move()
 {
-    static int last[5] = { -2, -2, -2, -2, -2 };
+    static int last[6] = { -2, -2, -2, -2, -2, -2 };
     if (!game || !worldman) {
         return;
     }
-    int now[5] = { game->area, game->GetField(), 0, 0, 0 }; // (here's zone is the keywords, the same in an event area)
+    int now[6] = { game->area, game->GetField(), 0, 0, 0, PC_StorySceneStarts() }; // (here's zone is the keywords, the same in an event area)
     here(&now[2], &now[3], &now[4]);
     if (memcmp(now, last, sizeof now) == 0) {
         return;
@@ -949,6 +954,80 @@ bool PC_BossFollows(ccBoss* b)
     return b && imoq_online_active() && !imoq_field_owning() && imoq_owner_is_server() && (ccChar*)b == boss_char() && (ccChar*)b == g_server_boss;
 }
 
+int PC_ServersBossHere() // common.cpp (the debug build's protection breaks)
+{
+    ccChar* b = boss_char();
+    return b && PC_BossFollows((ccBoss*)b);
+}
+
+void PC_BossOwnChange(int on)
+{
+    g_boss_net_change = on != 0;
+}
+
+// The server's boss's actions, in order, that wait for the attack this copy plays to end by itself.
+struct BossAct {
+    int act, anim;
+};
+static std::vector<BossAct> g_boss_acts;
+static unsigned g_boss_acts_at;
+static ccBoss* g_boss_acts_of;
+
+static void boss_act_take(ccBoss* b, const BossAct& a)
+{
+    // (an action that locked the players unlocks in its own later step, which the
+    // server's next action can come before: let them go; one that locks locks again)
+    PC_BossBarsOff(b, a.act);
+    b->PcCutAction(a.act); // (and what else its scene had changed)
+    b->UnlockPlayer();
+    g_boss_net_change = true;
+    b->ChangeAction((short)a.act, 3, a.anim);
+    g_boss_net_change = false;
+    static int logged;
+    if (logged++ < 200) {
+        ps2_log("[combat] the server's boss: action %d%s", a.act, a.anim ? "" : " (its animation kept)");
+    }
+}
+
+static void boss_acts_frame()
+{
+    if (g_boss_acts.empty()) {
+        return;
+    }
+    ccBoss* b = (ccBoss*)boss_char();
+    if (b && b == g_boss_acts_of) {
+        if (PC_BossInAttackScene(b) && imoq_clock_ms() - g_boss_acts_at < 600) {
+            return;
+        }
+        for (const BossAct& a : g_boss_acts) {
+            boss_act_take(b, a);
+        }
+    }
+    g_boss_acts.clear();
+}
+
+// The server's and a copy's attacks end within a few ticks of each other. The server's next action first,
+// the copy never took its attack's last step, which switches the stage's light back and puts its bars
+// away (Gorre's spells, 2026-12-22): a moment for it to.
+static void boss_act(int act, int anim)
+{
+    ccBoss* b = (ccBoss*)boss_char();
+    if (!b) {
+        return;
+    }
+    if (g_boss_acts_of != b) {
+        g_boss_acts.clear();
+    }
+    if (g_boss_acts.empty() && !PC_BossInAttackScene(b)) {
+        boss_act_take(b, { act, anim });
+        return;
+    }
+    if (g_boss_acts.empty()) {
+        g_boss_acts_at = imoq_clock_ms();
+        g_boss_acts_of = b;
+    }
+    g_boss_acts.push_back({ act, anim });
+}
 
 bool PC_BossNetChange()
 {
@@ -1743,18 +1822,7 @@ void take_affects()
         }
         else if (t == kBossAct && id == kBossId) { // the server's boss changed its action: the copy plays it
             g_server_boss = boss_char();
-            if (ccBoss* b = (ccBoss*)boss_char()) {
-                // (an action that locked the players unlocks in its own later step, which the
-                // server's next action can come before: let them go; one that locks locks again)
-                b->UnlockPlayer();
-                g_boss_net_change = true;
-                b->ChangeAction((short)p0, 3, p1);
-                g_boss_net_change = false;
-                static int logged;
-                if (logged++ < 200) {
-                    ps2_log("[combat] the server's boss: action %d%s", p0, p1 ? "" : " (its animation kept)");
-                }
-            }
+            boss_act(p0, p1);
         }
         else if (t == kBossHint && id == kBossId) { // what the server's boss decided: the copy shows it
             if (ccBoss* b = (ccBoss*)boss_char()) {
@@ -1798,7 +1866,22 @@ void take_affects()
             ps2_log("[combat] the server's boss Data Drains Kite (stream %d)", p0 ? p0 : 20);
             if (ccMenu) {
                 ccMenu->streamNum = p0 ? p0 : 20; // (Skeith 20, Innis 42)
-                ccMenu->streamFlag = 1 << 0;
+                // Kite is put in the scenes the game puts its target in. Kyvia's and Corbenik's drain on
+                // everyone have no place for him: asked for one, the game halts (menu.cpp: ccThStrParty).
+                switch (ccMenu->streamNum) {
+                case 0x30: // kyvia01.cpp
+                case 0x49: // kyvia02.cpp
+                case 0x6C: // kyvia03.cpp
+                case 0x55: // kyvia04.cpp
+                case 0x6E:
+                case 0x6F:
+                case 88: // boss08_c.cpp
+                    ccMenu->streamFlag = 0;
+                    break;
+                default:
+                    ccMenu->streamFlag = 1 << 0;
+                    break;
+                }
                 ccMenu->openReqNum = kMenuOpenNoWindow | kMenuStream;
                 ccMenu->mode = 0;
                 ccMenu->firstTime = 1;
@@ -3123,6 +3206,7 @@ void send_ai()
 
 void PC_NetEnemiesFrame()
 {
+    boss_acts_frame();
     static int frame;
     frame++;
     boss_char(); // (logs a boss starting)
