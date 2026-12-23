@@ -23,6 +23,7 @@ SUI.MOD_ACTIONS = {
   { id = "toggle_items", name = "Show / hide the Inventory" },
   { id = "personal", name = "Open the Personal menu (own window)" },
   { id = "players", name = "Show / hide the Players window (online)" },
+  { id = "quests", name = "Show / hide the quest log" },
   { id = "config", name = "Open the configuration" },
   { id = "restart", name = "Restart the game (asks first)" },
   { id = "quit", name = "Quit the game (asks first)" },
@@ -178,6 +179,9 @@ SUI.DEFAULTS = {
     enabled = true, scale = 1.0, background = true, width = 300,
     auto = 1,   -- 1 choose each time, 2 always Need, 3 always Greed, 4 always Pass
   },
+  quests = {  -- the quest tracker and log (67_quests.lua)
+    enabled = true, scale = 1.0, background = true, width = 260, side = true, done_tasks = true, log_open = false,
+  },
   session = {  -- the session tracker (56_session.lua)
     enabled = false, scale = 1.0, background = true, width = 220, graph = true, sample = 10,
   },
@@ -243,7 +247,9 @@ SUI.DEFAULTS = {
     link_color = 0xff6cb4ff, youtube_color = 0xffff6060,
   },
   layout = { nudge = 1, preview = true, panel = true,
-    free_centre = {} },   -- [free window's ID] = { h, v }: centred across / down (58_grid.lua)
+    free_centre = {},   -- [free window's ID] = { h, v }: centred across / down (58_grid.lua)
+    locked = {},        -- [window ID] = true: its size and place locked (outside layout mode)
+    hidden = {} },      -- [free window's ID] = true: never shown (HUD windows use their own Show)
   grid = {  -- the layout grid (58_grid.lua)
     show = true, snap = false, size = 16, major = 4, center = true, preview = true,
     color = 0x28ffffff, major_color = 0x50ffffff, center_color = 0x70ffd040,
@@ -275,6 +281,7 @@ SUI.WINDOWS = {
   { key = "log",       title = "Aether Log",     name = "Combat log",           at = { 1, 1, 1, 1, -16, -16 }, resizable = true },
   { key = "warn",      title = "Aether Warnings", name = "Enemy warnings",      at = { 0.5, 0.16, 0.5, 0, 0, 0 } },
   { key = "session",   title = "Aether Session", name = "Session tracker",      at = { 0, 0, 0, 0, 16, 96 } },
+  { key = "quests",    title = "Aether Quests tracker", name = "Quest tracker", at = { 0, 0.16, 0, 0, 16, 0 } },
   { key = "pickups",   title = "Aether Pickups", name = "Pickup toasts",        at = { 0.5, 0.72, 0.5, 1, 0, 0 } },
   { key = "dialog",    title = "Aether Dialog",  name = "Dialog box",           at = { 0.5, 0.97, 0.5, 1, 0, 0 } },
   { key = "minimap",   title = "Aether Map",     name = "Minimap",              at = { 1, 0, 1, 0, -12, 36 } },
@@ -725,23 +732,49 @@ end
 -- moved only in layout mode, where the runtime keeps their places.
 -- Opens one; always call SUI.end_free after it.
 SUI.free_last = {}    -- [free window's ID] = { x, y, w, h }: where it was last drawn
-SUI.FREE_LAYOUT = {}  -- { id, title, name }: free windows the layout panel lists (40_menus.lua)
+SUI.free_seen = {}    -- [free window's ID] = the frame it was last drawn (to focus it as it appears)
+SUI.focus_hud = {}    -- [HUD window key] = true: give it the focus this frame (the loot window, from the pad)
 function SUI.free_id(title) return tostring(title):match("###(.+)$") or title end
+
+-- Every free window, for the layout panel's list: each file registers its
+-- own once, at load. `label` is what the list shows ("Window: Players",
+-- "Game menu: Shop"); opts: `group` ("Window" or "Game menu"), `centred`
+-- (kept in the middle unless the player says otherwise), `no_hide` (the
+-- configuration: hiding it would leave no way back), `fixed` (placed by
+-- something else: no position controls), `note` (a line under its controls).
+SUI.FREE_WINDOWS = {}   -- in registration order
+local free_by_id = {}
+function SUI.register_window(title, label, opts)
+  local id = SUI.free_id(title)
+  if free_by_id[id] then return free_by_id[id] end
+  local e = SUI.copy(opts or {})
+  e.id, e.title, e.label, e.group = id, title, label, e.group or "Window"
+  free_by_id[id] = e
+  SUI.FREE_WINDOWS[#SUI.FREE_WINDOWS + 1] = e
+  return e
+end
+function SUI.free_entry(id) return free_by_id[id] end
+
+-- A window's lock (size and place), by its ID: a HUD window's key, or a free
+-- window's ID. The runtime lets every window move in layout mode, locked or not.
+function SUI.locked(id) return settings.layout.locked[id] == true end
+-- Whether a free window is hidden (by title or ID): its file then doesn't draw it.
+function SUI.free_hidden(title) return settings.layout.hidden[SUI.free_id(title)] == true end
 local cleared = {}    -- [ID] = true: a centred window's runtime record dropped since layout mode
 function SUI.begin_free(base, opts)
   local id = SUI.free_id(base)
+  -- Centred across and/or down: set from the layout panel, or by default for
+  -- windows that ask for it (shops, saving, ...) until the player places them.
   local cen = settings.layout.free_centre[id]
-  if opts and opts.centred then
-    -- Always in the middle of the picture (shops, saving, ...): a place left
-    -- from layout mode is forgotten once it's over.
-    if ui.layout_mode() then cleared[id] = nil
-    else
-      if not cleared[id] then ui.clear_layout(base); cleared[id] = true end
-      local scr = game.screen
-      ui.set_next_window_pos(scr.x + scr.w / 2, scr.y + scr.h / 2, "always", 0.5, 0.5)
-    end
-  elseif cen and (cen.h or cen.v) and not ui.layout_mode() then
-    -- Centred from the layout panel: its middle on the picture's, across and/or down.
+  if cen == nil and opts and opts.centred then cen = { h = true, v = true } end
+  -- (demo mode's place for it, 98_demo.lua: its top-left corner)
+  local demo = SUI.demo_free and SUI.demo_free[id]
+  if ui.layout_mode() then cleared[id] = nil
+  elseif demo then ui.set_next_window_pos(demo[1], demo[2], "always")
+  elseif cen and (cen.h or cen.v) then
+    -- (a place left from layout mode is forgotten once it's over, so the
+    -- centring takes: the runtime's place would win otherwise)
+    if not cleared[id] then ui.clear_layout(base); cleared[id] = true end
     local scr, last = game.screen, SUI.free_last[id]
     local x, px = last and last[1] or scr.x, 0
     local y, py = last and last[2] or scr.y, 0
@@ -755,11 +788,20 @@ function SUI.begin_free(base, opts)
   local polished = SUI.polished() and not ui.layout_mode()
   opts = SUI.copy(opts or {})
   local on_close = opts.on_close
-  opts.centred, opts.on_close = nil, nil
+  -- Controller: a window takes the focus as it appears (so the pad lands in
+  -- it), and Aether's own closable windows take the pad while they're open
+  -- (21_controller.lua: input.navigate, Cancel closes the newest). Replaced
+  -- game menus get the pad from the runtime (`menu` keeps their focus).
+  local nav_close = on_close or opts.nav_close
+  local appearing = (SUI.free_seen[id] or -10) < SUI.frame_no - 1
+  SUI.free_seen[id] = SUI.frame_no
+  if appearing and not ui.layout_mode() then opts.focus = true end
+  if nav_close and not opts.menu and not ui.layout_mode() and SUI.nav_panel then SUI.nav_panel(id, nav_close, appearing) end
+  opts.centred, opts.on_close, opts.nav_close = nil, nil, nil
   if polished then opts.no_title = true end
-  -- Moved only in layout mode, like every Aether window (the runtime drops
-  -- no_move there).
-  opts.no_move = true
+  -- Dragged by any empty part, unless the player locked it (the runtime lets
+  -- every window move in layout mode, locked or not).
+  if SUI.locked(id) then opts.no_move, opts.no_resize = true, true end
   local open = ui.begin_window(base, opts)
   local wx, wy = ui.window_pos()
   local ww, wh = ui.window_size()
@@ -860,14 +902,17 @@ function SUI.window(key, inputs, body)
   local fixed = w.resizable and f.fixed_size
   local opts = {
     no_title = true, auto_resize = not fixed, no_collapse = true, no_scrollbar = true,
-    -- Moved and sized only in layout mode (the runtime drops these there).
-    no_move = true, no_resize = true,
+    -- Dragged by an empty part unless locked (click-through windows only
+    -- move in layout mode, where the runtime moves every window).
+    no_move = SUI.locked(key), no_resize = SUI.locked(key) or not fixed,
     -- (stepping aside for a game dialog: clicks go through to the game)
     no_background = not f.background, no_inputs = not inputs or SUI.dialog_fade,
     -- Drawn under the game's menus and dialogs, where the runtime can (request
     -- 23; runtimes without it ignore the option and draw on top as before).
     under_game_ui = true,
+    focus = SUI.focus_hud[key] or nil,
   }
+  SUI.focus_hud[key] = nil
   local ws = f.scale * wheel
   if fixed then
     local lh = select(2, ui.text_size("Ag"))
@@ -885,7 +930,11 @@ function SUI.window(key, inputs, body)
     local prev = SUI.last[w.title]
     local steady = (prev and prev[5] == SUI.frame_no - 1 and math.abs(prev[3] - ww) < 1 and math.abs(prev[4] - wh) < 1)
       and (prev[6] or 1) + 1 or 1
-    SUI.last[w.title] = { wx, wy, ww, wh, SUI.frame_no, steady }
+    -- (and how many it's stayed in place: a drag outside layout mode is taken
+    -- as over once the window has stayed put a while)
+    local still = (prev and prev[5] == SUI.frame_no - 1 and math.abs(prev[1] - wx) < 1 and math.abs(prev[2] - wy) < 1)
+      and (prev[7] or 1) + 1 or 1
+    SUI.last[w.title] = { wx, wy, ww, wh, SUI.frame_no, steady, still }
     -- Fonts already follow the UI scale; add the overall and window scales.
     ui.set_window_font_scale(g.font_scale * g.scale * ws)
     SUI.sx, SUI.sy = sc * ws * (f.scale_x or 1), sc * ws * (f.scale_y or 1)

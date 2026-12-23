@@ -47,6 +47,8 @@ end
 -- Narration (a message with no window, as Kite's thoughts after Helba): white
 -- lines centred on the picture, no box, a blinking page marker; a click
 -- anywhere goes on, as in the game.
+SUI.register_window("Aether Narration", "Narration (Kite's thoughts, over the whole picture)",
+  { fixed = true, no_hide = true, note = "Covers the picture while it shows: nothing to place." })
 local function narration(d)
   local f, g = settings.dialog, settings.global
   local scr = game.screen

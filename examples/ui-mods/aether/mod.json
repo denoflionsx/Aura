@@ -1,6 +1,6 @@
 {
   "name": "Aether",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "update": "https://dothack.online/mods/aether.json",
-  "notes": "Options, Save and the other game menus Aether draws are no longer nearly invisible while the game shows a help line for them."
+  "notes": "A quest tracker and quest log; a cleaner layout window listing every window once, with optional locks and a Shown tick to hide any window; full controller support (chords to open windows, D-pad in every window, Circle to close); a control strip over Aura's on-screen keyboard; Full replacement now takes every game menu, with a shared window for the rest; and names over every nearby player, not just the party."
 }

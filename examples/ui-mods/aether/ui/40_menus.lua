@@ -28,7 +28,16 @@ SUI.DEFAULTS.menus = {
 SUI.fill(settings, { menus = SUI.DEFAULTS.menus })
 
 local M = {}          -- [menu id] = { name, draw(sc, cur) }
-local function register(id, name, draw) M[id] = { name = name, draw = draw } end
+local function register(id, name, draw)
+  M[id] = { name = name, draw = draw }
+  -- (for the layout panel's list; the Personal menu goes where the player
+  -- puts it, the rest sit in the middle until placed)
+  SUI.register_window("Aether " .. name, name, { group = "Game menu", centred = id ~= "personal" })
+end
+-- A menu hidden in the layout panel is the game's own again.
+local function menu_hidden(id)
+  return M[id] ~= nil and SUI.free_hidden("Aether " .. M[id].name)
+end
 
 local function api() local m = _G.menu; return type(m) == "table" and m or nil end
 
@@ -165,9 +174,10 @@ local function stat_group(name)
   if n:find("^phys") then return 1 elseif n:find("^mag") then return 2 end
   return 3
 end
+SUI.register_window("Aether Item stats", "Item details")
 local function item_stats_window()
   local it = STATS.open
-  if not it then return end
+  if not it or SUI.free_hidden("Aether Item stats") then return end
   local info = item_info(it)
   local u = ui.scale()
   local keep = true
@@ -943,7 +953,9 @@ end)
 -- game's data directly; changes go through menu.act whenever the game would
 -- let its Personal menu open (game.personal_ready).
 SUI.own_personal = false
+SUI.register_window("Aether Personal", "Personal (own window, the Personal action)")
 local function own_personal()
+  if SUI.free_hidden("Aether Personal") then SUI.own_personal = false; return end
   local f = settings.menus
   local sc = ui.scale() * f.scale
   local dw, dh = ui.display_size()
@@ -1963,7 +1975,11 @@ local GENERIC_NAME = {
   tutorial = "Tutorial", stream = "Stream", other = "Menu",
 }
 -- Questions with pages of their own (request 61).
-local QUESTION_NAME = { invite = "Party invitation", trade_offer = "Trade offer", reset = "Return to the title", loot_roll = "Loot" }
+-- (since 2026-12-19 the party's questions have the id "party", a server
+-- character's words "npc", page "dialogue"; before, all were "personal")
+local QUESTION_NAME = { invite = "Party invitation", trade_offer = "Trade offer", reset = "Return to the title", loot_roll = "Loot",
+                        dialogue = "Talk" }
+SUI.register_window("Aether Menu", "Every other menu (one shared window)", { group = "Game menu", centred = true })
 local GENERIC = { name = "Menu", draw = function()
   -- (what's said is in the dialog box, apart from the choices)
   local cur = menu.current and menu.current()
@@ -1973,6 +1989,7 @@ end }
 local function generic_takes(cur)
   local f, m = settings.menus, api()
   if not (f.enabled and f.generic and cur and cur.id ~= SUI.menu_released) then return false end
+  if SUI.free_hidden("Aether Menu") then return false end
   -- (a menu Aether has a page for is its own; storage, saving and a full bag
   -- only while their data is there, and the generic list otherwise)
   if M[cur.id] and not (SUI.DATA_MENUS[cur.id] and not SUI.takes_screen(cur.id, cur.page)) then return false end
@@ -2027,7 +2044,7 @@ local function draw_menu(cur, generic)
   -- (every generic list shares one place: its name changes, its ID doesn't)
   local title = "Aether " .. entry.name .. (entry == GENERIC and "###Aether Menu" or "")
   if SUI.begin_free(title, { no_collapse = true, no_background = not f.background, auto_resize = fit,
-      centred = centred,
+      centred = centred, menu = true,
       on_close = (cur.id == "gate" or cur.id == "options") and function() local mm = api(); if mm and mm.back then mm.back() end end
         or nil }) then
     -- Dialog-like menus (a keeper's first screen, an NPC's choices): their
@@ -2057,15 +2074,11 @@ end
 -- size, so they can be placed before the menu is ever opened. (The other
 -- menus, shops, saving and the like, are always in the middle: not placed.)
 local LAYOUT_MENUS = { { "Aether Personal menu", 760, 500 }, { "Aether Personal", 760, 500 } }
-for _, m in ipairs(LAYOUT_MENUS) do
-  SUI.FREE_LAYOUT[#SUI.FREE_LAYOUT + 1] = { id = SUI.free_id(m[1]), title = m[1],
-    name = "Menu: " .. (m[1]:gsub("###.*$", ""):gsub("^Aether ", "")) }
-end
 local function layout_placeholders()
   local sc = ui.scale() * settings.menus.scale
   local dw, dh = ui.display_size()
   for i, m in ipairs(LAYOUT_MENUS) do
-    if not (m[1] == "Aether Personal" and SUI.own_personal) then
+    if not (m[1] == "Aether Personal" and SUI.own_personal) and not SUI.free_hidden(m[1]) then
       ui.set_next_window_pos(dw / 2 + (i - 1) * 24 * sc, dh / 2 + (i - 1) * 24 * sc, "first", 0.5, 0.5)
       -- (sized once, not to its contents: the menu shares this window, so a
       -- size dragged out here or on the menu is kept by both)
@@ -2096,11 +2109,19 @@ on("frame", function()
   -- Taken over only while it's open, and only on a screen Aether draws.
   for id in pairs(M) do
     hand_over(m, id, f.enabled and f.replace[id] and cur ~= nil and cur.id == id
-      and SUI.takes_screen(id, cur.page))
+      and SUI.takes_screen(id, cur.page) and not menu_hidden(id))
   end
   -- Any other menu that's a list of choices now: taken while it is.
   local generic = in_world and generic_takes(cur)
-  if generic then hand_over(m, cur.id, true); SUI.generic_id = cur.id
+  -- A question's closing moment ("party_end", "dialogue_end": its outcome,
+  -- no choices) stays held, drawn by nothing, so the game's window doesn't
+  -- flash up between the question and what comes next.
+  -- (and while menu.close() backs out through its pages: menu.current's
+  -- closing, newer runtimes; nothing drawn, so the pages don't flash past)
+  local closing = in_world and cur and (SUI.generic_id == cur.id or (f.enabled and M[cur.id] and f.replace[cur.id] and not menu_hidden(cur.id)))
+    and ((not generic and type(cur.page) == "string" and cur.page:find("_end$") ~= nil) or cur.raw.closing == true)
+  if closing then hand_over(m, cur.id, true)
+  elseif generic then hand_over(m, cur.id, true); SUI.generic_id = cur.id
   elseif SUI.generic_id then hand_over(m, SUI.generic_id, false); SUI.generic_id = nil end
   if not game.valid then return end
   if not cur or cur.id ~= SUI.menu_released then SUI.menu_released = nil end
@@ -2108,9 +2129,16 @@ on("frame", function()
   if not cur then last_id = nil; P.opened = false; S.opened = false; SUI.menu_replaced, SUI.menu_words_in_box = false, false; return end
   if cur.id ~= last_id then status.text = nil; S.armed = false end
   last_id = cur.id
-  local own = f.enabled and f.replace[cur.id] and M[cur.id] ~= nil and SUI.takes_screen(cur.id, cur.page)
-  SUI.menu_replaced = own or generic
-  if SUI.menu_replaced then draw_menu(cur, not own) end
+  local own = f.enabled and f.replace[cur.id] and M[cur.id] ~= nil and SUI.takes_screen(cur.id, cur.page) and not menu_hidden(cur.id)
+  SUI.menu_replaced = own or generic or closing
+  -- (always at full strength and taking clicks: a speaker's line while a
+  -- menu Aether draws is up still fades the HUD, but not the menu itself)
+  if (own or generic) and not closing then
+    local a, fade = SUI.alpha, SUI.dialog_fade
+    SUI.alpha, SUI.dialog_fade = 1, false
+    draw_menu(cur, not own)
+    SUI.alpha, SUI.dialog_fade = a, fade
+  end
 end)
 
 -- Settings page (registered by 90_settings.lua) ---------------------------------

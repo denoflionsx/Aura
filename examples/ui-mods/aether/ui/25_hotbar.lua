@@ -8,6 +8,7 @@
 -- anything else its name's first letters.
 
 local N = 10
+SUI.HOTBAR_N = N
 
 -- The new way (savedata + game.actions), or nil on an older runtime.
 local function own_bar() return input.use_skill ~= nil and type(savedata) == "table" end

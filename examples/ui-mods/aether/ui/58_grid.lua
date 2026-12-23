@@ -83,6 +83,9 @@ local function off_grid(win)
   -- (a window just shown, or still sizing itself, isn't where it'll be yet:
   -- its first frames after a restart would otherwise be kept as its place)
   if not r or r[5] ~= SUI.frame_no or (r[6] or 0) < 5 then return false end
+  -- (dragged outside layout mode: snapped once it has stayed put half a second,
+  -- not while the drag goes on)
+  if (r[7] or 0) < 30 then return false end
   local _, _, _, _, sx, sy = snapped(r[1], r[2], r[3], r[4])
   local pos = settings[win.key].pos
   local off_x = (pos.custom and pos.ch) and not centred(r, true) or (not (pos.custom and pos.ch) and math.abs(sx - r[1]) > 0.5)
@@ -239,76 +242,8 @@ on("frame", function()
   end
 end)
 
--- The Layout panel: in layout mode, exact controls for the window the mouse
--- was last over (or one picked from the list). The mouse wheel over a window
--- scales it evenly (the runtime's); this adds stretching across and down.
-local picked = nil
-
-layout_panel = function()
-  local E2 = SUI.edit
-  -- A window clicked in layout mode becomes the one shown; otherwise it stays
-  -- whatever the dropdown was last set to.
-  if SUI.layout_pick then picked, SUI.layout_pick = SUI.layout_pick, nil end
-  picked = picked or SUI.WINDOWS[1].key
-  local u = ui.scale()
-  local dw = ui.display_size()
-  ui.set_next_window_pos(dw / 2, 8 * u, "appearing", 0.5, 0)
-  if SUI.begin_free("Aether layout", { auto_resize = true, no_collapse = true }) then
-    -- The HUD's windows, then the menus' (free windows: "free:<id>").
-    local names, keys, idx = {}, {}, 1
-    for _, w in ipairs(SUI.WINDOWS) do names[#names + 1] = w.name; keys[#keys + 1] = w.key end
-    for _, e in ipairs(SUI.FREE_LAYOUT) do names[#names + 1] = e.name; keys[#keys + 1] = "free:" .. e.id end
-    for i, k in ipairs(keys) do if k == picked then idx = i end end
-    ui.set_next_item_width(220 * u)
-    local c, v = ui.combo("Window", idx, names); if c then picked = keys[v] end
-    ui.same_line(); ui.text_disabled("(or click one)")
-    local free_id = picked:match("^free:(.+)$")
-    if free_id then
-      local entry
-      for _, e in ipairs(SUI.FREE_LAYOUT) do if e.id == free_id then entry = e end end
-      local cen = settings.layout.free_centre[free_id]
-      if ui.button("Center") then SUI.centre_free(entry, true, true) end
-      ui.same_line(); if ui.button("Horizontal center") then SUI.centre_free(entry, true, false) end
-      ui.same_line(); if ui.button("Vertical center") then SUI.centre_free(entry, false, true) end
-      if cen and (cen.h or cen.v) then
-        ui.same_line()
-        if ui.small_button("Un-center") then settings.layout.free_centre[free_id] = nil end
-        ui.text_disabled(("Centred %s%s. It moves there as you leave layout mode (Ctrl+F6)."):format(
-          cen.h and "across" or "", (cen.h and cen.v) and " and down" or (cen.v and "down" or "")))
-      end
-      ui.text_disabled("Menu windows size themselves; their text size is on Game menus > Menu appearance.")
-      ui.text_disabled("Drag windows to move them. Ctrl+F6 when done.")
-      SUI.end_free()
-      return
-    end
-    local f = settings[picked]
-    local lo, hi = SUI.SCALE_MIN, SUI.SCALE_MAX
-    ui.set_next_item_width(200 * u); E2.sld(f, "scale", "Scale", lo, hi, "%.2f")
-    ui.set_next_item_width(200 * u); E2.sld(f, "scale_x", "Stretch across", lo, hi, "%.2f")
-    ui.set_next_item_width(200 * u); E2.sld(f, "scale_y", "Stretch down", lo, hi, "%.2f")
-    if SUI.WIN[picked].resizable then
-      E2.chk(f, "fixed_size", "Fixed size: drag its edges")
-      if ui.is_item_hovered() then ui.tooltip("The window keeps the size you drag it to; its lines fit the space.") end
-    end
-    if f.width and not f.fixed_size then ui.set_next_item_width(200 * u); E2.sldi(f, "width", "Width", 60, 1200) end
-    -- Centring: across, down, or both (taken as layout mode ends).
-    if ui.button("Center") then SUI.centre_window(picked, true, true) end
-    ui.same_line(); if ui.button("Horizontal center") then SUI.centre_window(picked, true, false) end
-    ui.same_line(); if ui.button("Vertical center") then SUI.centre_window(picked, false, true) end
-    local pos = f.pos
-    if pos and pos.custom and (pos.ch or pos.cv) then
-      ui.same_line()
-      if ui.small_button("Un-center") then pos.ch, pos.cv = nil, nil end
-      ui.text_disabled(("Centred %s%s. It moves there as you leave layout mode (Ctrl+F6)."):format(
-        pos.ch and "across" or "", (pos.ch and pos.cv) and " and down" or (pos.cv and "down" or "")))
-    end
-    if ui.button("Reset size") then f.scale, f.scale_x, f.scale_y = 1, 1, 1 end
-    ui.same_line()
-    E2.chk(settings.grid, "snap", "Snap to the grid")
-    ui.text_disabled("Drag windows to move them; the mouse wheel over one scales it. Ctrl+F6 when done.")
-  end
-  SUI.end_free()
-end
+-- (the Layout panel: 58_layout.lua)
+layout_panel = function() if SUI.layout_panel then SUI.layout_panel() end end
 
 function SUI.grid_page(g)
   chk(g, "show", "Show the grid in layout mode (Ctrl+F6)")

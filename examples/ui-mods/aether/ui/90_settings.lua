@@ -26,14 +26,16 @@ end
 -- Window presets: which Aether windows show and which vanilla parts hide.
 -- `on` lists the windows on (nil: each window's default).
 SUI.PRESETS = {
-  { name = "Full replacement", about = "Every window on, every vanilla part hidden.",
-    on = "all", hide = { party_panels = true, conditions = true, target = true, minimap = true, damage_numbers = true } },
+  { name = "Full replacement", about = "Every window on, every vanilla part hidden, every game menu Aether can draw replaced.",
+    on = "all", menus = "all",
+    hide = { party_panels = true, conditions = true, target = true, minimap = true, damage_numbers = true, enemy_bars = true } },
   { name = "Minimal", about = "Your frame, the target, the party and the hotbar; the game's map and numbers stay.",
     on = { player = true, target = true, party = true, hotbar = true, chat = true, warn = true },
     hide = { party_panels = true, conditions = true, target = true, minimap = false, damage_numbers = false } },
   { name = "Default mix", about = "The defaults.", on = nil, hide = nil },
-  { name = "Vanilla only", about = "Every window off; the game's HUD back.",
-    on = {}, hide = { party_panels = false, conditions = false, target = false, minimap = false, damage_numbers = false } },
+  { name = "Vanilla only", about = "Every window off; the game's HUD and menus back.",
+    on = {}, menus = "none",
+    hide = { party_panels = false, conditions = false, target = false, minimap = false, damage_numbers = false, enemy_bars = false } },
 }
 
 function SUI.apply_preset(i)
@@ -46,6 +48,28 @@ function SUI.apply_preset(i)
     settings[w.key].enabled = on
   end
   settings.hide = SUI.copy(p.hide or SUI.DEFAULTS.hide)
+  -- The game's menus: every one Aether can draw, on every screen, with the
+  -- generic window for the rest ("all"); the game's own ("none"); or the
+  -- defaults (nil).
+  local m = settings.menus
+  if p.menus == "all" then
+    m.enabled, m.generic = true, true
+    for id in pairs(m.replace) do m.replace[id] = true end
+    for _, scr in pairs(m.screens) do for k in pairs(scr) do scr[k] = true end end
+    settings.registration.enabled = true
+    -- (and none of them hidden in the layout panel)
+    for _, e in ipairs(SUI.FREE_WINDOWS) do
+      if e.group == "Game menu" then settings.layout.hidden[e.id] = nil end
+    end
+  elseif p.menus == "none" then
+    m.enabled = false
+    settings.registration.enabled = false
+  else
+    -- (which menus and screens only: the menus' look stays as set)
+    local d = SUI.DEFAULTS.menus
+    m.enabled, m.generic, m.replace, m.screens = d.enabled, d.generic, SUI.copy(d.replace), SUI.copy(d.screens)
+    settings.registration.enabled = SUI.DEFAULTS.registration.enabled
+  end
 end
 
 local function window_toggles()
@@ -235,6 +259,9 @@ section("Speech bubbles", "bubbles", function(f) SUI.bubbles_page(f) end)
 section("Registration", "registration", function(f) SUI.registration_page(f) end)
 section("Enemy warnings", "warn", function(f) SUI.warn_page(f) end)
 section("Session", "session", function(f) SUI.session_page(f) end)
+section("Quest tracker", "quests", function(f) SUI.quests_page(f) end)
+section("On-screen keyboard", "keyboard", function(f) SUI.keyboard_page(f) end)
+section("Controller", "pad", function(f) SUI.controller_page(f) end)
 section("Overhead", "overhead", function(f) SUI.overhead_page(f) end)
 section("Grid", "grid", function(f) SUI.grid_page(f) end)
 section("Minimap", "minimap", function(f) SUI.minimap_page(f) end)
@@ -471,6 +498,7 @@ function SUI.config_select(title)
 end
 local find = ""   -- the page search
 
+SUI.register_window("Aether configuration", "Configuration", { no_hide = true })
 function SUI.draw_config()
   if not SUI.config_open then return end
   local sc = ui.scale()
@@ -545,6 +573,7 @@ on("menu_bar", function()
   if ui.menu_item("Configuration...", nil, SUI.config_open) then SUI.config_open = not SUI.config_open end
   if SUI.testlist_menu then SUI.testlist_menu() end
   if SUI.attacks_menu then SUI.attacks_menu() end
+  if SUI.demo_menu then SUI.demo_menu() end
   local c, v = ui.menu_item("Show HUD", nil, settings.global.enabled)
   if c then settings.global.enabled = v end
   if ui.menu_item("Move windows", "Ctrl+F6", ui.layout_mode()) then

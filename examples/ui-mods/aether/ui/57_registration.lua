@@ -35,6 +35,8 @@ local function draw(ne)
     message(ne)
     ui.end_group()
     if stage == "info" and ne.waiting and ui.is_item_clicked(0) then act("name_next") end
+    -- (and a button, for the pad and keys)
+    if stage == "info" and ne.waiting and ui.button("Next##reg_next") then act("name_next") end
   elseif stage == "entry" then
     -- The name the screen is on, typed and entered; the other shown as it is.
     if R.on ~= ne.field then
@@ -81,12 +83,14 @@ local function draw(ne)
   if R.why then ui.text_colored(SUI.c(0xffff8060), tostring(R.why)) end
 end
 
+SUI.register_window("Aether Registration", "Registration (new game)", { group = "Game menu", centred = true })
 on("frame", function()
   local f = settings.registration
   local ne = game.name_entry
-  local mine = settings.global.enabled and f.enabled and ne ~= nil
+  local mine = settings.global.enabled and f.enabled and ne ~= nil and not SUI.free_hidden("Aether Registration")
   if mine then
-    if SUI.begin_free("Aether Registration", { no_collapse = true, auto_resize = true, centred = true }) then draw(ne) end
+    -- (the runtime gives the pad to this window while the game's screen is hidden)
+    if SUI.begin_free("Aether Registration", { no_collapse = true, auto_resize = true, centred = true, menu = true }) then draw(ne) end
     SUI.end_free()
     hud.hide("name_entry")
   else

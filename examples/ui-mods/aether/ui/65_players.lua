@@ -115,7 +115,9 @@ local function table_of(id, list)
   end
 end
 
+SUI.register_window("Aether Players", "Players (online)")
 on("frame", function()
+  if SUI.free_hidden("Aether Players") then settings.players.open = false end
   local f = settings.players
   if not f.open or not settings.global.enabled then return end
   local u = ui.scale()
