@@ -6,7 +6,8 @@
 -- the field transfer, the target list, Data Drain's, a menu's own page of choices such as a
 -- keeper's first page) by the window here: its question, its tabs (menu.page), its rows as the game
 -- shows them (greyed ones dimmed, the cursor's marked; an item row with its icon and the game's
--- text), Back (menu.back) and Close (menu.close). A page that is no list (a scene, a count the game
+-- text), Back (menu.back), Close (menu.close) and "Game's menu" (the game's own, this once:
+-- O.original). A page that is no list (a scene, a count the game
 -- asks for, a status page) goes back to the game's own menu after a moment, and the next list
 -- takes it again. The Personal menu, the Chaos Gate, Options and the tutorial have their own
 -- windows and settings (60_character, 65_options, 68_tutorial).
@@ -32,71 +33,73 @@ function O.menu_window(id, full)
   if not drawn or full then drawn = { id = id, full = full } end
 end
 
-local function choices_window(m, o)
-  local title = o.title and o.title ~= "" and o.title or NAMES[m.id] or m.id
-  local x, y = O.at(0.5, 0.3)
-  ui.set_next_window_pos(x, y, "appearing", 0.5, 0)
-  if O.begin("Menu: " .. m.id .. "###menu_choices", { no_collapse = true, auto_resize = true }) then
-    local s = O.s
-    O.header(title)
-    if o.from then ui.text_colored(O.C.dim, o.from .. " asks:") end
-    if o.question then
-      for line in (o.question .. "\n"):gmatch("(.-)\n") do
-        if line ~= "" then ui.text(line) end
-      end
-      ui.spacing()
-    end
-    if o.tabs and #o.tabs > 1 then
-      for i, name in ipairs(o.tabs) do
-        if i > 1 then ui.same_line() end
-        if O.button("##tab" .. i, name, 100 * s, 20 * s, o.page == i) and o.page ~= i then
-          local ok, why = menu.page(i)
-          if not ok then O.toast(title .. ": " .. why, O.C.bad) end
-        end
-      end
-      ui.separator()
-    end
-    for i, it in ipairs(o.items) do
-      ui.push_id(i)
-      if it.category then
-        O.icon_item(O.item_icon(it), 18 * s)
-        ui.same_line()
-      end
-      local label = it.label .. ((it.count or 1) > 1 and ("  x" .. it.count) or "") .. (i == o.current and "  (now)" or "")
-      if not it.enabled then ui.push_style_color("text", O.C.dim) end
-      if ui.selectable(label, o.selected == i) and it.enabled then
-        local ok, why = menu.choose(i)
-        if not ok then O.toast(title .. ": " .. why, O.C.bad) end
-      end
-      if not it.enabled then ui.pop_style_color() end
-      if it.category and ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
-      ui.pop_id()
-    end
-    ui.spacing()
-    if O.button("##back", "Back", 80 * s, 22 * s) then menu.back() end
-    ui.same_line()
-    if O.button("##close", "Close", 80 * s, 22 * s) then menu.close() end
+-- The open menu's choices o (menu.options), under its name (or name): the question, the tabs, the
+-- rows. As tall as its rows, tabs that turn keeping the height of a full page.
+function O.choices(m, o, name)
+  name = name or NAMES[m.id] or (o.title ~= "" and o.title) or m.id
+  local rows = math.min(o.tabs and #o.tabs > 1 and math.max(8, #o.items) or #o.items, 12)
+  local lines = {}
+  for line in ((o.question or "") .. "\n"):gmatch("(.-)\n") do
+    if line ~= "" then lines[#lines + 1] = line end
   end
-  O.finish()
+  -- What the game's box says about them ("Throw in the Goblin Cap?") goes on top of them: that box
+  -- isn't drawn under a menu's window (55_dialog.lua).
+  local d = game.dialog
+  if #lines == 0 and d and not d.speaker_key and d.kind ~= "narration" and not O.talking() then
+    for _, line in ipairs(d.full) do if line ~= "" then lines[#lines + 1] = line end end
+  end
+  local title = o.title ~= "" and o.title ~= name and o.title or nil
+  local tabs = o.tabs and #o.tabs > 1
+  local height = 26 + 20 + rows * O.ROW + 48 + #lines * 21 + (o.from and 21 or 0) + (tabs and 34 or title and 24 or 0) + (#lines > 0 and 6 or 0)
+  if O.sheet(name, tabs and 480 or 420, height, { id = "menu_choices" }) then
+    local s = O.s
+    if title and not tabs then O.header(title) end
+    if o.from then ui.text_colored(O.C.dim, o.from .. " asks:") end
+    for _, line in ipairs(lines) do ui.text(line) end
+    if #lines > 0 then ui.spacing() end
+    if tabs then
+      local want = O.tabs("choices", o.tabs, o.page or 1)
+      if want ~= o.page then O.step(name, menu.page(want)); O.list_top("choices") end
+      ui.dummy(1, 2 * s)
+    end
+    local w, h = O.room()
+    O.list("choices", o.items, w, math.max(rows * O.ROW * s, math.min(h, rows * O.ROW * s)), function(it, i, inner)
+      local locked = it.category and O.locked(it)
+      local clicked, cut = O.row("##choice", inner, {
+        icon = it.category and O.item_icon(it) or nil, label = it.label, dim = not it.enabled or locked,
+        note = locked and "locked" or i == o.current and "now" or (it.count or 1) > 1 and ("x" .. it.count) or nil,
+        note_color = i == o.current and settings.accent or nil, selected = o.selected == i,
+      })
+      if it.category and ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) elseif cut then ui.tooltip(it.label) end
+      if clicked and it.enabled and not locked then O.step(name, menu.choose(i)) end
+      return false
+    end)
+    O.menu_footer(m.id)
+  end
+  O.sheet_end()
 end
 
 -- (After the other files' frame handlers: they say what they drew first.)
 on("frame", function()
   local m = O.in_world() and menu.current() or nil
   local want = nil
-  if settings.replace_menus and m and not OWN[m.id] then
-    local o = not (drawn and drawn.full) and menu.options() or nil
-    if o and o.items and #o.items > 0 then
-      choices_window(m, o)
-      want = m.id
+  if settings.replace_menus and m and not OWN[m.id] and O.original ~= m.id then
+    if m.closing then
+      want = held == m.id and held or nil -- (it backs out hidden)
     elseif drawn and drawn.id == m.id then
       want = m.id
+    elseif not O.talking() then
+      local o = menu.options()
+      if o and o.items and #o.items > 0 then
+        O.choices(m, o)
+        want = m.id
+      end
     end
   end
   drawn = nil
   if want then
     unlisted = 0
-  elseif held and m and m.id == held then
+  elseif held and m and m.id == held and O.original ~= held and not O.talking() then
     unlisted = unlisted + 1
     if unlisted <= GRACE then want = held end -- (a page between two lists)
   end

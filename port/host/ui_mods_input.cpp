@@ -184,7 +184,9 @@ void Press_Buttons(unsigned bits)
     }
 }
 
-// Only tutorial steps pass a button through to the hidden game menu.
+// Only tutorial steps pass a button through to the hidden game menu: the one the step waits for, and
+// OK while it talks (its words go on). A mod's window that takes the pad there (input.navigate) has
+// OK for the row or button it's on instead.
 uint16_t Menu_Press(uint16_t down)
 {
     if (!down) {
@@ -204,12 +206,25 @@ uint16_t Menu_Press(uint16_t down)
     }
     down &= ~cancel;
     const uint16_t confirm = wire_bits(state.pad_assign[5]);
+    if (state.tutorial_step == 0) {
+        return down & confirm;
+    }
+    const auto* window = navigation_mod(true);
+    if (window && window->focused && (state.tutorial_step == 2 || state.tutorial_button == 3)) {
+        return 0;
+    }
     if (state.tutorial_step == 2 && (down & confirm)) {
         imoq_ui_action action {};
         action.kind = IMOQ_ACT_TUTORIAL;
         ps2::menu_act_queue(action);
     }
     if (state.tutorial_step == 1) {
+        if (state.tutorial_button == 0) {
+            return down & wire_bits(state.pad_assign[1]);
+        }
+        if (state.tutorial_button == 1) {
+            return down & wire_bits(state.pad_assign[2]);
+        }
         if (state.tutorial_button == 2) {
             return down & wire_bits(state.pad_assign[0]);
         }

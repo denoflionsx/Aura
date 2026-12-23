@@ -22103,7 +22103,8 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
         // enemy group, what Battle Level is the highest of. From the gate's first page only. 0 when done.
         int PC_UiGatePreview(int w0, int w1, int w2, int* level, int* element, int* prot, int* story, short enemies[3])
         {
-            if (!ccMenu || ccMenu->CheckMenuType() != 28 || !worldman || !worldman->wordparam || !game || !saveData) {
+            int t = ccMenu ? ccMenu->CheckMenuType() : -1; // (the gate's first page, or the tutorial's gate)
+            if ((t != 28 && t != 78 && t != 79) || !worldman || !worldman->wordparam || !game || !saveData) {
                 return -1;
             }
             if (w0 < 0 || w1 < 0 || w2 < 0 || !worldman->GetWordParamPtr(w0) || !worldman->GetWordParamPtr(w1) || !worldman->GetWordParamPtr(w2)) {

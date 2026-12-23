@@ -29,8 +29,10 @@ local PARTS = {
 -- The windows whose places the player may have moved, by title (for "put it back").
 local WINDOWS = {
   "Obsidian: player", "Obsidian: target", "Obsidian: party", "Obsidian: enemies", "Obsidian: map",
-  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat", "Obsidian: quests",
+  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat", "Obsidian: quests", "Obsidian: dialog##box",
 }
+local MENUS = { "Character", "Merchant", "Storage", "Save", "Bag full", "Chaos Gate", "Options", "Trade", "Present", "Grunty",
+  "Springs of Myst", "Quests", "Town traders" }
 
 -- Hotkeys for the windows (taken only where the game, the overlay and other mods leave the key).
 local HOTKEYS = { { "character", "Obsidian: Character", "P" }, { "bags", "Obsidian: Bags", "B" }, { "log", "Obsidian: Combat log", "U" }, { "quests", "Obsidian: Quest log", "O" }, { "traders", "Obsidian: Town traders", "N" } }
@@ -38,7 +40,7 @@ for _, h in ipairs(HOTKEYS) do
   local key, why = input.bind(h[1], h[2], h[3])
   if not key then log(h[2] .. ": no hotkey (" .. why .. ")") end
 end
-on("hotkey", function(id) O.open[id] = not O.open[id] end)
+on("hotkey", function(id) if O.open[id] ~= nil then O.show(id) end end)
 local capturing = nil -- the hotkey whose new key is awaited (input.capture_key)
 
 local function check(key, label)
@@ -183,11 +185,13 @@ function O.settings_ui()
     if ui.button(ui.layout_mode() and "Done moving" or "Move windows") then ui.set_layout_mode(not ui.layout_mode()) end
     ui.text_disabled("Put a window back where Obsidian places it:")
     for _, w in ipairs(WINDOWS) do
-      local short = w:gsub("^Obsidian: ", "")
+      local short = w:gsub("^Obsidian: ", ""):gsub("##.*", "")
       if ui.small_button(short) then ui.clear_layout(w) end
       ui.same_line()
     end
-    ui.new_line()
+    if ui.small_button("menus") then
+      for _, w in ipairs(MENUS) do ui.clear_layout(w .. "##menu") end
+    end
   end
 
   if ui.collapsing_header("What the game shows") then
@@ -288,7 +292,7 @@ function O.menu_bar_ui()
   local function toggle(label, t, key)
     local hk = t == O.open and input.hotkey(key) or ""
     local c, v = ui.menu_item(label, hk ~= "" and hk or nil, t[key])
-    if c then t[key] = v end
+    if c then if t == O.open then O.show(key) else t[key] = v end end
   end
   toggle("Character", O.open, "character")
   toggle("Bags", O.open, "bags")

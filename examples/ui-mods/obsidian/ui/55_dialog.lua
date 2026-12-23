@@ -1,7 +1,7 @@
 -- The message window in Obsidian's look: stands in for the game's (hud.hide "message_window") with
 -- what it says (game.dialog: the text as it types, the speaker, their face when they're in the
 -- party, a question's choices). A click on it is OK (dialog.next: finishes the typing, the next
--- page, closes it); a question's choices are buttons (dialog.choose). The game's own OK still
+-- page, closes it); a question's choices are rows (dialog.choose). The game's own OK still
 -- works. In event scenes too, as subtitles, unless that's turned off. Where the game hasn't given
 -- the words (none yet), its own window shows. Narration (Kite's thoughts over black, no window: kind
 -- "narration") shows as the game shows it, centred white lines with a page marker, in Obsidian's
@@ -29,63 +29,55 @@ local function portrait_of(d)
   return O.portrait(c)
 end
 
+-- One size and place whatever is said (three lines, as the game's box; longer pages grow it upwards).
+local WIDTH = 640
 local function dialog_window(d)
-  local title = "Obsidian: dialog"
-  local sc = game.screen
+  local title = "Obsidian: dialog##box"
+  local k = O.k(title) * math.max(1, math.min(game.screen.w / 1600, game.screen.h / 900) / ui.scale())
+  local p = portrait_of(d)
+  local face = p and 76 or 0
+  local rows = math.max(3, #d.full)
+  local head = (d.speaker or d.kind == "notice") and 24 or 0
+  local height = 24 + math.max(head + rows * 22, face) + (d.choices and #d.choices * O.ROW + 4 or 0)
   local x, y = O.at(0.5, 0.86)
-  ui.set_next_window_pos(x, y, "first", 0.5, 1)
-  ui.set_next_window_size(560 * O.k(title), 0, "first")
-  if O.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true }, 16) then
+  ui.set_next_window_pos(x - WIDTH * k / 2, y - height * k, "always")
+  ui.set_next_window_size(WIDTH * k, height * k, "always")
+  if O.begin(title, { no_title = true, no_resize = true, no_scroll = true, no_saved = true }, 16, 12, k) then
     local s = O.s
     local dl = ui.draw_list()
-    local p = portrait_of(d)
+    local wx, wy = ui.window_pos()
+    local left, top = wx + 12 * s, wy + 12 * s
     if p then
-      local px, py = ui.cursor_screen_pos()
-      local size = 64 * s
-      ui.dummy(size, size)
-      O.panel(dl, px, py, px + size, py + size)
-      dl:game_image(p.file, p.texture, px + 2, py + 2, px + size - 2, py + size - 2, nil, p.u0, p.v0, p.u1, p.v1)
-      ui.same_line()
+      O.panel(dl, left, top, left + face * s, top + face * s)
+      dl:game_image(p.file, p.texture, left + 2, top + 2, left + face * s - 2, top + face * s - 2, nil, p.u0, p.v0, p.u1, p.v1)
+      left = left + (face + 14) * s
     end
-    ui.begin_group()
-    if d.speaker then
-      ui.push_font(settings.font, 15 * s)
-      ui.text_colored(settings.accent, d.speaker)
-      ui.pop_font()
-    elseif d.kind == "notice" then
-      ui.text_colored(O.C.dim, "Notice")
+    if head > 0 then
+      O.text(dl, left, top - 2 * s, d.speaker and settings.accent or O.C.dim, d.speaker or "Notice", 16)
+      top = top + head * s
     end
-    -- The text as typed, each line as wide as its whole (so the window doesn't grow while it types).
-    local tx, ty = ui.cursor_screen_pos()
-    local lh = 20 * s
-    local widest = 0
+    -- The text as typed; a line too wide for the box is drawn smaller.
+    local room = wx + (WIDTH - 12) * s - left
     for i, full in ipairs(d.full) do
-      widest = math.max(widest, ui.text_size(words(full)))
-      O.text(dl, tx, ty + (i - 1) * lh, O.C.text, words(d.text[i] or ""), 16)
-    end
-    local area_w = math.max(widest, 360 * s)
-    local area_h = math.max(3, #d.full) * lh -- (three lines always, as the game's box: it doesn't jump)
-    -- The click that goes on: over the text (the player's click: dialog.next).
-    if ui.invisible_button("##next", area_w, area_h) then
-      local ok, why = dialog.next()
-      if not ok then O.toast("Dialog: " .. why, O.C.bad) end
-    end
-    if ui.is_item_hovered() and d.waiting then ui.tooltip("Click to go on") end
-    -- Waiting for OK: a blinking marker at the end.
-    if d.waiting and not d.choices and math.floor(ui.time() * 2.5) % 2 == 0 then
-      local mx, my = tx + area_w - 10 * s, ty + area_h - 4 * s
-      dl:triangle_filled(mx - 6 * s, my - 8 * s, mx + 6 * s, my - 8 * s, mx, my, settings.accent)
+      local size = 16 * math.min(1, room / math.max(1, ui.text_size(words(full)) * 16 * s / ui.font_size()))
+      O.text(dl, left, top + (i - 1) * 22 * s, O.C.text, words(d.text[i] or ""), size)
     end
     if d.choices then
+      ui.set_cursor_pos(left - wx, top - wy + rows * 22 * s + 2 * s)
       for i, c in ipairs(d.choices) do
-        if i > 1 then ui.same_line() end
-        if O.button("##choice" .. i, c, 110 * s, 24 * s, i == d.selected) then
-          local ok, why = dialog.choose(i)
-          if not ok then O.toast("Dialog: " .. why, O.C.bad) end
-        end
+        ui.set_cursor_pos(left - wx, top - wy + rows * 22 * s + 2 * s + (i - 1) * O.ROW * s)
+        if O.row("##choice" .. i, room, { label = c, selected = i == d.selected }) then O.step("Dialog", dialog.choose(i)) end
       end
+    else
+      -- Waiting for OK: a blinking marker at the end.
+      if d.waiting and math.floor(ui.time() * 2.5) % 2 == 0 then
+        local mx, my = wx + (WIDTH - 20) * s, wy + (height - 9) * s
+        dl:triangle_filled(mx - 6 * s, my - 8 * s, mx + 6 * s, my - 8 * s, mx, my, settings.accent)
+      end
+      -- The click that goes on: anywhere on the box (the player's click: dialog.next).
+      ui.set_cursor_pos(0, 0)
+      if ui.invisible_button("##next", WIDTH * s, height * s) then O.step("Dialog", dialog.next()) end
     end
-    ui.end_group()
   end
   O.finish()
 end
@@ -120,12 +112,23 @@ local function narration(d)
   O.finish()
 end
 
+local help = nil -- the line a menu's window covers
+
 on("frame", function()
   local d = wanted()
-  if d then
-    hud.hide("message_window")
-    if d.kind == "narration" then narration(d) else dialog_window(d) end
-  else
-    hud.show("message_window")
+  if not d then
+    help = nil
+    -- (a menu's window is up: its help line's empty box isn't wanted either)
+    if O.covered() then hud.hide("message_window") else hud.show("message_window") end
+    return
   end
+  hud.hide("message_window")
+  -- (a question's own window, 73_questions, has the words of the notice under it)
+  if d.kind ~= "narration" and O.asking(menu.current()) then return end
+  -- A menu's own help line ("Select a skill that can be used.") uses the same box: with a window of
+  -- this mod's in the menu's place it says nothing the window doesn't, and isn't left behind for a
+  -- moment as the menu goes.
+  if not game.tutorial and not O.talking() and not d.speaker_key and (O.covered() or help and d.full[1] == help) then help = d.full[1] return end
+  help = nil
+  if d.kind == "narration" then narration(d) else dialog_window(d) end
 end)

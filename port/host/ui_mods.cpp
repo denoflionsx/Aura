@@ -2342,6 +2342,53 @@ end)
         check(!imoq_menu_hidden(21), "unloading releases unopened menus");
         sources = saved_sources;
     }
+    // A replaced tutorial: the button each step waits for reaches the game, OK moves its words on, and
+    // OK is a mod's window's while it takes the pad (input.navigate).
+    {
+        static imoq_ui_state lesson;
+        std::memset(&lesson, 0, sizeof lesson);
+        lesson.valid = 1;
+        lesson.menu_type = lesson.menu_root = 75;
+        lesson.menu_parent = -1;
+        lesson.pad_assign[1] = 0x10; // triangle
+        lesson.pad_assign[2] = 0x80; // square
+        lesson.pad_assign[5] = 0x40; // cross
+        lesson.pad_assign[6] = 0x20;
+        g_test_state = &lesson;
+        sources = { Source { "lesson", { { "ui/l.lua", "local n = 0\n"
+                                                       "on('frame', function()\n"
+                                                       "  n = n + 1\n"
+                                                       "  if n == 1 then menu.replace('tutorial') end\n"
+                                                       "  if n < 12 then return end\n"
+                                                       "  input.navigate()\n"
+                                                       "  if ui.begin_window('L', { menu = true, focus = n == 12, no_saved = true }) then ui.button('row') end\n"
+                                                       "  ui.end_window()\n"
+                                                       "end)\n" } } } };
+        request_reload();
+        run_frames(2);
+        ps2::PadState pad;
+        auto reaches = [&](int step, int button, uint16_t press) {
+            lesson.tutorial_step = static_cast<short>(step);
+            lesson.tutorial_button = static_cast<short>(button);
+            run_frames(1); // (the state is taken once a frame)
+            Filter_Pad(pad, pad.buttons = 0, false);
+            pad.buttons = press;
+            Filter_Pad(pad, press, false);
+            return pad.buttons == press;
+        };
+        check(menu_takes_pad(), "a replaced tutorial takes the pad");
+        check(reaches(1, 0, ps2::PAD_TRIANGLE), "a replaced tutorial gets the Personal button it asks for");
+        check(reaches(1, 1, ps2::PAD_SQUARE), "a replaced tutorial gets the chat button it asks for");
+        check(!reaches(1, 0, ps2::PAD_CROSS), "a replaced tutorial doesn't get a button it doesn't ask for");
+        check(reaches(0, 3, ps2::PAD_CROSS) && !reaches(0, 3, ps2::PAD_TRIANGLE) && reaches(1, 3, ps2::PAD_CROSS), "OK moves the lesson on");
+        run_frames(8);
+        check(!reaches(1, 3, ps2::PAD_CROSS), "OK is the window's while it takes the pad");
+        check(reaches(0, 3, ps2::PAD_CROSS), "OK still moves the lesson's words on under a window");
+        check(reaches(1, 0, ps2::PAD_TRIANGLE), "the Personal button still reaches the lesson under a window");
+        Filter_Pad(pad, pad.buttons = 0, false);
+        g_test_state = nullptr;
+        sources = saved_sources;
+    }
     // Issue #2, section 13: menu.act.
     {
         static imoq_ui_state ast;

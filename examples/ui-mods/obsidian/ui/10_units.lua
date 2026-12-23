@@ -344,6 +344,7 @@ end
 on("frame", function()
   if not O.in_world() then return end
   hide_parts()
+  if O.hud_aside() and not ui.layout_mode() then return end -- (a window over them)
   if settings.player and game.player then player_frame() end
   if settings.target then target_frame() end
   if settings.party then party_frames() end

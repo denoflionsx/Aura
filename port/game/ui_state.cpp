@@ -1421,7 +1421,7 @@ void game_ui_state(imoq_ui_state* s)
         s->shop_count = (short)PC_ShopItems(s->shop_items, &kind);
         s->shop_kind = (short)kind;
     }
-    if ((s->menu_root == 28 || s->menu_type == 28) && worldman) { // the Chaos Gate
+    if ((s->menu_root == 28 || s->menu_type == 28 || s->menu_type == 78 || s->menu_type == 79) && worldman) { // the Chaos Gate, and the tutorial's
         fill_gate_cached(s);
     }
     const signed short* assign = &saveData->assignPADaction; // (eleven shorts in a row, to assignPADcamMode)
@@ -1614,6 +1614,9 @@ void game_ui_state(imoq_ui_state* s)
         s->tutorial_button = (short)button;
         s->tutorial_row = (short)row;
         s->tutorial_page = (short)page;
+        // The gate lesson (GtNewMenuT): the word it's on, 1-3, then 4 with all three picked.
+        int p = s->menu_type == 79 && ccMenu ? ccMenu->proccess : -1;
+        s->tutorial_word = (short)(p < 0 ? 0 : p < 4 ? 1 : p < 6 ? 2 : p < 8 ? 3 : 4);
     }
     // The save screen's card choice (request 41): RecordMenu's step 2.
     s->save_cards_open = 0;

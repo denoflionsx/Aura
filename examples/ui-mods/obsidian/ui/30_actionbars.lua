@@ -284,7 +284,7 @@ on("frame", function()
   -- but stays, greyed, while the Character or Bags window is open, to drag skills and items onto
   -- (a town's included).
   if game.actions then
-    if game.actions.active or ui.layout_mode() or O.open.character or O.open.bags then hotbar_window() end
+    if game.actions.active or ui.layout_mode() or O.open.character or O.open.bags or m then hotbar_window() end
   else
     skill_bar()
   end

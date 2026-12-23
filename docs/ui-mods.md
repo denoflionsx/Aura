@@ -350,8 +350,8 @@ Files: `draw.lua` (bars, text with a shadow, condition tags, colours), `frames.l
 
 `examples/ui-mods/obsidian` is a whole HUD in the spirit of WoW's interface replacements, and a tour
 of the API: unit frames, a minimap from the game's picture, the action bar with drag and drop, a
-data bar, bags, a character window in place of the Personal menu, a merchant's window, a Chaos Gate
-panel, floating combat text, nameplates, a damage meter, toasts, a chat window and a full settings
+data bar, bags, windows in place of the game's menus (character, Chaos Gate, shops, storage, trades and
+the rest, all on one frame, `ui/05_sheet.lua`), floating combat text, nameplates, a damage meter, toasts, a chat window and a full settings
 window. Its icons and interface textures are drawn by its own `tools/make_icons.py` (pure Python)
 into one atlas. Its README maps each part to the calls it uses.
 

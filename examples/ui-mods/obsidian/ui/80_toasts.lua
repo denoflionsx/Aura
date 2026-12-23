@@ -42,11 +42,12 @@ on("area", function(place)
 end)
 
 local DONE = {
-  use_item = "Used", use_skill = "Cast", equip = "Equipped", discard = "Thrown away", buy = "Bought", sell = "Sold",
+  use_item = "Used", use_skill = "Cast", equip = "Equipped", discard = "Thrown away",
+  present = "Given", trade = "Traded",
 }
 
 on("menu_act", function(ev)
-  if ev.ok then O.toast(DONE[ev.action] or ev.action, O.C.good) end
+  if ev.ok and DONE[ev.action] then O.toast(DONE[ev.action], O.C.good) end
 end)
 
 local function draw_zone(dl)
@@ -133,7 +134,11 @@ end
 on("frame", function()
   if not O.in_world() then return end
   local dl = ui.draw_list("foreground")
-  if zone then draw_zone(dl) end
+  if zone and not O.covered() then draw_zone(dl) end
   if levelup then draw_levelup(dl) end
-  if #O.toasts > 0 then draw_toasts(dl) end
+  if game.tutorial and O.covered() then -- (over a lesson's tabs: they wait for it)
+    for _, one in ipairs(O.toasts) do one.t = one.t + ui.delta_time() end
+  elseif #O.toasts > 0 then
+    draw_toasts(dl)
+  end
 end)

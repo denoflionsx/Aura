@@ -250,7 +250,7 @@ void push_shop_gate(lua_State* L, const imoq_ui_state& s)
         lua_setfield(L, -2, "items");
         lua_setfield(L, -2, "shop");
     }
-    if (s.menu_type >= 0 && (s.menu_root == 28 || s.menu_type == 28)) {
+    if (s.menu_type >= 0 && (s.menu_root == 28 || s.menu_type == 28 || s.menu_type == 78 || s.menu_type == 79)) {
         static const char* servers[] = { "Delta", "Theta", "Lambda", "Sigma", "Omega" };
         lua_createtable(L, 0, 7);
         set_int(L, "server", s.gate_server);
@@ -1243,6 +1243,9 @@ void set_game_table(lua_State* L, const imoq_ui_state* s)
             static const char* const kButtons[4] = { "personal", "chat", "action", "ok" };
             lua_createtable(L, 0, 4);
             set_str(L, "step", s->tutorial_step == 1 ? "press" : s->tutorial_step == 2 ? "choose" : "wait");
+            if (s->tutorial_word) {
+                set_int(L, "word", s->tutorial_word);
+            }
             if (s->tutorial_step == 1) {
                 set_str(L, "button", kButtons[s->tutorial_button >= 0 && s->tutorial_button < 4 ? s->tutorial_button : 3]);
             }
