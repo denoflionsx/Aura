@@ -1,0 +1,208 @@
+# Builds the packages of a release (docs/building.md, "Releases by GitHub"). Run by hand on online
+# with a version, it leaves a draft release for a person to test and publish. A push to
+# github-releases, or a run without a version, only builds: the packages are the run's files.
+# Not here: the play test (it needs game data) and the Android app (it needs the release key).
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, like v2026.12.22 (empty: only build)"
+        required: false
+        type: string
+  push:
+    branches: [github-releases]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  # All as in docs/building.md; the first also in ci.yml
+  SLANG_VERSION: 2026.22.1
+  FFMPEG_TAG: n7.1.6
+  FFMPEG_COMMIT: bfc1195a2bc9b3d88cd4d1fddfb23193a6ef08ee
+  PARALLEL_GS_COMMIT: e687f142dfdbe5ce43539528a45496023f74fa2d
+  SUBMODULES: >-
+    IMOQ_Decomp third_party/SDL third_party/imgui third_party/lua third_party/miniz third_party/volk
+    third_party/Vulkan-Headers third_party/VulkanMemoryAllocator
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    name: Version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the version and branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ -n $VERSION ]] || exit 0
+          [[ $VERSION =~ ^v20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]+)?$ ]] || { echo "::error::A version looks like v2026.12.22 or v2026.12.22.2"; exit 1; }
+          [[ $GITHUB_REF == refs/heads/online ]] || { echo "::error::Releases are built from online"; exit 1; }
+          if gh api "repos/$GH_REPO/git/ref/tags/$VERSION" > /dev/null 2>&1; then
+              echo "::error::$VERSION exists already"; exit 1
+          fi
+
+  package:
+    name: ${{ matrix.target }}
+    needs: check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false # (each platform's result, even when another fails)
+      matrix:
+        target: [windows-x64, windows-arm64, linux-x64, linux-arm64]
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # (without a version, packages are named from the tags)
+          persist-credentials: false
+      - name: Submodules
+        run: git submodule update --init --depth 1 $SUBMODULES
+      - name: Name the version
+        if: env.VERSION != ''
+        run: git tag "$VERSION" # (here only: publishing the draft makes the real one)
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm ninja-build pkg-config
+      - uses: ./.github/actions/slang
+        with:
+          version: ${{ env.SLANG_VERSION }}
+      - name: Sysroots and compiler
+        run: |
+          # (x64 for every target: Rust's build tools run on this machine)
+          bash tools/fetch_linux_sysroot.sh x64
+          case $TARGET in
+              linux-arm64) bash tools/fetch_linux_sysroot.sh arm64 ;;
+              windows-*) sh tools/fetch_toolchain.sh ;;
+          esac
+          sh tools/fetch_rust.sh
+      - name: FFmpeg
+        run: |
+          git clone --quiet --depth 1 --branch "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg third_party/ffmpeg
+          test "$(git -C third_party/ffmpeg rev-parse HEAD)" = "$FFMPEG_COMMIT"
+          bash tools/build_ffmpeg.sh "$TARGET"
+      - name: paraLLEl-GS
+        run: |
+          git clone --quiet https://github.com/Arntzen-Software/parallel-gs third_party/parallel-gs
+          git -C third_party/parallel-gs checkout --quiet --detach "$PARALLEL_GS_COMMIT"
+          git -C third_party/parallel-gs submodule --quiet update --init --recursive
+          bash tools/patches/apply.sh
+      - name: Game and Studio
+        run: python3 -I tools/package.py "$TARGET" --out "parts/$TARGET" --symbols symbols
+      - name: Server
+        run: python3 -I tools/package.py "$TARGET" --server --no-build --out "parts/$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.target }}
+          path: parts
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.target, 'windows-')
+        with:
+          name: symbols-${{ matrix.target }}
+          path: symbols
+          if-no-files-found: error
+
+  web:
+    name: Browser player
+    needs: check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Submodules
+        run: git submodule update --init --depth 1 $SUBMODULES
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+      - uses: ./.github/actions/slang
+        with:
+          version: ${{ env.SLANG_VERSION }}
+      - name: Emscripten
+        run: |
+          bash tools/fetch_emsdk.sh
+          bash tools/fetch_emdawnwebgpu.sh
+      - name: Build
+        run: |
+          source tools/emsdk/emsdk_env.sh
+          cmake --preset web-release -DIMOQ_SLANGC="$(command -v slangc)" -DIMOQ_TEST_SWITCHES=OFF
+          cmake --build --preset web-release
+      - name: Emscripten's licenses (for the website, in the last job)
+        run: |
+          mkdir -p build/web-release/emsdk
+          out=$PWD/build/web-release/emsdk
+          cd tools/emsdk
+          dawn=upstream/emscripten/cache/ports/emdawnwebgpu/emdawnwebgpu_pkg
+          cp --parents upstream/emscripten/LICENSE $dawn/webgpu/src/LICENSE $dawn/webgpu_cpp/LICENSE "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: |
+            build/web-release/index.html
+            build/web-release/*.js
+            build/web-release/imoq.wasm
+            build/web-release/*.symbols
+            build/web-release/emsdk
+          if-no-files-found: error
+
+  join:
+    name: Release
+    needs: [package, web]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # (the draft)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Submodules (their licenses)
+        run: git submodule update --init --depth 1 $SUBMODULES
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: build/web-release
+      - name: Join the packages and build the website
+        run: |
+          export EMSDK=$PWD/build/web-release/emsdk
+          if [[ -n $VERSION ]]; then git tag "$VERSION"; fi
+          python3 -I tools/release.py --join parts --no-smoke --no-android --out release
+          python3 -I tools/release_notes.py release | tee notes.md >> "$GITHUB_STEP_SUMMARY"
+          cd release
+          sha256sum -- *.zip *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release
+          compression-level: 0
+          include-hidden-files: true
+      - name: Draft release
+        if: env.VERSION != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "Aura ${VERSION#v}" --notes-file notes.md \
+              release/*.zip release/*.tar.gz release/SHA256SUMS
