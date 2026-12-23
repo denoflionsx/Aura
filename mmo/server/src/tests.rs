@@ -184,12 +184,13 @@ fn a_player_gets_a_field_its_enemies_and_their_experience() {
     let kind = i16::from_le_bytes([snap[14], snap[15]]);
     assert_eq!(kind, 0);
 
-    // the enemies come and hit the player (an enemy's kAffect t 1 from the field's peer)
+    // the enemies come and hit the player (an enemy's kAffect t 1 from the field's peer; its first
+    // hit can miss for a while: 1200 frames weren't enough once in 500 runs)
     assert!(run(
         &mut s,
         &mut g,
         &mut heard,
-        1200,
+        6000,
         |g, i| {
             if i % 3 == 0 {
                 t += 50;
