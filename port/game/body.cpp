@@ -539,6 +539,12 @@ void PC_BodyFrame()
 // in between.
 void PC_SceneTeardown()
 {
+    // The town Kite is in, loaded again (a story borrowed from another volume or given back:
+    // net_story.cpp settle_town): as coming from another town, for the same reason.
+    if (game->area == 0 && game->areaPrev == 0 && !game->CheckSceneReplace()) {
+        ps2_log("[scene] town %d again: the old one taken down first", game->town);
+        game->serverPrev = game->townPrev = -1;
+    }
     if (!g_changing) {
         return;
     }

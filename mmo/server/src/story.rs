@@ -295,6 +295,7 @@ pub fn apply_input(story: &mut Story, kind: u8, a: i32, b: i32, value: i32) -> O
                 format!("news {a} {was} -> {value}")
             })
         }
+        proto::INPUT_NEXT_VOLUME => (value == story.clears() && story.go_on()).then(|| format!("goes on to Vol. {}", story.volume())),
         _ => None,
     }
 }

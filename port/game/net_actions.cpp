@@ -454,7 +454,7 @@ int g_pending_n;
 bool story_kind(int kind)
 {
     return kind == kStory || kind == kStoryAnswer || kind == kStoryPhase || kind == kStoryAsk || kind == kStoryLog || kind == kStoryNotice
-        || kind == 15 || kind == 16 || kind == kStoryStep || kind == 18; // (15, 16: a borrowed story's; 18: the server's story waiting for the party: net_story.cpp)
+        || kind == 15 || kind == 16 || kind == kStoryStep || kind == 18 || kind == 19; // (15, 16: a borrowed story's; 18: the server's story waiting for the party; 19: the leader's volume: net_story.cpp)
 }
 
 int take_note(int* peer, int* kind, void* data, int max)

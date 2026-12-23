@@ -436,11 +436,32 @@ impl Story {
         (v * 1000 + next, mask)
     }
 
-    /// The volume the story is in (mother.cpp: `clearFlag + 1`).
+    /// The volume the story is in (mother.cpp `ccGetVolumeFromSave`): `clearFlag + 1`, within Vol.
+    /// 1 to 4 (a Vol. 4 cleared stays in Vol. 4), or the one cleared until the player goes on.
     pub fn volume(&self) -> i32 {
-        // mother.cpp ccGetVolumeFromClearFlag: clearFlag + 1, within Vol. 1 to 4 (a Vol. 4 cleared
-        // stays in Vol. 4)
-        (self.at(CLEAR_FLAG, 1).unwrap()[0] as i8 as i32 + 1).clamp(1, 4)
+        if self.between_volumes() {
+            self.clears()
+        } else {
+            (self.clears() + 1).clamp(1, 4)
+        }
+    }
+
+    /// Vol. 1 to 3 cleared and not gone on: the next volume's first event isn't complete
+    /// (`ccSaveBetweenVolumes`).
+    pub fn between_volumes(&self) -> bool {
+        let clears = self.clears();
+        (1..4).contains(&clears) && self.event_word(clears * 100) & (1 << 62) == 0
+    }
+
+    /// On to the next volume (`LoadGame(true)`: its first event complete). False if there's none to
+    /// go on to.
+    pub fn go_on(&mut self) -> bool {
+        let first = self.clears() * 100;
+        let between = self.between_volumes();
+        if between {
+            self.set_event_word(first, self.event_word(first) | 1 << 62);
+        }
+        between
     }
 
     /// The volumes cleared (`clearFlag`).
@@ -448,15 +469,15 @@ impl Story {
         self.at(CLEAR_FLAG, 1).unwrap()[0] as i8 as i32
     }
 
-    /// A volume cleared (evmng.cpp 0x94: `clearFlag++`): the story is in the next.
+    /// A volume cleared (evmng.cpp 0x94: `clearFlag++`). The story stays in it until `go_on`.
     pub fn count_clear(&mut self) {
         let b = self.at_mut(CLEAR_FLAG, 1);
         b[0] = (b[0] as i8).saturating_add(1) as u8;
     }
 
-    /// The volume the game plays (mother.cpp `ccGetVolumeFromClearFlag`: `volume` within 1 to 4).
+    /// The volume the game plays (`volume`).
     pub fn game_volume(&self) -> i32 {
-        self.volume().clamp(1, 4)
+        self.volume()
     }
 
     /// Events whose complete mark (bit 62) is set, in order: a summary for logs.
@@ -946,7 +967,12 @@ mod tests {
         assert_eq!(s.event_status(80), 5);
         assert!(s.keyword_known(33) && !s.keyword_known(32));
         assert!(s.keyword_known(480 + 4));
-        assert_eq!(s.volume(), 3);
+        assert_eq!(s.volume(), 2, "Vol. 2 cleared, not gone on");
+        {
+            let mut on = s.clone();
+            assert!(on.go_on());
+            assert_eq!(on.volume(), 3);
+        }
         assert_eq!(s.table_values, vec![TableValue { table: 4, id: 2, sub: 0, value: 1 }], "the trade count is left out");
         assert_eq!(s.key_items, vec![2]);
         let c = s.capture();
