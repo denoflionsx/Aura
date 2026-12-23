@@ -1,8 +1,7 @@
 # Aura randomizer API: draft spec
 
-**Status:** draft 5, 2026-12-23. [Phases 1 to 4](#phases) are built, for hosted sessions: `hello`, `bind` (with
-`start.abilities` and `start.skip`), `save`, `state`, `changed`, `give`, `message`, `rules` and `stock`. Everything else
-here is a plan, tokens for dedicated servers included. Names, numbers and message shapes can still change.
+**Status:** draft 6, 2026-12-23. [All five phases](#phases) are built, for hosted sessions. Tokens for dedicated servers
+are still a plan. Names, numbers and message shapes can still change.
 
 This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
 what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
@@ -97,8 +96,8 @@ client                          server
  "features": ["state", "give", "message", "rules", "shops", "trades"]}
 ```
 
-Today `features` is `["state", "give", "message", "rules"]`. `give` includes `start.abilities`, and `rules` includes
-`start.skip`.
+Today `features` is `["state", "give", "message", "rules", "shops", "trades", "members"]`. `give` includes
+`start.abilities`, `rules` includes `start.skip`, and `members` is `start.members`.
 
 `features` lists what this build supports, so a client can say what is missing instead of failing halfway.
 
@@ -132,8 +131,18 @@ When any of this changes, or the player logs in with another save, the server se
 3. The server answers `{"type": "bound", "re": 1}` and then sends `state`.
 
 `skip` marks story steps as done without playing them or giving what they would give: each entry is an event group and
-its steps, numbered as in `events`. `members` sets levels and gear,
-for the world's Equal Start option. Everything in `start` is optional.
+its steps, numbered as in `events`. Everything in `start` is optional. If any of it is wrong, the player isn't asked and
+nothing is bound.
+
+`members` is for the world's Equal Start option. Each entry names a party member, once:
+
+- `level` is 1 to 99. The stats are what the game's own growth gives at that level, and EXP starts at 0. Helba's HP and SP
+  stay high even at level 1.
+- `gear` has `head`, `body`, `arms`, `legs` and `weapon`, each a number in the game's table for that part. A weapon's is in
+  the table of the member's class. What they wore before is gone.
+- Anything left out stays as it is.
+- When the story moves on to the next volume, the game sets every member who hasn't joined in the story to that volume's
+  own level and gear, so this is lost for them.
 
 `state` comes twice when the save is bound on the desktop: at once, with `place.area` as `desktop`, and again as Kite
 logs in.
@@ -415,7 +424,7 @@ It belongs on the `online` branch, with the server.
 3. **Rules:** `rules` and `start.skip`. Built for hosted sessions. The world is playable from here, without Equal Start,
    Shopsanity and Tradesanity.
 4. **Shops and trades:** `stock`. Built for hosted sessions.
-5. **Equal Start:** `start.members`.
+5. **Equal Start:** `start.members`. Built for hosted sessions.
 
 ### Tests that decide a phase is done
 
