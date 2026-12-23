@@ -30,6 +30,7 @@
 #include "source/sdmng.h"
 #include "system/system.h"
 #include <cstdlib>
+int PC_RuleMember(int id, int listed); // port/game/randomizer.cpp: whom a randomizer lets Kite invite (as the Party menu asks)
 extern "C" void ps2_log(const char* fmt, ...);
 extern "C" int imoq_place_served(void); // port/net/online.cpp: a dedicated server runs the place
 
@@ -643,7 +644,7 @@ int AddMember(int id)
     if (id > 0 && id < 32 && ccPartyManager.CheckMemberID(id) != -1) {
         return kResultOk; // already along (a party stays together through a story's return to town)
     }
-    if (id <= 0 || id >= 32 || !(saveData->partyMemberCall & (1 << id)) || ccPartyManager.GetNum() >= kPartyMax) {
+    if (id <= 0 || id >= 32 || !PC_RuleMember(id, saveData->partyMemberCall & (1 << id)) || ccPartyManager.GetNum() >= kPartyMax) {
         return 0;
     }
     memberJoin = ccStartThread(ThreadPartyAdd, 0x22, 0x1000);

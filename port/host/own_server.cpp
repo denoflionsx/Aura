@@ -321,6 +321,12 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
 #endif
 }
 
+bool host::own_server_randomizer()
+{
+    ps2::HostAllocScope scope;
+    return randomizer_port() != 0;
+}
+
 bool host::own_server_running()
 {
 #if defined(_WIN32) || defined(OWN_SERVER_POSIX)

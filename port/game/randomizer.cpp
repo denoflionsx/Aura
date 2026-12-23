@@ -23,6 +23,7 @@
 #include "source/menu.h"
 #include "string.h"
 #include "pc_loc.h"
+#include "pc_desktop.h"
 #include "../net/presence.h"
 #include "randomizer.h"
 
@@ -34,6 +35,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 extern "C" unsigned imoq_clock_ms();
 int PC_SaveShown();      // net_saves.cpp: the number of the save the server was shown, 0 none in play
 bool PC_InTheWorld();    // ... Kite is logged in
+bool PC_ShowSave();      // ... shows the server the save before the login: true while it waits for its word
 int PC_StoryBorrowing(); // net_story.cpp
 void PC_WithOwnStory(void (*give)(int id, int n), int id, int n, int key); // ... into this save's own story
 bool PC_AutosaveWriting();   // autosave.cpp
@@ -588,13 +590,41 @@ void skip_steps(int, int)
     }
 }
 
+// The question as the player logs in (PC_RandomizerLogin): 0 none, 1 the save goes to the server, 2 the page is open.
+int g_login;
+bool g_without; // the player chose to play without a program: not asked again this run
+
+// The player's answer to the question asked.
+void answered(bool yes)
+{
+    yes = yes && PC_SaveShown() == g_ask.save;
+    if (yes) {
+        Binding b;
+        int now[kCounters];
+        counters(now);
+        std::copy(now, now + kCounters, b.bases);
+        std::copy(g_ask.names, g_ask.names + 3, b.names);
+        write(b);
+        if (g_ask.abilities & 1) {
+            saveData->AddSkill(0, 2); // (the Data Drain, as G11's bracelet gives it: evmng.cpp 0x7e)
+        }
+        if (!g_ask.skip.empty()) {
+            PC_WithOwnStory(skip_steps, 0, 0, 0);
+        }
+        ps2_log("[randomizer] this save is bound: %s, seed %s, slot %s", b.names[0].c_str(), b.names[1].c_str(), b.names[2].c_str());
+        report(); // (the server has the binding before the answer)
+    }
+    answer(g_ask.number, yes ? 1 : 0);
+    g_ask.number = 0;
+}
+
 void questions()
 {
     int number = 0, abilities = 0, nskip = 0;
     unsigned char skip[1024];
     char program[kNameMost + 1], names[3][kNameMost + 1];
     // (in a town: elsewhere enemies go on around the window)
-    if (PC_InTheWorld() && game && game->area == 0 && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities, skip, sizeof skip, &nskip)) {
+    if ((g_login == 2 || (PC_InTheWorld() && game && game->area == 0)) && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities, skip, sizeof skip, &nskip)) {
         Binding b;
         const int save = PC_SaveShown();
         if (g_ask.number) {
@@ -618,10 +648,22 @@ void questions()
                 }
                 shown.resize(n);
             }
-            const std::string text = PC_LocFormat(TRG("randomizer.ask", "Play this save with {0}? This is for good."), { shown });
-            imoq_question(TRG("randomizer.name", "Randomizer"), text.c_str(), TRG("randomizer.yes", "Yes"), TRG("randomizer.no", "No"), number);
+            if (g_login) {
+                imoq_dt_world_program(shown.c_str());
+            }
+            else {
+                const std::string text = PC_LocFormat(TRG("randomizer.ask", "Play this save with {0}? This is for good."), { shown });
+                imoq_question(TRG("randomizer.name", "Randomizer"), text.c_str(), TRG("randomizer.yes", "Yes"), TRG("randomizer.no", "No"), number);
+            }
             ps2_log("[randomizer] %s asks to play this save", program);
         }
+    }
+    if (g_login) {
+        if (g_ask.number && (!imoq_randomizer_on() || g_ask.session != imoq_randomizer_session())) {
+            g_ask.number = 0; // (the program went: wait for it again)
+            imoq_dt_world_program("");
+        }
+        return;
     }
     int tag = 0, choice = 0;
     if (!imoq_question_answer(&tag, &choice) || !g_ask.number || tag != g_ask.number) {
@@ -631,25 +673,7 @@ void questions()
         g_ask.number = 0;
         return;
     }
-    const bool yes = choice == 1 && PC_SaveShown() == g_ask.save;
-    if (yes) {
-        Binding b;
-        int now[kCounters];
-        counters(now);
-        std::copy(now, now + kCounters, b.bases);
-        std::copy(g_ask.names, g_ask.names + 3, b.names);
-        write(b);
-        if (g_ask.abilities & 1) {
-            saveData->AddSkill(0, 2); // (the Data Drain, as G11's bracelet gives it: evmng.cpp 0x7e)
-        }
-        if (!g_ask.skip.empty()) {
-            PC_WithOwnStory(skip_steps, 0, 0, 0);
-        }
-        ps2_log("[randomizer] this save is bound: %s, seed %s, slot %s", b.names[0].c_str(), b.names[1].c_str(), b.names[2].c_str());
-        report(); // (the server has the binding before the answer)
-    }
-    answer(g_ask.number, yes ? 1 : 0);
-    g_ask.number = 0;
+    answered(choice == 1);
 }
 
 } // namespace
@@ -690,6 +714,59 @@ void PC_RandomizerFrame()
         take_rules();
         gifts();
     }
+}
+
+// Whether the player is asked before the login: hosting with the API on, a save bound to nothing. A
+// new game's story starts as Kite logs in, and start.skip is about its first steps.
+int PC_RandomizerFirst()
+{
+    Binding b;
+    return !g_without && saveData && !read(&b) && imoq_randomizer_hosted();
+}
+
+// The desktop, each frame from The World chosen until the player is through (desktopMode.cpp):
+// 1 to wait, 2 its page is to be open (desktop_world.cpp's), 0 nothing to ask.
+int PC_RandomizerLogin()
+{
+    if (g_login == 0) {
+        if (!PC_RandomizerFirst()) {
+            return 0;
+        }
+        g_login = 1;
+    }
+    if (g_login == 1) {
+        if (PC_ShowSave()) {
+            return 1;
+        }
+        if (!PC_SaveShown()) {
+            g_login = 0;
+            return 0;
+        }
+        g_login = 2;
+        g_ask.number = 0;
+        imoq_dt_world_program("");
+    }
+    return 2;
+}
+
+// The page, each frame it's open (dtmenu.cpp: the desktop's own loop sleeps meanwhile).
+void PC_RandomizerPage()
+{
+    if (g_login == 2 && !imoq_dt_world_result()) { // (not once answered: it's closing)
+        questions();
+    }
+}
+
+// The page closed: 1 on to The World, 0 back to the desktop.
+int PC_RandomizerLoginEnd()
+{
+    const int choice = imoq_dt_world_program_choice();
+    if (g_ask.number) {
+        answered(choice == 1);
+    }
+    g_login = 0;
+    g_without = g_without || choice == 0;
+    return choice >= 0;
 }
 
 // Each frame of play, in a session or not (net_presence.cpp).

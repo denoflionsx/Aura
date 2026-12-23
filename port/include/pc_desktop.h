@@ -70,6 +70,10 @@ int imoq_dt_world_step(int i);
 void imoq_dt_world_auto(void);
 int imoq_dt_world_back(void);
 int imoq_dt_world_cursor(void);
+/* The page as a randomizer's question before the login (port/game/randomizer.cpp): who asks ("": still
+   waiting for a program), and the player's choice: 1 yes, 0 without it, -1 none (backed out). */
+void imoq_dt_world_program(const char* name);
+int imoq_dt_world_program_choice(void);
 
 /* The Updates page (port/host/desktop_updates.cpp), and whether an update waits (the taskbar's start
    button pulses). */
