@@ -4,6 +4,7 @@ from ..data import FILLERS, ITEMS, LOCATIONS, SETS
 
 VOL1, BOTH, VOL2 = SETS["vol_1"], SETS["vol_1_and_2"], SETS["vol_2"]
 ALL3, VOL3 = SETS["vol_1_to_3"], SETS["vol_3"]
+ALL4, VOL4 = SETS["vol_1_to_4"], SETS["vol_4"]
 GOAL_NEEDS, KEYWORD_CODES, MEMBER_CODES = VOL1["goal_needs"], VOL1["keywords"], VOL1["members"]
 
 
@@ -352,7 +353,89 @@ class TestVol3Only(AuraTestBase):
         self.assertFalse({30000880, 30000890} & set(LOCATIONS.values()))
 
     def test_nothing_waits_for_the_last_event(self) -> None:
-        self.assertFalse([n for n in LOCATIONS if "(254): " in n or "(263): " in n])
+        for st in (ALL3, SETS["vol_2_and_3"], VOL3):
+            self.assertFalse([n for n in st["locations"] if "(254): " in n or "(263): " in n])
 
     def test_grunty_foods_are_filler(self) -> None:
         self.assertEqual(VOL3["items"]["Golden Egg"], (1, "filler"))
+
+
+class TestVols1To4(AuraTestBase):
+    options = {"volumes": "vol_1_to_4"}
+
+    def test_the_goal_is_vol_4s_ending(self) -> None:
+        data = self.world.fill_slot_data()
+        self.assertEqual((data["ending_group"], data["volume"], data["data_drain"]), (314, 4, 1))
+        self.assertEqual(self.multiworld.get_location("Vol. 4 ending", self.player).item.name, "Victory")
+
+    def test_it_holds_all_four(self) -> None:
+        for st in (ALL3, SETS["vol_2_to_4"], SETS["vol_3_and_4"], VOL4):
+            self.assertLessEqual(set(st["locations"]), set(ALL4["locations"]))
+        # (Vol. 3's last side quests can be played now)
+        self.assertTrue([n for n in ALL4["locations"] if "(254): " in n])
+
+    def test_vol_4_needs_the_story_before_it(self) -> None:
+        first = needs(ALL4, "M401 (301): Keyword: Bigoted Snowflake's Capsule")
+        for name in ALL3["goal_needs"]:
+            self.assertIn(name, first)
+
+    def test_everything_in_vol_4_needs_data_drain(self) -> None:
+        # (its portals hold Data Bugs, which only a Data Drain ends)
+        milestone = lambda n: 32000000 <= LOCATIONS[n] < 40000000
+        self.assertFalse([n for n in VOL4["locations"] if not milestone(n) and not ALL4["locations"][n][0]])
+
+
+class TestVols2To4(AuraTestBase):
+    options = {"volumes": "vol_2_to_4"}
+
+
+class TestVols3And4(AuraTestBase):
+    options = {"volumes": "vol_3_and_4"}
+
+
+class TestVol4Only(AuraTestBase):
+    options = {"volumes": "vol_4"}
+
+    def test_its_ids_are_past_the_others(self) -> None:
+        for name, id in LOCATIONS.items():
+            if "): " in name and not name.startswith(("Chest ", "Gott Statue: ")):
+                group = int(name.split("): ")[0].rsplit("(", 1)[1])
+                self.assertEqual(id // 100000, group + (100 if group >= 300 else 0), name)
+        self.assertFalse([n for n in VOL4["locations"] if LOCATIONS[n] < 30000000])
+        self.assertEqual(LOCATIONS["M404 (304): Epitaph 04"], 40415047)
+
+    def test_the_story_alone_wins(self) -> None:
+        self.collect_by_name(VOL4["goal_needs"][1:])
+        self.assertBeatable(False)
+        self.collect_by_name(VOL4["goal_needs"])
+        self.assertBeatable(True)
+
+    def test_the_altar_waits_for_the_four_data_bugs(self) -> None:
+        # (its gate takes Virus Cores W to Z, which only they drop)
+        chest = needs(VOL4, "Chest 1: Reincarnated Purgatorial Altar")
+        for area in ("Splendid Emerald Nobleman", "Dreaming Moonlit Gravestone", "Muted Starving Dry Sea",
+                     "Rotting Countless Sacrifice"):
+            self.assertIn("Keyword: " + area, chest)
+
+    def test_nothing_after_the_ending(self) -> None:
+        self.assertFalse([n for n in LOCATIONS if any(f"({g}): " in n for g in (315, 316, 317, 354, 360))])
+
+    def test_what_a_player_may_not_get_stays(self) -> None:
+        # (359: the highest friendship with two members, and one of two items; 355's Marine Spear is its area's statue)
+        self.assertFalse([n for n in LOCATIONS if "(359): " in n or "Raging Facing Mirrors Virgin" in n])
+        for name in ("The Sun Fang", "Subaru's Axe", "Marine Spear", "Keyword: Raging Facing Mirrors Virgin"):
+            self.assertNotIn(name, ITEMS)
+
+
+class TestGatesThatWaitForMembers(AuraTestBase):
+    options = {"volumes": "vol_1_to_4"}
+
+    def test_statues_and_chests_need_the_member(self) -> None:
+        for place, member in (("Gott Statue: Putrid Hot-blooded Scaffold", "Piros"),
+                              ("Chest 1: Bottomless Guffawing Raw Ore", "Moonstone"),
+                              ("Gott Statue: Generous Bemused Virgin", "Terajima Ryoko"),
+                              ("Chest 1: Breezing Sage's Walkway", "Moonstone"),
+                              ("Chest 1: Collapsed Traveler's Fort", "Marlo"),
+                              ("Chest 1: Nameless Pseudo Sea of Sand", "Rachel")):
+            self.assertIn(f"Member Address: {member}", needs(ALL4, place), place)
+        self.assertIn("Member Address: Piros", needs(VOL1, "Gott Statue: Putrid Hot-blooded Scaffold"))

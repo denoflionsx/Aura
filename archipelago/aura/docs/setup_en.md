@@ -7,7 +7,7 @@
   built as [docs/building.md](https://github.com/denoflionsx/Aura/blob/archipelago/docs/building.md)
   says (with `-DIMOQ_BUILD_GAME=ON`). Use all four disc images from one region
   (US, PAL, JP or KR) to build `base.zip`. To play alone or host you need the US set,
-  as Aura's server needs it; to join someone's server any region works. Change text languages in **PC Settings → Game → Language**.
+  as Aura's server needs it; to join someone's server any region works. Change text languages in **Aura Settings → Game → Language**.
 - Archipelago 0.6 or later, from the [Archipelago releases page](https://github.com/ArchipelagoMW/Archipelago/releases).
 - `aura.apworld`, built from the same branch: `python3 archipelago/build_apworld.py`
   writes `archipelago/build/aura.apworld`.
@@ -37,9 +37,14 @@ Aura:
 
 | `volumes` | Start from |
 |---|---|
-| `vol_1`, `vol_1_and_2`, `vol_1_to_3` | A new game, or a save in Vol. 1 |
-| `vol_2`, `vol_2_and_3` | A save that has finished Vol. 1 |
-| `vol_3` | A save that has finished Vol. 2 |
+| `vol_1`, `vol_1_and_2`, `vol_1_to_3`, `vol_1_to_4` | A new game, or a save in Vol. 1 |
+| `vol_2`, `vol_2_and_3`, `vol_2_to_4` | A save that has finished Vol. 1 |
+| `vol_3`, `vol_3_and_4` | A save that has finished Vol. 2 |
+| `vol_4` | A save that has finished Vol. 3 |
+
+A save joins the room when you first sign in to The World with it. What it did before that
+isn't a check, and that includes mail and message board posts you read on the desktop. So
+sign in once before you read anything new.
 
 ## Connecting
 
@@ -47,7 +52,7 @@ Aura plays Archipelago through a server, which connects to the room for everyone
 Windows and Linux your own game can start that server. In a browser or on Android, join
 someone else's.
 
-The settings are on the desktop, in Options, PC Settings, Archipelago.
+On the desktop, open **Options → Aura Settings → Archipelago**.
 
 ### Playing alone, or hosting (Windows and Linux)
 

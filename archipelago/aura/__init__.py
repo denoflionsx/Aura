@@ -1,4 +1,4 @@
-"""Aura: the .hack PC port's Archipelago world. Vols. 1 to 3.
+"""Aura: the .hack PC port's Archipelago world. All four volumes.
 
 The Volumes option picks what a slot plays (data.py's SETS): one volume, or several in a
 row. Shuffled: the items the volumes' events give the player, their event areas'
@@ -52,7 +52,11 @@ class Volumes(Choice):
     Vol 2: Vol. 2's checks and items only, for a save that has finished Vol. 1.
     Vol 1 to 3: from a new game, or a save in Vol. 1, on through Vol. 3.
     Vol 2 and 3: for a save that has finished Vol. 1, on through Vol. 3.
-    Vol 3: Vol. 3's checks and items only, for a save that has finished Vol. 2."""
+    Vol 3: Vol. 3's checks and items only, for a save that has finished Vol. 2.
+    Vol 1 to 4: from a new game, or a save in Vol. 1, on through Vol. 4.
+    Vol 2 to 4: for a save that has finished Vol. 1, on through Vol. 4.
+    Vol 3 and 4: for a save that has finished Vol. 2, on through Vol. 4.
+    Vol 4: Vol. 4's checks and items only, for a save that has finished Vol. 3."""
     display_name = "Volumes"
     option_vol_1 = 0
     option_vol_1_and_2 = 1
@@ -60,6 +64,10 @@ class Volumes(Choice):
     option_vol_1_to_3 = 3
     option_vol_2_and_3 = 4
     option_vol_3 = 5
+    option_vol_1_to_4 = 6
+    option_vol_2_to_4 = 7
+    option_vol_3_and_4 = 8
+    option_vol_4 = 9
     default = 0
 
 
@@ -214,4 +222,4 @@ class AuraWorld(World):
         ending = self.set["ending"]
         return {"volume": ending // 100 + 1, "volumes": self.options.volumes.current_key, "ending_group": ending,
                 "keywords": self.set["keywords"], "members": self.set["members"],
-                "data_drain": int(self.drain), "data_version": 5}
+                "data_drain": int(self.drain), "data_version": 6}

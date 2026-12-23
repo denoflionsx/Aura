@@ -8,17 +8,18 @@ scripts are read with the data crate's dumper (cargo run -p imoq_data --example
 event), the item names from TEXT/itemtbl.json and TEXT/equiptbl.json, and the
 protected areas' virus cores from TEXT/world_man.json.
 
-Vols. 1 to 3, in the sets a player picks from (SETS: one volume, or several in a row).
+All four volumes, in the sets a player picks from (SETS: one volume, or several in a row).
 Locations: the items the volumes' events give the player, the area keywords
 they give (event ops 0x5a), and the Gott Statue of each event area's dungeon. The
-keywords of Vol. 1's Delta server event areas and of Vols. 2 and 3's are items too (the tutorial's stay put),
+keywords of Vol. 1's Delta server event areas and of the later volumes' are items too (the tutorial's stay put),
 and so is each statue's fixed treasure (its dungeon's statue room's itemID, from
 EditDungeon in game/src/source/dungeon.cpp). Each chest an event area's dungeon
 places (its EditDungeon gimmicks of type 0) is a location too, its fixed item (if it
 has one) an item; except Putrid Hot-blooded Scaffold's, whose remedies Vol. 1's event
 22 needs there (menu.cpp ItemBoxMenu). The member addresses events give (op 0x50) are
 items too, their gifts locations (the tutorial's, Orca's, stays): a step after an
-event checks a member is in the party (if 0x17, 0x19) needs that member's address, as
+event checks a member is in the party (if 0x17, 0x19) needs that member's address (as do an
+area's statue and chests, when its gate refuses Kite without the member), as
 does a step after an event checks the player holds an item (if 0x21) need the item.
 Milestones are locations too: chests and Gott Statues opened anywhere (ordinary areas'
 too), Data Drains, magic portals sealed and areas gated to, counted from when the save
@@ -26,7 +27,8 @@ joins the room (itemBoxCount, itemIdolCount, drainCount, circleCount, areaCount)
 
 Some things stay where the game puts them, or a quest could stop for good (see "stays"):
 what an event gives, checks for and takes back itself (Vol. 2's Spark Sword, Rachel's
-trades), and the statues whose treasure a quest wants (FIXED_STATUE_AREAS).
+trades), and the statues whose treasure a quest wants (FIXED_STATUE_AREAS). Events a player may
+never get to play hold nothing (SKIPPED).
 
 An area can only be reached once an event has opened its server (OPENERS), and a gate uses
 up the virus cores it takes: an area needs as many of a core as events have given by then.
@@ -35,7 +37,8 @@ Ids are worked out from the game's own numbers so the game can find them without
 a table, and so they stay the same when the data is exported again:
   item      category * 1000 + id + 1          (keywords: category 16, id = area code;
                                               member addresses: category 17, id = member)
-  location  group * 100000 + category * 1000 + id + 1
+  location  group * 100000 + category * 1000 + id + 1, + 10000000 for Vol. 4's (groups 300 and
+            up: past the ids below)
   statue    30000000 + area code * 10 + dungeon
   chest     31000000 + area code * 1000 + dungeon * 100 + its place among the dungeon's chests
   milestone 32000000 + chests opened, 33000000 + statues opened, 34000000 + Data Drains,
@@ -53,19 +56,25 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(HERE, "aura", "data.py")
 
 # The sets of volumes a player can pick (the world's Volumes option), the volumes in each.
-SETS = {"vol_1": (1,), "vol_1_and_2": (1, 2), "vol_2": (2,), "vol_1_to_3": (1, 2, 3), "vol_2_and_3": (2, 3), "vol_3": (3,)}
+SETS = {"vol_1": (1,), "vol_1_and_2": (1, 2), "vol_2": (2,), "vol_1_to_3": (1, 2, 3), "vol_2_and_3": (2, 3), "vol_3": (3,),
+        "vol_1_to_4": (1, 2, 3, 4), "vol_2_to_4": (2, 3, 4), "vol_3_and_4": (3, 4), "vol_4": (4,)}
 # A volume's events: main 100 * (volume - 1) + 0-49, run only in it, and side events 50-99, which
 # run in it and later ones.
 ENDING = {1: 31, 2: 116, 3: 219, 4: 314}
 # The servers whose keywords (and statues and chests) each volume's events add to the world.
-SERVERS = {1: (0,), 2: (1, 2), 3: (2, 3)}
+SERVERS = {1: (0,), 2: (1, 2), 3: (2, 3), 4: (0, 3, 4)}
 # (volume, server) -> the event that has opened the server for the volume (op 0x7d; Vol. 2's
-# Theta areas wait for its first event).
-OPENERS = {(2, 1): 101, (2, 2): 103, (3, 2): 103, (3, 3): 203}
+# Theta areas wait for its first event). Vol. 4's one Delta area (Reincarnated Purgatorial Altar)
+# takes the Virus Cores W to Z, which only event 311's four Data Bugs drop.
+OPENERS = {(2, 1): 101, (2, 2): 103, (3, 2): 103, (3, 3): 203, (4, 0): 311, (4, 3): 203, (4, 4): 301}
 # Prerequisites a script checks in another way than "event complete": Moonstone's quest opens once
 # he was seen in three others (header 0xa: status 3 is 3). SIGN-7's dungeon and the last meetings
 # of the SEARCH chain are on the Sigma server, which event 203 opens.
 EXTRA_NEEDS = {162: (155, 157, 159), 265: (203,), 267: (203,)}
+# Events that hold no location, and whose area holds none: RYOKO-3 waits for the highest friendship
+# with two members (header 0x22), and gives one of two items, by the way taken through its dungeon.
+SKIPPED = {359}
+VOL4_IDS = 10000000     # added to the locations of the groups from 300 on
 
 KEY_ITEMS = 15
 KEYWORDS = 16           # the area keywords' item category (not the game's: the client applies them)
@@ -74,8 +83,9 @@ STATUE_BASE = 30000000
 CHEST_BASE = 31000000
 FIXED_CHEST_AREAS = {31}  # areas whose chests stay as they are (event 22's remedies)
 # Areas whose statue stays as it is: a quest wants its treasure (157's Love Archery, which its
-# trades start from; 160's Demonic Sword; 260's Tonosama Sword; 261's Moon Knife).
-FIXED_STATUE_AREAS = {60, 63, 88, 89}
+# trades start from; 160's Demonic Sword; 260's Tonosama Sword; 261's Moon Knife; 355's Marine
+# Spear).
+FIXED_STATUE_AREAS = {60, 63, 88, 89, 114}
 # Milestones: (id base, name, the counts that are locations); the client's table matches.
 MILESTONES = [
     (32000000, "Open {} Chests", [5, 10, 15, 20, 30, 40, 50]),
@@ -131,7 +141,7 @@ def parse(text):
             ev["label"] = m.group(2)
         elif m := LINE_STEP.match(line):
             step = {"fields": [], "gifts": [], "keywords": [], "holds": [], "party": [], "absent": [], "members": [],
-                    "takes": [], "checks": [], "drain": False}
+                    "takes": [], "checks": [], "drain": False, "at": None}
             ev["steps"].append(step)
         elif m := LINE_TAG.match(line):
             kind, tag, _, rest = m.groups()
@@ -158,6 +168,9 @@ def parse(text):
                     step["holds"].append((f["category"], f["id"]))
             elif kind == "if" and tag == 0x18:
                 step["absent"].append(f["code"])
+            elif kind == "if" and tag == 0xc:
+                # The Chaos Gate's words are this area's (with 0x18: refused without the member).
+                step["at"] = f["code"]
             elif kind == "if" and tag in (0x17, 0x19) and f["code"] >= 0:
                 # A member is in the party (0x19: the party is Kite and that member).
                 step["party"].append(f["code"])
@@ -260,6 +273,10 @@ def volume_of(group):
     return group // 100 + 1
 
 
+def event_location(group, category, id):
+    return group * 100000 + category * 1000 + id + 1 + (VOL4_IDS if volume_of(group) >= 4 else 0)
+
+
 def build(base, volumes, every, names_used):
     """One set's pool and locations. every: all the volumes' events; names_used: item name ->
     (category, id), shared by the sets so an item has one name."""
@@ -285,7 +302,7 @@ def build(base, volumes, every, names_used):
     # Events after the last volume's ending can't be reached: it is the goal. Nor can those that
     # wait for the event before it: the ending plays as that one is over.
     last = {ending} | set(events[ending]["needs"])
-    reachable = {g for g in events if g != ending and not last & ancestors(g)}
+    reachable = {g for g in events if g != ending and g not in SKIPPED and not last & ancestors(g)}
 
     # Areas an event (or anything before it) enters, for the gates' virus cores.
     def entered(g):
@@ -409,8 +426,10 @@ def build(base, volumes, every, names_used):
         """An area's needs for its statue and chests: its own, and its server's opening."""
         g = opener.get(code)
         done = (ancestors(g) | {g}) & set(events) if g is not None else set()
+        # (and the members its gate refuses Kite without, while an event that says so is on)
+        locks = {c for ev in events.values() for st in ev["steps"] if st["at"] == code for c in st["absent"]}
         return needs({code} | {a for e in done for a in entered(e)}, {i for e in done for i in wanted(e)},
-                     {c for e in done for c in checked(e)})
+                     {c for e in done for c in checked(e)} | locks)
 
     # The statues of the areas the volume knows: each a location, its fixed treasure an item.
     rooms = statue_rooms()
@@ -487,15 +506,15 @@ def build(base, volumes, every, names_used):
     loc_out = {}
     for loc in locations:
         n = f"{loc['label']} ({loc['group']}): {item_name(loc['category'], loc['id'])}"
-        loc_out[n] = {"id": loc["group"] * 100000 + loc["category"] * 1000 + loc["id"] + 1,
+        loc_out[n] = {"id": event_location(loc["group"], loc["category"], loc["id"]),
                       "drain": drains(loc["group"]), "needs": needs(loc["areas"], loc["holds"], loc["party"])}
     for loc in keyword_locations:
         n = f"{loc['label']} ({loc['group']}): {keyword_name(loc['code'])}"
-        loc_out[n] = {"id": loc["group"] * 100000 + KEYWORDS * 1000 + loc["code"] + 1,
+        loc_out[n] = {"id": event_location(loc["group"], KEYWORDS, loc["code"]),
                       "drain": drains(loc["group"]), "needs": needs(loc["areas"], loc["holds"], loc["party"])}
     for loc in member_locations:
         n = f"{loc['label']} ({loc['group']}): {member_name(loc['code'])}"
-        loc_out[n] = {"id": loc["group"] * 100000 + MEMBERS * 1000 + loc["code"] + 1,
+        loc_out[n] = {"id": event_location(loc["group"], MEMBERS, loc["code"]),
                       "drain": drains(loc["group"]), "needs": needs(loc["areas"], loc["holds"], loc["party"])}
     for st in statues:
         n = f"Gott Statue: {area_name(st['code'])}" + (f" (dungeon {st['index'] + 1})" if st["index"] else "")

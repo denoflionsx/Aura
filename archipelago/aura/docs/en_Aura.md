@@ -2,8 +2,8 @@
 
 ## What does randomization do to this game?
 
-Aura plays Vol. 1 (Infection), Vol. 2 (Mutation), Vol. 3 (Outbreak), or several in a row:
-the Volumes option picks. The items the story and side quests give you, the event areas' keywords, the member
+Aura plays Vol. 1 (Infection), Vol. 2 (Mutation), Vol. 3 (Outbreak), Vol. 4 (Quarantine), or
+several in a row: the Volumes option picks. The items the story and side quests give you, the event areas' keywords, the member
 addresses the events give, the Gott Statues' fixed treasure and the chests of the event
 areas' dungeons are shuffled into the multiworld. When an event would hand you an item
 or a keyword, it finds a check instead, and you receive whatever the multiworld puts
@@ -30,19 +30,20 @@ charms.
 ## What is the goal?
 
 Reach the ending of the last volume you play. With several volumes, the game goes on into the
-next one after an ending, in the same save. "Vol 2" and "Vol 2 and 3" are for a save that has
-finished Vol. 1, and "Vol 3" for one that has finished Vol. 2.
+next one after an ending, in the same save. The choices that start with Vol. 2, 3 or 4 are for a
+save that has finished the volume before. Nothing after Vol. 4's ending is a check.
 
 ## Which items can be in another player's world?
 
 Key items (including Virus Cores M, O, P, Q and T), books and equipment that the story
 and side quests give you, the keywords of the event areas (Vol. 1's on the Delta server,
-except the tutorial's, and those of Vols. 2 and 3), the member addresses of BlackRose, Mistral, Piros,
+except the tutorial's, and those of the later volumes), the member addresses of BlackRose, Mistral, Piros,
 Sanjuro, Gardenia and Natsume in Vol. 1 and of Nuke Usagimaru, Marlo, Rachel, Moonstone and
 Wiseman in Vol. 2 and of Terajima Ryoko in Vol. 3, the fixed treasure of their Gott Statues, and the fixed items of their
 dungeons' chests. The remedies in Putrid Hot-blooded Scaffold's chests stay there
 (the story needs them in that area), and so do the Spark Sword Wiseman asks for, what
-Rachel's quests trade, the swords Sanjuro looks for and Moonstone's knife. Chests in ordinary areas, the statues' random
+Rachel's quests trade, the swords Sanjuro looks for, Moonstone's knife and the spear he trades.
+RYOKO-3's two rewards stay too: you can only get one of them. Chests in ordinary areas, the statues' random
 items and Data Drain drops are not shuffled in this version. With the options on, so
 are Data Drain itself, Progressive Sprint and traps.
 

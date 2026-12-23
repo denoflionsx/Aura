@@ -64,7 +64,8 @@ pub enum Effect {
 }
 
 /// What an Archipelago room holds back of a player's story (archipelago/DEVELOPERS.md): the slot's
-/// event locations, `group * 100000 + category * 1000 + id + 1`. What an event would give there the
+/// event locations, `group * 100000 + category * 1000 + id + 1` (+ 10000000 for Vol. 4's groups,
+/// 300 and up). What an event would give there the
 /// room sends instead; reaching it is a find. A keyword (category 16) or member address (17) the
 /// room holds is held back from every event, not only the one that's its location. As the game
 /// does it (port/game/archipelago.cpp: PC_ApGift, PC_ApKeyword, PC_ApMember, PC_ApEnding).
@@ -82,13 +83,13 @@ pub struct Held {
 impl Held {
     const KEYWORD: i32 = 16;
     const MEMBER: i32 = 17;
-    /// Ids from here on aren't events' (statues, chests, milestones: the game's to tell).
-    const EVENTS_END: u32 = 30_000_000;
+    /// Ids that aren't events' (statues, chests, milestones: the game's to tell). Vol. 4's events are past them.
+    const OTHERS: std::ops::Range<u32> = 30_000_000..40_000_000;
 
     pub fn new(locations: impl IntoIterator<Item = u32>, drain: bool, ending: i32) -> Held {
         let mut h = Held { drain, ending, ..Default::default() };
         for l in locations {
-            if l == 0 || l >= Held::EVENTS_END {
+            if l == 0 || Held::OTHERS.contains(&l) {
                 continue;
             }
             let (category, id) = (((l - 1) / 1000 % 100) as i32, ((l - 1) % 1000) as i32);
@@ -115,7 +116,8 @@ impl Held {
         if grp < 0 || !(0..100).contains(&category) || !(0..1000).contains(&id) {
             return None;
         }
-        let l = (grp * 100_000 + category * 1000 + id + 1) as u32;
+        let vol4 = if grp >= 300 { 10_000_000 } else { 0 };
+        let l = (grp * 100_000 + category * 1000 + id + 1 + vol4) as u32;
         self.locations.contains(&l).then_some(l)
     }
 
@@ -1208,5 +1210,23 @@ mod tests {
         assert!(!execute_held(&mut s, &ctx, 103, 6, &[cmd(0x5d, &[2, 10, 15, 1])], Level::Play, &Held::new([10_310_016], false, 0)).contains(&Effect::Found(10_310_016)));
         assert_eq!(execute_held(&mut s, &ctx, 116, 9, &[cmd(0x94, &[])], Level::Play, &held), [Effect::Goal]);
         assert_eq!(execute_held(&mut s, &ctx, 31, 9, &[cmd(0x94, &[])], Level::Play, &held), []);
+    }
+
+    /// Vol. 4's event locations are past the statues', chests' and milestones' ids.
+    #[test]
+    fn vol_4s_events_are_a_rooms_locations_too() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: false };
+        // (Epitaph 04 at 304, area 100's keyword at 301; its statue, chest and a milestone; 300's own number)
+        let held = Held::new([40_415_047, 40_116_101, 30_001_000, 31_100_000, 32_000_005, 30_015_047], false, 314);
+        assert_eq!(held.len(), 2);
+        let mut s = Story::from_file(&vec![0u8; imoq_data::story::SLOT_SIZE]).unwrap();
+        assert_eq!(execute_held(&mut s, &ctx, 304, 13, &[cmd(0x5d, &[0, 15, 46, 1])], Level::Play, &held), [Effect::Found(40_415_047)]);
+        assert_eq!(execute_held(&mut s, &ctx, 301, 4, &[cmd(0x5a, &[100])], Level::Play, &held), [Effect::Found(40_116_101)]);
+        assert_eq!(s.key_item(46), 0);
+        // a gift that is no location is the event's own
+        execute_held(&mut s, &ctx, 306, 4, &[cmd(0x5d, &[0, 15, 12, 1])], Level::Play, &held);
+        assert_eq!(s.key_item(12), 1);
+        assert_eq!(execute_held(&mut s, &ctx, 314, 5, &[cmd(0x94, &[])], Level::Play, &held), [Effect::Goal]);
     }
 }

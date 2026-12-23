@@ -21,8 +21,9 @@
 //  - reaching the goal's ending (0x94 in its event group) tells the server.
 // Ids, as archipelago/export_world.py works them out: an item is category * 1000 + id + 1 (an
 // area keyword: category 16, id its area code; a member address: category 17, id the member); a
-// location group * 100000 + category * 1000 + id + 1, a statue 30000000 + area code * 10 +
-// dungeon, a chest 31000000 + area code * 1000 + dungeon * 100 + its place.
+// location group * 100000 + category * 1000 + id + 1 (+ 10000000 for Vol. 4's groups, 300 and
+// up: event_location), a statue 30000000 + area code * 10 + dungeon, a chest 31000000 + area
+// code * 1000 + dungeon * 100 + its place.
 #include "portability.h"
 #include "pc_loc.h"
 #include "source/ccSaveData.h"
@@ -62,7 +63,7 @@ extern "C" int imoq_ap_slot_int(const char* key, int fallback);
 int PC_NetTradeOffering();  // net_trade.cpp
 void PC_KeepNow();          // net_saves.cpp
 int PC_StoryBorrowing();    // net_story.cpp
-void PC_WithOwnStory(void (*give)(int), int id, int key); // ... this save's own, while borrowing
+void PC_WithOwnStory(void (*give)(int, int), int id, int n, int key); // ... this save's own, while borrowing
 
 namespace {
 
@@ -77,6 +78,19 @@ const int kTrapSkills[] = { 0x9C, 0x9D, 0x9E, 0xA0, 0xA1, 0xA2 };
 // Sprint's speed by level: the Speed Charm's 1.75 at the top (skill.cpp, its 0xB1).
 const float kSprintSpeed[] = { 1.0f, 1.3f, 1.75f };
 constexpr unsigned kPadL3 = 0x0200;         // (the game uses L3 for nothing: F on the keyboard)
+// What an event gives, as a location. Vol. 4's are past the ids below.
+constexpr unsigned event_location(int grp, int category, int id)
+{
+    return static_cast<unsigned>(grp * 100000 + category * 1000 + id + 1 + (grp >= 300 ? 10000000 : 0));
+}
+// Whether a location is an event's giving something of a category, with this id.
+constexpr bool event_gives(unsigned loc, int category, int id)
+{
+    const bool event = loc > 0 && (loc < 30000000 || loc >= 40000000); // (between them: statues, chests, milestones)
+    return event && static_cast<int>((loc - 1) / 1000 % 100) == category && static_cast<int>((loc - 1) % 1000) == id;
+}
+static_assert(event_gives(event_location(301, 16, 100), 16, 100) && event_gives(event_location(15, 17, 8), 17, 8)
+    && !event_gives(30016101, 16, 100));
 constexpr unsigned kStatueBase = 30000000;
 constexpr unsigned kChestBase = 31000000; // + area * 1000 + dungeon * 100 + its place among the dungeon's chests
 // Milestones: the base of their location ids (+ the count reached since the save joined the
@@ -215,7 +229,7 @@ void found(unsigned loc, const char* what)
 bool keyword_held(int code)
 {
     for (unsigned loc : saveExt.archipelago.locations) {
-        if (loc < kStatueBase && (loc - 1) / 1000 % 100 == kKeywords && static_cast<int>((loc - 1) % 1000) == code) {
+        if (event_gives(loc, kKeywords, code)) {
             return true;
         }
     }
@@ -226,7 +240,7 @@ bool keyword_held(int code)
 bool member_held(int code)
 {
     for (unsigned loc : saveExt.archipelago.locations) {
-        if (loc < kStatueBase && (loc - 1) / 1000 % 100 == kMembers && static_cast<int>((loc - 1) % 1000) == code) {
+        if (event_gives(loc, kMembers, code)) {
             return true;
         }
     }
@@ -246,7 +260,7 @@ bool bag_takes(int category, int id)
 
 // A member address item: what the event would have done (evmng.cpp 0x50), the member listed
 // (partyMemberFlag: invitable) and their level kept up with Kite's (partyMemberExp).
-void give_member(int code)
+void give_member(int code, int)
 {
     if (code <= 0 || code >= 21) {
         ps2_log("[archipelago] member address %d: no such member", code);
@@ -258,7 +272,7 @@ void give_member(int code)
 
 // A keyword item: what the event would have done (evmng.cpp 0x59), the area added to its server's
 // gate list and its three words known.
-void give_keyword(int code)
+void give_keyword(int code, int)
 {
     EVENTAREA_INFO* info = worldman ? worldman->GetEventAreaInfo(code) : nullptr;
     WORDPARAM* a = worldman ? worldman->GetWordParamFromEvCode(code, 0) : nullptr;
@@ -297,7 +311,7 @@ int PC_ApKeyword(int grp, int code, int shown)
     if (!bound() || !keyword_held(code)) {
         return 0;
     }
-    unsigned loc = static_cast<unsigned>(grp * 100000 + kKeywords * 1000 + code + 1);
+    unsigned loc = event_location(grp, kKeywords, code);
     if (shown && contains(saveExt.archipelago.locations, loc)) {
         char what[64];
         snprintf(what, sizeof what, "event %d's keyword for area %d", grp, code);
@@ -312,7 +326,7 @@ int PC_ApMember(int grp, int code)
     if (!bound() || !member_held(code)) {
         return 0;
     }
-    unsigned loc = static_cast<unsigned>(grp * 100000 + kMembers * 1000 + code + 1);
+    unsigned loc = event_location(grp, kMembers, code);
     if (contains(saveExt.archipelago.locations, loc)) {
         char what[64];
         snprintf(what, sizeof what, "event %d's member address %d", grp, code);
@@ -411,7 +425,7 @@ int PC_ApGift(int grp, int category, int id)
     if (!bound()) {
         return 0;
     }
-    unsigned loc = static_cast<unsigned>(grp * 100000 + category * 1000 + id + 1);
+    unsigned loc = event_location(grp, category, id);
     if (!contains(saveExt.archipelago.locations, loc)) {
         return 0;
     }
@@ -573,10 +587,10 @@ void game_archipelago_poll()
             continue;
         }
         if (category == kKeywords) {
-            PC_WithOwnStory(give_keyword, id, 0);
+            PC_WithOwnStory(give_keyword, id, 1, 0);
         }
         else if (category == kMembers) {
-            PC_WithOwnStory(give_member, id, 0);
+            PC_WithOwnStory(give_member, id, 1, 0);
         }
         else if (category == kAbilities && id == 0) {
             saveData->AddSkill(0, 2); // (Data Drain: G11's bracelet gives it otherwise)
@@ -594,7 +608,7 @@ void game_archipelago_poll()
             }
         }
         else if (category == 15) {
-            PC_WithOwnStory([](int key) { saveData->AddItem(0, 15, key, 1); }, id, 1);
+            PC_WithOwnStory([](int key, int n) { saveData->AddItem(0, 15, key, n); }, id, 1, 1);
         }
         else {
             saveData->AddItem(0, category, id, 1);

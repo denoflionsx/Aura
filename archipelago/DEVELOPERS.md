@@ -2,8 +2,8 @@
 
 This page is the starting point for working on Aura's Archipelago support. Aura is a
 source port of the four US PlayStation 2 *.hack* games (see the [repository
-README](../README.md)). The Archipelago world covers **Vol. 1, Infection**, **Vol. 2,
-Mutation**, and **Vol. 3, Outbreak**: the Volumes option picks one, or several in a row. Each part
+README](../README.md)). The Archipelago world covers all four, **Infection**, **Mutation**,
+**Outbreak** and **Quarantine**: the Volumes option picks one, or several in a row. Each part
 links on to the page with the details: [README.md](README.md) for this folder,
 [en_Aura.md](aura/docs/en_Aura.md) for players and [setup_en.md](aura/docs/setup_en.md)
 for setup.
@@ -19,7 +19,7 @@ for setup.
 - **Game name:** the world's game is called "Aura", the project's public name, not
   ".hack//Infection". This is a deliberate choice: the world plays Aura's own build, not
   the PS2 disc.
-- **Tests:** the world's 109 tests pass, seeds generate, and each feature below was tested
+- **Tests:** the world's 134 tests pass, seeds generate, and each feature below was tested
   live against a local room with the Windows build (see "Testing" in
   [README.md](README.md)). Gaps are listed under "Not verified yet".
 
@@ -32,7 +32,7 @@ for setup.
 | Exporter | [export_world.py](export_world.py) | Writes `data.py` from the game's own data (see "Regenerating the data"). |
 | Packer | [build_apworld.py](build_apworld.py) | Builds `archipelago/build/aura.apworld`. |
 | Connection | [mmo/server/src/archipelago.rs](../mmo/server/src/archipelago.rs), [slots.rs](../mmo/server/src/slots.rs) | The server's WebSocket client and the protocol, one thread per slot, and what games and server tell each other. |
-| Runtime | [port/net/archipelago.cpp](../port/net/archipelago.cpp) | The game's end of that, and the PC Settings > Archipelago page. |
+| Runtime | [port/net/archipelago.cpp](../port/net/archipelago.cpp) | The game's end of that, and the Aura Settings > Archipelago page. |
 | Game client | [port/game/archipelago.cpp](../port/game/archipelago.cpp) | Binds a save to a room, turns finds into location checks, gives received items, and handles milestones, Sprint, traps and the goal. |
 | Game hooks | `game/src/source/evmng.cpp`, `menu.cpp`, `savext.cpp` | The few places where the game's own code asks the client (`PC_Ap*`), and the save section ("AP01"). |
 
@@ -48,15 +48,20 @@ The Volumes option decides how much:
 | Vol. 1 to 3 | 312 | 445 | Vol. 3's ending |
 | Vol. 2 and 3 | 261 | 356 | Vol. 3's ending |
 | Vol. 3 | 110 | 156 | Vol. 3's ending |
+| Vol. 1 to 4 | 357 | 526 | Vol. 4's ending |
+| Vol. 2 to 4 | 306 | 437 | Vol. 4's ending |
+| Vol. 3 and 4 | 155 | 237 | Vol. 4's ending |
+| Vol. 4 | 42 | 105 | Vol. 4's ending |
 
 - **Items:**
   - Every item the events give the player: key items including the virus cores, books and
     equipment. A few that a quest hands over and takes back itself stay
     ([README.md](README.md) lists them).
   - The keywords of the event areas: Vol. 1's Delta server ones except the tutorial's, and
-    those of Vols. 2 and 3.
+    those of the later volumes.
   - Member addresses: BlackRose, Mistral, Piros, Sanjuro, Gardenia and Natsume in Vol. 1;
     Nuke Usagimaru, Marlo, Rachel, Moonstone and Wiseman in Vol. 2; Terajima Ryoko in Vol. 3.
+    Vol. 4 gives none.
   - The fixed treasure of the event areas' Gott Statues and chests.
   - With the options on: Data Drain (only when Vol. 1 is played) and two Progressive Sprints.
   - The rest is weighted filler or traps.
@@ -87,7 +92,7 @@ event scripts and follows the event chain, where an event needs the events befor
   - items a step checks the player holds (condition 0x21, for example Sanjuro's Kotetsu
     Sword), and those the events before it checked.
 - **A statue or chest needs** its area's keyword and cores and, past Vol. 1, the story up to
-  the event that opens its server.
+  the event that opens its server; and the address of a member its gate refuses Kite without.
 - **Ordinary areas** need nothing: they're open from the Chaos Gate.
 - **With Data Drain shuffled,** every event after MG0150 (G11, the bracelet's event) needs
   the Data Drain item, and so do the goal and the Data Drain milestones. This is cautious
@@ -226,6 +231,9 @@ In a party, each member plays their own slot, or none:
 - Vol. 3's side quests 251 to 253, 257, 259 to 261, 266 and 269 to 275 against a room, and its
   statues and chests. Its whole story to the ending, 250, 255, 256, 262, 264, 265, 267 and 268
   were played, and a save was taken from Vol. 2 into Vol. 3.
+- Most of Vol. 4's statues and chests, and the milestones between. Its whole story, its side
+  quests 350 to 353 and 355 to 358, one statue and one chest (Cruel Vindictive Scars) were
+  played, and a save was taken from Vol. 3 into Vol. 4.
 - Sprint's speed and the traps' effects, watched on screen. Both are confirmed only in the
   game's log.
 - A story step actually waiting for a missing member address in play.
@@ -235,10 +243,8 @@ In a party, each member plays their own slot, or none:
 
 ## Ideas not done
 
-- Volume 4. The exporter's `SETS`, `SERVERS` and `OPENERS` are where a volume goes.
-  Vol. 4's event numbers (300 and up) would run into the statues' location ids, so its
-  events need another base. The memory-fragment quests (165-168) and SIGN-7 (265) check for
-  "this volume or later", so they can still be played after the volume changes.
+- Checks after Vol. 4's ending: the epilogue (315), Mia's quest (360) and the last golden goblin
+  (354), as an option with a later goal.
 - Per-monster kill or drain checks, from the save's `enemyKillCount`.
 - Shop slots.
 - DeathLink.
