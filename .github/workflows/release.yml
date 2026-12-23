@@ -56,6 +56,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     strategy:
+      fail-fast: false # (each platform's result, even when another fails)
       matrix:
         target: [windows-x64, windows-arm64, linux-x64, linux-arm64]
     env:
