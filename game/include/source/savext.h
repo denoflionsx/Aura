@@ -66,6 +66,9 @@ public:
     void Record_Acquisition(int group, int id, bool present = true);
     int Acquisition_Order(int group, int id) const;
 
+    // The randomizer seed this save is bound to, empty for none (port/game/randomizer.cpp reads it).
+    std::vector<u32> randomizer;
+
     enum class ReadResult {
         Ok,
         Malformed, // truncated, bad magic or bad section counts

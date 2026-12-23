@@ -1,6 +1,8 @@
 # Aura randomizer API: draft spec
 
-**Status:** draft 1, 2026-12-22. Nothing here is built. Names, numbers and message shapes can still change.
+**Status:** draft 2, 2026-12-23. [Phase 1](#phases) is built, for hosted sessions: `hello`, `bind` (without `start`),
+`save`, `state` and `changed`. Everything else here is a plan, tokens for dedicated servers included. Names, numbers
+and message shapes can still change.
 
 This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
 what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
@@ -32,6 +34,8 @@ location IDs and Archipelago connection. Only its game layer (`DotHackInterface.
 | `imoq.ini` (hosting) | `randomizer-api = on`, or a port number | off |
 | `imoq_mmo` | `--randomizer-api PORT`, `--randomizer-bind IPv4` | off, 127.0.0.1 |
 
+A dedicated server doesn't turn it on yet, whatever its options say: it needs the tokens below first.
+
 - The proposed port is 47271 (TCP), at `ws://127.0.0.1:47271/randomizer`.
 - If the port is taken, the server logs it and runs without the API.
 - Hosting starts a server on the player's PC, and the game passes the setting to it. To play alone, host and play
@@ -57,11 +61,15 @@ admin docs must say so.
 
 ## Connection
 
-- One JSON object per text message, 64 KB at most. Ping and pong are WebSocket's own.
+- One JSON object per text message, 64 KB at most (a late Vol. 4 save's `state` is about 7 KB). Ping and pong are
+  WebSocket's own.
 - Every message has a `type`. A client message may have an `id` (integer); replies to it carry `re` with that number.
 - Both sides ignore fields and types they don't know. New optional fields don't change the API number; anything that
   breaks a client does.
-- One client per player. A new connection with the same binding replaces the old one, which closes with code 4001.
+- One client per player. A new one's `hello` replaces the old one, which closes with code 4001.
+- `hello` comes first, within 20 seconds. One that isn't understood is answered with an error and closed with 1008.
+- `client`, `world`, `seed` and `slot` are 1 to 64 bytes each, in UTF-8.
+- `welcome` can take two seconds, while the server asks the player's game which save is in play.
 
 ```text
 client                          server
@@ -89,18 +97,21 @@ client                          server
  "features": ["state", "give", "message", "rules", "shops", "trades"]}
 ```
 
+Today `features` is `["state"]`.
+
 `features` lists what this build supports, so a client can say what is missing instead of failing halfway.
 
 `save.status` is one of:
 
 | Status | Meaning |
 |---|---|
-| `none` | no save in play yet; a `save` message follows when there is |
+| `none` | no save in play yet (Kite hasn't logged into The World); a `save` message follows when there is |
 | `unbound` | a save that belongs to no seed |
 | `bound` | bound to this `world`, `seed` and `slot`; `state` follows at once |
 | `other` | bound to another seed: nothing is reported or changed |
 
-When the player loads another save, the server sends `{"type": "save", "save": {...}}` with its status.
+When any of this changes, or the player logs in with another save, the server sends
+`{"type": "save", "save": {...}}`. For a bound save, `state` follows.
 
 ### Binding
 
@@ -112,12 +123,19 @@ When the player loads another save, the server sends `{"type": "save", "save": {
 }}
 ```
 
-1. The game asks the player: *Play this save with Archipelago-Infection?* A refusal answers with error `declined`.
+1. The game asks the player, once Kite is free in a town: *Play this save with Archipelago-Infection? This is for
+   good.* A refusal answers with error `declined`.
 2. `start` is applied once, with the binding, and never again.
 3. The server answers `{"type": "bound", "re": 1}` and then sends `state`.
 
 `skip` marks story steps as done without playing them or giving what they would give. `members` sets levels and gear,
 for the world's Equal Start option. Everything in `start` is optional.
+
+Until a build does what `start` asks for, it refuses the whole `bind` with `unsupported`: a binding made without it
+couldn't be put right later.
+
+On a hosted session the binding is in the player's save, so it lasts only if they save the game. A save from before
+it is `unbound` again.
 
 A binding can't be undone in that save. Playing without the randomizer means using another save.
 
@@ -132,7 +150,7 @@ A binding can't be undone in that save. Playing without the randomizer means usi
  "kite": {"level": 9, "class": "Twin Blade", "gp": 4210, "infection": 14},
  "counters": {"areas": 6, "portals": 31, "fields_cleared": 2, "dungeons_cleared": 3,
               "chests": 24, "breakables": 57, "symbols": 4, "statues": 3, "data_drains": 8},
- "events": {"14": [0, 1, 10], "31": []},
+ "events": {"14": [0, 1, 10]},
  "kills": {"0": 4, "1": 2},
  "areas_received": {"delta": [14, 15], "theta": []},
  "key_items": {"12": 1},
@@ -151,18 +169,18 @@ are sent whole.
 | Field | Meaning |
 |---|---|
 | `applied` | how many of the client's gifts this save has (see [Giving](#giving)) |
-| `place.area` | `desktop`, `town`, `field`, `dungeon` or `none` |
+| `place.area` | `desktop`, `town`, `field`, `dungeon` or `none`; `place.server` is there in a town, field or dungeon |
 | `counters` | counted from the binding on, and not while paused by `rules`; the save's own totals aren't touched |
-| `events` | each event group's steps that are done |
+| `events` | each event group's flags that are set: a step's number, 62 for the whole group done, 63 for closed. A group's 63rd step and those after it are numbered from 64. Groups with none are left out |
 | `kills` | kills by monster number, for those above 0 |
 | `areas_received` | areas on each server's Word List, by area number, hidden ones included |
 | `bought`, `traded` | the client's own shop and trade entries the player has taken |
 
-- **Timing:** changes are sent within half a second. Several may come together.
+- **Timing:** changes are sent within half a second, `key_items` within about five. Several may come together.
 - **Older saves:** loading one sends `state` with lower numbers. The client keeps what it already told Archipelago, and
   gives again from `applied`.
-- **Parties:** story steps count for a member while they play the leader's story. Each player's client
-  sees only its own player.
+- **Parties:** the leader's story steps count for a member who is at the same point of the story. One who borrows the
+  leader's story keeps their own as it was, and `events` shows their own. Each player's client sees only its own player.
 
 ## Rules
 
@@ -271,6 +289,7 @@ This replaces rewriting five key items' names and prices, and working out purcha
 | `gap` | gifts are missing before `first` |
 | `unknown` | no such item, server, member, shop or event |
 | `busy` | too many at once; try again shortly |
+| `unsupported` | this build doesn't do that yet (see `features`) |
 
 ## Mapping from Archipelago-Infection
 
@@ -331,11 +350,11 @@ An address and bit become a group and step like this: `n = address - 0xA44EC8`, 
 
 | Part | Work |
 |---|---|
-| Server, new `randomizer.rs` | The listener on a thread of its own, as the admin panel's is, talking to the server's step through a queue. JSON in text frames; the players' WebSocket carries one binary datagram per message and stays separate. |
-| Server's story copy | Already holds events, Word Lists, key items, members, servers and mail. Needs change detection, `skip`, and to be told of gifts. |
-| Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. |
-| Game | Rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the question before binding. |
-| Save | A new section in the save extension: binding, `applied`, rules, counter bases, `bought`, `traded`. |
+| Server, `randomizer.rs` | **Built:** the listener, on a port apart from the players' WebSocket, the binding, `state` and `changed`. Needs tokens for dedicated servers. |
+| Server's story copy | **Built:** events, Word Lists and key items are read from it. Needs `skip`, and to be told of gifts. |
+| Game to server | **Built:** one message (`kRandomizer`) for counters, kills, level, GP, infection and the binding. Needs purchases, and rules, gifts and stock going the other way. |
+| Game, `port/game/randomizer.cpp` | **Built:** the reports and the question before binding. Needs rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the token in PC Settings. |
+| Save | **Built:** a section in the save extension with the binding, `applied` and the counter bases. Needs rules, `bought`, `traded`. |
 | Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
 | Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
 
@@ -344,7 +363,7 @@ It belongs on the `online` branch, with the server.
 ## Phases
 
 1. **Read only:** connection, security, binding, `state` and `changed`. Covers events, counters, level, monsters and
-   Word List checks.
+   Word List checks. Built for hosted sessions; tokens for dedicated servers are left.
 2. **Giving:** `give`, `message` and `start.abilities`.
 3. **Rules:** `rules` and `start.skip`. The world is playable from here, without Equal Start, Shopsanity and Tradesanity.
 4. **Shops and trades:** `stock`.

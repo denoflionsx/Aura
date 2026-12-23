@@ -762,6 +762,7 @@ int PC_NetAvatarSetup(ccRtownPC* pc)
 // rtownnpc.cpp, at the top of ccRtownPC::main: a network avatar is placed and animated from the
 // network instead of thinking for itself (1: it is one).
 void PC_CharacterFrame(); // net_saves.cpp
+void PC_RandomizerFrame(); // randomizer.cpp
 
 // ---- A server's items and shops (docs/server-scripting.md, milestone 4) ----
 
@@ -1660,6 +1661,7 @@ void PC_NetFrame()
     net_frame();
     server_items();
     PC_CharacterFrame();
+    PC_RandomizerFrame();
     // Again last: this frame's own changes (another player's member knocked out, net_members.cpp)
     // may complete the wipe, and the game control checks for one right after (gamectrl.cpp).
     forced_gate_out();

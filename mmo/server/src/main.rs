@@ -12,6 +12,7 @@ mod moves;
 mod panel;
 mod proto;
 mod qr;
+mod randomizer;
 mod roles;
 mod saves;
 mod share;
@@ -215,6 +216,9 @@ struct Args {
     /// The admin panel's TCP port (None: no panel) and address (panel.rs).
     panel_port: Option<u16>,
     panel_bind: std::net::Ipv4Addr,
+    /// The randomizer API's TCP port (None: off) and address (randomizer.rs).
+    randomizer_api: Option<u16>,
+    randomizer_bind: std::net::Ipv4Addr,
     /// Messages to Discord (webhook.rs): everyone's channel, the staff's, and whether the first
     /// hears who comes and goes.
     webhook: Option<webhook::Address>,
@@ -240,7 +244,7 @@ fn usage() -> ! {
          \x20               [--lobby ADDR[:PORT]] [--public-ws URL] [--max-players N] [--channel-size N] [--config FILE]\n\
          \x20               [--no-update-check] [--update-auto] [--update-url URL] [--update-ca FILE]\n\
          \x20               [--moderator-commands LIST] [--gm-commands LIST] [--admin-commands LIST]\n\
-         \x20               [--panel-port N] [--panel-bind IPv4]\n\
+         \x20               [--panel-port N] [--panel-bind IPv4] [--randomizer-api PORT] [--randomizer-bind IPv4]\n\
          \x20               [--webhook URL] [--progress-webhook URL] [--staff-webhook URL] [--webhook-joins]\n\
          \x20               [--discord-bot-token TOKEN] [--discord-channel ID] [--discord-chat both|to-discord|to-game] [--discord-role ID]\n\
          --build-base makes the base, the server's game data, from your own disc image (US Quarantine,\n\
@@ -256,7 +260,7 @@ const CONFIG_FILE: &str = "imoq_mmo.ini";
 const CONFIG_VALUES: &[&str] = &[
     "bind", "port", "name", "base", "mods", "data", "frames", "enemies", "respawn", "content", "backup-hours", "backups", "metrics",
     "ws-bind", "ws-port", "lobby", "public-ws", "max-players", "channel-size", "log", "log-mb", "logs", "update-url", "update-ca",
-    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "webhook", "progress-webhook", "staff-webhook",
+    "moderator-commands", "gm-commands", "admin-commands", "panel-port", "panel-bind", "randomizer-api", "randomizer-bind", "webhook", "progress-webhook", "staff-webhook",
     "discord-bot-token", "discord-channel", "discord-chat", "discord-role", "mod-sharing-speed",
 ];
 const CONFIG_SWITCHES: &[&str] = &["no-keep", "fresh-characters", "any-content", "no-mod-sharing", "no-websocket", "no-update-check", "update-auto", "log-rolls", "webhook-joins", "hosted"];
@@ -334,6 +338,8 @@ impl Default for Args {
             permits: roles::Permits::default(),
             panel_port: None,
             panel_bind: std::net::Ipv4Addr::LOCALHOST,
+            randomizer_api: None,
+            randomizer_bind: std::net::Ipv4Addr::LOCALHOST,
             webhook: None,
             progress_webhook: None,
             staff_webhook: None,
@@ -428,6 +434,8 @@ fn args() -> Args {
             "--admin-commands" => permits.push((roles::Role::Admin, v())),
             "--panel-port" => a.panel_port = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
             "--panel-bind" => a.panel_bind = v().parse().unwrap_or_else(|_| usage()),
+            "--randomizer-api" => a.randomizer_api = Some(v().parse().unwrap_or_else(|_| usage())).filter(|&p| p != 0),
+            "--randomizer-bind" => a.randomizer_bind = v().parse().unwrap_or_else(|_| usage()),
             "--webhook" => a.webhook = webhook_option("webhook", &v()),
             "--progress-webhook" => a.progress_webhook = webhook_option("progress-webhook", &v()),
             "--staff-webhook" => a.staff_webhook = webhook_option("staff-webhook", &v()),
@@ -591,6 +599,8 @@ struct Conn {
     story: Option<Story>,
     /// Their account's role, as the other games show it (roles.rs).
     role: roles::Role,
+    /// What their game reports for the randomizer API, while a program follows them.
+    randomizer: randomizer::Player,
     /// Whose copy of which dungeon staff moved them to (moves.rs).
     visit: Option<(Peer, i32)>,
 }
@@ -656,6 +666,7 @@ struct Server {
     updates: updates::Updates,
     /// The admin panel, when there is one.
     panel: Option<panel::Panel>,
+    randomizer: Option<randomizer::Api>,
     /// Which role each staff command needs, and who is muted (roles.rs).
     permits: roles::Permits,
     muted: roles::Muted,
@@ -1010,6 +1021,7 @@ impl Server {
                 if let Some(h) = &mut self.scripts {
                     h.player_left(peer);
                 }
+                self.randomizer_left(peer);
                 self.fights_left(peer);
                 self.leave_field(peer);
                 self.offers.retain(|o| o.to != peer);
@@ -1057,6 +1069,7 @@ impl Server {
         }
         let player = self.host.player(peer); // (a stand-in until their account is known)
         self.conns.insert(peer, Conn { name, player, stand_in: player, ..Default::default() });
+        self.randomizer_joined(peer);
         self.update_view(peer); // (its view at once: the party and the place's peers, none yet)
         let flags = if self.args.keep { proto::SERVER_KEEPS | proto::SERVER_SLOTS } else if self.events.is_some() { proto::SERVER_SHOW } else { 0 }
             | if self.args.keep && self.args.fresh { proto::SERVER_FRESH } else { 0 }
@@ -1339,6 +1352,7 @@ impl Server {
                     }
                 }
             }
+            proto::K_RANDOMIZER => self.randomizer_told(peer, &data),
             proto::K_STORY_INPUT => {
                 if let (Some((kind, a, b, v)), Some(o)) = (proto::parse_story_input(&data), self.stories.get_mut(&peer)) {
                     if kind == proto::INPUT_BORROW {
@@ -3013,6 +3027,7 @@ fn main() {
     s.load_bbs();
     s.start_scripts();
     s.start_panel();
+    s.start_randomizer();
     log("console: help lists its commands; Ctrl-C stops cleanly");
     s.run();
     if s.updates.restart {
@@ -3170,6 +3185,7 @@ impl Server {
             looks: looks::Looks::default(),
             updates,
             panel: None,
+            randomizer: None,
             permits,
             muted,
         })

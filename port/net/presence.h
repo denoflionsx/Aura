@@ -72,6 +72,18 @@ int imoq_script_npcs(imoq_remote* out, int max);
 void imoq_npc_talk(int avatar_peer);
 int imoq_dialog_front(char* name, int name_size, char* text, int text_size, char* choices, int* nchoices, unsigned* greyed, int* ask);
 void imoq_dialog_answer(int choice);
+/* A question of this game's own in the same windows, in the game's text encoding (rows of at most 15
+   bytes); its answer once given (1 yes, 0 no or backed out), with its tag. */
+void imoq_question(const char* name, const char* text, const char* yes, const char* no, int tag);
+int imoq_question_answer(int* tag, int* choice);
+/* A number that's new each session: an answer to another session's question goes nowhere. */
+int imoq_randomizer_session(void);
+/* The randomizer API (port/game/randomizer.cpp): whether the server's program wants reports (0 no,
+   else a number that's new each time it begins), its question whether to bind the save (taken once;
+   each name at most size - 1 bytes), and kRandomizer to the server. */
+int imoq_randomizer_on(void);
+int imoq_randomizer_ask(int* number, char* program, char* world, char* seed, char* slot, int size);
+void imoq_randomizer_send(const void* data, int size);
 /* Items and shops (milestone 4): the next item a server gives (count > 0) or takes (count < 0);
    what Kite carries, (category, id, count) triples, for the servers; the next shop a server opens
    (its NPC's avatar peer, the kind: 0 items, 1 equipment, 2 magic; up to 24 items, category << 16 | id). */
