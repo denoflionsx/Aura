@@ -131,6 +131,20 @@ The Android app needs the [release key](android.md#the-app-that-ships); `--no-an
 Use `--no-web` to omit the site or `--no-smoke` to package without game data. The game packages, the Android app and the web build are built at the same time, each in its own build folder with its own log (`build/release-COMMIT-NAME.log`); `--parallel N` sets how many at once (default a quarter of the cores, each given its share of them, so memory holds; `--parallel 1` builds one at a time). For a single development package, run
 `python3 -I tools/package.py linux-arm64` or add `--server`. Keep clients and servers on the same commit.
 
+### Releases by GitHub
+
+`.github/workflows/release.yml` builds the Windows and Linux packages, the servers and the website on GitHub. Under Actions >
+Release > Run workflow, choose `online` and give a version such as `v2026.12.22` (`v2026.12.22.2` for a second one that day). It leaves a **draft** release with
+the packages, `SHA256SUMS` and the changelog's newest day. The tag is made when the draft is published. Without a version it only builds.
+The run keeps the whole release folder (`release`) and the Windows crash symbols (`symbols-*`) for 90 days: save the symbols of
+every published version.
+
+GitHub has no game data, so test the draft before publishing it. Download the run's `release` folder, check out the same commit with its
+submodules and run `python3 -I tools/release.py --smoke-only --out FOLDER --base ... --server-base ...`. Then deploy that folder, and
+publish the draft last. The Android app isn't in it.
+
+The versions of slangc, FFmpeg and paraLLEl-GS are in the workflow and above: change them together.
+
 ### Deploying one
 
 `tools/deploy.py` puts a finished release on the website through a site saved in WinSCP (Windows or
