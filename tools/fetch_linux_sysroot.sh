@@ -24,6 +24,7 @@ packages=(
     libdrm2 libdrm-dev libgbm1 libgbm-dev libegl1 libegl-dev libgl1 libgl-dev libglvnd0 libglx0 libopengl0
     libasound2t64 libasound2-dev libpulse0 libpulse-dev libpipewire-0.3-0t64 libpipewire-0.3-dev libspa-0.2-dev
     libudev1 libudev-dev libdbus-1-3 libdbus-1-dev
+    libsystemd0 libsystemd-dev libcap2 libcap-dev # (dbus-1.pc needs libsystemd's: without it SDL has no D-Bus)
     libffi8 libffi-dev
 )
 
