@@ -20,6 +20,9 @@ use imoq_data::world::WorldTables;
 pub enum Level {
     /// Level 1: flags only.
     Flags,
+    /// Level 1 for a step a player missed, to keep up with their party's story: a protected gate's
+    /// step (0x7c) leaves their virus cores and the gate as they are, as playing it does.
+    CatchUp,
     /// Level 2's story changes: the step plays in the players' games.
     Play,
 }
@@ -401,7 +404,7 @@ pub fn execute_held(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: 
                 }
             }
             0x73 => out.push(Effect::Crisis((arg(c, "num") != 0) as i32)),
-            0x7c if !play => {
+            0x7c if level == Level::Flags => {
                 // A virus core used (level 1 only: at level 2 the player's gate hack breaks it)
                 let code = arg(c, "code");
                 story.break_protect(code);
@@ -937,6 +940,24 @@ mod tests {
         // what Kite's bag gains: not key items, not a party member's
         assert_eq!(gains(&[cmd(0x5d, &[0, 15, 4, 120]), cmd(0x5d, &[0, 10, 3, 2]), cmd(0x5d, &[2, 10, 3, 1])], 12, &Held::default()), vec![(15, 4, 1), (10, 3, 2)]);
         assert_eq!(s.key_item(4), 69);
+    }
+
+    /// A protected gate's step (0x7c): the game's own flags only takes the cores and opens the gate;
+    /// played, or taken to keep up with a party, the cores stay and the gate is still locked.
+    #[test]
+    fn catching_up_keeps_the_cores_and_the_gate_locked() {
+        let area = imoq_data::world::EventArea { code: 45, protect: [1, 2, 4, 3, 0, 0, 0, 0], ..Default::default() };
+        let world = WorldTables { event_areas: vec![area], ..Default::default() };
+        let ctx = Ctx { world: &world, parody: false };
+        for (level, cores, open) in [(Level::Flags, (8, 7), true), (Level::CatchUp, (10, 10), false), (Level::Play, (10, 10), false)] {
+            let mut s = Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap();
+            s.set_key_item(1, 10);
+            s.set_key_item(4, 10);
+            execute(&mut s, &ctx, 105, 1, &[cmd(0x7c, &[45])], level);
+            assert_eq!((s.key_item(1), s.key_item(4)), cores, "{level:?}");
+            assert_eq!(s.i32_at(field::PROTECT + 45 / 32 * 4) >> (45 % 32) & 1 != 0, open, "{level:?}");
+            assert!(s.event_bit(105, 1), "{level:?}: the step is done");
+        }
     }
 
     /// Conditions 28/29 on an event's enemy (the Gob Kings' tag: 0xb type 5 code 131, then "131

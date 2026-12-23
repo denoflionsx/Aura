@@ -119,7 +119,7 @@ impl Owner {
                 for (ev, step) in script.steps.iter().enumerate() {
                     if theirs.event_bit(grp, step_bit(ev)) && !self.runner.story.event_bit(grp, step_bit(ev)) {
                         let held = self.runner.held.clone();
-                        out.push((grp, ev, execute_held(&mut self.runner.story, ctx, grp, ev, &step.actions, Level::Flags, &held)));
+                        out.push((grp, ev, execute_held(&mut self.runner.story, ctx, grp, ev, &step.actions, Level::CatchUp, &held)));
                     }
                 }
             }

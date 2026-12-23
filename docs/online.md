@@ -100,7 +100,7 @@ starts from a town, not from a field or dungeon.
   again as what he owns changes. Their stories run on the server from that copy, in memory.
 - **It ends with the game** (`--hosted`): its standard input is a pipe the game holds, so it saves and
   stops when the hosting ends, the game quits or the game is killed.
-- **Archipelago**: with a room set (PC Settings > Archipelago) the server connects to it
+- **Archipelago**: with a room set (Aura Settings > Archipelago) the server connects to it
   (`--archipelago`). With a slot name set too, Play offline starts such a server for this PC only.
 - **The lobby** lists it as a player's game, and introduces guests to it as it does to a game.
 
