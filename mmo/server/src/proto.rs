@@ -154,6 +154,8 @@ pub const INPUT_MAIL: u8 = 1;
 pub const INPUT_NEWS: u8 = 2;
 /// ... and whether their game holds their party's leader's story in place of theirs (value 1 or 0).
 pub const INPUT_BORROW: u8 = 3;
+/// ... on to the next volume after a clear (the value: the volumes cleared)
+pub const INPUT_NEXT_VOLUME: u8 = 4;
 
 /// kAffect types.
 pub const T_HIT: i32 = 1;

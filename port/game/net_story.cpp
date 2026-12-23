@@ -1135,6 +1135,10 @@ namespace {
 
 const int kStoryStateAsk = 15; // a member borrowing asks the leader for its story
 const int kStoryState = 16;    // ... a piece of it: StatePiece, then the bytes
+const int kStoryVolume = 19;   // the leader tells its members its story's volume (a short), now and then
+const int kInputNextVolume = 4; // kStoryInput: on to the next volume after a clear (the volumes cleared)
+int g_next_volume;             // ... to tell the server, once the ending's step is done there (0: nothing)
+int g_lead_volume;             // ... as this member last heard it (0: not yet)
 
 struct Region {
     size_t at, size;
@@ -1152,7 +1156,7 @@ const Region kRegions[] = {
     // eventFlag, eventStatus, areaBan, protectArea: one run in the save
     { offsetof(ccSaveData, mailList), offsetof(ccSaveData, protectArea) + sizeof(((ccSaveData*)0)->protectArea) - offsetof(ccSaveData, mailList) },
     STORY_REGION(erosion),
-    STORY_REGION(clearFlag), // (the volume: clearFlag + 1, mother.cpp)
+    STORY_REGION(clearFlag), // (the volume: ccGetVolumeFromSave, mother.cpp)
 };
 #undef STORY_REGION
 
@@ -1316,7 +1320,7 @@ bool take_story(const Bytes& story, bool play = true)
     saveExt.eventStatus = x.eventStatus;
     ccSyncExtensionFromSave(); // (the runtime lists from the save again: key items, storage)
     if (play) {
-        volumeNum = ccGetVolumeFromClearFlag(saveData->clearFlag);
+        volumeNum = ccGetVolumeFromSave(saveData);
     }
     return true;
 }
@@ -1438,6 +1442,13 @@ void PC_StoryBorrow(const char* lender)
     snprintf(g_lender, sizeof g_lender, "%s", lender ? lender : TR("story.the_leader", "the leader"));
 }
 
+// evmng.cpp Start_Next_Volume. Told from borrow_frame, in the next volume's first scene: the server
+// counts the clear only when the ending's step is reported done, after this.
+void PC_StoryNextVolume(int clears)
+{
+    g_next_volume = clears;
+}
+
 int PC_StoryBorrowing()
 {
     return g_borrowing ? 1 : 0;
@@ -1504,6 +1515,14 @@ bool PC_StoryStateNote(int peer, int kind, const void* data, int size)
         }
         return true;
     }
+    if (kind == kStoryVolume) {
+        short v;
+        if (size == (int)sizeof v && peer == imoq_party_leader()) {
+            memcpy(&v, data, sizeof v);
+            g_lead_volume = v >= 1 && v <= 4 ? v : 0;
+        }
+        return true;
+    }
     if (kind != kStoryState) {
         return false;
     }
@@ -1554,6 +1573,16 @@ static void borrow_frame()
         since = 0;
         imoq_story_input_send(kInputBorrow, 0, 0, g_borrowing ? 1 : 0);
     }
+    if (g_next_volume && saveData && !g_borrowing) {
+        if (saveData->clearFlag != g_next_volume || ccSaveBetweenVolumes(saveData)) {
+            g_next_volume = 0; // (another save)
+        }
+        else if (story_mode() >= 0) { // (else once the server runs the story again)
+            ps2_log("[story] on to Vol. %d: to the server", volumeNum);
+            imoq_story_input_send(kInputNextVolume, 0, 0, g_next_volume);
+            g_next_volume = 0;
+        }
+    }
     bool in_party = imoq_online_active() && imoq_party_in();
     // Just joined as a member: whether this save's story agrees with the leader's (its invitation
     // told its progress). Not: borrowed, unless this game catches up to it for good (the invitation's
@@ -1597,8 +1626,35 @@ static void borrow_frame()
         g_borrow_want = false;
         g_lent.clear();
     }
+    // The leader's volume: after a volume's credits each player stays or goes on (evmng.cpp:
+    // Go_To_Next_Volume), so a party can part there. Dungeons, shops and events are a volume's.
+    static int volume_told, volume_since;
+    if (in_party && saveData && imoq_party_leading()) {
+        if (volume_told != volumeNum || ++volume_since >= 150) {
+            volume_told = volumeNum;
+            volume_since = 0;
+            short v = (short)volumeNum;
+            imoq_member_send(kStoryVolume, &v, sizeof v);
+        }
+    }
+    else {
+        volume_told = 0;
+    }
+    if (!member) {
+        g_lead_volume = 0;
+    }
     bool town = saveData && game && worldman && game->area == 0;
     if (!town) {
+        return;
+    }
+    if (member && g_lead_volume && g_lead_volume != volumeNum && !g_borrow_want && g_lent.empty()) {
+        ps2_log("[story] the leader's story is in Vol. %d, this one's in Vol. %d: borrowing it", g_lead_volume, volumeNum);
+        give_back("the leader went on", false);
+        char name[32];
+        snprintf(name, sizeof name, "%s", TR("story.the_leader", "the leader"));
+        imoq_player_name(imoq_party_leader(), name, sizeof name);
+        g_lead_volume = 0; // (heard again)
+        PC_StoryBorrow(name);
         return;
     }
     if (!g_lent.empty() && in_party && !g_borrowing) {
