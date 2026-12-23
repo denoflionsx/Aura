@@ -189,7 +189,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
             0x6b | 0x6c | 0x6d => {
                 let msg = arg(c, "msg");
                 let ok = match c.tag {
-                    0x6c => story.volume() - 1 <= grp / 50 / 2, // (clearFlag <= the group's volume)
+                    0x6c => story.clears() <= grp / 50 / 2, // (clearFlag <= the group's volume)
                     0x6d => story.i32_at(field::MEMBER_SAVE) >> arg(c, "code") & 1 != 0,
                     _ => true,
                 };
@@ -308,9 +308,10 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                     }
                 }
             }
-            // the volume's end: its clear counted (the story in the next volume), then the staff
+            // the volume's end: its clear counted, then the staff
             // roll's (0x93, after it in every ending): the volume ended (the one before the
-            // count) gives Vol. 3 and 4's wallpapers 57-66 and 77-86; the game moves on itself
+            // count) gives Vol. 3 and 4's wallpapers 57-66 and 77-86. The player's game asks whether
+            // to go on, and says so (kStoryInput's INPUT_NEXT_VOLUME: `Story::go_on`)
             0x94 if play && !ctx.parody => story.count_clear(),
             0x93 if play && !ctx.parody => {
                 let ended = story.clears().clamp(1, 4);
@@ -321,11 +322,6 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
                 };
                 for id in first.into_iter().flat_map(|f| f..f + 10) {
                     story.set_desktop_unlocked(field::WALLPAPERS, Table::Wallpaper, id - 1);
-                }
-                // LoadGame marks the next volume's first event complete.
-                if ended < 4 {
-                    let grp = ended * 100;
-                    story.set_event_word(grp, story.event_word(grp) | 1 << 62);
                 }
             }
             0x73 => out.push(Effect::Crisis((arg(c, "num") != 0) as i32)),
