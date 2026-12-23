@@ -206,6 +206,12 @@ void ccThStaffRollDelete(void* data)
     ccFileListDeleteOne(&stfRollFileList[volumeNum - 1]);
 }
 
+bool PC_SkipCredits()
+{
+    static const bool skip = getenv("IMOQ_TEST_SKIP_CREDITS") != nullptr; // (testing: the credits load and end at once; the story runner sets it)
+    return skip;
+}
+
 void ccThStaffRoll(void* data)
 {
     const char* ccsNameTbl[4] = { "stfroll1", "stfroll2", "stfroll3", "stfroll4" };
@@ -226,7 +232,7 @@ void ccThStaffRoll(void* data)
         ((ccTscb*)data)->Breath(1);
 
         sr->Main();
-    } while (sr->m_exit == 0);
+    } while (sr->m_exit == 0 && !PC_SkipCredits());
     PC_SetStaffRollFixedAspect(0);
     PC_RefreshLayerScreens();
     ccBgmStop();

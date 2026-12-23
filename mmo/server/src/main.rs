@@ -1316,7 +1316,7 @@ impl Server {
                     if let Some(effects) = o.runner.done(&ctx, &events, grp, ev, played) {
                         log(&format!("story: player {peer} {} {grp}.{ev}", if played { "played" } else { "couldn't play (flags only)" }));
                         if o.runner.story.clears() != clears {
-                            log(&format!("story: player {peer} cleared Vol. {}: their story is in Vol. {}", clears + 1, o.runner.story.volume()));
+                            log(&format!("story: player {peer} cleared Vol. {}", clears + 1));
                         }
                         let finished = (o.runner.story.clears() != clears).then_some(clears + 1);
                         self.apply_effects(peer, grp, ev, &effects);
@@ -2684,7 +2684,7 @@ impl Server {
             }
             let changed = o.runner.story != before;
             if o.runner.story.clears() != before.clears() {
-                log(&format!("story: player {p} cleared Vol. {}: their story is in Vol. {}", before.clears() + 1, o.runner.story.volume()));
+                log(&format!("story: player {p} cleared Vol. {}", before.clears() + 1));
                 self.told_volume(p, before.clears() + 1);
             }
             let to = self.followers(p);

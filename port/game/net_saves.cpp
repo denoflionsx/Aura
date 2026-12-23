@@ -289,6 +289,7 @@ static bool held()
 }
 
 // The card's save back in play, the server's put away.
+void PC_AskNextVolume(int ask); // evmng.cpp
 static void card_back()
 {
     g_active = false;
@@ -296,6 +297,7 @@ static void card_back()
     if (g_local) {
         unpack(g_local, g_local_size);
         saveData->LoadGame();
+        PC_AskNextVolume(0); // (asked when it was loaded from the card)
         PC_SaveLoaded();
         mods_leave();
         ps2_log("[characters] your own save again");

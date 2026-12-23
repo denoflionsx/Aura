@@ -2215,14 +2215,21 @@ a time: Skeith (boss 0, boss01.cpp, Vol. 1's group 30) first.
 - **The whole story plays on the server** (2026-12-09): the runner's G30 through G317 pass
   against it, live, Vol. 1's last chapter to Vol. 4's ending, every boss (those not ported yet
   run by the player's game), with no item taken back. The server counts each volume's clear
-  (`clears`; its volume is clearFlag + 1 within 1 to 4, as `ccGetVolumeFromClearFlag`).
+  (`clears`; its volume: `ccGetVolumeFromSave`).
+- **Staying or going on** (2026-12-23). After the credits, and when a cleared save is loaded, each
+  player's game asks whether to go on (`evmng.cpp`, `Go_To_Next_Volume`; [super-rom.md](super-rom.md)).
+  0x94 counts the clear, and the story stays in that volume until the game says it goes on
+  (kStoryInput 4, `Story::go_on`: the next volume's first event complete, no new save field). It says so
+  from the next volume's first scene, once the ending's step is reported done. A party that answers
+  differently: the leader tells its volume (member note 19), and a member in another one borrows the
+  leader's story in the next town.
 - **The clear.** Every ending runs 0x94 (`clearFlag++`, not in parody mode) and then 0x93 (the
   staff roll, the move to the next volume). The server's story takes its volume from
   `clearFlag`, and it ran neither: after Vol. 1's ending the game was in Vol. 2 and the server's
   copy in Vol. 1, and the save the server hands back would have undone the clear. Now 0x94 counts
   it (`Story::count_clear`), and 0x93 gives the wallpapers the game does at Vol. 3's and 4's ends
   (57-66, 77-86: the volume ended is the one before the count, as 0x94 always comes first),
-  and marks the next volume's first event complete as `ccStartEventConvert` does (100, 200,
+  and going on marks the next volume's first event complete as `LoadGame` does (100, 200,
   300: without it Vol. 2's 101, whose header needs 100, never opened on the server). The
   server logs "Vol. N cleared". Test: `a_volumes_end_counts_its_clear`.
 - **A crash in the move.** The facts send (`PC_StoryFactsSend`) walked the enemy and gimmick

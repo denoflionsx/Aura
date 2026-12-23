@@ -354,10 +354,23 @@ int ccGetVolumeFromClearFlag(int clearFlag)
     return vol;
 }
 
+// A cleared Vol. 1-3 save that hasn't gone on: the next volume's first event isn't complete (LoadGame
+// completes it). The game stays in the cleared volume, as each volume's own disc did after its credits.
+bool ccSaveBetweenVolumes(const ccSaveData* save)
+{
+    const int clears = save->clearFlag;
+    return clears >= kMinVolume && clears < kMaxVolume && !save->parodyFlag && !(save->eventFlag[clears * imoq::kEventBankStride] & imoq::kEventCompleteBit);
+}
+
+int ccGetVolumeFromSave(const ccSaveData* save)
+{
+    return ccSaveBetweenVolumes(save) ? save->clearFlag : ccGetVolumeFromClearFlag(save->clearFlag);
+}
+
 void ccSyncVolumeFromSave()
 {
     if (saveData) {
-        volumeNum = ccGetVolumeFromClearFlag(saveData->clearFlag);
+        volumeNum = ccGetVolumeFromSave(saveData);
     }
 }
 
