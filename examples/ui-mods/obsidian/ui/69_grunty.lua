@@ -1,66 +1,56 @@
--- Feeding the Grunty, in Obsidian's look: while the breeder's feeding list is open (game.grunty),
--- the Grunty's level and traits as bars, and the foods Kite has with what each does; pick one and
--- how many, a click asks, then feeds it (menu.act "grunty_feed"). How it takes it comes after, as
--- dialogs.
+-- Feeding the Grunty, in Obsidian's look: while the breeder's feeding list is open (game.grunty), the
+-- foods Kite has on the left; on the right the Grunty's level and traits as bars, with what the food
+-- picked would add, how many, and Feed, which asks in the footer first (menu.act "grunty_feed"). How it
+-- takes it comes after, as dialogs.
 -- API: game.grunty (level, eaten, traits, foods, effects), menu.act("grunty_feed").
 
 local TRAITS = { "size", "smell", "crooked", "cruel", "iq", "pure" }
 local NAMES = { size = "Size", smell = "Smell", crooked = "Crooked", cruel = "Cruel", iq = "IQ", pure = "Pure" }
-local picked, count, asking = nil, 1, false
+local picked, count = nil, 1
 
 local function grunty_window(g)
-  local title = "Grunty"
-  local x, y = O.at(0.03, 0.08)
-  ui.set_next_window_pos(x, y, "first")
-  ui.set_next_window_size(360 * O.k(title), 440 * O.k(title), "first")
-  if O.begin(title, { no_collapse = true }) then
+  if O.sheet("Grunty", 660, 420) then
     local s = O.s
     ui.text_colored(settings.accent, g.name)
     ui.same_line()
-    ui.text_disabled("Lv " .. g.level .. ", " .. g.eaten .. " foods eaten")
+    ui.text_colored(O.C.dim, "Lv " .. g.level .. ", " .. g.eaten .. " foods eaten")
+    local x, y = ui.cursor_pos()
+    local w, h = O.room()
+    local lw = 300 * s
+    local dw = w - lw - 14 * s
+    local at
+    for _, f in ipairs(g.foods) do if f.id == picked then at = f end end
+    at = at or g.foods[1]
+    local new, by_keys = O.list("foods", g.foods, lw, h, function(f, _, inner)
+      return (O.row("##food", inner, { icon = "item_15", label = f.name, note = "x" .. f.count, selected = at and at.id == f.id }))
+    end, "Kite has no food for it.")
+    if new and new ~= at then at, count = new, 1; O.unask() end
+    picked = at and at.id
+    ui.set_cursor_pos(x + lw + 14 * s, y)
+    ui.begin_group(dw)
     for _, t in ipairs(TRAITS) do
       local v = g.traits[t]
-      local gain = picked and picked.effects[t] * count or 0
+      local gain = at and at.effects[t] * count or 0
       ui.text(NAMES[t])
-      ui.same_line(80 * s)
-      ui.progress(math.min(1, v / 100), 180 * s, 17 * s, tostring(v) .. (gain ~= 0 and string.format(" (%+d)", gain) or ""),
+      ui.same_line(lw + 100 * s)
+      ui.progress(math.min(1, v / 100), dw - 76 * s, 20 * s, tostring(v) .. (gain ~= 0 and string.format("  (%+d)", gain) or ""),
         gain > 0 and O.C.good or gain < 0 and O.C.bad or settings.accent, O.C.bg_dark)
     end
-    O.header("Foods")
-    if ui.begin_child("##foods", 0, -60 * s) then
-      for _, f in ipairs(g.foods) do
-        ui.push_id(f.id)
-        local fx = {}
-        for _, t in ipairs(TRAITS) do if f.effects[t] ~= 0 then fx[#fx + 1] = string.format("%s %+d", NAMES[t], f.effects[t]) end end
-        if ui.selectable(f.name .. "  x" .. f.count, picked and picked.id == f.id) then picked = f; count = 1; asking = false end
-        if ui.is_item_hovered() then ui.tooltip(#fx > 0 and table.concat(fx, ", ") or "No effect") end
-        ui.pop_id()
+    if at then
+      ui.set_cursor_pos(x + lw + 14 * s, y + h - 60 * s)
+      count = O.stepper("food", count, at.count, dw)
+      if by_keys then ui.focus_next() end
+      if O.button("##feed", "Feed " .. count .. " " .. at.name, dw, 28 * s, true) then
+        O.ask("Feed it " .. count .. " " .. at.name .. "?", "Feed", function() O.act("Grunty", "grunty_feed", at, count) end)
       end
     end
-    ui.end_child()
-    if picked then
-      local _
-      ui.set_next_item_width(120 * s)
-      _, count = ui.slider_int("How many", count, 1, math.max(1, picked.count))
-      if asking then
-        ui.text_colored(O.C.gold, "Feed " .. count .. " " .. picked.name .. "?")
-        ui.same_line()
-        if ui.small_button("Yes") then
-          local ok, why = menu.act("grunty_feed", picked, count)
-          if not ok then O.toast("Grunty: " .. why, O.C.bad) end
-          picked, asking = nil, false
-        end
-        ui.same_line()
-        if ui.small_button("No") then asking = false end
-      elseif O.button("##feed", "Feed", 90 * s, 22 * s) then
-        asking = true
-      end
-    end
+    ui.end_group()
+    O.menu_footer("breeder")
   end
-  O.finish()
+  O.sheet_end()
 end
 
 on("frame", function()
-  if not O.in_world() or not settings.grunty then return end
-  if game.grunty then grunty_window(game.grunty); O.menu_window("breeder") else picked, asking = nil, false end
+  if not game.grunty then picked = nil return end
+  if settings.grunty and O.menu_ok("breeder") then grunty_window(game.grunty); O.menu_window("breeder") end
 end)

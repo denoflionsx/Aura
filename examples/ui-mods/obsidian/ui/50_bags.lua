@@ -13,35 +13,14 @@
 -- menu.protect, menu.protected (a padlock for any mod's lock), menu.protected_items, savedata.
 
 local search = ""
-local infos = {}
 
-local function info(it)
-  local k = it.category .. ":" .. it.id
-  if infos[k] == nil then infos[k] = game.item_info(it.category, it.id) or false end
-  return infos[k] or nil
-end
-
-local SORTS = { "Category", "Name", "Count", "Value" }
+local function info(it) return O.item_info(it.category, it.id) end
 
 local function sorted_items()
   local list = {}
-  local q = search:lower()
-  for _, it in ipairs(game.items) do
-    if it.category ~= 15 and (q == "" or it.name:lower():find(q, 1, true)) then
-      list[#list + 1] = it
-    end
+  for _, it in ipairs(O.sorted(game.items, search)) do
+    if it.category ~= 15 then list[#list + 1] = it end
   end
-  local by = settings.bag_sort
-  table.sort(list, function(a, b)
-    if by == 2 and a.name ~= b.name then return a.name < b.name end
-    if by == 3 and a.count ~= b.count then return a.count > b.count end
-    if by == 4 then
-      local va, vb = (info(a) or {}).sell_price or 0, (info(b) or {}).sell_price or 0
-      if va ~= vb then return va > vb end
-    end
-    if a.category ~= b.category then return a.category < b.category end
-    return a.id < b.id
-  end)
   return list
 end
 
@@ -68,7 +47,7 @@ function O.locked(it)
   return menu.protected(it)
 end
 
-local function toggle_lock(it)
+function O.toggle_lock(it)
   local k = it.category .. ":" .. it.id
   local on = not locked(it)
   locks()[k] = on or nil
@@ -137,7 +116,7 @@ local function grid(list)
     dl:image("icons/ui_gloss.png", x, y, x + size, y + size)
     if it.count and it.count > 1 then O.text(dl, x + size - 3 * s, y + size - 14 * s, O.C.text, tostring(it.count), 11, "right") end
     if O.locked(it) then padlock(dl, x + 3 * s, y + 3 * s, s) end
-    if rclick then toggle_lock(it) end
+    if rclick then O.toggle_lock(it) end
     if hovered then
       dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, settings.accent, 0, 2)
       O.item_tooltip(it.category, it.id, it.count)
@@ -174,7 +153,7 @@ local function list_view(list)
       O.icon_item(O.item_icon(it), 18 * s)
       ui.table_next_column()
       if ui.selectable(it.name .. (O.locked(it) and "  (locked)" or "")) then act_on(it) end
-      if ui.is_item_clicked(1) then toggle_lock(it) end
+      if ui.is_item_clicked(1) then O.toggle_lock(it) end
       if ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
       drag(it, 32 * s)
       ui.table_next_column()
@@ -230,7 +209,7 @@ local function bags_window()
   if O.begin(title, { auto_resize = true, menu_bar = true, no_collapse = true }) then
     if ui.begin_menu_bar() then
       if ui.begin_menu("Sort") then
-        for i, name in ipairs(SORTS) do
+        for i, name in ipairs(O.SORTS) do
           if ui.menu_item(name, nil, settings.bag_sort == i) then settings.bag_sort = i end
         end
         ui.end_menu()
@@ -287,6 +266,5 @@ on("frame", function()
   if O.open.bags then bags_window() end
 end)
 
-on("area", function() infos = {} end)
 on("save_loaded", relock)
 relock() -- (loaded after the save, or reloaded)

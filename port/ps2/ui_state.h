@@ -464,6 +464,7 @@ typedef struct imoq_ui_state {
        0 Personal, 1 chat, 2 action, 3 OK), 2 a row (tutorial_row, on tutorial_page) and OK; 0 it's
        talking or waiting (its words are game.dialog). */
     short tutorial_step, tutorial_button, tutorial_row, tutorial_page;
+    short tutorial_word; /* the gate lesson's word, 1-3, 4 once all are picked; 0 elsewhere */
     /* The new game's registration screen (game.name_entry, request 43), when it ran this frame or
        the last: its stage (1 a message, 2 typing, 3 Proceed?, 0 between), the message is done,
        the name being typed (1 user, 2 character), YES/NO (1, 2), each name's longest, its message

@@ -167,12 +167,13 @@ function O.pop_theme()
 end
 
 -- A themed window: sets O.s from the window's scale, pushes the theme and the font, and begins.
--- pad: the window's padding (default the theme's). Always pair it with O.finish(), whatever it
+-- pad: the window's padding (default the theme's); scale: the size factor, when the caller works out
+-- its own (O.sheet). Always pair it with O.finish(), whatever it
 -- returned (begin_window's rule).
 local padded = {}
 
-function O.begin(title, opts, font_size, pad)
-  O.s = O.k(title)
+function O.begin(title, opts, font_size, pad, scale)
+  O.s = scale or O.k(title)
   O.push_theme()
   if pad then ui.push_style_var("window_padding", pad * O.s, pad * O.s) end
   padded[#padded + 1] = pad ~= nil
@@ -298,7 +299,7 @@ end
 function O.button(id, label, w, h, selected, icon, dim)
   local x, y = ui.cursor_screen_pos()
   local clicked = ui.invisible_button(id, w, h)
-  local hovered = ui.is_item_hovered()
+  local hovered = ui.is_item_hovered() or O.focused()
   local dl = ui.draw_list()
   local tex = selected and "icons/ui_button_down.png" or hovered and "icons/ui_button_hover.png" or "icons/ui_button.png"
   dl:image(tex, x, y, x + w, y + h)
@@ -410,52 +411,117 @@ end
 -- Targeting (input.target) is nil on builds without the port's target lock.
 O.online = input.target ~= nil
 
--- Tooltips the windows share: what the game says of an item, a skill.
+-- What the game says of an item or a skill, kept (a list asks for every row, every frame) until the
+-- game's language changes.
+local infos, language = {}, nil
+
+local function known(key, ask, ...)
+  if language ~= game.language then infos, language = {}, game.language end
+  if infos[key] == nil then infos[key] = ask(...) or false end
+  return infos[key] or nil
+end
+
+function O.item_info(category, id) return known(category .. ":" .. id, game.item_info, category, id) end
+function O.skill_info(id) return known("s" .. id, game.skill_info, id) end
+
 local function lines(t)
   for _, l in ipairs(t or {}) do
     if l ~= "" then ui.text_wrapped(l) end
   end
 end
 
-function O.item_tooltip(category, id, count)
-  local info = game.item_info(category, id)
+-- What c wears where an item of this category goes, and { { stat, change }, ... } for wearing the
+-- one instead of the other.
+local SLOT_OF = { [6] = "Head", [7] = "Body", [8] = "Hand", [9] = "Leg" }
+function O.worn(c, category)
+  local slot = category <= 5 and "Weapon" or SLOT_OF[category]
+  for _, e in ipairs(slot and c and c.equipment or {}) do
+    if e.slot == slot then return e.item end
+  end
+  return nil
+end
+
+function O.compare(info, old)
+  local before, seen, out = {}, {}, {}
+  for _, st in ipairs(old and old.stats or {}) do before[st.name] = st.value end
+  for _, st in ipairs(info and info.stats or {}) do
+    seen[st.name] = true
+    out[#out + 1] = { st.name, st.value - (before[st.name] or 0) }
+  end
+  for _, st in ipairs(old and old.stats or {}) do
+    if not seen[st.name] then out[#out + 1] = { st.name, -st.value } end
+  end
+  return out
+end
+
+-- An item's lines: the tooltip's, and a menu's details beside its list. Gear Kite could wear is
+-- compared with what he wears (who: another member instead).
+function O.item_body(category, id, count, who)
+  local info = O.item_info(category, id)
   if not info then return end
-  if ui.begin_tooltip() then
+  who = who or game.player
+  O.font(16)
+  ui.text_colored(settings.accent, info.name)
+  ui.pop_font()
+  ui.text_disabled((info.job_name or O.ITEM_CATEGORIES[category] or "?") .. (info.equip_slot and ("  (" .. tostring(info.equip_slot) .. ")") or ""))
+  if info.level and info.level > 0 then
+    ui.text_colored(who and who.level < info.level and O.C.bad or O.C.dim, "Needs level " .. info.level)
+  end
+  for _, st in ipairs(info.stats or {}) do
+    ui.text_colored(st.value > 0 and O.C.good or O.C.bad, string.format("%+d %s", st.value, st.name))
+  end
+  for _, e in ipairs(info.effects or {}) do ui.text_colored(O.C.drain, e.name .. " " .. e.value) end
+  for _, sid in ipairs(info.skills or {}) do -- (skill ids)
+    local sk = O.skill_info(sid)
+    if sk then ui.text_colored(O.C.exp, "Gives " .. sk.name) end
+  end
+  lines(info.description)
+  local worn = category <= 9 and who and (category > 5 or category == who.job) and O.worn(who, category)
+  if worn and worn.category == category and worn.id == id then
+    ui.text_colored(settings.accent, who.name .. " wears this")
+  elseif worn then
+    local old = O.item_info(worn.category, worn.id)
+    ui.spacing()
+    ui.text_disabled("Instead of " .. (old and old.name or "?") .. ":")
+    local any = false
+    for _, d in ipairs(O.compare(info, old)) do
+      if d[2] ~= 0 then
+        any = true
+        ui.text_colored(d[2] > 0 and O.C.good or O.C.bad, string.format("%+d %s", d[2], d[1]))
+      end
+    end
+    if not any then ui.text_disabled("the same stats") end
+  end
+  if count then ui.text_disabled("Carrying " .. count) end
+  if info.price and info.price > 0 then
+    ui.text_colored(O.C.gold, "Sells for " .. O.short(info.sell_price) .. " GP")
+  end
+end
+
+function O.skill_body(id)
+  local info = O.skill_info(id)
+  if not info then return end
+  O.font(16)
+  ui.text_colored(settings.accent, info.name)
+  ui.pop_font()
+  ui.text_disabled((O.SKILL_KIND_NAMES[info.kind] or info.kind or "") .. "  on " .. (info.target == "party" and "the party" or "an enemy"))
+  if info.sp_cost and info.sp_cost > 0 then ui.text_colored(O.C.sp, info.sp_cost .. " SP") end
+  lines(info.description)
+end
+
+function O.item_tooltip(category, id, count)
+  if O.item_info(category, id) and ui.begin_tooltip() then
     ui.push_text_wrap(260 * O.k())
-    O.font(15)
-    ui.text_colored(settings.accent, info.name)
-    ui.pop_font()
-    ui.text_disabled((info.job_name or O.ITEM_CATEGORIES[category] or "?") .. (info.equip_slot and ("  (" .. tostring(info.equip_slot) .. ")") or ""))
-    if info.level and info.level > 0 then ui.text_colored(O.C.dim, "Needs level " .. info.level) end
-    for _, st in ipairs(info.stats or {}) do
-      ui.text_colored(st.value > 0 and O.C.good or O.C.bad, string.format("%+d %s", st.value, st.name))
-    end
-    for _, e in ipairs(info.effects or {}) do ui.text_colored(O.C.drain, e.name .. " " .. e.value) end
-    for _, id in ipairs(info.skills or {}) do -- (skill ids)
-      local sk = game.skill_info(id)
-      if sk then ui.text_colored(O.C.exp, "Gives " .. sk.name) end
-    end
-    lines(info.description)
-    if count then ui.text_disabled("Carrying " .. count) end
-    if info.price and info.price > 0 then
-      ui.text_colored(O.C.gold, "Sells for " .. O.short(info.sell_price) .. " GP")
-    end
+    O.item_body(category, id, count)
     ui.pop_text_wrap()
     ui.end_tooltip()
   end
 end
 
 function O.skill_tooltip(id)
-  local info = game.skill_info(id)
-  if not info then return end
-  if ui.begin_tooltip() then
+  if O.skill_info(id) and ui.begin_tooltip() then
     ui.push_text_wrap(260 * O.k())
-    O.font(15)
-    ui.text_colored(settings.accent, info.name)
-    ui.pop_font()
-    ui.text_disabled((O.SKILL_KIND_NAMES[info.kind] or info.kind or "") .. "  on " .. (info.target == "party" and "the party" or "an enemy"))
-    if info.sp_cost and info.sp_cost > 0 then ui.text_colored(O.C.sp, info.sp_cost .. " SP") end
-    lines(info.description)
+    O.skill_body(id)
     ui.pop_text_wrap()
     ui.end_tooltip()
   end
@@ -471,4 +537,16 @@ function O.toast(text, color, icon)
 end
 
 -- The windows' shown/hidden toggles that the data bar and menus flip (not saved: they start closed).
+-- O.show turns one over; the four that open in the middle of the screen take turns.
 O.open = { bags = false, character = false, log = false, options = false, quests = false, traders = false }
+
+local MIDDLE = { "character", "quests", "traders", "options" }
+function O.show(name)
+  local on = not O.open[name]
+  for _, n in ipairs(MIDDLE) do
+    if n == name then
+      for _, other in ipairs(MIDDLE) do O.open[other] = false end
+    end
+  end
+  O.open[name] = on
+end

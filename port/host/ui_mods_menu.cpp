@@ -1454,7 +1454,8 @@ int l_gate_status(lua_State* L)
         "Monsters", "Items", "Magic Portals" };
     const char* text[3] = { luaL_checkstring(L, 1), luaL_checkstring(L, 2), luaL_checkstring(L, 3) };
     const imoq_ui_state& s = *g_menu_state_p;
-    bool open = g_menu_have && s.valid && s.menu_type >= 0 && std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0;
+    bool open = g_menu_have && s.valid && s.menu_type >= 0
+        && (std::strcmp(id_of(s.menu_type, s.menu_root), "gate") == 0 || s.menu_type == 78 || s.menu_type == 79); // (the tutorial's gate too)
     int ids[3];
     if (!open || !gate_words(s, text, ids)) {
         lua_pushnil(L);
@@ -1777,7 +1778,7 @@ void open_menu(lua_State* L)
 
 void menu_set_state(const imoq_ui_state* s)
 {
-    if (!s || !s->valid || s->menu_root != 28) { // (the gate closed: its areas go, the save may change)
+    if (!s || !s->valid || (s->menu_root != 28 && s->menu_type != 78 && s->menu_type != 79)) { // (the gate closed: its areas go, the save may change)
         g_gate_areas.clear();
         g_gate_asked = -1;
     }

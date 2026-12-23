@@ -36,8 +36,8 @@ local function micro_items()
     return k ~= "" and (" (" .. k .. ")") or ""
   end
   local items = {
-    { "Character", function() O.open.character = not O.open.character end, O.open.character, "Your character, equipment, skills and party" .. hk("character") },
-    { "Quests", function() O.open.quests = not O.open.quests end, O.open.quests, "What the story and the side quests want next" .. hk("quests") },
+    { "Character", function() O.show("character") end, O.open.character, "Your character, equipment, skills and party" .. hk("character") },
+    { "Quests", function() O.show("quests") end, O.open.quests, "What the story and the side quests want next" .. hk("quests") },
     { "Bags", function() O.open.bags = not O.open.bags end, O.open.bags, "Your items and key items" .. hk("bags") },
     { "Log", function() O.open.log = not O.open.log end, O.open.log, "The combat log (the damage meter shows itself in battle)" .. hk("log") },
     { "Menu", function() input.press("personal") end, false, "The game's Personal menu" .. key("personal") },
@@ -45,14 +45,14 @@ local function micro_items()
     { "Options", function()
         -- Obsidian's own Options window, no game menu needed (menu.act "option" with none open);
         -- with the replacement off, the game's.
-        if settings.replace_options then O.open.options = not O.open.options else input.press("option") end
+        if settings.replace_options then O.show("options") else input.press("option") end
       end, O.open.options, "The game's options" .. key("option") },
     { "Layout", function() ui.set_layout_mode(not ui.layout_mode()) end, ui.layout_mode(), "Move and size Obsidian's windows (Ctrl+F6); the mouse wheel over one scales it" },
     { "Restart", function() game.restart() end, false, "Restart the game from its start (the game asks first)" },
     { "Quit", function() game.quit() end, false, "Quit the game (the game asks first)" },
   }
   if game.place and game.place.kind == "town" then
-    table.insert(items, 3, { "Traders", function() O.open.traders = not O.open.traders end, O.open.traders, "Who trades in this town, and what for" .. hk("traders") })
+    table.insert(items, 3, { "Traders", function() O.show("traders") end, O.open.traders, "Who trades in this town, and what for" .. hk("traders") })
   end
   return items
 end
