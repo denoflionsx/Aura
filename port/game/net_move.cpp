@@ -157,7 +157,7 @@ void go_on()
         return;
     }
     DUNGEON* d = worldman->dungeon[game->GetDungeon()];
-    if (!d || g_to.floor < 0 || g_to.floor >= 10 || g_to.block < 0 || g_to.block >= 15) {
+    if (!d || g_to.floor < 0 || g_to.floor >= std::ssize(d->DownRoom) || g_to.block < 0 || g_to.block >= 15) {
         give_up("no such room");
         return;
     }

@@ -879,6 +879,14 @@ fn a_scenes_gift_and_a_game_bosss_drain_are_credited() {
     assert!(takes(&out).is_empty(), "all covered (the drain's Ryu Book too)");
     let out = f.take_inventory(1, &[((10, 0), 1), ((15, 70), 1), ((15, 43), 1), ((15, 273), 1), ((15, 274), 1)]);
     assert_eq!(takes(&out), vec![proto::take_item((15, 274), 1)], "one book a drain");
+    // what hasn't come yet goes with them to the next place, a gift or a drain's item
+    f.credit(1, vec![(10, 1)], "a Data Drain");
+    f.credit_for(1, vec![(12, 24)], field::EVENT_GIFT, field::STORY_CREDIT_FRAMES);
+    f.zone.frame += 10;
+    let left = f.gifts_left(1);
+    let owed = |k| left.iter().find(|(c, _)| c.any_of == vec![k]).map(|(_, frames)| *frames);
+    assert_eq!(owed((12, 24)), Some(field::STORY_CREDIT_FRAMES - 10));
+    assert_eq!(owed((10, 1)), Some(field::CREDIT_FRAMES - 10));
 }
 
 /// kState in a dungeon: floor and room.

@@ -9,6 +9,7 @@ extern "C" void ps2_log(const char* fmt, ...); // (IMOQ_LOG_BOSS)
 // The server chooses actions for remote bosses.
 bool PC_BossFollows(ccBoss* b);
 bool PC_BossNetChange();
+void PC_BossOwnChange(int on); // net_enemies.cpp: a copy's own change of action goes through
 bool PC_KyviaPartBlocks(ccBoss* b, short n); // kyviaCore.cpp (Kyvia's core and minions)
 #include "source/eventarea.h"
 #include "source/bosscam.h"
@@ -471,9 +472,9 @@ void ccBoss::PcLogBoss()
         }
         l->tick++;
         if (actNum != l->lastAct || actProccess != l->lastProc || patNum != l->lastPat) {
-            ps2_log("[boss] %p tick %d act %d step %d pattern %d (index %d) hp %d/%d pp %d frame %d target %s lock %d", (void*)this, l->tick, actNum, actProccess, patNum,
+            ps2_log("[boss] %p tick %d act %d step %d pattern %d (index %d) hp %d/%d pp %d frame %d target %s lock %d at %.0f,%.0f, Kite at %.0f,%.0f", (void*)this, l->tick, actNum, actProccess, patNum,
                 patIndex, HP, maxHP, GetPP(), anm ? (int)anm->frameNow : -1, targetChar && targetChar->base && targetChar->base->name ? targetChar->base->name : "-",
-                lockPlayer);
+                lockPlayer, pos[0], pos[1], plw.pw ? plw.pw->pos[0] : 0.0f, plw.pw ? plw.pw->pos[1] : 0.0f);
             l->lastAct = actNum;
             l->lastProc = actProccess;
             l->lastPat = patNum;
@@ -868,6 +869,14 @@ void ccBoss::ExecPattern(int pat, int p0, int p1, int p2)
 void ccBoss::ChangeNextPattern()
 {
     if (PC_BossFollows(this)) {
+        // The server chooses what comes next, but this action is over: to the neutral one, as below, until
+        // its word comes. Left in its last step, an action ran that step again each frame (Skeith's ice
+        // break read the effect it had just let go of: a crash; Fidchell's switched the stage's layer).
+        moveSpd = 0.0f;
+        ClearVector(moveVector);
+        PC_BossOwnChange(1);
+        ChangeAction(CheckEpitaph() ? 12 : 0, 3, 4);
+        PC_BossOwnChange(0);
         return;
     }
     int* tbl = patTbl;
@@ -1916,6 +1925,44 @@ int ccBossSkillDamage(ccBoss* attacker, ccChar* target, int skillID)
 int ccBossSkillDamage(ccBoss* attacker, float* tPos, int skillID)
 {
     return ccBossSkillDamage(attacker, tPos, ccGetBossSkillParam(skillID));
+}
+
+extern "C" void ps2_log(const char* fmt, ...);
+
+// Online (net_enemies.cpp): this copy plays an attack with its bars up, of a boss whose attacks end by
+// themselves (Gorre to Corbenik; Skeith, Fidchell and Magus have their PcCutAction, Innis's and Kyvia's go
+// on over their actions).
+int PC_BossInAttackScene(ccBoss* b)
+{
+    constexpr int kGorre = 4, kKyvia = 12;
+    if (!eventMng || eventMng->bossEntry < kGorre || eventMng->bossEntry >= kKyvia || b->condition.dead || !_g_bossEffManager || !_g_bossEffManager->m_cinema) {
+        return 0;
+    }
+    const int mode = _g_bossEffManager->m_cinema->GetCineMode();
+    return mode >= 1 && mode <= 3;
+}
+
+// Online (port/game/net_enemies.cpp): the server's boss is about to stand still (or die) here while the
+// attack this copy plays still has its bars and name up: they, and the target mark they hid, are put back
+// as its own last step would have. Kyvia's are left alone (its disc's attacks go on over its actions).
+void PC_BossBarsOff(ccBoss* b, int next)
+{
+    constexpr int kKyvia = 12; // to 15
+    if ((next != 0 && next != 12 && next != 14) || !_g_bossEffManager || !_g_bossEffManager->m_cinema || (eventMng && eventMng->bossEntry >= kKyvia)) {
+        return;
+    }
+    const int mode = _g_bossEffManager->m_cinema->GetCineMode();
+    if (mode < 1 || mode > 3) {
+        return;
+    }
+    ps2_log("[combat] the boss's attack %d ended at the server's action %d: its bars put away", b->actNum, next);
+    _g_bossEffManager->OffCinemaMode();
+    if (next != 14) {
+        b->EntryCmndTarget();
+        if (ccMenu) {
+            ccMenu->cursolOff = 0;
+        }
+    }
 }
 
 #include "pc_text.h"

@@ -1235,7 +1235,7 @@ int PC_StandInPlace(int code)
 // cast member id's: its own id's (an alias's record is the member's here).
 int PC_FellowRecordId(int listNum, int id)
 {
-    if (listNum < 0 || listNum >= 5) {
+    if (listNum < 0 || listNum >= std::ssize(ccSpcManager.registry)) {
         return id;
     }
     int reg = ccSpcManager.registry[listNum].id;

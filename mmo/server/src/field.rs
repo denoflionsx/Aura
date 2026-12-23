@@ -113,6 +113,8 @@ pub const CREDIT_FRAMES: u64 = 60 * FRAMES_PER_SECOND as u64;
 /// A story step's gift is credited when the step is sent (its scene gives it while it plays, before
 /// the game says it played), for as long as a scene can run.
 pub const STORY_CREDIT_FRAMES: u64 = 15 * 60 * FRAMES_PER_SECOND as u64;
+/// Such a gift's `Credit::why`.
+pub const EVENT_GIFT: &str = "an event";
 /// How long an item's use (a loss in their bag) and a claim for it (a skill an item cast, an
 /// item's SP) wait for each other: their game reports its bag every 10 frames.
 pub const USE_FRAMES: u64 = 120;
@@ -471,6 +473,7 @@ impl Field {
         // testing: a debug build's runs (their party takes no damage, their hits kill), the same here
         zone.mercy = std::env::var_os("IMOQ_MMO_TEST_MERCY").is_some_and(|v| v != "0");
         zone.drain_after = std::env::var("IMOQ_MMO_TEST_DRAIN_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        zone.boss_hit = std::env::var("IMOQ_MMO_TEST_BOSS_HIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         zone.terrain = terrain;
         Field {
             place,
@@ -591,6 +594,14 @@ impl Field {
     /// Whether a player's game's own HP counts still (just arrived).
     pub fn arriving(&self, peer: Peer) -> bool {
         self.hp.get(&peer).is_some_and(|w| self.zone.frame < w.entered + ENTRY_FRAMES)
+    }
+
+    /// What a leaving player is still owed (a story's gift, a Data Drain's item, a roll won), and the
+    /// frames each still has: it goes with them (`Server::leave_field`). A drain's item came as the
+    /// story loaded the field again, and was taken back (G360, 2026-12-22).
+    pub fn gifts_left(&self, peer: Peer) -> Vec<(Credit, u64)> {
+        let frame = self.zone.frame;
+        self.bags.get(&peer).map_or_else(Vec::new, |b| b.credits.iter().filter(|c| c.until > frame).map(|c| (c.clone(), c.until - frame)).collect())
     }
 
     pub fn leave(&mut self, peer: Peer) {

@@ -941,6 +941,32 @@ void test_rooms_frame()
     }
 }
 
+int PC_StoryLeadRoom(); // port/game/net_story.cpp: the room of this dungeon floor the leader is in, or -1
+
+// IMOQ_TEST_KEEP_UP=1 (testing, docs/testing.md): a party member in a dungeon walks through the doors
+// to the leader's room whenever it is in another one of the same floor, as a player keeping up does.
+void test_keep_up_frame()
+{
+    static const bool on = getenv("IMOQ_TEST_KEEP_UP") && atoi(getenv("IMOQ_TEST_KEEP_UP")) > 0;
+    static int wait, told = -1;
+    if (!on || !game || !worldman || !ccTestWorld || game->area != 2 || game->request[0] || ++wait < 20) {
+        return;
+    }
+    wait = 0;
+    int room = PC_StoryLeadRoom();
+    if (room < 0 || room == game->GetBlock()) {
+        return;
+    }
+    int r = ccTestWorld->command(imoq::TestCommand::GotoRoom, room);
+    if (r == 3) { // (a scene's enemy shuts the doors)
+        ccTestWorld->command(imoq::TestCommand::Attack, 0);
+    }
+    if (r == 2 && told != room) {
+        told = room;
+        ps2_log("[rooms] keeping up: from room %d toward the leader's %d", game->GetBlock(), room);
+    }
+}
+
 ccChar* PC_SortRoot();                       // port/game/ui_state.cpp
 extern volatile unsigned int ccPadInject[2]; // syspad.cpp: buttons held as if pressed
 int PC_ScriptNpcTalk(ccChar* c);             // port/game/net_presence.cpp
@@ -1481,6 +1507,7 @@ void PC_GameCtrlFrame()
     test_order_frame();
     test_stand_frame();
     test_rooms_frame();
+    test_keep_up_frame();
     test_door_frame();
     test_talk_frame();
     test_shop_frame();

@@ -1815,7 +1815,8 @@ void ccAddRequestFileListSpc()
     int evn;
     char tempName[20];
 
-    for (i = 0; i < 5; i++) {
+    // (every slot: a party's players and an event's characters can be more than the PS2's 5, G218.2)
+    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
         spcID = ccSpcManager.GetSpcID(i);
         if (spcID != -1) {
             spcTempFileList.category = 9;

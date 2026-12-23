@@ -2082,10 +2082,25 @@ void ccBoss05Brother::Move()
     float dt = PC_DtScale();
     sceVu0FVECTOR mv;
 
+    parent = (ccBoss05*)master;
+
+    // Online: the server's next action can end a wave (4, 13) while they still fly back to the boss, which
+    // only the wave's last step stops: they flew on for good, tens of thousands of units out. The rest of
+    // the way back to their circle here.
+    if (PC_BossFollows(parent) && actNum != 4 && actNum != 13) {
+        constexpr float kCircle = 300.0f, kBack = 50.0f;
+        m_moveSpdB = 0.0f;
+        m_sendMsgFlag[2] = 0; // (one back, the other not: the next wave would end at its first)
+        const float r = sqrtf(m_posB[0] * m_posB[0] + m_posB[1] * m_posB[1]);
+        if (r > kCircle) {
+            const float to = r - kBack * dt > kCircle ? r - kBack * dt : kCircle;
+            m_posB[0] *= to / r;
+            m_posB[1] *= to / r;
+        }
+    }
+
     spdB = m_moveSpdB * dt;
     moveDircB = m_moveDircB;
-
-    parent = (ccBoss05*)master;
 
     if (0.0f != spdB) {
         m_posB[0] += spdB * sinf(moveDircB);

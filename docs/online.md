@@ -438,6 +438,26 @@ once they're back in a town (they join again), as a change of body does.
    NPC Elk and a player standing in for Mia, and Natsume's Give / Keep question (the member's box
    takes the leader's answer).
 
+   **Scenes in a dungeon's room.** The leader's events play where the leader is: the same floor and
+   room. A member on that floor but in another room is brought there when one of the steps waiting
+   for it shows a scene (`evmng.cpp`, `PC_StoryStepScene`: it takes the menus or plays a stream), out
+   of a fight too, through a door into the room (`net_presence.cpp`, `follow_room`; `dungeon.cpp`,
+   `PC_DungeonDoorInto`). Steps that only set flags or place characters move nobody. A member on
+   another floor or outside still has 15 s to get there, then takes the flags. *Tested*: G14's
+   scenes with a member standing at the floor's entrance.
+
+   **Following into a dungeon.** Three special areas' entrances lead into their dungeon as an ordinary
+   one does (fields 16, 66 and 91: side quests 62, 163 and 263), so a member follows there too. A leader
+   whom a story scene takes from a town to a field (G313.14) is followed the same way (`kStoryField`).
+
+   **Virus Cores.** A step that opens a protected gate (0x7c), caught up on, leaves the member's cores and
+   the gate in their own save as they are, as playing the step does. The game's own whole-group
+   completion (`ccEventFlagSet`) still takes them. The server: `Level::CatchUp` (mmo/world, story.rs).
+
+   **A reload of the same place** (after a boss: G108.23): the member's may start before the
+   leader's, whose last phase told is still its old load's. The member then waits for the leader's
+   new load, 15 s at most (`PC_StoryHold`). *Tested*: G108's stream after the fight.
+
    **Catching up.** A member takes what it missed of the leader's story flags only (an event at
    level 1, as the game takes a finished volume's: `evmng.cpp`, `eventCatchUp`), once it is free:
    the events it got to too late (their moment of the scene's load had passed, the leader had moved

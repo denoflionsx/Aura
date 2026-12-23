@@ -287,6 +287,9 @@ pub struct Zone {
     /// Testing (the server's IMOQ_MMO_TEST_DRAIN_AFTER): with mercy, the boss's protection
     /// breaks only after this many ticks of its fight, so its moves play before the drain.
     pub drain_after: u32,
+    /// Testing (the server's IMOQ_MMO_TEST_BOSS_HIT): with mercy, what a landed hit does to a
+    /// boss or its parts in place of the most there is, so its fight runs its course (0: the most).
+    pub boss_hit: i32,
     /// Ticks of the boss's fight.
     pub boss_age: u32,
     /// The event field the boss fights on (its stage: Kyvia's disc, fields 9-12).
@@ -306,7 +309,7 @@ pub const TRAIL_FRAMES: usize = FRAMES_PER_SECOND as usize / 2;
 
 impl Zone {
     pub fn new(tables: Arc<Tables>, seed: u64) -> Zone {
-        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, no_death: false, drain_after: 0, boss_age: 0, boss_field: 0, last_roll: None }
+        Zone { tables, frame: 0, players: Vec::new(), enemies: Vec::new(), rng: Rng::new(seed), next_enemy: 1, events: Vec::new(), wrap: [0.0; 2], terrain: None, anims: HashMap::new(), spells: Vec::new(), held: Vec::new(), rooms: None, boss: None, mercy: false, no_death: false, drain_after: 0, boss_hit: 0, boss_age: 0, boss_field: 0, last_roll: None }
     }
 
     /// The room a dungeon floor has at `pos` (None off its rooms, or in a field).
@@ -607,6 +610,11 @@ impl Zone {
     /// A player's landed hit, with IMOQ_MMO_TEST_MERCY: the most there is (imoq::kMaxDamage).
     pub(crate) fn mercy_by_player(&self, dmg: i32) -> i32 {
         if self.mercy && dmg >= 0 { 9999 } else { dmg }
+    }
+
+    /// `mercy_by_player` for a hit on a boss or its parts: `boss_hit`, if it is set.
+    pub(crate) fn mercy_on_boss(&self, dmg: i32) -> i32 {
+        if self.mercy && dmg >= 0 && self.boss_hit > 0 { self.boss_hit } else { self.mercy_by_player(dmg) }
     }
 
     /// An enemy's attack lands on a player. A hit note has checked its reach; a spell (`cast`: its

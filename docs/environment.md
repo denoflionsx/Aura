@@ -119,7 +119,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_FIELDDUMP` | `port/game/fieldgen_dump.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_FIGHT` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_FOLLOW_IN_BATTLE` | `port/game/net_presence.cpp` | field's enemies may be on a member from the start) (see mmo-server.md, testing.md) |
-| `IMOQ_TEST_FULL_FIGHTS` | `game/src/source/common.cpp` | timing runs, docs/mmo-server.md gap 6) (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_FULL_FIGHTS` | `game/src/source/common.cpp`, `game/src/source/testworld.cpp` | never went on). The others as they come: Kyvia's core can't be hit while its parts live. (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_GAMEOVER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_GATE` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_GATE_AGAIN` | `port/game/debug_tools.cpp` | times (the field as it was left: mmo-server, a wipe's return) (see testing.md) |
@@ -132,6 +132,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_HP` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_IGNOREHITS` | `port/game/net_enemies.cpp` | (see server.md) |
 | `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_KEEP_UP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_KINDS` | `game/src/source/entctrl.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_LOBBY` | `port/main.cpp` | (see web.md) |
@@ -152,11 +153,13 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_SCENE` | `port/game/net_enemies.cpp` | on a server's field, a scene from frame 300 to 600 (see testing.md) |
 | `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
+| `IMOQ_TEST_SERVER_MODS` | `port/host/server_mods.cpp` | (testing: Get them chosen) (see testing.md) |
+| `IMOQ_TEST_SHOP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_SPAWN` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_SPRING` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STAND` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_STREAM` | `port/game/debug_tools.cpp` | (see testing.md) |
-| `IMOQ_TEST_TALK` | `port/game/debug_tools.cpp` | (see mmo-server.md) |
+| `IMOQ_TEST_TALK` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_TOUCH` | `port/host/touch.cpp` | at,x,y,frames[,x2,y2];...: scripted fingers (see test_fingers) (see testing.md) |
 | `IMOQ_TEST_TOWN` | `port/game/quickstart.cpp` | IMOQ_TEST_TOWN=N (testing): into that root town (0 Mac Anu, 1 Dun Loireag, ...), not the save's last (see testing.md) |
 | `IMOQ_TEST_TRAP` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -165,7 +168,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | ID,PLACE[,N]: Kite uses that item's skill on the party's member in that place, N times if given (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
-| `IMOQ_TEST_WEAPON` | `port/game/oracle.cpp` | IMOQ_TEST_WEAPON=cw2hsw00_3: the first of his class's weapons with that model instead. (see testing.md) |
+| `IMOQ_TEST_WEAPON` | `port/game/oracle.cpp` | weapon by its id (weapons.json). (see testing.md) |
 | `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |

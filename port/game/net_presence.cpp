@@ -65,6 +65,8 @@ ccChar* PC_NetMemberChar(int k, int* body, const char** name, int* peer);
 // or leaving the party would free under it.
 void PC_FileHold(ccStream* stream);
 
+int PC_DungeonDoorInto(DUNGEON* d, int target, float* door); // dungeon.cpp
+
 namespace {
 
 const int kSlots = IMOQ_AVATAR_SLOTS;    // other players' avatars and a server's script NPCs (docs/server-scripting.md)
@@ -1111,8 +1113,11 @@ bool member_leaves()
 
 // menu.cpp (the Chaos Gate's warp): Kite gates out with keywords (w0, w1, w2); a party he leads
 // follows.
+static bool g_gated_out; // Kite is leaving the town by the gate (lead_floors)
+
 void PC_PartyGateOut(int w0, int w1, int w2)
 {
+    g_gated_out = true;
     if (imoq_online_active() && game && !member_leaves()) {
         imoq_party_gate(w0, w1, w2, game->GetServer());
     }
@@ -1307,6 +1312,9 @@ void follow_gate()
 // door changes the field's block (world_man.cpp: Enter), sent as the field's "floor" (outside: 0).
 int g_led_area = -1, g_led_dungeon = -1, g_led_floor = -1, g_led_zone = -1;
 const int kEventPoint = -255; // (a leader's move through an event point: lead_floors, follow_floor)
+const int kStoryField = -254; // (a leader's move from a town to a field by a story scene: the same)
+int g_room_to = -1;     // the room of this floor a member is called to (follow_room), since
+unsigned g_room_at;
 int g_point_field = -1; // a member's move through one: the field it goes to, until it's there (PC_PartyMovingTo)
 
 int field_block() // the special area's block Kite is in (0 outside), else -1
@@ -1338,6 +1346,15 @@ void lead_floors()
     else if (moved && area == 1 && g_led_area == 2 && game->GetField() > 0 && g_led_zone < 0 && imoq_party_leading()) {
         ps2_log("[party] leading through the event point to field %d", game->GetField());
         imoq_party_floor(1, game->GetField(), kEventPoint, g_led_zone);
+    }
+    // A story scene in a town takes the leader to a field, no gate used (G313.14: Lia Fail to the last
+    // boss): the field goes as the "dungeon", floor kStoryField, and the town as the zone.
+    else if (moved && area == 1 && g_led_area == 0 && game->GetField() > 0 && !g_gated_out && imoq_party_leading()) {
+        ps2_log("[party] leading from town %d to the story's field %d", game->town, game->GetField());
+        imoq_party_floor(1, game->GetField(), kStoryField, game->town);
+    }
+    if (area != g_led_area) {
+        g_gated_out = false;
     }
     g_led_area = area;
     g_led_dungeon = dungeon;
@@ -1411,6 +1428,12 @@ void PC_NetOcarinaUsed()
 
 // net_story.cpp: whether this game is on its way to that field (following the leader through an
 // event point): the leader's story steps there wait for it rather than being taken as missed.
+void PC_PartyToRoom(int room) // net_story.cpp: a scene waits there
+{
+    g_room_to = room;
+    g_room_at = imoq_clock_ms();
+}
+
 int PC_PartyMovingTo(int area, int field)
 {
     if (g_point_field < 0 || !game) {
@@ -1476,6 +1499,17 @@ void follow_floor()
         }
         return;
     }
+    if (area == 1 && floor == kStoryField) { // the leader from a town by a story scene
+        if (game->area == 0 && dungeon > 0 && g_floor_to[3] >= 0 && g_floor_to[3] <= 5) {
+            ps2_log("[party] following the leader from town %d to the story's field %d", g_floor_to[3], dungeon);
+            g_point_field = dungeon;
+            game->ChangeScene(1, g_floor_to[3], dungeon, -1, -1, -1); // as the event does (evmng.cpp)
+        }
+        else {
+            ps2_log("[party] can't follow the leader to the story's field %d (here area %d)", dungeon, game->area);
+        }
+        return;
+    }
     if ((game->area != 1 && game->area != 2) || here.zone != g_floor_to[3]) {
         ps2_log("[party] not in the leader's field: not following to floor %d", floor);
         return;
@@ -1503,16 +1537,23 @@ void follow_floor()
     }
     if (game->area == 1) { // into the dungeon (world_man.cpp: Enter, an entrance that isn't one of the special areas' doors)
         EVENTAREA_INFO* info = game->GetField() ? worldman->GetEventAreaInfo(game->GetField()) : 0;
-        if (worldman->flag != 1 || (info && info->model == 1) || dungeon != 0) {
+        // (three special areas' entrances do lead into their dungeon, as Enter has them: field 16's airship,
+        // where a member stayed outside and missed the scenes of side quest 62, then 91 and 66)
+        const bool special = info && info->model == 1;
+        const int at = game->GetField(), block = game->GetBlock();
+        const bool leads_in = at == 66 || ((at == 16 || at == 91) && block <= 0);
+        if (worldman->flag != 1 || (special && !leads_in) || dungeon != 0) {
             ps2_log("[party] can't follow the leader into this dungeon (field %d, floor %d)", game->GetField(), floor);
             return;
         }
         ps2_log("[party] following the leader into the dungeon");
         worldman->eventAreaNumber = game->GetField();
-        worldman->position[0] = 0.0f;
-        worldman->position[1] = 0.0f;
-        worldman->position[2] = 0.0f;
-        worldman->position[3] = 0.0f;
+        if (!special) {
+            worldman->position[0] = 0.0f;
+            worldman->position[1] = 0.0f;
+            worldman->position[2] = 0.0f;
+            worldman->position[3] = 0.0f;
+        }
         game->ChangeArea(2, 0);
         // The leader already went further down (its moves came while this game was busy, and only
         // the last is kept): on from the first floor once there.
@@ -1536,7 +1577,7 @@ void follow_floor()
         return;
     }
     DUNGEON* d = worldman->Current_Dungeon();
-    if (!d || dungeon != game->GetDungeon() || floor == d->level || floor < 0 || floor >= 10 || worldman->flag != 2) {
+    if (!d || dungeon != game->GetDungeon() || floor == d->level || floor < 0 || floor >= std::ssize(d->DownRoom) /* (15 in G360) */ || worldman->flag != 2) {
         if (!d || dungeon != game->GetDungeon() || floor != d->level) {
             ps2_log("[party] can't follow the leader to dungeon %d floor %d (here %d floor %d)", dungeon, floor, game->GetDungeon(), d ? d->level : -1);
         }
@@ -1555,6 +1596,32 @@ void follow_floor()
     d->roomEnterFlag = 1;
     d->level = floor;
     game->ChangeScene(2, -2, -2, -2, floor, down ? 0 : d->DownRoom[floor]); // as WORLD_MAN::Enter
+}
+
+// A member whose leader's scene waits for it in another room of this floor (net_story.cpp): brought to
+// that room as soon as it can move, through a door into it, a fight or not.
+void follow_room()
+{
+    if (g_room_to < 0) {
+        return;
+    }
+    if (imoq_clock_ms() - g_room_at > 15000 || !game || !worldman || !plw.pw || game->area != 2 || game->GetBlock() == g_room_to) {
+        g_room_to = -1;
+        return;
+    }
+    DUNGEON* d = worldman->Current_Dungeon();
+    if (!d || game->request[0] || !game->enableReset || worldman->flag != 2 || g_floor_follow || in_scene()) {
+        return;
+    }
+    int room = g_room_to, from = game->GetBlock();
+    sceVu0FVECTOR door;
+    g_room_to = -1;
+    if (!PC_DungeonDoorInto(d, room, door)) {
+        ps2_log("[party] can't come to the leader's room %d from room %d", room, from);
+        return;
+    }
+    ps2_log("[party] to the leader's room %d for a scene (from room %d)", room, from);
+    worldman->Enter(door);
 }
 } // namespace
 
@@ -1608,6 +1675,7 @@ void net_frame()
     take_party_out();
     lead_floors();
     follow_floor();
+    follow_room();
     if (g_frame % 30 == 0) { // the look: sent when it changes (online.cpp compares)
         // The shared looks our mods give our body (port/net/looks.cpp: worked out when the body
         // changes), and the voices' language, for the others' voice lines.

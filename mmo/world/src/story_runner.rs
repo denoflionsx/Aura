@@ -131,7 +131,7 @@ impl Runner {
         }
         self.waiting = None;
         let step = events.scripts.get(&(grp as usize))?.steps.get(ev)?;
-        let effects = execute(&mut self.story, ctx, grp, ev, &step.actions, if played { Level::Play } else { Level::Flags });
+        let effects = execute(&mut self.story, ctx, grp, ev, &step.actions, if played { Level::Play } else { Level::CatchUp });
         if self.pass.as_ref().is_some_and(|p| p.phase < 5 && p.place == self.place) && self.story.event_bit(grp, step_bit(ev)) {
             self.setups.push((grp, ev));
         }

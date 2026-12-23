@@ -256,14 +256,15 @@ pub mod ticks {
     pub const SACRIFICE_SCENE: i32 = scene(501);
     pub const TRANSFER_SCENE: i32 = scene(101);
     /// Tarvos's phantom, from its start to its end (`ccBossEffPhantom`: its elements' flights and
-    /// explosions). Not measured yet.
+    /// explosions): about 282 by its code.
     pub const PHANTOM: i32 = 300;
     /// Corbenik: its first stage's death scene (stream 106: 391 frames, everyone's), its
     /// barrier's crack (94: 361), its change (`ccBossEffTransform`), its star dust's effect, its root drain's effect,
-    /// a seed's flash before it bursts (`ccBossEffFlush` 1000 to 0). Not measured yet.
+    /// a seed's flash before it bursts (`ccBossEffFlush` 1000 to 0). The change measured (IMOQ_LOG_BOSS:
+    /// 272, 2026-12-22); the star dust about 460 by its code.
     pub const CORBENIK_SCENE: i32 = scene(391);
     pub const CRACK_SCENE: i32 = scene(361);
-    pub const TRANSFORM: i32 = 60;
+    pub const TRANSFORM: i32 = 272;
     pub const STAR_DUST: i32 = 470;
     pub const ROOT_DRAIN: i32 = 120;
     pub const SEED_FLUSH: i32 = 30;

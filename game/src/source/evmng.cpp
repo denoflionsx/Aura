@@ -609,6 +609,9 @@ static void eventSub(int grp);
 static void PC_EventLogFrame(); // (IMOQ_LOG_EVENTS, below)
 static int eventReplay(int grp, int ev);
 static void eventCatchUp(int grp, int ev);
+static int s_pc_catching_up; // online, steps taken flags only to keep up with a party (0x7c)
+void PC_StoryCatchingUp(int on) { s_pc_catching_up = on; } // (net_story.cpp: whole groups)
+static int s_pc_scene_seen; // Execute went over a scene's start or a stream (PC_StoryStepScene)
 static void ccRegisterRegularGimmick();
 static void ccRegisterDifficultyEnemy();
 static void ccRegisterRegularNpc();
@@ -675,7 +678,7 @@ static int EvRegistryId(ccSPC* manager, int listNum)
 
     int cast = PC_CastOf(id);
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < std::ssize(manager->registry); i++) {
         if (manager->registry[i].id == cast) {
             return id;
         }
@@ -693,7 +696,7 @@ static inline int RegistryIDOf(ccSPC* manager, int listNum)
 // commands that look party members up by place and then compare with it.
 static int EvPartyId(int id)
 {
-    for (int i = 0; id >= 0 && i < 5; i++) {
+    for (int i = 0; id >= 0 && i < std::ssize(ccSpcManager.registry); i++) {
         if (ccSpcManager.registry[i].id == id) {
             return RegistryIDOf(&ccSpcManager, i);
         }
@@ -1874,7 +1877,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                 int num = 0;
                 switch (eos->type) {
                 case 2:
-                    for (i = 0; i < 5; i++) {
+                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                         if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                             onum1++;
                             break;
@@ -2535,6 +2538,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccEvStream* eos = (ccEvStream*)eot;
 
             eot = (signed short*)(eos + 1);
+            s_pc_scene_seen = 1;
             if (lv > 1) {
                 if (game->GetStatus() == 5 && game->GetArea() == game->GetAreaPrev()) {
                     switch (game->GetArea()) {
@@ -2613,7 +2617,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                         }
                     }
 
-                    for (i = 0; i < 5; i++) {
+                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                         if (eos->code == ccSpcManager.registry[i].id) { // never a stand-in's body (EvRegistryId)
                             ccSpcManager.DelSpc(i);
                         }
@@ -2687,6 +2691,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             break;
         }
         case 0x12: {
+            s_pc_scene_seen = 1;
             if (lv > 1) {
                 MenuBan();
             }
@@ -3885,7 +3890,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccSpcChar* ch = 0;
 
             if (eos->code >= 0) {
-                for (i = 0; i < 5; i++) {
+                for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                     if (RegistryIDOf(&ccSpcManager, i) == eos->code) {
                         ch = RegistryCharOf(&ccSpcManager, i);
                         break;
@@ -4133,7 +4138,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4162,7 +4167,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4207,7 +4212,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -5364,7 +5369,9 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         ccEvVirus* eos = (ccEvVirus*)eot;
 
         eot = (signed short*)(eos + 1);
-        if (lv < 2 && lv > 0) {
+        // (not as a member online catches up on a party's story: the cores are kept and the gate stays
+        // locked in their save, as when they play the step live)
+        if (lv < 2 && lv > 0 && !s_pc_catching_up) {
             WORDPARAM* a = worldman->GetWordParamFromEvCode(eos->code, 0);
             WORDPARAM* b = worldman->GetWordParamFromEvCode(eos->code, 1);
             WORDPARAM* c = worldman->GetWordParamFromEvCode(eos->code, 2);
@@ -5484,7 +5491,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
         eot = (signed short*)(eos + 1);
         if (lv > 1) {
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ccChar* ch = RegistryCharOf(&ccSpcManager, i);
 
@@ -5526,7 +5533,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccChar* ch = 0;
             int cnt;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (RegistryIDOf(&ccSpcManager, i) == 8) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -6229,7 +6236,7 @@ void ccEvent::MenuBan()
 
     ccSpcConditionEffectOFF();
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             ccDeleteCmnd(ch);
@@ -6254,7 +6261,7 @@ void ccEvent::MenuClr()
     SetPanelStatus(1, ccMenu);
     SetMapStatus(1, ccMenu);
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             if (ch->actNum != 14) {
@@ -8191,11 +8198,44 @@ static void eventCatchUp(int grp, int ev)
         }
 
         eventMng->CheckOpen(eot, grp, i, 0);
+        s_pc_catching_up = i == ev;
         eventMng->Execute(eot, grp, i, i == ev ? 1 : 0);
+        s_pc_catching_up = 0;
         if (i == ev) {
             return;
         }
     }
+}
+
+// Online (net_story.cpp): whether step ev of a group shows a scene (it takes the menus, 0x12, or plays a
+// stream), rather than only placing characters or setting flags. Read over, nothing done (level 0).
+int PC_StoryStepScene(int grp, int ev)
+{
+    ccEvTbl* tbl = FindEvent(grp);
+    signed short* eot = tbl ? tbl->tbl : 0;
+    int scene = 0;
+
+    if (!eot || ev < 0 || ccCheckEventBit(grp, ccEventStepBit(ev))) {
+        return 0; // (or had already)
+    }
+
+    const auto open = eventMng->currentOpen;
+    eventMng->CheckOpen(eot, grp, -1, 0);
+    for (int i = 0; *eot != -1; i++) {
+        while (*eot == -2) {
+            eot = eventMng->SetCurrentOpen(eot);
+        }
+
+        eventMng->CheckOpen(eot, grp, i, 0);
+        s_pc_scene_seen = 0;
+        eventMng->Execute(eot, grp, i, 0);
+        if (i == ev) {
+            scene = s_pc_scene_seen;
+            break;
+        }
+    }
+    eventMng->currentOpen = open;
+    return scene;
 }
 
 void ccEventFlagSet(int grp)
@@ -8242,7 +8282,7 @@ void ccEntryEventMng()
             int t = 1 << ent->type;
 
             if (t & 7) {
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                     if (ent->code == RegistryIDOf(&ccSpcManager, i)) {
                         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
 

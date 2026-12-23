@@ -556,6 +556,9 @@ struct Conn {
     player: u32,
     /// Their stand-in id (games that saw them before their account was known still use it).
     stand_in: u32,
+    /// What they're owed from the place they left, and story gifts sent while on their way (each with the server's frame it runs
+    /// out at): credited in the next place the server runs for them.
+    gifts: Vec<(field::Credit, u64)>,
     /// The place the server last put them in (its field's key), whether or not it runs it.
     place_key: Option<Key>,
     state: Option<State>,
@@ -1325,7 +1328,7 @@ impl Server {
                         // a member sharing the leader's story (or who did as it was sent): the step goes into theirs as played
                         let had = o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev));
                         if let Some(step) = step.filter(|_| !had) {
-                            let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::Flags };
+                            let level = if played { imoq_world::story::Level::Play } else { imoq_world::story::Level::CatchUp };
                             imoq_world::story::execute(&mut o.runner.story, &ctx, grp, ev, &step.actions, level);
                             log(&format!("story: player {peer} played their leader's {grp}.{ev}: theirs too"));
                             self.keep_story(peer);
@@ -1887,6 +1890,9 @@ impl Server {
             }
             f.reported.insert(peer, s.pos);
             c.field = Some(key);
+            for (g, until) in c.gifts.drain(..).filter(|g| g.1 > self.frame) {
+                f.credit_for(peer, g.any_of, g.why, (until - self.frame).div_ceil(FRAMES_PER_STEP));
+            }
             log(&format!("{} is in {} ({} there)", c.name, f.name(), f.players.len()));
             // what their story's steps made here before the field opened
             let held = self.stories.get_mut(&peer).map(|o| std::mem::take(&mut o.held_entries)).unwrap_or_default();
@@ -1964,6 +1970,8 @@ impl Server {
         if let Some(key) = c.field.take() {
             if let Some(f) = self.fields.get_mut(&key) {
                 let room = f.rooms.get(&peer).copied();
+                // (G22.29's Resurrect, sent as a member went from floor 3 to the leader's 0, was taken back)
+                c.gifts.extend(f.gifts_left(peer).into_iter().map(|(g, left)| (g, self.frame + left * FRAMES_PER_STEP)));
                 f.leave(peer);
                 log(&format!("{} left {} ({} there)", c.name, f.name(), f.players.len()));
                 // a dungeon floor's peer runs nothing for them now (the room may be another copy's)
@@ -2464,7 +2472,13 @@ impl Server {
     /// Whose story a player follows: their party's leader's in a field or dungeon (both there),
     /// else their own.
     fn story_owner(&self, peer: Peer) -> Peer {
-        let in_field = |p: Peer| self.conns.get(&p).and_then(|c| c.state).is_some_and(|s| s.area == 1 || s.area == 2);
+        // (where they stand, told only once a place is up and no scene plays; or where their game's story
+        // says it is, from the first moment of the load: G313.14 takes the party from a town to the boss,
+        // and the member's load went through without the leader's scenes)
+        let in_field = |p: Peer| {
+            self.conns.get(&p).and_then(|c| c.state).is_some_and(|s| s.area == 1 || s.area == 2)
+                || self.stories.get(&p).is_some_and(|o| o.core && (o.facts.area == 1 || o.facts.area == 2))
+        };
         // (their game already loading a town: where they stand is told only once it's up, and their
         // load would wait there for phases of the leader's, who isn't coming: 30 s)
         let to_town = self.stories.get(&peer).is_some_and(|o| o.core && o.facts.area == 0);
@@ -2883,12 +2897,21 @@ impl Server {
         }
         let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else {
             log(&format!("story: player {peer}'s {grp}.{ev} gives {gains:?} outside a field run here: their game's"));
+            // (between two floors, the gift comes in the next: a short while only, as in a town it's theirs already)
+            let until = self.frame + field::CREDIT_FRAMES * FRAMES_PER_STEP;
+            if let Some(c) = self.conns.get_mut(&peer) {
+                for &(cat, id, num) in gains {
+                    for _ in 0..num.clamp(0, 99) {
+                        c.gifts.push((field::Credit { any_of: vec![(cat as u8, id as u16)], until: 0, why: field::EVENT_GIFT }, until));
+                    }
+                }
+            }
             return;
         };
         let Some(f) = self.fields.get_mut(&key) else { return };
         for &(cat, id, num) in gains {
             for _ in 0..num.min(99) {
-                f.credit_for(peer, vec![(cat as u8, id as u16)], "an event", field::STORY_CREDIT_FRAMES);
+                f.credit_for(peer, vec![(cat as u8, id as u16)], field::EVENT_GIFT, field::STORY_CREDIT_FRAMES);
             }
         }
         log(&format!("story: player {peer}'s {grp}.{ev} gives {gains:?}: credited in {}", f.name()));

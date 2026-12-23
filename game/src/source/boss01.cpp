@@ -91,6 +91,7 @@ public:
     void OnMagicAtk();
 
     void SetPatMode(int m);
+    void PcCutAction(int next);
     void RedrawThinkEff()
     {
         // primed: Think has stepped the wave since SetAnm (until then it is in its rest pose).
@@ -1438,6 +1439,29 @@ void ccBoss01::OnMagicAtk()
             m_br->MakePacket();
         }
         break;
+    }
+}
+
+void ccBoss01::PcCutAction(int)
+{
+    if (actNum != 6 || !actProccess) {
+        return;
+    }
+    if (actProccess < 4 || actCount <= 15) {
+        ((EVENTAREAB0*)worldman->eventmap)->SwitchLayer(); // (not switched back yet)
+    }
+    EndStageEffect(m_stageEffId, 0x64000000, 15);
+    if (actProccess == 4) {
+        OnDraw();
+        m_effIceBreak = 0;
+        delete m_br;
+        delete m_revLayer;
+        m_br = 0;
+        m_revLayer = 0;
+    }
+    ShowCommandTarget(this);
+    if (_g_bossEffManager) {
+        _g_bossEffManager->OffCinemaMode();
     }
 }
 
