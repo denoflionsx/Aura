@@ -250,14 +250,7 @@ pub fn execute(story: &mut Story, ctx: &Ctx, grp: i32, ev: usize, actions: &[Com
             0x56 => or_i32(story, field::MEMBER_EXP, 1 << arg(c, "code")),
             0x57 => and_i32(story, field::MEMBER_EXP, !(1 << arg(c, "code"))),
             0x59 | 0x5a => {
-                let code = arg(c, "code");
-                if let Some(area) = event_area(story, ctx, code) {
-                    let words: Vec<i32> = (0..3).filter_map(|p| ctx.world.event_area_word(area, p).map(|w| w.id)).collect();
-                    story.set_gate_list(area.server, code);
-                    for w in words {
-                        story.learn_keyword(w);
-                    }
-                }
+                give_area(story, ctx, arg(c, "code"));
             }
             0x5b | 0x5c => {
                 let code = arg(c, "code");
@@ -379,6 +372,21 @@ fn or_i32(story: &mut Story, at: usize, bits: i32) {
 fn and_i32(story: &mut Story, at: usize, mask: i32) {
     let v = story.i32_at(at) & mask;
     story.set_i32(at, v);
+}
+
+pub fn area_exists(story: &Story, ctx: &Ctx, code: i32) -> bool {
+    event_area(story, ctx, code).is_some()
+}
+
+/// An event area onto its server's Word List, its words known; false when there's no such area.
+pub fn give_area(story: &mut Story, ctx: &Ctx, code: i32) -> bool {
+    let Some(area) = event_area(story, ctx, code) else { return false };
+    let words: Vec<i32> = (0..3).filter_map(|p| ctx.world.event_area_word(area, p).map(|w| w.id)).collect();
+    story.set_gate_list(area.server, code);
+    for w in words {
+        story.learn_keyword(w);
+    }
+    true
 }
 
 /// `FindEventAreaInfo` with the story's stand-ins.

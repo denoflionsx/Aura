@@ -71,15 +71,21 @@ pub const K_CLASS: u8 = 61;
 pub const K_EXCHANGE: u8 = 63;
 /// kRandomizer (randomizer.rs; 62 is another branch's): the server to the player's game: [64, 0,
 /// on u8] report from now on, or no more; [64, 1, number u16, program str8, world str8, seed str8,
-/// slot str8] ask the player whether their save is bound to that. Their game: [64, 0, ...] what
+/// slot str8, abilities u8] ask the player whether their save is bound to that, and what it starts
+/// with (1: the Data Drain); [64, 2, ...] a gift (`randomizer_gift`); [64, 3, colour u32, text str16]
+/// a line to show (colour 0: none, else 1 << 24 | RGB). Their game: [64, 0, ...] what
 /// `parse_randomizer_report` reads; [64, 1, number u16, answer u8] 0 no, 1 yes (and it's done), 2
-/// asking already; [64, 2, first u16, all u16, kills u8...] kills by monster number, from `first`.
+/// asking already; [64, 2, first u16, all u16, kills u8...] kills by monster number, from `first`;
+/// [64, 3, save u32, gift u32, why u8] a gift has no room yet: 1 in the storage, 2 in the bag.
 pub const K_RANDOMIZER: u8 = 64;
 pub const RANDOMIZER_ON: u8 = 0;
 pub const RANDOMIZER_ASK: u8 = 1;
 pub const RANDOMIZER_REPORT: u8 = 0;
 pub const RANDOMIZER_ANSWER: u8 = 1;
 pub const RANDOMIZER_KILLS: u8 = 2;
+pub const RANDOMIZER_GIFT: u8 = 2;
+pub const RANDOMIZER_LINE: u8 = 3;
+pub const RANDOMIZER_WAITING: u8 = 3;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
@@ -886,14 +892,50 @@ pub fn parse_randomizer_kills(d: &[u8]) -> Option<(usize, usize, &[u8])> {
     (all <= 4096 && first + part.len() <= all).then_some((first, all, part))
 }
 
-pub fn randomizer_ask(number: u16, names: &[&str]) -> Vec<u8> {
+pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8) -> Vec<u8> {
     let mut m = vec![K_RANDOMIZER, RANDOMIZER_ASK];
     m.extend_from_slice(&number.to_le_bytes());
     for n in names {
         m.push(n.len() as u8);
         m.extend_from_slice(n.as_bytes());
     }
+    m.push(abilities);
     m
+}
+
+/// [64, 2, save u32, number u32, kind u8, to u8 (1 the bag), category u8, id u16, count i32,
+/// colour u32, text str16]: gift `number` for that save (kind: `randomizer::Gives`' order).
+pub fn randomizer_gift(save: u32, number: u32, g: &crate::randomizer::Gift) -> Vec<u8> {
+    use crate::randomizer::Gives;
+    let (kind, bag, category, id, count) = match g.gives {
+        Gives::Nothing => (0, false, 0, 0, 0),
+        Gives::Item { item, count, bag } => (1, bag, item.0, item.1, count as i32),
+        Gives::KeyItem { id, count } => (2, false, 15, id, count as i32),
+        Gives::Area(code) => (3, false, 0, code, 1),
+        Gives::Infection(by) => (4, false, 0, 0, by),
+        Gives::Gp(n) => (5, false, 0, 0, n),
+        Gives::DataDrain => (6, false, 0, 0, 1),
+    };
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_GIFT];
+    m.extend_from_slice(&save.to_le_bytes());
+    m.extend_from_slice(&number.to_le_bytes());
+    m.extend_from_slice(&[kind, bag as u8, category]);
+    m.extend_from_slice(&id.to_le_bytes());
+    m.extend_from_slice(&count.to_le_bytes());
+    put_line(&mut m, &g.line);
+    m
+}
+
+pub fn randomizer_line(line: &crate::randomizer::Line) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_LINE];
+    put_line(&mut m, line);
+    m
+}
+
+fn put_line(m: &mut Vec<u8>, line: &crate::randomizer::Line) {
+    m.extend_from_slice(&line.colour.map_or(0, |c| 1 << 24 | c).to_le_bytes());
+    m.extend_from_slice(&(line.text.len() as u16).to_le_bytes());
+    m.extend_from_slice(line.text.as_bytes());
 }
 
 fn str8(d: &[u8], at: usize) -> String {

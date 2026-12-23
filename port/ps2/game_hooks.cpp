@@ -66,6 +66,13 @@ void imoq_drain_poll()
     }
 }
 
+void imoq_randomizer_poll()
+{
+    if (HOOK(randomizer_poll)) {
+        g_game->randomizer_poll();
+    }
+}
+
 void imoq_debug_items_poll()
 {
     if (HOOK(debug_items_poll)) {

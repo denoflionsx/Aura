@@ -11,6 +11,13 @@
 #include "source/ccSaveData.h"
 #include "source/common.h"
 #include "source/savext.h"
+#include "source/sdmng.h"
+#include "source/world_man.h"
+#include "source/event.h"
+#include "source/gamectrl.h"
+#include "source/player.h"
+#include "source/entctrl.h"
+#include "source/menu.h"
 #include "string.h"
 #include "pc_loc.h"
 #include "../net/presence.h"
@@ -24,6 +31,12 @@ extern "C" unsigned imoq_clock_ms();
 int PC_SaveShown();      // net_saves.cpp: the number of the save the server was shown, 0 none in play
 bool PC_InTheWorld();    // ... Kite is logged in
 int PC_StoryBorrowing(); // net_story.cpp
+void PC_WithOwnStory(void (*give)(int id, int n), int id, int n, int key); // ... into this save's own story
+bool PC_AutosaveWriting();   // autosave.cpp
+int PC_NetTradeOffering();   // net_trade.cpp
+void PC_NetItemLine(int category, int id, int n); // net_presence.cpp: "Received NAME xN."
+extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp
+void PC_KeepSoon();          // net_saves.cpp
 
 namespace {
 
@@ -165,11 +178,190 @@ void report()
     }
 }
 
+// ---- What the program gives ----
+
+struct Gift {
+    enum Kind { Nothing, Item, KeyItem, Area, Infection, Gp, DataDrain }; // (randomizer.rs: Gives)
+    unsigned number = 0;
+    int kind = 0, category = 0, id = 0, count = 0;
+    bool bag = false;
+    unsigned colour = 0;
+    std::string text;
+};
+std::vector<Gift> g_gifts;     // to take, by number, of the save g_gifts_of
+int g_gifts_of;
+unsigned g_waiting = ~0u;      // the gift the program was told waits for room
+
+unsigned word(const unsigned char* p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | static_cast<unsigned>(p[3]) << 24;
+}
+
+// The gifts sent, into the list (proto.rs: randomizer_gift).
+void take_gifts(int save)
+{
+    unsigned char m[1024];
+    if (g_gifts_of != save) {
+        g_gifts_of = save;
+        g_gifts.clear();
+        g_waiting = ~0u;
+    }
+    for (int n; (n = imoq_randomizer_gift(m, sizeof m)) > 0;) {
+        if (n < 25 || static_cast<int>(word(m + 2)) != save || 25 + (m[23] | m[24] << 8) > n) {
+            continue; // (another save's)
+        }
+        Gift g;
+        g.number = word(m + 6);
+        g.kind = m[10];
+        g.bag = m[11] != 0;
+        g.category = m[12];
+        g.id = m[13] | m[14] << 8;
+        g.count = static_cast<int>(word(m + 15));
+        g.colour = word(m + 19);
+        g.text.assign(reinterpret_cast<char*>(m + 25), m[23] | m[24] << 8);
+        auto at = std::lower_bound(g_gifts.begin(), g_gifts.end(), g.number, [](const Gift& a, unsigned b) { return a.number < b; });
+        if (at != g_gifts.end() && at->number == g.number) {
+            *at = g; // (given again by a program that came back)
+        }
+        else {
+            g_gifts.insert(at, g);
+        }
+        if (g_waiting == g.number) {
+            g_waiting = ~0u;
+        }
+    }
+}
+
+// Whether a list has room for all of it: 99 of an item at most (inventory.h).
+bool fits(std::span<const ccItemList> list, const Gift& g)
+{
+    bool room = false;
+    for (const ccItemList& it : list) {
+        if (it.id == g.id && it.category == g.category) {
+            return it.num + g.count <= 99;
+        }
+        room = room || it.id < 0;
+    }
+    return room;
+}
+
+void give(const Gift& g)
+{
+    switch (g.kind) {
+    case Gift::Item:
+        if (g.bag) {
+            saveData->AddItem(0, g.category, g.id, g.count);
+        }
+        else {
+            saveData->AddPlItem(g.category, g.id, g.count);
+        }
+        break;
+    case Gift::KeyItem:
+        PC_WithOwnStory([](int id, int n) { saveData->AddItem(0, 15, id, n); }, g.id, g.count, 1);
+        break;
+    case Gift::Area: // (as evmng.cpp's 0x59)
+        PC_WithOwnStory([](int code, int) {
+            EVENTAREA_INFO* info = worldman->GetEventAreaInfo(code);
+            WORDPARAM* words[3];
+            for (int i = 0; i < 3; i++) {
+                words[i] = worldman->GetWordParamFromEvCode(code, i);
+            }
+            if (!info || !words[0] || !words[1] || !words[2]) {
+                ps2_log("[randomizer] no area %d", code);
+                return;
+            }
+            saveData->SetGateList(info->server, code);
+            for (WORDPARAM* w : words) {
+                SetWordFlag(saveData, w->ID);
+            }
+        }, g.id, 0, 0);
+        break;
+    case Gift::Infection:
+        PC_WithOwnStory([](int, int by) { saveData->erosion = static_cast<short>(std::clamp(saveData->erosion + by, 0, 100)); }, 0, g.count, 0);
+        break;
+    case Gift::Gp: {
+        auto& gold = saveData->spcParam[0].base.gold;
+        gold = std::clamp(gold + g.count, 0, 9999999);
+        break;
+    }
+    case Gift::DataDrain:
+        saveData->AddSkill(0, 2);
+        break;
+    default:
+        break;
+    }
+    if (!g.text.empty()) {
+        imoq_randomizer_note(g.text.c_str(), g.colour);
+    }
+    else if (g.kind == Gift::Item || g.kind == Gift::KeyItem) {
+        PC_NetItemLine(g.category, g.id, g.count);
+    }
+}
+
+void report();
+
+// The gifts next in number, at a calm moment, each counted in the save as it's given.
+void gifts()
+{
+    const int save = PC_SaveShown();
+    take_gifts(save);
+    if (g_gifts.empty() || !save || !PC_InTheWorld() || !game || game->area < 0 || game->area > 2 || !ccGetCharParam(0) || !worldman) {
+        return;
+    }
+    // (an autosave being written has packed some of the save already; an offered trade counts on the bag)
+    if (!ccMenu || ccMenu->CheckMenuType() != -1 || !eventMng || eventMng->puppetShow || PC_AutosaveWriting() || PC_NetTradeOffering()) {
+        return;
+    }
+    Binding b;
+    if (!read(&b)) {
+        return;
+    }
+    size_t done = 0;
+    int given = 0;
+    for (; done < g_gifts.size() && given < 4; done++) { // (a few a frame)
+        const Gift& g = g_gifts[done];
+        if (g.number < b.applied) {
+            continue; // (the save has it)
+        }
+        if (g.number > b.applied) {
+            break;
+        }
+        const bool item = g.kind == Gift::Item;
+        if (item && PC_NetItemValid(g.category, g.id) && !(g.bag ? fits({ saveData->GetItemList(0), 40 }, g) : fits(saveData->GetPlItemList(), g))) {
+            if (g_waiting != g.number) {
+                g_waiting = g.number;
+                Message m(3);
+                m.put(save, 4);
+                m.put(g.number, 4);
+                m.put(g.bag ? 2 : 1, 1);
+                m.send();
+                const std::string what = g.text.empty() ? std::string(ccGetItemName(g.category, g.id) ? ccGetItemName(g.category, g.id) : "?") : g.text;
+                imoq_randomizer_note(PC_LocFormat(g.bag ? TR("randomizer.bag_full", "No room in your bag: {0}") : TR("randomizer.storage_full", "No room in your storage: {0}"), { what }).c_str(), 0);
+            }
+            break;
+        }
+        saveExt.randomizer[0] = ++b.applied; // (read() saw it there)
+        given++;
+        if ((item || g.kind == Gift::KeyItem) && !PC_NetItemValid(g.category, g.id)) {
+            ps2_log("[randomizer] gift %u: no item %d:%d here", g.number, g.category, g.id);
+            continue;
+        }
+        give(g);
+        ps2_log("[randomizer] gift %u: kind %d, %d:%d x%d", g.number, g.kind, g.category, g.id, g.count);
+    }
+    g_gifts.erase(g_gifts.begin(), g_gifts.begin() + done);
+    if (given) {
+        report(); // (before what Kite carries is next told: the server credits them by it)
+        PC_KeepSoon();
+    }
+}
+
 // The question put to the player.
 struct {
     int number = 0; // 0 none
     int save = 0;   // the save it was asked of
     int session = 0; // ... in which session (the window outlives it)
+    int abilities = 0;
     std::string names[3];
 } g_ask;
 
@@ -183,10 +375,10 @@ void answer(int number, int what)
 
 void questions()
 {
-    int number = 0;
+    int number = 0, abilities = 0;
     char program[kNameMost + 1], names[3][kNameMost + 1];
     // (in a town: elsewhere enemies go on around the window)
-    if (PC_InTheWorld() && game && game->area == 0 && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program)) {
+    if (PC_InTheWorld() && game && game->area == 0 && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities)) {
         Binding b;
         const int save = PC_SaveShown();
         if (g_ask.number) {
@@ -198,6 +390,7 @@ void questions()
         else {
             g_ask.number = number;
             g_ask.save = save;
+            g_ask.abilities = abilities;
             g_ask.session = imoq_randomizer_session();
             std::copy(names, names + 3, g_ask.names);
             std::string shown = program;
@@ -229,6 +422,9 @@ void questions()
         std::copy(now, now + kCounters, b.bases);
         std::copy(g_ask.names, g_ask.names + 3, b.names);
         write(b);
+        if (g_ask.abilities & 1) {
+            saveData->AddSkill(0, 2); // (the Data Drain, as G11's bracelet gives it: evmng.cpp 0x7e)
+        }
         ps2_log("[randomizer] this save is bound: %s, seed %s, slot %s", b.names[0].c_str(), b.names[1].c_str(), b.names[2].c_str());
         report(); // (the server has the binding before the answer)
     }
@@ -238,8 +434,8 @@ void questions()
 
 } // namespace
 
-// Each frame in a session (net_presence.cpp).
-void PC_RandomizerFrame()
+// Each buffer swap (port/ps2/libgraph.cpp, through the hook), so in scenes and loads too: the reports.
+void game_randomizer_poll()
 {
     static int on;
     static unsigned looked;
@@ -248,13 +444,11 @@ void PC_RandomizerFrame()
         on = now_on;
         g_sent.clear();
         g_sent_kills.clear();
+        g_gifts.clear();
+        g_waiting = ~0u;
         looked = 0;
     }
-    if (!saveData) {
-        return;
-    }
-    questions(); // (also without the program: the player may answer after it went)
-    if (!on) {
+    if (!on || !saveData) {
         return;
     }
     const unsigned now = imoq_clock_ms();
@@ -263,4 +457,16 @@ void PC_RandomizerFrame()
     }
     looked = now ? now : 1;
     report();
+}
+
+// Each frame of play in a session (net_presence.cpp).
+void PC_RandomizerFrame()
+{
+    if (!saveData) {
+        return;
+    }
+    questions(); // (also without the program: the player may answer after it went)
+    if (imoq_randomizer_on()) {
+        gifts();
+    }
 }
