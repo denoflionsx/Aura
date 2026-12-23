@@ -139,9 +139,17 @@ the packages, `SHA256SUMS` and the changelog's newest day. The tag is made when 
 The run keeps the whole release folder (`release`) and the Windows crash symbols (`symbols-*`) for 90 days: save the symbols of
 every published version.
 
-GitHub has no game data, so test the draft before publishing it. Download the run's `release` folder, check out the same commit with its
-submodules and run `python3 -I tools/release.py --smoke-only --out FOLDER --base ... --server-base ...`. Then deploy that folder, and
-publish the draft last. The Android app isn't in it.
+GitHub has no game data and no Android key, so a draft is finished on your own machine:
+
+```sh
+python3 tools/deploy.py --github v2026.12.22 --prerelease   # public on GitHub, for testers
+python3 tools/deploy.py --github v2026.12.22                # the website too, then Latest on GitHub
+```
+
+Both download the run's files to `dist/VERSION`, build and sign the Android app, run the play test and ask before anything is
+sent; what is done already isn't repeated. The second then goes on as in [Deploying one](#deploying-one), and makes the GitHub release Latest
+once the server runs it. `--dry-run` does everything up to the question. They need `gh`, signed in, and a checkout of the release's commit with its submodules
+and release dependencies: this one, or `--checkout DIR`.
 
 The versions of slangc, FFmpeg and paraLLEl-GS are in the workflow and above: change them together.
 
