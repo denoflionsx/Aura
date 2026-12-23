@@ -119,13 +119,16 @@ def build_parts(out, android, web, log, workers):
     if failed:
         raise SystemExit(f"Build failed: {', '.join(failed)}. See {', '.join(str(logs[n]) for n in failed)}")
     print(f"  built in {time.monotonic() - started:.0f} s", flush=True)
-    # the parts into out: archives, licenses, one update.json
+    join_parts(out, parts, [name for name in jobs if name != "web"], "update.json")
+    shutil.rmtree(parts)
+
+
+def join_parts(out, parts, names, manifest_name):
+    """The packages in parts/NAME into out: archives, licenses, one manifest."""
     manifest = None
-    for name in jobs:
+    for name in names:
         part = parts / name
-        if name == "web":
-            continue
-        data = read_manifest(part / "update.json")
+        data = read_manifest(part / manifest_name)
         if manifest is None:
             manifest = {k: data[k] for k in ("commit", "built", "notes")}
         elif data["commit"] != manifest["commit"]:
@@ -133,8 +136,7 @@ def build_parts(out, android, web, log, workers):
         manifest[name] = data[name]
         (part / data[name]["url"]).replace(out / data[name]["url"])
         shutil.copytree(part / "licenses", out / "licenses", dirs_exist_ok=True)
-    (out / "update.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    shutil.rmtree(parts)
+    (out / manifest_name).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
 def build_site(out, log):
@@ -232,6 +234,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--no-smoke", action="store_true")
     mode.add_argument("--smoke-only", action="store_true")
+    parser.add_argument("--join", type=Path, metavar="DIR", help="build nothing: join the packages in DIR/PLATFORM (.github/workflows/release.yml builds each on its own machine), with --no-smoke")
     parser.add_argument("--smoke-platform", choices=TARGETS, default=f"{system}-{arch}")
     parser.add_argument("--base", type=Path, default=os.environ.get("IMOQ_BASE"))
     parser.add_argument("--server-base", type=Path, default=os.environ.get("IMOQ_MMO_BASE"))
@@ -244,18 +247,26 @@ def main():
         for path, option in ((args.base, "--base"), (args.server_base, "--server-base")):
             if not path or not path.is_file():
                 parser.error(f"Provide {option} for the smoke test, or use --no-smoke.")
+    if args.join and not args.no_smoke:
+        parser.error("--join needs --no-smoke. Test the joined release with --smoke-only.")
     build = online_build()
     if not args.smoke_only:
-        preflight(not args.no_web, not args.no_android)
+        if not args.join:
+            preflight(not args.no_web, not args.no_android)
         if out.exists() and any(out.iterdir()):
             parser.error(f"{out} is not empty. Choose another --out.")
         out.mkdir(parents=True, exist_ok=True)
         log = ROOT / "build" / f"release-{commit}.log"
         log.parent.mkdir(exist_ok=True)
         log.write_bytes(b"")
-        build_parts(out, not args.no_android, not args.no_web, log, args.parallel)
-        # (the servers' programs were built with the games: build_mmo.sh)
-        run([sys.executable, "-I", "tools/package.py", "all", "--out", out, "--server"], log)
+        if args.join:
+            android = [] if args.no_android else [ANDROID]
+            join_parts(out, args.join, [*TARGETS, *android], "update.json")
+            join_parts(out, args.join, TARGETS, "server-update.json")
+        else:
+            build_parts(out, not args.no_android, not args.no_web, log, args.parallel)
+            # (the servers' programs were built with the games: build_mmo.sh)
+            run([sys.executable, "-I", "tools/package.py", "all", "--out", out, "--server"], log)
         shutil.copytree(ROOT / "examples/ui-mods/obsidian", out / "obsidian")
     game = read_manifest(out / "update.json")
     server = read_manifest(out / "server-update.json")
