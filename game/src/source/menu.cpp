@@ -5192,6 +5192,7 @@ void ccMenuCtrl::Disp()
                     PC_UiActions();
                 }
                 PC_AutosavePoll();
+                PC_RandomizerMembers();
 
                 n = ccMenu->CheckMenuType();
                 if (n == kMenuIdle) {

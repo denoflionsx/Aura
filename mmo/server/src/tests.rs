@@ -3853,7 +3853,7 @@ fn a_randomizer_client_follows_the_hosting_player() {
     p.turn(&mut s, &mut g);
     g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
     let m = p.hear(&mut s, &mut g);
-    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules", "shops", "trades"])));
+    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules", "shops", "trades", "members"])));
     assert_eq!(m["save"], json!({ "status": "unbound", "character": "Kite", "volume": 1 }));
 
     // what isn't built is refused, and a binding never leaves out what it was asked to start with
@@ -3863,7 +3863,7 @@ fn a_randomizer_client_follows_the_hosting_player() {
     assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
     p.say(json!({ "type": "give", "id": 6, "first": 0, "gifts": [] }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
-    p.say(json!({ "type": "bind", "id": 7, "start": { "members": [{ "member": "mia" }] } }));
+    p.say(json!({ "type": "bind", "id": 7, "start": { "pets": [{ "member": "mia" }] } }));
     assert_eq!(p.hear(&mut s, &mut g)["code"], "unsupported");
     // the player says no
     p.say(json!({ "type": "bind", "id": 8, "start": { "skip": [] } }));
@@ -4078,6 +4078,11 @@ fn a_randomizer_client_sets_rules() {
     let (mut s, mut g, _) = story_server("randomizer_rules");
     {
         let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
+        t.equipment.head.resize(1, Default::default());
+        t.equipment.weapons[1].resize(2, Default::default());
+    }
+    {
+        let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
         t.items[5] = vec![Default::default(); 14];
         t.world.event_areas = vec![imoq_data::world::EventArea { code: 14, server: 1, ..Default::default() }];
     }
@@ -4099,8 +4104,24 @@ fn a_randomizer_client_sets_rules() {
         p.say(json!({ "type": "bind", "start": { "skip": skip } }));
         assert_eq!(p.hear(&mut s, &mut g)["code"], code);
     }
-    p.say(json!({ "type": "bind", "start": { "skip": [[2, [1, 0, 62, 63]], [11, [70]]] } }));
+    // members to start with: likewise, and their game hears of them before it's asked
+    for (list, code) in [
+        (json!({ "member": "mia" }), "bad_message"),
+        (json!([{ "member": "kite" }]), "unknown"),
+        (json!([{ "member": "mia" }, { "member": "mia" }]), "bad_message"),
+        (json!([{ "member": "mia", "level": 100 }]), "bad_message"),
+        (json!([{ "member": "mia", "gear": { "hat": 1 } }]), "bad_message"),
+        (json!([{ "member": "mia", "gear": { "weapon": 5000 } }]), "unknown"),
+    ] {
+        p.say(json!({ "type": "bind", "start": { "members": list } }));
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code);
+    }
+    let cast = json!([{ "member": "mia", "level": 1, "gear": { "head": 0, "weapon": 1 } }, { "member": "helba", "level": null }]);
+    p.say(json!({ "type": "bind", "start": { "skip": [[2, [1, 0, 62, 63]], [11, [70]]], "members": cast } }));
     settle(&mut p, &mut s, &mut g);
+    let asked: Vec<Vec<u8>> = p.game.drain(..).filter(|m| m[1] == proto::RANDOMIZER_MEMBERS).collect();
+    assert_eq!((asked.len(), &asked[0][2..4]), (1, &[1u8, 0][..]));
+    assert_eq!(asked[0][4..], [&[2u8, 1, 1][..], &[0, 0], &[255; 6], &[1, 0], &[17, 0], &[255; 10]].concat());
     assert!(!s.stories[&peer].runner.story.event_bit(2, 0), "not before the player's yes");
     let bound = |save: u32| randomizer_report(save, 0, ["W", "1", "Kite"]);
     g.send(HOST, APP_CHANNEL, &bound(1), true);

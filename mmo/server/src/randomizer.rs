@@ -61,6 +61,10 @@ const COUNTERS: [&str; 9] = ["areas", "portals", "fields_cleared", "dungeons_cle
 const SHOPS: [&str; 3] = ["weapon", "item", "magic"];
 /// The cast, from id 1.
 const MEMBERS: [&str; 17] = ["mia", "orca", "marlo", "sanjuro", "nuke_usagimaru", "balmung", "moonstone", "piros", "wiseman", "elk", "natsume", "rachel", "gardenia", "terajima_ryoko", "black_rose", "mistral", "helba"];
+/// Their classes, which say what weapons their numbers are of (0 Twin Blade to 5 Wavemaster).
+const JOBS: [u8; 17] = [1, 1, 1, 2, 4, 1, 0, 3, 5, 5, 0, 1, 4, 3, 2, 5, 5];
+/// What a member wears, as `ccEquipment` has it: the name here, and the armour's category.
+const GEAR: [(&str, Option<u8>); 5] = [("head", Some(6)), ("body", Some(7)), ("arms", Some(8)), ("legs", Some(9)), ("weapon", None)];
 
 const REPLACED: u16 = 4001;
 const REFUSED: u16 = 1008;
@@ -168,6 +172,14 @@ struct Client {
     /// Its last stock (`stock_bytes`), likewise.
     stock: Option<Vec<u8>>,
     stocked: u32,
+}
+
+/// `start.members`: what a member starts with. 0 and -1: as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    pub id: u8,
+    pub level: u8,
+    pub gear: [i16; 5],
 }
 
 /// A question put to the player: its number, whose, and the message that asked for it.
@@ -467,6 +479,42 @@ fn skips(v: &Value, group: impl Fn(i32) -> bool) -> Result<Vec<(i32, Vec<u8>)>, 
         return Err(("bad_message", "start.skip is too long".into()));
     }
     Ok(out.into_iter().collect())
+}
+
+/// `start.members`: each a member of the cast, a level, and gear by its number in the game's tables.
+fn members(v: &Value, tables: &Tables) -> Result<Vec<Member>, (&'static str, String)> {
+    let bad = |why: String| ("bad_message", why);
+    let list = match v {
+        Value::Null => return Ok(Vec::new()),
+        v => v.as_array().ok_or_else(|| bad("start.members must be a list".into()))?,
+    };
+    let mut out: Vec<Member> = Vec::new();
+    for e in list {
+        let (name, at) = e["member"].as_str().and_then(|n| Some((n, MEMBERS.iter().position(|x| *x == n)?))).ok_or_else(|| ("unknown", format!("start.members: no member {}", e["member"])))?;
+        let id = at as u8 + 1;
+        if out.iter().any(|m| m.id == id) {
+            return Err(bad(format!("start.members: {name} is in it twice")));
+        }
+        let level = match &e["level"] {
+            Value::Null => 0,
+            l => l.as_u64().filter(|l| (1..=99).contains(l)).ok_or_else(|| bad("start.members: level must be 1 to 99".into()))? as u8,
+        };
+        let mut gear = [-1; 5];
+        match &e["gear"] {
+            Value::Null => {}
+            Value::Object(worn) => {
+                for (part, v) in worn.iter().filter(|(_, v)| !v.is_null()) {
+                    let k = GEAR.iter().position(|g| g.0 == part).ok_or_else(|| bad(format!("start.members: gear has no {part}")))?;
+                    let category = GEAR[k].1.unwrap_or(JOBS[at]);
+                    let n = v.as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| item_in_tables(tables, category, *n));
+                    gear[k] = n.and_then(|n| i16::try_from(n).ok()).ok_or_else(|| ("unknown", format!("start.members: {name} has no {part} {v}")))?;
+                }
+            }
+            _ => return Err(bad("start.members: gear must be an object".into())),
+        }
+        out.push(Member { id, level, gear });
+    }
+    Ok(out)
 }
 
 /// What of `new` differs from `old`, as `changed` has it: an object's entries on their own (null for
@@ -867,19 +915,20 @@ impl Server {
         let Some(c) = r.client(id) else { return };
         let re = c.hello.take().map_or(Value::Null, |h| h.1);
         c.save = Some(save.clone());
-        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message", "rules", "shops", "trades"] }));
+        r.say(id, &re, json!({ "type": "welcome", "api": API, "aura": aura, "save": save.0, "features": ["state", "give", "message", "rules", "shops", "trades", "members"] }));
     }
 
     fn randomizer_bind(&mut self, from: SocketAddr, re: &Value, m: &Value, seed: &[String; 3]) {
         let save = self.randomizer_save(seed);
         let events = self.events.clone();
         let skip = skips(&m["start"]["skip"], |g| (0..GROUPS).contains(&g) || events.as_ref().is_some_and(|e| usize::try_from(g).is_ok_and(|g| e.scripts.contains_key(&g))));
+        let cast = members(&m["start"]["members"], &self.tables);
         let Some(r) = &mut self.randomizer else { return };
         // A binding is for good, and so is a start left out of it: nothing it asks for is skipped.
         let mut abilities = 0;
         let start = match &m["start"] {
             Value::Null => None,
-            Value::Object(o) => o.iter().find(|(k, v)| *k != "abilities" && *k != "skip" && !(v.is_null() || v.as_array().is_some_and(|a| a.is_empty()))).map(|(k, _)| k.clone()),
+            Value::Object(o) => o.iter().find(|(k, v)| !["abilities", "skip", "members"].contains(&k.as_str()) && !(v.is_null() || v.as_array().is_some_and(|a| a.is_empty()))).map(|(k, _)| k.clone()),
             _ => return r.error(from, re, "bad_message", "start must be an object"),
         };
         match &m["start"]["abilities"] {
@@ -901,6 +950,10 @@ impl Server {
             Ok(s) => s,
             Err((code, why)) => return r.error(from, re, code, &why),
         };
+        let cast = match cast {
+            Ok(c) => c,
+            Err((code, why)) => return r.error(from, re, code, &why),
+        };
         match save.0["status"].as_str() {
             Some("bound") => return r.say(from, re, json!({ "type": "bound" })), // (its answer was lost, say)
             Some("unbound") => {}
@@ -914,7 +967,11 @@ impl Server {
         let client = r.client(from).map(|c| c.name.clone()).unwrap_or_default();
         r.next = r.next.wrapping_add(1);
         let ask = proto::randomizer_ask(r.next, &[&client, &seed[0], &seed[1], &seed[2]], abilities, &skip);
+        let cast = (!cast.is_empty()).then(|| proto::randomizer_members(r.next, &cast));
         r.asked = Some(Asked { number: r.next, client: from, re: re.clone(), skip });
+        if let Some(cast) = cast {
+            self.send(peer, &cast, true);
+        }
         self.send(peer, &ask, true);
     }
 
