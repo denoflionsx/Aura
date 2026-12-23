@@ -239,6 +239,7 @@ struct Dialog {
     std::string name, text;
     std::vector<std::string> choices;
     uint32_t greyed = 0; // choices that can't be chosen, a bit each
+    int own = 0;         // this game's own question (imoq_question): its tag, 0 a server's
 };
 void npc_talk(int avatar_peer);
 bool dialog_front(Dialog* out);

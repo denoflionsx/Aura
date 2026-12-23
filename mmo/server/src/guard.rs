@@ -51,6 +51,7 @@ impl Server {
             self.frame();
             self.ops_frame();
             self.panel_frame();
+            self.randomizer_frame();
         }) {
             Ok(()) => {
                 self.guard.frames_failing = 0;
