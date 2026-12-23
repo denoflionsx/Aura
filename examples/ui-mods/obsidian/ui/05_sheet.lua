@@ -106,7 +106,7 @@ function O.sheet(name, w, h, o)
   local title = o.id and (name .. "###" .. o.id) or (name .. "##menu")
   local sc = game.screen
   local s = math.max(ui.scale(), math.min(sc.w / 1600, sc.h / 900)) * settings.scale * ui.layout_scale(title)
-  s = math.min(s, (sc.w - 16) / w, (o.top and sc.h * 0.68 or sc.h - 36) / h)
+  s = math.min(s, (sc.w - 16) / w, (o.top and math.max(sc.h * 0.4, O.dialog_top() - sc.y - 16) or sc.h - 36) / h)
   local appearing = (seen[title] or -9) < frame - 1
   seen[title], current = frame, title
   if o.live then

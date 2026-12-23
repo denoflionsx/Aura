@@ -1,6 +1,6 @@
 {
   "name": "Obsidian",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "needs": 4,
   "update": "https://dothack.online/mods/obsidian.json",
   "notes": "The menus reworked: one frame for all of them, lists with the details beside them, questions in the footer, and a pad or the keyboard works every window. Orca's tutorial is played in those windows, with what he asks for lit."
