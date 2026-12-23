@@ -351,5 +351,10 @@
   "world.works_once_for": "Einmal gültig",
   "world.your_link_code": "Dein Link-Code",
   "world.your_other_device_shows_a_code": "Das andere Gerät zeigt den Code.",
-  "world.yours_if_theres_room_for_them": "zu deinen, wenn Platz ist."
+  "world.yours_if_theres_room_for_them": "zu deinen, wenn Platz ist.",
+  "world.play_this_save_with": "Spielstand spielen mit",
+  "world.play_without_it": "Ohne spielen",
+  "world.start_its_program_now": "Starte jetzt sein Programm.",
+  "world.this_is_for_good": "Das ist endgültig.",
+  "world.waiting_for_your_randomizer": "Warten auf den Randomizer"
 }

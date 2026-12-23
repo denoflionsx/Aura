@@ -351,5 +351,10 @@
   "world.works_once_for": "Une fois, pour",
   "world.your_link_code": "Ton code",
   "world.your_other_device_shows_a_code": "L'autre appareil affiche un code",
-  "world.yours_if_theres_room_for_them": "les tiens, s'il y a de la place."
+  "world.yours_if_theres_room_for_them": "les tiens, s'il y a de la place.",
+  "world.play_this_save_with": "Jouer cette partie avec",
+  "world.play_without_it": "Jouer sans",
+  "world.start_its_program_now": "Lancez son programme.",
+  "world.this_is_for_good": "Ce choix est définitif.",
+  "world.waiting_for_your_randomizer": "En attente du randomizer"
 }

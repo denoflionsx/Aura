@@ -1732,6 +1732,7 @@ static void PC_DtPortTextFree(ccDtMenu* menu)
 // A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
 static int pc_dt_editing = -1;
 static char pc_dt_edit[64];
+void PC_RandomizerPage(); // port/game/randomizer.cpp: a program's question on The World's page
 static const int pc_dt_value_fit = 24; // the letters a row's value has room for
 
 void ccDtMenu::PortMenu()
@@ -1757,6 +1758,7 @@ void ccDtMenu::PortMenu()
             ml->y = 16;
         }
         if (page == PC_DT_PAGE_WORLD) {
+            PC_RandomizerPage();
             int row = imoq_dt_world_cursor(); // (its character screen opened, or a step of it)
             if (row >= 0) {
                 ml->select = row;

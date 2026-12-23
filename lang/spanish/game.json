@@ -351,5 +351,10 @@
   "world.works_once_for": "Un uso, durante",
   "world.your_link_code": "Tu código",
   "world.your_other_device_shows_a_code": "El otro dispositivo da un código",
-  "world.yours_if_theres_room_for_them": "a los tuyos, si hay sitio."
+  "world.yours_if_theres_room_for_them": "a los tuyos, si hay sitio.",
+  "world.play_this_save_with": "Jugar esta partida con",
+  "world.play_without_it": "Jugar sin él",
+  "world.start_its_program_now": "Inicia ahora su programa.",
+  "world.this_is_for_good": "Es definitivo.",
+  "world.waiting_for_your_randomizer": "Esperando al randomizer"
 }

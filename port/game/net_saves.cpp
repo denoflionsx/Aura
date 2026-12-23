@@ -342,6 +342,34 @@ bool PC_InTheWorld()
     return g_in_world;
 }
 
+// A server that runs our story from this save (it keeps nothing) is shown it: true while it hasn't answered.
+static bool showing()
+{
+    const int show = imoq_character_show_state();
+    if (show && !g_showing && show_save(false)) {
+        g_showing = true;
+        g_wait = 0;
+        return true;
+    }
+    if (g_showing && show == 2 && ++g_wait < 600) {
+        return true;
+    }
+    g_showing = false;
+    return false;
+}
+
+// randomizer.cpp, before the login: the save shown already, for a program to know it (the login shows it again).
+bool PC_ShowSave()
+{
+    if (g_active) {
+        return false;
+    }
+    if (!g_showing && imoq_character_state() == 1) {
+        return ++g_wait < 600; // (the server isn't in touch yet)
+    }
+    return showing();
+}
+
 // toppage.cpp, as Kite logs into The World: 1 to wait (the server's character isn't here yet),
 // else 0 and go on, with the server's character in place if it keeps one.
 int PC_WorldEnter()
@@ -351,17 +379,9 @@ int PC_WorldEnter()
     }
     int state = imoq_character_state();
     if (state == 0 && !g_active) {
-        // A server that runs our story from this save (it keeps nothing): shown each time Kite logs in.
-        const int show = imoq_character_show_state();
-        if (show && !g_showing && show_save(false)) {
-            g_showing = true;
-            g_wait = 0;
+        if (showing()) { // (each time Kite logs in)
             return 1;
         }
-        if (g_showing && show == 2 && ++g_wait < 600) {
-            return 1;
-        }
-        g_showing = false;
     }
     if (state == 0 || g_active) {
         g_wait = 0;
