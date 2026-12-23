@@ -610,6 +610,14 @@ struct SetupDisc {
     std::string region;
 };
 
+// A row's path, without the quotes Explorer's "Copy as path" puts around it.
+std::string setup_path(int row)
+{
+    std::string p = g_setup_paths[row];
+    const size_t from = p.find_first_not_of(" \t\r\n\""), to = p.find_last_not_of(" \t\r\n\"");
+    return from == std::string::npos ? std::string() : p.substr(from, to - from + 1);
+}
+
 SetupDisc setup_disc(const std::string& p, bool again = false)
 {
     static std::map<std::string, SetupDisc> known;
@@ -617,7 +625,6 @@ SetupDisc setup_disc(const std::string& p, bool again = false)
     if (it != known.end() && !again) {
         return it->second;
     }
-    std::error_code ec;
     SetupDisc disc { -1, {} };
     bool there = !p.empty();
     if (there && ps2::is_content(p)) { // (some apps' files can only be read from start to end: no use here)
@@ -628,7 +635,11 @@ SetupDisc setup_disc(const std::string& p, bool again = false)
         }
     }
     else if (there) {
-        there = std::filesystem::is_regular_file(std::filesystem::u8path(p), ec);
+        std::FILE* f = ps2::open_file(std::filesystem::u8path(p), "rb"); // (long paths too)
+        there = f != nullptr;
+        if (f) {
+            std::fclose(f);
+        }
     }
     if (there) {
         disc.volume = 0;
@@ -725,7 +736,7 @@ void draw_setup()
             ImGui::SetCursorPos(below);
         }
         ImGui::PushTextWrapPos(kPicker ? button_x - ImGui::GetStyle().ItemSpacing.x : 0.0f);
-        const SetupDisc disc = g_setup_paths[i][0] ? setup_disc(g_setup_paths[i]) : SetupDisc { -2, {} };
+        const SetupDisc disc = !setup_path(i).empty() ? setup_disc(setup_path(i)) : SetupDisc { -2, {} };
         if (region.empty()) {
             region = disc.region;
         }
@@ -780,7 +791,7 @@ void draw_setup()
         ImGui::BeginDisabled(!all && !clear);
         if (ImGui::Button(clear ? "Clear selection" : "Add another set")) {
             if (all) {
-                gSetupQueued[region].assign(std::begin(g_setup_paths), std::end(g_setup_paths));
+                gSetupQueued[region] = { setup_path(0), setup_path(1), setup_path(2), setup_path(3) };
             }
             for (auto& path : g_setup_paths) {
                 path[0] = 0;
@@ -825,7 +836,8 @@ void run_setup(const std::string* tried, int count, const std::string& why)
             for (size_t at = 0; at <= list.size();) {
                 size_t semi = list.find(';', at);
                 std::string one = list.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
-                int v = setup_disc(one).volume;
+                const bool quoted = one.size() > 2 && one.front() == '"' && one.back() == '"';
+                int v = setup_disc(quoted ? one.substr(1, one.size() - 2) : one).volume; // (typed with its quotes, as pasted)
                 if (v >= 1) {
                     std::snprintf(g_setup_paths[v - 1], sizeof g_setup_paths[v - 1], "%s", one.c_str());
                 }
@@ -852,7 +864,9 @@ std::vector<std::string> ask_disc_images(const std::vector<std::string>& tried, 
             out.insert(out.end(), entry.second.begin(), entry.second.end());
         }
         if (g_setup_paths[0][0]) {
-            out.insert(out.end(), std::begin(g_setup_paths), std::end(g_setup_paths));
+            for (int i = 0; i < 4; i++) {
+                out.push_back(setup_path(i));
+            }
         }
     }
     gSetupQueued.clear();

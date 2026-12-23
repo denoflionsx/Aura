@@ -66,7 +66,7 @@ std::vector<uint8_t> IsoImage::read(uint32_t lsn, uint32_t size)
     const bool sought = m_file && fseeko(m_file.get(), static_cast<off_t>(at), SEEK_SET) == 0;
 #endif
     if (size && (!sought || std::fread(b.data(), 1, size, m_file.get()) != size)) {
-        throw std::runtime_error("the disc image " + m_path + " doesn't read");
+        throw std::runtime_error("The disc image " + m_path + " can't be read to its end. It may be incomplete or damaged: copy it from the disc again.");
     }
     return b;
 }
@@ -318,8 +318,7 @@ bool collect_volumes(const std::vector<std::string>& paths, const std::filesyste
         }
         if (name == "us") {
             take(3, "STREAM/STR3E.BIN");
-            if (build_jp_banks(discs[3], discs[0], discs[1], tree) <= 0) {
-                *why = "The Japanese Vol. 1/2 cutscene voices couldn't be built (imoq.log says why).";
+            if (build_jp_banks(discs[3], discs[0], discs[1], tree, why) <= 0) {
                 return false;
             }
             built("STREAM/STR1.BIN");

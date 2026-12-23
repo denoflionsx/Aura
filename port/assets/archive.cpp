@@ -437,9 +437,16 @@ bool base_roundtrip()
     return v && *v && std::strcmp(v, "0") != 0;
 }
 
-int write_base(const fs::path& tree, const fs::path& out, const std::vector<BaseExtra>& extras)
+int write_base(const fs::path& tree, const fs::path& out, const std::vector<BaseExtra>& extras, std::string* why)
 {
     ps2::HostAllocScope host_alloc;
+    std::mutex why_mutex;
+    auto say = [&](const std::string& text) { // (the first reason is the one shown)
+        std::lock_guard<std::mutex> lock(why_mutex);
+        if (why && why->empty()) {
+            *why = text;
+        }
+    };
     ps2::status_set("Listing the disc");
     std::vector<DiscFile> disc;
     walk_disc("", &disc);
@@ -595,6 +602,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
             }
             catch (const std::exception& e) {
                 ps2_log("[assets] base: %s: %s", j.name.c_str(), e.what());
+                say(j.name + ": " + e.what());
                 failed++;
             }
             done++;
@@ -617,6 +625,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
     ps2::ZipWriter zip;
     if (!zip.open(tmp)) {
         ps2_log("[assets] base: %s can't be written", tmp.u8string().c_str());
+        say(tmp.u8string() + " can't be written.");
         return 0;
     }
     std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.name < b.name; });
@@ -660,6 +669,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
         });
         if (bad) {
             ps2_log("[assets] base: %s doesn't read", name.c_str());
+            say(name + " can't be read from the disc images. One may be incomplete or damaged: copy it from the disc again.");
         }
         return written && !bad;
     };
@@ -731,6 +741,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
     std::error_code ec;
     if (!ok) {
         ps2_log("[assets] base: writing %s failed", tmp.u8string().c_str());
+        say("Writing " + tmp.u8string() + " failed. Is the drive full?");
         fs::remove(tmp, ec);
         return 0;
     }
@@ -744,6 +755,7 @@ int write_base(const fs::path& tree, const fs::path& out, const std::vector<Base
     }
     if (ec) {
         ps2_log("[assets] base: %s can't be renamed (%s)", out.u8string().c_str(), ec.message().c_str());
+        say(out.u8string() + " can't be put in place (" + ec.message() + "). Another program, such as a virus scanner, may have it open.");
         std::error_code rec;
         fs::remove(tmp, rec);
         return 0;
