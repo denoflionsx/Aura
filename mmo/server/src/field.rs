@@ -2093,6 +2093,11 @@ impl Field {
                 // (a Risky Treasure's depends on its trap: the opener's game rolls from the list it has
                 // come to, which tells the server whether it was disarmed)
                 let disarmed = d.gimmick == 1 && !self.listed(2, item) && self.listed(1, item);
+                let trap = match (d.gimmick, self.listed(1, item), self.listed(2, item)) {
+                    (1, true, false) => ", its trap disarmed",
+                    (1, false, true) => ", its trap sprung",
+                    _ => "",
+                };
                 let (item, name) = match if disarmed { d.disarmed.clone() } else { d.item.clone() } {
                     Some((code, n)) => {
                         if code != item && d.gimmick != 1 {
@@ -2108,7 +2113,7 @@ impl Field {
                 for p in self.players.iter().copied().filter(|p| d.told.contains(p) && !players.contains(p)) {
                     out.push(Out::To { peer: p, data: proto::loot_gone(4, self.for_game(p, d.pos)), reliable: true });
                 }
-                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}) for {} player(s)", self.name(), d.num, players.len())));
+                out.push(Out::Log(format!("{}: player {peer} opened drop {} ({name}{trap}) for {} player(s)", self.name(), d.num, players.len())));
                 self.start_roll(item, name, d.pos, players, with, &mut out);
             }
             proto::Loot::Statue { pos, .. } => self.use_statue(peer, party, pos, &mut out),
