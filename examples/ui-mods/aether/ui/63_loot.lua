@@ -59,6 +59,23 @@ local function roll_row(r, layout)
   ui.pop_id()
 end
 
+-- The pad: while a roll is open, R3 gives this window the D-pad, OK and
+-- Cancel (input.navigate) until the rolls are done or Cancel; nothing is
+-- taken before R3, as with the game's own loot window.
+local pad_nav = false
+on("hotkey", function(id)
+  if id == "loot_nav" then
+    pad_nav = not pad_nav
+    if pad_nav then SUI.focus_hud.loot = true end
+  end
+end)
+on("frame", function()
+  local open = type(game.loot) == "table" and #game.loot > 0 and settings.loot.enabled and settings.global.enabled
+  if not open then pad_nav = false; return end
+  if input.bind_pad then pcall(input.bind_pad, "loot_nav", "r3") end
+  if pad_nav and SUI.nav_panel then SUI.nav_panel("loot", function() pad_nav = false end) end
+end)
+
 function SUI.loot_window()
   local layout = ui.layout_mode()
   local list = game.loot
@@ -70,6 +87,9 @@ function SUI.loot_window()
       roll_row(r, layout)
     end
     ui.dummy(settings.loot.width * SUI.sx, 1)
+    if input.bind_pad and not layout then
+      SUI.glyph_text(pad_nav and "{circle} Back to the game" or "{r3} Choose with the controller", settings.global.subtext_color)
+    end
   end)
 end
 

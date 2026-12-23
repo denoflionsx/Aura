@@ -285,6 +285,7 @@ function SUI.run_mod_action(id)
   elseif id == "personal" then SUI.own_personal = not SUI.own_personal
   elseif id == "config" then SUI.config_open = not SUI.config_open
   elseif id == "players" then settings.players.open = not settings.players.open
+  elseif id == "quests" then settings.quests.log_open = not settings.quests.log_open
   -- (the game's own question follows: Restart/Quit or Cancel)
   elseif id == "restart" then if game.restart then game.restart() end
   elseif id == "quit" then if game.quit then game.quit() end end
@@ -301,7 +302,7 @@ local DRAW = {
   { "log", function() SUI.combatlog() end }, { "warn", function() SUI.warnings() end },
   { "session", function() SUI.session() end }, { "minimap", function() SUI.minimap() end },
   { "pickups", function() SUI.pickups_window() end }, { "dialog", function() SUI.dialog_box() end },
-  { "loot", function() SUI.loot_window() end },
+  { "loot", function() SUI.loot_window() end }, { "quests", function() SUI.quests() end },
 }
 
 on("frame", function()

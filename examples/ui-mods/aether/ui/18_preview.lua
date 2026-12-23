@@ -8,7 +8,8 @@
 
 -- Previews are on while layout mode is, unless turned off (Layout & scaling).
 function SUI.preview_on()
-  return ui.layout_mode() and settings.layout.preview ~= false
+  -- (and in demo mode, 98_demo.lua: the showcase's windows filled)
+  return (ui.layout_mode() or SUI.demo_active == true) and settings.layout.preview ~= false
 end
 
 local KEY = -1000   -- sample characters' keys: negative, so they never match a real one

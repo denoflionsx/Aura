@@ -71,8 +71,9 @@ end
 
 local BODY = { welcome, layout, theme, size, buttons, done }
 
+SUI.register_window("Welcome to Aether", "Welcome (first setup)", { fixed = true, note = "Opens once, in the middle, until the setup is finished." })
 on("frame", function()
-  if settings.setup_done or not settings.global.enabled then return end
+  if settings.setup_done or not settings.global.enabled or SUI.free_hidden("Welcome to Aether") then return end
   local u = ui.scale()
   local dw, dh = ui.display_size()
   ui.set_next_window_size(480 * u, 380 * u, "appearing")

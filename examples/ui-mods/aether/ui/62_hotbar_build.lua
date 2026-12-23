@@ -163,19 +163,38 @@ end
 local function footer()
   ui.separator()
   if B.picked then
-    ui.text_colored(settings.global.target_color, "Placing " .. (B.picked.name or "?") .. ": click a hotbar slot.")
-    ui.same_line()
-    if ui.small_button("Cancel") then B.picked = nil end
+    ui.text_colored(settings.global.target_color, "Placing " .. (B.picked.name or "?") .. ": click a hotbar slot, or pick one here.")
+    -- (the slots as buttons too: a controller can't reach the hotbar)
+    for i = 1, SUI.HOTBAR_N or 10 do
+      if i > 1 then ui.same_line() end
+      if ui.small_button(tostring(i % 10) .. "##put" .. i) then SUI.place_on_slot(i, B.picked); B.picked = nil; break end
+    end
+    if B.picked then
+      ui.same_line()
+      if ui.small_button("Cancel##placing") then B.picked = nil end
+    end
+    if B.picked and B.picked.kind == "item" and SUI.open_item_actions then
+      if ui.small_button("Item actions...") then SUI.open_item_actions(B.picked) end
+    end
   else
     ui.text_disabled(ui.begin_drag_source and "Drag onto a hotbar slot, or click then click a slot. Right-click a slot to clear it."
       or "Click one, then click a hotbar slot. Right-click a slot to clear it.")
+    -- Clearing a slot without the mouse.
+    ui.text_disabled("Clear a slot:")
+    for i = 1, SUI.HOTBAR_N or 10 do
+      ui.same_line()
+      if ui.small_button(tostring(i % 10) .. "##clear" .. i) then SUI.set_slot(i, nil) end
+    end
   end
   if not SUI.can_set_slots() then ui.text_colored(0xffff8060, "The runtime can't set hotbar slots yet: nothing will change.") end
   if B.msg and ui.time() - B.msg_t < 4 then ui.text_colored(0xffff8060, B.msg) end
 end
 
 -- (w nil: sized to its contents, as wide as `wrap`)
+SUI.register_window("Aether Skills", "Skills (hotbar building)")
+SUI.register_window("Aether Inventory", "Inventory")
 local function window(title, open_key, w, h, body, wrap)
+  if SUI.free_hidden(title) then B[open_key] = false; return end
   local u = ui.scale()
   local dw, dh = ui.display_size()
   if w then ui.set_next_window_size(w * u, h * u, "first") end
@@ -309,7 +328,8 @@ local function ctx_window()
   for _, x in ipairs(game.items or {}) do if x.category == CTX.it.category and x.id == CTX.it.id then it = x end end
   if not it then CTX = nil; return end
   ui.set_next_window_pos(CTX.x, CTX.y, "always")
-  if SUI.begin_free("Aether Item actions###itemactions" .. ctx_n, { no_title = true, auto_resize = true, no_collapse = true, no_saved = true }) then
+  if SUI.begin_free("Aether Item actions###itemactions" .. ctx_n, { no_title = true, auto_resize = true, no_collapse = true, no_saved = true,
+      nav_close = function() CTX = nil end }) then
     if CTX.ask then
       ui.text(CTX.ask.text)
       if ui.button("Yes##ctxyes") then local fn = CTX.ask.fn; CTX = nil; fn()
@@ -325,10 +345,21 @@ local function ctx_window()
       local now = ui.time()
       if ui.is_window_hovered() then CTX.left = nil; CTX.opened = true
       elseif not CTX.left then CTX.left = now
-      elseif now - CTX.left > (CTX.opened and 0.6 or 2.5) and not CTX.ask then CTX = nil end
+      -- (opened from the controller: it stays until chosen or Cancel)
+      elseif now - CTX.left > (CTX.opened and 0.6 or 2.5) and not CTX.ask and not CTX.pad then CTX = nil end
     end
   end
   SUI.end_free()
+end
+
+-- Opens an item's actions (lock, discard, ...) by the Inventory, for the
+-- controller's ways in (no mouse position to put it at).
+function SUI.open_item_actions(e)
+  local wx, wy = 0, 0
+  local r = SUI.free_last["Aether Inventory"]
+  if r then wx, wy = r[1] + r[3] + 8, r[2] end
+  CTX = { it = { category = e.category, id = e.id, name = e.name }, x = wx, y = wy, wait = true, pad = true }
+  ctx_n = ctx_n + 1
 end
 
 local function items_window()
@@ -357,6 +388,7 @@ local function items_window()
         u0, v0, u1, v1 = SUI.gear_icon_uv(e.info)
         return u0, v0, u1, v1, SUI.GEAR_ATLAS
       end, not hb)
+      if ui.is_item_focused and ui.is_item_focused() then B.focused_item = e end
       if right then
         local mx, my = ui.mouse_pos()
         -- (drawn from the next frame: the click brings the inventory to the
@@ -367,6 +399,17 @@ local function items_window()
       if settings.build.names then ui.text_disabled(e.name:sub(1, 9)) else ui.text_disabled("x" .. tostring(e.count or 1)) end
     end, per)
     if not game.items then ui.text_disabled("Kite's items come with the runtime's menu data.") end
+    -- A right-stick click on the focused item (the runtime's context menu):
+    -- its actions, as a right-click gives them.
+    if ui.begin_context and B.focused_item then
+      if ui.begin_context() then
+        local e = B.focused_item
+        ui.text_disabled(tostring(e.name))
+        if ui.selectable("Actions...") then SUI.open_item_actions(e) end
+        if ui.selectable("Put on the hotbar...") then B.picked = e end
+        ui.end_context()
+      end
+    end
   end, per * (size + 6))
 end
 

@@ -7,11 +7,12 @@
     }
   },
   "aether": {
-    "version": "1.0.2",
-    "sha256": "57e0f79580469965ff405ed742ecc2cf6726864e1c3d77a47e5f0f8bca13e541",
+    "version": "1.1.0",
+    "sha256": "11e9c50373c1de38e56075653eeda53e0d18f12837fc798f11b6555855504a0a",
     "earlier": {
       "1.0.0": "cb62f1ea32dd038ef999a0ec4c13924bb4651c70ca127359f73cc77483692bd7",
-      "1.0.1": "e8ba0f39dd750c5dcf8dcd28dc0d852abc5f828edc6840fc22cec9598d7af1cb"
+      "1.0.1": "e8ba0f39dd750c5dcf8dcd28dc0d852abc5f828edc6840fc22cec9598d7af1cb",
+      "1.0.2": "57e0f79580469965ff405ed742ecc2cf6726864e1c3d77a47e5f0f8bca13e541"
     }
   },
   "obsidian": {
