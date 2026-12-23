@@ -188,6 +188,14 @@ extern "C" void PC_PadPress(unsigned int bits)
     g_press_fixed_at = PC_FixedTickCount();
 }
 
+// Whether PC_PadPress's last press is still down, or was let go too lately for the game to have seen
+// it up: a press now would run into it and be no new one.
+extern "C" int PC_PadPressing(void)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return gSwapCount.load() <= g_press_at + 3 || PC_FixedTickCount() - static_cast<unsigned int>(PC_FixedTicks()) <= g_press_fixed_at + 1;
+}
+
 // The player's own pad on port 1 (not PC_PadPress's presses), for a button kept down
 // (port/game/auto_attack.cpp), bits as PC_PadPress takes them. PC_PadDown: whether any is down.
 // PC_PadSwallow: reported released until it's let go, so PC_PadPress can press it again and the end

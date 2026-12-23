@@ -12,6 +12,7 @@
 #include "system/syslayer.h"
 #include "pc_vk_render.h"
 
+extern int PC_BookUp; // book.cpp
 extern "C" float PC_Widescreen2DScale(void);
 extern "C" void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges);
 extern "C" void imoq_hud_publish_map(int active, float x, float y, float w, float h);
@@ -95,7 +96,7 @@ int PC_LayerHidden(ccLayer* layer)
     if (ccMenu && layer == ccMenu->GetMenuLayer()) {
         // The host reports the destination while the previous page is still fading out.
         static int replaced = -1;
-        if (imoq_menu_hidden(ccMenu->menu) || ccMenu->closingRequested) {
+        if ((imoq_menu_hidden(ccMenu->menu) && PC_BookUp != 2) || ccMenu->closingRequested) { // (a book's pages are on this layer)
             replaced = ccMenu->menu;
             return 1;
         }

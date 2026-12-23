@@ -7,6 +7,7 @@
 #include "source/book.h"
 #include "source/constants.h"
 #include "pc_vk_render.h"
+#include "pc_input.h"
 void PC_RefreshLayerScreens();
 #include "source/desktop_flags.h"
 #include "source/enetable.h"
@@ -4011,9 +4012,11 @@ void BOOK::Disp08()
 }
 
 BOOK* book;
+int PC_BookUp; // a Ryu Book has the screen: 1 its scene, 2 its pages, on the menu's layer (port/game/ui_state.cpp, hud_scale.cpp)
 
 void ccThBookDelete(void*)
 {
+    PC_BookUp = 0;
     PC_SetBookFixedAspect(0);
     PC_RefreshLayerScreens();
     delete book;
@@ -4023,6 +4026,7 @@ void ccThBookDelete(void*)
 static inline void BookMain(BOOK* b)
 {
     b->Draw();
+    PC_BackToCancel(saveData->assignPADcancel); // (the right button closes it)
     b->CheckItemGet();
     if (!b->cancelFlag) {
         b->PadControl();
@@ -4049,6 +4053,7 @@ void ccThBook(void* data)
     tsm->name = "BOOK";
 
     SetDeleteFunc(tsm, ccThBookDelete, 0);
+    PC_BookUp = 1;
 
     tsm->Breath(1);
 
@@ -4115,6 +4120,7 @@ void ccThBook(void* data)
     tsm->param[1] = 1;
 
     ccMenu->StillOn();
+    PC_BookUp = 2;
     PC_SetBookFixedAspect(1);
     PC_RefreshLayerScreens();
     book = new BOOK(tsm->GetParamValue(0));

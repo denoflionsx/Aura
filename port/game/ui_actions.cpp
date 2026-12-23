@@ -465,6 +465,26 @@ int PC_UiActConfirm()
     return 0;
 }
 
+// The actions' own presses: the ones after wait until it's up again (two run together are one press
+// to the game, the second lost).
+bool g_pressed;
+
+void press(unsigned int bits)
+{
+    PC_PadPress(bits);
+    g_pressed = true;
+}
+
+// The Key Items page on its way (chosen, or still fading in): a use asked now waits for it.
+bool key_items_opening()
+{
+    if (!ccMenu || ccMenu->closingRequested) {
+        return false;
+    }
+    const int t = ccMenu->CheckMenuType();
+    return (t == kMenuIdle && ccMenu->menuNext == 6) || (t == 6 && ccMenu->proccess == 0);
+}
+
 // menu.act("use_key_item"): the Key Items page (menu 6, waiting for a choice) on the item's page
 // and row, then its OK, so the page goes on as the player's press makes it (its own checks, its
 // notices and questions).
@@ -490,7 +510,7 @@ const char* key_item_choose(int id)
     ml->my = (short)ccMenu->importantItems.size();
     ml->select = (short)row;
     ml->dy = (short)(row >= ml->y ? row - ml->y + 1 : 0); // (the row in view)
-    PC_PadPress(saveData->assignPADok);
+    press(saveData->assignPADok);
     return 0;
 }
 
@@ -787,7 +807,18 @@ void PC_UiActions()
         }
     }
     imoq_ui_action a;
-    while (imoq_ui_action_take(&a)) {
+    g_pressed = g_pressed && PC_PadPressing();
+    static imoq_ui_action key_act; // a key item's use, waiting for its page
+    static bool key_waits;
+    while (!g_pressed && (key_waits || imoq_ui_action_take(&a))) {
+        if (key_waits) {
+            a = key_act;
+        }
+        key_waits = a.kind == IMOQ_ACT_USE_KEY_ITEM && key_items_opening();
+        if (key_waits) {
+            key_act = a;
+            break;
+        }
         a.ok = 0;
         a.reason[0] = 0;
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
@@ -864,7 +895,7 @@ void PC_UiActions()
             }
             else {
                 PC_MenuListOf(53)->index = (short)a.id;
-                PC_PadPress(saveData->assignPADok);
+                press(saveData->assignPADok);
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);
@@ -963,7 +994,7 @@ void PC_UiActions()
                     ml->select = (short)row;
                 }
                 int mask = button == 0 ? saveData->assignPADpersonal : button == 1 ? saveData->assignPADchat : button == 2 ? saveData->assignPADaction : saveData->assignPADok;
-                PC_PadPress(step == 2 ? saveData->assignPADok : mask);
+                press(step == 2 ? saveData->assignPADok : mask);
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);
@@ -1017,7 +1048,7 @@ void PC_UiActions()
                     }
                     ml->select = (short)row;
                 }
-                PC_PadPress(a.kind == IMOQ_ACT_CHOOSE ? saveData->assignPADok : saveData->assignPADcancel);
+                press(a.kind == IMOQ_ACT_CHOOSE ? saveData->assignPADok : saveData->assignPADcancel);
                 a.ok = 1;
             }
             imoq_ui_action_done(&a);

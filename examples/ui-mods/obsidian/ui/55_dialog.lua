@@ -13,6 +13,7 @@ local function wanted()
   local d = game.dialog
   if not settings.dialog or not d or not d.full or #d.full == 0 and not d.speaker then return nil end
   if game.mode ~= "world" then return nil end
+  if game.book then return nil end -- (a Ryu Book's own lines, fitted to its pages)
   if game.cutscene and not settings.dialog_scenes then return nil end
   return d
 end
