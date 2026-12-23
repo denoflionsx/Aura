@@ -31,9 +31,18 @@ end
 
 -- One size and place whatever is said (three lines, as the game's box; longer pages grow it upwards).
 local WIDTH = 640
+local BOX = "Obsidian: dialog##box"
+local function box_scale() return O.k(BOX) * math.max(1, math.min(game.screen.w / 1600, game.screen.h / 900) / ui.scale()) end
+
+-- The top of the box with three lines under a name: what a window over it leaves free (05_sheet.lua).
+function O.dialog_top()
+  local _, y = O.at(0.5, 0.86)
+  return y - 114 * box_scale()
+end
+
 local function dialog_window(d)
-  local title = "Obsidian: dialog##box"
-  local k = O.k(title) * math.max(1, math.min(game.screen.w / 1600, game.screen.h / 900) / ui.scale())
+  local title = BOX
+  local k = box_scale()
   local p = portrait_of(d)
   local face = p and 76 or 0
   local rows = math.max(3, #d.full)
