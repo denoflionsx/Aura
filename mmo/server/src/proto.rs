@@ -94,6 +94,8 @@ pub const RANDOMIZER_KEPT: u8 = 4;
 /// id str8]: the entries the save has bought (0) and traded for (1), from number `first` of `all`.
 pub const RANDOMIZER_STOCK: u8 = 5;
 pub const RANDOMIZER_TAKEN: u8 = 5;
+/// ... the members a save starts with (`randomizer_members`), ahead of the question that has them.
+pub const RANDOMIZER_MEMBERS: u8 = 6;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
@@ -915,6 +917,19 @@ pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8, skip: &[(i32, 
         m.extend_from_slice(&(*group as u16).to_le_bytes());
         m.push(bits.len() as u8);
         m.extend_from_slice(bits);
+    }
+    m
+}
+
+/// [64, 6, the question's number u16, how many u8, each: member id u8, level u8 (0: as it is), head,
+/// body, arms, legs and weapon i16 (-1: as it is)].
+pub fn randomizer_members(number: u16, members: &[crate::randomizer::Member]) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_MEMBERS];
+    m.extend_from_slice(&number.to_le_bytes());
+    m.push(members.len() as u8);
+    for x in members {
+        m.extend_from_slice(&[x.id, x.level]);
+        x.gear.iter().for_each(|g| m.extend_from_slice(&g.to_le_bytes()));
     }
     m
 }

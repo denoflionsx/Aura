@@ -22,6 +22,7 @@
 #include "source/player.h"
 #include "source/entctrl.h"
 #include "source/menu.h"
+#include "source/party.h"
 #include "source/shoplist.h"
 #include "string.h"
 #include "pc_loc.h"
@@ -34,6 +35,7 @@
 #include <array>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -48,6 +50,7 @@ int PC_NetTradeOffering();   // net_trade.cpp
 void PC_NetItemLine(int category, int id, int n); // net_presence.cpp: "Received NAME xN."
 extern "C" int PC_NetItemValid(int category, int id); // net_valid.cpp
 void PC_KeepSoon();          // net_saves.cpp
+void PC_UiEquipShow(int ca, int ln, int id); // menu.cpp: a character's gear shown as the equipment menu does
 
 namespace {
 
@@ -761,8 +764,10 @@ struct {
     int session = 0; // ... in which session (the window outlives it)
     int abilities = 0;
     std::vector<unsigned char> skip; // story steps done from the start: a group (u16), how many (u8), each one's bit
+    std::vector<unsigned char> members; // what members start with: an id, a level (0 none), five i16 of gear (-1 none)
     std::string names[3];
 } g_ask;
+std::vector<int> g_dressed; // members changed, whose characters in the party don't show it yet
 
 void answer(int number, int what)
 {
@@ -783,6 +788,36 @@ void skip_steps(int, int)
         for (size_t i = 0; i < n && at < s.size(); i++, at++) {
             ccSetEventBit(grp, s[at], true);
         }
+    }
+}
+
+// The members' levels and gear: a level's stats are what the game's own growth gives (or takes back),
+// and what they wore is gone.
+void set_members()
+{
+    const std::vector<unsigned char>& s = g_ask.members;
+    for (size_t at = 0; at + 12 <= s.size(); at += 12) {
+        const int id = s[at], level = s[at + 1];
+        if (id < 1 || id > 17 || level > imoq::kMaxLevel) {
+            continue;
+        }
+        ccSpcParam* p = saveData->GetSpcParam(id);
+        if (level) {
+            ccSetLevelParam(p, level);
+            p->base.exp = 0;
+        }
+        for (int k = 0; k < 5; k++) {
+            const int wear = static_cast<short>(s[at + 2 + k * 2] | s[at + 3 + k * 2] << 8);
+            const int category = k < 4 ? 6 + k : ccGetJobWeaponCategory(p->job);
+            if (wear >= 0 && PC_NetItemValid(category, wear)) {
+                saveData->ChangeEquipment(id, category, wear);
+            }
+        }
+        g_dressed.push_back(id);
+        ps2_log(
+            "[randomizer] member %d: level %d, HP %d, SP %d, attack %d, wears %d %d %d %d, weapon %d", id, p->base.level, p->maxHP, p->maxSP, p->elm.battleAbility.pAtk,
+            p->equipment.head, p->equipment.body, p->equipment.arm, p->equipment.leg, p->equipment.weapon
+        );
     }
 }
 
@@ -807,6 +842,7 @@ void answered(bool yes)
         if (!g_ask.skip.empty()) {
             PC_WithOwnStory(skip_steps, 0, 0, 0);
         }
+        set_members();
         ps2_log("[randomizer] this save is bound: %s, seed %s, slot %s", b.names[0].c_str(), b.names[1].c_str(), b.names[2].c_str());
         report(); // (the server has the binding before the answer)
     }
@@ -816,11 +852,11 @@ void answered(bool yes)
 
 void questions()
 {
-    int number = 0, abilities = 0, nskip = 0;
-    unsigned char skip[1024];
+    int number = 0, abilities = 0, nskip = 0, nmembers = 0;
+    unsigned char skip[1024], members[17 * 12];
     char program[kNameMost + 1], names[3][kNameMost + 1];
     // (in a town: elsewhere enemies go on around the window)
-    if ((g_login == 2 || (PC_InTheWorld() && game && game->area == 0)) && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities, skip, sizeof skip, &nskip)) {
+    if ((g_login == 2 || (PC_InTheWorld() && game && game->area == 0)) && imoq_randomizer_ask(&number, program, names[0], names[1], names[2], sizeof program, &abilities, skip, sizeof skip, &nskip, members, sizeof members, &nmembers)) {
         Binding b;
         const int save = PC_SaveShown();
         if (g_ask.number) {
@@ -834,6 +870,7 @@ void questions()
             g_ask.save = save;
             g_ask.abilities = abilities;
             g_ask.skip.assign(skip, skip + nskip);
+            g_ask.members.assign(members, members + nmembers);
             g_ask.session = imoq_randomizer_session();
             std::copy(names, names + 3, g_ask.names);
             std::string shown = program;
@@ -972,6 +1009,38 @@ void PC_RandomizerKeep()
 {
     if (saveData && !saveExt.randomizer.empty()) {
         keep_rules();
+    }
+}
+
+// The game's menu thread, each pass (menu.cpp): a member changed while in the party shows it, as after
+// the equipment menu.
+void PC_RandomizerMembers()
+{
+    if (g_dressed.empty() || !game || !saveData) {
+        return;
+    }
+    if (!PC_InTheWorld()) { // (bound at the desktop: they come as they are now)
+        g_dressed.clear();
+        return;
+    }
+    if (!calm()) {
+        return;
+    }
+    const std::vector<int> ids = std::exchange(g_dressed, {});
+    for (int id : ids) {
+        const int ln = ccPartyManager.CheckMemberID(id) == -1 ? -1 : ccSpcManager.CheckSpc(id);
+        ccChar* c = ln < 0 ? nullptr : ccSpcManager.GetCharPtr(ln);
+        if (!c) {
+            continue;
+        }
+        const ccSpcParam* p = saveData->GetSpcParam(id);
+        c->CalcReal(1);
+        c->HP = std::min(c->HP, c->maxHP);
+        c->SP = std::min(c->SP, c->maxSP);
+        const int worn[5] = { p->equipment.head, p->equipment.body, p->equipment.arm, p->equipment.leg, p->equipment.weapon };
+        for (int k = 0; k < 5; k++) {
+            PC_UiEquipShow(k < 4 ? 6 + k : ccGetJobWeaponCategory(p->job), ln, worn[k]);
+        }
     }
 }
 
