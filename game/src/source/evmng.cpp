@@ -1762,7 +1762,7 @@ int ccEvent::CheckOpen(signed short*& eot, int grp, int ev, int lv)
                 int num = 0;
                 switch (eos->type) {
                 case 2:
-                    for (i = 0; i < 5; i++) {
+                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                         if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                             onum1++;
                             break;
@@ -2495,7 +2495,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                         }
                     }
 
-                    for (i = 0; i < 5; i++) {
+                    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                         if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                             ccSpcManager.DelSpc(i);
                         }
@@ -3758,7 +3758,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccSpcChar* ch = 0;
 
             if (eos->code >= 0) {
-                for (i = 0; i < 5; i++) {
+                for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                     if (RegistryIDOf(&ccSpcManager, i) == eos->code) {
                         ch = RegistryCharOf(&ccSpcManager, i);
                         break;
@@ -4006,7 +4006,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4035,7 +4035,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -4080,7 +4080,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
         if (lv > 1) {
             ccSpcChar* ch = 0;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -5352,7 +5352,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
 
         eot = (signed short*)(eos + 1);
         if (lv > 1) {
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (eos->code == RegistryIDOf(&ccSpcManager, i)) {
                     ccChar* ch = RegistryCharOf(&ccSpcManager, i);
 
@@ -5394,7 +5394,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
             ccChar* ch = 0;
             int cnt;
 
-            for (i = 0; i < 5; i++) {
+            for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                 if (RegistryIDOf(&ccSpcManager, i) == 8) {
                     ch = RegistryCharOf(&ccSpcManager, i);
                     break;
@@ -6070,7 +6070,7 @@ void ccEvent::MenuBan()
 
     ccSpcConditionEffectOFF();
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             ccDeleteCmnd(ch);
@@ -6094,7 +6094,7 @@ void ccEvent::MenuClr()
     SetPanelStatus(1, ccMenu);
     SetMapStatus(1, ccMenu);
 
-    for (i = 0; i < 5; i++) {
+    for (i = 0; i < std::ssize(ccSpcManager.registry); i++) {
         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
         if (ch) {
             if (ch->actNum != 14) {
@@ -7588,7 +7588,7 @@ void ccEntryEventMng()
             int t = 1 << ent->type;
 
             if (t & 7) {
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < std::ssize(ccSpcManager.registry); i++) {
                     if (ent->code == RegistryIDOf(&ccSpcManager, i)) {
                         ccSpcChar* ch = ccSpcManager.GetCharPtr(i);
 

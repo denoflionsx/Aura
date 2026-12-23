@@ -59,6 +59,10 @@ static_assert(kDirectCategory + 1 == std::size(kCategoryFdTbl));
 std::vector<FileListEntry> g_sceneList;
 std::vector<FileListEntry> g_loadedList;
 bool g_existCheckFlag = false;
+// While files are added to a running scene, those let go of wait here (ccFileListDeleteOne): the load
+// works on g_sceneList by place, and an entry's new user counts in g_loadedList only once it is done.
+int g_adding = 0;
+std::vector<FileListEntry> g_letGo;
 
 [[noreturn]] void FileError(const char* reason, const char* name)
 {
@@ -161,7 +165,11 @@ void ccInitFileList()
 {
     g_sceneList.clear();
     g_existCheckFlag = 0;
+    g_adding = 0; // (a load whose thread the scene change ended)
+    g_letGo.clear();
 }
+
+static int LetGoOfFile(const FileListEntry& key);
 
 int ccFileListDeleteOne(ccFileList* fl)
 {
@@ -172,6 +180,15 @@ int ccFileListDeleteOne(ccFileList* fl)
     FileListEntry key;
     key.category = fl->category;
     NormalizeCcsName(key, fl->name);
+    if (g_adding > 0) {
+        g_letGo.push_back(key);
+        return 0;
+    }
+    return LetGoOfFile(key);
+}
+
+static int LetGoOfFile(const FileListEntry& key)
+{
     auto loaded = FindLoaded(key);
     if (loaded == g_loadedList.end()) {
         return 0;
@@ -458,6 +475,7 @@ static void ccLoadFLStart()
         ccEvVoiceStop();
     }
 
+    g_adding++;
     ccFileExistCheck(1);
     ccTscb* tsm = ccStartThread(ccFileListLoad, 16, 0x1000);
     tsm->param[0] = 1;
@@ -466,6 +484,13 @@ static void ccLoadFLStart()
         ccBreathThread(1);
     }
     ccDeleteThread(tsm);
+    if (g_adding > 0 && --g_adding == 0) {
+        const auto letGo = std::move(g_letGo);
+        g_letGo.clear();
+        for (const auto& key : letGo) {
+            LetGoOfFile(key);
+        }
+    }
 }
 
 extern "C" void ps2_log(const char* fmt, ...);
