@@ -290,6 +290,8 @@
   "quests.town": "Va à {0}, sur le serveur {1}.",
   "quests.unknown_area": "Trouve les mots-clés de la prochaine zone.",
   "quests.use_gate": "Utilise la Porte chaos.",
+  "randomizer.bag_full": "Plus de place dans votre sac : {0}",
+  "randomizer.storage_full": "Plus de place dans votre réserve : {0}",
   "saves.not_sent_on_your_card_only": "La sauvegarde n'a pas pu être envoyée au serveur : elle est seulement sur ta carte mémoire.",
   "saves.not_with_the_server_that_keeps": "Pas avec le serveur qui garde ce personnage : impossible de sauvegarder.",
   "saves.saved_on_the_server": "Sauvegardé sur le serveur.",

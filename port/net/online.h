@@ -178,6 +178,7 @@ struct ChatLine {
     std::string to;
     std::string channel = "all"; // "all" (everyone), "party" (Kite's party), "tell"
     int staff = 0; // who says it is an mmo server's staff: 1 moderator, 2 game master, 3 admin
+    unsigned colour = 0; // its own colour (0xRRGGBB, with 1 << 24), 0 the usual
     long long when = 0; // when it came in: the computer's clock (seconds since 1970; UI mods' line time)
 };
 void say(const std::string& text, bool bubble); // sends a line; bubble: also over our own Kite

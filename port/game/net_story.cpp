@@ -1443,6 +1443,26 @@ int PC_StoryBorrowing()
     return g_borrowing ? 1 : 0;
 }
 
+// randomizer.cpp: something of the story's a program gives this save (key: a key item): into its own
+// story while the leader's is played, or it would go back with that one. The key items anyone finds
+// (found_key_item) are of use now and come along when it ends (keys_since).
+void PC_WithOwnStory(void (*give)(int id, int n), int id, int n, int key)
+{
+    if (!g_borrowing || (key && found_key_item(id))) {
+        give(id, n);
+        return;
+    }
+    Bytes lent = capture();
+    if (!take_story(g_stash, false)) {
+        give(id, n);
+        return;
+    }
+    give(id, n);
+    g_stash = capture();
+    take_story(lent, false);
+    ps2_log("[story] a gift went to this save's own story, put aside meanwhile");
+}
+
 // sdmng.cpp (WriteSlot): about to write the save (on: 1) and done (0): while borrowing, the save
 // holds this game's own story, not the leader's.
 void PC_SaveOwnStory(int on)
