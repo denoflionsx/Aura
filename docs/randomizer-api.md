@@ -106,7 +106,7 @@ Today `features` is `["state", "give", "message", "rules"]`. `give` includes `st
 
 | Status | Meaning |
 |---|---|
-| `none` | no save in play yet (Kite hasn't logged into The World); a `save` message follows when there is |
+| `none` | no save in play yet (the player hasn't chosen The World); a `save` message follows when there is |
 | `unbound` | a save that belongs to no seed |
 | `bound` | bound to this `world`, `seed` and `slot`; `state` follows at once |
 | `other` | bound to another seed: nothing is reported or changed |
@@ -124,14 +124,19 @@ When any of this changes, or the player logs in with another save, the server se
 }}
 ```
 
-1. The game asks the player, once Kite is free in a town: *Play this save with Archipelago-Infection? This is for
-   good.* A refusal answers with error `declined`.
+1. The game asks the player: *Play this save with Archipelago-Infection? This is for good.* A refusal answers with
+   error `declined`. It asks on the desktop as they choose The World, before the story's first scene, where it waits
+   for the program if it isn't connected yet. A player who goes on without it is asked in a town instead, once Kite
+   is free there.
 2. `start` is applied once, with the binding, and never again.
 3. The server answers `{"type": "bound", "re": 1}` and then sends `state`.
 
 `skip` marks story steps as done without playing them or giving what they would give: each entry is an event group and
 its steps, numbered as in `events`. `members` sets levels and gear,
 for the world's Equal Start option. Everything in `start` is optional.
+
+`state` comes twice when the save is bound on the desktop: at once, with `place.area` as `desktop`, and again as Kite
+logs in.
 
 Until a build does what `start` asks for, it refuses the whole `bind` with `unsupported`: a binding made without it
 couldn't be put right later.

@@ -4862,6 +4862,11 @@ extern "C" int imoq_randomizer_on(void)
     return online::g_randomizer_on;
 }
 
+extern "C" int imoq_randomizer_hosted(void)
+{
+    return host::own_server_running() && host::own_server_randomizer();
+}
+
 extern "C" int imoq_randomizer_session(void)
 {
     std::lock_guard<std::mutex> lock(online::g_mutex);

@@ -51,11 +51,13 @@ int join_cursor(); // (the row of the last join, to put the cursor back on)
 
 // The character screen, after joining a server that keeps several characters for each player
 // (docs/mmo-server.md, "Accounts"): the slots; a new one's, a deletion's and a link's steps.
-enum Screen { kSignIn, kChoose, kNew, kDeleteWhich, kDelete, kLink, kEnterCode };
+enum Screen { kSignIn, kChoose, kNew, kDeleteWhich, kDelete, kLink, kEnterCode, kProgram };
 std::atomic<int> g_screen { kSignIn };
 std::atomic<int> g_cursor { -1 };    // the row the game's cursor is to go to
 std::atomic<int> g_slot { 0 };       // the slot a step is about
 std::atomic<bool> g_quick { false }; // the quick start
+std::string g_program;               // the randomizer asking (kProgram), empty while none does
+std::atomic<int> g_program_choice { -1 };
 std::string g_typed;                 // a deletion's name, or a code, as typed
 
 // The character is chosen by itself, and not asked for again: the quick start's way, or --slot's
@@ -71,7 +73,7 @@ struct Row {
     int what;
     std::string label, value;
 };
-enum { kNothing, kPick, kPickDelete, kToDelete, kToLink, kToCode, kLeave, kBack, kStart, kDeleteIt, kLinkIt };
+enum { kNothing, kPick, kPickDelete, kToDelete, kToLink, kToCode, kLeave, kBack, kStart, kDeleteIt, kLinkIt, kYes, kWithout };
 const PC_LocText kClasses[] = { TRGN("world.twin_blade", "Twin Blade"), TRGN("world.blademaster", "Blademaster"), TRGN("world.heavy_blade", "Heavy Blade"), TRGN("world.heavy_axeman", "Heavy Axeman"), TRGN("world.long_arm", "Long Arm"), TRGN("world.wavemaster", "Wavemaster") };
 
 void show(int screen, int cursor)
@@ -114,6 +116,27 @@ std::vector<Row> char_rows()
     std::vector<Row> r;
     int slot = g_slot.load();
     switch (g_screen.load()) {
+    case kProgram: {
+        std::string program;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            program = g_program;
+        }
+        if (program.empty()) {
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.waiting_for_your_randomizer", "Waiting for your randomizer"), "" });
+            r.push_back({ PC_DT_INFO, kNothing, TRG("world.start_its_program_now", "Start its program now."), "" });
+            r.push_back({ PC_DT_INFO, kNothing, "", "" }); // (as many rows as the question: the window keeps its size)
+            r.push_back({ PC_DT_INFO, kNothing, "", "" });
+            r.push_back({ PC_DT_ACTION, kWithout, TRG("world.play_without_it", "Play without it"), "" });
+            break;
+        }
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.play_this_save_with", "Play this save with"), "" });
+        r.push_back({ PC_DT_INFO, kNothing, "  " + program, "" });
+        r.push_back({ PC_DT_INFO, kNothing, TRG("world.this_is_for_good", "This is for good."), "" });
+        r.push_back({ PC_DT_ACTION, kYes, TRG("randomizer.yes", "Yes"), "" });
+        r.push_back({ PC_DT_ACTION, kWithout, TRG("randomizer.no", "No"), "" });
+        break;
+    }
     case kChoose:
         r.push_back({ PC_DT_INFO, kNothing, s.note.empty() ? std::string(TRG("world.choose_a_character", "Choose a character")) : s.note, "" });
         for (size_t i = 0; i < s.slots.size(); i++) {
@@ -214,6 +237,11 @@ int char_step(int i)
         return 1;
     };
     switch (rows[static_cast<size_t>(i)].what) {
+    case kYes:
+    case kWithout:
+        g_program_choice = rows[static_cast<size_t>(i)].what == kYes ? 1 : 0;
+        g_result = 1;
+        return 1;
     case kPick:
         if (!s.slots[static_cast<size_t>(i) - 1].used && s.picked != i) {
             g_slot = i;
@@ -267,6 +295,9 @@ bool choosing()
 {
     if (g_screen.load() == kSignIn) {
         return false;
+    }
+    if (g_screen.load() == kProgram) {
+        return true;
     }
     if (online::slots().state < 2) {
         show(kSignIn, join_cursor());
@@ -636,7 +667,7 @@ extern "C" void imoq_dt_world_auto(void)
 extern "C" int imoq_dt_world_back(void)
 {
     int s = g_screen.load();
-    if (s == kSignIn || s == kChoose) {
+    if (s == kSignIn || s == kChoose || s == kProgram) {
         return 0;
     }
     show_choose(online::slots());
@@ -646,6 +677,27 @@ extern "C" int imoq_dt_world_back(void)
 extern "C" int imoq_dt_world_cursor(void)
 {
     return g_cursor.exchange(-1);
+}
+
+extern "C" void imoq_dt_world_program(const char* name)
+{
+    if (g_screen.load() != kProgram) {
+        g_result = 0;
+        g_waiting = false;
+        g_program_choice = -1;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_program = name;
+    }
+    // (on a line that does nothing: a press meant for the other question answers none)
+    show(kProgram, 0);
+}
+
+extern "C" int imoq_dt_world_program_choice(void)
+{
+    g_screen = kSignIn;
+    return g_program_choice.exchange(-1);
 }
 
 extern "C" int imoq_dt_world_step(int i)

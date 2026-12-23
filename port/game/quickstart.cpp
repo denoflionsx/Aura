@@ -19,6 +19,7 @@
 #include "stdlib.h"
 #include "stdio.h"
 #include "string.h"
+#include "randomizer.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
 extern int volumeNum; // mother.cpp: which volume's save folder
@@ -90,7 +91,7 @@ static int g_quick_world;
 
 int PC_QuickSignInFirst()
 {
-    if (imoq_dt_world_skip()) {
+    if (imoq_dt_world_skip() && !PC_RandomizerFirst()) {
         return 0;
     }
     g_quick_world = 1;
