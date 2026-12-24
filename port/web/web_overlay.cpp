@@ -494,7 +494,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     bool toasts = host::overlay::pickup_toasts_update();
     bool connection = ou::connection_notice_update();
     bool auto_marker = host::overlay::auto_attack_marker_wanted();
-    bool online_windows = ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible;
+    bool online_windows = ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible || ou::terms_asking() || ou::report_asking();
     ImGuiIO& io = ImGui::GetIO();
     g_typing = (ps2::text::wanted() && !host::ui_mods::menu_takes_pad()) || g_keys_blocked;
     if (!mods_on && !g_menu && !notice && !chat && !loot && !toasts && !connection && !auto_marker && !online_windows) {
@@ -565,6 +565,8 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     if (ou::g_bbs_visible) {
         ou::draw_bbs();
     }
+    ou::draw_terms();
+    ou::draw_report();
     ImGui::Render();
     g_want_mouse = io.WantCaptureMouse;
     g_typing = g_typing || io.WantTextInput;
@@ -688,7 +690,7 @@ float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 bool wants_pointer()
 {
     namespace ou = online_ui;
-    return g_menu || ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible;
+    return g_menu || ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible || ou::terms_asking() || ou::report_asking();
 }
 bool screen_up()
 {

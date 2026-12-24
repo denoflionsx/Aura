@@ -598,6 +598,9 @@ pub struct Host {
     /// Decides whether a guest's message is relayed to other guests (from, to, channel, payload);
     /// the host itself still gets what is addressed to it. Relays everything by default.
     pub relay_filter: Box<dyn FnMut(Peer, Peer, u8, &[u8]) -> bool>,
+    /// Decides whether one guest gets a relayed message (from, them, channel, payload), once
+    /// `relay_filter` let it on. Everyone does by default.
+    pub reaches: Box<dyn Fn(Peer, Peer, u8, &[u8]) -> bool>,
     /// Decides a CONNECT beyond the protocol (build, content).
     pub check: Box<dyn FnMut(&Hello) -> Result<(), String>>,
     /// Where a relayed message's payload names peers (channel, payload → byte offsets): each such
@@ -646,6 +649,7 @@ impl Host {
             events: VecDeque::new(),
             virtuals: BTreeMap::new(),
             relay_filter: Box::new(|_, _, _, _| true),
+            reaches: Box::new(|_, _, _, _| true),
             check: Box::new(move |h: &Hello| if h.build == build { Ok(()) } else { Err("different game version".into()) }),
             id_fields: Box::new(|_, _| Vec::new()),
             views: BTreeMap::new(),
@@ -1192,6 +1196,9 @@ impl Host {
                     continue;
                 }
                 let Some(f) = o.local_of(from) else { continue }; // (they don't see the sender)
+                if !(self.reaches)(from, o.id, m.channel, &m.data) {
+                    continue;
+                }
                 if thin {
                     if let Some((every, n)) = self.pace.get_mut(&(o.id, from)) {
                         *n = n.wrapping_add(1);
@@ -1206,7 +1213,7 @@ impl Host {
             for (id, msg) in out {
                 self.links.get_mut(&id).unwrap().queue(msg);
             }
-            if to != BROADCAST {
+            if to != BROADCAST && (self.reaches)(from, to, m.channel, &m.data) {
                 self.events.push_back(Event::Relayed { peer: from, to, channel: m.channel, data: m.data.clone() });
             }
         }
