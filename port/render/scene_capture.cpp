@@ -32,10 +32,12 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace render {
 
@@ -1389,6 +1391,13 @@ void set_vk_active(bool on) { g_vk_active.store(on, std::memory_order_release); 
 void want_map() { g_map_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
 bool map_wanted() { return steady_ms() - g_map_wanted_ms.load(std::memory_order_relaxed) < 1000; }
 void want_heads() { g_heads_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
+std::mutex g_heads_save_mutex;
+std::string g_heads_save;
+std::string take_heads_save()
+{
+    std::lock_guard<std::mutex> lock(g_heads_save_mutex);
+    return std::exchange(g_heads_save, std::string());
+}
 bool heads_wanted() { return steady_ms() - g_heads_wanted_ms.load(std::memory_order_relaxed) < 1000; }
 int8_t head_slot_of(const void* camera_id)
 {
@@ -2871,6 +2880,11 @@ void PC_VkLightCone(const float* direction, int type, float inner, float outer)
 int PC_VkMapWanted(void) { return render::vk_active() && render::map_wanted() ? 1 : 0; }
 void PC_VkMapTag(void* begin) { render::g_map_drawing = begin != nullptr; }
 int PC_VkHeadsWanted(void) { return render::vk_active() && render::heads_wanted() ? 1 : 0; }
+void PC_VkSaveHeads(const char* path)
+{
+    std::lock_guard<std::mutex> lock(render::g_heads_save_mutex);
+    render::g_heads_save = path;
+}
 void PC_VkHeadTag(void* begin) { render::g_head_drawing = begin != nullptr; }
 void PC_VkSetHeadView(int slot, const void* view)
 {

@@ -83,6 +83,7 @@ public:
     // overlay. As the map's, the image lives as long as the renderer; heads_drawn: since when (the
     // frame count) each slot was last drawn, 0 never.
     static constexpr uint32_t kHeadSize = 256, kHeadSlots = 4;
+    uint32_t head_size() const { return heads_.Color.height ? heads_.Color.height : kHeadSize; }
     VkImageView heads_view() const { return heads_.Color.view; }
     unsigned long long heads_frame() const { return heads_frame_; }
     unsigned long long head_drawn(int slot) const { return slot >= 0 && slot < static_cast<int>(kHeadSlots) ? head_drawn_[slot] : 0; }
