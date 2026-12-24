@@ -3,6 +3,7 @@
 
 #include "render/scene_ir.h"
 
+#include <string>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -18,6 +19,8 @@ bool map_wanted();
 // the last second.
 void want_heads();
 bool heads_wanted();
+// Tests (IMOQ_TEST_WEAPON_VIEW, port/game/heads.cpp): the file to save the heads picture to, once ("": none).
+std::string take_heads_save();
 // Holding the picture (seamless room changes, port/game/room_carry.cpp): while on, the renderer shows
 // the last picture it drew again instead of the game's frames (a door change's fade and setup); it
 // lets go by itself after 90 of the game's frames or 3 seconds. Only the Vulkan renderer holds one.

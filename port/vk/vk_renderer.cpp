@@ -636,7 +636,11 @@ bool Renderer::ensure_scene_targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
 
     // The portraits' targets (the party's heads): as the map's, kHeadSlots squares side by side.
     {
-        constexpr uint32_t hw = kHeadSize * kHeadSlots, hh = kHeadSize;
+#if IMOQ_TEST_SWITCHES
+        static const bool weapon_view = std::getenv("IMOQ_TEST_WEAPON_VIEW") != nullptr;
+        head_size_ = weapon_view ? 1024 : kHeadSize; // (port/game/heads.cpp: pictures to compare models by)
+#endif
+        const uint32_t hw = head_size_ * kHeadSlots, hh = head_size_;
         bool first = !heads_color_1x_.image;
         if (first && !create_target(heads_color_1x_, hw, hh, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
         if (!create_target(heads_depth_, hw, hh, ds_fmt, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) return false;
@@ -1554,7 +1558,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         VkSampler ts = (mat.fb_sample != 0u) ? assets_.linear_clamp_sampler()
             : assets_.get_sampler(s.texture_filter, promote_unit_clamp(mat.clamp, uv_u, uv_v, mat.uv_offset), mat.tex1);
         VkDescriptorSet tex_ds = get_tex_set(fi, tv, ts);
-        set_scissor(heads_pass ? Picture_Scissor(mesh.scissor, head_frame, kHeadSize, head_slot)
+        set_scissor(heads_pass ? Picture_Scissor(mesh.scissor, head_frame, head_size_, head_slot)
                                : map_scissor(mesh.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_));
 
         const uint32_t features = Fragment_Features(mat, atp.pass1_ate, use_fix);
@@ -1954,8 +1958,13 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         }
         VkClearValue clears[2] {};
         clears[0].color = {{ 0, 0, 0, 0 }};
+#if IMOQ_TEST_SWITCHES
+        if (head_size_ != kHeadSize) {
+            clears[0].color = {{ 0.157f, 0.169f, 0.188f, 1 }}; // (a dark blade shows on it)
+        }
+#endif
         clears[1].depthStencil = { 0.0f, 0 };
-        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? rp_scene_load_ : rp_scene_clear_, fb_heads_, { {}, { kHeadSize * kHeadSlots, kHeadSize } }, 2u, clears };
+        VkRenderPassBeginInfo bi { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? rp_scene_load_ : rp_scene_clear_, fb_heads_, { {}, { head_size_ * kHeadSlots, head_size_ } }, 2u, clears };
         vkCmdBeginRenderPass(cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
         if (keep) {
             VkClearAttachment ca[2] = { { VK_IMAGE_ASPECT_COLOR_BIT, 0, clears[0] }, { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, clears[1] } };
@@ -1963,7 +1972,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             uint32_t nr = 0;
             for (uint32_t s = 0; s < kHeadSlots; s++) {
                 if (drawn_now[s]) {
-                    rects[nr++] = { { { static_cast<int32_t>(s * kHeadSize), 0 }, { kHeadSize, kHeadSize } }, 0, 1 };
+                    rects[nr++] = { { { static_cast<int32_t>(s * head_size_), 0 }, { head_size_, head_size_ } }, 0, 1 };
                 }
             }
             if (nr) {
@@ -1992,7 +2001,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
             head_frame = *sc;
             head_slot = slot;
             if (slot != vp_slot || std::memcmp(&vp_frame, sc, sizeof vp_frame) != 0) {
-                const float t = static_cast<float>(kHeadSize);
+                const float t = static_cast<float>(head_size_);
                 float kx = t / (sc->x1 - sc->x0), ky = t / (sc->y1 - sc->y0);
                 VkViewport hvp { slot * t - sc->x0 * kx, -sc->y0 * ky, curr.screen_w * kx, curr.screen_h * ky, 0, 1 };
                 vkCmdSetViewport(cmd, 0, 1, &hvp);
@@ -2110,6 +2119,11 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
         if (has_rb) finish_readback(rb, path);
         else save_image_bmp(scene_color_1x_.image, scene_w_, scene_h_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, path);
     }
+#if IMOQ_TEST_SWITCHES
+    if (std::string path = render::take_heads_save(); !path.empty()) {
+        save_image_bmp(heads_color_1x_.image, head_size_ * kHeadSlots, head_size_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, path);
+    }
+#endif
 
     stats_.swap_w = swap_ext.width; stats_.swap_h = swap_ext.height;
 

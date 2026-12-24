@@ -12,6 +12,7 @@ void PC_VkSetMapLayer(unsigned long long scissor, int offscreen);
 void PC_VkMapTag(void* begin);
 int PC_VkHeadsWanted(void);
 void PC_VkHeadTag(void* begin);
+void PC_VkSaveHeads(const char* path); // (tests: the heads picture to a file)
 void PC_VkSetHeadView(int slot, const void* view);
 
 typedef struct PcVkStaticMesh {
