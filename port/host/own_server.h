@@ -15,6 +15,7 @@ void own_server_data(const std::string& assets, const std::string& disc);
 bool own_server_start(uint16_t port, const std::string& name, const std::string& lobby, std::string* why);
 // Started and not ended by itself.
 bool own_server_running();
+bool own_server_randomizer(); // it serves the randomizer API (imoq.ini's randomizer-api)
 void own_server_stop();
 
 } // namespace host

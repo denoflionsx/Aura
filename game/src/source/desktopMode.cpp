@@ -31,6 +31,8 @@
 #include "pc_desktop.h" // (The World's sign-in)
 int PC_QuickWorldTake(); // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
 void PC_QuickEnterWorld(); // ... and goes on into its town
+int PC_RandomizerLogin(); // port/game/randomizer.cpp: a randomizer's question before the login
+int PC_RandomizerLoginEnd();
 void PC_WorldLeft(); // port/game/net_saves.cpp: a server's character put away once its session ends
 static int pc_quick_world; // (The World opened for it)
 
@@ -284,6 +286,26 @@ void Desktop_control::ChooseMode()
                 pc_quick_world = 0; // (cancelled: the desktop, as it is)
                 game->SetEnableResetFlag(1);
                 goto redraw;
+            }
+        }
+        // A save to play with a randomizer: asked before the story starts.
+        if (dtMenu) {
+            int ask;
+            while ((ask = PC_RandomizerLogin()) == 1) {
+                DrawBack();
+                ccBreathThread(1);
+            }
+            if (ask) {
+                dtMenu->openReqNum = 17;
+                do {
+                    DrawBack();
+                    ccBreathThread(1);
+                } while (dtMenu->openReqNum >= 0 || dtMenu->CheckMenuType() != -1);
+                if (!PC_RandomizerLoginEnd()) {
+                    pc_quick_world = 0;
+                    game->SetEnableResetFlag(1);
+                    goto redraw;
+                }
             }
         }
         game->enableReset = 0;

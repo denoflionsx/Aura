@@ -220,6 +220,10 @@
   "party.you_joined_s_party_in_their": "Du spielst mit %s, in deren Story.",
   "party.you_left_s_party": "Du hast die Gruppe von %s verlassen.",
   "party.youre_in_s_party": "Du bist in der Gruppe von %s.",
+  "randomizer.ask": "Diesen Spielstand mit {0} spielen? Das ist endgültig.",
+  "randomizer.name": "Randomizer",
+  "randomizer.no": "Nein",
+  "randomizer.yes": "Ja",
   "saves.create_new_imoq_save_data": "Neue IMOQ-Speicherdaten anlegen?\u0000\u0000\u0000\u0000",
   "saves.lv": "%s, Lv %d",
   "saves.no_imoq_save_data": "Keine IMOQ-Speicherdaten gefunden.\u0000Alle vier Teile nutzen\u0000dieselben Speicherdaten.\u0000\u0000",
@@ -347,5 +351,10 @@
   "world.works_once_for": "Einmal gültig",
   "world.your_link_code": "Dein Link-Code",
   "world.your_other_device_shows_a_code": "Das andere Gerät zeigt den Code.",
-  "world.yours_if_theres_room_for_them": "zu deinen, wenn Platz ist."
+  "world.yours_if_theres_room_for_them": "zu deinen, wenn Platz ist.",
+  "world.play_this_save_with": "Spielstand spielen mit",
+  "world.play_without_it": "Ohne spielen",
+  "world.start_its_program_now": "Starte jetzt sein Programm.",
+  "world.this_is_for_good": "Das ist endgültig.",
+  "world.waiting_for_your_randomizer": "Warten auf den Randomizer"
 }

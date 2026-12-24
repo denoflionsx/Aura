@@ -35,6 +35,7 @@ extern int PC_BookUp;          // book.cpp: a Ryu Book has the screen
 int PC_UiPersonalReady();     // ui_actions.cpp: the Personal menu could open now
 const char* PC_UiGateOutCheck(int log_out); // menu.cpp: Gate Out (Log Out) could be done here
 int PC_UiAreaBattleLevel(); // menu.cpp: the Area Info page's Battle Level
+#include "randomizer.h"
 int PC_UiMemberListed(int id); // menu.cpp: on the Member Address list
 int PC_UiMemberCallable(int id); // ... would come now
 #include "source/calc.h"
@@ -247,7 +248,7 @@ void fill_gate(imoq_ui_state* s)
     }
     s->gate_towns = 0;
     if (eventMng->CheckOperate(16, 0)) { // (Other Servers' list: menu.cpp GtTownMenu)
-        s->gate_towns = (short)(saveData->townMoveFlag & 31 & ~(game->town >= 0 ? 1 << game->town : 0));
+        s->gate_towns = (short)(PC_RuleTowns(saveData->townMoveFlag) & 31 & ~(game->town >= 0 ? 1 << game->town : 0));
     }
     if (server < 0 || server >= 5) {
         return;
@@ -267,7 +268,7 @@ void fill_gate(imoq_ui_state* s)
     }
     for (int k = 0; k < 64; k++) {
         int a = saveData->gateOrderList[server][k];
-        EVENTAREA_INFO* e = a >= 0 ? worldman->GetEventAreaInfo(a) : 0;
+        EVENTAREA_INFO* e = a >= 0 && !PC_RuleAreaHidden(a) ? worldman->GetEventAreaInfo(a) : 0;
         if (!e) {
             continue;
         }
@@ -315,11 +316,14 @@ void fill_gate_cached(imoq_ui_state* s)
     k.server = game->server;
     k.operate = eventMng->CheckOperate(16, 0) ? 1 : 0;
     k.town = game->town;
-    k.town_move = saveData->townMoveFlag;
+    k.town_move = PC_RuleTowns(saveData->townMoveFlag);
     std::memcpy(k.words, saveData->wordList, sizeof k.words);
     if (k.server >= 0 && k.server < 5) {
         std::memcpy(k.records, saveData->gateRecord[k.server], sizeof k.records);
         std::memcpy(k.orders, saveData->gateOrderList[k.server], sizeof k.orders);
+        for (auto& a : k.orders) {
+            a = a >= 0 && PC_RuleAreaHidden(a) ? -1 : a;
+        }
     }
     constexpr size_t from = offsetof(imoq_ui_state, gate_server);
     constexpr size_t to = offsetof(imoq_ui_state, gate_word_marks) + sizeof(imoq_ui_state::gate_word_marks);
@@ -483,13 +487,14 @@ void fill_key_items(imoq_ui_state* s)
     int pages = !saveData->plcol ? 2 : saveData->parodyFlag ? 3 : 4;
     for (int p = 0; p < pages; p++) {
         for (int id = 0; id < count && s->key_item_count < 96; id++) {
-            if (keys[id] <= 0 || ccGetKeyItemPage(id) != p) {
+            const int have = PC_RuleKeyItem(id, keys[id]);
+            if (have <= 0 || ccGetKeyItemPage(id) != p) {
                 continue;
             }
             int n = s->key_item_count++;
             s->key_items[n].id = (short)id;
             s->key_items[n].page = (short)p;
-            s->key_items[n].count = keys[id];
+            s->key_items[n].count = have;
             s->key_items[n].acquired = static_cast<short>(saveExt.Acquisition_Order(15, id));
             s->key_items[n].usable = key_item_usable(15, id) ? 1 : 0;
         }

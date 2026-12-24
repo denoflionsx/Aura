@@ -556,5 +556,8 @@
   "windows.youre_in_a_party_of_you": "Grupo de %d: sigues la Puerta de su líder.",
   "windows.yours": "Los tuyos: {0}",
   "windows.yours_arent_sent_looks_receive": "Los tuyos no se envían (--looks receive).",
-  "windows.yours_differ": " (los tuyos son distintos)"
+  "windows.yours_differ": " (los tuyos son distintos)",
+  "randomizer.class_bag": "Haz sitio en tu bolsa para cambiar de clase: {0}",
+  "randomizer.bag_full": "No hay sitio en la bolsa: {0}",
+  "randomizer.storage_full": "No hay sitio en el almacén: {0}"
 }

@@ -6,6 +6,7 @@
 // that its own story lets run: the conditions left are what the player does (read a mail, go to an
 // area, talk to someone). The game's own CheckOpen answers every condition; the lengths of the
 // arguments come from CheckOpen, SetCurrentOpen and Execute at level 0, which only skip.
+#include "randomizer.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "pc_loc.h"
 #include "source/bbsmsg.h"
@@ -425,7 +426,7 @@ bool area_words(int code, imoq_ui_quest_task& t)
     if (e->server >= 0 && e->server < 5) {
         t.server = static_cast<short>(e->server);
         const auto& listed = saveData->gateOrderList[e->server];
-        known = std::find(std::begin(listed), std::end(listed), code) != std::end(listed);
+        known = std::find(std::begin(listed), std::end(listed), code) != std::end(listed) && !PC_RuleAreaHidden(code);
     }
     if (!known && worldman) {
         known = true;

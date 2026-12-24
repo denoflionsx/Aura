@@ -817,6 +817,8 @@ extern "C" int imoq_dt_world_result(void) { return 1; }
 extern "C" void imoq_dt_world_auto(void) {}
 extern "C" int imoq_dt_world_back(void) { return 0; }
 extern "C" int imoq_dt_world_cursor(void) { return -1; }
+extern "C" void imoq_dt_world_program(const char*) {}
+extern "C" int imoq_dt_world_program_choice(void) { return 0; }
 extern "C" int imoq_dt_world_rows(void) { return 0; }
 extern "C" int imoq_dt_world_kind(int) { return PC_DT_INFO; }
 extern "C" void imoq_dt_world_row(int, char* label, int label_size, char* value, int value_size)

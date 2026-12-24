@@ -38,6 +38,7 @@
 // it is behind in the same volume and chooses to catch up for good first (PC_StoryCatchUpTo: the
 // groups before the leader's done as --story-to does them, and the events of the leader's current
 // group the leader has, flags only, without their scenes). Another volume's is borrowed too.
+#include "randomizer.h"
 #include "portability.h"
 #include "source/mother.h"
 #include "source/ccSaveData.h"
@@ -1334,14 +1335,15 @@ void settle_town(int was_volume)
         return;
     }
     int town = game->town;
-    bool open = town >= 0 && town < 16 && (saveData->townMoveFlag & (1 << town));
+    const int towns = PC_RuleTowns(saveData->townMoveFlag); // (a randomizer's servers count as open)
+    bool open = town >= 0 && town < 16 && ((towns | saveData->townMoveFlag) & (1 << town));
     if (volumeNum == was_volume && open) {
         return;
     }
     if (!open) {
         town = 0;
         for (int t = 0; t < 16; t++) {
-            if (saveData->townMoveFlag & (1 << t)) {
+            if (towns & (1 << t)) {
                 town = t;
                 break;
             }
@@ -1452,6 +1454,26 @@ void PC_StoryNextVolume(int clears)
 int PC_StoryBorrowing()
 {
     return g_borrowing ? 1 : 0;
+}
+
+// randomizer.cpp: something of the story's a program gives this save (key: a key item): into its own
+// story while the leader's is played, or it would go back with that one. The key items anyone finds
+// (found_key_item) are of use now and come along when it ends (keys_since).
+void PC_WithOwnStory(void (*give)(int id, int n), int id, int n, int key)
+{
+    if (!g_borrowing || (key && found_key_item(id))) {
+        give(id, n);
+        return;
+    }
+    Bytes lent = capture();
+    if (!take_story(g_stash, false)) {
+        give(id, n);
+        return;
+    }
+    give(id, n);
+    g_stash = capture();
+    take_story(lent, false);
+    ps2_log("[story] a gift went to this save's own story, put aside meanwhile");
 }
 
 // sdmng.cpp (WriteSlot): about to write the save (on: 1) and done (0): while borrowing, the save

@@ -336,7 +336,7 @@ a new type is added here first, with the next free number (41 was given twice on
 | 46 | kStoryFacts (mmo) | 50 | kSaid (server-run) | 54 | kNamed (server-run) |
 | 55 | kSlots (mmo) | 58 | kStaff (mmo) | 60 | kAi (mmo) |
 | 56 | kSlotDo (mmo) | 59 | kMove (mmo) | 61 | kClass (mmo); 62 kept for the Archipelago branch |
-| 57 | kLinkCode (mmo) | | | 63 | kExchange (mmo); 65 kBlocked (mmo); 66 next free (62 and 64 are taken on other branches) |
+| 57 | kLinkCode (mmo) | | | 63 | kExchange (mmo); 64 kRandomizer (mmo, randomizer-api.md); 65 kBlocked (mmo); 66 next free (62 is taken on another branch) |
 
 (41: from the mmo server running the session the client shows it as the server's own private line;
 from any other known server it's kNoInstance, and from a player kTell.)

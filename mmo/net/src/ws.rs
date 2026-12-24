@@ -46,11 +46,24 @@ struct Conn {
     why: String,
     /// The path its upgrade must ask for (the wire's).
     path: &'static str,
+    /// A program's connection (`Programs`), not a player's.
+    program: Option<Program>,
+    /// Whether it has sent a message.
+    spoke: bool,
+}
+
+/// What a program's connection must be.
+#[derive(Clone, Copy)]
+struct Program {
+    /// It must ask for this machine by a name or address of its own.
+    local: bool,
 }
 
 struct State {
     listener: Option<TcpListener>,
     path: &'static str,
+    program: Option<Program>,
+    most: usize,
     conns: Vec<Conn>,
     next: u64,
     inbox: VecDeque<(Vec<u8>, SocketAddr)>,
@@ -65,7 +78,7 @@ pub struct Wire {
 
 impl Wire {
     pub fn new(udp: UdpSocket) -> Wire {
-        Wire { udp, st: RefCell::new(State { listener: None, path: PATH, conns: Vec::new(), next: 1, inbox: VecDeque::new(), closed: Vec::new() }) }
+        Wire { udp, st: RefCell::new(State { listener: None, path: PATH, program: None, most: MAX_CONNS, conns: Vec::new(), next: 1, inbox: VecDeque::new(), closed: Vec::new() }) }
     }
 
     /// The path upgrades must ask for (`/imoq` unless set; the lobby's is `/lobby`).
@@ -140,14 +153,14 @@ impl State {
         while let Some(l) = &self.listener {
             match l.accept() {
                 Ok((stream, peer)) => {
-                    if self.conns.len() >= MAX_CONNS || stream.set_nonblocking(true).is_err() {
+                    if self.conns.len() >= self.most || stream.set_nonblocking(true).is_err() {
                         continue; // (dropped: closes it)
                     }
                     let _ = stream.set_nodelay(true);
                     let n = self.next;
                     self.next += 1;
                     let addr = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0x100, 0, 0, 0, (n >> 48) as u16, (n >> 32) as u16, (n >> 16) as u16, n as u16), 1, 0, 0));
-                    self.conns.push(Conn { stream, addr, origin: peer.to_string(), open: false, since: Instant::now(), inbuf: Vec::new(), out: Vec::new(), partial: Vec::new(), dead: false, why: String::new(), path: self.path });
+                    self.conns.push(Conn { stream, addr, origin: peer.to_string(), open: false, since: Instant::now(), inbuf: Vec::new(), out: Vec::new(), partial: Vec::new(), dead: false, why: String::new(), path: self.path, program: self.program, spoke: false });
                 }
                 Err(_) => break,
             }
@@ -156,6 +169,9 @@ impl State {
             c.read(&mut self.inbox);
             if !c.open && c.since.elapsed().as_millis() > HANDSHAKE_MS {
                 c.die("no handshake in time".into());
+            }
+            if c.program.is_some() && c.open && !c.spoke && !c.dead && c.since.elapsed().as_millis() > 2 * HANDSHAKE_MS {
+                c.fail(1008, "nothing said in time");
             }
             if !c.out.is_empty() {
                 c.write_out();
@@ -199,6 +215,7 @@ impl Conn {
                 Parsed::Frame { fin, op, payload, used } => {
                     self.inbuf.drain(..used);
                     match op {
+                        0x2 if self.program.is_some() => self.fail(1003, "a binary message"),
                         0x0 | 0x1 | 0x2 => {
                             if op != 0 && !self.partial.is_empty() {
                                 self.fail(1002, "a new message inside a fragmented one");
@@ -211,7 +228,8 @@ impl Conn {
                             }
                             if fin {
                                 let m = std::mem::take(&mut self.partial);
-                                if op == 0x2 || (op == 0 && !m.is_empty()) {
+                                self.spoke = true;
+                                if op == 0x2 || self.program.is_some() || (op == 0 && !m.is_empty()) {
                                     inbox.push_back((m, self.addr)); // (text messages: ignored)
                                 }
                             }
@@ -264,6 +282,7 @@ impl Conn {
         let path = target.split('?').next().unwrap_or("");
         let mut key = None;
         let mut upgrade = false;
+        let (mut origin, mut hosts) = (false, Vec::new());
         let mut protocols = Vec::new();
         for l in lines {
             let Some((name, value)) = l.split_once(':') else { continue };
@@ -271,6 +290,8 @@ impl Conn {
             match name.as_str() {
                 "sec-websocket-key" => key = Some(value.to_string()),
                 "upgrade" => upgrade = value.eq_ignore_ascii_case("websocket"),
+                "origin" => origin = true,
+                "host" => hosts.push(value.to_string()),
                 "sec-websocket-protocol" => protocols = value.split(',').map(|p| p.trim().to_string()).collect(),
                 "x-forwarded-for" => {
                     if let Some(first) = value.split(',').next() {
@@ -281,7 +302,15 @@ impl Conn {
             }
         }
         let reply = |status: &str, body: &str| format!("HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        // Any web page can open a WebSocket to this machine, and browsers always say whose page asks: a
+        // program's connection has no Origin. (Host: a name of someone's own that leads here isn't ours.)
+        let refused = match self.program {
+            Some(_) if origin => Some("Not for web pages.\n"),
+            Some(p) if p.local && !(hosts.len() == 1 && loopback(&hosts[0])) => Some("Ask for this by localhost or 127.0.0.1.\n"),
+            _ => None,
+        };
         let response = match (method, path == self.path, upgrade, key) {
+            _ if refused.is_some() => reply("403 Forbidden", refused.unwrap_or_default()),
             ("GET", true, true, Some(k)) => {
                 let accept = base64(&crate::sha1(format!("{k}{GUID}").as_bytes()));
                 // (a browser fails the connection if it offered subprotocols and none comes back)
@@ -320,6 +349,78 @@ impl Conn {
         }
         if self.out.len() > MAX_BACKLOG {
             self.die(format!("over 1 MB waiting to be sent ({} bytes): the client isn't reading", self.out.len()));
+        }
+    }
+}
+
+/// Whether a Host header (`127.0.0.1:47271`) names this machine itself.
+fn loopback(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(h) => h.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |h| h.0),
+    };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback())
+}
+
+/// Something from a program (`Programs::poll`), in order.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Heard {
+    Text(SocketAddr, String),
+    Closed(SocketAddr, String),
+}
+
+/// Programs beside the game talking to the server in text messages, on a port of their own: the
+/// same connections as the players', but never a web page's. Each has a stand-in address.
+pub struct Programs {
+    st: State,
+}
+
+impl Programs {
+    /// Listens on `at`, for upgrades that ask for `path`; `most` connections at once.
+    pub fn listen(at: SocketAddr, path: &'static str, most: usize) -> io::Result<Programs> {
+        let l = TcpListener::bind(at)?;
+        l.set_nonblocking(true)?;
+        let program = Some(Program { local: at.ip().is_loopback() });
+        Ok(Programs { st: State { listener: Some(l), path, program, most, conns: Vec::new(), next: 1, inbox: VecDeque::new(), closed: Vec::new() } })
+    }
+
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.st.listener.as_ref().map_or(Err(io::ErrorKind::NotConnected.into()), |l| l.local_addr())
+    }
+
+    /// What came since the last call.
+    pub fn poll(&mut self) -> Vec<Heard> {
+        self.st.pump();
+        let mut out = Vec::new();
+        for (m, from) in std::mem::take(&mut self.st.inbox) {
+            match String::from_utf8(m) {
+                Ok(t) => out.push(Heard::Text(from, t)),
+                Err(_) => self.close(from, 1007),
+            }
+        }
+        out.extend(self.st.closed.drain(..).map(|(a, why)| Heard::Closed(a, why)));
+        out
+    }
+
+    pub fn send(&mut self, to: SocketAddr, text: &str) {
+        if let Some(c) = self.st.conns.iter_mut().find(|c| c.addr == to && c.open && !c.dead) {
+            frame(&mut c.out, 0x1, text.as_bytes());
+            c.write_out();
+        }
+    }
+
+    /// Closes one, saying why by its code (`Heard::Closed` follows).
+    pub fn close(&mut self, who: SocketAddr, code: u16) {
+        if let Some(c) = self.st.conns.iter_mut().find(|c| c.addr == who && !c.dead) {
+            c.fail(code, "closed here");
+        }
+    }
+}
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        for c in self.st.conns.iter_mut().filter(|c| c.open && !c.dead) {
+            c.fail(1001, "the server stops");
         }
     }
 }
@@ -417,6 +518,16 @@ mod tests {
         }
         assert!(matches!(parse(&c[..5]), Parsed::More));
         assert!(matches!(parse(&[0x82, 3, 1, 2, 3]), Parsed::Bad)); // unmasked
+    }
+
+    #[test]
+    fn only_this_machines_names_are_loopback() {
+        for h in ["localhost", "LocalHost:47271", "127.0.0.1", "127.0.0.1:47271", "[::1]:47271", "[::1]"] {
+            assert!(loopback(h), "{h}");
+        }
+        for h in ["", "example.com", "127.0.0.1.example.com:47271", "localhost.example.com", "192.168.1.5:47271", "[fe80::1]:47271", "0.0.0.0"] {
+            assert!(!loopback(h), "{h}");
+        }
     }
 
     #[test]

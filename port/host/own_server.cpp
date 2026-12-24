@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <mutex>
@@ -62,6 +63,25 @@ std::vector<fs::path> shared_mods()
         out.push_back(fs::u8path(g_assets));
     }
     return out;
+}
+
+// imoq.ini's `randomizer-api`: on (the usual port), or a port; 0 off (docs/randomizer-api.md).
+int randomizer_port()
+{
+    std::string v = host::config::get("randomizer-api");
+    std::transform(v.begin(), v.end(), v.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    if (v == "on" || v == "true" || v == "yes" || v == "1") {
+        return 47271;
+    }
+    if (v.empty() || v == "off" || v == "false" || v == "no" || v == "0") {
+        return 0;
+    }
+    const int port = v.size() <= 5 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c) != 0; }) ? std::atoi(v.c_str()) : 0;
+    if (port < 1024 || port > 65535) {
+        ps2_log("[host] randomizer-api = %s: neither on, off nor a port from 1024 to 65535 (off)", v.c_str());
+        return 0;
+    }
+    return port;
 }
 
 fs::path program()
@@ -280,6 +300,10 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
         args.push_back("--lobby");
         args.push_back(lobby);
     }
+    if (const int api = randomizer_port()) {
+        args.push_back("--randomizer-api");
+        args.push_back(std::to_string(api));
+    }
     if (const char* local = std::getenv("IMOQ_NET_LOCAL"); local && *local && *local != '0') {
         args.push_back("--bind");
         args.push_back("127.0.0.1");
@@ -295,6 +319,12 @@ bool host::own_server_start(uint16_t port, const std::string& name, const std::s
     *why = "no server here";
     return false;
 #endif
+}
+
+bool host::own_server_randomizer()
+{
+    ps2::HostAllocScope scope;
+    return randomizer_port() != 0;
 }
 
 bool host::own_server_running()

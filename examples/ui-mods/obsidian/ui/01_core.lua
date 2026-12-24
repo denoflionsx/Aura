@@ -78,7 +78,7 @@ O.SKILL_KIND_NAMES = {
 }
 O.ITEM_CATEGORIES = {
   [0] = "Twin Blade", "Blademaster", "Heavy Blade", "Heavy Axeman", "Long Arm", "Wavemaster",
-  "Head", "Body", "Hand", "Leg", "Recovery", "Scroll", "Book", "Special", "Doll & Card", "Key item",
+  "Head", "Body", "Hand", "Leg", "Recovery", "Scroll", "Book", "Special", "Doll & Card", "Key item", "Randomizer",
 }
 
 -- A colour's channels scaled (0.25 darkens to a bar's background), alpha kept.
@@ -221,7 +221,7 @@ function O.icon_item(name, w, h, tint)
 end
 
 function O.item_icon(item)
-  return "item_" .. tostring(item and item.category or 15)
+  return "item_" .. tostring(item and item.category ~= 16 and item.category or 15)
 end
 
 function O.skill_icon(kind)
@@ -421,7 +421,10 @@ local function known(key, ask, ...)
   return infos[key] or nil
 end
 
-function O.item_info(category, id) return known(category .. ":" .. id, game.item_info, category, id) end
+function O.item_info(category, id)
+  if category == 16 then return game.item_info(category, id) end -- (a randomizer's entry: another save has others)
+  return known(category .. ":" .. id, game.item_info, category, id)
+end
 function O.skill_info(id) return known("s" .. id, game.skill_info, id) end
 
 local function lines(t)
@@ -492,6 +495,7 @@ function O.item_body(category, id, count, who)
     end
     if not any then ui.text_disabled("the same stats") end
   end
+  if category == 16 then return end -- (a randomizer's entry: nobody carries or sells one)
   if count then ui.text_disabled("Carrying " .. count) end
   if info.price and info.price > 0 then
     ui.text_colored(O.C.gold, "Sells for " .. O.short(info.sell_price) .. " GP")
