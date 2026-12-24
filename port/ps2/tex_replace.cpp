@@ -58,11 +58,14 @@ namespace {
 
 // ---- Aura's logo on the title screen ----
 
-// The four volumes' logos (TITLE1-4.CCS's TEX_xgttit00-03), by texdump::key: Aura's is drawn in
-// their place, over a texture pack's too (an HD pack has the game's own logos enlarged); with the
-// setting on Original, the pack's or the game's is.
+// The four volumes' logos (TITLE1-4.CCS's TEX_xgttit00-03), by texdump::key, the US and European
+// discs' and then the Japanese ones' (add_logo adds the Korean): Aura's is drawn in their place, over
+// a texture pack's too (an HD pack has the game's own logos enlarged); with the setting on Original,
+// the pack's or the game's is.
 constexpr uint32_t kLogoW = 512, kLogoH = 256, kLogoBits = 4;
-constexpr uint64_t kLogoKeys[] = { 0x2aa0b49f7efb24d8ull, 0x1dd02cc8223afe9dull, 0x23b13e17693c40dbull, 0x1d9743a7d2404417ull };
+constexpr uint64_t kLogoKeys[] = { 0x2aa0b49f7efb24d8ull, 0x1dd02cc8223afe9dull, 0x23b13e17693c40dbull, 0x1d9743a7d2404417ull,
+    0x90a8d5b613825f30ull, 0x0a97774e2b159de1ull, 0xb654cfbfd8b03398ull, 0xab4c672dbb889e4aull };
+std::atomic<uint64_t> g_more_logos[4]; // (added while the game runs: 0 is a free place)
 
 bool logo_on()
 {
@@ -77,7 +80,11 @@ bool logo_size(uint32_t w, uint32_t h, uint32_t bits)
 
 bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
-    return logo_size(w, h, bits) && std::find(std::begin(kLogoKeys), std::end(kLogoKeys), key) != std::end(kLogoKeys);
+    if (!logo_size(w, h, bits)) {
+        return false;
+    }
+    return std::find(std::begin(kLogoKeys), std::end(kLogoKeys), key) != std::end(kLogoKeys)
+        || std::any_of(std::begin(g_more_logos), std::end(g_more_logos), [&](const auto& more) { return more.load(std::memory_order_acquire) == key; });
 }
 
 struct Image {
@@ -697,6 +704,21 @@ bool active()
     v = g_index.empty() ? 0 : 1;
     g_active.store(v, std::memory_order_release);
     return v != 0;
+}
+
+void add_logo(const uint8_t* pixels)
+{
+    std::vector<uint8_t> idx(kLogoW * kLogoH);
+    for (size_t i = 0; i < idx.size(); i++) {
+        idx[i] = (pixels[i / 2] >> (i % 2 * 4)) & 0x0F;
+    }
+    const uint64_t key = texdump::key(kLogoBits, kLogoW, kLogoH, idx.data());
+    for (auto& more : g_more_logos) {
+        uint64_t none = 0;
+        if (more.compare_exchange_strong(none, key, std::memory_order_acq_rel) || none == key) {
+            return;
+        }
+    }
 }
 
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)

@@ -9,6 +9,7 @@
 #include "ps2/dynlib.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
+#include "ps2/tex_replace.h"
 #include "ps2/zip.h"
 
 #include <algorithm>
@@ -489,6 +490,29 @@ const std::string& artwork_language()
 
 } // namespace assets
 
+// The Korean title logos, known only by their hashes here: Aura's logo is drawn over them too.
+static void note_logo(const char* name, const void* data, size_t size)
+{
+    if (size != 512 * 256 / 2 || std::strncmp(name, "title", 5)) {
+        return;
+    }
+    ps2::HostAllocScope host;
+    host::Sha256 hash;
+    hash.add(data, size);
+    const std::string hex = hash.hex();
+    for (const Source& source : kSources) {
+        if (std::strcmp(source.language, "korean") || std::strcmp(source.name, name)) {
+            continue;
+        }
+        for (unsigned index = 0; index < source.count; ++index) {
+            const Piece& piece = kPieces[source.first + index];
+            if (piece.size == size && !hex.compare(0, 16, piece.hash)) {
+                gs::texrep::add_logo(static_cast<const uint8_t*>(data));
+            }
+        }
+    }
+}
+
 int PC_ArticleHeight(const char* name, int original)
 {
     auto found = sHeights.find(name);
@@ -517,7 +541,7 @@ const unsigned char* PC_ArtFile(const char* name, unsigned* size)
 
 bool PC_ArtActive(const ccStream* stream, const char* name)
 {
-    return sOriginal.count(stream) || sArt.find(name) != sArt.end();
+    return sOriginal.count(stream) || sArt.find(name) != sArt.end() || !std::strncmp(name, "title", 5); // (note_logo)
 }
 
 // Only streams that released their transfer buffers need a fresh upload.
@@ -536,6 +560,7 @@ const unsigned char* PC_ArtPixels(const ccStream* stream, const char* name, int 
         }
     }
     size = static_cast<unsigned>(pixels->size());
+    note_logo(name, pixels->data(), size);
     return pixels->data();
 }
 
@@ -566,10 +591,12 @@ bool PC_ArtPatch(const ccStream* stream, const char* name, int slot, void* data,
     if (!patch) {
         auto original = sOriginal.find(stream);
         if (original == sOriginal.end() || !original->second.count(slot)) {
+            note_logo(name, data, size);
             return false;
         }
         patch = &original->second.at(slot);
     }
+    note_logo(name, patch->data(), patch->size());
     if (patch->size() != size || !std::memcmp(data, patch->data(), size)) {
         return false;
     }

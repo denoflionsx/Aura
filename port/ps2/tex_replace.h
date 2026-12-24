@@ -16,6 +16,10 @@ bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t 
 // Whether any mod has a texture pack (textures/<key>.png) and packs aren't off.
 bool active();
 
+// Takes a title logo's pixels (512x256, 4 bits, as the game uploads them) as one that Aura's logo is
+// drawn over, beside the US, European and Japanese ones known by key.
+void add_logo(const uint8_t* pixels);
+
 // Whether a texture of this size could have a replacement: a pack's, or the title's logo (Aura's,
 // built in). False for nearly all of them without packs, whose indices needn't be hashed then.
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits);
