@@ -1,0 +1,55 @@
+# Sends a public release's Android bundle to Google Play (docs/android.md, "Uploads to Google Play"): run it by
+# hand on online, with the version, once the website and the server have it. release.yml built the bundle.
+name: Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "A public release, like v2026.12.24"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read # (the release run's files)
+
+concurrency:
+  group: play
+
+jobs:
+  play:
+    name: Upload
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    environment: android-release # (its secret; it waits for an approval if the environment asks for one)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/play_upload.py
+            port/android/AndroidManifest.xml
+          sparse-checkout-cone-mode: false
+      - name: The release's bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^v20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]+)?$ ]] || { echo "::error::A version looks like v2026.12.22 or v2026.12.22.2"; exit 1; }
+          # (the tag is made when the draft is published: a draft has none)
+          commit=$(gh api "repos/$GH_REPO/commits/$VERSION" --jq .sha) || { echo "::error::$VERSION isn't a public release"; exit 1; }
+          run=$(gh run list --workflow release.yml --commit "$commit" --event workflow_dispatch --status success --json databaseId --jq '.[0].databaseId // empty')
+          [[ -n $run ]] || { echo "::error::GitHub has no finished release run of $commit"; exit 1; }
+          gh run download "$run" -n play-bundle -D play || { echo "::error::$VERSION was built without a bundle, or it is over 90 days old"; exit 1; }
+          # (a run without a version has one signed with a key of its own, which Play refuses)
+          [[ -f play/Aura-$VERSION-android-arm64.aab ]] || { echo "::error::Not $VERSION's bundle:"; ls play; exit 1; }
+      - name: Upload
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          # Variables of android-release, if set (docs/android.md)
+          TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          VERSION: ${{ inputs.version }}
+        run: python3 -I tools/play_upload.py "play/Aura-$VERSION-android-arm64.aab" --track "$TRACK" --status "$STATUS" --name "${VERSION#v}"
