@@ -133,21 +133,23 @@ Use `--no-web` to omit the site or `--no-smoke` to package without game data. Th
 
 ### Releases by GitHub
 
-`.github/workflows/release.yml` builds the Windows and Linux packages, the servers and the website on GitHub. Under Actions >
+`.github/workflows/release.yml` builds the Windows, Linux and Android packages, the servers and the website on GitHub. Under Actions >
 Release > Run workflow, choose `online` and give a version such as `v2026.12.22` (`v2026.12.22.2` for a second one that day). It leaves a **draft** release with
-the packages, `SHA256SUMS` and the changelog's newest day. The tag is made when the draft is published. Without a version it only builds.
-The run keeps the whole release folder (`release`) and the Windows crash symbols (`symbols-*`) for 90 days: save the symbols of
+the packages, `SHA256SUMS` and the changelog's newest day. The tag is made when the draft is published. Without a version it only builds, and the
+Android app is signed with a key made for that run: not for players. With one, the run may wait for its approval on GitHub before it uses
+the [release key](android.md#the-app-that-ships).
+The run keeps the whole release folder (`release`) and the Windows and Android crash symbols (`symbols-*`) for 90 days: save the symbols of
 every published version.
 
-GitHub has no game data and no Android key, so a draft is finished on your own machine:
+GitHub has no game data, so a draft is finished on your own machine:
 
 ```sh
 python3 tools/deploy.py --github v2026.12.22 --prerelease   # public on GitHub, for testers
 python3 tools/deploy.py --github v2026.12.22                # the website too, then Latest on GitHub
 ```
 
-Both download the run's files to `dist/VERSION`, build and sign the Android app, run the play test and ask before anything is
-sent; what is done already isn't repeated. The second then goes on as in [Deploying one](#deploying-one), and makes the GitHub release Latest
+Both download the run's files to `dist/VERSION`, run the play test and ask before anything is
+sent; what is done already isn't repeated. (For a release without the Android app, up to v2026.12.23.2, they build and sign it.) The second then goes on as in [Deploying one](#deploying-one), and makes the GitHub release Latest
 once the server runs it. `--dry-run` does everything up to the question. They need `gh`, signed in, and a checkout of the release's commit with its submodules
 and release dependencies: this one, or `--checkout DIR`.
 
