@@ -79,6 +79,11 @@ extern "C" void imoq_dt_updates_row(int i, char* label, int label_size, char* va
         copy(value, value_size, "");
         return;
     case kDownload:
+        if (host::updater::From_Store()) {
+            copy(label, label_size, "Google Play"); // (its page there: Play updates the app)
+            copy(value, value_size, "");
+            return;
+        }
         copy(label, label_size, TRG("updates.download", "Download"));
         copy(value, value_size, s.phase == Phase::Downloading ? (s.size ? PC_LocFormat(TRG("updates.of", "{0} of {1}"), { mb(s.got), mb(s.size) }) : mb(s.got))
                 : s.phase == Phase::Ready ? std::string(TRG("updates.downloaded", "Downloaded"))
@@ -106,7 +111,7 @@ extern "C" int imoq_dt_updates_step(int i, int dir)
         host::updater::check();
         return 1;
     case kDownload:
-        if (s.phase != Phase::Available) {
+        if (s.phase != Phase::Available && !host::updater::From_Store()) {
             return 0;
         }
         host::updater::download();
@@ -114,7 +119,7 @@ extern "C" int imoq_dt_updates_step(int i, int dir)
     case kInstall:
         return s.phase == Phase::Ready && host::updater::install() ? 1 : 0;
     case kAtStart:
-        return dir && host::config::set("update-check", host::updater::Check_At_Start() ? "false" : "") ? 1 : 0;
+        return dir && !host::updater::From_Store() && host::config::set("update-check", host::updater::Check_At_Start() ? "false" : "") ? 1 : 0;
     }
     return 0;
 }

@@ -694,7 +694,7 @@ struct Renderer::Scene {
         if (!texture_set) {
             return;
         }
-        Set_Scissor(heads_pass ? Picture_Scissor(mesh.scissor, head_frame, kHeadSize, head_slot)
+        Set_Scissor(heads_pass ? Picture_Scissor(mesh.scissor, head_frame, renderer.head_size(), head_slot)
                                : Scene_Scissor(mesh.scissor));
 
 
@@ -1581,10 +1581,10 @@ struct Renderer::Scene {
         }
     }
 
-    void Begin_Picture(const Picture& picture, bool keep = false)
+    void Begin_Picture(const Picture& picture, bool keep = false, VkClearValue background = {})
     {
         const auto& pass = renderer.passes_[renderer.scene_ldr_];
-        const VkClearValue clears[2] {};
+        const VkClearValue clears[2] { background, {} };
         const VkRenderPassBeginInfo info {
             VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? pass.Load : pass.Clear, picture.Color.framebuffer,
             { {}, { picture.Color.width, picture.Color.height } }, 2u, clears
@@ -1608,10 +1608,17 @@ struct Renderer::Scene {
         if (renderer.heads_kept_) {
             renderer.transition_color(command, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
-        Begin_Picture(renderer.heads_, renderer.heads_kept_);
+        const auto size = renderer.head_size();
+        VkClearValue background {};
+#if IMOQ_TEST_SWITCHES
+        if (size != kHeadSize) {
+            background.color = {{ 0.157f, 0.169f, 0.188f, 1 }};
+        }
+#endif
+        Begin_Picture(renderer.heads_, renderer.heads_kept_, background);
         if (renderer.heads_kept_) {
             const VkClearAttachment attachments[] {
-                { VK_IMAGE_ASPECT_COLOR_BIT, 0, {} }, { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, {} }
+                { VK_IMAGE_ASPECT_COLOR_BIT, 0, background }, { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, {} }
             };
             VkClearRect areas[kHeadSlots];
             uint32_t count = 0;
@@ -1621,7 +1628,7 @@ struct Renderer::Scene {
                 const int slot = mesh ? mesh->head : -1;
                 if (slot >= 0 && slot < static_cast<int>(kHeadSlots) && !(mask & (1u << slot))) {
                     mask |= 1u << slot;
-                    areas[count++] = { { { slot * static_cast<int32_t>(kHeadSize), 0 }, { kHeadSize, kHeadSize } }, 0, 1 };
+                    areas[count++] = { { { slot * static_cast<int32_t>(size), 0 }, { size, size } }, 0, 1 };
                 }
             }
             if (count) {
@@ -1642,7 +1649,7 @@ struct Renderer::Scene {
             if (slot != head_slot || !(head_frame == mesh->scissor)) {
                 head_frame = mesh->scissor;
                 head_slot = slot;
-                const auto viewport = Picture_Viewport(head_frame, kHeadSize, slot);
+                const auto viewport = Picture_Viewport(head_frame, size, slot);
                 vkCmdSetViewport(command, 0, 1, &viewport);
             }
             if (draw.kind == render::CommandKind::StaticMesh) {

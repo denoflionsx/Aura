@@ -45,7 +45,7 @@ function when(secs) {
   const d = new Date(secs * 1000);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-function stamp(t) { // a backup's folder, UTC
+function stamp(t) { // a backup's folder or a report's line, UTC
   const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(t);
   return m ? when(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000) : t;
 }
@@ -134,7 +134,7 @@ async function items() {
 // ---- Pages ----
 
 let live = null, drawn = '';
-const TABS = [['players', 'Players'], ['places', 'Fields and dungeons'], ['accounts', 'Accounts'], ['deleted', 'Deleted characters'], ['record', 'Staff record']];
+const TABS = [['players', 'Players'], ['places', 'Fields and dungeons'], ['accounts', 'Accounts'], ['reports', 'Reports'], ['deleted', 'Deleted characters'], ['record', 'Staff record']];
 const route = () => {
   const r = location.hash.slice(1).split('/').map((p) => { try { return decodeURIComponent(p); } catch { return ''; } });
   return LIVE[r[0]] || READ[r[0]] ? r : ['players'];
@@ -377,6 +377,19 @@ async function deleted() {
     v.deleted.length ? deletedTable(v.deleted, true) : h('p', { class: 'empty' }, 'No deleted characters.')];
 }
 
+async function reports() {
+  const v = await api('reports');
+  const one = (r) => h('section', { class: 'report' },
+    h('h3', {}, `${r.number}: `, r.id ? link(r.name, 'account', r.id) : r.name),
+    h('p', {}, r.why),
+    h('p', { class: 'soft' }, 'Reported by ', r.by_id ? link(r.by, 'account', r.by_id) : r.by, ', ', when(r.at), r.done ? `. Closed by ${r.done_by}, ` : '', r.done ? when(r.done) : ''),
+    r.lines.length ? h('ol', { class: 'lines' }, r.lines.map((l) => h('li', {}, l.replace(/^\S+/, stamp)))) : h('p', { class: 'empty' }, 'They wrote nothing the player could read in the hour before.'),
+    !r.done && h('div', { class: 'row-actions' }, h('button', { onclick: () => act({ op: 'report-done', number: r.number }) }, 'Close report')));
+  return [h('p', { class: 'soft' }, 'What players reported, with what the reported player wrote in the hour before that the other could read. Open the account to warn, mute or ban. Closed reports are kept for 90 days.'),
+    v.waiting.length ? v.waiting.map(one) : h('p', { class: 'empty' }, 'No reports are waiting.'),
+    v.closed.length ? [h('h3', {}, 'Closed'), v.closed.map(one)] : null];
+}
+
 async function record() {
   const v = await api('record');
   return v.lines.length ? h('ol', { class: 'lines' }, v.lines.map((l) => h('li', {}, l))) : h('p', { class: 'empty' }, 'Nothing yet. What staff do in the game’s chat and here is listed, newest first.');
@@ -407,7 +420,7 @@ async function admins() { // (the owner's)
 // ---- Drawing ----
 
 const LIVE = { players, places, place };
-const READ = { accounts, account, character, deleted, record, admins };
+const READ = { accounts, account, character, reports, deleted, record, admins };
 const UNDER = { place: 'places', account: 'accounts', character: 'accounts' };
 let pressed = false, turn = 0;
 addEventListener('pointerdown', () => { pressed = true; });

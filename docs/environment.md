@@ -171,6 +171,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | ID,PLACE[,N]: Kite uses that item's skill on the party's member in that place, N times if given (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
 | `IMOQ_TEST_WEAPON` | `port/game/oracle.cpp` | weapon by its id (weapons.json). (see testing.md) |
+| `IMOQ_TEST_WEAPON_VIEW` | `port/game/heads.cpp`, `port/vk/vk_renderer.cpp` | (see testing.md) |
 | `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_VIF_SELFTEST` | `port/main.cpp` |  |
 | `IMOQ_WATCHDOG` | `port/main.cpp` |  |

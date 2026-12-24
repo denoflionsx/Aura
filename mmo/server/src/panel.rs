@@ -448,6 +448,7 @@ fn answer(sh: &Shared, r: &Request) -> Answer {
         ("GET", "/api/character") => sh.store().and_then(|s| character(&s, &sh.tables, &sh.data, q("id"), q("slot").parse().unwrap_or(0))),
         ("GET", "/api/deleted") => sh.store().map(|s| json!({ "deleted": s.deleted().iter().map(deleted).collect::<Vec<_>>(), "days": super::accounts::TRASH_DAYS })),
         ("GET", "/api/record") => sh.store().map(|s| json!({ "lines": s.recorded(300).into_iter().rev().collect::<Vec<_>>() })),
+        ("GET", "/api/reports") => sh.store().map(|s| json!({ "waiting": s.reports(false).iter().map(report).collect::<Vec<_>>(), "closed": s.reports(true).iter().map(report).collect::<Vec<_>>() })),
         ("GET", "/api/items") => Ok(items(&sh.tables)),
         ("POST", "/api/do") => sh.ask(What::Do(body, who)),
         ("POST", "/api/logout") => {
@@ -511,6 +512,14 @@ impl Store {
 
 fn penalty(p: Option<roles::Penalty>) -> Value {
     p.map_or(Value::Null, |p| json!({ "lasts": p.lasts(), "why": p.why, "by": p.by }))
+}
+
+fn report(r: &super::safety::Report) -> Value {
+    let id = |a: &str| super::safety::known(a).map(|_| public_id(a));
+    json!({
+        "number": r.id, "at": r.at, "by": r.by_name, "by_id": id(&r.by), "name": r.name, "id": id(&r.account), "why": r.why, "lines": r.lines,
+        "done": r.done, "done_by": r.done_by,
+    })
 }
 
 fn summary(s: &accounts::Summary, name: Option<String>) -> Value {
@@ -850,6 +859,12 @@ impl Server {
                 self.panel_did(&by, &format!("panel-{} {name}", if op == "invite" { "invite" } else { "remove" }));
                 log(&format!("panel: {}", done["said"].as_str().unwrap_or("")));
                 return Ok(done);
+            }
+            "report-done" => {
+                let n = v["number"].as_i64().ok_or("which?")?;
+                let said = self.finish_report(n, &by.name)?;
+                self.store.record(&by, &format!("reports {n} done"));
+                return Ok(json!({ "said": said }));
             }
             "backup" => {
                 self.panel_did(&by, "backup");

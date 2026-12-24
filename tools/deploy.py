@@ -12,7 +12,7 @@ nobody is offered a file that isn't there yet. The server takes the version by i
 has once told it to: /update auto 60, in the game.
 
 --github takes the release .github/workflows/release.yml left as a draft: it downloads it to
-dist/VERSION, adds the Android app (docs/android.md: the release key), runs the play test, asks,
+dist/VERSION, adds the Android app if it isn't in it (docs/android.md: the release key), runs the play test, asks,
 uploads, waits for the server, and makes the GitHub release public and Latest last. What is done
 already isn't done again. It needs gh, signed in, and a checkout of the release's commit with what
 release builds need: this one, or --checkout DIR.
@@ -241,6 +241,8 @@ def android(version, commit, info, folder, checkout):
 
 def prepare(version, info, folder, checkout, s, args):
     """folder/final: the release GitHub built, with the Android app, its website, and tested."""
+    if args.no_android and f"Aura-{version}-{ANDROID}.apk" in info["sizes"]:
+        raise SystemExit(f"{version} has the Android app: deploy it without --no-android.")
     commit = info["targetCommitish"]
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
     changed = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked"], cwd=checkout, text=True)
@@ -268,8 +270,13 @@ def prepare(version, info, folder, checkout, s, args):
         for name in ("release", "web"):
             download(folder / name, "run", "download", runs[0]["databaseId"], "-n", name)
     if not (final / "web-site").is_dir():
+        whole = ANDROID in json.loads((folder / "release/update.json").read_text(encoding="utf-8"))
         shutil.rmtree(final, ignore_errors=True)
         shutil.copytree(folder / "release", final, ignore=lambda d, names: ["web-site"] if Path(d) == folder / "release" else [])
+        if whole: # (its website too; last, as final is taken for whole once it has one)
+            shutil.copytree(folder / "release/web-site", final / "web-site.part")
+            (final / "web-site.part").rename(final / "web-site")
+    if not (final / "web-site").is_dir():
         if not args.no_android:
             app, entry = android(version, commit, info, folder, checkout)
             shutil.copy2(app, final / entry["url"])

@@ -46,6 +46,8 @@ pub const SLOT_CODE: u8 = 2;
 pub const SLOT_LINK: u8 = 3;
 pub const SLOT_LIST: u8 = 4;
 pub const K_STATE: u8 = 2;
+/// An invitation to a party, between two games (only its type is read here).
+pub const K_INVITE: u8 = 4;
 /// A party as its leader tells each member (relayed: the server reads it for dungeon instances),
 /// and a player leaving one.
 pub const K_PARTY: u8 = 6;
@@ -96,6 +98,8 @@ pub const RANDOMIZER_STOCK: u8 = 5;
 pub const RANDOMIZER_TAKEN: u8 = 5;
 /// ... the members a save starts with (`randomizer_members`), ahead of the question that has them.
 pub const RANDOMIZER_MEMBERS: u8 = 6;
+/// Whom the player blocked (safety.rs).
+pub const K_BLOCKED: u8 = 65;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;
