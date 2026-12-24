@@ -1,0 +1,41 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": ".hack//Infection",
+  "wikidata": "Q2715810",
+  "system": "PS2",
+  "type": "port",
+  "project": "Aura",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux",
+    "Android",
+    "Browser"
+  ],
+  "approach": "Native source port built on the IMOQ decompilation; all four volumes run as one game",
+  "maintainers": [
+    {
+      "name": "denoflionsx",
+      "link": "https://github.com/denoflionsx"
+    },
+    {
+      "name": "Drahsid",
+      "link": "https://github.com/Drahsid"
+    }
+  ],
+  "links": [
+    {
+      "label": "Website",
+      "url": "https://dothack.online"
+    },
+    {
+      "label": "Discord",
+      "url": "https://discord.gg/MrYcc4HefQ"
+    },
+    {
+      "label": "Decompilation",
+      "url": "https://github.com/denoflionsx/IMOQ_Decomp"
+    }
+  ],
+  "notes": "Playable from start to finish, with online multiplayer. Needs your own copies of the original games."
+}
