@@ -91,6 +91,14 @@ def icon(path):
     path.write_bytes(make_aura_icon.png(192, make_aura_icon.draw(192)))
 
 
+def compile_library(build, release=False):
+    run("cmake", "-S", ROOT, "-B", build / "native", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+        f"-DCMAKE_TOOLCHAIN_FILE={TOOLS / 'ndk/build/cmake/android.toolchain.cmake'}",
+        "-DANDROID_ABI=arm64-v8a", f"-DANDROID_PLATFORM=android-{API}", "-DANDROID_STL=c++_static",
+        "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={'OFF' if release else 'ON'}")
+    run("cmake", "--build", build / "native", "--target", "imoq")
+
+
 def build_app(build, *, release=False, compile=True, over_debug=False, licenses=None, commit=None):
     """Build the app in `build`; `licenses`: a folder of notices to put in it; `commit`: its version. Returns the APK."""
     if not (TOOLS / "ndk").is_dir():
@@ -99,11 +107,7 @@ def build_app(build, *, release=False, compile=True, over_debug=False, licenses=
         check_release_key()
     build = build.resolve()
     if compile:
-        run("cmake", "-S", ROOT, "-B", build / "native", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-            f"-DCMAKE_TOOLCHAIN_FILE={TOOLS / 'ndk/build/cmake/android.toolchain.cmake'}",
-            "-DANDROID_ABI=arm64-v8a", f"-DANDROID_PLATFORM=android-{API}", "-DANDROID_STL=c++_static",
-            "-DIMOQ_BUILD_GAME=ON", f"-DIMOQ_TEST_SWITCHES={'OFF' if release else 'ON'}")
-        run("cmake", "--build", build / "native", "--target", "imoq")
+        compile_library(build, release)
 
     stage = build / "stage"
     shutil.rmtree(stage, ignore_errors=True)
@@ -156,13 +160,18 @@ def main():
     parser.add_argument("--release", action="store_true", help="the app that ships")
     parser.add_argument("--over-debug", action="store_true",
                         help="with --release: a package that also installs over a debug build of this computer, once")
+    parser.add_argument("--compile-only", action="store_true", help="the library, not packaged: needs no key")
     parser.add_argument("--make-key", action="store_true", help="make the release key")
     args = parser.parse_args()
     if args.make_key:
         return make_key()
+    if args.compile_only and args.no_compile:
+        parser.error("--compile-only and --no-compile leave nothing to do")
     if args.over_debug and not args.release:
         parser.error("--over-debug goes with --release")
     build = args.build_dir or ROOT / "build" / ("android-release" if args.release else "android")
+    if args.compile_only:
+        return compile_library(build.resolve(), args.release)
     apk = build_app(build, release=args.release, compile=not args.no_compile, over_debug=args.over_debug)
     print(f"{apk} ({apk.stat().st_size // 1024} KiB)")
 
