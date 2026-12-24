@@ -50,6 +50,11 @@ the key lost, players would have to uninstall the app, and lose their saves, to 
 The second makes `dist/Aura-VERSION-android-arm64.apk` (`tools/release.py` includes it): without the testing switches, and without `args` (below).
 Its licenses are in the app and in `dist/licenses`, and the library with its symbols beside it.
 
+GitHub signs the releases it builds ([building.md](building.md#releases-by-github)) with the same key, kept as two
+secrets of the repository's `android-release` environment, which only `online` may use: `ANDROID_RELEASE_KEY` (the
+keystore in base64) and `ANDROID_RELEASE_KEY_PASSWORD`. Give the environment a required reviewer, or anyone who can push to
+`online` can sign with it. GitHub never shows a secret again: it is no copy of the key.
+
 A debug build's key is another one. To move a phone from a debug build of this computer to the release and keep its
 saves, install this once; releases install over it:
 
