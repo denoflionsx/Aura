@@ -3,7 +3,8 @@
 # github-releases, or a run without a version, only builds: the packages are the run's files.
 # With a version, the Android app is signed with the release key: the run waits for an approval if the
 # android-release environment asks for one (docs/android.md). Without, with a key made for that run: not
-# for players. Not here: the play test (it needs game data).
+# for players. Its bundle for Google Play stays with the run's files (play-bundle): play.yml sends it.
+# Not here: the play test (it needs game data).
 name: Release
 
 on:
@@ -156,21 +157,38 @@ jobs:
         env:
           KEY: ${{ secrets.ANDROID_RELEASE_KEY }}
           PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          UPLOAD_KEY: ${{ secrets.ANDROID_UPLOAD_KEY }}
+          UPLOAD_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
         run: |
           [[ -n $KEY && -n $PASSWORD ]] || { echo "::error::The android-release environment has no release key (docs/android.md)"; exit 1; }
           umask 077
           mkdir "$RUNNER_TEMP/key"
           base64 -d <<< "$KEY" > "$RUNNER_TEMP/key/android.keystore"
           printf '%s\n' "$PASSWORD" > "$RUNNER_TEMP/key/android.keystore.password"
+          if [[ -n $UPLOAD_KEY && -n $UPLOAD_PASSWORD ]]; then
+              base64 -d <<< "$UPLOAD_KEY" > "$RUNNER_TEMP/key/upload.keystore"
+              printf '%s\n' "$UPLOAD_PASSWORD" > "$RUNNER_TEMP/key/upload.keystore.password"
+          else
+              echo "::warning::No bundle for Google Play: the android-release environment has no upload key (docs/android.md)"
+          fi
       - name: Key for this run only
         if: env.VERSION == ''
         env:
           AURA_ANDROID_KEY: ${{ runner.temp }}/key/android.keystore
-        run: python3 tools/build_android.py --make-key
+          AURA_ANDROID_UPLOAD_KEY: ${{ runner.temp }}/key/upload.keystore
+        run: |
+          python3 tools/build_android.py --make-key
+          python3 tools/build_android.py --make-upload-key
       - name: App
         env:
           AURA_ANDROID_KEY: ${{ runner.temp }}/key/android.keystore
-        run: python3 -I tools/package.py android-arm64 --no-build --out parts/android-arm64 --symbols symbols
+          AURA_ANDROID_UPLOAD_KEY: ${{ runner.temp }}/key/upload.keystore
+        run: |
+          bundle=()
+          if [[ -f $AURA_ANDROID_UPLOAD_KEY ]]; then bundle=(--bundle); fi
+          python3 -I tools/package.py android-arm64 --no-build "${bundle[@]}" --out parts/android-arm64 --symbols symbols
+          mkdir play
+          if [[ -n ${bundle[*]} ]]; then mv parts/android-arm64/*.aab play/; fi
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/key"
@@ -192,6 +210,12 @@ jobs:
           name: symbols-android-arm64
           path: symbols
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle
+          path: play
+          compression-level: 0
+          if-no-files-found: ignore # (no upload key: warned above)
 
   web:
     name: Browser player
