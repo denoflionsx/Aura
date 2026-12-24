@@ -10,6 +10,7 @@ and leave reasons, instructions and details to the docs and the commit.
 
 ## 2026-12-24
 - New: a game you host can connect to an outside randomizer program (randomizer-api in imoq.ini; off by default).
+- Fixed: the title screen kept the original logo in Japanese and Korean.
 
 ## 2026-12-23
 - Fixed: pressing the action button while a Fortune Wire was in use set off the trap or gave a second item.
