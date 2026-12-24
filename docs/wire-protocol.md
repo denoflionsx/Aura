@@ -336,7 +336,7 @@ a new type is added here first, with the next free number (41 was given twice on
 | 46 | kStoryFacts (mmo) | 50 | kSaid (server-run) | 54 | kNamed (server-run) |
 | 55 | kSlots (mmo) | 58 | kStaff (mmo) | 60 | kAi (mmo) |
 | 56 | kSlotDo (mmo) | 59 | kMove (mmo) | 61 | kClass (mmo); 62 kept for the Archipelago branch |
-| 57 | kLinkCode (mmo) | | | 63 | kExchange (mmo); 64 next free |
+| 57 | kLinkCode (mmo) | | | 63 | kExchange (mmo); 65 kBlocked (mmo); 66 next free (62 and 64 are taken on other branches) |
 
 (41: from the mmo server running the session the client shows it as the server's own private line;
 from any other known server it's kNoInstance, and from a player kTell.)
@@ -1389,6 +1389,7 @@ Older clients ignore unknown message types. See [Staff](mmo-admins.md#staff-mode
 | Message | Layout |
 |---|---|
 | `kStaff` 58, S to C | `role u8` (0 player, 1 moderator, 2 game master, 3 admin). The sender ID identifies the player. A server sender ID identifies the receiver's own role. |
+| `kBlocked` 65, S to C | `n u8, n × (name str8, k u8, k × name str8)`: whom the player blocked, each with the names of their characters. Sent once the account is known and at every change. The server holds back what blocked players write; the client also hides their earlier lines and posts. Blocks and reports are made with `/block`, `/unblock` and `/report` lines (kChat). |
 | `kMove` 59, S to C | `area i8, town i8, zone i32, floor i8, block i8, dungeon u8, server i8, position 3 f32, keep_party u8`. Total 24 bytes including the message type. `keep_party` is 1 to stay in the party. |
 
 `kSaid` and `kTellTo` append the speaker's role byte after the text for staff. The server watches

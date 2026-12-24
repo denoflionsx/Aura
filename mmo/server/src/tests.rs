@@ -2232,7 +2232,7 @@ fn staff_commands_follow_the_accounts_role() {
     assert!(say(&mut s, &mut kite, BROADCAST, "/mute elk 2h too loud").contains("Elk is muted for 2 hours: too loud"));
     heard.clear();
     run(&mut s, &mut orca, &mut heard, 30, |_, _| {}, |_| false);
-    assert!(say(&mut s, &mut elk, HOST, "/help").contains("no command"));
+    assert!(say(&mut s, &mut elk, HOST, "/help").contains("Yours: /block /unblock /blocks /report."));
     elk.send(BROADCAST, APP_CHANNEL, &[&[proto::K_CHAT][..], b"psst"].concat(), true);
     elk.send(BROADCAST, APP_CHANNEL, &[&[proto::K_PARTY_CHAT][..], b"psst"].concat(), true);
     let mut told = Vec::new();
@@ -3716,4 +3716,166 @@ fn a_floor_made_again_keeps_its_opened_portals_shut() {
     }
     assert!(!open && f.spawners[0].members.is_empty() && f.spawners[0].opens_at.is_none(), "opened once a visit");
     assert_eq!(gone, 1, "told once");
+}
+
+#[test]
+fn a_player_blocks_another_and_reports_them() {
+    let mut s = server("safety");
+    let addr = s.host.local_addr().unwrap();
+    // joins a device's account and starts its character in `slot`
+    let start = |s: &mut Server, key: u8, slot: u8, name: &str| {
+        let mut g = Guest::connect(addr, name, ONLINE_BUILD, "c").unwrap();
+        let mut heard = Vec::new();
+        assert!(run(s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        g.send(BROADCAST, APP_CHANNEL, &info(name), true);
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[key; 16]].concat(), true);
+        if !run(s, &mut g, &mut heard, 300, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SLOTS || d[0] == proto::K_TELL)) || heard.iter().any(|(_, d)| d[0] == proto::K_TELL) {
+            return Err(heard.iter().filter(|(_, d)| d[0] == proto::K_TELL).map(|(_, d)| String::from_utf8_lossy(&d[1..]).into_owned()).collect::<Vec<_>>().join(" "));
+        }
+        g.send(HOST, APP_CHANNEL, &[proto::K_SLOT_DO, proto::SLOT_PICK, slot], true);
+        assert!(run(s, &mut g, &mut heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER)));
+        Ok(g)
+    };
+    let mut kite = start(&mut s, 1, 1, "Kite").unwrap();
+    let mut elk = start(&mut s, 2, 1, "Elk").unwrap();
+    let mut orca = start(&mut s, 3, 1, "Orca").unwrap();
+    let (kites, elks) = (hex(&[1; 16]), hex(&[2; 16]));
+    // one player sends what they like, and everyone's games say what came
+    fn all(s: &mut Server, gs: [&mut Guest; 3]) -> [Vec<Vec<u8>>; 3] {
+        let mut out = [Vec::new(), Vec::new(), Vec::new()];
+        let [a, b, c] = gs;
+        for _ in 0..80 {
+            s.frame();
+            s.ops_frame();
+            for (g, l) in [&mut *a, &mut *b, &mut *c].into_iter().zip(&mut out) {
+                l.extend(g.poll().into_iter().filter_map(|e| if let Event::Message { data, channel: APP_CHANNEL, .. } = e { Some(data) } else { None }));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        out
+    }
+    let told = |l: &[Vec<u8>]| l.iter().filter(|d| d[0] == proto::K_TELL).map(|d| String::from_utf8_lossy(&d[1..]).into_owned()).collect::<Vec<_>>().join(" ");
+    let has = |l: &[Vec<u8>], w: &[u8]| l.iter().any(|d| d[0] != proto::K_TELL && d.windows(w.len()).any(|x| x == w));
+    let line = |kind: u8, text: &str| [&[kind][..], text.as_bytes()].concat();
+    let post = |id: &str, text: &str| {
+        let mut d = vec![proto::K_BBS];
+        for f in [id, "Thread", "Title", "Elk"] {
+            d.push(f.len() as u8);
+            d.extend_from_slice(f.as_bytes());
+        }
+        d.extend_from_slice(&(text.len() as u16).to_le_bytes());
+        d.extend_from_slice(text.as_bytes());
+        d
+    };
+    macro_rules! say {
+        ($g:ident, $t:expr) => {{
+            $g.send(HOST, APP_CHANNEL, &line(proto::K_CHAT, $t), true);
+            all(&mut s, [&mut kite, &mut elk, &mut orca])
+        }};
+    }
+    // all in one town, in each other's sight
+    for i in 0..12u32 {
+        for (k, g) in [&mut kite, &mut elk, &mut orca].into_iter().enumerate() {
+            let mut d = state(0, 0, [100.0 * k as f32, 0.0, 0.0], (i + 1) * 50);
+            d[3] = 1;
+            g.send(BROADCAST, APP_CHANNEL, &d, true);
+        }
+        all(&mut s, [&mut kite, &mut elk, &mut orca]);
+    }
+    let words = |g: &mut Guest, n: &str| {
+        g.send(BROADCAST, APP_CHANNEL, &line(proto::K_CHAT, &format!("chat {n}")), true);
+        for to in 2..=3u8 { // (a game is 1 to itself)
+            g.send(to.into(), APP_CHANNEL, &line(proto::K_PARTY_CHAT, &format!("party {n}")), true);
+            g.send(to.into(), APP_CHANNEL, &line(proto::K_TELL, &format!("secret {to} {n}")), true);
+            g.send(to.into(), APP_CHANNEL, &[proto::K_INVITE], true);
+        }
+        g.send(HOST, APP_CHANNEL, &post(&format!("Elk@{n}"), &format!("post {n}")), true);
+    };
+    words(&mut elk, "one");
+    let l = all(&mut s, [&mut kite, &mut elk, &mut orca]);
+    for g in [&l[0], &l[2]] {
+        assert!(has(g, b"chat one") && has(g, b"party one") && has(g, b"post one") && g.iter().any(|d| d[..] == [proto::K_INVITE]), "before: everyone gets it all");
+    }
+    // blocked: by one of them, who alone hears no more of it; the other isn't told
+    assert!(told(&say!(kite, "/block Kite")[0]).contains("that's you"));
+    assert!(told(&say!(kite, "/block El")[0]).contains("no player of that name"));
+    assert!(told(&say!(kite, "/block 2")[0]).contains("no player of that name"));
+    let l = say!(kite, "/block elk");
+    assert!(told(&l[0]).contains("Elk is blocked") && told(&l[1]).is_empty(), "{}", told(&l[0]));
+    assert!(l[0].iter().any(|d| d[..] == [&[proto::K_BLOCKED, 1, 3][..], b"Elk", &[1, 3], b"Elk"].concat()), "their game has the list");
+    words(&mut elk, "two");
+    let elks_id = s.conns.values().find(|c| c.account.as_ref() == Some(&elks)).unwrap().player;
+    let kites_id = s.conns.values().find(|c| c.account.as_ref() == Some(&kites)).unwrap().player;
+    let mut far = vec![proto::K_TELL_TO];
+    far.extend_from_slice(&kites_id.to_le_bytes());
+    far.extend_from_slice(b"\x07far two");
+    elk.send(HOST, APP_CHANNEL, &far, true);
+    let l = all(&mut s, [&mut kite, &mut elk, &mut orca]);
+    assert!(![&b"chat two"[..], b"party two", b"post two", b"far two"].iter().any(|w| has(&l[0], w)) && !told(&l[0]).contains("two") && !l[0].iter().any(|d| d[0] == proto::K_INVITE));
+    assert!(has(&l[2], b"chat two") && has(&l[2], b"party two") && has(&l[2], b"post two"));
+    assert!(!told(&l[1]).contains("here") && elks_id != 0, "nothing tells Elk");
+    // the staff hear of a report; what it says isn't in the log or on Discord
+    assert!(s.console_line("role Orca moderator"));
+    all(&mut s, [&mut kite, &mut elk, &mut orca]);
+    s.hooks.heard = Some(Vec::new());
+    assert!(told(&say!(kite, "/report Elk")[0]).contains("say why"));
+    roles::copy_log(true);
+    let l = say!(kite, "/report Elk rude words");
+    let logged = roles::copy_log(false).join(" ");
+    assert!(told(&l[0]).contains("went to the staff") && told(&l[2]).contains("Report 1: Kite reported Elk") && told(&l[1]).is_empty());
+    let hooked = format!("{:?}", s.hooks.heard);
+    assert!(hooked.contains("Report 1") && !hooked.contains("rude") && !logged.contains("rude") && !logged.contains("Elk"), "{hooked} {logged}");
+    roles::copy_log(true);
+    let l = say!(orca, "/reports 1");
+    let logged = roles::copy_log(false).join(" ");
+    let t = told(&l[2]);
+    assert!(t.contains("rude words") && t.contains("chat one") && t.contains("chat two") && t.contains("post one"), "{t}");
+    assert!(!logged.contains("rude") && !logged.contains("chat one"), "{logged}");
+    // (private lines: those to the one reporting, and no one else's)
+    let r = s.store.reports(false).remove(0);
+    let private: Vec<&String> = r.lines.iter().filter(|l| l.contains("secret")).collect();
+    assert!(private.len() == 1 && private[0].contains("one"), "{private:?}");
+    assert!(told(&say!(elk, "/reports")[1]).contains("no command"));
+    // a report about a moderator isn't theirs to read
+    say!(elk, "/report Orca unfair");
+    assert!(told(&say!(orca, "/reports 2")[2]).contains("no report 2") && !told(&say!(orca, "/reports")[2]).contains("unfair"));
+    assert!(told(&say!(orca, "/reports 1 done")[2]).contains("closed") && s.store.reports(false).len() == 1);
+    for _ in 0..4 {
+        say!(kite, "/report Elk again");
+    }
+    assert!(told(&say!(kite, "/report Elk again")[0]).contains("wait a few minutes"));
+    // it's the account's: mail while they're off isn't kept, and the list is there when they're back
+    drop(kite);
+    for _ in 0..(FRAMES_PER_SECOND * 12) {
+        s.frame();
+        s.ops_frame();
+        elk.poll();
+        orca.poll();
+        if s.conns.len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(s.conns.len(), 2);
+    let mut mail = vec![proto::K_MAIL_TO];
+    mail.extend_from_slice(&kites_id.to_le_bytes());
+    mail.extend_from_slice(b"\x00\x02hi\x03\x00you");
+    elk.send(HOST, APP_CHANNEL, &mail, true);
+    for _ in 0..60 {
+        s.frame();
+        elk.poll();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(s.store.take_mail(&kites).is_empty());
+    kite = start(&mut s, 1, 1, "Kite").unwrap();
+    assert!(told(&say!(kite, "/blocks")[0]).contains("Blocked: Elk."));
+    assert!(told(&say!(kite, "/unblock Elk")[0]).contains("isn't blocked any more"));
+    elk.send(BROADCAST, APP_CHANNEL, &line(proto::K_CHAT, "chat three"), true);
+    assert!(has(&all(&mut s, [&mut kite, &mut elk, &mut orca])[0], b"chat three"));
+    // another device's account: blocks move with it
+    s.store.blocks_joined(&elks, &hex(&[9; 16]));
+    say!(kite, "/block Elk");
+    s.store.blocks_joined(&elks, &hex(&[9; 16]));
+    assert!(s.store.blocked(&kites, &hex(&[9; 16])) && !s.store.blocked(&kites, &elks));
+    let _ = std::fs::remove_dir_all(&s.args.data);
 }

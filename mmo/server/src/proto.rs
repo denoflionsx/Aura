@@ -46,6 +46,8 @@ pub const SLOT_CODE: u8 = 2;
 pub const SLOT_LINK: u8 = 3;
 pub const SLOT_LIST: u8 = 4;
 pub const K_STATE: u8 = 2;
+/// An invitation to a party, between two games (only its type is read here).
+pub const K_INVITE: u8 = 4;
 /// A party as its leader tells each member (relayed: the server reads it for dungeon instances),
 /// and a player leaving one.
 pub const K_PARTY: u8 = 6;
@@ -69,6 +71,8 @@ pub const K_CLASS: u8 = 61;
 /// (category u8, id u16, n u8)...]`; their game's answer `[63, ticket u16, result u8 (0 done, 1 they
 /// don't carry it, 2 no room in the bag, 3 busy), slots short u8]`. (62 is the Archipelago branch's.)
 pub const K_EXCHANGE: u8 = 63;
+/// Whom the player blocked (safety.rs; 62 and 64 are other branches').
+pub const K_BLOCKED: u8 = 65;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
 pub const K_GIVE_ITEM: u8 = 35;

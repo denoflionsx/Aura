@@ -15,6 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: on Linux and Android, the game crashed at startup in languages other than English.
 - New: after a volume's credits, stay in it or go on to the next. A save that stayed asks again when loaded.
 - Fixed: a member whose party leader was in another volume saw two Chaos Gates, and crashed on logging out.
+- New: block or report a player from the chat or the Online window. Chat, mail and the board ask you to accept terms of use once.
 
 ## 2026-12-22
 - Server scripts: questions with up to 24 choices, conversations that wait for answers, item exchanges, and items by name.

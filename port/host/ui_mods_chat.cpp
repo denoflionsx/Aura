@@ -5,6 +5,7 @@
 // on the player's Enter or click). Off the online branch there's no chat: `chat` is nil.
 #include "host/ui_mods_internal.h"
 
+#include <algorithm>
 #include <cstring>
 
 #if __has_include("net/online.h")
@@ -25,6 +26,9 @@ bool chat_request_open();
 void chat_close();
 void chat_keep_open();
 void chat_replace();
+namespace online_ui {
+bool terms_ok();
+}
 } // namespace host::overlay
 
 namespace host::ui_mods {
@@ -154,6 +158,9 @@ int l_say(lua_State* L)
     if (!why && party && !online::party().in) {
         why = "not in a party";
     }
+    if (!why && t[0] != '/' && !overlay::online_ui::terms_ok()) { // (they're shown now)
+        why = "terms";
+    }
     if (!why) {
         m.gesture = false; // (one line an action)
         if (party) {
@@ -206,6 +213,9 @@ int l_tell(lua_State* L)
         ok = t[i] >= 0x20 && t[i] < 0x7f;
     }
     const char* why = !ok ? "not a chat line" : !online::started() ? "offline" : !m.gesture ? "no click" : nullptr;
+    if (!why && !overlay::online_ui::terms_ok()) {
+        why = "terms";
+    }
     if (!why) {
         m.gesture = false; // (one line an action)
         why = online::tell(name, std::string(t, len));
@@ -221,12 +231,50 @@ int l_tell(lua_State* L)
     return 1;
 }
 
+// chat.block(name), chat.unblock(name), chat.report(name, why) --> ok [, reason]: what the overlay's
+// windows do about a player, on the player's own action (a click, Enter), once. The server answers
+// in the chat's log. why: printable ASCII, cut to what fits a line.
+int safety_call(lua_State* L, int what)
+{
+    Mod& m = mod_of(L);
+    std::string name = luaL_checkstring(L, 1), text = what == 2 ? luaL_checkstring(L, 2) : "";
+    auto plain = [](const std::string& s) { return std::all_of(s.begin(), s.end(), [](char c) { return c >= 0x20 && c < 0x7f; }); };
+    const char* why = name.empty() || name.size() > 32 || !plain(name) || name.find('"') != std::string::npos ? "no such player"
+        : what == 2 && (text.empty() || !plain(text)) ? "say why" : !online::moderated() ? "offline" : !m.gesture ? "no click" : nullptr;
+    if (!why) {
+        m.gesture = false; // (one an action)
+        what == 0 ? online::block(name) : what == 1 ? online::unblock(name) : online::report(name, text);
+    }
+    lua_pushboolean(L, why == nullptr);
+    if (why) {
+        lua_pushstring(L, why);
+        return 2;
+    }
+    return 1;
+}
+int l_block(lua_State* L) { return safety_call(L, 0); }
+int l_unblock(lua_State* L) { return safety_call(L, 1); }
+int l_report(lua_State* L) { return safety_call(L, 2); }
+
+// chat.blocked() --> { name, ... }: whom the player blocked on this server.
+int l_blocked(lua_State* L)
+{
+    lua_newtable(L);
+    int n = 0;
+    for (const std::string& b : online::blocked()) {
+        lua_pushstring(L, b.c_str());
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+}
+
 } // namespace
 
 void open_chat(lua_State* L)
 {
     static const luaL_Reg fns[] = { { "active", l_active }, { "is_open", l_is_open }, { "just_opened", l_just_opened }, { "open", l_open }, { "close", l_close },
-        { "log", l_log }, { "say", l_say }, { "tell", l_tell }, { "channels", l_channels }, { "replace", l_replace }, { nullptr, nullptr } };
+        { "log", l_log }, { "say", l_say }, { "tell", l_tell }, { "channels", l_channels }, { "replace", l_replace },
+        { "block", l_block }, { "unblock", l_unblock }, { "report", l_report }, { "blocked", l_blocked }, { nullptr, nullptr } };
     luaL_newlib(L, fns);
     lua_setglobal(L, "chat");
 }

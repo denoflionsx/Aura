@@ -13,6 +13,7 @@ mod panel;
 mod proto;
 mod qr;
 mod roles;
+mod safety;
 mod saves;
 mod share;
 mod store;
@@ -659,6 +660,9 @@ struct Server {
     /// Which role each staff command needs, and who is muted (roles.rs).
     permits: roles::Permits,
     muted: roles::Muted,
+    /// Whom players blocked, and what was said lately, for reports (safety.rs).
+    blocks: safety::Blocks,
+    lately: safety::Lately,
 }
 
 fn element(elm: &[i32; 16]) -> Element {
@@ -1025,6 +1029,7 @@ impl Server {
                 let told = self.conns.remove(&peer).and_then(|c| c.told_discord);
                 self.told_left(told);
                 self.muted.forget(peer);
+                self.safety_left(peer);
                 let before: BTreeMap<Peer, Peer> = self.conns.keys().map(|&p| (p, self.leader_of(p))).collect();
                 let moved = self.drop_from_parties(peer);
                 for p in moved {
@@ -1278,13 +1283,14 @@ impl Server {
                             log("board: a post couldn't be kept");
                         }
                         self.bbs.push((id, data.clone()));
+                        self.heard_post(peer, &data);
                         if self.bbs.len() > BBS_KEEP {
                             self.bbs.remove(0);
                         }
                         {
                             // a post to the server (a newcomer's catch-up, or a server-run session's every
                             // post): everyone else; a broadcast: those who don't see the poster
-                            let others: Vec<Peer> = self.conns.keys().copied().filter(|&p| p != peer && (to == HOST || self.host.local_id(p, peer).is_none())).collect();
+                            let others: Vec<Peer> = self.conns.keys().copied().filter(|&p| p != peer && (to == HOST || self.host.local_id(p, peer).is_none()) && !self.blocks.stops(peer, p)).collect();
                             for o in others {
                                 self.send(o, &data, true);
                             }
@@ -2078,7 +2084,8 @@ impl Server {
         let (Some(text), Some(c)) = (proto::chat_text(data), self.conns.get(&peer)) else { return };
         let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
         let m = proto::said_by(proto::K_SAID, c.player, &name, &text, c.role.wire());
-        self.said_to(&m, |s, p| p != peer && s.host.local_id(p, peer).is_none());
+        self.said_to(&m, |s, p| p != peer && s.host.local_id(p, peer).is_none() && !s.blocks.stops(peer, p));
+        self.heard_from(peer, "all", None, &text);
         self.bridge.said(&name, &text);
     }
 
@@ -2100,7 +2107,14 @@ impl Server {
         let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
         let (from, role) = (c.player, c.role.wire());
         match self.by_player(player) {
-            Some(p) => self.send(p, &proto::said_by(proto::K_TELL_TO, from, &name, &text, role), true),
+            Some(p) => {
+                if !self.blocks.stops(peer, p) { // (blocked: they aren't told)
+                    self.send(p, &proto::said_by(proto::K_TELL_TO, from, &name, &text, role), true);
+                    let mut d = vec![proto::K_TELL];
+                    d.extend_from_slice(text.as_bytes());
+                    self.heard_between(peer, p, &d);
+                }
+            }
             None => self.send(peer, &proto::said(proto::K_TELL_TO, 0, "", "not here"), true),
         }
     }
@@ -2112,17 +2126,25 @@ impl Server {
         let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
         let Some((player, m)) = proto::mail_to_mail(data, &name) else { return };
         if let Some(p) = self.by_player(player) {
-            self.send(p, &m, true);
+            if !self.blocks.stops(peer, p) {
+                self.send(p, &m, true);
+                self.heard_between(peer, p, &m);
+            }
         } else if let Some(key) = (player < 0x8000_0000).then(|| self.store.player_key(player)).flatten() {
+            if self.blocked_off(&key, peer) {
+                return;
+            }
             if self.store.add_mail(&key, &m, MAIL_KEEP).is_err() {
                 log("mail: one couldn't be kept");
             }
+            self.heard_mail(peer, accounts::split_key(&key).0.to_string(), &m);
         } else {
             self.send(peer, &proto::said(proto::K_TELL_TO, 0, "", "no such player"), true);
         }
     }
 
     fn relayed(&mut self, peer: Peer, to: Peer, data: &[u8]) {
+        self.heard_between(peer, to, data);
         let before: BTreeMap<Peer, Peer> = self.conns.keys().map(|&p| (p, self.leader_of(p))).collect();
         match data[0] {
             proto::K_PARTY => {
@@ -3114,6 +3136,10 @@ impl Server {
         let muted = roles::Muted::default();
         let (hush, permits) = (muted.clone(), args.permits.clone());
         host.relay_filter = Box::new(move |from, _, ch, d| ch != APP_CHANNEL || !d.first().is_some_and(|&t| t == proto::K_SERVER || t == proto::K_SERVE || t == proto::K_INFO || t == proto::K_STAFF || t == proto::K_MOVE) && hush.lets_through(from, d));
+        // (nor does anyone get a blocked player's words)
+        let blocks = safety::Blocks::default();
+        let unheard = blocks.clone();
+        host.reaches = Box::new(move |from, to, ch, d| ch != APP_CHANNEL || unheard.lets_through(from, to, d));
         host.id_fields = Box::new(proto::peer_fields);
         host.views_set_only = true; // (the server picks every player's view: none before it has)
         host.thinnable = Box::new(|ch, d| ch == APP_CHANNEL && d.first() == Some(&proto::K_STATE));
@@ -3172,6 +3198,8 @@ impl Server {
             panel: None,
             permits,
             muted,
+            blocks,
+            lately: safety::Lately::default(),
         })
     }
 }

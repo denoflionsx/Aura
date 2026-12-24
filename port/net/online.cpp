@@ -23,6 +23,7 @@
 #include <array>
 #include <random>
 #include <map>
+#include <set>
 #include <mutex>
 #include <condition_variable>
 #include <thread>
@@ -335,6 +336,22 @@ std::string g_last_sent_to; // the last kTellTo or kMailTo's name, for its failu
 // server's count: it lets no player send one.
 constexpr uint8_t kStaff = 58;
 constexpr uint8_t kMove = 59;
+// From an mmo server: whom our player blocked. [kBlocked, n u8, n of (name str8, k u8, k of (their
+// characters' names) str8)].
+constexpr uint8_t kBlocked = 65;
+std::vector<std::string> g_blocked;      // the names they were blocked by
+std::set<std::string> g_blocked_names;   // every name of theirs, in lower case
+std::string lower_case(std::string s)
+{
+    for (char& c : s) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    return s;
+}
+bool is_blocked(const std::string& name)
+{
+    return !g_blocked_names.empty() && g_blocked_names.count(lower_case(name)) != 0;
+}
 constexpr uint8_t kPartyChat = 42; // a line to the party: as kTell, to each member (the host relays it as any message to one peer)
 // kFieldKinds (the mmo-server branch, docs/mmo-server.md): a player to the server owning its field,
 // on starting to follow it: the enemy kinds this field loaded (only those can be shown here), so the
@@ -1372,6 +1389,34 @@ void on_message(const net::Event& e)
         }
         return;
     }
+    if (e.data[0] == kBlocked) {
+        if (e.peer != net::kHost || !g_session || !g_session->server_run()) {
+            return;
+        }
+        size_t at = 1;
+        auto byte = [&]() -> size_t { return at < e.data.size() ? e.data[at++] : 0; };
+        auto name = [&]() {
+            size_t n = std::min(byte(), e.data.size() - std::min(at, e.data.size()));
+            std::string s(e.data.begin() + std::min(at, e.data.size()), e.data.begin() + std::min(at, e.data.size()) + n);
+            at += n;
+            return clean(s);
+        };
+        g_blocked.clear();
+        g_blocked_names.clear();
+        for (size_t n = byte(); n > 0; n--) {
+            std::string s = name();
+            if (!s.empty()) {
+                g_blocked.push_back(s);
+                g_blocked_names.insert(lower_case(s));
+            }
+            for (size_t k = byte(); k > 0; k--) {
+                g_blocked_names.insert(lower_case(name()));
+            }
+        }
+        g_blocked_names.erase("");
+        ps2_log("[online] blocked players: %d", (int)g_blocked.size());
+        return;
+    }
     if ((e.data[0] == kSaid || e.data[0] == kTellTo) && e.peer == net::kHost && g_session && g_session->server_run()) {
         // (from the server, about someone maybe out of view: no Remote for them)
         size_t at = 5;
@@ -2334,6 +2379,8 @@ static void end_session()
     looks::reset();
     g_remotes.clear();
     g_known_players.clear();
+    g_blocked.clear();
+    g_blocked_names.clear();
     g_server_name.clear();
     g_self_staff = 0;
     g_move_pending = false;
@@ -4349,7 +4396,13 @@ std::vector<BbsPost> bbs_posts()
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
     load_bbs();
-    return g_bbs;
+    std::vector<BbsPost> out;
+    for (const BbsPost& p : g_bbs) {
+        if (!is_blocked(p.author)) {
+            out.push_back(p);
+        }
+    }
+    return out;
 }
 
 void mark_bbs_read(int index)
@@ -4357,9 +4410,15 @@ void mark_bbs_read(int index)
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
     load_bbs();
-    if (index >= 0 && index < (int)g_bbs.size() && !g_bbs[index].read) {
-        g_bbs[index].read = true;
-        save_bbs();
+    for (BbsPost& p : g_bbs) { // (index: among those bbs_posts gives)
+        if (is_blocked(p.author) || index-- != 0) {
+            continue;
+        }
+        if (!p.read) {
+            p.read = true;
+            save_bbs();
+        }
+        return;
     }
 }
 
@@ -4392,7 +4451,91 @@ std::vector<ChatLine> chat_log()
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_mutex);
-    return std::vector<ChatLine>(g_chat.begin(), g_chat.end());
+    std::vector<ChatLine> out;
+    for (const ChatLine& l : g_chat) {
+        if (l.self || !is_blocked(l.name)) {
+            out.push_back(l);
+        }
+    }
+    return out;
+}
+
+bool moderated()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_session && g_session->server_run();
+}
+
+bool block(const std::string& name)
+{
+    if (!moderated() || name.empty()) {
+        return false;
+    }
+    say("/block \"" + name + "\"", false);
+    return true;
+}
+
+bool unblock(const std::string& name)
+{
+    if (!moderated() || name.empty()) {
+        return false;
+    }
+    say("/unblock \"" + name + "\"", false);
+    return true;
+}
+
+size_t report_room(const std::string& name)
+{
+    const size_t head = std::strlen("/report \"\" ") + name.size();
+    return head < kChatMax ? kChatMax - head : 0;
+}
+
+bool report(const std::string& name, const std::string& why)
+{
+    if (!moderated() || name.empty() || why.empty()) {
+        return false;
+    }
+    say("/report \"" + name + "\" " + why.substr(0, report_room(name)), false);
+    return true;
+}
+
+std::vector<std::string> blocked()
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_blocked;
+}
+
+// Raised when the terms change in what they ask of players: they're shown once more.
+constexpr int kTerms = 1;
+const char* const kTermsFile = "imoq_terms.txt";
+std::atomic<int> g_terms { -1 }; // the accepted terms, -1 not read yet
+
+bool terms_accepted()
+{
+    if (g_terms < 0) {
+        int v = 0;
+        if (std::FILE* f = std::fopen(kTermsFile, "r")) {
+            if (std::fscanf(f, "%d", &v) != 1) {
+                v = 0;
+            }
+            std::fclose(f);
+        }
+        g_terms = std::max(v, 0);
+    }
+    return g_terms >= kTerms;
+}
+
+void accept_terms()
+{
+    g_terms = kTerms;
+    if (std::FILE* f = std::fopen(kTermsFile, "w")) {
+        std::fprintf(f, "%d\n", kTerms);
+        std::fclose(f);
+    }
+    else {
+        ps2_log("[online] can't write %s: the terms are asked again next time", kTermsFile);
+    }
 }
 
 bool take_bubble(int* peer, std::string* text)

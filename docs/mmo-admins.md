@@ -14,6 +14,7 @@ Contents:
 - [Browser players (WebSocket)](#browser-players-websocket)
 - [The console](#the-console)
 - [Staff: moderators, game masters, admins](#staff-moderators-game-masters-admins)
+- [Blocked players and reports](#blocked-players-and-reports)
 - [The admin panel](#the-admin-panel)
 - [Characters, saves and backups](#characters-saves-and-backups)
 - [Metrics and logs](#metrics-and-logs)
@@ -282,12 +283,12 @@ role Orca player        (takes it away)
 
 | Role | Its commands (each also has those above it here) |
 |---|---|
-| `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes`, `unlink WHO` (from their [Discord account](#linked-accounts)) |
+| `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes`, `reports [NUMBER [done]]` ([below](#blocked-players-and-reports)), `unlink WHO` (from their [Discord account](#linked-accounts)) |
 | `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
 | `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `update auto`, `cancel` |
 
-- `/help` lists a player's own commands; `/help mute` says how one is used. A player without a
-  role is told there's no such command.
+- `/help` lists a player's own commands; `/help mute` says how one is used. Every player has
+  `/block`, `/unblock`, `/blocks` and `/report`. Without a role, the staff's are no command.
 - WHO is a character's whole name (spaces are fine), on or not; or a number from `players`.
 - TIME is `30m`, `2h`, `7d` or `forever`. Left out, a mute lasts 30 minutes and a ban until it's
   lifted.
@@ -320,13 +321,41 @@ To move commands between roles, name a role's whole list in the options file; it
 that role's usual one, and a command in no list is the console's:
 
 ```
-moderator-commands = players, warn, kick, mute, unmute, mutes, unlink, ban, unban, bans
+moderator-commands = players, warn, kick, mute, unmute, mutes, reports, unlink, ban, unban, bans
 gm-commands = say, item, give, chest, teleport, summon
 ```
 
 Roles need the server to keep characters (not `no-keep`). The role goes with the account's key:
 a GM should keep their `server-keys.txt` and link codes to themselves. If one gets out, take the role
 away, then `forget` the account.
+
+## Blocked players and reports
+
+Any player can block or report another: by their name in the chat, in the Online window (F4), or by
+typing it. Before their first chat line, mail or post, a player's game shows terms of use to accept.
+
+| A player types | |
+|---|---|
+| `/block NAME` | they get no more chat, private or party lines, mail, board posts or party invitations from that player, who isn't told |
+| `/unblock NAME`, `/blocks` | takes it back; lists whom they blocked |
+| `/report NAME WHY` | sends the staff a report |
+
+A block is the account's, for all of its characters and devices, and covers all of the other's. It
+hides words, not the character: they can still meet, fight and trade in a party. `[Discord] NAME`
+blocks and reports someone who writes from Discord.
+
+A report has the reason and what the player wrote in the last hour that the one reporting could read:
+lines to everyone, and those to them. It is the server's own copy, kept in memory only until someone
+reports. Staff with `reports` are told in the game when one comes in:
+
+- `/reports` lists those waiting, `/reports 12` shows one, `/reports 12 done` closes it.
+- The panel's **Reports** page shows them in full, with links to both accounts.
+- `staff-webhook` gets the two names and the number. The log gets the number only, as does the
+  console's `reports`: what was written stays out of both.
+- Nobody can read a report about themselves or someone of their rank or above. The panel shows all.
+
+A player can make five reports in ten minutes. Closed reports are deleted after 90 days. If you set
+`moderator-commands` yourself, add `reports` to it: otherwise only the panel shows them.
 
 ## The admin panel
 
@@ -350,6 +379,7 @@ on the server's machine only, or through an SSH tunnel to it. Everyone else sign
 | Accounts | accounts by character name or account, staff, banned, muted | change role, warn, kick, mute, ban, unlink from Discord, make a link code, forget devices, delete for good (offline) |
 | A character | level, class, GP, equipment, bag, key items, story | give an item (online); rename, roll back to a backup, delete (offline) |
 | Deleted characters | the last 30 days' | restore |
+| Reports | what players [reported](#blocked-players-and-reports) | close |
 | Staff record | what staff did, in chat and here | |
 | Admins (with the key only) | who has a login | invite, start over, remove |
 
@@ -597,7 +627,7 @@ updates: 5dbccfe available, running 0382f54. Run update to install Aura-server-5
    at once). `cancel` takes it back.
 4. The new files go in place, the data folder is backed up, and the server stops cleanly and starts
    again with the options it had. Players join again; they need the same version, so they may
-   have to update their game first (its PC Settings, Updates).
+   have to update their game first (its Aura Settings, Updates).
 
 `imoq_mmo.ini`, `mmo-data/`, `server-content/`, `mods/`, `base.zip` and the logs stay as they are. If
 the files can't be put in place, the old ones are put back and the server goes on.
@@ -639,7 +669,7 @@ first update manually if the current package predates `built.txt`.
   and `ws-port` is free. Set `no-websocket = true` to disable browser connections.
 - **`panel: none: can't listen on ...`**: something else has `panel-port`: choose another.
 - **Players are turned away with "different game version"**: their game and the server aren't the same
-  version. Update whichever is older (`update` here; their PC Settings, Updates).
+  version. Update whichever is older (`update` here; their Aura Settings, Updates).
 - **Players are turned away with "different game data"** (not offered the mods): sharing is off, a mod
   can't be sent (the log says why as the server starts), or they play in a browser, which can't take
   mods. They run other mods (or another game

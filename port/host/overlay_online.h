@@ -5,6 +5,7 @@
 #include "net/online.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace host::overlay::online_ui {
@@ -38,6 +39,15 @@ void draw_loot(const std::vector<online::LootOffer>& offers);
 uint16_t loot_pad(uint16_t buttons);
 void draw_lobby(bool ended);
 void draw_online();
+// The terms of use, asked before the first chat, mail or post (open_chat and the others ask), then
+// what was asked for opens. And a report about a player.
+bool terms_ok(); // accepted; if not, they're shown
+bool terms_asking();
+void draw_terms();
+void open_report(const std::string& name);
+bool report_asking();
+void close_report();
+void draw_report();
 // The connection's state, always on screen while it matters (not only in the F4 window): a banner
 // while the server has gone quiet, a panel when the session ends, then an "Offline" badge.
 bool connection_notice_update();
