@@ -54,7 +54,7 @@ enum When {
 pub struct Updates {
     /// This program, as it was started (a running program's own path follows a rename on Linux).
     program: PathBuf,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     url: String,
     ca: Option<PathBuf>,
     /// Looks by itself / installs by itself.

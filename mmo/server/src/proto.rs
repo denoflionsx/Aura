@@ -71,7 +71,34 @@ pub const K_CLASS: u8 = 61;
 /// (category u8, id u16, n u8)...]`; their game's answer `[63, ticket u16, result u8 (0 done, 1 they
 /// don't carry it, 2 no room in the bag, 3 busy), slots short u8]`. (62 is the Archipelago branch's.)
 pub const K_EXCHANGE: u8 = 63;
-/// Whom the player blocked (safety.rs; 62 and 64 are other branches').
+/// kRandomizer (randomizer.rs; 62 is another branch's): the server to the player's game: [64, 0,
+/// on u8] report from now on, or no more; [64, 1, number u16, program str8, world str8, seed str8,
+/// slot str8, abilities u8] ask the player whether their save is bound to that, and what it starts
+/// with (1: the Data Drain); [64, 2, ...] a gift (`randomizer_gift`); [64, 3, colour u32, text str16]
+/// a line to show (colour 0: none, else 1 << 24 | RGB). Their game: [64, 0, ...] what
+/// `parse_randomizer_report` reads; [64, 1, number u16, answer u8] 0 no, 1 yes (and it's done), 2
+/// asking already; [64, 2, first u16, all u16, kills u8...] kills by monster number, from `first`;
+/// [64, 3, save u32, gift u32, why u8] a gift has no room yet: 1 in the storage, 2 in the bag.
+pub const K_RANDOMIZER: u8 = 64;
+pub const RANDOMIZER_ON: u8 = 0;
+pub const RANDOMIZER_ASK: u8 = 1;
+pub const RANDOMIZER_REPORT: u8 = 0;
+pub const RANDOMIZER_ANSWER: u8 = 1;
+pub const RANDOMIZER_KILLS: u8 = 2;
+pub const RANDOMIZER_GIFT: u8 = 2;
+pub const RANDOMIZER_LINE: u8 = 3;
+pub const RANDOMIZER_WAITING: u8 = 3;
+/// ... the rules to the game (`randomizer_rules`); from it, [64, 4, save u32, item u16, count u8]: a key
+/// item it tops up by the rules' `keep`.
+pub const RANDOMIZER_RULES: u8 = 4;
+pub const RANDOMIZER_KEPT: u8 = 4;
+/// ... the stock to the game (`randomizer_stock`); from it, [64, 5, first u16, all u16, each: traded u8,
+/// id str8]: the entries the save has bought (0) and traded for (1), from number `first` of `all`.
+pub const RANDOMIZER_STOCK: u8 = 5;
+pub const RANDOMIZER_TAKEN: u8 = 5;
+/// ... the members a save starts with (`randomizer_members`), ahead of the question that has them.
+pub const RANDOMIZER_MEMBERS: u8 = 6;
+/// Whom the player blocked (safety.rs).
 pub const K_BLOCKED: u8 = 65;
 pub const K_DIALOG_ANSWER: u8 = 33;
 pub const K_INVENTORY: u8 = 34;
@@ -842,6 +869,158 @@ pub enum Loot {
     Choice { id: u16, choice: u8 },
     /// They used the statue at `pos`, which gave these (category << 16 | id; up to 3).
     Statue { pos: [f32; 3], items: Vec<i32> },
+}
+
+/// [64, 0, save u32, place u8, server i8, level i16, class u8, gp i32, infection i16, applied u32,
+/// nine counters i32, character str8, world str8, seed str8, slot str8] (the names UTF-8).
+pub fn parse_randomizer_report(d: &[u8]) -> Option<crate::randomizer::Report> {
+    const NAMES: usize = 21 + 9 * 4;
+    if d.len() < NAMES {
+        return None;
+    }
+    let mut at = NAMES;
+    let mut name = || {
+        let n = *d.get(at)? as usize;
+        let text = d.get(at + 1..at + 1 + n)?;
+        at += 1 + n;
+        Some(String::from_utf8_lossy(text).into_owned())
+    };
+    Some(crate::randomizer::Report {
+        name: name()?,
+        bound: [name()?, name()?, name()?],
+        save: u32_at(d, 2),
+        place: d[6],
+        server: d[7] as i8,
+        level: i16_at(d, 8) as i16,
+        class: d[10],
+        gp: i32_at(d, 11),
+        infection: i16_at(d, 15) as i16,
+        applied: u32_at(d, 17),
+        counters: std::array::from_fn(|i| i32_at(d, 21 + i * 4)),
+    })
+}
+
+/// The first monster's number, how many there are, and the kills of those from it on.
+pub fn parse_randomizer_kills(d: &[u8]) -> Option<(usize, usize, &[u8])> {
+    let head = d.get(2..6)?;
+    let (first, all) = (u16::from_le_bytes([head[0], head[1]]) as usize, u16::from_le_bytes([head[2], head[3]]) as usize);
+    let part = &d[6..];
+    (all <= 4096 && first + part.len() <= all).then_some((first, all, part))
+}
+
+/// `skip`, the story steps done from the start: [group u16, how many u8, each one's bit u8] each.
+pub fn randomizer_ask(number: u16, names: &[&str], abilities: u8, skip: &[(i32, Vec<u8>)]) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_ASK];
+    m.extend_from_slice(&number.to_le_bytes());
+    for n in names {
+        m.push(n.len() as u8);
+        m.extend_from_slice(n.as_bytes());
+    }
+    m.push(abilities);
+    for (group, bits) in skip {
+        m.extend_from_slice(&(*group as u16).to_le_bytes());
+        m.push(bits.len() as u8);
+        m.extend_from_slice(bits);
+    }
+    m
+}
+
+/// [64, 6, the question's number u16, how many u8, each: member id u8, level u8 (0: as it is), head,
+/// body, arms, legs and weapon i16 (-1: as it is)].
+pub fn randomizer_members(number: u16, members: &[crate::randomizer::Member]) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_MEMBERS];
+    m.extend_from_slice(&number.to_le_bytes());
+    m.push(members.len() as u8);
+    for x in members {
+        m.extend_from_slice(&[x.id, x.level]);
+        x.gear.iter().for_each(|g| m.extend_from_slice(&g.to_le_bytes()));
+    }
+    m
+}
+
+/// [64, 4, save u32, which there are u8 (1 servers, 2 members, 4 areas, 8 Ryu Books, 16 class, 32 mail
+/// read), servers u8, books u8, class u8, members u32, counters paused u16, areas' count u16, each
+/// u16, key items' count u8, each: id u16, count u8].
+pub fn randomizer_rules(save: u32, r: &crate::randomizer::Rules) -> Vec<u8> {
+    let has = [r.servers.is_some(), r.members.is_some(), r.areas.is_some(), r.books.is_some(), r.class.is_some(), r.read_mail];
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_RULES];
+    m.extend_from_slice(&save.to_le_bytes());
+    m.push(has.iter().enumerate().map(|(i, &h)| (h as u8) << i).sum());
+    m.extend_from_slice(&[r.servers.unwrap_or(0), r.books.unwrap_or(0), r.class.unwrap_or(0)]);
+    m.extend_from_slice(&r.members.unwrap_or(0).to_le_bytes());
+    m.extend_from_slice(&r.paused.to_le_bytes());
+    let areas = r.areas.as_deref().unwrap_or_default();
+    m.extend_from_slice(&(areas.len() as u16).to_le_bytes());
+    m.extend(areas.iter().flat_map(|a| a.to_le_bytes()));
+    m.push(r.keep.len() as u8);
+    for (id, count) in &r.keep {
+        m.extend_from_slice(&id.to_le_bytes());
+        m.push(*count);
+    }
+    m
+}
+
+/// [64, 5, save u32, from u16, all u16, bytes...] each: the stock's bytes (`randomizer::stock_bytes`)
+/// from `from` on, of `all`.
+pub fn randomizer_stock(save: u32, bytes: &[u8]) -> Vec<Vec<u8>> {
+    const PART: usize = 1000;
+    let part = |(i, b): (usize, &[u8])| {
+        let mut m = vec![K_RANDOMIZER, RANDOMIZER_STOCK];
+        m.extend_from_slice(&save.to_le_bytes());
+        m.extend_from_slice(&((i * PART) as u16).to_le_bytes());
+        m.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+        m.extend_from_slice(b);
+        m
+    };
+    bytes.chunks(PART).enumerate().map(part).collect()
+}
+
+/// The first one's number, how many there are, and those from it on (traded for, not bought; its id).
+pub fn parse_randomizer_taken(d: &[u8]) -> Option<(usize, usize, Vec<(bool, String)>)> {
+    let head = d.get(2..6)?;
+    let (first, all) = (u16::from_le_bytes([head[0], head[1]]) as usize, u16::from_le_bytes([head[2], head[3]]) as usize);
+    let (mut at, mut out) = (6, Vec::new());
+    while at < d.len() {
+        let n = *d.get(at + 1)? as usize;
+        out.push((d[at] != 0, String::from_utf8_lossy(d.get(at + 2..at + 2 + n)?).into_owned()));
+        at += 2 + n;
+    }
+    (first + out.len() <= all).then_some((first, all, out))
+}
+
+/// [64, 2, save u32, number u32, kind u8, to u8 (1 the bag), category u8, id u16, count i32,
+/// colour u32, text str16]: gift `number` for that save (kind: `randomizer::Gives`' order).
+pub fn randomizer_gift(save: u32, number: u32, g: &crate::randomizer::Gift) -> Vec<u8> {
+    use crate::randomizer::Gives;
+    let (kind, bag, category, id, count) = match g.gives {
+        Gives::Nothing => (0, false, 0, 0, 0),
+        Gives::Item { item, count, bag } => (1, bag, item.0, item.1, count as i32),
+        Gives::KeyItem { id, count } => (2, false, 15, id, count as i32),
+        Gives::Area(code) => (3, false, 0, code, 1),
+        Gives::Infection(by) => (4, false, 0, 0, by),
+        Gives::Gp(n) => (5, false, 0, 0, n),
+        Gives::DataDrain => (6, false, 0, 0, 1),
+    };
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_GIFT];
+    m.extend_from_slice(&save.to_le_bytes());
+    m.extend_from_slice(&number.to_le_bytes());
+    m.extend_from_slice(&[kind, bag as u8, category]);
+    m.extend_from_slice(&id.to_le_bytes());
+    m.extend_from_slice(&count.to_le_bytes());
+    put_line(&mut m, &g.line);
+    m
+}
+
+pub fn randomizer_line(line: &crate::randomizer::Line) -> Vec<u8> {
+    let mut m = vec![K_RANDOMIZER, RANDOMIZER_LINE];
+    put_line(&mut m, line);
+    m
+}
+
+fn put_line(m: &mut Vec<u8>, line: &crate::randomizer::Line) {
+    m.extend_from_slice(&line.colour.map_or(0, |c| 1 << 24 | c).to_le_bytes());
+    m.extend_from_slice(&(line.text.len() as u16).to_le_bytes());
+    m.extend_from_slice(line.text.as_bytes());
 }
 
 fn str8(d: &[u8], at: usize) -> String {

@@ -17,6 +17,7 @@ typedef struct imoq_game_hooks {
     void (*appearance_poll)(void);
     void (*drain_poll)(void);
     void (*debug_items_poll)(void);
+    void (*randomizer_poll)(); // port/game/randomizer.cpp: what an outside program follows, in scenes too
     /* port/host/debug_overlay.cpp */
     void (*body_change)(int id);
     int (*body_change_pending)(void);
@@ -63,6 +64,7 @@ void imoq_party_poll(void);
 void imoq_appearance_poll(void);
 void imoq_drain_poll(void);
 void imoq_debug_items_poll(void);
+void imoq_randomizer_poll();
 void imoq_body_change(int id);
 int imoq_body_change_pending(void);
 void imoq_look_set(const int* look);

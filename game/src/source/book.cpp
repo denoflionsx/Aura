@@ -31,6 +31,7 @@ void PC_RefreshLayerScreens();
 #include "stdio.h"
 #include "string.h"
 #include "imoq/text.h"
+#include "../../../port/game/randomizer.h" // PC_Stock...: a randomizer's own entries
 
 // The book lists the first 76 characters of charData.
 constexpr int bookCharCount = 76;
@@ -270,7 +271,7 @@ static void SetCharInfo(CHARINFO* charinfo)
             imoq::CopyText(charinfo->name, hiddenName);
         }
 
-        list = saveData->GetSpcTradeList(i - 1);
+        list = PC_StockTrades(saveData->GetSpcTradeList(i - 1), 0, i);
         iln = 0;
         for (j = 0; j < std::ssize(charinfo->item); j++) {
             ClearItem(&charinfo->item[j]);
@@ -307,7 +308,7 @@ static void SetCharInfo(CHARINFO* charinfo)
             charinfo->tradeNum = 9999;
         }
 
-        list = saveData->GetNpcTradeList(i);
+        list = PC_StockTrades(saveData->GetNpcTradeList(i), 1, saveData->GetNpcTradeIndex(i));
         iln = 0;
         for (j = 0; j < std::ssize(charinfo->item); j++) {
             ClearItem(&charinfo->item[j]);
@@ -404,7 +405,7 @@ static void SetCharInfo(CHARINFO* charinfo)
             charinfo->tradeNum = 9999;
         }
 
-        list = saveData->GetNpcTradeList(id);
+        list = PC_StockTrades(saveData->GetNpcTradeList(id), 1, saveData->GetNpcTradeIndex(id));
         iln = 0;
         for (j = 0; j < std::ssize(charinfo->item); j++) {
             ClearItem(&charinfo->item[j]);

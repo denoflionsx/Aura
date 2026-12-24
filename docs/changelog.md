@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-24
+- New: a game you host can connect to an outside randomizer program (randomizer-api in imoq.ini; off by default).
+
 ## 2026-12-23
 - Fixed: pressing the action button while a Fortune Wire was in use set off the trap or gave a second item.
 - Fixed: with Obsidian or Aero, Ryu Books opened behind the menu and couldn't be closed.

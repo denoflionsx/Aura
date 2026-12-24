@@ -31,6 +31,8 @@
 #include "pc_desktop.h" // (The World's sign-in)
 int PC_QuickWorldTake(); // port/game/quickstart.cpp: the quick start came by the desktop for The World's sign-in
 void PC_QuickEnterWorld(); // ... and goes on into its town
+int PC_RandomizerLogin(); // port/game/randomizer.cpp: a randomizer's question before the login
+int PC_RandomizerLoginEnd();
 void PC_WorldLeft(); // port/game/net_saves.cpp: a server's character put away once its session ends
 static int pc_quick_world; // (The World opened for it)
 

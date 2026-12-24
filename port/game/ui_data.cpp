@@ -10,6 +10,7 @@
 #include "source/skilltbl.h"
 #include "string.h"
 #include "../ps2/ui_state.h"
+#include "randomizer.h"
 
 ccEquipmentParam* PC_AddedWeapon(int category, int id); // port/game/weapons.cpp: a mod's, or "Missing weapon"
 
@@ -89,6 +90,12 @@ extern "C" int imoq_ui_enemy_info_get(int id, imoq_ui_enemy_info* out)
 
 extern "C" int imoq_ui_item_info_get(int category, int id, imoq_ui_item_info* out)
 {
+    if (out && category == kStockCategory) { // (a randomizer's, in a shop or a trade)
+        memset(out, 0, sizeof *out);
+        out->equip_slot = out->job = out->skill = -1;
+        out->skills[0] = out->skills[1] = out->skills[2] = -1;
+        return PC_StockInfo(id, out->name, sizeof out->name, out->description[0], sizeof out->description[0], &out->price);
+    }
     if (!out || id < 0 || (id >= table_size(category) && !PC_AddedWeapon(category, id))) {
         return 0;
     }

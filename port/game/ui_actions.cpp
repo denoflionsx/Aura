@@ -11,6 +11,7 @@
 //   gate_town  the gate's warp to another server's root town (PC_UiGateTown: Other Servers' own)
 // The host (port/host/ui_mods_menu.cpp) has checked the player's click and what it could from the
 // snapshot; everything is checked again here, against the game as it is now.
+#include "randomizer.h"
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/constants.h"
 #include "source/itemtbl.h"
@@ -389,9 +390,14 @@ void buy(imoq_ui_action* a)
         fail(a, "not sold here");
         return;
     }
+    const bool stock = a->category == kStockCategory; // (a randomizer's: there's one, and he gets nothing by it)
+    if (stock && a->count > 1) {
+        fail(a, "not that many");
+        return;
+    }
     int has = saveData->GetItemNum(0, a->category, a->id);
     long long price = (long long)a->count * ccGetItemPrice(a->category, a->id);
-    if (has + a->count > 99 || (saveData->GetItemSlot(0) < 0 && has <= 0)) {
+    if (!stock && (has + a->count > 99 || (saveData->GetItemSlot(0) < 0 && has <= 0))) {
         fail(a, "full");
         return;
     }
@@ -400,7 +406,12 @@ void buy(imoq_ui_action* a)
         return;
     }
     plw.pw->base->gold = (int)(plw.pw->base->gold - price); // (SetGold: never above the cap here)
-    saveData->AddItem(0, a->category, a->id, a->count);
+    if (stock) {
+        PC_StockTake(a->id);
+    }
+    else {
+        saveData->AddItem(0, a->category, a->id, a->count);
+    }
     ccSeOn(18);
     a->ok = 1;
 }
@@ -507,13 +518,13 @@ const char* key_item_choose(int id)
         return "menu not open";
     }
     std::span<char> keys = saveData->KeyItems();
-    if (id < 0 || id >= static_cast<int>(keys.size()) || keys[id] <= 0) {
+    if (id < 0 || id >= static_cast<int>(keys.size()) || PC_RuleKeyItem(id, keys[id]) <= 0) {
         return "Kite has none";
     }
     const int p = ccGetKeyItemPage(id);
     int row = 0; // (its place on the page: the page lists by id)
     for (int k = 0; k < id; k++) {
-        if (keys[k] > 0 && ccGetKeyItemPage(k) == p) {
+        if (PC_RuleKeyItem(k, keys[k]) > 0 && ccGetKeyItemPage(k) == p) {
             row++;
         }
     }
