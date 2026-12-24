@@ -1,7 +1,7 @@
 {
   "name": "Obsidian",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "needs": 4,
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "A randomizer's entries in shops and trades show under their own names, one of each. Ryu Books open and close properly: the windows step aside for the book. The menus reworked: one frame for all of them, lists with the details beside them, questions in the footer, and a pad or the keyboard works every window. Orca's tutorial is played in those windows, with what he asks for lit."
+  "notes": "A randomizer's entries in shops and trades show under their own names, one of each. Chat: block or report a player from their line or the list of who's online. Ryu Books open and close properly: the windows step aside for the book. The menus reworked: one frame for all of them, lists with the details beside them, questions in the footer, and a pad or the keyboard works every window. Orca's tutorial is played in those windows, with what he asks for lit."
 }

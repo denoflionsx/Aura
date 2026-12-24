@@ -193,6 +193,9 @@ void draw_look()
 // Online session (F4): who is connected (port/net/online.cpp).
 // Chat (T): a line to send to the other players, and the last lines said. Shown while typing and
 // for a while after a line arrives. The keyboard drives nothing in the game meanwhile.
+void show_terms();
+void draw_safety();
+void player_menu(const std::string& name);
 bool g_chat_open = false;
 bool g_chat_focus = false;   // the box has just opened: focus it, dropping the "t" that opened it
 bool g_chat_replaced; // a UI mod draws the chat window this frame (chat.replace)
@@ -224,6 +227,19 @@ void close_chat()
     input::block_keyboard(false);
 }
 
+// What a player can do about another: their name in the chat, clicked.
+void player_menu(const std::string& name)
+{
+    ImGui::TextDisabled("%s", name.c_str());
+    if (ImGui::MenuItem(TR("safety.block", "Block"))) {
+        online::block(name);
+    }
+    if (ImGui::MenuItem(TR("safety.report", "Report..."))) {
+        close_chat();
+        open_report(name);
+    }
+}
+
 // The top left corner (the party's panels are along the bottom left, the map top
 // right), below the co-op label if it shows (top: where that ends).
 void draw_chat(float top)
@@ -244,6 +260,7 @@ void draw_chat(float top)
         std::vector<online::ChatLine> log = online::chat_log();
         const size_t shown = g_chat_open ? 16 : 6; // (open: room for a server command's answer)
         size_t from = log.size() > shown ? log.size() - shown : 0;
+        const bool players = g_chat_open && online::moderated();
         for (size_t i = from; i < log.size(); i++) {
             ImVec4 c = log[i].tell ? ImVec4(0.95f, 0.6f, 1.0f, 1.0f) : log[i].self ? ImVec4(0.6f, 0.85f, 1.0f, 1.0f) : ImVec4(1.0f, 0.9f, 0.6f, 1.0f);
             if (log[i].tell) { // (a private line: who it's to, or from)
@@ -262,6 +279,20 @@ void draw_chat(float top)
             else { // ("[Party]" or "[All]": request 42)
                 bool party = log[i].channel == "party";
                 ImGui::TextColored(party ? ImVec4(0.55f, 1.0f, 0.6f, 1.0f) : log[i].staff ? ImVec4(1.0f, 0.95f, 0.2f, 1.0f) : c, "[%s] %s%s:", party ? TR("windows.party", "Party") : TR("windows.all", "All"), online::staff_tag(log[i].staff), log[i].name.c_str());
+            }
+            if (players && !log[i].self && log[i].name != "*") {
+                ImGui::PushID((int)log[i].seq);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+                if (ImGui::IsItemClicked()) {
+                    ImGui::OpenPopup("##player");
+                }
+                if (ImGui::BeginPopup("##player")) {
+                    player_menu(log[i].name);
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
             }
             ImGui::SameLine();
             ImGui::TextWrapped("%s", log[i].text.c_str());
@@ -775,6 +806,56 @@ void draw_lobby(bool ended)
     }
 }
 
+// Players out of view, those blocked, and the terms (in the online window).
+void draw_safety()
+{
+    if (!ImGui::CollapsingHeader(TR("safety.header", "Block or report###safety"))) {
+        return;
+    }
+    static std::string chosen;
+    std::vector<std::string> known = online::known_players();
+    if (std::find(known.begin(), known.end(), chosen) == known.end()) {
+        chosen.clear();
+    }
+    ImGui::SetNextItemWidth(px(160.0f));
+    if (ImGui::BeginCombo("##known", chosen.empty() ? TR("safety.not_nearby", "A player not nearby") : chosen.c_str())) {
+        for (const std::string& k : known) {
+            if (ImGui::Selectable(k.c_str(), k == chosen)) {
+                chosen = k;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PushID("known");
+    ImGui::BeginDisabled(chosen.empty());
+    ImGui::SameLine();
+    if (ImGui::Button(TR("safety.block", "Block"))) {
+        online::block(chosen);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button(TR("safety.report", "Report..."))) {
+        open_report(chosen);
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    std::vector<std::string> blocked = online::blocked();
+    if (blocked.empty()) {
+        ImGui::TextDisabled("%s", TR("safety.none_blocked", "You haven't blocked anyone."));
+    }
+    for (const std::string& b : blocked) {
+        ImGui::PushID(b.c_str());
+        if (ImGui::SmallButton(TR("safety.unblock", "Unblock"))) {
+            online::unblock(b);
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(b.c_str());
+        ImGui::PopID();
+    }
+    if (ImGui::Button(TR("safety.read_terms", "Terms of use"))) {
+        show_terms();
+    }
+}
+
 void draw_online()
 {
     ImGui::SetNextWindowSize(ImVec2(px(380), px(260)), ImGuiCond_FirstUseEver);
@@ -920,6 +1001,19 @@ void draw_online()
                     ImGui::TextDisabled(TR("windows.as_not_in_the_world_yet", "    as %s, not in the world yet"), body);
                 }
             }
+            if (online::moderated()) { // (on a line of their own: the one above is full)
+                ImGui::PushID(p.id);
+                ImGui::Indent(px(28.0f));
+                if (ImGui::SmallButton(TR("safety.block", "Block"))) {
+                    online::block(pname);
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton(TR("safety.report", "Report..."))) {
+                    open_report(pname);
+                }
+                ImGui::Unindent(px(28.0f));
+                ImGui::PopID();
+            }
             // Their shared look (port/net/looks.cpp): what it is and whether it's in use here.
             for (const online::looks::PeerView& lv : looks.peers) {
                 if (lv.peer != p.id) {
@@ -932,6 +1026,9 @@ void draw_online()
                     ImGui::TextDisabled(TR("windows.voice", "    voice: %s"), lv.voice.c_str());
                 }
             }
+        }
+        if (online::moderated()) {
+            draw_safety();
         }
         // Ours: what our mods' look of our character gives the others, or why it can't.
         if (ImGui::CollapsingHeader(TR("windows.shared_looks", "Shared looks###sharedlooks"))) {
@@ -954,9 +1051,194 @@ void draw_online()
     ImGui::End();
 }
 
+namespace {
+enum class After { Nothing, Chat, Mail, Board };
+bool g_terms_open = false;
+After g_terms_after = After::Nothing; // what opens once they're accepted
+std::string g_report_name;            // whom the report window is about ("" closed)
+int g_report_why = 0;
+bool g_report_block = true;
+char g_report_note[online::kChatMax + 1];
+
+bool ask_terms(After then)
+{
+    if (online::terms_accepted()) {
+        return false;
+    }
+    g_terms_open = true;
+    g_terms_after = then;
+    return true;
+}
+
+// A window in the middle of the picture for a question.
+bool begin_question(const char* id, float width)
+{
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    host::picture_window_rect(&rx, &ry, &rw, &rh);
+    ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(rw * 0.96f, rh * 0.96f)); // (a small screen: it scrolls)
+    ImGui::SetNextWindowBgAlpha(0.95f);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.75f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+    bool shown = ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse
+        | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PushTextWrapPos(std::min(px(width), rw * 0.88f));
+    return shown;
+}
+
+void end_question()
+{
+    ImGui::PopTextWrapPos();
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
+void question_title(const char* s)
+{
+    ImGui::SetWindowFontScale(1.25f);
+    ImGui::TextWrapped("%s", s);
+    ImGui::SetWindowFontScale(1.0f);
+}
+} // namespace
+
+bool terms_ok()
+{
+    return !ask_terms(After::Nothing);
+}
+
+void show_terms()
+{
+    g_terms_open = true;
+    g_terms_after = After::Nothing;
+}
+
+bool terms_asking()
+{
+    return g_terms_open;
+}
+
+void draw_terms()
+{
+    if (!g_terms_open) {
+        return;
+    }
+    const bool accepted = online::terms_accepted(); // (read again, from the online window)
+    bool yes = false, no = false;
+    if (begin_question("##terms", 460)) {
+        question_title(TR("terms.title", "Terms of use for chat"));
+        ImGui::TextWrapped("%s", TR("terms.intro", "Chat, private messages, mail, board posts, character names and shared looks reach other players. When you use them:"));
+        const char* const rules[] = {
+            TR("terms.harassment", "Don't harass, threaten or bully anyone, and don't post hate about who people are."),
+            TR("terms.sexual", "Don't post sexual content. Anything that sexualizes or endangers children is forbidden."),
+            TR("terms.violence", "Don't encourage violence, self-harm or anything illegal."),
+            TR("terms.private", "Don't share other people's private information, spam, scam, or pretend to be someone else or the staff."),
+        };
+        for (const char* r : rules) {
+            ImGui::Bullet();
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s", r);
+        }
+        ImGui::TextWrapped("%s", TR("terms.staff", "A server's staff can mute, remove or ban players who break these terms."));
+        ImGui::TextWrapped("%s", TR("terms.report", "You can block or report any player: click their name in the chat, or open Online (F4). A report sends the staff what that player wrote to everyone and to you in the last hour."));
+        ImGui::Spacing();
+        if (accepted) {
+            no = ImGui::Button(TR("terms.close", "Close###no"));
+        }
+        else {
+            yes = ImGui::Button(TR("terms.accept", "I accept###yes"));
+            ImGui::SameLine();
+            no = ImGui::Button(TR("terms.not_now", "Not now###no"));
+        }
+    }
+    end_question();
+    if (!yes && !no) {
+        return;
+    }
+    g_terms_open = false;
+    const After then = g_terms_after;
+    g_terms_after = After::Nothing;
+    if (yes) {
+        online::accept_terms();
+        if (online::started()) {
+            then == After::Chat ? open_chat() : then == After::Mail ? open_mail() : then == After::Board ? open_bbs() : (void)0;
+        }
+    }
+}
+
+void open_report(const std::string& name)
+{
+    ImGui::GetIO().ClearEventsQueue(); // (as the chat box)
+    ImGui::GetIO().ClearInputKeys();
+    g_report_name = name;
+    g_report_why = 0;
+    g_report_block = true;
+    g_report_note[0] = 0;
+    input::block_keyboard(true);
+}
+
+bool report_asking()
+{
+    return !g_report_name.empty();
+}
+
+void close_report()
+{
+    if (report_asking()) {
+        g_report_name.clear();
+        input::block_keyboard(false);
+    }
+}
+
+void draw_report()
+{
+    if (!report_asking()) {
+        return;
+    }
+    if (!online::moderated()) { // (the session ended)
+        close_report();
+        return;
+    }
+    // (the staff read the reasons in English, whatever language the player has)
+    static const char* const kWhy[] = { "harassment", "hate", "sexual", "violence", "spam", "name/look", "other" };
+    const char* const why[] = { TR("safety.why_harassment", "Harassment or threats"), TR("safety.why_hate", "Hate"), TR("safety.why_sexual", "Sexual content"),
+        TR("safety.why_violence", "Violence or self-harm"), TR("safety.why_spam", "Spam or scams"), TR("safety.why_name", "Their name or look"), TR("safety.why_other", "Something else") };
+    bool send = false, cancel = false;
+    if (begin_question("##report", 380)) {
+        question_title(PC_LocFormat(TR("safety.report_title", "Report {0}"), { g_report_name }).c_str());
+        for (int i = 0; i < 7; i++) {
+            ImGui::RadioButton(why[i], &g_report_why, i);
+        }
+        const size_t head = std::strlen(kWhy[g_report_why]) + 2, room = online::report_room(g_report_name);
+        ImGui::SetNextItemWidth(px(340.0f));
+        ImGui::InputTextWithHint("##note", TR("safety.note", "What happened? (you can leave this empty)"), g_report_note, std::min(sizeof g_report_note, room > head ? room - head + 1 : 1));
+        ImGui::Checkbox(TR("safety.also_block", "Block them too"), &g_report_block);
+        ImGui::TextWrapped("%s", TR("safety.what_goes", "The staff also get what they wrote to everyone and to you in the last hour."));
+        ImGui::Spacing();
+        send = ImGui::Button(TR("safety.send", "Send report###send"));
+        ImGui::SameLine();
+        cancel = ImGui::Button(TR("join.cancel", "Cancel###cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+    }
+    end_question();
+    if (send) {
+        const std::string name = g_report_name;
+        online::report(name, std::string(kWhy[g_report_why]) + (g_report_note[0] ? std::string(": ") + g_report_note : std::string()));
+        if (g_report_block) {
+            online::block(name);
+        }
+    }
+    if (send || cancel) {
+        close_report();
+    }
+}
+
 // Mail and board posts take the keyboard while they are open (as the chat box).
 void open_mail()
 {
+    if (ask_terms(After::Mail)) {
+        return;
+    }
     ImGui::GetIO().ClearEventsQueue(); // as the chat box: no stale keys typed in
     ImGui::GetIO().ClearInputKeys();
     g_mail_visible = true;
@@ -966,6 +1248,9 @@ void open_mail()
 
 void open_bbs()
 {
+    if (ask_terms(After::Board)) {
+        return;
+    }
     ImGui::GetIO().ClearEventsQueue();
     ImGui::GetIO().ClearInputKeys();
     g_bbs_visible = true;
@@ -975,6 +1260,9 @@ void open_bbs()
 
 void open_chat()
 {
+    if (ask_terms(After::Chat)) {
+        return;
+    }
     // Chat: the keyboard types into the box until it closes. ImGui sees every event but only
     // runs while a window shows, so drop what piled up meanwhile (an Enter there, the game's
     // Start, would send an empty line and close the box at once).

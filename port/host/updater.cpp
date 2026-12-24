@@ -488,8 +488,20 @@ State state()
     return g_state;
 }
 
+bool From_Store()
+{
+#ifdef IMOQ_ANDROID_APP
+    return android_from_store();
+#else
+    return false;
+#endif
+}
+
 bool Check_At_Start()
 {
+    if (From_Store()) {
+        return false;
+    }
     const auto value = lower(config::get("update-check"));
     return value != "false" && value != "off" && value != "no" && value != "0";
 }
@@ -522,8 +534,8 @@ void download()
 {
 #ifdef IMOQ_ANDROID_APP
     // An app can't replace itself: the browser downloads the package, and Android installs it.
-    std::string url;
-    {
+    std::string url = "https://play.google.com/store/apps/details?id=online.dothack.aura";
+    if (!From_Store()) {
         std::lock_guard lock(g_mutex);
         if (g_url.empty() || (g_state.phase != Phase::Available && g_state.phase != Phase::Failed)) {
             return;

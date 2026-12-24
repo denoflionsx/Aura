@@ -236,6 +236,8 @@ impl Store {
             for t in ["roles", "mutes"].into_iter().chain(["devices", "discord_links"].into_iter().filter(|_| !banned)) {
                 tx.execute(&format!("DELETE FROM {t} WHERE account = ?1"), [account])?;
             }
+            tx.execute("DELETE FROM blocks WHERE account = ?1 OR blocked = ?1", [account])?;
+            tx.execute("DELETE FROM reports WHERE by = ?1 OR account = ?1", [account])?;
             tx.commit()
         };
         done().map_err(err)?;
@@ -418,6 +420,7 @@ impl Server {
                 c.account = Some(a);
                 c.device = device;
                 self.refresh_mute(peer);
+                self.refresh_blocks(peer);
                 self.send_slots(peer, "");
             }
             Err(e) => {
@@ -523,6 +526,7 @@ impl Server {
                 self.discord_codes.forget(old);
                 let link = self.store.discord_of(old);
                 let role = self.store.joined(old, to);
+                self.store.blocks_joined(old, to);
                 self.discord_gone(link); // (that account had one already)
                 if role > roles::Role::Player {
                     log(&format!("staff: account {} was {role:?}: that role ends with it", short(old)));
@@ -537,6 +541,10 @@ impl Server {
                     if p != peer {
                         self.send_slots(p, "Another device was linked");
                     }
+                }
+                let all: Vec<Peer> = self.conns.keys().copied().collect(); // (whoever blocked the old one)
+                for p in all {
+                    self.refresh_blocks(p);
                 }
                 "Linked: your characters".into()
             }

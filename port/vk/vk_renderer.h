@@ -82,6 +82,7 @@ public:
     // overlay. As the map's, the image lives as long as the renderer; heads_drawn: since when (the
     // frame count) each slot was last drawn, 0 never.
     static constexpr uint32_t kHeadSize = 256, kHeadSlots = 4;
+    uint32_t head_size() const { return head_size_; } // (kHeadSize; larger for IMOQ_TEST_WEAPON_VIEW's pictures)
     VkImageView heads_view() const { return heads_color_1x_.view; }
     unsigned long long heads_frame() const { return heads_frame_; }
     unsigned long long head_drawn(int slot) const { return slot >= 0 && slot < static_cast<int>(kHeadSlots) ? head_drawn_[slot] : 0; }
@@ -248,6 +249,7 @@ private:
     bool map_drawn_ = false;
     RenderTarget heads_color_1x_, heads_color_msaa_, heads_depth_, heads_depth_1x_; // (heads_color_1x_ kept across scene rebuilds)
     VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
+    uint32_t head_size_ = kHeadSize;
     unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
     bool heads_kept_ = false; // the heads picture's targets hold the last pass's slots (loaded, not cleared)
     VkFramebuffer fb_dof_copy_ = VK_NULL_HANDLE, fb_dof_coc_ = VK_NULL_HANDLE, fb_dof_bokeh_ = VK_NULL_HANDLE;

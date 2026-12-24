@@ -10,7 +10,9 @@
 -- "from". In a party, a picker beside the box sends to All or Party (chat.channels, chat.say's
 -- channel; "/p text" and "/s text" too), and party lines are green, marked [Party].
 -- Beside the box, how many players are online, and who on hover (game.players).
--- API: chat.log/say/tell/channels/open/close/replace/just_opened, on("chat"), ui.set_clipboard,
+-- A player's line also has Block and Report; the count of who's online opens the players' window:
+-- Tell, Block and Report for each, and whom you blocked, with Unblock.
+-- API: chat.log/say/tell/channels/open/close/replace/just_opened/block/unblock/report/blocked, on("chat"), ui.set_clipboard,
 -- ui.open_url, game.players. A server's staff have their tag before the name ([GM]: a line's and a
 -- player's staff).
 
@@ -20,6 +22,30 @@ local text = ""
 local last_line = -100
 local picked = nil -- the line picked (its seq)
 local channel = "all" -- where the box sends
+local players_open = false
+local report = nil -- the report being written: { name, why, note }
+
+-- What the staff read (in English, as the overlay's own report window sends) and what the player sees.
+local WHY = {
+  { "harassment", "Harassment or threats" }, { "hate", "Hate" }, { "sexual", "Sexual content" }, { "violence", "Violence or self-harm" },
+  { "spam", "Spam or scams" }, { "name/look", "Their name or look" }, { "other", "Something else" },
+}
+local FAILED = { offline = "not on this server", ["no such player"] = "no such player", ["say why"] = "plain letters only", ["no click"] = "try again" }
+
+local function done(what, ok, why)
+  if not ok then O.toast(what .. ": " .. (FAILED[why] or why or "it didn't go"), O.C.bad) end
+  return ok
+end
+
+local function block(name)
+  if done("Block", chat.block(name)) then O.toast("Blocked " .. name, O.C.good) end
+end
+
+local function blocked_names()
+  local set, list = {}, chat.blocked and chat.blocked() or {}
+  for _, n in ipairs(list) do set[n:lower()] = true end
+  return list, set
+end
 
 -- An mmo server's staff, as the game's own window tags them (a line's and a player's staff).
 local STAFF = { moderator = "[MOD] ", gm = "[GM] ", admin = "[ADMIN] " }
@@ -31,6 +57,79 @@ on("chat", function(line)
   last_line = ui.time()
   if not line.self then O.toast((line.tell and (tagged(line) .. " tells you") or tagged(line)) .. ": " .. line.text, line.tell and 0xffe89cff or O.C.text, "data_party") end
 end)
+
+-- The players' window: everyone online, and whom you blocked.
+local function players_window()
+  local title = "Obsidian: players"
+  local cx, cy = O.at(0.5, 0.45)
+  ui.set_next_window_pos(cx, cy, "appearing", 0.5, 0.5)
+  ui.set_next_window_size(400 * O.k(title), 300 * O.k(title), "first")
+  if O.begin(title, { no_title = true, no_saved = true }, nil, 12) then
+    ui.text_colored(settings.accent, "Players online")
+    ui.same_line()
+    if ui.small_button("Close") then players_open = false end
+    ui.separator()
+    local list, set = blocked_names()
+    local rows = 0
+    for i, p in ipairs(game.players or {}) do
+      if p.name and p.name ~= "" then
+        rows = rows + 1
+        ui.push_id(i)
+        ui.text(tagged(p))
+        ui.same_line()
+        ui.text_disabled("Lv " .. p.level .. " " .. p.job_name)
+        ui.same_line()
+        if ui.small_button("Tell") then text = "/tell " .. p.name .. " " end
+        if not set[p.name:lower()] then
+          ui.same_line()
+          if ui.small_button("Block") then block(p.name) end
+        end
+        ui.same_line()
+        if ui.small_button("Report...") then report = { name = p.name, why = 1, note = "" } end
+        ui.pop_id()
+      end
+    end
+    if rows == 0 then ui.text_disabled("No one else is online.") end
+    ui.separator()
+    ui.text_colored(settings.accent, "Blocked")
+    for i, n in ipairs(list) do
+      ui.push_id(1000 + i)
+      ui.text(n)
+      ui.same_line()
+      if ui.small_button("Unblock") and done("Unblock", chat.unblock(n)) then O.toast("Unblocked " .. n, O.C.good) end
+      ui.pop_id()
+    end
+    if #list == 0 then ui.text_disabled("No one.") end
+  end
+  O.finish()
+end
+
+local function report_window()
+  local title = "Obsidian: report"
+  local cx, cy = O.at(0.5, 0.45)
+  ui.set_next_window_pos(cx, cy, "always", 0.5, 0.5)
+  if O.begin(title, { no_title = true, auto_resize = true, no_saved = true }, nil, 12) then
+    local s = O.s
+    ui.text_colored(settings.accent, "Report " .. report.name)
+    for i, w in ipairs(WHY) do
+      if ui.radio_button(w[2], report.why == i) then report.why = i end
+    end
+    -- ("/report NAME why: note" is one chat line of 70)
+    local room = 70 - #"/report " - #report.name - 1 - #WHY[report.why][1] - 2
+    ui.set_next_item_width(340 * s)
+    local _
+    _, report.note = ui.input_text("##note", report.note, math.max(1, room), { hint = "What happened? (you can leave this empty)" })
+    ui.text_disabled("The staff also get what they wrote to everyone")
+    ui.text_disabled("and to you in the last hour.")
+    if O.button("##send", "Send report", 120 * s, 26 * s, true) then
+      local why = WHY[report.why][1]
+      if done("Report", chat.report(report.name, report.note ~= "" and why .. ": " .. report.note or why)) then report = nil end
+    end
+    ui.same_line()
+    if O.button("##cancel", "Cancel", 90 * s, 26 * s) then report = nil end
+  end
+  O.finish()
+end
 
 on("frame", function()
   if not settings.chat or not chat.active() or not O.in_world() then return end
@@ -44,9 +143,7 @@ on("frame", function()
     local s = O.k("Obsidian: chat box")
     ui.set_next_window_pos(x, y, "always", 0, 1)
     if O.begin("Obsidian: chat box", { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
-      if ui.selectable("Click or press T to chat") and not chat.open() then
-        O.toast("The chat can't open now", O.C.bad)
-      end
+      if ui.selectable("Click or press T to chat") then chat.open() end -- (or the terms of use, the first time)
     end
     O.finish()
     y = y - 30 * s
@@ -59,7 +156,7 @@ on("frame", function()
   if O.begin(title, { no_title = true, no_scrollbar = true, no_inputs = not open, no_saved = true }) then
     local s = O.s
     local log = chat.log()
-    ui.begin_child("##lines", 0, open and -28 * s or 0)
+    ui.begin_child("##lines", 0, open and (picked and -47 or -28) * s or 0)
     -- The newest lines that fit (there's no scrolling to the bottom: the window shows the last few).
     local picked_line = nil
     for i = math.max(1, #log - 7), #log do
@@ -110,12 +207,23 @@ on("frame", function()
         ui.same_line()
         if ui.small_button("Tell " .. other) then text = "/tell " .. other .. " "; picked = nil end
       end
+      if other and not l.self and chat.block then
+        ui.same_line()
+        if ui.small_button("Block") then block(other); picked = nil end
+        if ui.is_item_hovered() then ui.tooltip("No more chat, tells, mail or invitations from " .. other .. ". They aren't told.") end
+        ui.same_line()
+        if ui.small_button("Report...") then report = { name = other, why = 1, note = "" }; picked = nil end
+      end
     end
     if open then
       -- Who's online (game.players): a count, and each player's level, class and place on hover.
       local players = game.players or {}
-      if #players > 0 then
-        ui.text_disabled(#players .. " online")
+      if #players > 0 or #blocked_names() > 0 then -- (whom you blocked stays in reach with no one else on)
+        if chat.block then
+          if ui.small_button(#players .. " online") then players_open = not players_open end
+        else
+          ui.text_disabled(#players .. " online")
+        end
         if ui.is_item_hovered() then
           local rows = {}
           for _, p in ipairs(players) do
@@ -144,21 +252,25 @@ on("frame", function()
         local p_text = text:match("^/p (.+)$")
         local s_text = text:match("^/s (.+)$")
         local keep = { keep_open = true } -- (the box takes the keyboard back for the next line)
-        local ok = false
+        local ok, terms = false, false -- (terms: the overlay asks about the terms of use first)
         if to and chat.tell then -- ("/tell name text": a private line)
           local why
           ok, why = chat.tell(to, said, keep)
-          if not ok then O.toast("Tell: " .. why, O.C.bad) end
+          terms = why == "terms"
+          if not ok and not terms then O.toast("Tell: " .. why, O.C.bad) end
         elseif text ~= "" then
-          local ch = p_text and "party" or s_text and "all" or channel
+          local ch = text:match("^/%a%a") and "all" or p_text and "party" or s_text and "all" or channel
           local why
           ok, why = chat.say(p_text or s_text or text, ch, keep)
-          if not ok then O.toast("Chat: " .. (why or "only plain text, up to 70 characters"), O.C.bad) end
+          terms = why == "terms"
+          if not ok and not terms then O.toast("Chat: " .. (why or "only plain text, up to 70 characters"), O.C.bad) end
         end
-        text = ""
+        if not terms then text = "" end -- (else kept, to send once they're accepted)
         if not ok then chat.close() end -- (an empty Enter, or a line that couldn't go)
       end
     end
   end
   O.finish()
+  if not open then report = nil; return end -- (they need the keyboard and the mouse the open chat has)
+  if report then report_window() elseif players_open then players_window() end
 end)
