@@ -1,108 +1,132 @@
-# Aura randomizer API: draft spec
+# Aura randomizer API
 
-**Status:** draft 1, 2026-12-22. Nothing here is built. Names, numbers and message shapes can still change.
+Use Aura's randomizer API to track a player's progress, send gifts, and control which servers, areas, and party
+members are available. Your client exchanges JSON messages with Aura over a WebSocket. Once the player binds a
+save to your seed, Aura sends a full snapshot followed by updates. You don't need to poll the game or read its memory.
 
-This API lets an outside program, such as an Archipelago client, follow a player's progress in Aura and change
-what they have. The program connects to Aura's server (`imoq_mmo`) over a WebSocket and talks JSON.
+This guide covers API version 1. Field names and message formats may change before release.
 
-The first user is [Archipelago-Infection](https://github.com/isaiahfuller/Archipelago-Infection), whose client
-reads and writes PlayStation 2 memory through PCSX2's PINE. With this API it would keep its world, options, logic,
-location IDs and Archipelago connection. Only its game layer (`DotHackInterface.py`) needs a second version.
+- [Enabling the API](#enabling-the-api)
+- [Example client](#example-client)
+- [Connection](#connection) (`hello`, `welcome`, `save`)
+- [Binding a save](#binding-a-save) (`bind`, `bound`)
+- [State](#state) (`state`, `changed`)
+- [Sending gifts](#sending-gifts) (`give`, `given`, `waiting`)
+- [Rules](#rules) (`rules`)
+- [Shops and trades](#shops-and-trades) (`stock`)
+- [Messages](#messages) (`message`)
+- [Errors](#errors)
+- [Names and numbers](#names-and-numbers)
+- [Porting a PlayStation 2 client](#porting-a-playstation-2-client)
 
-## Goals
+## Enabling the API
 
-- Everything that client reads or writes today has a named equivalent (see [Mapping](#mapping-from-archipelago-infection)).
-- No memory addresses, and no polling: full state on connecting, then changes.
-- A lost connection, a restart or an older save never loses or doubles an item.
-- Works the same on a hosted session, alone or in a party, and on a dedicated server.
+To enable the API, add this line to `imoq.ini` and host a session on your PC.
 
-**Not goals:** running a world without an outside client, or general remote control of the game.
+```ini
+randomizer-api = on
+```
 
-## Terms
+Run your client on the host PC and connect to `ws://127.0.0.1:47271/randomizer`. To use a different port, replace
+`on` with a number from 1024 to 65535 and use that port in the URL.
 
-- **Client:** the outside program.
-- **Player:** the person whose save the client works with. A client has exactly one.
-- **Binding:** the link between a save and one randomizer seed. It is kept in the save.
-- **Event group and step:** Aura's own numbers for story progress. Defeating Skeith is group 31, step 0.
+- Only the host's save is accessible through the API, even when friends join the session.
+- For solo play, set `lobby = none` in `imoq.ini` to keep the hosted session off the public list.
+- The API is unavailable offline, on dedicated servers, in browsers, and on mobile devices.
+- If the connection fails, check `hosting/server.log` for the WebSocket URL or an error such as a port already in use.
 
-## Turning it on
+Aura rejects WebSocket requests that include an `Origin` header, which prevents web pages from connecting. The `Host`
+header must specify `localhost` or a loopback address such as `127.0.0.1`. Python's `websockets` library works with
+its default settings.
 
-| Where | Setting | Default |
-|---|---|---|
-| `imoq.ini` (hosting) | `randomizer-api = on`, or a port number | off |
-| `imoq_mmo` | `--randomizer-api PORT`, `--randomizer-bind IPv4` | off, 127.0.0.1 |
+## Example client
 
-- The proposed port is 47271 (TCP), at `ws://127.0.0.1:47271/randomizer`.
-- If the port is taken, the server logs it and runs without the API.
-- Hosting starts a server on the player's PC, and the game passes the setting to it. To play alone, host and play
-  there by yourself; `lobby = none` in `imoq.ini` keeps the session off the public list. Play offline has no server,
-  so the API isn't there.
-- A browser or phone player can use it only through a dedicated server, because neither runs a server of its own.
+This Python client prints each message it receives and requests a binding if the save is unbound. It sends one
+Health Drink as the first gift when the save matches the example seed and `applied` is 0.
 
-## Security
+Try this example with a test save. **The binding becomes permanent when the player saves the game.**
 
-A web page can open a WebSocket to a program on the visitor's own PC, so listening on 127.0.0.1 isn't enough
-protection by itself.
+```python
+import asyncio, json
+import websockets
 
-1. Refuse any request with an `Origin` header. Browsers always send one; Python's `websockets`, which Archipelago
-   uses, doesn't unless asked.
-2. Refuse a `Host` that isn't a loopback name or address, unless the owner set another bind address.
-3. On a server that isn't the player's own, require a **token**. The game shows it in PC Settings; it belongs to one
-   character and the player can replace it. It goes in `hello`, never in the URL, and is never logged.
-4. Beyond this PC, require `wss://` through the owner's proxy, as for browser players.
-5. The game asks the player before a save is bound (see [Binding](#binding)).
+async def main():
+    async with websockets.connect("ws://127.0.0.1:47271/randomizer") as ws:
+        async def send(**message):
+            await ws.send(json.dumps(message))
 
-**The client can give its player any item.** A dedicated server's owner must turn the API on knowingly, and the
-admin docs must say so.
+        await send(type="hello", api=1, client="My client 1.0", world="My world", seed="1234", slot="Kite")
+        async for raw in ws:
+            m = json.loads(raw)
+            print(m)
+            if m["type"] in ("welcome", "save") and m["save"]["status"] == "unbound":
+                await send(type="bind", id=1)
+            elif m["type"] == "state" and m["applied"] == 0:
+                await send(type="give", id=2, first=0, gifts=[
+                    {"item": {"name": "Health Drink"}, "text": "Received Health Drink"}])
+
+asyncio.run(main())
+```
+
+An Archipelago client also needs to track locations and deliver items as they arrive.
+
+1. Send `hello`. If `welcome` or a later `save` reports `unbound`, send `bind`.
+2. On each `state`, check which locations the player has completed. Send your `rules` and `stock`, then send any
+   outstanding gifts starting at index `applied`.
+3. On each `changed`, update your copy of the state and recheck the affected locations.
+4. Whenever Archipelago sends an item, send it to Aura with `give` using the next gift index.
 
 ## Connection
 
-- One JSON object per text message, 64 KB at most. Ping and pong are WebSocket's own.
-- Every message has a `type`. A client message may have an `id` (integer); replies to it carry `re` with that number.
-- Both sides ignore fields and types they don't know. New optional fields don't change the API number; anything that
-  breaks a client does.
-- One client per player. A new connection with the same binding replaces the old one, which closes with code 4001.
+- Send one JSON object per WebSocket text message, up to 64 KiB.
+- Every message has a `type`. You can include an integer `id` in a request. Aura echoes it as `re` in direct replies.
+- Ignore unfamiliar fields and message types so your client can handle additions to API version 1. Aura does the
+  same except when validating [starting conditions](#starting-conditions).
+- Only one client can be active at a time. When a new client sends a valid `hello`, Aura closes the previous
+  connection with code 4001.
 
-```text
-client                          server
-  hello                 ->
-                        <-      welcome
-  bind (first time)     ->
-                        <-      bound      (the player said yes)
-                        <-      state
-  rules                 ->
-  give                  ->
-                        <-      given
-                        <-      changed ... for as long as it runs
-```
-
-### `hello` and `welcome`
+### `hello`
 
 ```json
 {"type": "hello", "api": 1, "client": "Archipelago-Infection 0.2.0",
- "world": ".hack//IMOQ", "seed": "48213377", "slot": "Kite", "token": null}
+ "world": ".hack//IMOQ", "seed": "48213377", "slot": "Kite"}
 ```
+
+Send `hello` as your first message within 20 seconds of connecting. Set `api` to `1`. The player sees the name in
+`client` when Aura asks to bind the save. Aura uses `world`, `seed`, and `slot` together to identify the binding.
+Each of these four strings must be 1 to 64 bytes long in UTF-8.
+
+If the API version or any of the four strings is invalid, Aura sends an `error` and closes the connection with code 1008.
+
+### `welcome`
 
 ```json
 {"type": "welcome", "api": 1, "aura": "2026-12-22",
  "save": {"status": "unbound", "character": "Kite", "volume": 1},
- "features": ["state", "give", "message", "rules", "shops", "trades"]}
+ "features": ["state", "give", "message", "rules", "shops", "trades", "members"]}
 ```
 
-`features` lists what this build supports, so a client can say what is missing instead of failing halfway.
+Aura waits up to two seconds for the game to report the active save before replying with `welcome`.
+Check `features` to see what this build supports. The `give` feature includes `start.abilities`, `rules` includes
+`start.skip`, and `members` enables `start.members`. The `shops` and `trades` features cover the corresponding
+lists in `stock`.
 
-`save.status` is one of:
-
-| Status | Meaning |
+| `save.status` | Meaning |
 |---|---|
-| `none` | no save in play yet; a `save` message follows when there is |
-| `unbound` | a save that belongs to no seed |
-| `bound` | bound to this `world`, `seed` and `slot`; `state` follows at once |
-| `other` | bound to another seed: nothing is reported or changed |
+| `none` | Aura has no active save yet. Wait for the player to select The World. |
+| `unbound` | The save has no binding. Send `bind` to request one. |
+| `bound` | The save matches your `world`, `seed`, and `slot`. Aura sends `state` next. |
+| `other` | At least one of `world`, `seed`, or `slot` differs. Your client can't read or change this save. |
 
-When the player loads another save, the server sends `{"type": "save", "save": {...}}` with its status.
+### `save`
 
-### Binding
+When the player loads another save or the save status changes, Aura sends a `save` message. Its `save` object has
+the same format as in `welcome`. If the status is `bound`, a full `state` follows.
+
+## Binding a save
+
+When `save.status` is `unbound`, send `bind` to request access to the save. After binding, only clients with the
+same `world`, `seed`, and `slot` can read the player's progress or change the save through the API.
 
 ```json
 {"type": "bind", "id": 1, "start": {
@@ -112,18 +136,41 @@ When the player loads another save, the server sends `{"type": "save", "save": {
 }}
 ```
 
-1. The game asks the player: *Play this save with Archipelago-Infection?* A refusal answers with error `declined`.
-2. `start` is applied once, with the binding, and never again.
-3. The server answers `{"type": "bound", "re": 1}` and then sends `state`.
+Aura asks the player to confirm the binding. If they accept, Aura replies with `{"type": "bound", "re": 1}` and
+then sends `state`. If they decline, Aura returns the `declined` error.
 
-`skip` marks story steps as done without playing them or giving what they would give. `members` sets levels and gear,
-for the world's Equal Start option. Everything in `start` is optional.
+- When the player selects The World on the in-game desktop, Aura waits for your client before the first story scene.
+  If the player continues without a client, they can still confirm a binding later in town.
+- If the player accepts on the desktop, expect two `state` messages. The first has `place.area` set to `desktop`.
+  The second arrives when Kite logs in.
+- The player must save the game to keep the binding. Loading a copy from before the binding restores the unbound save.
 
-A binding can't be undone in that save. Playing without the randomizer means using another save.
+### Starting conditions
+
+Use the optional `start` object to set starting conditions. Aura applies them once, when the player accepts the
+binding. You can omit any field. If an option is invalid or unsupported, Aura rejects the entire request before
+prompting the player.
+
+| `start` | Effect |
+|---|---|
+| `skip` | Marks story steps as complete without playing the scenes or granting their rewards. Each entry is a pair `[group, [steps]]` using the flag numbers in [`events`](#state). |
+| `abilities` | Grants the listed abilities. Currently, only `data_drain` is supported. |
+| `members` | Sets party members' levels and equipment. |
+
+List each [party member](#names-and-numbers) at most once in `start.members`. Omitted levels and equipment slots
+stay unchanged.
+
+- Set `level` to a value from 1 to 99. The game calculates stats using its normal growth rates and resets EXP to
+  zero. Helba retains high HP and SP even at level 1.
+- For each `gear` slot (`head`, `body`, `arms`, `legs`, or `weapon`), supply an item ID from the corresponding
+  category. The member's class determines the weapon category. The game discards any equipment you replace.
+- Party members who haven't joined yet receive the next volume's default levels and equipment when that volume
+  begins.
 
 ## State
 
-`state` is sent after binding, on each connection and whenever a save is loaded. It is always complete.
+Aura sends a full `state` after binding, on each connection with a matching save, and whenever the player loads
+a matching save. Replace your local copy of the state each time.
 
 ```json
 {"type": "state",
@@ -132,41 +179,110 @@ A binding can't be undone in that save. Playing without the randomizer means usi
  "kite": {"level": 9, "class": "Twin Blade", "gp": 4210, "infection": 14},
  "counters": {"areas": 6, "portals": 31, "fields_cleared": 2, "dungeons_cleared": 3,
               "chests": 24, "breakables": 57, "symbols": 4, "statues": 3, "data_drains": 8},
- "events": {"14": [0, 1, 10], "31": []},
+ "events": {"14": [0, 1, 10]},
  "kills": {"0": 4, "1": 2},
- "areas_received": {"delta": [14, 15], "theta": []},
+ "areas_received": {"delta": [14, 15], "theta": [], "lambda": [], "sigma": [], "omega": []},
  "key_items": {"12": 1},
  "bought": ["MAWS1"],
  "traded": []}
 ```
 
-`changed` has the same fields, but only those that changed, each with its **new value** and not a difference. Within
-`events`, `kills` and `key_items` only the changed entries are sent; an entry that is gone is `null`. Other lists
-are sent whole.
+Between snapshots, Aura sends `changed` messages with **new values**. In this example, the chest count goes from
+24 to 25 and the player completes step 0 of event group 31. All other counters and event group 14 stay unchanged.
 
 ```json
 {"type": "changed", "counters": {"chests": 25}, "events": {"31": [0]}}
 ```
 
+Merge each object one entry at a time. Keep omitted entries, replace arrays in full, and remove entries set to
+`null`. For example, `"kills": {"3": null}` removes monster 3 from `kills`.
+
 | Field | Meaning |
 |---|---|
-| `applied` | how many of the client's gifts this save has (see [Giving](#giving)) |
-| `place.area` | `desktop`, `town`, `field`, `dungeon` or `none` |
-| `counters` | counted from the binding on, and not while paused by `rules`; the save's own totals aren't touched |
-| `events` | each event group's steps that are done |
-| `kills` | kills by monster number, for those above 0 |
-| `areas_received` | areas on each server's Word List, by area number, hidden ones included |
-| `bought`, `traded` | the client's own shop and trade entries the player has taken |
+| `applied` | Number of gifts this save has processed. Use it as the [next gift index](#sending-gifts) after a snapshot. |
+| `place.area` | Kite's location (`desktop`, `town`, `field`, `dungeon`, or `none`). |
+| `place.server` | The current server. Present only in a town, field, or dungeon. |
+| `kite` | Kite's level, class, GP, and infection percentage. |
+| `counters` | Totals since binding, excluding progress made while each counter was paused by [`rules`](#rules). |
+| `events` | List of active flags for each [story event group](#story-events). Aura omits groups with no flags set. |
+| `kills` | Kill count by monster ID. Aura omits zero counts. |
+| `key_items` | Quantity of each key item Kite owns, by item ID. Aura omits zero counts. |
+| `areas_received` | Area IDs on each server's Word List, including hidden areas. |
+| `bought`, `traded` | IDs of the [custom entries](#shops-and-trades) the player has bought or traded for. |
 
-- **Timing:** changes are sent within half a second. Several may come together.
-- **Older saves:** loading one sends `state` with lower numbers. The client keeps what it already told Archipelago, and
-  gives again from `applied`.
-- **Parties:** story steps count for a member while they play the leader's story. Each player's client
-  sees only its own player.
+In `events`, flags 0 through 61 represent the first 62 steps in a group. Flag 62 marks the group as complete,
+and flag 63 marks it as locked. Step numbering resumes at 64 for the 63rd step.
+
+Most changes arrive within half a second. Updates to `key_items` can take about five seconds. Aura may combine
+several changes in one message.
+
+Loading an older save can lower counts in `state`. Keep any locations you've already reported to Archipelago and
+resume sending gifts from the new `applied` value.
+
+In a party, `events` tracks the player's own story. Progress in the leader's story counts only when both players
+are at the same point in the story.
+
+## Sending gifts
+
+Keep one list of gifts for the player's slot in a seed. Number them from 0 in the order Archipelago sends them.
+In the snapshot above, `applied` is 12, so the save has processed gifts 0 through 11. Set `first` to 12 in your
+next `give` request.
+
+```json
+{"type": "give", "id": 8, "first": 12, "gifts": [
+  {"item": {"category": 10, "id": 0}, "count": 1, "to": "storage", "text": "Received Health Drink", "color": "#40E0E0"},
+  {"key_item": 12, "count": 1},
+  {"infection": -100},
+  {"none": true, "text": "Received Theta Server"}
+]}
+```
+
+Each gift must contain exactly one of the following fields.
+
+| Field | Effect |
+|---|---|
+| `item` | Gives an item by `category` and `id` or by name, as in `{"name": "Health Drink"}`. Set `to` to `storage` (default) or `bag`. |
+| `key_item` | Adds the specified key item by ID, up to 99 copies. |
+| `area` | Adds the area to its server's Word List and unlocks its three keywords. |
+| `infection` | Changes Kite's infection by the specified number of percentage points (−100 to 100). The result stays between 0% and 100%. |
+| `gp` | Adds 1 to 9,999,999 GP. Kite can hold up to 9,999,999 GP. |
+| `ability` | Grants an ability. Currently, only `data_drain` is supported. |
+| `none` | Reserves a gift index without granting anything. Use `{"none": true}` for an unlock handled by `rules`. |
+
+For `item` and `key_item`, `count` defaults to 1 and can range from 1 to 99. Six names in the game's tables refer
+to more than one item. For those items, use [`category`](#item-categories) and `id` to avoid an `unknown` error.
+
+Add `text` to display a message on delivery and `color` to set its color (`#RRGGBB`). Without `text`, Aura shows
+the in-game name for items and key items. Other gifts arrive silently.
+
+### Numbering and retries
+
+- Set `first` to the index of the first gift in the message. Aura skips gifts it has already processed or queued
+  on this connection.
+- If `first` skips an index, Aura returns a `gap` error. Retry with `first` set to the `want` value in the error.
+- **After every `state`, resend all gifts starting at `applied`.** This includes gifts you sent before a disconnect
+  or reload that the current save hasn't processed yet.
+- Aura can queue up to 4,096 gifts. If a batch would exceed that limit, Aura rejects the batch with `busy`.
+
+### Delivery
+
+Aura delivers gifts in order while Kite is in a town, field, or dungeon. Delivery pauses during menus, cutscenes,
+trades, and autosaves.
+
+- If the Health Drink won't fit, Aura notifies the player and sends
+  `{"type": "waiting", "gift": 12, "why": "storage_full"}` once. For items sent to the bag, the reason is
+  `bag_full`. Delivery pauses for this gift and all later gifts until the entire quantity fits. The bag and
+  storage can each hold up to 99 copies of an item.
+- Aura sends `given` as `applied` increases. For example, `{"type": "given", "applied": 14}` confirms that the
+  save has processed gifts through index 13. If the save has already processed the entire batch, Aura replies
+  immediately with the current count.
+- If an individual gift is invalid, Aura sends an `error` with its index in `gift`. The game grants nothing but
+  still displays any `text` and advances `applied` so later gifts can arrive.
 
 ## Rules
 
-What the world locks. The client sends the whole set whenever it changes; it replaces the last one.
+Send `rules` to control the player's choices and automate tasks such as reading mail. Each message replaces the
+entire set of rules, so include every rule you want to keep.
 
 ```json
 {"type": "rules", "id": 7,
@@ -179,67 +295,30 @@ What the world locks. The client sends the whole set whenever it changes; it rep
 
 | Field | Effect |
 |---|---|
-| `open.servers` | exactly these can be chosen at the Chaos Gate |
-| `open.members` | exactly these can be invited, whether or not the story gave their address |
-| `open.areas` | areas received but not listed here are hidden on the Word List; listing one doesn't give it |
-| `open.ryu_books` | exactly these are among the key items |
-| `counters_paused` | these don't count for now |
-| `class` | Kite's class; the change waits until he is in a town |
-| `read_mail` | new mail is marked as read |
-| `keep` | a key item is topped up to this count when it falls below |
+| `open.servers` | The player can select only these servers at the Chaos Gate. |
+| `open.members` | Only these members can be invited. The player can invite them before receiving their addresses in the story. |
+| `open.areas` | Filters the Word List to the listed area IDs (up to 400). Adding an ID here doesn't grant the area. Players can still reach hidden areas by entering known keywords. |
+| `open.ryu_books` | Only the listed Ryu Books (1 to 8) appear in Key Items and can be read. The `key_items` field still reports the books the save actually contains. |
+| `counters_paused` | Freezes the listed counters. When you resume a counter, it continues from its previous value. |
+| `class` | Changes Kite's class once he can move freely in town and has room in his bag for his current weapon and any armor the new class can't wear. |
+| `read_mail` | When `true`, the game automatically marks mail as read after a few seconds in The World. |
+| `keep` | Restores a key item to the specified minimum `count` within a few seconds. Set `count` to 1 through 99 (default 1). Limit of 32 key items. |
 
-- A part left out of `open` leaves that to the game.
-- **Rules are kept in the save.** They hold while the client is away, so closing it doesn't unlock anything.
-- **Rules limit the player's choices, not the story.** The save's own record of servers and members isn't changed, a
-  scene can still move Kite or bring in a member, and the story's conditions read the unlocked record. This differs
-  from the PINE client, which clears the real flags.
-- A lock never strands a player: a server or member already in use stays until they leave.
+Omit a list from `open` to let the game decide what's available. An empty list disables every choice in that
+category. For example, `"open": {"members": []}` prevents all invitations and leaves the other categories under
+the game's control. Omit `class` to let the game manage Kite's class.
 
-## Giving
+Changing the rules won't move Kite off his current server or remove anyone from his party. Story events can
+still move Kite or add a member, and the game evaluates story conditions independently of these restrictions.
 
-Gifts are one numbered list for the whole seed, in the order Archipelago sent them.
-
-```json
-{"type": "give", "id": 8, "first": 12, "gifts": [
-  {"item": {"category": 10, "id": 0}, "count": 1, "to": "storage", "text": "Received Health Drink", "color": "#40E0E0"},
-  {"key_item": 12, "count": 1},
-  {"infection": -100},
-  {"none": true, "text": "Received Theta Server"}
-]}
-```
-
-| Gift | Effect |
-|---|---|
-| `item` | `category` and `id` from the game's tables, or `"name": "Health Drink"`; `to` is `storage` (default) or `bag` |
-| `key_item` | adds to that key item's count |
-| `area` | adds an area to its server's Word List and its three words |
-| `infection` | changes Kite's infection by this much, never below 0 |
-| `gp` | adds to Kite's GP |
-| `ability` | `data_drain` |
-| `none` | nothing by itself, such as an unlock sent in `rules`; it keeps the numbers in step |
-
-1. `first` is the number of the first gift, counted from 0. The game skips those the save already has.
-2. A gap (`first` above `applied`) is refused with `gap` and the number wanted.
-3. The game applies gifts in order at a calm moment, with no menu or scene open.
-4. The count goes into the save together with the gift, so one can't be saved without the other.
-5. The server then hears of it and counts it as a source, so its bag check doesn't take the item back.
-6. The answer is `{"type": "given", "applied": 14}`, sent as the number goes up.
-
-A gift that doesn't fit yet holds up those after it: `{"type": "waiting", "gift": 14, "why": "storage_full"}`.
-An unknown item is an error for that gift only. It still counts, so a mistake in a world's data can't block a seed.
-
-## Messages
-
-```json
-{"type": "message", "text": "Sent Bursting Passed Over Aqua Field to Alice", "color": "#D8A0D8"}
-```
-
-One line in the game's own notices, 200 characters at most. Twenty can wait; more are dropped with error `busy`. A
-gift's `text` is shown when the gift arrives, so it needs no message of its own.
+Aura sends no reply when it accepts `rules`. If validation fails, Aura returns an `error` and keeps the previous
+rules. Rules remain in the save after your client disconnects. While your client is connected, Aura reapplies
+its latest rules whenever the player loads another save with the same binding.
 
 ## Shops and trades
 
-The client puts entries of its own into shops and trade lists. Each has an `id` the client picks.
+Use `stock` to add custom entries to shops and trade lists. Give each entry a stable `id` so your client can
+tell which purchases and trades the player has completed.
 
 ```json
 {"type": "stock", "id": 9,
@@ -248,60 +327,112 @@ The client puts entries of its own into shops and trade lists. Each has an `id` 
             {"trader": {"npc": 0}, "id": "Wing", "name": "AP Item", "value": 1450}]}
 ```
 
-- Like `rules`, this is the whole list, it replaces the last one, and the save keeps it.
-- Buying one takes the GP and adds its `id` to `bought`. Trading adds it to `traded`. The entry then leaves the list
-  for good. The player gets no item from it.
-- `shop` is a server (`delta`, `theta`, ...) and a kind (`weapon`, `item`, `magic`).
-- `value` is what the trader wants in return, on the game's own scale for trades.
-- Entries come after the shop's or trader's own, which don't change.
+Each `stock` message replaces both lists. If you omit `shops` or `trades`, Aura clears that list. The new stock
+appears once all menus are closed and stays in the save after your client disconnects. If validation fails, Aura
+returns an `error` and keeps both previous lists.
 
-This replaces rewriting five key items' names and prices, and working out purchases from Kite's GP and the menu cursor.
+- For `shop`, join a [server name](#names-and-numbers) and a shop type (`weapon`, `item`, or `magic`) with an
+  underscore. For example, `delta_weapon` is the weapon shop on Delta. Custom entries follow the shop's regular stock.
+- For `trader`, specify either a party member by name or a town NPC's trade list number (0 to 44 or 48 to 53).
+  NPCs that require specific items in exchange have no trade list. Custom entries go after the trader's regular
+  offers or into gaps between them.
+
+### Purchases and trades
+
+The player pays `price` in GP at a shop or offers items worth at least `value` GP at the game's usual trade rates.
+Aura records the entry's `id` in `bought` or `traded`, respectively. For example, buying the weapon shop entry above
+costs 1,450 GP and adds `MAWS1` to `bought`.
+
+**The transaction itself gives Kite no item.** The player can buy or trade for one entry at a time, even with a
+full bag. Use [`give`](#sending-gifts) to deliver a reward.
+
+Once the player completes a transaction, the entry disappears, even if later `stock` messages include the same ID
+in that list. Loading an older save restores `bought` and `traded` to their earlier values, so purchases and trades
+made since that save become available again.
+
+### Stock limits
+
+| Field or scope | Limit |
+|---|---|
+| Both lists combined | 256 entries and 8,000 bytes in the save, including IDs, names, and descriptions. Identical strings count only once. |
+| Per shop | 20 entries |
+| Per trader | 6 entries |
+| `id` | 1 to 32 bytes. IDs must be unique within each list. The same ID may appear once in `shops` and once in `trades`. |
+| `name` | 16 characters |
+| `text` | 120 characters, displayed on up to three lines of 40 characters each |
+| `price`, `value` | 1 to 9,999,999 GP |
+
+Aura truncates `name` and `text` to these limits. In both fields, it replaces non-ASCII characters with `?` and
+replaces `#` and control characters with spaces.
+
+## Messages
+
+Send `message` to display a line in the game's chat window. This requires a matching bound save.
+
+```json
+{"type": "message", "text": "Sent Bursting Passed Over Aqua Field to Alice", "color": "#D8A0D8"}
+```
+
+Aura truncates `text` to 200 characters. Use the optional `color` field to set the text color in `#RRGGBB` format.
+Aura displays up to two messages per second and queues up to 20. When the queue is full, Aura drops new messages
+and returns `busy`.
+
+For a gift notification, set `text` on the gift itself. Aura displays it on delivery, so you can skip the separate
+`message` request.
 
 ## Errors
 
-`{"type": "error", "re": 8, "code": "gap", "want": 12, "message": "..."}`
+Use `code` to decide how to handle an error. The `message` field explains what went wrong. In this example,
+request 10 skipped a gift. The `re` field identifies the request, and `want` tells the client where to resume.
+
+```json
+{"type": "error", "re": 10, "code": "gap", "want": 12, "message": "gift 12 comes next"}
+```
 
 | Code | Meaning |
 |---|---|
-| `bad_message` | not understood; `message` says which field |
-| `api` | this server doesn't speak that API number |
-| `token` | missing or wrong; the connection closes |
-| `no_save`, `not_bound`, `other_save` | nothing to act on now |
-| `declined` | the player refused the binding |
-| `gap` | gifts are missing before `first` |
-| `unknown` | no such item, server, member, shop or event |
-| `busy` | too many at once; try again shortly |
+| `bad_message` | The request is malformed or contains an invalid value. Check `message` for details. |
+| `api` | Aura doesn't support the requested API version and closes the connection. |
+| `no_save` | No save is active. Wait for a `save` message. |
+| `not_bound` | The active save is unbound. Request a binding with `bind`. |
+| `other_save` | The active save is bound to a different world, seed, or slot. |
+| `declined` | The player declined the binding request. |
+| `gap` | A gift is missing before `first`. Resume at the index in `want`. |
+| `unknown` | Aura doesn't recognize a name or ID in the request. |
+| `busy` | A queue is full, the batch is too large, or a binding request is pending. Retry later or send a smaller batch. |
+| `unsupported` | This build doesn't support a requested option. Check `features` in `welcome`. |
 
-## Mapping from Archipelago-Infection
+## Names and numbers
 
-Read from its `main` branch on 2026-12-22. Its save addresses match Aura's own save layout, so its numbers carry over.
+Use the exact spelling and capitalization shown here.
 
-| Client code | Today | With the API |
-|---|---|---|
-| `get_ingame_status` | game state and overlay | `save.status`, `place` |
-| `check_locations`, events and goals | flag bits | `events` ([table](#its-events)) |
-| `stat_check` | nine counters and Kite's level | `counters`, `kite.level` |
-| `stat_check` without the Ryu Book | writes the real counter to 0 | `counters_paused` |
-| Monster hunt | kill counts | `kills`; the number is `address - 0xA46287` |
-| `scan_word_list` | Word List order, status byte | `areas_received`, `open.areas` (its `address` is the area number) |
-| `scan_server`, `scan_party_member` | flags rewritten each pass | `open.servers`, `open.members` |
-| `scan_ryu_books` | key item counts rewritten each pass | `open.ryu_books` |
-| `scan_kite_class`, `scan_emails` | rewritten each pass | `class`, `read_mail` |
-| `add_consumable`, `add_weapon`, `add_armor` | writes a storage slot | `item`; category is `value >> 16`, id is `value & 0xFFFF` |
-| `add_key` | key item count | `key_item`; the number is `address - 0xA406CC` |
-| `add_reset_rate` | infection minus 100 | `{"infection": -100}` |
-| `LastItemIdx` | written over event group 0's flags | `applied` |
-| `infection_initial_state` | flags set on every pass | `start.skip`, `start.abilities`, `keep` |
-| `setup_equal_start` | party stats | `start.members` |
-| `infection_show_message` | PS2 code patch | `text` on a gift, `message` |
-| `setup_sanity`, `monitor_decrease` | shop memory, GP and cursor | `stock`, `bought` |
-| `inject_ap_items` | trade memory | `stock`, `traded`; NPC number is `(address - 0xA40C64) / 64`, rounded down |
+| Type | Accepted names |
+|---|---|
+| Servers | `delta`, `theta`, `lambda`, `sigma`, `omega` |
+| Party members | `mia`, `orca`, `marlo`, `sanjuro`, `nuke_usagimaru`, `balmung`, `moonstone`, `piros`, `wiseman`, `elk`, `natsume`, `rachel`, `gardenia`, `terajima_ryoko`, `black_rose`, `mistral`, `helba` |
+| Classes | `Twin Blade`, `Blademaster`, `Heavy Blade`, `Heavy Axeman`, `Long Arm`, `Wavemaster` |
+| Counters | `areas`, `portals`, `fields_cleared`, `dungeons_cleared`, `chests`, `breakables`, `symbols`, `statues`, `data_drains` |
 
-Counters: `AreasVisited` is `areas`, `PortalsOpened` is `portals`, `AllFieldPortalsOpened` is `fields_cleared`,
-`AllDungeonPortalsOpened` is `dungeons_cleared`, `ChestsOpened` is `chests`, `BreakablesBroken` is `breakables`,
-`SymbolsActivated` is `symbols`, `GottOpened` is `statues` and `TotalDataDrains` is `data_drains`.
+The API uses the game's numeric IDs for items, key items, areas, monsters, and event groups. A UI mod can read
+[`game.items`](ui-mods.md#the-game-reference-milestone-3) to look up the category and ID of each item Kite carries.
 
-### Its events
+### Item categories
+
+| Category | Item type | Category | Item type |
+|---|---|---|---|
+| 0 | Twin Blade weapons | 8 | Armor (`arms`) |
+| 1 | Blademaster weapons | 9 | Armor (`legs`) |
+| 2 | Heavy Blade weapons | 10 | Recovery items |
+| 3 | Heavy Axeman weapons | 11 | Scrolls |
+| 4 | Long Arm weapons | 12 | Books |
+| 5 | Wavemaster weapons | 13 | Special items |
+| 6 | Armor (`head`) | 14 | Dolls and cards |
+| 7 | Armor (`body`) | 15 | Key items |
+
+### Story events
+
+Each story step has a group number and a step number within that group. The table maps Archipelago-Infection's
+event names to those numbers. For example, to check `SkeithDefeated`, look for `0` in `events["31"]`.
 
 | Event | Group | Step | Event | Group | Step |
 |---|---|---|---|---|---|
@@ -318,60 +449,48 @@ Counters: `AreasVisited` is `areas`, `PortalsOpened` is `portals`, `AllFieldPort
 | `EpitaphQ` | 29 | 0 | `GracefulBook` | 60 | 8 |
 | `MetMeg` | 30 | 0 |  |  |  |
 
-An address and bit become a group and step like this: `n = address - 0xA44EC8`, group `n // 8`, step
-`(n % 8) * 8 + bit`.
+## Porting a PlayStation 2 client
 
-### What changes in its client
+If your client reads PlayStation 2 memory, you can convert many of its existing addresses and item values to Aura
+IDs. These formulas use the addresses from [Archipelago-Infection](https://github.com/isaiahfuller/Archipelago-Infection).
 
-- `DotHackInterface.py` gets a second version behind the same calls. The PCSX2 one can stay beside it.
-- Checks run when `state` or `changed` arrives, instead of every half second.
-- Location and item IDs, options, rules and the Archipelago connection stay as they are.
-
-## What Aura needs
-
-| Part | Work |
+| Aura identifier | Conversion |
 |---|---|
-| Server, new `randomizer.rs` | The listener on a thread of its own, as the admin panel's is, talking to the server's step through a queue. JSON in text frames; the players' WebSocket carries one binary datagram per message and stays separate. |
-| Server's story copy | Already holds events, Word Lists, key items, members, servers and mail. Needs change detection, `skip`, and to be told of gifts. |
-| Game to server | One new message for counters, kills, level, GP, infection, purchases and the save's binding. Another for rules, gifts and stock going the other way. |
-| Game | Rule checks where the menus read servers, members and the Word List; Ryu Books; gifts to storage; the question before binding. |
-| Save | A new section in the save extension: binding, `applied`, rules, counter bases, `bought`, `traded`. |
-| Shops and trades | Extra entries in the menus. An unreleased experiment, in which Aura answers this client's PINE calls itself, already found the places. |
-| Docs | A page for client authors, plus settings in `docs/environment.md` and `docs/mmo-admins.md`. |
+| Event group and step | Set `n = address - 0xA44EC8`. The group is `n // 8` and the step is `(n % 8) * 8 + bit`. |
+| Monster ID in `kills` | `address - 0xA46287` |
+| Key item ID | `address - 0xA406CC` |
+| Item category and ID | Use `value >> 16` for `category` and `value & 0xFFFF` for `id`. |
+| NPC trade list number (`trader.npc`) | `(address - 0xA40C64) // 64` |
 
-It belongs on the `online` branch, with the server.
+### Client functions and fields
 
-## Phases
+| Archipelago-Infection | Aura API |
+|---|---|
+| `get_ingame_status` | `save.status`, `place` |
+| `check_locations`, events, and goals | `events` |
+| `stat_check` | Read `counters` and `kite.level`. Use `counters_paused` while the player lacks the corresponding Ryu Book. |
+| Monster hunt | `kills` |
+| `scan_word_list` | Read `areas_received` and set `open.areas`. The client's `address` is the area ID. |
+| `scan_server`, `scan_party_member`, `scan_ryu_books` | `open.servers`, `open.members`, `open.ryu_books` |
+| `scan_kite_class`, `scan_emails` | `class`, `read_mail` |
+| `add_consumable`, `add_weapon`, `add_armor`, `add_key` | `item`, `key_item` |
+| `add_reset_rate` | `{"infection": -100}` |
+| `LastItemIdx` | `applied` |
+| `infection_initial_state` | `start.skip`, `start.abilities`, `keep` |
+| `setup_equal_start` | `start.members` |
+| `infection_show_message` | Set `text` on a gift or send a separate `message`. |
+| `setup_sanity`, `monitor_decrease`, `inject_ap_items` | `stock`, `bought`, `traded` |
 
-1. **Read only:** connection, security, binding, `state` and `changed`. Covers events, counters, level, monsters and
-   Word List checks.
-2. **Giving:** `give`, `message` and `start.abilities`.
-3. **Rules:** `rules` and `start.skip`. The world is playable from here, without Equal Start, Shopsanity and Tradesanity.
-4. **Shops and trades:** `stock`.
-5. **Equal Start:** `start.members`.
+### Counter names
 
-### Tests that decide a phase is done
-
-- A request with an `Origin` header, a foreign `Host` or a wrong token is refused.
-- The client is stopped while gifts arrive, then started again: each arrives once.
-- The game is closed right after a gift and an older save is loaded: the gifts after that save come again, once each.
-- A gift received inside a server's field stays in the bag.
-- With the client closed, locked servers and members stay locked.
-- Two players in a party, each with a client: neither sees or gets anything of the other's.
-- A save bound to another seed is left alone.
-- Vol. 1 is played from a new game to Skeith with a real Archipelago room and the author's client.
-
-## Open questions
-
-**For the author of Archipelago-Infection**
-
-1. Is replacing the PINE layer acceptable, and should PCSX2 stay supported beside Aura?
-2. Should locks stop only the player's choices, as written here, or the story's own checks too?
-3. Do counters start at 0 when a save is bound? The PS2 client starts at whatever a new game has.
-4. Are later volumes planned? Event numbers continue through all four, but Aura goes straight from one volume to the
-   next, while the world ends with Vol. 1.
-
-**For Aura**
-
-1. Should a bound save stop at the end of its volume? The PINE experiment does that.
-2. Does the PINE experiment (Aura answering the client's PINE calls itself) get finished for use in the meantime, or dropped for this?
+| Archipelago-Infection | Aura `counters` |
+|---|---|
+| `AreasVisited` | `areas` |
+| `PortalsOpened` | `portals` |
+| `AllFieldPortalsOpened` | `fields_cleared` |
+| `AllDungeonPortalsOpened` | `dungeons_cleared` |
+| `ChestsOpened` | `chests` |
+| `BreakablesBroken` | `breakables` |
+| `SymbolsActivated` | `symbols` |
+| `GottOpened` | `statues` |
+| `TotalDataDrains` | `data_drains` |

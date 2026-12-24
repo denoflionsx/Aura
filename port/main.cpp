@@ -270,7 +270,7 @@ std::vector<std::string> load_config(const std::string& path)
 {
     std::vector<std::string> words;
     for (const auto& [key, val, line] : host::config::Startup_Options()) {
-        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders" || key == "title-logo" || key == "holiday" || key == "discord" || key == "mod-updates" || key == "mod-updates-off") {
+        if (key == "update-url" || key == "update-ca" || key == "update-check" || key == "quick-pickup" || key == "auto-attack" || key == "room-changes" || key == "smooth-running" || key == "party-orders" || key == "title-logo" || key == "holiday" || key == "discord" || key == "mod-updates" || key == "mod-updates-off" || key == "randomizer-api") {
             continue;
         }
         if (key == "autosave" || key == "autosave-files" || key == "autosave-written" || key == "autosave-next") {

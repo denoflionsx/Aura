@@ -37,6 +37,7 @@ static constexpr unsigned int kMagic = 0x58514D49; // "IMQX"
 // The only format this build reads: any other version (none exist outside testing) is rejected
 static constexpr unsigned int kVersion = 8;
 static constexpr u32 kAcquisitionTag = 0x31514341; // "ACQ1"
+static constexpr u32 kRandomizerTag = 0x31444E52; // "RND1"
 static constexpr int kMaxEnemyKills = 99;
 
 namespace {
@@ -137,6 +138,7 @@ void ccSaveExtension::Clear()
     tableValues.clear();
     keyItems.clear();
     acquisitionOrder.clear();
+    randomizer.clear();
     extraSections.clear();
 }
 
@@ -215,6 +217,13 @@ int ccSaveExtension::Write(u8* out, usize capacity) const
     for (u32 word : extraSections) {
         w.U32(word);
     }
+    if (!randomizer.empty()) {
+        w.U32(kRandomizerTag);
+        w.Count(randomizer.size());
+        for (u32 word : randomizer) {
+            w.U32(word);
+        }
+    }
     if (!acquisitionOrder.empty()) {
         w.U32(kAcquisitionTag);
         w.Count(acquisitionOrder.size());
@@ -274,6 +283,12 @@ ccSaveExtension::ReadResult ccSaveExtension::Read(const u8* in, usize size)
     }
     while (reader.Ok() && reader.More()) {
         const u32 word = reader.U32();
+        if (word == kRandomizerTag) {
+            for (u32 count = reader.Count(); count; --count) {
+                randomizer.push_back(reader.U32());
+            }
+            continue;
+        }
         if (word != kAcquisitionTag) {
             extraSections.push_back(word);
             continue;

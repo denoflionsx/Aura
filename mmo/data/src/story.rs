@@ -393,6 +393,31 @@ impl Story {
         self.event_steps.iter().find(|(g, _)| *g == grp).is_some_and(|(_, bits)| bits.get(n / 32).is_some_and(|w| w >> (n % 32) & 1 != 0))
     }
 
+    /// The events with any flag set, in order.
+    pub fn event_groups(&self) -> Vec<i32> {
+        let past = self.event_words.iter().map(|e| e.0).chain(self.event_steps.iter().map(|e| e.0));
+        let mut out: Vec<i32> = (0..EVENT_WORDS as i32).chain(past).filter(|&g| !self.event_bits(g).is_empty()).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// An event's flag bits that are set (`event_bit`).
+    pub fn event_bits(&self, grp: i32) -> Vec<usize> {
+        let past = self.event_steps.iter().find(|(g, _)| *g == grp).map_or(0, |(_, b)| b.len() * 32);
+        (0..64 + past).filter(|&b| self.event_bit(grp, b)).collect()
+    }
+
+    /// How many key items have a count here.
+    pub fn key_item_count(&self) -> usize {
+        field::KEY_ITEMS_RETAIL + self.key_items.len()
+    }
+
+    /// The areas a server's gate lists (`set_gate_list`), marked or not, by number.
+    pub fn gate_areas(&self, server: usize) -> Vec<i32> {
+        (0..160).filter(|n| self.i32_at(field::GATE_LIST + (server * 5 + n / 32) * 4) >> (n % 32) & 1 != 0).map(|n| n as i32).collect()
+    }
+
     /// An event status counter (`ccEventStatus`).
     pub fn event_status(&self, id: i32) -> i32 {
         if id < 0 {

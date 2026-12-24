@@ -50,6 +50,8 @@ unsigned g_changed_ms;         // when that first differed, 0 not
 unsigned g_last_ms;            // the last save sent
 unsigned long long g_seen;     // ... as last looked at
 unsigned g_seen_ms;            // ... when it last changed
+int g_shown;                   // the save the server was shown last, counted (PC_SaveShown)
+bool g_shown_plays;            // ... and it's still the one in play
 char g_last_refusal[160];      // an automatic save's refusal, said once
 
 void notice(const char* text)
@@ -94,6 +96,7 @@ unsigned long long belongings()
         add(&p.base.exp, sizeof p.base.exp);
         add(&p.equipment, sizeof p.equipment);
     }
+    add(saveExt.randomizer.data(), saveExt.randomizer.size() * sizeof(u32)); // (its randomizer seed)
     return h;
 }
 
@@ -293,6 +296,7 @@ void PC_AskNextVolume(int ask); // evmng.cpp
 static void card_back()
 {
     g_active = false;
+    g_shown_plays = false;
     g_first = false;
     if (g_local) {
         unpack(g_local, g_local_size);
@@ -314,12 +318,56 @@ static bool show_save(bool changed)
     const bool sent = imoq_character_show(changed, f, n) != 0;
     ps2_free(f);
     if (sent) {
+        if (!changed) {
+            g_shown++;
+            g_shown_plays = true;
+        }
         g_seen = g_kept = belongings();
         g_kept_known = true;
         g_changed_ms = 0;
         g_last_ms = imoq_clock_ms();
     }
     return sent;
+}
+
+// randomizer.cpp: the save in play as the server knows it, counted from 1 each time it's shown one;
+// 0 while it knows of none, or what's in play is another.
+int PC_SaveShown()
+{
+    return g_shown_plays && (g_active ? held() : imoq_character_show_state() == 3) ? g_shown : 0;
+}
+
+bool PC_InTheWorld()
+{
+    return g_in_world;
+}
+
+// A server that runs our story from this save (it keeps nothing) is shown it: true while it hasn't answered.
+static bool showing()
+{
+    const int show = imoq_character_show_state();
+    if (show && !g_showing && show_save(false)) {
+        g_showing = true;
+        g_wait = 0;
+        return true;
+    }
+    if (g_showing && show == 2 && ++g_wait < 600) {
+        return true;
+    }
+    g_showing = false;
+    return false;
+}
+
+// randomizer.cpp, before the login: the save shown already, for a program to know it (the login shows it again).
+bool PC_ShowSave()
+{
+    if (g_active) {
+        return false;
+    }
+    if (!g_showing && imoq_character_state() == 1) {
+        return ++g_wait < 600; // (the server isn't in touch yet)
+    }
+    return showing();
 }
 
 // toppage.cpp, as Kite logs into The World: 1 to wait (the server's character isn't here yet),
@@ -331,17 +379,9 @@ int PC_WorldEnter()
     }
     int state = imoq_character_state();
     if (state == 0 && !g_active) {
-        // A server that runs our story from this save (it keeps nothing): shown each time Kite logs in.
-        const int show = imoq_character_show_state();
-        if (show && !g_showing && show_save(false)) {
-            g_showing = true;
-            g_wait = 0;
+        if (showing()) { // (each time Kite logs in)
             return 1;
         }
-        if (g_showing && show == 2 && ++g_wait < 600) {
-            return 1;
-        }
-        g_showing = false;
     }
     if (state == 0 || g_active) {
         g_wait = 0;
@@ -383,6 +423,8 @@ int PC_WorldEnter()
         mods_enter();
         story_dump("kept_");
         g_active = true;
+        g_shown++;
+        g_shown_plays = true;
         g_serial = imoq_character_serial();
         g_first = false;
         g_sent_quiet.clear();
@@ -394,6 +436,8 @@ int PC_WorldEnter()
     if (imoq_character_send(1, g_local, g_local_size)) {
         mods_enter(); // (the card's data, kept from now on as this character's)
         g_active = true;
+        g_shown++;
+        g_shown_plays = true;
         g_serial = imoq_character_serial();
         g_first = true;
         g_sent_quiet.assign(1, false);
@@ -495,6 +539,7 @@ void PC_WorldLeft()
 void PC_CardSaveInPlay()
 {
     g_active = false;
+    g_shown_plays = false;
     g_first = false;
 }
 

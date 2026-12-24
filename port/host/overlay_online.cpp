@@ -268,6 +268,13 @@ void draw_chat(float top)
             }
             else if (log[i].name == "*") { // (the game's own notes)
                 ImGui::TextColored(c, "*");
+                if (const unsigned own = log[i].colour) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(own >> 16 & 255, own >> 8 & 255, own & 255, 255));
+                    ImGui::SameLine();
+                    ImGui::TextWrapped("%s", log[i].text.c_str());
+                    ImGui::PopStyleColor();
+                    continue;
+                }
             }
             else { // ("[Party]" or "[All]": request 42)
                 bool party = log[i].channel == "party";

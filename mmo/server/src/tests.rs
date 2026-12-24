@@ -3718,6 +3718,550 @@ fn a_floor_made_again_keeps_its_opened_portals_shut() {
     assert_eq!(gone, 1, "told once");
 }
 
+/// A program beside the game: a WebSocket client's side of docs/randomizer-api.md.
+struct Program {
+    s: std::net::TcpStream,
+    buf: Vec<u8>,
+    /// The gifts and lines the player's game was sent.
+    game: Vec<Vec<u8>>,
+}
+
+impl Program {
+    /// Asks for an upgrade with these header lines; the answer's first line once the server has run.
+    fn ask(s: &mut Server, g: &mut Guest, at: std::net::SocketAddr, head: &str) -> (Program, String) {
+        use std::io::Write;
+        let mut c = std::net::TcpStream::connect(at).unwrap();
+        c.set_nonblocking(true).unwrap();
+        c.write_all(format!("GET /randomizer HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{head}\r\n").as_bytes()).unwrap();
+        let mut p = Program { s: c, buf: Vec::new(), game: Vec::new() };
+        for _ in 0..500 {
+            p.turn(s, g);
+            if let Some(i) = p.buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&p.buf[..i]).into_owned();
+                p.buf.drain(..i + 4);
+                return (p, head.lines().next().unwrap().to_string());
+            }
+        }
+        panic!("no answer");
+    }
+
+    fn turn(&mut self, s: &mut Server, g: &mut Guest) {
+        use std::io::Read;
+        assert!(s.guarded_frame());
+        for e in g.poll() {
+            match e {
+                Event::Message { data, .. } if data[0] == proto::K_RANDOMIZER && data[1] >= proto::RANDOMIZER_GIFT => self.game.push(data),
+                _ => {}
+            }
+        }
+        let mut b = [0u8; 4096];
+        while let Ok(n @ 1..) = self.s.read(&mut b) {
+            self.buf.extend_from_slice(&b[..n]);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    fn say(&mut self, v: serde_json::Value) {
+        use std::io::Write;
+        let t = v.to_string();
+        let mut f = vec![0x81, 0x80 | 126, (t.len() >> 8) as u8, t.len() as u8, 0, 0, 0, 0]; // (a mask of zeros)
+        f.extend_from_slice(t.as_bytes());
+        self.s.write_all(&f).unwrap();
+    }
+
+    /// The next message, or the code the server closed with as {"closed": code}.
+    fn hear(&mut self, s: &mut Server, g: &mut Guest) -> serde_json::Value {
+        for _ in 0..400 {
+            self.turn(s, g);
+            let b = &self.buf;
+            if b.len() < 2 {
+                continue;
+            }
+            let (len, at) = match b[1] {
+                126 if b.len() >= 4 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4),
+                126 => continue,
+                n => (n as usize, 2),
+            };
+            if b.len() < at + len {
+                continue;
+            }
+            let f: Vec<u8> = self.buf.drain(..at + len).collect();
+            return match f[0] & 15 {
+                8 => serde_json::json!({ "closed": u16::from_be_bytes([f[at], f[at + 1]]) }),
+                _ => serde_json::from_slice(&f[at..]).unwrap(),
+            };
+        }
+        serde_json::Value::Null
+    }
+}
+
+/// kRandomizer's report, as the game writes it (port/game/randomizer.cpp).
+fn randomizer_report(save: u32, chests: i32, bound: [&str; 3]) -> Vec<u8> {
+    let mut m = vec![proto::K_RANDOMIZER, proto::RANDOMIZER_REPORT];
+    m.extend_from_slice(&save.to_le_bytes());
+    m.extend_from_slice(&[2, 0]); // a town, delta
+    m.extend_from_slice(&9i16.to_le_bytes());
+    m.push(0);
+    m.extend_from_slice(&4210i32.to_le_bytes());
+    m.extend_from_slice(&14i16.to_le_bytes());
+    m.extend_from_slice(&0u32.to_le_bytes());
+    for c in [6, 31, 2, 3, chests, 57, 4, 3, 8] {
+        m.extend_from_slice(&c.to_le_bytes());
+    }
+    for n in ["Kite", bound[0], bound[1], bound[2]] {
+        m.push(n.len() as u8);
+        m.extend_from_slice(n.as_bytes());
+    }
+    m
+}
+
+#[test]
+fn a_randomizer_client_follows_the_hosting_player() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer");
+    s.args.randomizer_api = Some(0);
+    s.start_randomizer();
+    assert!(s.randomizer.is_none(), "not on a server for others");
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let host = format!("Host: {at}\r\n");
+    // a web page, and a name of someone's own that leads here
+    let (_, a) = Program::ask(&mut s, &mut g, at, &format!("{host}Origin: https://example.com\r\n"));
+    assert!(a.contains("403"), "{a}");
+    let (_, a) = Program::ask(&mut s, &mut g, at, "Host: example.com:47271\r\n");
+    assert!(a.contains("403"), "{a}");
+    let (_, a) = Program::ask(&mut s, &mut g, at, "");
+    assert!(a.contains("403"), "{a}");
+
+    let hello = |seed: &str| json!({ "type": "hello", "id": 5, "api": 1, "client": "Test", "world": "W", "seed": seed, "slot": "Kite", "token": null });
+    let (mut p, a) = Program::ask(&mut s, &mut g, at, &host);
+    assert!(a.contains("101"), "{a}");
+    // out of order, or another API's
+    p.say(json!({ "type": "bind", "id": 1 }));
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["code"], &m["re"]), (&json!("bad_message"), &json!(1)));
+    p.say(json!({ "type": "hello", "api": 2 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "api");
+    assert_eq!(p.hear(&mut s, &mut g)["closed"], 1008);
+
+    // the game's report comes once it's asked for: the welcome has the save
+    let (mut p, _) = Program::ask(&mut s, &mut g, at, &host);
+    p.say(hello("1"));
+    p.turn(&mut s, &mut g);
+    g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["re"], &m["features"]), (&json!("welcome"), &json!(5), &json!(["state", "give", "message", "rules", "shops", "trades", "members"])));
+    assert_eq!(m["save"], json!({ "status": "unbound", "character": "Kite", "volume": 1 }));
+
+    // what isn't built is refused, and a binding never leaves out what it was asked to start with
+    p.say(json!({ "type": "stock", "id": 6 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
+    p.say(json!({ "type": "rules", "id": 6 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
+    p.say(json!({ "type": "give", "id": 6, "first": 0, "gifts": [] }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "not_bound");
+    p.say(json!({ "type": "bind", "id": 7, "start": { "pets": [{ "member": "mia" }] } }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "unsupported");
+    // the player says no
+    p.say(json!({ "type": "bind", "id": 8, "start": { "skip": [] } }));
+    for _ in 0..20 {
+        p.turn(&mut s, &mut g);
+    }
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_ANSWER, 1, 0, 0], true);
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["code"], &m["re"]), (&json!("declined"), &json!(8)));
+    // ... then yes: bound, and the whole state
+    p.say(json!({ "type": "bind", "id": 9 }));
+    for _ in 0..20 {
+        p.turn(&mut s, &mut g);
+    }
+    let kills = |n: u8| [proto::K_RANDOMIZER, proto::RANDOMIZER_KILLS, 0, 0, 4, 0, 0, 4, 0, n];
+    g.send(HOST, APP_CHANNEL, &kills(1), true);
+    g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["W", "1", "Kite"]), true);
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_ANSWER, 2, 0, 1], true);
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "bound", "re": 9 }));
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["applied"], &m["counters"]["data_drains"]), (&json!("state"), &json!(0), &json!(8)));
+    assert_eq!(m["place"], json!({ "area": "town", "server": "delta" }));
+    assert_eq!(m["kite"], json!({ "level": 9, "class": "Twin Blade", "gp": 4210, "infection": 14 }));
+    assert_eq!((&m["kills"], &m["areas_received"]["theta"]), (&json!({ "1": 4, "3": 1 }), &json!([])));
+
+    // what changes, and only that, in its new values: the game's part and the story's
+    g.send(HOST, APP_CHANNEL, &randomizer_report(1, 1, ["W", "1", "Kite"]), true);
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "changed", "counters": { "chests": 1 } }));
+    g.send(HOST, APP_CHANNEL, &kills(0), true);
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "changed", "kills": { "3": null } }));
+    let story = &mut s.stories.get_mut(&peer).unwrap().runner.story;
+    story.set_event_bit(31, 0, true);
+    story.set_gate_list(0, 14);
+    story.set_key_item(12, 1);
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!(m, json!({ "type": "changed", "events": { "31": [0] }, "areas_received": { "delta": [14] }, "key_items": { "12": 1 } }));
+    assert!(p.hear(&mut s, &mut g).is_null(), "nothing while nothing changes");
+
+    // another save, then the same again
+    g.send(HOST, APP_CHANNEL, &randomizer_report(2, 0, ["W", "2", "Kite"]), true);
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["save"]["status"]), (&json!("save"), &json!("other")));
+    assert!(p.hear(&mut s, &mut g).is_null(), "nothing of another seed's save");
+    p.say(json!({ "type": "bind", "id": 10 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "other_save");
+    g.send(HOST, APP_CHANNEL, &randomizer_report(3, 0, ["W", "1", "Kite"]), true);
+    assert_eq!(p.hear(&mut s, &mut g)["save"]["status"], "bound");
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["counters"]["chests"]), (&json!("state"), &json!(0)));
+
+    // a second program takes the first one's place
+    let (mut q, _) = Program::ask(&mut s, &mut g, at, &host);
+    q.say(hello("1"));
+    assert_eq!(p.hear(&mut s, &mut g)["closed"], 4001);
+    let m = q.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["save"]["status"]), (&json!("welcome"), &json!("bound")));
+    assert_eq!(q.hear(&mut s, &mut g)["type"], "state");
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+/// The report with this many of the seed's gifts in the save.
+fn with_applied(mut report: Vec<u8>, applied: u32) -> Vec<u8> {
+    report[17..21].copy_from_slice(&applied.to_le_bytes());
+    report
+}
+
+#[test]
+fn a_randomizer_client_gives() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer_gives");
+    {
+        let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
+        t.items[0] = vec![Default::default(), Default::default()];
+        t.items[0][1].name = Some("Antidote".into());
+        t.items[5] = vec![Default::default(); 14];
+        t.world.event_areas = vec![imoq_data::world::EventArea { code: 14, server: 1, ..Default::default() }];
+    }
+    s.args.randomizer_api = Some(0);
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let host = format!("Host: {at}\r\n");
+    let hello = || json!({ "type": "hello", "api": 1, "client": "Test", "world": "W", "seed": "1", "slot": "Kite" });
+    let bound = |save: u32, applied: u32| with_applied(randomizer_report(save, 0, ["W", "1", "Kite"]), applied);
+    let welcome = |s: &mut Server, g: &mut Guest, save: u32, applied: u32| {
+        let (mut p, _) = Program::ask(s, g, at, &host);
+        p.say(hello());
+        p.turn(s, g);
+        g.send(HOST, APP_CHANNEL, &bound(save, applied), true);
+        assert_eq!(p.hear(s, g)["save"]["status"], "bound");
+        assert_eq!(p.hear(s, g)["applied"], applied);
+        p.game.clear();
+        p
+    };
+    let settle = |p: &mut Program, s: &mut Server, g: &mut Guest| (0..20).for_each(|_| p.turn(s, g));
+    // [64, 2, save u32, number u32, kind, to, category, id u16, count i32, ...]
+    let gift = |save: u32, n: u8, what: &[u8; 5], count: i32| [&[proto::K_RANDOMIZER, proto::RANDOMIZER_GIFT, save as u8, 0, 0, 0, n, 0, 0, 0][..], what, &count.to_le_bytes()].concat();
+    let mut p = welcome(&mut s, &mut g, 1, 0);
+
+    // a gap, and what isn't a list of gifts
+    p.say(json!({ "type": "give", "id": 1, "first": 2, "gifts": [{ "none": true }] }));
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["code"], &m["want"], &m["re"]), (&json!("gap"), &json!(0), &json!(1)));
+    p.say(json!({ "type": "give", "id": 2, "first": 0, "gifts": 3 }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "bad_message");
+    // each kind; the ones that can't be given are said, and count all the same
+    p.say(json!({ "type": "give", "id": 3, "first": 0, "gifts": [
+        { "item": { "name": "antidote" }, "count": 3, "text": "From Alice\nand Bob", "color": "#40E0E0" },
+        { "item": { "category": 10, "id": 1 }, "to": "bag" },
+        { "key_item": 12, "count": 2 },
+        { "area": 14 },
+        { "infection": -10 },
+        { "gp": 500 },
+        { "ability": "data_drain" },
+        { "item": { "category": 10, "id": 77 } },
+        { "area": 15 },
+        { "gp": 5, "infection": 1 },
+        { "none": true }
+    ] }));
+    for (n, code) in [(7, "unknown"), (8, "unknown"), (9, "bad_message")] {
+        let m = p.hear(&mut s, &mut g);
+        assert_eq!((&m["code"], &m["gift"], &m["re"]), (&json!(code), &json!(n), &json!(3)), "{m}");
+    }
+    settle(&mut p, &mut s, &mut g);
+    let sent = std::mem::take(&mut p.game);
+    assert_eq!(sent.len(), 11, "{sent:?}");
+    let want = [
+        gift(1, 0, &[1, 0, 10, 1, 0], 3),
+        gift(1, 1, &[1, 1, 10, 1, 0], 1),
+        gift(1, 2, &[2, 0, 15, 12, 0], 2),
+        gift(1, 3, &[3, 0, 0, 14, 0], 1),
+        gift(1, 4, &[4, 0, 0, 0, 0], -10),
+        gift(1, 5, &[5, 0, 0, 0, 0], 500),
+        gift(1, 6, &[6, 0, 0, 0, 0], 1),
+        gift(1, 7, &[0, 0, 0, 0, 0], 0),
+    ];
+    for (a, b) in sent.iter().zip(&want) {
+        assert_eq!(a[..19], b[..]);
+    }
+    assert_eq!(sent[0][19..23], [0xE0, 0xE0, 0x40, 1], "its colour");
+    assert_eq!(&sent[0][25..], b"From Alice and Bob");
+
+    // their game takes some: told, and into the server's copy of the story once
+    let story = &mut s.stories.get_mut(&peer).unwrap().runner.story;
+    story.set_i16(imoq_data::story::field::EROSION, 14);
+    let had = story.key_item(12);
+    g.send(HOST, APP_CHANNEL, &bound(1, 5), true);
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "given", "applied": 5 }));
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["applied"], &m["areas_received"]["theta"]), (&json!("changed"), &json!(5), &json!([14])));
+    g.send(HOST, APP_CHANNEL, &bound(1, 5), true);
+    settle(&mut p, &mut s, &mut g);
+    let story = &s.stories[&peer].runner.story;
+    assert_eq!((story.key_item(12), story.i16_at(imoq_data::story::field::EROSION)), (had + 2, 4));
+    // one waits for room, and says so
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_WAITING, 1, 0, 0, 0, 5, 0, 0, 0, 1], true);
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "waiting", "gift": 5, "why": "storage_full" }));
+    // given again: what's known already is passed over, the new one is sent; all of it had, answered
+    p.say(json!({ "type": "give", "first": 4, "gifts": [{ "none": true }, { "none": true }, { "none": true }, { "none": true }, { "none": true }, { "none": true }, { "none": true }, { "gp": 1 }] }));
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(std::mem::take(&mut p.game).iter().map(|m| (m[6], m[10])).collect::<Vec<_>>(), [(11, 5)]);
+    p.say(json!({ "type": "give", "id": 4, "first": 0, "gifts": [{ "gp": 1 }] }));
+    assert_eq!(p.hear(&mut s, &mut g), json!({ "type": "given", "re": 4, "applied": 5 }));
+
+    // an older save: nothing of the other's is sent, and the program gives again from what it has
+    g.send(HOST, APP_CHANNEL, &bound(2, 3), true);
+    assert_eq!(p.hear(&mut s, &mut g)["type"], "save");
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["type"], &m["applied"]), (&json!("state"), &json!(3)));
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty(), "{:?}", p.game);
+    p.say(json!({ "type": "give", "first": 4, "gifts": [{ "gp": 1 }] }));
+    assert_eq!(p.hear(&mut s, &mut g)["want"], 3);
+    // many: some at a time
+    p.say(json!({ "type": "give", "first": 3, "gifts": vec![json!({ "gp": 1 }); 40] }));
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(std::mem::take(&mut p.game).len(), 16);
+    g.send(HOST, APP_CHANNEL, &bound(2, 13), true);
+    assert_eq!(p.hear(&mut s, &mut g)["type"], "given");
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(std::mem::take(&mut p.game).iter().map(|m| m[6]).collect::<Vec<_>>(), (19..29).collect::<Vec<u8>>());
+    p.say(json!({ "type": "give", "first": 43, "gifts": vec![json!({ "none": 1 }); 4090] }));
+    assert_eq!(p.hear(&mut s, &mut g)["type"], "changed");
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "busy");
+
+    // the program comes back: it starts from what the save has, and nothing is sent until it gives
+    let mut p = welcome(&mut s, &mut g, 2, 13);
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty(), "{:?}", p.game);
+    p.say(json!({ "type": "give", "first": 13, "gifts": [{ "gp": 2 }] }));
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(std::mem::take(&mut p.game).iter().map(|m| (m[6], m[15])).collect::<Vec<_>>(), [(13, 2)]);
+
+    // lines to show: some wait, no more than that
+    p.say(json!({ "type": "message", "id": 8, "text": " " }));
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "bad_message");
+    for i in 0..25 {
+        p.say(json!({ "type": "message", "id": 9, "text": format!("line {i}"), "color": "red" }));
+    }
+    assert_eq!(p.hear(&mut s, &mut g)["code"], "busy");
+    settle(&mut p, &mut s, &mut g);
+    let first = p.game.iter().find(|m| m[1] == proto::RANDOMIZER_LINE).expect("a line");
+    assert_eq!((&first[2..6], &first[8..]), (&[0u8; 4][..], &b"line 0"[..]));
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
+#[test]
+fn a_randomizer_client_sets_rules() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer_rules");
+    {
+        let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
+        t.equipment.head.resize(1, Default::default());
+        t.equipment.weapons[1].resize(2, Default::default());
+    }
+    {
+        let t = Arc::get_mut(&mut s.tables).expect("the tables are the server's alone here");
+        t.items[5] = vec![Default::default(); 14];
+        t.world.event_areas = vec![imoq_data::world::EventArea { code: 14, server: 1, ..Default::default() }];
+    }
+    s.args.randomizer_api = Some(0);
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let (mut p, _) = Program::ask(&mut s, &mut g, at, &format!("Host: {at}\r\n"));
+    p.say(json!({ "type": "hello", "api": 1, "client": "Test", "world": "W", "seed": "1", "slot": "Kite" }));
+    p.turn(&mut s, &mut g);
+    g.send(HOST, APP_CHANNEL, &randomizer_report(1, 0, ["", "", ""]), true);
+    assert_eq!(p.hear(&mut s, &mut g)["save"]["status"], "unbound");
+    let settle = |p: &mut Program, s: &mut Server, g: &mut Guest| (0..20).for_each(|_| p.turn(s, g));
+
+    // steps to start past: ones that can't be refuse the binding, the rest are marked once it's made
+    for (skip, code) in [(json!([[2, 3]]), "bad_message"), (json!([[-1, [0]]]), "unknown"), (json!([[2, [300]]]), "unknown")] {
+        p.say(json!({ "type": "bind", "start": { "skip": skip } }));
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code);
+    }
+    // members to start with: likewise, and their game hears of them before it's asked
+    for (list, code) in [
+        (json!({ "member": "mia" }), "bad_message"),
+        (json!([{ "member": "kite" }]), "unknown"),
+        (json!([{ "member": "mia" }, { "member": "mia" }]), "bad_message"),
+        (json!([{ "member": "mia", "level": 100 }]), "bad_message"),
+        (json!([{ "member": "mia", "gear": { "hat": 1 } }]), "bad_message"),
+        (json!([{ "member": "mia", "gear": { "weapon": 5000 } }]), "unknown"),
+    ] {
+        p.say(json!({ "type": "bind", "start": { "members": list } }));
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code);
+    }
+    let cast = json!([{ "member": "mia", "level": 1, "gear": { "head": 0, "weapon": 1 } }, { "member": "helba", "level": null }]);
+    p.say(json!({ "type": "bind", "start": { "skip": [[2, [1, 0, 62, 63]], [11, [70]]], "members": cast } }));
+    settle(&mut p, &mut s, &mut g);
+    let asked: Vec<Vec<u8>> = p.game.drain(..).filter(|m| m[1] == proto::RANDOMIZER_MEMBERS).collect();
+    assert_eq!((asked.len(), &asked[0][2..4]), (1, &[1u8, 0][..]));
+    assert_eq!(asked[0][4..], [&[2u8, 1, 1][..], &[0, 0], &[255; 6], &[1, 0], &[17, 0], &[255; 10]].concat());
+    assert!(!s.stories[&peer].runner.story.event_bit(2, 0), "not before the player's yes");
+    let bound = |save: u32| randomizer_report(save, 0, ["W", "1", "Kite"]);
+    g.send(HOST, APP_CHANNEL, &bound(1), true);
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_ANSWER, 1, 0, 1], true);
+    assert_eq!(p.hear(&mut s, &mut g)["type"], "bound");
+    let story = &s.stories[&peer].runner.story;
+    assert_eq!((story.event_bits(2), story.event_bit(11, 70)), (vec![0, 1, 62, 63], true));
+    assert_eq!(p.hear(&mut s, &mut g)["events"]["2"], json!([0, 1, 62, 63]));
+    p.game.clear();
+
+    // rules with something wrong in them change nothing
+    for (rules, code) in [
+        (json!({ "open": 3 }), "bad_message"),
+        (json!({ "open": { "servers": ["alpha"] } }), "unknown"),
+        (json!({ "open": { "members": ["kite"] } }), "unknown"),
+        (json!({ "open": { "areas": [15] } }), "unknown"),
+        (json!({ "open": { "ryu_books": [9] } }), "unknown"),
+        (json!({ "counters_paused": ["steps"] }), "unknown"),
+        (json!({ "class": "Kite" }), "unknown"),
+        (json!({ "read_mail": 1 }), "bad_message"),
+        (json!({ "keep": [{ "key_item": 999 }] }), "unknown"),
+    ] {
+        let mut m = rules.clone();
+        m["type"] = "rules".into();
+        p.say(m);
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code, "{rules}");
+    }
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty());
+    // the whole set, then one that leaves all of it to the game
+    p.say(json!({ "type": "rules", "open": { "servers": ["delta", "lambda"], "members": ["mia", "black_rose"], "areas": [14], "ryu_books": [1, 8] },
+        "counters_paused": ["portals"], "class": "Long Arm", "read_mail": true, "keep": [{ "key_item": 12, "count": 2 }] }));
+    settle(&mut p, &mut s, &mut g);
+    let whole = |save: u8| vec![64, 4, save, 0, 0, 0, 63, 5, 0x81, 4, 2, 0x80, 0, 0, 2, 0, 1, 0, 14, 0, 1, 12, 0, 2];
+    assert_eq!(p.game, [whole(1)]);
+    // another save of the seed has older rules: they're sent for it
+    g.send(HOST, APP_CHANNEL, &bound(2), true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[1..], [whole(2)]);
+    p.say(json!({ "type": "rules", "open": { "members": [] } }));
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[2..], [[&[64u8, 4, 2, 0, 0, 0, 2][..], &[0; 12]].concat()]);
+    // a key item their game tops up is theirs
+    g.send(HOST, APP_CHANNEL, &[proto::K_RANDOMIZER, proto::RANDOMIZER_KEPT, 2, 0, 0, 0, 12, 0, 1], true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(s.stories[&peer].runner.story.key_item(12), 1);
+}
+
+#[test]
+fn a_randomizer_client_stocks_shops_and_trades() {
+    use serde_json::json;
+    let (mut s, mut g, _) = story_server("randomizer_stock");
+    s.args.randomizer_api = Some(0);
+    s.args.hosted = true;
+    s.start_randomizer();
+    let peer = *s.conns.keys().next().unwrap();
+    s.randomizer_joined(peer);
+    let at = s.randomizer.as_ref().unwrap().at();
+    let (mut p, _) = Program::ask(&mut s, &mut g, at, &format!("Host: {at}\r\n"));
+    p.say(json!({ "type": "hello", "api": 1, "client": "Test", "world": "W", "seed": "1", "slot": "Kite" }));
+    p.turn(&mut s, &mut g);
+    let bound = |save: u32| randomizer_report(save, 0, ["W", "1", "Kite"]);
+    let taken = |first: u8, all: u8, ids: &[(u8, &str)]| {
+        let mut m = vec![proto::K_RANDOMIZER, proto::RANDOMIZER_TAKEN, first, 0, all, 0];
+        for (traded, id) in ids {
+            m.extend([*traded, id.len() as u8]);
+            m.extend(id.as_bytes());
+        }
+        m
+    };
+    g.send(HOST, APP_CHANNEL, &taken(0, 0, &[]), true);
+    g.send(HOST, APP_CHANNEL, &bound(1), true);
+    assert_eq!(p.hear(&mut s, &mut g)["save"]["status"], "bound");
+    let m = p.hear(&mut s, &mut g);
+    assert_eq!((&m["bought"], &m["traded"]), (&json!([]), &json!([])));
+    let settle = |p: &mut Program, s: &mut Server, g: &mut Guest| (0..20).for_each(|_| p.turn(s, g));
+
+    // a stock with something wrong in it changes nothing
+    let shop = |shop: &str, id: &str, price: i64| json!({ "shop": shop, "id": id, "name": "AP Item", "text": "What's inside?", "price": price });
+    let trade = |trader: serde_json::Value, id: &str| json!({ "trader": trader, "id": id, "name": "AP Item", "value": 1450 });
+    let many: Vec<_> = (0..21).map(|i| shop("delta_item", &i.to_string(), 5)).collect();
+    for (stock, code) in [
+        (json!({ "shops": 3 }), "bad_message"),
+        (json!({ "shops": [shop("delta_armor", "A", 5)] }), "unknown"),
+        (json!({ "shops": [shop("delta", "A", 5)] }), "unknown"),
+        (json!({ "shops": [shop("delta_item", "", 5)] }), "bad_message"),
+        (json!({ "shops": [shop("delta_item", "A", 0)] }), "bad_message"),
+        (json!({ "shops": [shop("delta_item", "A", 5), shop("theta_item", "A", 5)] }), "bad_message"),
+        (json!({ "shops": many }), "bad_message"),
+        (json!({ "shops": [{ "shop": "delta_item", "id": "A", "price": 5 }] }), "bad_message"),
+        (json!({ "trades": [trade(json!({ "member": "kite" }), "A")] }), "unknown"),
+        (json!({ "trades": [trade(json!({ "npc": 45 }), "A")] }), "unknown"),
+        (json!({ "trades": [trade(json!({ "npc": 0, "member": "mia" }), "A")] }), "unknown"),
+    ] {
+        let mut m = stock.clone();
+        m["type"] = "stock".into();
+        p.say(m);
+        assert_eq!(p.hear(&mut s, &mut g)["code"], code, "{stock}");
+    }
+    settle(&mut p, &mut s, &mut g);
+    assert!(p.game.is_empty());
+
+    // the whole of it: a text is written once, and an id may be in both lists
+    let whole = json!({ "type": "stock", "shops": [shop("theta_magic", "A", 1450)],
+        "trades": [{ "trader": { "member": "helba" }, "id": "A", "name": "Gift #1 \u{e9}", "value": 9_999_999 }, trade(json!({ "npc": 53 }), "B")] });
+    p.say(whole);
+    settle(&mut p, &mut s, &mut g);
+    let mut bytes = vec![6, 0];
+    for t in ["A", "AP Item", "What's inside?", "Gift  1 ?", "", "B"] {
+        bytes.push(t.len() as u8);
+        bytes.extend(t.as_bytes());
+    }
+    for (place, texts, worth) in [([0, 5], [0, 1, 2], 1450u32), ([1, 17], [0, 3, 4], 9_999_999), ([2, 53], [5, 1, 4], 1450)] {
+        bytes.extend(place);
+        texts.iter().for_each(|t: &u8| bytes.extend([*t, 0]));
+        bytes.extend(worth.to_le_bytes());
+    }
+    let sent = |save: u8| [&[64, 5, save, 0, 0, 0, 0, 0, bytes.len() as u8, 0][..], &bytes].concat();
+    assert_eq!(p.game, [sent(1)]);
+    // what the save has taken, in two parts; another save has less, and is sent the stock too
+    g.send(HOST, APP_CHANNEL, &taken(0, 2, &[(0, "A")]), true);
+    g.send(HOST, APP_CHANNEL, &taken(1, 2, &[(1, "B")]), true);
+    settle(&mut p, &mut s, &mut g);
+    let heard: Vec<_> = (0..2).map(|_| p.hear(&mut s, &mut g)).filter(|m| !m.is_null()).collect();
+    assert!(heard.iter().any(|m| m["bought"] == json!(["A"])) && heard.iter().any(|m| m["traded"] == json!(["B"])), "{heard:?}");
+    g.send(HOST, APP_CHANNEL, &taken(0, 0, &[]), true);
+    g.send(HOST, APP_CHANNEL, &bound(2), true);
+    settle(&mut p, &mut s, &mut g);
+    assert_eq!(p.game[1..], [sent(2)]);
+    assert!((0..3).any(|_| p.hear(&mut s, &mut g)["bought"] == json!([])));
+    // a long one comes in parts
+    let long: Vec<_> = (0..60).map(|i| shop(["delta_item", "theta_item", "sigma_item"][i / 20], &format!("an entry with a long id {i}"), 5)).collect();
+    p.say(json!({ "type": "stock", "shops": long }));
+    settle(&mut p, &mut s, &mut g);
+    let parts = &p.game[2..];
+    assert!(parts.len() > 1 && parts.iter().all(|m| m.len() <= 1010));
+    let all = u16::from_le_bytes([parts[0][8], parts[0][9]]) as usize;
+    assert_eq!(parts.iter().map(|m| m.len() - 10).sum::<usize>(), all);
+}
+
 #[test]
 fn a_player_blocks_another_and_reports_them() {
     let mut s = server("safety");

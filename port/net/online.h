@@ -178,6 +178,7 @@ struct ChatLine {
     std::string to;
     std::string channel = "all"; // "all" (everyone), "party" (Kite's party), "tell"
     int staff = 0; // who says it is an mmo server's staff: 1 moderator, 2 game master, 3 admin
+    unsigned colour = 0; // its own colour (0xRRGGBB, with 1 << 24), 0 the usual
     long long when = 0; // when it came in: the computer's clock (seconds since 1970; UI mods' line time)
 };
 void say(const std::string& text, bool bubble); // sends a line; bubble: also over our own Kite
@@ -251,6 +252,7 @@ struct Dialog {
     std::string name, text;
     std::vector<std::string> choices;
     uint32_t greyed = 0; // choices that can't be chosen, a bit each
+    int own = 0;         // this game's own question (imoq_question): its tag, 0 a server's
 };
 void npc_talk(int avatar_peer);
 bool dialog_front(Dialog* out);
