@@ -14,6 +14,8 @@ const std::string& android_folder();
 // Opens a web page in the phone's browser. From any thread: the game's menus run on stacks of their own,
 // where a call into Java ends the app, so the main thread makes it (failed runs there too).
 void android_open_url(const std::string& url, void (*failed)());
+// Google Play's version of the app (tools/build_android.py: assets/store.txt): Play updates it.
+bool android_from_store();
 // Starts the app again, for a restart asked for in the game; this process ends after it.
 void android_restart();
 

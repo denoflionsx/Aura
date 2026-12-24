@@ -14,6 +14,8 @@
 #include "system/syslayer.h"
 #include "source/common.h"
 #include "source/party.h"
+#include "source/spc.h"
+#include "source/filelib.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
 #include "system/libcc3d.h"
@@ -21,6 +23,10 @@
 #include "pc_vk_render.h"
 #include "math.h"
 #include "string.h"
+#include "stdio.h"
+#include "stdlib.h"
+
+extern "C" void ps2_log(const char* fmt, ...);
 
 namespace {
 
@@ -449,6 +455,150 @@ bool draw_head(int i, ccChar* c, float x, float w)
     return true;
 }
 
+#if IMOQ_TEST_SWITCHES
+// IMOQ_TEST_WEAPON_VIEW=cw1hsw00,cwdhkn01_3,... (docs/testing.md): each weapon's model (under equip/, a
+// mod's in its place) alone, always in the same pose, light and scale, for comparing models: from the
+// front (the model's +Z), the back, its +X, and the handle, side by side in weapon_NAME.bmp.
+const int kViews = 4;
+ccLayer* g_view_layer[kViews];
+ccCam* g_view_cam[kViews];
+ccDrawEnv* g_view_env; // (a light from the camera's upper left: what faces it has the picture's own colours)
+
+void draw_weapon(ccObj* o, const char* file, int i)
+{
+    // The turn about the weapon's own length; its class's lowest and highest point (100 to one of an
+    // exported model's units), one scale for the class; the last view: the handle, larger.
+    static const float turn[kViews] = { 0.0f, 3.14159265f, 1.57079633f, 0.6f };
+    static const struct { const char* name; float lo, hi; } classes[] = {
+        { "cwdh", -70.0f, 70.0f }, { "cw1hsw", -32.0f, 124.0f }, { "cw1hst", -124.0f, 107.0f },
+        { "cw2hax", -250.0f, 79.0f }, { "cw2hpw", -162.0f, 124.0f }, { "", -38.0f, 165.0f },
+    };
+    int k = 0;
+    while (strncmp(file, classes[k].name, strlen(classes[k].name)) != 0) {
+        k++;
+    }
+    float height = i == 3 ? 8.0f : (classes[k].lo + classes[k].hi) * 0.5f;
+    float span = i == 3 ? 60.0f : (classes[k].hi - classes[k].lo) * 1.2f;
+    const float across = 5.3f, deep = 2.2f; // (the grip's middle: X, Y; an exported model's Z is -Y here, its Y Z)
+    float c = cosf(turn[i]), s = sinf(turn[i]);
+    sceVu0FMATRIX m = { { c, -s, 0.0f, 0.0f }, { s, c, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f } };
+    m[3][0] = -(across * c + deep * s);
+    m[3][1] = across * s - deep * c;
+    sceVu0CopyMatrix(o->matrix, m);
+    o->parent = 0;
+    o->matCalcSW = 1;
+    o->fogSW = 0;
+    o->shadowSW = 0;
+    o->dispSW = 3;
+    float proj = (float)ccSys->screenW / (2.0f * 0.2679f);
+    float d = span * proj / (kFrameH * (float)ccSys->screenH / 384.0f);
+    float at[4] = { 0.0f, 0.0f, height, 1.0f }, pos[4] = { 0.0f, -d, height, 1.0f };
+    ccLayer* layer = ccLayer::active;
+    ccDrawEnv* env = ccDrawEnv::active;
+    ccView* view = g_view_layer[i]->view;
+    view->SetFrame(kFrameW * i, 0.0f, kFrameW, kFrameH);
+    view->scx = (view->bboxClipMin[0] + view->bboxClipMax[0]) * 0.5f;
+    g_view_cam[i]->SetMatrix_PosTarget(pos, at);
+    ccLayer::active = g_view_layer[i];
+    view->SetView(*g_view_cam[i], 0);
+    ccDrawEnv::active = g_view_env;
+    o->Draw(1.0f);
+    ccLayer::active = layer;
+    ccDrawEnv::active = env;
+}
+
+ccObj* load_weapon(char* file)
+{
+    ccStream* ccs = ccStream::GetCCSAdrsNE(file);
+    if (!ccs) {
+        static ccFileList fl;
+        fl.category = 7;
+        fl.name = file;
+        ccLoadFLAddOne(&fl);
+        ccs = ccStream::GetCCSAdrsNE(file);
+    }
+    for (int side : { 0, 2 }) { // (a pair of blades: the left one)
+        char name[64];
+        ccMakeName("OBJ_", name, file, side);
+        if (ccs && ccs->GetChunkAdrsF(name, 1)) {
+            return new ccObj(ccs, name);
+        }
+    }
+    return 0;
+}
+
+// Whether the switch is on: the weapons in turn, one view a frame, their pictures saved.
+bool weapon_view_frame()
+{
+    static const char* at = getenv("IMOQ_TEST_WEAPON_VIEW");
+    static char file[32];
+    static ccObj* obj;
+    static ccStream* ccs; // its file
+    static int frame;
+    if (!at) {
+        return false;
+    }
+    if (!g_view_env) {
+        g_view_env = new ccDrawEnv;
+        float n1[4] = { -0.42f, -0.76f, 0.5f, 0.0f }, n2[4] = { 0.8f, -0.6f, 0.0f, 0.0f }, n3[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
+        float c1[4] = { 0.5f, 0.5f, 0.5f, 0.0f }, c2[4] = { 0.15f, 0.15f, 0.15f, 0.0f }, c3[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        float amb[4] = { 0.5f, 0.5f, 0.5f, 0.0f };
+        g_view_env->SetLightNormal(n1, n2, n3);
+        g_view_env->SetLightColor(c1, c2, c3, amb);
+    }
+    for (int i = 0; i < kViews; i++) {
+        if (!g_view_layer[i]) {
+            g_view_layer[i] = new ccLayer(131, 0);
+            g_view_cam[i] = new ccCam;
+            g_view_cam[i]->viewRange = 30.0f;
+        }
+        PC_VkSetHeadView(i, g_view_layer[i]->view);
+    }
+    if (obj && ccStream::GetCCSAdrsNE(file) != ccs) { // (a scene change let its file go, the model with it: once more)
+        obj = load_weapon(file);
+        ccs = ccStream::GetCCSAdrsNE(file);
+        frame = 0;
+    }
+    if (!obj) {
+        while (*at == ',') {
+            at++;
+        }
+        if (!*at) {
+            return true;
+        }
+        int n = 0;
+        for (; *at && *at != ','; at++) {
+            if (n < 31) {
+                file[n++] = *at;
+            }
+        }
+        file[n] = 0;
+        obj = load_weapon(file);
+        ccs = ccStream::GetCCSAdrsNE(file);
+        frame = 0;
+        if (!obj) {
+            ps2_log("[weapon] %s: no such weapon model", file);
+            return true;
+        }
+    }
+    draw_weapon(obj, file, frame % kViews);
+    if (++frame == 24) {
+        char path[64];
+        sprintf(path, "weapon_%s.bmp", file);
+        PC_VkSaveHeads(path);
+        ps2_log("[weapon] %s", path);
+    }
+    if (frame == 32) {
+        delete obj;
+        obj = 0;
+        if (!*at) {
+            ps2_log("[weapon] all done");
+        }
+    }
+    return true;
+}
+#endif
+
 } // namespace
 
 // syslayer.cpp AddAll: the heads' layers are tagged for the renderer.
@@ -459,12 +609,24 @@ int PC_LayerHeadTagged(ccLayer* layer)
             return 1;
         }
     }
+#if IMOQ_TEST_SWITCHES
+    for (int i = 0; i < kViews; i++) {
+        if (layer && layer == g_view_layer[i]) {
+            return 1;
+        }
+    }
+#endif
     return 0;
 }
 
 // Each game frame (debug_tools.cpp PC_GameCtrlFrame): the party's heads, while a mod draws portraits.
 void PC_HeadsFrame()
 {
+#if IMOQ_TEST_SWITCHES
+    if (weapon_view_frame()) {
+        return;
+    }
+#endif
     if (!PC_VkHeadsWanted()) {
         return;
     }

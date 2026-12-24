@@ -81,13 +81,14 @@ impl Role {
 /// otherwise, and its use. What opens accounts, loses characters or runs code (code, forget, delete,
 /// rollback, lua ...) is the console's alone, whatever the options say. (`update` only ever installs
 /// the release at the address the server's owner set.)
-const COMMANDS: [(&str, Role, &str); 27] = [
+const COMMANDS: [(&str, Role, &str); 28] = [
     ("players", Role::Moderator, "who is on, and where"),
     ("warn", Role::Moderator, "WHO TEXT"),
     ("kick", Role::Moderator, "WHO [WHY]"),
     ("mute", Role::Moderator, "WHO [30m|2h|7d|forever] [WHY]"),
     ("unmute", Role::Moderator, "WHO"),
     ("mutes", Role::Moderator, "who is muted"),
+    ("reports", Role::Moderator, "[NUMBER [done]] (what players reported)"),
     ("unlink", Role::Moderator, "WHO (from their Discord account)"),
     ("say", Role::GameMaster, "TEXT (to everyone, from the server)"),
     ("ban", Role::GameMaster, "WHO [2h|7d|forever] [WHY]"),
@@ -144,7 +145,7 @@ impl Permits {
         Ok(p)
     }
 
-    fn needs(&self, cmd: &str) -> Role {
+    pub(super) fn needs(&self, cmd: &str) -> Role {
         self.0.get(cmd).copied().unwrap_or(Role::Console)
     }
 }
@@ -478,30 +479,41 @@ impl Server {
         }
     }
 
+    /// Who gives a command from the game: only who chose a character has a role (a name of theirs is
+    /// in the record).
+    pub(super) fn staff_by(&self, peer: Peer) -> Option<By> {
+        let c = self.conns.get(&peer)?;
+        let account = c.account.clone().filter(|_| c.key.is_some());
+        let role = account.as_deref().map_or(Role::Player, |a| self.store.role(a));
+        Some(By { name: Self::shown(c).to_string(), account, role })
+    }
+
     /// A chat line starting with `/`: a command, if they may give it. The answer is theirs alone.
     pub(super) fn chat_command(&mut self, peer: Peer, text: &str) {
-        let Some(c) = self.conns.get(&peer) else { return };
         let line = text.trim_start_matches('/').trim().to_string();
         let (cmd, rest) = line.split_once(' ').map_or((line.as_str(), ""), |(c, r)| (c, r.trim()));
         let cmd = cmd.to_ascii_lowercase();
-        // (the one command everyone has, where a Discord channel is joined)
+        // (everyone has this one where a Discord channel is joined, and those of safety.rs)
         if cmd == "discord" && self.bridge.listens() {
             return self.discord_command(peer, rest);
         }
-        // (only who chose a character: a name of theirs is in the record)
-        let account = c.account.clone().filter(|_| c.key.is_some());
-        let role = account.as_deref().map_or(Role::Player, |a| self.store.role(a));
-        let by = By { name: Self::shown(c).to_string(), account, role };
+        if self.own_command(peer, &cmd, rest) {
+            return;
+        }
+        let Some(by) = self.staff_by(peer) else { return };
+        let role = by.role;
         let known = COMMANDS.iter().any(|c| c.0 == cmd);
-        if role == Role::Player || !known && cmd != "help" {
+        if role == Role::Player && cmd != "help" || !known && cmd != "help" {
             return self.tell(peer, &format!("There's no command /{}.", chat_text(&cmd)));
         }
         if cmd == "help" {
             let mine: Vec<&(&str, Role, &str)> = COMMANDS.iter().filter(|c| self.permits.needs(c.0) <= role).collect();
             let asked = rest.trim_start_matches('/').to_ascii_lowercase();
-            let text = match mine.iter().find(|c| c.0 == asked) {
-                Some(c) => format!("/{}: {}", c.0, c.2),
-                None => format!("Yours: {}. /help COMMAND says how.", mine.iter().map(|c| format!("/{}", c.0)).collect::<Vec<_>>().join(" ")),
+            let discord = self.bridge.listens().then_some(("discord", "(links your Discord account)"));
+            let all: Vec<(&str, &str)> = mine.iter().map(|c| (c.0, c.2)).chain(super::safety::OWN).chain(discord).collect();
+            let text = match all.iter().find(|c| c.0 == asked) {
+                Some(c) => format!("/{}: {}", c.0, c.1),
+                None => format!("Yours: {}. /help COMMAND says how.", all.iter().map(|c| format!("/{}", c.0)).collect::<Vec<_>>().join(" ")),
             };
             self.tell(peer, &text);
             return;
@@ -512,6 +524,12 @@ impl Server {
         }
         log(&format!("staff: {} ({}, account {}): /{line}", by.name, role.id(), short(by.account.as_deref().unwrap_or(""))));
         self.store.record(&by, &format!("/{line}"));
+        if cmd == "reports" { // (told, not logged: the log may be public)
+            for l in self.reports_command(rest, &by) {
+                self.tell(peer, &l);
+            }
+            return;
+        }
         copy_log(true);
         if !self.staff_command(&cmd, rest, &by) {
             self.console_line(format!("{cmd} {rest}").trim());
@@ -533,7 +551,7 @@ impl Server {
     /// Whom `rest` starts with, and what follows: a character's name (which may have spaces: the
     /// longest that is one), on or not; a player's number; `ACCOUNT/SLOT`; someone on who hasn't
     /// chosen a character. Never a part of a name.
-    fn whom(&self, rest: &str) -> Result<(Target, String), String> {
+    pub(super) fn whom(&self, rest: &str) -> Result<(Target, String), String> {
         let rest = rest.trim();
         let quoted = rest.strip_prefix('"').and_then(|r| r.split_once('"'));
         let splits: Vec<(&str, &str)> = match quoted {
@@ -614,6 +632,10 @@ impl Server {
                     log(&format!("{name} ({}/1): {}, since {} by {by}{on}", short(account), role.title(), utc_stamp((*since).max(0) as u64)));
                 }
                 log(&format!("staff: {}{}", l.len(), if self.args.keep { "" } else { " (no-keep: players have no accounts here, so no roles)" }));
+                Ok(())
+            }
+            "reports" => { // (the console's words are the log's: no names or lines here)
+                log(&format!("reports: {} waiting (read them with /reports in the game, or on the panel)", self.store.reports(false).len()));
                 Ok(())
             }
             "stafflog" => {

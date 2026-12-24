@@ -28,6 +28,8 @@ struct State {
 
 State state();
 bool Check_At_Start();
+// The app from Google Play: Play updates it, so it isn't checked at start, and download() opens its page there.
+bool From_Store();
 void check(bool automatic = false);
 void download();
 // Install requests a restart on success.

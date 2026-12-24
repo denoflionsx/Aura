@@ -266,6 +266,7 @@ impl Server {
         if link.as_ref().is_some_and(|k| self.store.held(&k.account)) {
             return;
         }
+        let id = link.as_ref().map_or(format!("discord-{}", l.user), |k| k.account.clone());
         let name = match link.and_then(|k| self.store.name_of(&k.key)) {
             Some(n) => n,
             // (someone else's: a character has that name)
@@ -274,7 +275,8 @@ impl Server {
         };
         let name: String = format!("{TAG}{name}").chars().take(NAME).collect();
         for t in &l.lines {
-            self.said_to(&proto::said(proto::K_SAID, 0, name.trim_end(), t), |_, _| true);
+            self.said_to(&proto::said(proto::K_SAID, 0, name.trim_end(), t), |s, p| !s.blocks.hides(p, &id));
+            self.heard_on_discord(&id, name.trim_end(), t);
         }
     }
 }

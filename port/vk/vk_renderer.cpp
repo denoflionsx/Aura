@@ -705,8 +705,14 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     const auto create_picture = [&](Picture& picture, uint32_t width, uint32_t height) {
         constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
         const VkImageCreateFlags flags = ctx_.has_msrtss() ? VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT : 0u;
+        auto color_usage = copy_usage;
+#if IMOQ_TEST_SWITCHES
+        if (&picture == &heads_) {
+            color_usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        }
+#endif
         if (!create_target(picture.Depth, width, height, ds_fmt, explicit_msaa ? samples : single, usage, depth, 1, msrtss_flags)
-            || (first && !create_target(picture.Color, width, height, rgba, single, copy_usage, color, 1, flags))) {
+            || (first && !create_target(picture.Color, width, height, rgba, single, color_usage, color, 1, flags))) {
             return false;
         }
         if (explicit_msaa && (!create_target(picture.Multisample, width, height, rgba, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, color)
@@ -716,7 +722,13 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         VkImageView views[] = { explicit_msaa ? picture.Multisample.view : picture.Color.view, picture.Depth.view, picture.Color.view, picture.Resolve.view };
         return create_fb(passes_[scene_ldr_].Clear, views, explicit_msaa ? 4u : 2u, width, height, picture.Color.framebuffer);
     };
-    const bool ready = !rebuild_pictures || (create_picture(map_, kMapSize, kMapSize) && create_picture(heads_, kHeadSize * kHeadSlots, kHeadSize));
+    uint32_t size = kHeadSize;
+#if IMOQ_TEST_SWITCHES
+    if (std::getenv("IMOQ_TEST_WEAPON_VIEW")) {
+        size = 1024;
+    }
+#endif
+    const bool ready = !rebuild_pictures || (create_picture(map_, kMapSize, kMapSize) && create_picture(heads_, size * kHeadSlots, size));
     if (!ready || !ctx_.submit_immediate([&](VkCommandBuffer command) {
         auto clear = [&](VkImage image, float alpha) {
             VkClearColorValue black {{ 0, 0, 0, alpha }};
@@ -1887,6 +1899,12 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
         else save_image_bmp(scene_color_1x_.image, scene_w_, scene_h_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, path);
     }
 
+#if IMOQ_TEST_SWITCHES
+    if (std::string path = render::take_heads_save(); !path.empty()) {
+        const auto& heads = heads_.Color;
+        save_image_bmp(heads.image, heads.width, heads.height, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, path);
+    }
+#endif
     stats_.swap_w = swap_ext.width; stats_.swap_h = swap_ext.height;
     return true;
 }
