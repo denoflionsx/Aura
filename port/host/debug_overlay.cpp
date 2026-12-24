@@ -1812,7 +1812,7 @@ bool wants_pointer()
 {
     return g_ready && (g_menu_visible || (g_visible && !aura::Active()) || g_graphics_visible || g_controls_visible
         || g_party_visible || g_warp_visible || g_mods_visible || g_online_visible || g_look_visible || g_mail_visible || g_bbs_visible
-        || g_confirm || join_asking() || server_mods_asking() || settings::get().hud_edit_mode);
+        || g_confirm || join_asking() || server_mods_asking() || terms_asking() || report_asking() || settings::get().hud_edit_mode);
 }
 
 bool window_at(float x, float y)
@@ -1893,6 +1893,7 @@ static void Close_Panels()
     if (g_bbs_visible) {
         close_bbs();
     }
+    close_report();
     RenderSettings current = settings::get();
     if (current.hud_edit_mode) {
         current.hud_edit_mode = false;
@@ -2211,6 +2212,9 @@ static void test_click()
     }
     if (at == 4 || at == 8) {
         io.AddMouseButtonEvent(0, at == 4);
+        if (at == 4) {
+            ps2_log("[overlay] IMOQ_TEST_CLICK: %d,%d at frame %d", x, y, frame);
+        }
     }
 }
 #endif
@@ -2458,6 +2462,7 @@ void frame()
     bool connection = connection_notice_update();
     bool friend_join = join_notice_update();
     const bool server_mods = server_mods_update();
+    const bool safety = terms_asking() || report_asking();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
     // The check at start found an update: said once, for 15 s, in the top right corner (PC
@@ -2528,7 +2533,7 @@ void frame()
         }
     }
 #ifdef IMOQ_UI_MODS
-    const bool manual_nav = !typing && !pointer && !g_modal && !server_mods && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
+    const bool manual_nav = !typing && !pointer && !g_modal && !server_mods && !safety && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
     if (manual_nav) {
         controller = nullptr;
     }
@@ -2671,6 +2676,8 @@ void frame()
     if (g_bbs_visible) {
         draw_bbs();
     }
+    draw_terms();
+    draw_report();
     SoftwareKeyboard::Draw();
 
 #ifdef IMOQ_VULKAN

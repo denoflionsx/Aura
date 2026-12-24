@@ -189,7 +189,19 @@ void note(const std::string& text); // a line of our own in the log (from "*"), 
 // else why not ("offline", "not in a party", "nothing to say").
 const char* say_party(const std::string& text, bool bubble = true); // bubble: false when the game shows its own
 const char* staff_tag(int staff); // "[GM] " and the like, "" for 0
-std::vector<ChatLine> chat_log();               // the last lines, oldest first
+std::vector<ChatLine> chat_log();               // the last lines, oldest first (none of a blocked player's)
+// Blocking and reporting (an mmo server's: docs/mmo-admins.md, "Blocked players and reports"). The
+// server keeps the list and holds back what they write; its answers come as its private lines.
+// Names may have spaces. False when not in a server-run session.
+bool moderated();
+bool block(const std::string& name);
+bool unblock(const std::string& name);
+bool report(const std::string& name, const std::string& why);
+size_t report_room(const std::string& name);    // how long `why` may be
+std::vector<std::string> blocked();             // by the names they were blocked by
+// The terms of use for chat, mail and the board: accepted once on this device (imoq_terms.txt).
+bool terms_accepted();
+void accept_terms();
 // The next line to show as a bubble: peer, or -1 for our own Kite. False when there is none.
 bool take_bubble(int* peer, std::string* text);
 
