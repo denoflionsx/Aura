@@ -15,6 +15,7 @@
 namespace host {
 
 static std::string g_folder;
+static bool g_from_store;
 
 // A file chosen in Android's picker, opened by the activity (SDL's own opening doesn't survive a file
 // the app may no longer read). Each call opens it anew, with a place of its own.
@@ -112,7 +113,16 @@ void android_start(int* argc, char** argv)
             SDL_free(text);
         }
     }
+    if (void* store = SDL_LoadFile("store.txt", nullptr)) {
+        SDL_free(store);
+        g_from_store = true;
+    }
     log_file_open_in(g_folder.c_str());
+}
+
+bool android_from_store()
+{
+    return g_from_store;
 }
 
 const std::string& android_folder()
