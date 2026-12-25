@@ -11,6 +11,12 @@
 
 namespace render {
 
+// VU adds 0x7fff to the signed flag before testing the ADC bit.
+constexpr bool Skip_Triangle(int8_t flag)
+{
+    return flag > 0;
+}
+
 struct SkinInfluenceGpu {
     float px, py, pz, weight, nx, ny, nz;
     uint32_t bone_index;
@@ -40,6 +46,15 @@ static_assert(sizeof(ShadowVolumeVertex) == 16, "packed shadow volume vertex");
 bool parse_skinned_cs_bone_data(const SkinnedMeshCmd& m,
     std::vector<SkinInfluenceGpu>& out_infs, std::vector<SkinnedVertMetaGpu>& out_verts, std::vector<uint32_t>& out_indices);
 
+void Skin_UV_Range(const std::vector<SkinnedVertMetaGpu>& vertices, bool& unit_u, bool& unit_v);
+
+bool Compute_Head_Bone_Bounds(const std::vector<SkinInfluenceGpu>& influences, uint32_t head_bone,
+    float out_center[3], float out_inv_extent[3]);
+
+// Pre-bake 50-degree creased smooth normals for dummy-normal static triangles and spherical foliage normals.
+void Bake_Static_Mesh_Normals(StaticVertex* vertices, size_t vertex_count, const int8_t* tri_signs,
+    bool is_lit, bool is_foliage);
+
 // A shadow volume's faces and silhouette edges.
 bool parse_shadow_cs_bone_data(const ShadowVolumeCmd& s, ShadowTopology& out);
 
@@ -47,14 +62,20 @@ bool parse_shadow_cs_bone_data(const ShadowVolumeCmd& s, ShadowTopology& out);
 void build_shadow_vertices(const ShadowTopology& mesh, const float light_normal[3], bool flip_winding,
     std::vector<ShadowVolumeVertex>& out_verts);
 
-// The number of mipmap levels of a w x h texture (16 at most).
-uint32_t mip_level_count(uint32_t w, uint32_t h);
+// Contiguous RGBA8 subresources, from the base image down to 1x1.
+struct MipChain {
+    static constexpr uint32_t MaxLevels = 16;
+    struct Level {
+        uint32_t Width, Height;
+        size_t Offset;
+    };
 
-// The RGBA8 texture and its mipmaps, one after the other (each level half the last, at least 1x1),
-// made with an alpha-weighted box filter: transparent texels don't darken their neighbours.
-// levels[i] = { width, height, byte offset into out }.
-struct MipLevel { uint32_t w, h; size_t offset; };
-void build_mip_chain(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t levels,
-    std::vector<uint8_t>& out, MipLevel* out_levels);
+    Level Levels[MaxLevels];
+    uint32_t Count = 0;
+    size_t Bytes = 0;
+
+    MipChain(uint32_t width, uint32_t height, bool mipmaps = true);
+    void Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha = false) const;
+};
 
 } // namespace render

@@ -1,34 +1,16 @@
 // Ambient Mode backdrop pipeline (Slang):
 // Pass 1 (fs_downsample): 4x4 box downsample from active scene into 64x36 buffer + gentle saturation boost
 // Pass 2 (fs_blur):       Separable 9-tap Gaussian blur (run H then V)
-// Pass 3 (fs_temporal):   Exponential temporal smoothing so glow breathes calmly on cuts
-#include "bindings.slang"
+#include "fullscreen.slang"
 
 struct AmbientPush {
-    float2 direction; // (1/w, 0) or (0, 1/h) for blur; unused for downsample/temporal
-    float  param0;    // blur radius multiplier or temporal blend alpha
+    float2 direction; // (1/w, 0) or (0, 1/h) for blur; (1/w, 1/h) for downsample
+    float  param0;    // blur radius multiplier
     float  param1;    // saturation boost
 };
 
 PUSH_CONSTANTS ConstantBuffer<AmbientPush> pc;
 TEXTURE_0(0) Sampler2D uTex0;
-TEXTURE_1(0) Sampler2D uTex1;
-
-struct VSOut {
-    float4 pos : SV_Position;
-    float2 uv  : TEXCOORD0;
-};
-
-[shader("vertex")]
-VSOut vs_main(uint vid : SV_VertexID)
-{
-    VSOut o;
-    float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
-    o.pos = float4(p, 0.0, 1.0);
-    o.uv  = p * 0.5 + 0.5;
-    FLIP_CLIP_Y(o.pos);
-    return o;
-}
 
 float3 boost_saturation(float3 c, float sat)
 {
@@ -63,13 +45,4 @@ float4 fs_blur(VSOut input) : SV_Target0
         acc += uTex0.Sample(saturate(input.uv - o)).rgb * weights[i];
     }
     return float4(acc, 1.0);
-}
-
-[shader("fragment")]
-float4 fs_temporal(VSOut input) : SV_Target0
-{
-    float3 curr = uTex0.Sample(input.uv).rgb;
-    float3 prev = uTex1.Sample(input.uv).rgb;
-    float3 outCol = lerp(prev, curr, pc.param0);
-    return float4(outCol, 1.0);
 }

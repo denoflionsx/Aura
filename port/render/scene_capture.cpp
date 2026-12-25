@@ -1,12 +1,20 @@
 // Scene capture: turns high-level PC_VkExec* calls and streaming GIF packets into immutable
 // RenderFrames backed by virtual identity uploads + 4 MiB swizzled PS2 GS shadow VRAM (gs::detail).
 #include "render/scene_capture.h"
+#include "render/color.h"
+#include "render/draw_flags.h"
+#include "render/geometry.h"
+#include "render/grass.h"
+#include "render/mesh_decode.h"
 
 #include "host/settings.h"
+#include "include/pc_artwork.h"
 #include "include/pc_timestep.h"
 #include "include/pc_vk_render.h"
+#include "ps2/dynlib.h"
 #include "ps2/gs_internal.h"
 #include "ps2/memory.h"
+#include "ps2/ps2.h"
 #include "ps2/tex_dump.h"
 #include "ps2/tex_replace.h"
 #include "ps2/holiday_textures.h"
@@ -15,9 +23,15 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <limits>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace render {
 
@@ -59,6 +73,227 @@ void recycle_frame(RenderFrame* raw)
 
 std::unique_ptr<RenderFrame> g_build_frame;
 bool g_in_frame = false;
+Lighting sLighting;
+std::shared_ptr<SceneGeometry> sGeometry;
+size_t sRangeIndex = 0;
+// Field pieces keep the same mesh when the world wraps.
+std::shared_ptr<const SceneGeometry> sPriorGeometry;
+std::unordered_multimap<const void*, size_t> sPriorRanges;
+
+// Published frames retain their geometry. Copy only the matching prefix when a draw changes.
+void Resize_Geometry()
+{
+    auto next = std::make_shared<SceneGeometry>();
+    sPriorGeometry = sGeometry;
+    sPriorRanges.clear();
+    if (sGeometry) {
+        // Leave room for an incoming row of field tiles.
+        const auto vertices = sGeometry->Vertices.size();
+        const auto ranges = sGeometry->Ranges.size();
+        next->Vertices.reserve(vertices + vertices / 4);
+        next->Ranges.reserve(ranges + ranges / 8);
+        for (size_t index = sRangeIndex; index < sGeometry->Ranges.size(); ++index) {
+            const auto& range = sGeometry->Ranges[index];
+            sPriorRanges.emplace(range.MeshKey, index);
+        }
+    }
+    if (sRangeIndex) {
+        const auto& last = sGeometry->Ranges[sRangeIndex - 1];
+        next->Ranges.assign(sGeometry->Ranges.begin(), sGeometry->Ranges.begin() + sRangeIndex);
+        next->Vertices.assign(sGeometry->Vertices.begin(), sGeometry->Vertices.begin() + last.FirstVert + last.VertCount);
+    }
+    sGeometry = std::move(next);
+}
+
+bool sKeepLighting = false;
+bool sToon = false;
+bool sDust = false;
+int sGrassDensity = 0;
+bool sPlantBorder = false;
+SceneGeometry sBorder;
+
+float Transform_Axis(const float world[4][4], const short* point, float scale, int axis)
+{
+    return scale * (world[0][axis] * point[0] + world[1][axis] * point[1] + world[2][axis] * point[2]);
+}
+
+#ifdef IMOQ_VULKAN
+decltype(Lighting::Steps) sSteps {};
+uint32_t sNextStep = 0;
+
+struct GrassTriangle {
+    uint32_t First;
+    unsigned Index;
+};
+
+struct GrassJob {
+    std::vector<GrassTriangle> Triangles;
+    std::vector<GrassPatch> Patches;
+    SceneGeometry* Geometry = nullptr;
+    size_t Range = 0;
+    PcVkGround Ground[2] {};
+    const unsigned char* Colors = nullptr;
+};
+
+enum class TerrainPass { None, Field, Room };
+TerrainPass sTerrainPass = TerrainPass::None;
+std::vector<std::pair<const unsigned*, uint64_t>> sFieldPalettes;
+std::vector<GrassJob> sGrassJobs;
+std::vector<GrassClearing> sClearings;
+uint64_t sClearingHash = 0;
+std::unordered_map<const void*, SurfaceRange> sGrassBorder;
+
+void Find_Grass_Patches(GrassJob& job, const float world[4][4], float scale)
+{
+    const auto& ground = job.Ground[0];
+    const auto* coordinates = ground.PlantCoordinates;
+    for (unsigned start = 0; start + 3 < ground.PlantCount; start += 4) {
+        const int bottom = std::min({ coordinates[start * 2 + 1], coordinates[start * 2 + 3], coordinates[start * 2 + 5], coordinates[start * 2 + 7] });
+        GrassPatch base {};
+        float rise = 0.0f;
+        int roots = 0;
+        for (unsigned corner = start; corner < start + 4; ++corner) {
+            const bool lower = coordinates[corner * 2 + 1] == bottom;
+            const auto* point = ground.PlantVertices + corner * 3;
+            rise += (lower ? -1.0f : 1.0f) * point[2] * scale * 0.5f;
+            if (lower) {
+                ++roots;
+                for (int axis = 0; axis < 3; ++axis) {
+                    base[axis] += 0.5f * (world[3][axis] + Transform_Axis(world, point, scale, axis));
+                }
+            }
+        }
+        if (roots == 2 && rise > 20.0f) {
+            job.Patches.push_back(base);
+        }
+    }
+}
+
+void Plant_Range(const GrassJob& job, SurfaceRange& range)
+{
+    const auto* ground = job.Ground;
+    std::vector<GrassClearing> nearby;
+    const float span = sLighting.FieldSpan;
+    if (span > 0.0f && ground->FieldChips) {
+        for (const auto& clearing : sClearings) {
+            const float dx = std::remainder(clearing.X - range.World[12], span);
+            const float dy = std::remainder(clearing.Y - range.World[13], span);
+            const float reach = clearing.Radius + 1400.0f;
+            if (dx * dx + dy * dy < reach * reach) {
+                nearby.push_back({ range.World[12] + dx, range.World[13] + dy, clearing.Radius });
+            }
+        }
+    }
+    GrassBatch grass;
+    GrassLayer layers[] { GrassLayer(ground[0]), GrassLayer(ground[1]) };
+    for (const auto& triangle : job.Triangles) {
+        const bool cover = ground[1].Pixels && ground[1].Quadrant == static_cast<int>(triangle.Index / 6);
+        layers[cover].Plant(grass.Roots, &job.Geometry->Vertices[triangle.First], triangle.Index, job.Colors, sGrassDensity, job.Patches, nearby);
+    }
+    if (!grass.Roots.empty()) {
+        grass.Group();
+        grass.Origin[0] = range.World[12];
+        grass.Origin[1] = range.World[13];
+        // Match the replacement texture's mean squared RGB when a pack changes the palette.
+        const auto& surface = ground[0];
+        for (unsigned y = 0; y < 16; ++y) {
+            for (unsigned x = 0; x < 16; ++x) {
+                const int index = surface.Pixels[(y * surface.Height / 16) * surface.Width + x * surface.Width / 16];
+                const auto color = surface.Palette[PC_PaletteSlot(index)];
+                for (int axis = 0; axis < 3; ++axis) {
+                    const float channel = static_cast<float>((color >> (axis * 8)) & 255u) / 255.0f;
+                    range.GroundRgb[axis] += channel * channel / 256.0f;
+                }
+            }
+        }
+        range.Grass = std::make_shared<GrassBatch>(std::move(grass));
+    }
+}
+
+// Only the game thread submits work. It plants alongside the workers.
+class GrassWorkers {
+    std::thread workers[5];
+    const size_t count = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, std::size(workers) + 1) - 1;
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::condition_variable done;
+    std::atomic<size_t> next { 0 };
+    size_t active = 0;
+    size_t remaining = 0;
+    uint64_t generation = 0;
+    bool stop = false;
+
+    void Plant()
+    {
+        for (;;) {
+            const size_t index = next.fetch_add(1, std::memory_order_relaxed);
+            if (index >= sGrassJobs.size()) {
+                return;
+            }
+            const auto& job = sGrassJobs[index];
+            Plant_Range(job, job.Geometry->Ranges[job.Range]);
+        }
+    }
+
+    void Run(size_t index)
+    {
+        ps2::HostAllocScope scope;
+        std::unique_lock lock(mutex);
+        uint64_t seen = 0;
+        for (;;) {
+            wake.wait(lock, [&] { return stop || generation != seen; });
+            if (stop) {
+                return;
+            }
+            seen = generation;
+            if (index < active) {
+                lock.unlock();
+                Plant();
+                lock.lock();
+                if (--remaining == 0) {
+                    done.notify_one();
+                }
+            }
+        }
+    }
+
+public:
+    GrassWorkers()
+    {
+        for (size_t index = 0; index < count; ++index) {
+            workers[index] = std::thread(&GrassWorkers::Run, this, index);
+        }
+    }
+
+    ~GrassWorkers()
+    {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+        }
+        wake.notify_all();
+        for (size_t index = 0; index < count; ++index) {
+            workers[index].join();
+        }
+    }
+
+    void Plant_All()
+    {
+        next.store(0, std::memory_order_relaxed);
+        {
+            std::lock_guard lock(mutex);
+            active = remaining = std::min(count, sGrassJobs.size() - 1);
+            ++generation;
+        }
+        wake.notify_all();
+        Plant();
+        std::unique_lock lock(mutex);
+        done.wait(lock, [&] { return remaining == 0; });
+    }
+};
+#endif
+
+int sFieldRadius = 0;
 
 uint32_t g_screen_fbp0 = 0, g_screen_fbp1 = 0;
 int g_cur_fb_page = 0;
@@ -393,6 +628,7 @@ constexpr size_t kMaxHdEntries = 2048;
 constexpr size_t kMaxContentCacheEntries = 2048;
 constexpr size_t kMaxDecodedCacheEntries = 1024;
 uint64_t g_dec_use_tick = 0;
+uint64_t sWorldStart = 0, sWorldEnd = 0;
 
 // The last texture resolved and what it was resolved from (dropped with the pending ones when a replacement
 // finishes decoding: PC_VkBeginFrame).
@@ -460,12 +696,6 @@ inline bool is_linear_virtual_psm(uint32_t psm)
 {
     using namespace gs::detail;
     return psm == PSMT8 || psm == PSMT4 || psm == PSMCT32 || psm == PSMCT16 || psm == PSMCT16S;
-}
-
-inline bool is_adc_skip(int8_t flag_byte)
-{
-    uint32_t flag = static_cast<uint32_t>(static_cast<int32_t>(flag_byte));
-    return ((((flag & 0xFFFFu) + 0x7FFFu) & 0x8000u) != 0);
 }
 
 inline float bits_to_f32(uint32_t u)
@@ -579,7 +809,7 @@ std::shared_ptr<const DecodedTexture> Decode_Replacement(uint32_t width, uint32_
 
 size_t Replacement_Bytes(const DecodedTexture& texture)
 {
-    return (texture.rgba_shared ? texture.rgba_shared->size() * 4 : 0) + (texture.Toon ? texture.Toon->size() : 0)
+    return texture.rgba_shared->size() * 4 + (texture.Toon ? texture.Toon->size() : 0)
         + (texture.Surface ? texture.Surface->Pixels.size() * 4 : 0);
 }
 
@@ -599,7 +829,13 @@ void trim_hd_cached()
     collect(g_content_dec_cache);
     collect(g_dec_cache);
 
+    // During a cutscene prefer the gameplay view we'll return to.
     std::vector<std::pair<Image, uint64_t>> order(used.begin(), used.end());
+    for (auto& [image, time] : order) {
+        if (g_build_frame->lighting.Stream && time >= sWorldStart && time <= sWorldEnd) {
+            time += g_dec_use_tick;
+        }
+    }
     std::sort(order.begin(), order.end(), [](const auto& left, const auto& right) { return left.second > right.second; });
     size_t total = 0;
     for (const auto& [image, time] : order) {
@@ -622,12 +858,18 @@ void trim_hd_cached()
     g_hd_cached_bytes = total;
 }
 
-void note_cached(const std::shared_ptr<const DecodedTexture>& t)
+bool Needs_Toon(const void* mesh)
 {
-    if (t && t->rgba_shared) {
-        g_hd_cached_bytes += Replacement_Bytes(*t);
-        if (g_hd_cached_bytes > kHdCacheBudget) trim_hd_cached();
+    if (!mesh || !sToon) {
+        return false;
     }
+    for (const auto& tag : g_build_frame->lighting.MeshTags) {
+        if (tag.Mesh == mesh && (tag.Flags & MeshFlag::Actor)) {
+            // A rigid portrait, blink strip or separate mouth never needs a second palette.
+            return (tag.Flags & (MeshFlag::FaceHead | MeshFlag::Enemy)) != MeshFlag::FaceHead || (tag.Flags >> 16);
+        }
+    }
+    return false;
 }
 
 VkVUpload* Linear_Upload(uint32_t psm, uint32_t tbp, uint32_t tbw, uint32_t width, uint32_t height)
@@ -644,7 +886,7 @@ VkVUpload* Linear_Upload(uint32_t psm, uint32_t tbp, uint32_t tbw, uint32_t widt
     return (pixels * transfer_bpp(psm) + 7) / 8 <= upload->src->bytes.size() ? upload : nullptr;
 }
 
-std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uint64_t texa, uint64_t texclut, bool load_clut)
+std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uint64_t texa, uint64_t texclut, bool load_clut, const void* mesh = nullptr)
 {
     using namespace gs::detail;
     const auto psm = static_cast<uint32_t>(bits(tex0, 20, 6));
@@ -653,10 +895,11 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
     auto last_hit = [&] {
         return g_last_tex && tex0 == g_last_tex0 && texa == g_last_texa && g_vram_write_gen == g_last_vram_gen && (!paletted || g_clut_hash == g_last_clut_hash);
     };
-    if (last_hit() && !(paletted && load_clut && texclut != g_last_texclut)) {
+    const bool reload = paletted && load_clut;
+    if ((!reload || texclut == g_last_texclut) && last_hit()) {
         return g_last_tex;
     }
-    if (load_clut && paletted) {
+    if (reload) {
         safe_clut_load(tex0, texclut);
         if (last_hit()) {
             g_last_texclut = texclut;
@@ -703,24 +946,30 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
     auto keep = [&](const std::shared_ptr<const DecodedTexture>& texture) {
         Evict_Textures(cache, source ? kMaxContentCacheEntries : kMaxDecodedCacheEntries);
         cache.emplace(key, DecodedCacheEntry{ texture, g_dec_use_tick });
-        note_cached(texture);
+        if (texture->rgba_shared) {
+            g_hd_cached_bytes += Replacement_Bytes(*texture);
+            if (g_hd_cached_bytes > kHdCacheBudget) {
+                trim_hd_cached();
+            }
+        }
         return g_last_tex = texture;
     };
+    const bool dumping = paletted && gs::texdump::enabled();
+    const bool known = source && source->layout == layout;
+    const bool check_pack = paletted && (known ? source->may_replace : gs::texrep::may_replace_size(width, height, depth));
+    if (known && check_pack && !dumping) {
+        if (auto decoded = source->replacement.lock()) {
+            return keep(decoded);
+        }
+    }
+
     uint32_t palette[256];
     if (paletted) {
         texture_palette(tex0, texa, palette);
     }
-    const bool dumping = paletted && gs::texdump::enabled();
-    const bool known = source && source->layout == layout;
     const uint8_t* indices = nullptr;
     gs::texrep::Replacement image;
-    const bool check_pack = paletted && (known ? source->may_replace : gs::texrep::may_replace_size(width, height, depth));
     if (dumping || check_pack) {
-        if (known && !dumping) {
-            if (auto decoded = source->replacement.lock()) {
-                return keep(decoded);
-            }
-        }
         if (!known || dumping || gs::texrep::has_regions_for(width, height, depth) || gs::holiday::may_paint_size(width, height, depth)) {
             indices = Read_Indices(tex0, width, height, source ? source->bytes.data() : nullptr, upload ? upload->w : 0);
         }
@@ -736,7 +985,7 @@ std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uin
             source->replacement.reset();
         }
         if (candidate) {
-            image = gs::texrep::lookup(texture, width, height, depth, indices, palette);
+            image = gs::texrep::lookup(texture, width, height, depth, indices, palette, Needs_Toon(mesh));
             if (image.Pixels) {
                 const bool reusable = image.IgnoresPalette;
                 auto decoded = Decode_Replacement(width, height, std::move(image));
@@ -849,7 +1098,7 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
             && prev->mat.tex1 == g_gs.tex1[ctx] && prev->mat.clamp == g_gs.clamp[ctx]
             && prev->mat.alpha == g_gs.alpha[ctx] && prev->mat.test == g_gs.test[ctx]
             && prev->mat.zbuf == g_gs.zbuf[ctx] && prev->mat.prim == eff_prim
-            && std::memcmp(&prev->scissor, &g_gs.scissor[ctx], sizeof(ScissorRect)) == 0 && prev->map == is_map
+            && prev->scissor == g_gs.scissor[ctx] && prev->map == is_map
             && prev->first_vert + prev->vert_count == f.ui_verts.size();
         // Nothing a texture is decoded from has changed since the previous prim: the same one, unresolved.
         if (same_state && (!textured || (g_vram_write_gen == g_prev_dp_vram_gen
@@ -862,10 +1111,9 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
         DynamicPrimCmd d;
         d.first_vert = static_cast<uint32_t>(f.ui_verts.size());
         d.is_lines = is_lines;
-        bool z_test = ((g_gs.test[ctx] >> 16) & 1u) != 0 && (((g_gs.test[ctx] >> 17) & 3u) != 1u);
-        d.is_2d = fst || !z_test;
         d.mat = { tex0, g_gs.tex1[ctx], g_gs.clamp[ctx], g_gs.alpha[ctx], g_gs.test[ctx], g_gs.zbuf[ctx],
-                  eff_prim, 1.0f, { 0, 0 }, fb_samp, std::move(dec) };
+                  eff_prim, 1.0f, { 0, 0 }, 1.0f, fb_samp, std::move(dec) };
+        d.is_2d = fst || !d.mat.Tests_Depth();
         d.scissor = g_gs.scissor[ctx];
         if (is_map) {
             d.map = true; // (between the map layer's tags: syslayer.cpp AddAll)
@@ -942,21 +1190,6 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
     }
 }
 
-template <typename T>
-MaterialState fill_mesh_mat(const T& in, bool is_water_refract)
-{
-    MaterialState m {};
-    m.tex0 = in.tex0; m.tex1 = in.tex1; m.clamp = in.clamp;
-    m.alpha = in.alpha; m.test = in.test; m.zbuf = in.zbuf;
-    m.prim = in.prim; m.transparency = in.transparency;
-    m.uv_offset[0] = in.uvOffset[0]; m.uv_offset[1] = in.uvOffset[1];
-    m.fb_sample = is_water_refract ? 1u : ((in.prim & 0x10u) ? detect_fb_sample(in.tex0) : 0u);
-    if ((in.prim & 0x10u) && m.fb_sample == 0 && in.tex0 != 0) {
-        m.decoded_tex = resolve_decoded_texture(in.tex0, g_gs.texa, g_gs.texclut, true);
-    }
-    return m;
-}
-
 inline ScissorRect to_scissor(const unsigned int sc[4])
 {
     return { static_cast<int32_t>(sc[0]), static_cast<int32_t>(sc[1]),
@@ -981,6 +1214,45 @@ int8_t head_slot_of(const void* camera_id)
         }
     }
     return -1;
+}
+
+template <typename Mesh>
+static void Capture_Mesh(RenderFrame& frame, MeshCmd& mesh, const Mesh& source, bool water)
+{
+    record_camera(frame, source.cameraId, source.worldView, source.viewScreen);
+    mesh.instance_id = source.instanceId;
+    mesh.camera_id = source.cameraId;
+    mesh.mesh_key = source.meshKey;
+    mesh.vertex_num = source.vertexNum;
+    std::memcpy(mesh.local_world.data(), source.localWorld, sizeof(Mat4));
+    std::memcpy(mesh.light_normal.data(), source.lightNormal, sizeof(Mat4));
+    std::memcpy(mesh.light_color.data(), source.lightColor, sizeof(Mat4));
+    std::copy_n(source.fog, 4, mesh.fog);
+    mesh.fog_color = source.fogColor;
+    mesh.scissor = to_scissor(source.scissor);
+    mesh.head = head_slot_of(mesh.camera_id);
+    frame.has_heads |= mesh.head >= 0;
+
+    auto& material = mesh.mat;
+    material.tex0 = source.tex0;
+    material.tex1 = source.tex1;
+    material.clamp = source.clamp;
+    material.alpha = source.alpha;
+    material.test = source.test;
+    material.zbuf = source.zbuf;
+    material.prim = source.prim;
+    material.transparency = source.transparency;
+    material.camera_opacity = source.cameraOpacity;
+    std::copy_n(source.uvOffset, 2, material.uv_offset);
+    if (water) {
+        material.fb_sample = 1;
+    }
+    else if (source.prim & 0x10u) {
+        material.fb_sample = detect_fb_sample(source.tex0);
+        if (source.tex0 && !material.fb_sample) {
+            material.decoded_tex = resolve_decoded_texture(source.tex0, g_gs.texa, g_gs.texclut, true, source.meshKey);
+        }
+    }
 }
 bool vk_active() { return g_vk_active.load(std::memory_order_acquire); }
 
@@ -1125,9 +1397,94 @@ void capture_tex_upload(const void* key, const void* data, uint32_t qwc, uint64_
     stamp_direct(v, src->content_id);
 }
 
+// Project the dome strip along the sun. Extend the UVs of the triangle over the field origin.
+bool Lighting::Project_Cloud(const StaticMeshCmd& mesh)
+{
+    if (!mesh.src_vertex || !mesh.src_normal || !mesh.src_st || Direction[2] <= 1e-5f) {
+        return false;
+    }
+    const auto& world = mesh.local_world;
+    const float scale = mesh.vertex_scale / 4096.0f;
+    const float slope_x = Direction[0] / Direction[2];
+    const float slope_y = Direction[1] / Direction[2];
+    struct Point {
+        float X, Y, Z;
+    } strip[3];
+    for (uint32_t index = 0; index < mesh.vertex_num; ++index) {
+        const auto* vertex = mesh.src_vertex + index * 3;
+        auto transform = [&](int axis) {
+            return scale * (world[axis] * vertex[0] + world[axis + 4] * vertex[1] + world[axis + 8] * vertex[2]);
+        };
+        const float height = world[14] + transform(2) - FloorZ;
+        strip[index % 3] = { transform(0) - height * slope_x, transform(1) - height * slope_y, height };
+        if (index < 2 || Skip_Triangle(mesh.src_normal[index * 4 + 3])) {
+            continue;
+        }
+        const auto& a = strip[(index - 2) % 3];
+        const auto& b = strip[(index - 1) % 3];
+        const auto& c = strip[index % 3];
+        const float area_a = b.X * c.Y - b.Y * c.X;
+        const float area_b = c.X * a.Y - c.Y * a.X;
+        const float area_c = a.X * b.Y - a.Y * b.X;
+        const float area = area_a + area_b + area_c;
+        if (std::abs(area) < 1e-5f || area_a * area < 0 || area_b * area < 0 || area_c * area < 0 || (a.Z * area_a + b.Z * area_b + c.Z * area_c) * area <= 0) {
+            continue;
+        }
+        for (int axis = 0; axis < 2; ++axis) {
+            const auto* uv = mesh.src_st + (index - 2) * 2 + axis;
+            const float inverse = 1.0f / (256.0f * area);
+            auto& row = CloudProjection[axis];
+            row[0] = ((uv[2] - uv[0]) * (c.Y - a.Y) - (uv[4] - uv[0]) * (b.Y - a.Y)) * inverse;
+            row[1] = ((uv[4] - uv[0]) * (b.X - a.X) - (uv[2] - uv[0]) * (c.X - a.X)) * inverse;
+            if (FieldSpan > 0.0f) {
+                row[0] = std::round(row[0] * FieldSpan) / FieldSpan;
+                row[1] = std::round(row[1] * FieldSpan) / FieldSpan;
+            }
+            row[2] = -row[0] * slope_x - row[1] * slope_y;
+            const float center = (uv[0] * area_a + uv[2] * area_b + uv[4] * area_c) * inverse;
+            row[3] = center - row[0] * CloudOrigin[0] - row[1] * CloudOrigin[1] - row[2] * FloorZ;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Spring spirits use Cs + Cd * As. An interleaved strip can blend the back over half the face.
+static void Order_Shell(const PcVkStaticMesh& mesh, StaticVertex* vertices, uint32_t count)
+{
+    const auto& world = mesh.localWorld;
+    const auto& view = mesh.worldView;
+    float offset[3], eye[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        offset[axis] = -Dot3(view[axis], view[3]) - world[3][axis];
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        eye[axis] = Dot3(world[axis], offset) / std::max(Dot3(world[axis], world[axis]), 1e-12f);
+    }
+
+    auto* back = vertices;
+    for (auto* face = vertices; face < vertices + count; face += 3) {
+        const auto& a = face[0];
+        const auto& b = face[1];
+        const auto& c = face[2];
+        const float x = (b.py - a.py) * (c.pz - a.pz) - (b.pz - a.pz) * (c.py - a.py);
+        const float y = (b.pz - a.pz) * (c.px - a.px) - (b.px - a.px) * (c.pz - a.pz);
+        const float z = (b.px - a.px) * (c.py - a.py) - (b.py - a.py) * (c.px - a.px);
+        const float winding = x * (a.nx + b.nx + c.nx) + y * (a.ny + b.ny + c.ny) + z * (a.nz + b.nz + c.nz);
+        const float facing = x * (eye[0] - a.px) + y * (eye[1] - a.py) + z * (eye[2] - a.pz);
+        if (winding * facing < 0.0f) {
+            if (face != back) {
+                std::swap_ranges(face, face + 3, back);
+            }
+            back += 3;
+        }
+    }
+}
+
 bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_t* color,
     const uint16_t* st, uint32_t vertex_num, uint32_t model_type, float vertex_scale,
-    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v)
+    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v,
+    std::vector<int8_t>* out_tri_signs)
 {
     uv_unit_u = uv_unit_v = false;
     if (!vertex || !normal || vertex_num < 3) return false;
@@ -1154,14 +1511,22 @@ bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_
 
     size_t start = out.size();
     float min_u = 1e9f, max_u = -1e9f, min_v = 1e9f, max_v = -1e9f;
+    uint32_t strip_tri = 0u;
     for (uint32_t i = 2; i < vertex_num; i++) {
-        if (is_adc_skip(normal[i * 4 + 3])) continue;
+        if (Skip_Triangle(normal[i * 4 + 3])) {
+            strip_tri = 0u;
+            continue;
+        }
         StaticVertex v0 = make_vert(i - 2), v1 = make_vert(i - 1), v2 = make_vert(i);
         if (has_st) {
             min_u = std::min({ min_u, v0.u, v1.u, v2.u }); max_u = std::max({ max_u, v0.u, v1.u, v2.u });
             min_v = std::min({ min_v, v0.v, v1.v, v2.v }); max_v = std::max({ max_v, v0.v, v1.v, v2.v });
         }
         out.push_back(v0); out.push_back(v1); out.push_back(v2);
+        if (out_tri_signs) {
+            out_tri_signs->push_back((strip_tri & 1u) ? -1 : 1);
+        }
+        ++strip_tri;
     }
     if (out.size() == start) return false;
     if (has_st) {
@@ -1311,11 +1676,926 @@ void capture_gif_packet(const void* data, size_t qwc)
     }
 }
 
+// Towns and dungeons often supply fog but no depth-of-field commands.
+static void Add_Fog_Dof(RenderFrame& frame)
+{
+    if (std::any_of(frame.post_fx.begin(), frame.post_fx.end(), [](const PostFxCmd& effect) { return effect.kind == PC_VK_POSTFX_DOF; })) {
+        return;
+    }
+    for (const auto& mesh : frame.static_meshes) {
+        if (mesh.head >= 0 || !mesh.mat.Uses_Fog() || mesh.mat.fb_sample || (frame.lighting.Camera && frame.lighting.Camera != mesh.camera_id)) {
+            continue;
+        }
+        const auto* camera = frame.find_camera(mesh.camera_id);
+        const auto* fog = mesh.fog;
+        if (!camera || camera->view_screen[11] != 1.0f || !(camera->view_screen[14] > 0.0f) || !(fog[3] < 0.0f && fog[1] > fog[0])) {
+            continue;
+        }
+        const float start = (fog[1] - fog[2]) / fog[3];
+        const float end = (fog[0] - fog[2]) / fog[3];
+        if (!std::isfinite(start) || !(end > 0.0f && end < 30000.0f)) {
+            continue;
+        }
+        PostFxCmd effect {};
+        effect.kind = PC_VK_POSTFX_DOF;
+        effect.color = 0x80808080;
+        effect.z_pos = std::max(2200.0f, start * 0.85f);
+        effect.fog_end = std::max(effect.z_pos + 600.0f, start + 0.78f * (end - start));
+        effect.proj_a = camera->view_screen[10] / 268435456.0f;
+        effect.proj_b = camera->view_screen[14] / 268435456.0f;
+        auto insert = frame.commands.end();
+        for (auto command = frame.commands.end(); command != frame.commands.begin();) {
+            const auto& draw = *--command;
+            if ((draw.kind == CommandKind::StaticMesh && frame.static_meshes[draw.index].head < 0) ||
+                (draw.kind == CommandKind::SkinnedMesh && frame.skinned_meshes[draw.index].head < 0)) {
+                break;
+            }
+            if ((draw.kind == CommandKind::DynamicPrim && frame.dynamic_prims[draw.index].is_2d) ||
+                (draw.kind == CommandKind::PostFx && frame.post_fx[draw.index].kind != PC_VK_POSTFX_SHADOW_END)) {
+                insert = command;
+            }
+        }
+        frame.commands.insert(insert, { CommandKind::PostFx, static_cast<uint32_t>(frame.post_fx.size()) });
+        frame.post_fx.push_back(effect);
+        return;
+    }
+}
+
+namespace {
+
+void Compute_Palette_Tint(const unsigned int* palette, unsigned int entries, float tint[3])
+{
+    tint[0] = tint[1] = tint[2] = 0.65f;
+    if (!palette || !entries) {
+        return;
+    }
+    uint32_t sum[3] = {}, weight = 0;
+    const unsigned count = std::min(entries, 256u);
+    for (unsigned index = 0; index < count; ++index) {
+        const uint32_t color = palette[index];
+        const uint32_t alpha = color >> 24;
+        weight += alpha;
+        for (int axis = 0; axis < 3; ++axis) {
+            sum[axis] += alpha * ((color >> (8 * axis)) & 255u);
+        }
+    }
+    if (weight) {
+        for (int axis = 0; axis < 3; ++axis) {
+            tint[axis] = static_cast<float>(sum[axis]) / (255.0f * static_cast<float>(weight));
+        }
+    }
+}
+
+uint64_t Palette_Hash(const unsigned* colors, unsigned count)
+{
+#ifdef IMOQ_VULKAN
+    // Field models share palettes within each draw pass.
+    if (sTerrainPass == TerrainPass::Field && count == 256) {
+        for (const auto& [palette, hash] : sFieldPalettes) {
+            if (palette == colors) {
+                return hash;
+            }
+        }
+        const auto hash = Content_Hash(colors, count * sizeof(*colors));
+        sFieldPalettes.push_back({ colors, hash });
+        return hash;
+    }
+#endif
+    return Content_Hash(colors, count * sizeof(*colors));
+}
+
+uint64_t Surface_Signature(const short* vertices, const signed char* normals, const unsigned char* colors, unsigned count, float scale,
+    const unsigned* palette, unsigned entries, const PcVkGround* ground)
+{
+    uint64_t hash = Content_Hash(vertices, count * 6u);
+    auto mix = [&](uint64_t value) {
+        hash = (hash ^ value) * 1099511628211ull;
+    };
+    auto bytes = [&](const void* data, size_t size) {
+        mix(Content_Hash(data, size));
+    };
+    bytes(normals, count * 4u);
+    bytes(colors, count * 4u);
+    mix(Palette_Hash(palette, palette ? std::min(entries, 256u) : 0u));
+    bytes(&scale, sizeof(scale));
+    if (ground) {
+        mix(sGrassDensity);
+#ifdef IMOQ_VULKAN
+        if (sTerrainPass == TerrainPass::Field) {
+            mix(sClearingHash);
+        }
+#endif
+        bytes(ground->Coordinates, count * 4u);
+        for (int index = 0; index < 2; ++index) {
+            const auto& layer = ground[index];
+            if (layer.Pixels) {
+                // Texture storage is shared by all chips using this atlas.
+                mix(reinterpret_cast<uintptr_t>(layer.Pixels));
+                bytes(layer.Name, std::strlen(layer.Name));
+                mix(layer.Width);
+                mix(layer.Height);
+                mix(layer.Hacked);
+                mix(layer.Quadrant);
+                mix(layer.FieldChips);
+                mix(layer.FieldSeed);
+                mix(layer.Tree);
+                mix(layer.Spring);
+                if (layer.Palette != palette) {
+                    mix(Palette_Hash(layer.Palette, 256));
+                }
+            }
+        }
+        if (ground->PlantCount) {
+            bytes(ground->PlantVertices, ground->PlantCount * 6u);
+            bytes(ground->PlantCoordinates, ground->PlantCount * 4u);
+        }
+    }
+    return hash;
+}
+
+bool Same_Light_Transform(const Mat4& previous, const float world[4][4], float scale)
+{
+    if (!std::memcmp(previous.data(), world, sizeof(Mat4))) {
+        return true;
+    }
+    // Bound displacement from the baked pose. Vertices are signed 4.12.
+    for (int axis = 0; axis < 3; ++axis) {
+        float drift = std::abs(previous[12 + axis] - world[3][axis]);
+        for (int basis = 0; basis < 3; ++basis) {
+            drift += std::abs(previous[4 * basis + axis] - world[basis][axis]) * (8.0f * std::abs(scale));
+        }
+        if (!(drift < 0.5f)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+uint32_t Surface_Albedo(const unsigned char* colors, const float tint[3])
+{
+    float vcol[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        vcol[axis] = std::min(1.0f, static_cast<float>(colors[axis]) / 128.0f);
+    }
+    const float luma = Luminance(vcol);
+    // Preserve painted black and hue.
+    const float black_keep = std::clamp((luma - 0.015f) / 0.035f, 0.0f, 1.0f);
+    const float chroma_scale = luma > 1e-4f ? std::pow(luma, 0.20f) * 0.96f * black_keep / luma : 0.0f;
+
+    uint32_t albedo = 0;
+    for (int axis = 0; axis < 3; ++axis) {
+        const float bounce = std::clamp(tint[axis] * std::min(1.25f, vcol[axis] * chroma_scale), 0.0f, 1.0f);
+        albedo |= static_cast<uint32_t>(bounce * 255.0f + 0.5f) << (axis * 8);
+    }
+    return albedo;
+}
+
+bool Matches_Surface(const SurfaceRange& prior, const SurfaceRange& range)
+{
+    if (prior.Signature != range.Signature) {
+        return false;
+    }
+    if (prior.World == range.World) {
+        return true;
+    }
+    if (sLighting.FieldSpan <= 0.0f) {
+        return false;
+    }
+    // At a field seam all static models shift by one map width.
+    Mat4 wrapped = prior.World;
+    for (int axis : { 12, 13 }) {
+        if (std::abs(std::remainder(wrapped[axis] - range.World[axis], sLighting.FieldSpan)) < 0.01f) {
+            wrapped[axis] = range.World[axis];
+        }
+    }
+    return wrapped == range.World;
+}
+
+bool Reuse_Surface(const SurfaceRange& range)
+{
+    auto& surfaces = sGeometry->Vertices;
+    const auto [begin, end] = sPriorRanges.equal_range(range.MeshKey);
+    for (auto found = begin; found != end; ++found) {
+        const auto& prior = sPriorGeometry->Ranges[found->second];
+        if (!Matches_Surface(prior, range)) {
+            continue;
+        }
+        const auto start = sPriorGeometry->Vertices.begin() + prior.FirstVert;
+        surfaces.insert(surfaces.end(), start, start + prior.VertCount);
+        auto& reused = sGeometry->Ranges.emplace_back(prior);
+        reused.FirstVert = range.FirstVert;
+        reused.World = range.World;
+        for (int axis : { 0, 1 }) {
+            const float shift = range.World[12 + axis] - prior.World[12 + axis];
+            if (shift == 0.0f) {
+                continue;
+            }
+            reused.Bounds[axis] += shift;
+            reused.Min[axis] += shift;
+            reused.Max[axis] += shift;
+            for (size_t index = range.FirstVert; index < surfaces.size(); ++index) {
+                surfaces[index].Position[axis] += shift;
+            }
+        }
+        sPriorRanges.erase(found);
+        return true;
+    }
+    return false;
+}
+
+bool Surface_Normals(SurfaceVertex (&triangle)[3], float& slope)
+{
+    float face[3];
+    Face_Normal(face, triangle[0].Position, triangle[1].Position, triangle[2].Position);
+    if (!Normalize(face, 1e-4f)) {
+        return false;
+    }
+    float average[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        average[axis] = triangle[0].Normal[axis] + triangle[1].Normal[axis] + triangle[2].Normal[axis];
+    }
+    const float alignment = Dot3(face, average);
+    if (alignment < 0.0f) {
+        for (float& axis : face) {
+            axis = -axis;
+        }
+    }
+    // Slopes sometimes have placeholder up normals.
+    const float length = Length3(average);
+    if (length < 1e-3f || (std::abs(average[2] / length) > 0.998f && std::abs(alignment / length) < 0.985f)) {
+        for (auto& corner : triangle) {
+            std::copy_n(face, 3, corner.Normal);
+        }
+    }
+    slope = face[2];
+    return true;
+}
+
+void Surface_Bounds(SurfaceRange& range, const SurfaceVertex* vertices)
+{
+    auto& low = range.Min;
+    auto& high = range.Max;
+    std::copy_n(vertices[0].Position, 3, low);
+    std::copy_n(low, 3, high);
+    for (uint32_t index = 1; index < range.VertCount; ++index) {
+        Expand_Bounds(low, high, vertices[index].Position);
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        range.Bounds[axis] = (low[axis] + high[axis]) * 0.5f;
+        range.Bounds[3] += (high[axis] - low[axis]) * (high[axis] - low[axis]);
+    }
+    range.Bounds[3] = std::sqrt(range.Bounds[3]) * 0.5f;
+}
+
+} // namespace
+
 } // namespace render
 
 extern "C" {
 
 int PC_VkActive(void) { return render::vk_active() ? 1 : 0; }
+int PC_VkWorldDof(void)
+{
+    const auto& settings = host::settings::get();
+    const bool rim = settings.modern_lighting && settings.actor_shading == host::ActorShading::Toon;
+    return render::vk_active() && (settings.dof_mode == host::DofMode::Modern || settings.dof_mode == host::DofMode::Painterly || rim);
+}
+
+int PC_FieldRadius(void)
+{
+    return render::sFieldRadius;
+}
+
+int PC_VkGrassStep(const float* position, float ground, float angle, float speed, unsigned int surface)
+{
+#ifdef IMOQ_VULKAN
+    using namespace render;
+    if (sDust && sGeometry && speed >= 1.0f) {
+        auto& step = sSteps[sNextStep++ % sSteps.size()];
+        step = { { position[0], position[1], ground }, static_cast<float>(PC_FixedTickCount()) + PC_TickPhase(), angle, std::min(speed / 27.5f, 1.0f), surface };
+        if (sGrassDensity) {
+            step.Grass = sGeometry->Grass_At(step.Position);
+        }
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+void PC_VkBeginField(float span, int weather, int type)
+{
+    render::sLighting.FieldType = type;
+    render::sLighting.FieldSpan = span;
+    render::sLighting.Rain = weather == 3 ? 1.0f : weather == 2 ? 0.55f : 0.0f;
+#ifdef IMOQ_VULKAN
+    render::sFieldPalettes.clear();
+    render::sClearings.clear();
+    render::sClearingHash = 0;
+    render::sTerrainPass = render::TerrainPass::Field;
+#endif
+}
+
+void PC_VkGrassCanopy(const float world[4][4], float scale, const short* vertices, unsigned int count)
+{
+    ps2::HostAllocScope host;
+    // Animated crowns are pairs of back-to-back quads.
+    for (unsigned int index = 0; index + 7 < count; index += 8) {
+        auto& center = render::sLighting.Branches.emplace_back();
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto* point = vertices + 3 * index + axis;
+            const float mean = (point[0] + point[3] + point[6] + point[9]) * (scale / 16384.0f);
+            for (int channel = 0; channel < 3; ++channel) {
+                center[channel] += mean * world[axis][channel];
+            }
+            center[axis] += world[3][axis];
+        }
+    }
+}
+
+void PC_VkGrassSpring(const void* mesh, unsigned int seed)
+{
+    render::sLighting.Spring = mesh;
+    render::sLighting.SpringSeed = seed;
+}
+
+void PC_VkGrassClearing(const float* center, float radius)
+{
+#ifdef IMOQ_VULKAN
+    ps2::HostAllocScope host;
+    auto& clearing = render::sClearings.emplace_back(render::GrassClearing { center[0], center[1], radius });
+    render::sClearingHash = (render::sClearingHash ^ render::Content_Hash(&clearing, sizeof(clearing))) * 1099511628211ull;
+#endif
+}
+
+void PC_VkBeginRoom(void)
+{
+#ifdef IMOQ_VULKAN
+    render::sTerrainPass = render::TerrainPass::Room;
+#endif
+}
+
+int PC_VkGrassBorder(int column, int row, int edge, float size)
+{
+#ifdef IMOQ_VULKAN
+    using namespace render;
+    if (!sGrassDensity || edge <= 0 || sLighting.FieldSpan <= 2 * edge * size) {
+        return edge;
+    }
+    if (sPriorGeometry || !sGrassJobs.empty()) {
+        ps2::HostAllocScope host;
+        // Keep the perimeter, including the outgoing edge on a reversal.
+        const float length = sLighting.FieldSpan;
+        for (auto tile = sGrassBorder.begin(); tile != sGrassBorder.end();) {
+            const auto& world = tile->second.World;
+            const float x = std::remainder(world[12] - (column + 0.5f) * size, length);
+            const float y = std::remainder(world[13] - (row + 0.5f) * size, length);
+            if (std::max(std::abs(x), std::abs(y)) != edge * size) {
+                tile = sGrassBorder.erase(tile);
+            }
+            else {
+                ++tile;
+            }
+        }
+        return edge;
+    }
+    static uint32_t sNext;
+    sPlantBorder = true;
+    return static_cast<int>(sNext++ % (2 * edge)) - edge;
+#else
+    return edge;
+#endif
+}
+
+void PC_VkEndTerrain(void)
+{
+#ifdef IMOQ_VULKAN
+    using namespace render;
+    sPlantBorder = false;
+    sTerrainPass = TerrainPass::None;
+    ps2::HostAllocScope host;
+    // Finish before the game reuses the captured mesh and palette data.
+    if (sGrassJobs.size() == 1) {
+        const auto& job = sGrassJobs.front();
+        Plant_Range(job, job.Geometry->Ranges[job.Range]);
+    }
+    else if (!sGrassJobs.empty()) {
+        static GrassWorkers workers;
+        workers.Plant_All();
+    }
+    for (auto& range : sBorder.Ranges) {
+        sGrassBorder.insert_or_assign(range.MeshKey, std::move(range));
+    }
+    sBorder.Ranges.clear();
+    sBorder.Vertices.clear();
+    sGrassJobs.clear();
+#endif
+}
+
+int PC_VkFieldBounds(float x, float y, float chip_size)
+{
+    auto& field = render::sLighting.Field;
+    field[0] = x;
+    field[1] = y;
+    field[2] = render::sFieldRadius * chip_size;
+    field[3] = 1.0f / std::max(chip_size, field[2] - chip_size * 0.707107f);
+    const int grass = render::sGrassDensity ? static_cast<int>(std::ceil(host::settings::get().grass_distance * 100.0f / chip_size)) + 1 : 0;
+    return std::min(render::sFieldRadius, std::max(8, grass));
+}
+
+int PC_VkLighting(int stream)
+{
+#ifdef IMOQ_VULKAN
+    const auto& pending = render::sLighting;
+    const auto& settings = host::settings::get();
+    const bool active = render::vk_active();
+    const bool modern = active && settings.modern_lighting;
+    render::sFieldRadius = active && settings.field_distance == host::FieldDistance::Extended ? 13 : modern ? 6 : 0;
+    render::sToon = modern && settings.actor_shading == host::ActorShading::Toon;
+    render::sGrassDensity = modern && settings.lighting_grass ? settings.grass_density : 0;
+    render::sDust = modern && settings.lighting_dust;
+    if (!modern) {
+        return 0;
+    }
+    return stream ? !ps2::movie_active() : !(pending.Camera && pending.Stream) && !ps2::fixed_aspect_now();
+#else
+    return 0;
+#endif
+}
+
+void PC_VkDiscardSurfaces(void)
+{
+    render::sLighting.Clear();
+    render::sRangeIndex = 0;
+    render::sKeepLighting = false;
+}
+
+void PC_VkKeepLighting(void)
+{
+    render::sKeepLighting = true;
+}
+
+void PC_VkLightBackdrop(const void* mesh)
+{
+    ps2::HostAllocScope host_alloc;
+    render::sLighting.Backdrops.push_back(mesh);
+}
+
+void PC_VkLightCloud(const void* mesh, float height, const float* origin, float scroll)
+{
+    auto& scene = render::sLighting;
+    if (height > scene.CloudHeight) {
+        scene.CloudHeight = height;
+        std::copy_n(origin, 2, scene.CloudOrigin);
+        scene.CloudScroll = scroll;
+        scene.Cloud = mesh;
+    }
+}
+
+void PC_VkGrassWind(float height, float x, float y)
+{
+    auto& scene = render::sLighting;
+    if (height > scene.WindHeight) {
+        const float length = std::sqrt(x * x + y * y);
+        scene.WindDirection = { x / length, y / length };
+        scene.WindHeight = height;
+    }
+}
+
+void PC_VkLightMeshTag(const void* mesh, unsigned int flags, int head_bone)
+{
+    if (!mesh || !flags) {
+        return;
+    }
+    ps2::HostAllocScope host_alloc;
+    render::sLighting.MeshTags.push_back({ mesh, flags, head_bone });
+}
+
+void PC_VkUprightFace(const void* mesh, const float bounds[2][4])
+{
+    ps2::HostAllocScope host_alloc;
+    auto& face = render::sLighting.Faces.emplace_back();
+    face.Mesh = mesh;
+    face.Upright = true;
+    for (int axis = 0; axis < 3; ++axis) {
+        face.Center[axis] = 0.5f * (bounds[1][axis] + bounds[0][axis]);
+        face.InverseExtent[axis] = 1.0f / std::max(0.5f * (bounds[1][axis] - bounds[0][axis]), 1.0f);
+    }
+}
+
+void PC_VkLightDynamicCaster(const void* mesh_key, const float world[4][4])
+{
+    if (!mesh_key || !world) {
+        return;
+    }
+    ps2::HostAllocScope host_alloc;
+    render::Mat4 matrix {};
+    std::memcpy(matrix.data(), world, sizeof(matrix));
+    render::sLighting.DynamicCasters.push_back({ mesh_key, matrix });
+}
+
+int PC_VkGrassEnabled(void)
+{
+    return render::sGrassDensity != 0;
+}
+
+int PC_VkDustEnabled(void)
+{
+    return render::sDust;
+}
+
+static float Grass_Radius(float width)
+{
+    return std::clamp(width + 44.0f, 64.0f, 205.0f);
+}
+
+void PC_VkLightPlayer(const float* position, float width)
+{
+    std::copy_n(position, 3, render::sLighting.Player);
+    render::sLighting.Player[3] = Grass_Radius(width);
+}
+
+void PC_VkGrassActor(const float* position, float width)
+{
+    ps2::HostAllocScope host;
+    render::sLighting.GrassActors.push_back({ position, { position[0], position[1], position[2], Grass_Radius(width) } });
+}
+
+void PC_VkLightSurface(const void* mesh_key, const float world[4][4], float scale, const short* vertices, const signed char* normals,
+                       const unsigned char* colors, unsigned int count, const unsigned int* palette, unsigned int entries,
+                       const PcVkGround* ground)
+{
+    ps2::HostAllocScope host_alloc;
+    using namespace render;
+    if (sPlantBorder && (!ground || !ground->FieldChips)) {
+        return;
+    }
+    const uint64_t hash = Surface_Signature(vertices, normals, colors, count, scale, palette, entries, ground);
+    if (!sPlantBorder && sGeometry && sRangeIndex < sGeometry->Ranges.size()) {
+        const auto& previous = sGeometry->Ranges[sRangeIndex];
+        if (previous.MeshKey == mesh_key && previous.Signature == hash && Same_Light_Transform(previous.World, world, scale)) {
+            ++sRangeIndex;
+            return;
+        }
+    }
+    if (!sPlantBorder && (!sGeometry || sGeometry.use_count() > 1 || sRangeIndex != sGeometry->Ranges.size())) {
+        Resize_Geometry();
+    }
+    auto& geometry = sPlantBorder ? sBorder : *sGeometry;
+    auto& surfaces = geometry.Vertices;
+    const uint32_t first_vert = static_cast<uint32_t>(surfaces.size());
+    SurfaceRange range { mesh_key, first_vert, 0, {}, hash, {} };
+    std::memcpy(range.World.data(), world, sizeof(range.World));
+    if (!sPlantBorder && Reuse_Surface(range)) {
+        ++sRangeIndex;
+        return;
+    }
+#ifdef IMOQ_VULKAN
+    if (ground && ground->FieldChips) {
+        if (auto previous = sGrassBorder.find(mesh_key); previous != sGrassBorder.end() && Matches_Surface(previous->second, range)) {
+            if (sPlantBorder) {
+                return;
+            }
+            range.Grass = previous->second.Grass;
+            std::copy_n(previous->second.GroundRgb, 3, range.GroundRgb);
+            sGrassBorder.erase(previous);
+        }
+    }
+    GrassJob job;
+    const bool plant = ground && !range.Grass && (Grass_Surface(ground[0]) || (ground[1].Pixels && Grass_Surface(ground[1])));
+#endif
+    float tint[3];
+    Compute_Palette_Tint(palette, entries, tint);
+
+    float basis_scale[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        const float length_sq = Dot3(world[axis], world[axis]);
+        basis_scale[axis] = length_sq > 1e-8f ? 1.0f / length_sq : 1.0f;
+    }
+    scale /= 4096.0f;
+    SurfaceVertex strip[3];
+    for (unsigned index = 0; index < count; ++index) {
+        const short* point = vertices + index * 3;
+        const signed char* raw_normal = normals + index * 4;
+        auto& vertex = strip[index % 3];
+
+        for (int axis = 0; axis < 3; ++axis) {
+            vertex.Position[axis] = world[3][axis] + Transform_Axis(world, point, scale, axis);
+            vertex.Normal[axis] = world[0][axis] * (raw_normal[0] * basis_scale[0]) +
+                                  world[1][axis] * (raw_normal[1] * basis_scale[1]) +
+                                  world[2][axis] * (raw_normal[2] * basis_scale[2]);
+        }
+        Normalize_Or_Up(vertex.Normal);
+        vertex.Albedo = Surface_Albedo(colors + 4 * index, tint);
+
+        if (index < 2 || Skip_Triangle(raw_normal[3]) || colors[4 * index + 3] < 96) {
+            continue;
+        }
+
+        SurfaceVertex triangle[3] = { strip[(index - 2) % 3], strip[(index - 1) % 3], vertex };
+        if (index & 1u) {
+            std::swap(triangle[1], triangle[2]);
+        }
+
+        float slope;
+        if (!Surface_Normals(triangle, slope)) {
+            continue;
+        }
+
+#ifdef IMOQ_VULKAN
+        if (plant && slope > 0.72f) {
+            job.Triangles.push_back({ static_cast<uint32_t>(surfaces.size()), index });
+        }
+#endif
+        surfaces.insert(surfaces.end(), triangle, triangle + 3);
+    }
+    range.VertCount = static_cast<uint32_t>(surfaces.size()) - first_vert;
+#ifdef IMOQ_VULKAN
+    if (!job.Triangles.empty()) {
+        job.Geometry = &geometry;
+        job.Range = geometry.Ranges.size();
+        job.Ground[0] = ground[0];
+        job.Ground[1] = ground[1];
+        job.Colors = colors;
+        Find_Grass_Patches(job, world, scale);
+        if (sTerrainPass != TerrainPass::None) {
+            sGrassJobs.push_back(std::move(job));
+        }
+        else {
+            Plant_Range(job, range);
+        }
+    }
+    if (sPlantBorder) {
+        geometry.Ranges.push_back(range);
+        return;
+    }
+#endif
+    if (range.VertCount) {
+        Surface_Bounds(range, surfaces.data() + first_vert);
+    }
+    sGeometry->Ranges.push_back(range);
+    ++sRangeIndex;
+}
+
+void PC_VkLightSkySample(const float world[4][4], float scale, const short* vertices, const unsigned char* colors,
+                         unsigned int count, const unsigned int* palette, unsigned int entries)
+{
+    if (!vertices || !count) {
+        return;
+    }
+    float tint[3];
+    render::Compute_Palette_Tint(palette, entries, tint);
+    scale /= 4096.0f;
+
+    // Project the sky dome into first-order spherical harmonics.
+    auto& sky = render::sLighting.Sky;
+    const unsigned stride = std::max(1u, count / 48u);
+    for (unsigned index = 0; index < count; index += stride) {
+        const short* point = vertices + index * 3;
+        float dir[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            dir[axis] = render::Transform_Axis(world, point, scale, axis);
+        }
+        if (!render::Normalize(dir, 1.0f)) {
+            continue;
+        }
+
+        float rgb[3];
+        for (int channel = 0; channel < 3; ++channel) {
+            const float vc = colors ? std::min(1.0f, static_cast<float>(colors[4 * index + channel]) / 128.0f) : 1.0f;
+            const float srgb = std::clamp(tint[channel] * vc, 0.0f, 1.0f);
+            rgb[channel] = srgb * srgb;
+        }
+
+        const float up_weight = std::clamp(dir[2] + 0.35f, 0.05f, 1.0f);
+        sky.ShR[0] += rgb[0] * up_weight;
+        sky.ShR[1] += rgb[0] * dir[0] * up_weight;
+        sky.ShR[2] += rgb[0] * dir[1] * up_weight;
+        sky.ShR[3] += rgb[0] * dir[2] * up_weight;
+        sky.ShG[0] += rgb[1] * up_weight;
+        sky.ShG[1] += rgb[1] * dir[0] * up_weight;
+        sky.ShG[2] += rgb[1] * dir[1] * up_weight;
+        sky.ShG[3] += rgb[1] * dir[2] * up_weight;
+        sky.ShB[0] += rgb[2] * up_weight;
+        sky.ShB[1] += rgb[2] * dir[0] * up_weight;
+        sky.ShB[2] += rgb[2] * dir[1] * up_weight;
+        sky.ShB[3] += rgb[2] * dir[2] * up_weight;
+        sky.Weight += up_weight;
+
+        const float zenith_w = std::max(0.0f, dir[2]) * std::max(0.0f, dir[2]);
+        if (zenith_w > 0.01f) {
+            for (int channel = 0; channel < 3; ++channel) {
+                sky.Zenith[channel] += rgb[channel] * zenith_w;
+            }
+            sky.ZenithWeight += zenith_w;
+        }
+        const float horizon_w = std::exp(-8.0f * dir[2] * dir[2]);
+        if (horizon_w > 0.01f) {
+            for (int channel = 0; channel < 3; ++channel) {
+                sky.Horizon[channel] += rgb[channel] * horizon_w;
+            }
+            sky.HorizonWeight += horizon_w;
+        }
+        // Bin the sky by direction for shaft color.
+        const float az_norm = (std::atan2(dir[1], dir[0]) + 3.14159265f) * (8.0f / 6.2831853f);
+        const int az_bin = static_cast<int>(std::floor(az_norm)) & 7;
+        const int el_bin = dir[2] > 0.35f ? 1 : 0;
+        const int dir_bin = el_bin * 8 + az_bin;
+        for (int channel = 0; channel < 3; ++channel) {
+            sky.DirRgb[dir_bin][channel] += rgb[channel] * up_weight;
+        }
+        sky.DirWeight[dir_bin] += up_weight;
+    }
+}
+
+void PC_VkLightDoor(int slot, const float center[3], const float half_extent[3], float openness)
+{
+    if (slot < 0 || slot >= 4) {
+        return;
+    }
+    auto& door = render::sLighting.Doors[slot];
+    std::copy_n(center, 3, door.Center);
+    std::copy_n(half_extent, 3, door.HalfExtent);
+    door.Openness = std::clamp(openness, 0.0f, 1.0f);
+    door.Active = true;
+}
+
+static void Save_Auto_Dyn();
+
+void PC_VkLightEnvironment(const void* camera, const float* ambient, const float* direction, const float* sun,
+                           const float* fill_direction, const float* fill_color, const float* center,
+                           float spacing, float floor_z, float shelter, int stream, unsigned long long scene_key)
+{
+    auto& lighting = render::sLighting;
+    lighting.Camera = camera;
+    lighting.SceneKey = scene_key;
+    std::copy_n(ambient, 3, lighting.Ambient);
+    std::copy_n(direction, 3, lighting.Direction);
+    std::copy_n(sun, 3, lighting.Sun);
+    if (fill_direction && fill_color) {
+        std::copy_n(fill_direction, 3, lighting.FillDirection);
+        std::copy_n(fill_color, 3, lighting.FillColor);
+    }
+    std::copy_n(center, 3, lighting.Center);
+    lighting.Spacing = spacing;
+    lighting.FloorZ = floor_z;
+    lighting.Shelter = shelter;
+    lighting.Stream = stream != 0;
+    Save_Auto_Dyn();
+}
+
+} // extern "C"
+
+std::filesystem::path render::Lighting_Cache_Directory()
+{
+    return std::filesystem::u8path(ps2::exe_dir()) / "cache" / "lighting_v1";
+}
+
+void render::Write_Lighting_Cache(const std::filesystem::path& path, const void* header, size_t header_bytes, const void* data, size_t bytes)
+{
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    auto temporary = path;
+    temporary += ".tmp";
+    std::ofstream out(temporary, std::ios::binary);
+    if (!out) {
+        return;
+    }
+    out.write(static_cast<const char*>(header), static_cast<std::streamsize>(header_bytes));
+    if (bytes) {
+        out.write(static_cast<const char*>(data), static_cast<std::streamsize>(bytes));
+    }
+    out.close();
+    if (out) {
+        std::filesystem::rename(temporary, path, error);
+    }
+    if (!out || error) {
+        std::filesystem::remove(temporary, error);
+    }
+}
+
+namespace {
+
+constexpr uint32_t kAutoDynMagic = 0x4E594449u; // "IDYN"
+constexpr uint32_t kAutoDynVersion = 1u;
+
+struct AutoDynHeader {
+    uint32_t Magic;
+    uint32_t Version;
+    uint64_t SceneKey;
+    uint32_t Count;
+    uint32_t Reserved;
+};
+static_assert(sizeof(AutoDynHeader) == 24);
+
+struct AutoDynSceneEntry {
+    std::unordered_set<uint64_t> Props;
+    bool LoadedFromDisk = false;
+};
+
+std::mutex g_auto_dyn_mutex;
+std::unordered_map<uint64_t, AutoDynSceneEntry> g_auto_dyn_scenes;
+std::unordered_set<uint64_t> sDirtyPropScenes;
+
+std::filesystem::path Auto_Dyn_Cache_Path(uint64_t scene_key)
+{
+    char name[48];
+    std::snprintf(name, sizeof(name), "%016llx.dyn", static_cast<unsigned long long>(scene_key));
+    return render::Lighting_Cache_Directory() / name;
+}
+
+std::unordered_set<uint64_t>& Load_Auto_Dyn_Locked(uint64_t scene_key)
+{
+    auto& entry = g_auto_dyn_scenes[scene_key];
+    if (entry.LoadedFromDisk || !host::settings::get().lighting_prebake_cache) {
+        return entry.Props;
+    }
+    entry.LoadedFromDisk = true;
+    const auto path = Auto_Dyn_Cache_Path(scene_key);
+    std::ifstream in(path, std::ios::binary);
+    AutoDynHeader hdr {};
+    if (!in.read(reinterpret_cast<char*>(&hdr), sizeof(hdr))) {
+        return entry.Props;
+    }
+    if (hdr.Magic != kAutoDynMagic || hdr.Version != kAutoDynVersion || hdr.SceneKey != scene_key || hdr.Count > 4096u) {
+        return entry.Props;
+    }
+    std::vector<uint64_t> entries(hdr.Count);
+    if (hdr.Count > 0u && in.read(reinterpret_cast<char*>(entries.data()), static_cast<std::streamsize>(entries.size() * sizeof(uint64_t)))) {
+        entry.Props.insert(entries.begin(), entries.end());
+    }
+    return entry.Props;
+}
+
+} // namespace
+
+extern "C" {
+
+int PC_VkAutoDynIsKnown(unsigned long long scene_key, unsigned long long prop_hash)
+{
+    if (!scene_key || !prop_hash) {
+        return 0;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_auto_dyn_mutex);
+    return Load_Auto_Dyn_Locked(scene_key).count(prop_hash) != 0;
+}
+
+void PC_VkAutoDynRecord(unsigned long long scene_key, unsigned long long prop_hash)
+{
+    if (!scene_key || !prop_hash) {
+        return;
+    }
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_auto_dyn_mutex);
+    if (Load_Auto_Dyn_Locked(scene_key).insert(prop_hash).second && host::settings::get().lighting_prebake_cache) {
+        sDirtyPropScenes.insert(scene_key);
+    }
+}
+
+static void Save_Auto_Dyn_Locked(uint64_t scene_key)
+{
+    const auto& set = g_auto_dyn_scenes.at(scene_key).Props;
+    std::vector<uint64_t> sorted(set.begin(), set.end());
+    std::sort(sorted.begin(), sorted.end());
+    const AutoDynHeader hdr { kAutoDynMagic, kAutoDynVersion, scene_key, static_cast<uint32_t>(sorted.size()), 0u };
+    render::Write_Lighting_Cache(Auto_Dyn_Cache_Path(scene_key), &hdr, sizeof(hdr), sorted.data(), sorted.size() * sizeof(uint64_t));
+}
+
+static void Save_Auto_Dyn()
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_auto_dyn_mutex);
+    for (uint64_t key : sDirtyPropScenes) {
+        Save_Auto_Dyn_Locked(key);
+    }
+    sDirtyPropScenes.clear();
+}
+
+int PC_VkLight(const float* position, const float* color, float intensity, float start, float end)
+{
+    if (!(intensity > 1e-4f) || (color[0] <= 0.0f && color[1] <= 0.0f && color[2] <= 0.0f)) {
+        return 0;
+    }
+    ps2::HostAllocScope host_alloc;
+    render::sLighting.Lights.push_back({
+        { position[0], position[1], position[2], end },
+        { color[0] * intensity, color[1] * intensity, color[2] * intensity, start }, {}, {}
+    });
+    return 1;
+}
+
+void PC_VkLightCone(const float* direction, int type, float inner, float outer)
+{
+    if (render::sLighting.Lights.empty()) {
+        return;
+    }
+    auto& light = render::sLighting.Lights.back();
+    std::copy_n(direction, 3, light.Axis);
+    light.Axis[3] = static_cast<float>(type);
+    light.Cone[0] = inner;
+    light.Cone[1] = outer;
+}
+
 int PC_VkMapWanted(void) { return render::vk_active() && render::map_wanted() ? 1 : 0; }
 void PC_VkMapTag(void* begin) { render::g_map_drawing = begin != nullptr; }
 int PC_VkHeadsWanted(void) { return render::vk_active() && render::heads_wanted() ? 1 : 0; }
@@ -1349,16 +2629,72 @@ void PC_VkSetFrameBuffers(unsigned int fbp0, unsigned int fbp1, int curPage)
 void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba)
 {
     ps2::HostAllocScope host_alloc;
-    if (!render::vk_active()) return;
+    if (!render::vk_active()) {
+        return;
+    }
     if (!render::g_build_frame) render::g_build_frame = render::acquire_build_frame();
     auto& f = *render::g_build_frame;
     f.clear();
+    if (render::sKeepLighting) {
+        std::shared_ptr<const render::RenderFrame> prev;
+        {
+            std::lock_guard<std::mutex> lock(render::g_pub_mutex);
+            prev = render::g_curr_frame;
+        }
+        if (prev && prev->lighting.Camera) {
+            f.lighting = prev->lighting;
+        }
+        render::sLighting.Clear();
+        render::sKeepLighting = false;
+    }
+    else {
+        std::swap(f.lighting, render::sLighting);
+        if (render::sRangeIndex) {
+            if (render::sRangeIndex != render::sGeometry->Ranges.size()) {
+                render::Resize_Geometry();
+            }
+            f.lighting.Geometry = render::sGeometry;
+        }
+        else if (!f.lighting.Camera) {
+            render::sGeometry.reset();
+        }
+    }
+#ifdef IMOQ_VULKAN
+    static uint64_t sStepScene;
+    const bool scene_changed = sStepScene != f.lighting.SceneKey;
+    if (scene_changed || (render::sNextStep && !render::sDust)) {
+        render::sSteps = {};
+        render::sNextStep = 0;
+        sStepScene = f.lighting.SceneKey;
+    }
+    if (render::sNextStep) {
+        f.lighting.Steps = render::sSteps;
+    }
+    if (scene_changed || !render::sGrassDensity || !f.lighting.Is_Field()) {
+        render::sGrassBorder.clear();
+    }
+    else if (render::sPriorGeometry) {
+        // Keep the outgoing row in case the player crosses back.
+        for (const auto& entry : render::sPriorRanges) {
+            const auto& range = render::sPriorGeometry->Ranges[entry.second];
+            if (range.Grass) {
+                render::sGrassBorder.insert_or_assign(entry.first, range);
+            }
+        }
+    }
+#endif
+    render::sRangeIndex = 0;
+    if (render::sPriorGeometry) {
+        render::sPriorGeometry.reset();
+        render::sPriorRanges.clear();
+    }
     render::Refresh_Pending_Textures();
     f.screen_w = screenW > 0 ? screenW : 512;
     f.screen_h = screenH > 0 ? screenH : 448;
     f.clear_rgba = clearRgba;
     // ccSystem::Ctrl has already stepped the timestep on: this frame's tick is the count before that.
     f.tick_id = PC_FixedTickCount() - static_cast<unsigned int>(PC_FixedTicks());
+    f.lighting.WindTime = static_cast<float>(PC_FixedTickCount()) + PC_TickPhase();
     if (render::g_gs.xyoffset[0] == 0) {
         render::g_gs.xyoffset[0] = (static_cast<uint64_t>((2048 - f.screen_w / 2) << 4))
             | (static_cast<uint64_t>((2048 - f.screen_h / 2) << 4) << 32);
@@ -1391,6 +2727,12 @@ void PC_VkEndFrame(void)
         std::lock_guard<std::mutex> lock(render::g_inv_mutex);
         finished->invalidated_meshes.swap(render::g_inv_meshes);
     }
+    static uint64_t sPreviousEnd = 0;
+    if (!finished->lighting.Stream && finished->lighting.Camera && finished->static_meshes.size() >= render::kSceneMeshes) {
+        render::sWorldStart = sPreviousEnd + 1;
+        render::sWorldEnd = render::g_dec_use_tick;
+    }
+    sPreviousEnd = render::g_dec_use_tick;
     render::Retire_Meshes(*finished);
     // A held picture let go once the game draws its scene again (hold_picture_until_drawn): a room
     // comes a frame or two after the fade-in that ends its change, the first frames only Kite.
@@ -1403,6 +2745,9 @@ void PC_VkEndFrame(void)
         if (render::g_hold_let_go) {
             render::g_hold_let_go(static_cast<int>(finished->static_meshes.size()));
         }
+    }
+    if (host::settings::get().dof_mode == host::DofMode::Painterly && !ps2::movie_active()) {
+        render::Add_Fog_Dof(*finished);
     }
     {
         std::lock_guard<std::mutex> lock(render::g_pub_mutex);
@@ -1417,31 +2762,40 @@ void PC_VkEndFrame(void)
 void PC_VkExecStaticMesh(void* raw)
 {
     ps2::HostAllocScope host_alloc;
-    if (!render::g_in_frame || !render::g_build_frame || !raw) return;
+    if (!render::g_in_frame || !render::g_build_frame || !raw) {
+        return;
+    }
     const auto& in = *static_cast<const PcVkStaticMesh*>(raw);
     auto& f = *render::g_build_frame;
-    render::record_camera(f, in.cameraId, in.worldView, in.viewScreen);
-
     render::StaticMeshCmd cmd;
-    cmd.instance_id = in.instanceId; cmd.camera_id = in.cameraId; cmd.mesh_key = in.meshKey;
-    std::memcpy(cmd.local_world.data(), in.localWorld, 64);
-    std::memcpy(cmd.light_normal.data(), in.lightNormal, 64);
-    std::memcpy(cmd.light_color.data(), in.lightColor, 64);
-    std::memcpy(cmd.fog, in.fog, 16);
-    cmd.fog_color = in.fogColor; cmd.vertex_scale = in.vertexScale;
-    cmd.vertex_num = in.vertexNum; cmd.model_type = in.modelType;
-    cmd.dynamic_verts = in.dynamicVerts != 0;
-    cmd.mat = render::fill_mesh_mat(in, in.isWaterRefract != 0);
-    cmd.scissor = render::to_scissor(in.scissor);
+    render::Capture_Mesh(f, cmd, in, in.isWaterRefract != 0);
+    cmd.vertex_scale = in.vertexScale;
+    cmd.model_type = in.modelType;
+    const bool shell = in.modelType == 1 && (in.prim & 0x40u) && (in.alpha & 0xffu) == 0x09u;
+    cmd.dynamic_verts = in.dynamicVerts != 0 || shell;
     cmd.src_vertex = in.vertex; cmd.src_normal = in.normal; cmd.src_color = in.color; cmd.src_st = in.st;
-    cmd.head = render::head_slot_of(cmd.camera_id);
-    f.has_heads = f.has_heads || cmd.head >= 0;
+    if (cmd.mesh_key && cmd.mesh_key == f.lighting.Cloud && !f.lighting.Project_Cloud(cmd)) {
+        f.lighting.Cloud = nullptr;
+    }
 
     if (cmd.dynamic_verts) {
         cmd.dynamic_first_vert = static_cast<uint32_t>(f.dynamic_verts.size());
+        const bool bake_normals = (in.modelType & 1u) == 0u;
+        std::vector<int8_t> tri_signs;
         render::build_static_tris(in.vertex, in.normal, in.color, in.st, in.vertexNum, in.modelType,
-            in.vertexScale, f.dynamic_verts, cmd.dyn_uv_unit_u, cmd.dyn_uv_unit_v);
+            in.vertexScale, f.dynamic_verts, cmd.dyn_uv_unit_u, cmd.dyn_uv_unit_v, bake_normals ? &tri_signs : nullptr);
         cmd.dynamic_vert_count = static_cast<uint32_t>(f.dynamic_verts.size()) - cmd.dynamic_first_vert;
+#ifdef IMOQ_VULKAN
+        if (cmd.mesh_key && cmd.mesh_key == f.lighting.Spring && cmd.camera_id == f.lighting.Camera && cmd.dynamic_vert_count) {
+            f.lighting.Float_Leaves(cmd, f.dynamic_verts.data() + cmd.dynamic_first_vert);
+        }
+#endif
+        if (shell && cmd.dynamic_vert_count) {
+            render::Order_Shell(in, f.dynamic_verts.data() + cmd.dynamic_first_vert, cmd.dynamic_vert_count);
+        }
+        if (bake_normals && cmd.dynamic_vert_count >= 3u) {
+            render::Bake_Static_Mesh_Normals(f.dynamic_verts.data() + cmd.dynamic_first_vert, cmd.dynamic_vert_count, tri_signs.data(), false, false);
+        }
     }
 
     uint32_t idx = static_cast<uint32_t>(f.static_meshes.size());
@@ -1452,28 +2806,26 @@ void PC_VkExecStaticMesh(void* raw)
 void PC_VkExecSkinnedMesh(void* raw)
 {
     ps2::HostAllocScope host_alloc;
-    if (!render::g_in_frame || !render::g_build_frame || !raw) return;
+    if (!render::g_in_frame || !render::g_build_frame || !raw) {
+        return;
+    }
     const auto& in = *static_cast<const PcVkSkinnedMesh*>(raw);
     auto& f = *render::g_build_frame;
-    render::record_camera(f, in.cameraId, in.worldView, in.viewScreen);
-
     render::SkinnedMeshCmd cmd;
-    cmd.instance_id = in.instanceId; cmd.camera_id = in.cameraId; cmd.mesh_key = in.meshKey;
-    std::memcpy(cmd.local_world.data(), in.localWorld, 64);
-    std::memcpy(cmd.light_normal.data(), in.lightNormal, 64);
-    std::memcpy(cmd.light_color.data(), in.lightColor, 64);
-    std::memcpy(cmd.fog, in.fog, 16);
-    cmd.fog_color = in.fogColor; cmd.vertex_num = in.vertexNum;
-    cmd.offset_num = in.offsetNum; cmd.bone_flag = in.boneFlag;
+    render::Capture_Mesh(f, cmd, in, false);
+    cmd.offset_num = in.offsetNum;
+    cmd.bone_flag = in.boneFlag;
     cmd.bone_count = std::min(in.boneCount, 64u);
     cmd.bone_first = static_cast<uint32_t>(f.bone_pool.size());
     f.bone_pool.resize(cmd.bone_first + cmd.bone_count);
-    std::memcpy(&f.bone_pool[cmd.bone_first], in.boneMatrices, cmd.bone_count * sizeof(render::Mat4));
-    cmd.mat = render::fill_mesh_mat(in, false);
-    cmd.scissor = render::to_scissor(in.scissor);
+    if (cmd.bone_count) {
+        std::memcpy(&f.bone_pool[cmd.bone_first], in.boneMatrices, cmd.bone_count * sizeof(render::Mat4));
+    }
+    // Animated opacity can fall one epsilon short of 1, defeating opaque depth passes.
+    if (std::abs(cmd.mat.transparency - 1.0f) <= std::numeric_limits<float>::epsilon()) {
+        cmd.mat.transparency = 1.0f;
+    }
     cmd.src_cs_bone_data = in.csBoneData; cmd.src_cs_bone_size = in.csBoneSize;
-    cmd.head = render::head_slot_of(cmd.camera_id);
-    f.has_heads = f.has_heads || cmd.head >= 0;
 
     uint32_t idx = static_cast<uint32_t>(f.skinned_meshes.size());
     f.skinned_meshes.push_back(std::move(cmd));
@@ -1539,6 +2891,20 @@ void PC_VkInvalidateTex(const void* key)
     uint32_t ep = render::g_tex_inv_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
     if (ep == 0) ep = render::g_tex_inv_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
     render::g_tex_inv_queue.emplace_back(key, ep);
+}
+
+void PC_VkWaitForSurfaces(void)
+{
+    if (render::vk_active()) {
+        gs::texrep::Wait_For_Surfaces();
+    }
+}
+
+void PC_VkPreloadSurface(unsigned int width, unsigned int height, unsigned int bits, const void* pixels, const void* palette)
+{
+    if (render::vk_active()) {
+        gs::texrep::Preload_Surface(width, height, bits, static_cast<const uint8_t*>(pixels), static_cast<const uint32_t*>(palette));
+    }
 }
 
 unsigned int PC_VkTexEpoch(void)

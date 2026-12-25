@@ -82,8 +82,6 @@
   "overlay.fps_cap": "Limite de FPS",
   "overlay.framerate": "Fréquence d'images",
   "overlay.free_aspect": "Format libre",
-  "overlay.full_res_sharp": "Pleine résolution, nettes",
-  "overlay.full_res_soft": "Pleine résolution, douces",
   "overlay.game": "Jeu",
   "overlay.get_it": "Télécharger...",
   "overlay.global_hud_scale": "Taille globale du HUD",

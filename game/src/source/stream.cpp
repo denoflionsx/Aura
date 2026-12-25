@@ -24,6 +24,7 @@
 #include "source/effect.h"
 #include "source/particle.h"
 #include "imoq/text.h"
+#include "pc_vk_render.h"
 extern "C" void ps2_log(const char* fmt, ...);
 
 enum {
@@ -324,6 +325,9 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
 
         sceneFlag = ccsTbl[decodeNum].type == 0 || decodeNum + 1 >= ccsTbl.size() ? 0 : 4;
         PC_SceneHat(ccsTbl[decodeNum].adrs);
+        if (!decodeNum) {
+            PC_VkWaitForSurfaces();
+        }
         ccsTbl[decodeNum].adrs->InitScene(&sysLayer, 0);
         ccsTbl[decodeNum].adrs->PlayScene(pri + 1, sceneFlag);
 

@@ -1,19 +1,15 @@
 // The GPU renderers' mesh and texture preparation (render/mesh_decode.h).
 #include "render/mesh_decode.h"
+#include "render/geometry.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 
 namespace render {
 
 namespace {
-
-inline bool is_adc_skip(int8_t flag_byte)
-{
-    uint32_t flag = static_cast<uint32_t>(static_cast<int32_t>(flag_byte));
-    return ((((flag & 0xFFFFu) + 0x7FFFu) & 0x8000u) != 0);
-}
 
 inline uint32_t decode_bone_idx(uint32_t adrs, uint32_t bone_count)
 {
@@ -112,12 +108,196 @@ bool parse_skinned_cs_bone_data(const SkinnedMeshCmd& m,
     }
 
     for (uint32_t v = 2; v < static_cast<uint32_t>(out_verts.size()); v++) {
-        if (is_adc_skip(all_adc[v])) continue;
+        if (Skip_Triangle(all_adc[v])) {
+            continue;
+        }
         out_indices.push_back(v - 2);
         out_indices.push_back(v - 1);
         out_indices.push_back(v);
     }
     return !out_indices.empty();
+}
+
+namespace {
+
+struct TriangleNormal {
+    float Raw[3], Unit[3];
+    size_t First;
+};
+
+using Position = std::array<int32_t, 3>;
+
+struct PositionHash {
+    size_t operator()(const Position& key) const
+    {
+        uint64_t hash = static_cast<uint32_t>(key[0]) * 0x9e3779b97f4a7c15ull;
+        hash ^= static_cast<uint32_t>(key[1]) * 0xbf58476d1ce4e5b9ull;
+        hash ^= static_cast<uint32_t>(key[2]) * 0x94d049bb133111ebull;
+        return static_cast<size_t>(hash ^ (hash >> 33));
+    }
+};
+
+void Smooth_Placeholders(StaticVertex* vertices, size_t triangle_count, const int8_t* signs)
+{
+    std::vector<TriangleNormal> triangles;
+    bool needs_normals = false;
+    for (size_t index = 0; index < triangle_count; ++index) {
+        const auto& v0 = vertices[index * 3];
+        const auto& v1 = vertices[index * 3 + 1];
+        const auto& v2 = vertices[index * 3 + 2];
+        const bool vertical = v0.nx == 0 && v0.ny == 0 && v1.nx == 0 && v1.ny == 0 && v2.nx == 0 && v2.ny == 0;
+        if (!vertical || v0.nz != v1.nz || v0.nz != v2.nz) {
+            continue;
+        }
+        const float a[] { v0.px, v0.py, v0.pz };
+        const float b[] { v1.px, v1.py, v1.pz };
+        const float c[] { v2.px, v2.py, v2.pz };
+        float normal[3];
+        Face_Normal(normal, a, b, c);
+        const float length = Length3(normal);
+        if (!(length > 1e-6f)) {
+            continue;
+        }
+        // CCS stores unit normals at 64. Adjacent strips can have opposite winding on the same floor.
+        const bool authored = v0.nz != 0.0f && std::abs(v0.nz) <= 64.0f / 127.0f;
+        if (authored && std::abs(normal[2]) >= 0.985f * length) {
+            continue;
+        }
+        const bool flip = authored && normal[2] != 0.0f ? normal[2] * v0.nz < 0.0f : signs && signs[index] < 0;
+        const float sign = flip ? -1.0f : 1.0f;
+        auto& entry = triangles.emplace_back();
+        const float inv_length = 1.0f / length;
+        for (int axis = 0; axis < 3; ++axis) {
+            entry.Raw[axis] = normal[axis] * sign;
+            entry.Unit[axis] = entry.Raw[axis] * inv_length;
+        }
+        entry.First = index * 3;
+        needs_normals |= entry.Unit[2] * v0.nz < 0.985f;
+    }
+    if (!needs_normals) {
+        return;
+    }
+
+    // Join corners at half-unit precision. Keep strip order for the area-weighted sum.
+    std::unordered_map<Position, std::vector<uint32_t>, PositionHash> buckets;
+    buckets.reserve(triangles.size());
+    for (uint32_t index = 0; index < triangles.size(); ++index) {
+        for (uint32_t corner = 0; corner < 3; ++corner) {
+            const auto& vertex = vertices[triangles[index].First + corner];
+            const Position key {
+                static_cast<int32_t>(std::lround(vertex.px * 2.0f)),
+                static_cast<int32_t>(std::lround(vertex.py * 2.0f)),
+                static_cast<int32_t>(std::lround(vertex.pz * 2.0f))
+            };
+            buckets[key].push_back(3 * index + corner);
+        }
+    }
+
+    constexpr float kCosCrease50 = 0.6427876f;
+    for (const auto& [position, corners] : buckets) {
+        for (uint32_t corner : corners) {
+            const auto& face = triangles[corner / 3];
+            float sum[3];
+            std::copy_n(face.Raw, 3, sum);
+            for (uint32_t adjacent : corners) {
+                const auto& other = triangles[adjacent / 3];
+                if (&face != &other && Dot3(face.Unit, other.Unit) > kCosCrease50) {
+                    for (int axis = 0; axis < 3; ++axis) {
+                        sum[axis] += other.Raw[axis];
+                    }
+                }
+            }
+            auto& vertex = vertices[face.First + corner % 3];
+            const float length = Length3(sum);
+            if (length > 1e-6f) {
+                const float inverse = 1.0f / length;
+                vertex.nx = sum[0] * inverse;
+                vertex.ny = sum[1] * inverse;
+                vertex.nz = sum[2] * inverse;
+            }
+            else {
+                vertex.nx = face.Unit[0];
+                vertex.ny = face.Unit[1];
+                vertex.nz = face.Unit[2];
+            }
+        }
+    }
+}
+
+void Round_Foliage(StaticVertex* vertices, size_t count)
+{
+    MeshBounds bounds;
+    for (size_t index = 0; index < count; ++index) {
+        bounds.Add(vertices[index].px, vertices[index].py, vertices[index].pz);
+    }
+    float center[3], inverse[3];
+    bounds.Ellipsoid(center, inverse);
+    for (size_t index = 0; index < count; ++index) {
+        auto& vertex = vertices[index];
+        float radial[] {
+            (vertex.px - center[0]) * inverse[0],
+            (vertex.py - center[1]) * inverse[1],
+            (vertex.pz - center[2]) * inverse[2]
+        };
+        Normalize_Or_Up(radial);
+        float normal[] { vertex.nx, vertex.ny, vertex.nz };
+        if (!Normalize(normal, 1e-5f)) {
+            std::copy_n(radial, 3, normal);
+        }
+        const float weight = Dot3(normal, radial) < 0.0f ? -0.35f : 0.35f;
+        for (int axis = 0; axis < 3; ++axis) {
+            normal[axis] = 0.65f * radial[axis] + weight * normal[axis];
+        }
+        if (Normalize(normal, 1e-5f)) {
+            vertex.nx = normal[0];
+            vertex.ny = normal[1];
+            vertex.nz = normal[2];
+        }
+    }
+}
+
+} // namespace
+
+void Skin_UV_Range(const std::vector<SkinnedVertMetaGpu>& vertices, bool& unit_u, bool& unit_v)
+{
+    // Decoded coordinates are unsigned multiples of 1/4096.
+    unit_u = unit_v = !vertices.empty();
+    for (const auto& vertex : vertices) {
+        unit_u &= vertex.u <= 1.0f;
+        unit_v &= vertex.v <= 1.0f;
+    }
+}
+
+bool Compute_Head_Bone_Bounds(const std::vector<SkinInfluenceGpu>& influences, uint32_t head_bone,
+    float out_center[3], float out_inv_extent[3])
+{
+    MeshBounds bounds;
+    uint32_t count = 0;
+    for (const auto& influence : influences) {
+        if (influence.bone_index == head_bone && influence.weight > 0.05f) {
+            bounds.Add(influence.px, influence.py, influence.pz);
+            ++count;
+        }
+    }
+    if (count < 3u) {
+        return false;
+    }
+    bounds.Ellipsoid(out_center, out_inv_extent);
+    return true;
+}
+
+void Bake_Static_Mesh_Normals(StaticVertex* vertices, size_t vertex_count, const int8_t* tri_signs,
+    bool is_lit, bool is_foliage)
+{
+    if (!vertices || vertex_count < 3) {
+        return;
+    }
+    if (!is_lit) {
+        Smooth_Placeholders(vertices, vertex_count / 3, tri_signs);
+    }
+    if (is_foliage) {
+        Round_Foliage(vertices, vertex_count);
+    }
 }
 
 bool parse_shadow_cs_bone_data(const ShadowVolumeCmd& s, ShadowTopology& out)
@@ -212,29 +392,46 @@ void build_shadow_vertices(const ShadowTopology& mesh, const float light_normal[
     }
 }
 
-uint32_t mip_level_count(uint32_t w, uint32_t h)
+MipChain::MipChain(uint32_t width, uint32_t height, bool mipmaps)
 {
-    if (w <= 1 && h <= 1) return 1;
-    return std::min<uint32_t>(16u, static_cast<uint32_t>(std::floor(std::log2(static_cast<double>(std::max(w, h))))) + 1u);
+    for (;;) {
+        Levels[Count++] = { width, height, Bytes };
+        Bytes += static_cast<size_t>(width) * height * 4;
+        if (!mipmaps || Count == MaxLevels || (width <= 1 && height <= 1)) {
+            return;
+        }
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+    }
 }
 
-void build_mip_chain(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t levels, std::vector<uint8_t>& out, MipLevel* descs)
+static void Average_Mip_Row(uint8_t* __restrict destination, const uint8_t* top, const uint8_t* bottom, uint32_t width)
 {
-    size_t total = 0;
-    for (uint32_t i = 0, mw = w, mh = h; i < levels; i++, mw = std::max(1u, mw / 2), mh = std::max(1u, mh / 2)) {
-        descs[i] = { mw, mh, total };
-        total += static_cast<size_t>(mw) * mh * 4;
+    for (uint32_t x = 0; x < width; ++x, top += 8, bottom += 8, destination += 4) {
+        for (int channel = 0; channel < 4; ++channel) {
+            destination[channel] = static_cast<uint8_t>((top[channel] + top[channel + 4] + bottom[channel] + bottom[channel + 4] + 2) >> 2);
+        }
     }
-    out.resize(total);
-    std::memcpy(out.data(), rgba, static_cast<size_t>(w) * h * 4);
-    for (uint32_t i = 1; i < levels; i++) {
-        uint32_t sw = descs[i - 1].w, sh = descs[i - 1].h, dw = descs[i].w, dh = descs[i].h;
-        const uint8_t* sp = out.data() + descs[i - 1].offset;
-        uint8_t* dp = out.data() + descs[i].offset;
+}
+
+// Weight RGB by alpha to avoid dark fringes on transparent texels.
+void MipChain::Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha) const
+{
+    pixels.resize(Bytes);
+    std::memcpy(pixels.data(), rgba, static_cast<size_t>(Levels[0].Width) * Levels[0].Height * 4);
+    for (uint32_t index = 1; index < Count; ++index) {
+        const auto [sw, sh, source] = Levels[index - 1];
+        const auto [dw, dh, destination] = Levels[index];
+        const auto* sp = pixels.data() + source;
+        auto* dp = pixels.data() + destination;
         for (uint32_t y = 0; y < dh; y++) {
             const uint8_t* r0 = sp + static_cast<size_t>(y * 2) * sw * 4;
             const uint8_t* r1 = sp + static_cast<size_t>(std::min(y * 2 + 1, sh - 1)) * sw * 4;
             uint8_t* dst = dp + static_cast<size_t>(y) * dw * 4;
+            if (uniform_alpha && sw > 1) {
+                Average_Mip_Row(dst, r0, r1, dw);
+                continue;
+            }
             for (uint32_t x = 0; x < dw; x++, dst += 4) {
                 size_t x0 = static_cast<size_t>(x * 2) * 4;
                 size_t x1 = static_cast<size_t>(std::min(x * 2 + 1, sw - 1)) * 4;
@@ -244,12 +441,12 @@ void build_mip_chain(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t level
                 const uint8_t* p3 = r1 + x1;
                 uint32_t a0 = p0[3], a1 = p1[3], a2 = p2[3], a3 = p3[3];
                 uint32_t a_sum = a0 + a1 + a2 + a3, half = a_sum >> 1;
-                const bool flat = a0 == a1 && a0 == a2 && a0 == a3; // (also covers a_sum == 0)
+                const bool flat = a0 == a1 && a0 == a2 && a0 == a3; // Includes zero alpha.
                 for (int c = 0; c < 3; c++) {
-                    dst[c] = static_cast<uint8_t>(flat ? (uint32_t(p0[c]) + p1[c] + p2[c] + p3[c] + 2) >> 2
+                    dst[c] = static_cast<uint8_t>(flat ? (p0[c] + p1[c] + p2[c] + p3[c] + 2) >> 2
                                                        : (p0[c] * a0 + p1[c] * a1 + p2[c] * a2 + p3[c] * a3 + half) / a_sum);
                 }
-                dst[3] = static_cast<uint8_t>((a_sum + 2) >> 2); // (a0 when flat)
+                dst[3] = static_cast<uint8_t>((a_sum + 2) >> 2);
             }
         }
     }

@@ -82,8 +82,6 @@
   "overlay.fps_cap": "FPS Cap",
   "overlay.framerate": "Framerate",
   "overlay.free_aspect": "Free Aspect",
-  "overlay.full_res_sharp": "Full-Res Sharp",
-  "overlay.full_res_soft": "Full-Res Soft",
   "overlay.game": "Game",
   "overlay.get_it": "Get it...",
   "overlay.global_hud_scale": "Global HUD Scale",

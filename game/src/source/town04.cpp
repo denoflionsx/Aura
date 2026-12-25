@@ -206,7 +206,8 @@ void ROOTTOWN04::DrawBG()
     ccDummyPosChunk* dmy;
 
     float dt = PC_DtScale();
-    v[0] += 0.01f * dt;
+    constexpr float scroll = 0.01f;
+    v[0] += scroll * dt;
     v[1] += 0.002f * dt;
     if (v[0] > 1.0f) {
         v[0] = PC_WrapUV(v[0]);
@@ -215,8 +216,10 @@ void ROOTTOWN04::DrawBG()
         v[1] = PC_WrapUV(v[1]);
     }
     mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sr4clo1", 0);
+    mat->ScrollU = scroll;
     mat->u = Ftoi12(v[0]) - mat->chunk->cropU;
     mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_sr4clo2", 0);
+    mat->ScrollU = scroll;
     mat->u = Ftoi12(v[0]) - mat->chunk->cropU;
 
     pos[0] = cx;

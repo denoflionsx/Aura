@@ -31,6 +31,7 @@
 #include "source/entctrl.h"
 #include "source/particle.h"
 #include "pc_hud.h"
+#include "pc_vk_render.h"
 #include "source/personal.h"
 #include <iterator>
 
@@ -220,13 +221,6 @@ void ccChar::EntryAffect(ccChar* ch, short t, short p0, short p1, short p2)
 
 int ccChar::Draw()
 {
-    int result;
-    float rate;
-    int near;
-    sceVu0FVECTOR amb;
-    sceVu0FVECTOR ambs;
-
-    result = 0;
     worldman->SetActiveLayer(5);
     if (condition.dead != 0 && condition.dead != 1) {
         if (condition.dead == 4) {
@@ -299,51 +293,63 @@ int ccChar::Draw()
         }
     }
 
-    near = 0;
-    if (!transDist || checkCameraType() == 1) {
-        near = 1;
+    return Draw_Model(anm);
+}
+
+void ccChar::Draw_Faded(ccAnm* animation, float rate, bool close)
+{
+    // Finish fading before the camera reaches the head. Preserve opacity for shadow casters.
+    const bool fade = close && PC_VkLighting(0);
+    if (fade) {
+        const float amount = std::max(0.0f, 1.5f * rate - 0.5f);
+        ccDrawEnv::active->cameraOpacity = amount * amount * (3.0f - 2.0f * amount);
+    }
+    animation->localtp = fade ? setTransparency : setTransparency * rate;
+    animation->Draw();
+    if (fade) {
+        ccDrawEnv::active->cameraOpacity = 1.0f;
+        animation->localtp = setTransparency * rate;
+    }
+}
+
+int ccChar::Draw_Model(ccAnm* animation, bool distance_fade, float ambient_scale)
+{
+    int close = 0;
+    float rate = 1.0f;
+    if (distance_fade) {
+        close = !transDist || checkCameraType() == 1;
+        const bool town = game->area == 0;
+        rate = ccGetCameraTransparency(pos, base->width, base->height, town ? 4000.0f : 7000.0f, town ? 400.0f : 600.0f, close);
     }
 
-    if (game->area == 0) {
-        rate = ccGetCameraTransparency(pos, base->width, base->height, 4000.0f, 400.0f, near);
-    }
-    else {
-        rate = ccGetCameraTransparency(pos, base->width, base->height, 7000.0f, 600.0f, near);
-    }
-
+    ccDrawEnv* environment = ccDrawEnv::active;
     transparency = setTransparency * rate;
-    if (near) {
-        (ccDrawEnv::active)->SetShadowAlpha(setTransparency);
-    }
-    else {
-        (ccDrawEnv::active)->SetShadowAlpha(transparency);
-    }
-
-    anm->localtp = transparency;
-    if (!(transparency < 0.05f) || near) {
-        ccDrawEnv::active->shadowLength = base->height + 2.0f * base->height;
+    environment->SetShadowAlpha(close ? setTransparency : transparency);
+    const bool visible = transparency >= 0.05f || close;
+    if (visible) {
+        environment->shadowLength = 3.0f * base->height;
         if (hitAttribute & 0x40000) {
-            ccDrawEnv::active->GetAmbient(amb);
-            ambs[0] = amb[0];
-            ambs[1] = amb[1];
-            ambs[2] = amb[2];
-            ccDrawEnv::active->SetAmbient(ambs);
+            sceVu0FVECTOR ambient;
+            environment->GetAmbient(ambient);
+            sceVu0FVECTOR dimmed = { ambient[0] * ambient_scale, ambient[1] * ambient_scale, ambient[2] * ambient_scale };
+            environment->SetAmbient(dimmed);
             worldman->SleepDistantLight();
-            anm->Draw();
+            Draw_Faded(animation, rate, close);
             worldman->AwakeDistantLight();
-            ccDrawEnv::active->SetAmbient(amb);
+            environment->SetAmbient(ambient);
         }
         else {
-            anm->Draw();
+            Draw_Faded(animation, rate, close);
         }
-
-        result = 1;
+    }
+    else {
+        animation->localtp = transparency;
     }
 
-    (ccDrawEnv::active)->ResetShadowAlpha(0x80);
-    ccDrawEnv::active->ResetFogBlend();
+    environment->ResetShadowAlpha(0x80);
+    environment->ResetFogBlend();
     worldman->SetActiveLayer(0);
-    return result;
+    return visible;
 }
 
 void ccChar::SetBaseParam(ccSpcParam* b)

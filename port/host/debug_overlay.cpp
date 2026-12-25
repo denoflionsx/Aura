@@ -147,6 +147,11 @@ void apply_dpi_and_scale()
     ImFontConfig cfg;
     cfg.SizePixels = std::round(13.0f * total * pd);
     cfg.OversampleH = cfg.OversampleV = 2;
+#if IMGUI_VERSION_NUM >= 19200
+    ImGui::GetStyle().FontSizeBase = cfg.SizePixels;
+    ImGui::GetStyle().FontScaleMain = 1.0f / pd;
+    io.DisplayFramebufferScale = ImVec2(pd, pd);
+#endif
     if (cfg.SizePixels >= 15.0f) {
         io.Fonts->AddFontDefaultVector(&cfg);
     }
@@ -160,9 +165,7 @@ void apply_dpi_and_scale()
     }
     io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(imoq_unifont), static_cast<int>(imoq_unifont_size), cfg.SizePixels, &cfg);
     g_applied_font = lang.data();
-#if IMGUI_VERSION_NUM >= 19200
-    ImGui::GetStyle().FontScaleMain = 1.0f / pd;
-#else
+#if IMGUI_VERSION_NUM < 19200
     io.FontGlobalScale = 1.0f / pd;
     io.Fonts->Build();
 #ifdef IMOQ_VULKAN
@@ -499,8 +502,11 @@ void draw_graphics_window()
     }
     const char* dm_names[] = { TR("overlay.modern", "Modern"), TR("overlay.ps2", "PS2"), TR("overlay.off", "Off") };
     enum_combo(TR("overlay.depth_of_field", "Depth of Field"), s.dof_mode, dm_names, 3);
-    const char* sm_names[] = { TR("overlay.full_res_soft", "Full-Res Soft"), TR("overlay.full_res_sharp", "Full-Res Sharp"), TR("overlay.ps2", "PS2"), TR("overlay.off", "Off") };
-    enum_combo(TR("overlay.shadows", "Shadows"), s.shadow_mode, sm_names, 4);
+    bool shadows = s.lighting_shadows != LightingQuality::Off;
+    if (ImGui::Checkbox(TR("overlay.shadows", "Shadows"), &shadows)) {
+        s.lighting_shadows = shadows ? settings::Default_Lighting_Quality() : LightingQuality::Off;
+        changed = true;
+    }
     changed |= ImGui::Checkbox(TR("overlay.ps2_antiflicker", "PS2 Antiflicker"), &s.ps2_anti_flicker);
 
     ImGui::SeparatorText(TR("overlay.framerate", "Framerate"));
@@ -1340,6 +1346,13 @@ struct VkUpload {
 };
 std::vector<VkUpload> g_vk_uploads;
 
+void Free_Overlay_Texture(vk::Context& context, unsigned long long id, const VkTexture& texture)
+{
+    ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(id)));
+    vkDestroyImageView(context.device(), texture.view, nullptr);
+    vmaDestroyImage(context.allocator(), texture.image, texture.alloc);
+}
+
 void flush_vk_uploads()
 {
     if (g_vk_uploads.empty() || !g_vk || !g_vk->valid()) {
@@ -1533,9 +1546,7 @@ void free_textures(const unsigned long long* ids, int n)
             if (it == g_vk_textures.end()) {
                 continue;
             }
-            ImGui_ImplVulkan_RemoveTexture(reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(ids[i])));
-            vkDestroyImageView(ctx.device(), it->second.view, nullptr);
-            vmaDestroyImage(ctx.allocator(), it->second.image, it->second.alloc);
+            Free_Overlay_Texture(ctx, it->first, it->second);
             g_vk_textures.erase(it);
         }
         return;
@@ -1665,7 +1676,17 @@ void shutdown()
 {
     if (!g_ready) return;
 #ifdef IMOQ_VULKAN
-    if (g_vk) { vkDeviceWaitIdle(g_vk->context().device()); ImGui_ImplVulkan_Shutdown(); g_vk = nullptr; } else
+    if (g_vk) {
+        flush_vk_uploads();
+        vkDeviceWaitIdle(g_vk->context().device());
+        for (const auto& [id, texture] : g_vk_textures) {
+            Free_Overlay_Texture(g_vk->context(), id, texture);
+        }
+        g_vk_textures.clear();
+        ImGui_ImplVulkan_Shutdown();
+        g_vk = nullptr;
+    }
+    else
 #endif
     if (g_renderer) { ImGui_ImplSDLRenderer3_Shutdown(); g_renderer = nullptr; }
     ImGui_ImplSDL3_Shutdown();

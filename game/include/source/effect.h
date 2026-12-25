@@ -6,6 +6,7 @@ class ccSkillParam;
 class ccLayer;
 
 class ccChar;
+class ccSpcChar;
 class ccEffect;
 
 int effStatueOfGod(float* p, int* sw);
@@ -68,6 +69,8 @@ ccEffect* effAfterDrain(ccChar* target, int size);
 ccEffect* effSmokeRock(float* p, float* r, float v, int, int n, int c);
 ccEffect* effLevelUp(ccChar* t);
 ccEffect* effWarpTransfer(ccChar* t);
+void Footstep(ccSpcChar& actor, unsigned int sound);
+int Foot_Smoke(float* position, float angle, float speed, float* velocity, int life);
 int ccEffPawSmoke(ccChar* tp, float speed);
 ccEffect* effProtect(ccChar* target, int sw, int size);
 int effFountain(float* p, int* sw);

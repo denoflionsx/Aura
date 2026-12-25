@@ -293,6 +293,7 @@ bool init(const Options& options)
         if (g_vk->init(g_window, static_cast<uint32_t>(std::max(1, pw)), static_cast<uint32_t>(std::max(1, ph)))) {
             render::set_vk_active(true);
             overlay::init_vulkan(g_window, g_vk.get());
+            g_vk->context().save_pipeline_cache();
             ps2_log("[host] presenting through Native Vulkan Renderer");
         } else {
             ps2_log("[host] Native Vulkan init failed; falling back to SDL Renderer");
@@ -479,8 +480,9 @@ bool render_vk_frame(const RenderSettings& s, std::chrono::steady_clock::time_po
     overlay::frame();
     long shot_id = 0;
     if (screenshot_due(shot_id)) g_vk->request_screenshot("screenshot" + std::to_string(shot_id) + ".bmp");
-    if (g_vk->render_scene(static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), pair, alpha,
-            ps2::fixed_aspect_now(), 4.0f / 3.0f, [](VkCommandBuffer c) { overlay::render_vulkan(c); })) {
+    const bool hold = render::picture_held() && !overlay::wants_pointer() && !overlay::Controller_Menu();
+    if ((hold && g_vk->Keep_Picture(*pair.curr)) ||
+        g_vk->render_scene(static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), pair, alpha, ps2::fixed_aspect_now(), 4.0f / 3.0f, overlay::render_vulkan)) {
         g_frame++;
     }
     auto dur = std::min<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - now, std::chrono::milliseconds(16));

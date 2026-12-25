@@ -213,6 +213,7 @@ public:
     /* 0xD0 */ float fogA;
     /* 0xD4 */ float fogB;
     /* 0xD8 */ unsigned int fogColor;
+    float cameraOpacity = 1.0f;
 
     ccDrawEnv();
     static ccDrawEnv* active;
@@ -580,6 +581,7 @@ public:
     /* 0xA0 bit 5 */ unsigned short transTex : 1;
     /* 0xA1 */ unsigned char partFlag;
     /* 0xA2 */ unsigned char dispSW;
+    bool AnimatedTransform = false;
 
     int CheckBoundingBox();
     ~ccObj();
@@ -714,6 +716,7 @@ public:
     /* 0x44 */ unsigned char th;
     /* 0x45 bit 0 */ unsigned char dupBltData : 1;
     /* 0x45 bit 1 */ unsigned char dupGrpChunk : 1;
+    /* 0x45 bit 2 */ unsigned char surfaceChecked : 1;
 
     void Init(ccChunkIndex* index, ccChunkIndex* clutIndex, ccTexChunkDesc* desc);
     ccTexChunk(ccChunkIndex* index, ccChunkIndex* clutIndex, ccTexChunkDesc* desc)
@@ -790,6 +793,7 @@ public:
     /* 0x10 */ float transparency;
     /* 0x14 */ unsigned short u;
     /* 0x16 */ unsigned short v;
+    float ScrollU = 0.0f, ScrollV = 0.0f;
 
     void Init(ccMaterialChunk* chunk);
 
@@ -807,6 +811,8 @@ public:
         transparency = m.transparency;
         u = m.u;
         v = m.v;
+        ScrollU = m.ScrollU;
+        ScrollV = m.ScrollV;
     }
 
     ccMaterial(ccMaterialChunk* chunk)

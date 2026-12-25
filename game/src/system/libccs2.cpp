@@ -3912,6 +3912,22 @@ void ccAnm::SetAnmCtrlWork(ccAnmCtrlWork* wp, int time, float run_blend)
     }
 }
 
+static bool Animated_Transform(const ccAnmChunk& clip, int index)
+{
+    // Children inherit keyed motion from their parents.
+    for (unsigned depth = 0; depth < clip.indexNum && static_cast<unsigned>(index) < clip.indexNum; ++depth) {
+        const auto* controller = clip.indexTbl[index].ctrl;
+        if (controller && controller->ccstag == 0x102) {
+            const auto& flag = static_cast<const ccAnmObjCtrl*>(controller)->flag;
+            if (flag.trans == 2 || flag.rot == 2 || flag.scale == 2) {
+                return true;
+            }
+        }
+        index = clip.parentTbl[index];
+    }
+    return false;
+}
+
 void ccAnm::SetAnm(ccAnmChunk* l_anmChunk, unsigned int)
 {
     unsigned int i;
@@ -3979,6 +3995,7 @@ void ccAnm::SetAnm(ccAnmChunk* l_anmChunk, unsigned int)
                 obj = (ccObj*)coord;
                 index = ccGetExternalIndex(obj->index);
                 obj->modifier = 0;
+                obj->AnimatedTransform = false;
                 if (index->anmIndex) {
                     index->anmIndex->subst = obj;
                     index->anmIndex->flag = 6;
@@ -4093,24 +4110,20 @@ void ccAnm::SetAnm(ccAnmChunk* l_anmChunk, unsigned int)
     }
 
     for (i = 0; i < l_indexNum; i++) {
-        switch (l_indexTbl[i]->ccstag) {
-        case 0x100:
-            index = l_anmIndexTbl[i].index;
-            if (index->ccstag == 0x100) {
-                ccObjChunk* chunk = (ccObjChunk*)index->chunk;
-
-                if (chunk && chunk->modifierIndex) {
-                    ((ccObj*)l_anmIndex[i].subst)->modifier = (ccModifier*)chunk->modifierIndex->anmIndex->subst;
-                }
-            }
-            else {
-                ccExtObjChunk* chunk = (ccExtObjChunk*)index->chunk;
-
-                if (chunk && chunk->modifierIndex) {
-                    ((ccObj*)l_anmIndex[i].subst)->modifier = (ccModifier*)chunk->modifierIndex->anmIndex->subst;
-                }
-            }
-            break;
+        if (l_indexTbl[i]->ccstag != 0x100) {
+            continue;
+        }
+        obj = static_cast<ccObj*>(l_anmIndex[i].subst);
+        obj->AnimatedTransform = Animated_Transform(*l_anmChunk, i);
+        index = l_anmIndexTbl[i].index;
+        if (!index->chunk) {
+            continue;
+        }
+        const auto* modifier = index->ccstag == 0x100
+            ? static_cast<ccObjChunk*>(index->chunk)->modifierIndex
+            : static_cast<ccExtObjChunk*>(index->chunk)->modifierIndex;
+        if (modifier) {
+            obj->modifier = static_cast<ccModifier*>(modifier->anmIndex->subst);
         }
     }
 

@@ -463,12 +463,10 @@ target_link_libraries(imoq_host PUBLIC ps2rt)
 # The renderers' Slang shaders (port/vk/shaders), file:entry:stage: SPIR-V for the Vulkan renderer,
 # WGSL for the web build's WebGPU one.
 set(IMOQ_SLANG_SPECS
-    "present:vs_main:vertex"
+    "fullscreen:vs_main:vertex"
     "present:fs_main:fragment"
-    "ambient:vs_main:vertex"
     "ambient:fs_downsample:fragment"
     "ambient:fs_blur:fragment"
-    "ambient:fs_temporal:fragment"
     "mesh:vs_static:vertex"
     "mesh:vs_skinned:vertex"
     "mesh:fs_main:fragment"
@@ -476,13 +474,11 @@ set(IMOQ_SLANG_SPECS
     "ui:fs_main:fragment"
     "shadow:vs_volume:vertex"
     "shadow:fs_volume:fragment"
-    "shadow:vs_composite:vertex"
-    "shadow:fs_composite:fragment"
-    "dof:vs_main:vertex"
+    "post_fx:fs_shadow:fragment"
     "dof:fs_coc_down:fragment"
     "dof:fs_bokeh:fragment"
+    "dof:fs_paint:fragment"
     "dof:fs_composite:fragment"
-    "post_fx:vs_main:vertex"
     "post_fx:fs_reflex:fragment"
     "post_fx:fs_noise:fragment"
     "post_fx:fs_invert:fragment")
@@ -504,39 +500,63 @@ function(imoq_compile_shaders format output)
         set(prefix Vk)
         set(shader_target imoq_vk_shaders)
         set(extension spv)
-        list(APPEND IMOQ_SLANG_SPECS "mesh:fs_depth:fragment" "ui:fs_depth:fragment") # (a driver's fault: material.slang)
         if(ANDROID) # (Vulkan 1.1)
             set(options -profile spirv_1_3 -emit-spirv-directly)
         else()
             set(options -profile spirv_1_4 -emit-spirv-directly)
         endif()
+        list(APPEND options -O3 -fvk-use-scalar-layout
+            -capability spvImageGatherExtended+spvGroupNonUniform+spvGroupNonUniformBallot+spvGroupNonUniformArithmetic)
+        list(APPEND IMOQ_SLANG_SPECS
+            "mesh:fs_depth:fragment:fp32" "ui:fs_depth:fragment:fp32" "lighting:fs_depth:fragment"
+            "lighting:fs_cutout_depth:fragment" "lighting:fs_shadow_depth:fragment"
+            "mesh:fs_main:fragment:fp32" "ui:fs_main:fragment:fp32"
+            "dof:fs_coc_down:fragment:fp32" "post_fx:fs_reflex:fragment:fp32"
+            "grass_cull:cs_cull_grass:compute"
+            "grass:vs_main:vertex" "grass:fs_main:fragment"
+            "lighting:vs_static:vertex" "lighting:vs_skinned:vertex" "lighting:fs_main:fragment"
+            "lighting:vs_sun:vertex" "lighting:vs_sun_skinned:vertex" "lighting:vs_sun_dynamic:vertex" "lighting:fs_sun_cutout:fragment"
+            "lighting_compute:cs_bake_surfels:compute" "lighting_compute:cs_bake_probes:compute"
+            "lighting_compute:cs_relight_surfels:compute" "lighting_compute:cs_bounce_surfels:compute" "lighting_compute:cs_gather_probes:compute"
+            "lighting_compute:cs_bake_shafts:compute"
+            "volumetrics:fs_hiz_down:fragment" "volumetrics:fs_ssilvb:fragment" "volumetrics:fs_godrays:fragment"
+            "volumetrics:fs_bilateral:fragment"
+            "bloom:fs_prefilter:fragment" "bloom:fs_down:fragment" "bloom:fs_up:fragment"
+            "uber_post:fs_uber_post:fragment")
     endif()
 
     file(MAKE_DIRECTORY "${output}")
     string(TOLOWER "${prefix}" file_prefix)
     set(headers)
+    set(includes "")
     foreach(spec IN LISTS IMOQ_SLANG_SPECS)
         string(REPLACE ":" ";" parts "${spec}")
         list(POP_FRONT parts file entry stage)
         set(name "${file}_${entry}")
+        set(precision)
+        if(parts STREQUAL "fp32")
+            string(APPEND name "_fp32")
+            set(precision -DIMOQ_FP32)
+        endif()
         set(src "${shaders}/${file}.slang")
-        set(binary "${output}/${file_prefix}_${name}.${extension}")
-        set(header "${output}/${file_prefix}_${name}.h")
+        set(stem "${file_prefix}_${name}")
+        set(binary "${output}/${stem}.${extension}")
+        set(header "${output}/${stem}.h")
         set(check)
         if(DEFINED inputs_${name})
             set(check --inputs "${inputs_${name}}")
         endif()
-        set(includes "${shaders}/bindings.slang")
-        if(file STREQUAL "mesh" OR file STREQUAL "ui")
-            list(APPEND includes "${shaders}/material.slang")
-        endif()
-        add_custom_command(OUTPUT "${header}" BYPRODUCTS "${binary}"
-            COMMAND "${IMOQ_SLANGC}" "${src}" -target "${format}" ${options} -matrix-layout-column-major -entry "${entry}" -stage "${stage}" -o "${binary}"
+        add_custom_command(OUTPUT "${binary}" "${header}"
+            COMMAND "${IMOQ_SLANGC}" "${src}" -target "${format}" ${options} ${precision} -matrix-layout-column-major
+                    -entry "${entry}" -stage "${stage}" -depfile "${binary}.d" -o "${binary}"
             COMMAND "${Python3_EXECUTABLE}" "${embed}" "${binary}" "${header}" "k${prefix}_${name}" ${check}
-            DEPENDS "${src}" ${includes} "${embed}"
+            DEPENDS "${src}" "${embed}"
+            DEPFILE "${binary}.d"
             COMMENT "Compiling ${name} to ${format}" VERBATIM)
         list(APPEND headers "${header}")
+        string(APPEND includes "#include \"${stem}.h\"\n")
     endforeach()
+    file(GENERATE OUTPUT "${output}/${file_prefix}_shaders.h" CONTENT "${includes}")
     add_custom_target(${shader_target} DEPENDS ${headers})
 endfunction()
 
@@ -575,12 +595,17 @@ if(IMOQ_VULKAN)
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_swapchain.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_staging.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_assets.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/render/visibility.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_lighting.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_scene.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_renderer.cpp")
+    target_sources(ps2rt PRIVATE port/render/grass.cpp)
     add_dependencies(imoq_vk imoq_vk_shaders)
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/port/vk/vk_deps.cpp" PROPERTIES COMPILE_OPTIONS "-w")
     target_include_directories(imoq_vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port" "${IMOQ_VK_SHADER_OUT}")
     target_include_directories(imoq_vk SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
     target_compile_definitions(imoq_vk PUBLIC IMOQ_VULKAN=1 VK_NO_PROTOTYPES)
+    set_property(SOURCE port/render/scene_capture.cpp APPEND PROPERTY COMPILE_DEFINITIONS IMOQ_VULKAN=1)
     target_link_libraries(imoq_vk PUBLIC ps2rt)
     if(IMOQ_HOST STREQUAL "sdl")
         target_compile_definitions(imoq_vk PUBLIC IMOQ_VK_SDL=1)

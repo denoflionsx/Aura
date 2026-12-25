@@ -55,7 +55,7 @@ bool same_as(const RenderSettings& a, const RenderSettings& b)
 {
     return a.resolution_mode == b.resolution_mode && a.resolution_percent == b.resolution_percent && a.ps2_scale == b.ps2_scale
         && a.aspect_mode == b.aspect_mode && a.upscale_filter == b.upscale_filter && a.texture_filter == b.texture_filter
-        && a.msaa_samples == b.msaa_samples && a.dof_mode == b.dof_mode && a.shadow_mode == b.shadow_mode && a.ps2_anti_flicker == b.ps2_anti_flicker
+        && a.msaa_samples == b.msaa_samples && a.dof_mode == b.dof_mode && a.lighting_shadows == b.lighting_shadows && a.ps2_anti_flicker == b.ps2_anti_flicker
         && a.dynamic_timestep == b.dynamic_timestep && a.interpolation == b.interpolation;
 }
 
@@ -138,8 +138,9 @@ const Row kDisplay[] = {
         [](RenderSettings& s, int c) { s.texture_filter = static_cast<TextureFilterMode>(c); } },
     { TRGN("options.2d_scaling", "2D scaling"), [] { return list({ TRG("options.sharp_scaling", "Sharp"), TRG("options.smooth", "Smooth"), TRG("options.pixelated", "Pixelated") }); }, [](const RenderSettings& s) { return static_cast<int>(s.upscale_filter); },
         [](RenderSettings& s, int c) { s.upscale_filter = static_cast<UpscaleFilter>(c); } },
-    { TRGN("options.shadows", "Shadows"), [] { return list({ TRG("options.soft", "Soft"), TRG("options.sharp_shadows", "Sharp"), TRG("options.as_on_the_ps2", "As on the PS2"), TRG("options.none_shadows", "Off") }); }, [](const RenderSettings& s) { return static_cast<int>(s.shadow_mode); },
-        [](RenderSettings& s, int c) { s.shadow_mode = static_cast<ShadowMode>(c); } },
+    { TRGN("options.shadows", "Shadows"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); },
+        [](const RenderSettings& s) { return s.lighting_shadows != LightingQuality::Off ? 1 : 0; },
+        [](RenderSettings& s, int c) { s.lighting_shadows = c ? Default_Lighting_Quality() : LightingQuality::Off; } },
     { TRGN("options.depth_of_field", "Depth of field"), [] { return list({ TRG("options.modern_depth_of_field", "Modern"), TRG("options.as_on_the_ps2", "As on the PS2"), TRG("options.none_depth_of_field", "Off") }); }, [](const RenderSettings& s) { return static_cast<int>(s.dof_mode); },
         [](RenderSettings& s, int c) { s.dof_mode = static_cast<DofMode>(c); } },
     { TRGN("options.tv_softening", "TV softening"), [] { return list({ TRG("options.off", "Off"), TRG("options.on", "On") }); }, [](const RenderSettings& s) { return s.ps2_anti_flicker ? 1 : 0; },

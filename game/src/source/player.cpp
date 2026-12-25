@@ -1922,13 +1922,7 @@ void ccPlayer::CheckNote(ccAnmNote* note)
 
     case 1:
     case 2:
-        if (dispSW) {
-            ccSeSetParamSPC(note->param, this);
-        }
-
-        if (actNum == 5) {
-            ccEffPawSmoke(this, speed);
-        }
+        Footstep(*this, note->param);
         break;
 
     case 3:

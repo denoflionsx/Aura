@@ -38,6 +38,7 @@
 #include "system/vucode.h"
 
 static void ccRefrashDL();
+void PC_Capture_Lights();
 
 sceVu0FVECTOR col255to1Vector = { 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f };
 sceVu0FVECTOR FZeroVector = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -292,10 +293,16 @@ void ccSystem::Ctrl()
             PC_RenderFrame(); // (the records the lists hold are the next frame's: interpolated frames)
             if (PC_VkActive()) {
                 PC_VkSetFrameBuffers((unsigned int)fbuffAdrs[0], (unsigned int)fbuffAdrs[1], page);
+                if (ccDrawEnv::active == cc3d && PC_VkLighting(0)) {
+                    PC_Capture_Lights();
+                }
                 PC_VkBeginFrame(screenW, screenH, bgColor);
             }
             SendDMA();
             iEnableDmac(1);
+        }
+        else {
+            PC_VkDiscardSurfaces();
         }
 
         ReadPadAll();

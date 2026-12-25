@@ -1,4 +1,6 @@
+#pragma once
 #include "bindings.slang"
+#include "../../render/draw_flags.h"
 
 // Vulkan specializes the mesh and UI fragment shaders per pipeline.
 #ifdef IMOQ_WGSL
@@ -6,9 +8,16 @@ static const uint kFeatures = 0;
 #else
 [[vk::constant_id(0)]] const uint kFeatures = 0;
 #endif
-static const bool kAlphaTest = (kFeatures & 1u) == 0;
-static const bool kModulate = (kFeatures & 2u) != 0;
-static const bool kOpaque = (kFeatures & 8u) != 0; // (fs_depth: the draw doesn't blend)
+static const bool kAlphaTest = (kFeatures & DrawFeature::NoTest) == 0;
+static const bool kModulate = (kFeatures & DrawFeature::Modulate) != 0;
+static const bool kOpaque = (kFeatures & DrawFeature::Opaque) != 0;
+static const bool kHdrTarget = (kFeatures & DrawFeature::HdrTarget) != 0;
+static const bool kHdrAdditive = (kFeatures & DrawFeature::HdrAdditive) != 0;
+static const bool kHdrLinearBlend = (kFeatures & DrawFeature::HdrLinearBlend) != 0;
+static const bool kHdrAlphaBlend = (kFeatures & DrawFeature::HdrAlphaBlend) != 0;
+static const bool kFogOnly = (kFeatures & DrawFeature::FogOnly) != 0;
+static const bool kToonActor = (kFeatures & DrawFeature::ToonActor) != 0;
+static const bool kScenery = (kFeatures & DrawFeature::Scenery) != 0;
 
 static const float PS2_DOUBLE = 255.0 / 128.0;
 
@@ -33,8 +42,22 @@ float2 Clamp_UV(float2 uv, float2 size, uint wms, uint wmt, float4 region, float
     );
 }
 
-float4 Apply_Texture(float4 tex, float4 color, uint tfx, bool tcc)
+float4 Apply_Texture(float4 tex, float4 color, uint flags, bool hdr, bool highlight)
 {
+    uint tfx = (flags >> DrawFlag::TextureShift) & 3u;
+    bool tcc = (flags & DrawFlag::TextureAlpha) != 0u;
+#ifndef IMOQ_WGSL
+    if (hdr) {
+        if (tfx == 1u) {
+            return float4(tex.rgb, tcc ? tex.a : color.a);
+        }
+        float3 rgb = tex.rgb * Srgb_To_Linear(saturate(color.rgb * PS2_DOUBLE));
+        if (highlight && tfx >= 2u) {
+            rgb += Srgb_To_Linear(color.aaa);
+        }
+        return float4(rgb, tcc ? saturate(tex.a * color.a * PS2_DOUBLE) : color.a);
+    }
+#endif
     if (kModulate || tfx == 0u) {
         float4 product = saturate(tex * color * PS2_DOUBLE);
         return float4(product.rgb, kModulate || tcc ? product.a : color.a);
@@ -65,15 +88,22 @@ bool Alpha_Test_Pass(float a, float aref, uint atst)
     }
 }
 
-bool Fails_Alpha_Test(float alpha, float reference, uint comparison, bool fail_pass, bool skip_zero)
+bool Fails_Alpha_Test(float alpha, float reference, uint flags)
 {
+    uint comparison = (flags >> DrawFlag::AlphaShift) & 7u;
     bool pass = Alpha_Test_Pass(alpha, reference, kModulate ? 5u : comparison);
-    return fail_pass ? pass || (skip_zero && alpha < (1.0 / 255.0)) : !pass;
+    if ((flags & DrawFlag::ColorPass) != 0u) {
+        return pass || ((flags & DrawFlag::SkipZero) != 0u && alpha < (1.0 / 255.0));
+    }
+    return !pass;
 }
 
-// PowerVR's driver writes the depth of discarded pixels too: whatever is drawn behind a cut-out texture
-// later then misses its whole rectangle. The fs_depth shaders don't discard: a pixel that fails goes to
-// the far end (reverse-Z 0), where the depth test drops it, with an alpha that blends to nothing.
+float Blend_Alpha(float alpha, float fixedAlpha, uint flags)
+{
+    return !kModulate && (flags & DrawFlag::FixedAlpha) != 0u ? fixedAlpha : saturate(alpha * PS2_DOUBLE);
+}
+
+// On PowerVR, discarded fragments can still write depth. Fail the reverse-Z test instead.
 struct DepthOut {
     float4 color : SV_Target0;
     float  depth : SV_Depth;

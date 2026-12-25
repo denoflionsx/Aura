@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 
 namespace render {
@@ -28,6 +29,9 @@ inline uint64_t Hash_Bytes(uint64_t hash, const void* data, size_t size)
     }
     return hash;
 }
+
+std::filesystem::path Lighting_Cache_Directory();
+void Write_Lighting_Cache(const std::filesystem::path& path, const void* header, size_t header_bytes, const void* data, size_t bytes);
 
 void set_vk_active(bool on);
 bool vk_active();
@@ -66,6 +70,7 @@ void capture_tex_upload(const void* key, const void* data, uint32_t qwc, uint64_
 // Shared PS2 static-mesh strip decoder (used for both dynamic snapshots and GPU VBO cache).
 bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_t* color,
     const uint16_t* st, uint32_t vertex_num, uint32_t model_type, float vertex_scale,
-    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v);
+    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v,
+    std::vector<int8_t>* out_tri_signs = nullptr);
 
 } // namespace render

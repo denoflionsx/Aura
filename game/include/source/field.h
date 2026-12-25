@@ -22,6 +22,8 @@ class FIELD {
 public:
     static constexpr float kChipUnits = 1200.0f; // world units per chip
     static constexpr float kQuadUnits = kChipUnits / 2;
+    static float Draw_Fade(float distance);
+    static void Draw_Model(ccModel* model, float* position, float fade);
 
     int chips; // chips per side
     int quads; // height quads per side (2 per chip)

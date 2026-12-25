@@ -879,12 +879,6 @@ void ccBoss::PreDrawAnm()
 
 void ccBoss::Draw()
 {
-    float rate;
-    int near;
-    float limit;
-    sceVu0FVECTOR amb;
-    sceVu0FVECTOR ambs;
-
     worldman->SetActiveLayer(5);
     if (condition.dead != 0) {
         if (condition.dead == 4) {
@@ -963,54 +957,7 @@ void ccBoss::Draw()
         }
     }
 
-    near = 0;
-    if (transDist && checkCameraType() != 1) {
-        if (game->GetArea() == 0) {
-            rate = ccGetCameraTransparency(pos, base->width, base->height, 4000.0f, 400.0f, near);
-        }
-        else {
-            rate = ccGetCameraTransparency(pos, base->width, base->height, 7000.0f, 600.0f, near);
-        }
-        transparency = setTransparency * rate;
-        if (near) {
-            (ccDrawEnv::active)->SetShadowAlpha(setTransparency);
-        }
-        else {
-            (ccDrawEnv::active)->SetShadowAlpha(transparency);
-        }
-    }
-    else {
-        transparency = setTransparency;
-        (ccDrawEnv::active)->SetShadowAlpha(setTransparency);
-    }
-    anm->localtp = transparency;
-
-    if (!(transparency < 0.05f) || near) {
-        limit = base->height + 2.0f * base->height;
-        ccDrawEnv::active->shadowLength = limit;
-
-        if (hitAttribute & 0x40000) {
-            ccDrawEnv::active->GetAmbient(amb);
-            ambs[0] = amb[0];
-            ambs[1] = amb[1];
-            ambs[2] = amb[2];
-            ccDrawEnv::active->SetAmbient(ambs);
-            worldman->SleepDistantLight();
-
-            anm->Draw();
-
-            worldman->AwakeDistantLight();
-            ccDrawEnv::active->SetAmbient(amb);
-        }
-        else {
-            anm->Draw();
-        }
-    }
-
-    (ccDrawEnv::active)->ResetShadowAlpha(0x80);
-
-    ccDrawEnv::active->ResetFogBlend();
-    worldman->SetActiveLayer(0);
+    Draw_Model(anm, transDist && checkCameraType() != 1);
 }
 
 void ccBoss::PcRedrawThink()

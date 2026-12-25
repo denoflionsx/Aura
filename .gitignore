@@ -26,6 +26,7 @@ imgui.ini
 tools/look_marks.json
 base.zip
 mods/
+/port/vk/*.dds
 
 # tools/fetch_upscaler.sh (Real-ESRGAN, for texture packs)
 tools/upscaler/

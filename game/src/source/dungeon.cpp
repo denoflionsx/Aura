@@ -1,6 +1,7 @@
 #include <vector>
 #include "pc_language.h"
 #include "pc_room.h"
+#include "pc_vk_render.h"
 #include "pc_hud.h"
 
 #include "portability.h"
@@ -8450,7 +8451,8 @@ void DUNGEON::DrawBG(int here)
                 break;
             }
             mat->v = Ftoi12(v) - mat->chunk->cropV;
-            v += 0.003f * PC_DtScale();
+            mat->ScrollV = 0.003f;
+            v += mat->ScrollV * PC_DtScale();
             if (!(v <= 1.0f)) {
                 v -= 1.0f;
             }
@@ -8575,7 +8577,9 @@ void DUNGEON::Draw()
             roomEnterFlag = 0;
         }
 
+        PC_VkBeginRoom();
         room[level][here]->Draw();
+        PC_VkEndTerrain();
     }
 
     if (blockObject) {

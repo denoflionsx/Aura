@@ -234,6 +234,8 @@ public:
     void SetBaseParam(ccNpcParam* b);
     void SetBaseParam(ccBossParamData* b, ccBossParam* p);
     int Draw();
+    int Draw_Model(ccAnm* animation, bool distance_fade = true, float ambient_scale = 1.0f);
+    void Draw_Faded(ccAnm* animation, float rate, bool close);
     int CalcBattleDamage(ccChar* t, int s, float mag, int h);
     int CalcBattleDamage(ccChar* t, class ccSkillParam* sk, float mag, int h);
     void LevelDown();
