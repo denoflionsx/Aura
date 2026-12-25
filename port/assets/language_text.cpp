@@ -36,9 +36,6 @@ void Replace(std::string& text, const std::string& from, const std::string& to)
 // The port indexes these rows in 16-byte cells, even on the Japanese and Korean discs.
 std::string Menu_Cells(const std::string& name, const std::string& base, std::string raw, bool japanese)
 {
-    if (name == "tradeMenuStr") {
-        return base.substr(0, 24) + raw.substr(18, 16);
-    }
     if (!japanese && name == "dialogPgRace") {
         std::string first = raw.substr(0, 18);
         first.erase(std::remove(first.begin(), first.end(), ' '), first.end());
@@ -113,6 +110,10 @@ std::string Extract(const Banks& banks, const std::string& language, const std::
     }
     raw.pop_back();
     if (entry.is_array()) {
+        // The US star icons are Japanese emoticon escapes.
+        if (entry[1].str() == "tradeMenuStr") {
+            return entry[2].str().substr(0, 24) + Decode_Language_Text(raw.substr(18, 16), language);
+        }
         raw = Menu_Cells(entry[1].str(), entry[2].str(), raw, language == "jp");
     }
     else if (table == "menumsg.statusBeffStr" && (language == "jp" || language == "kr")) {

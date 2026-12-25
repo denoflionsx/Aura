@@ -36,6 +36,11 @@ struct Image {
     bool tried = false;
 };
 
+struct GameImage : Image {
+    uint64_t Pending = 0;
+    uint64_t Original = 0; // Still referenced by draw lists when a replacement arrives.
+};
+
 // One of a mod's fonts (ui/**/*.ttf, *.otf): its file, and the overlay's font once added (again
 // after the atlas is rebuilt: gen).
 struct ModFont {
@@ -78,7 +83,7 @@ struct Mod {
     std::vector<Scope> scopes;                          // this call's (see Scope)
     size_t base = 0;                                    // scopes the runtime opened (its settings window): not the mod's to close
     std::map<std::string, Image> images;                // by path below ui/ ("icons/hp.png")
-    std::map<std::string, Image> game_images;           // by "file|texture" (ui.game_image)
+    std::map<std::string, GameImage> game_images;       // by "file|texture" (ui.game_image)
     std::map<std::string, ModFont> fonts;               // by path below ui/ ("fonts/x.ttf")
     unsigned hud_hidden = 0;                            // the game's HUD parts it hides (pc_hud.h bits)
     unsigned long long effects_hidden = 0;              // kinds of effects on characters it hides, on everyone (a bit per kind)

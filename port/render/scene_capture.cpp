@@ -9,12 +9,15 @@
 
 #include "host/settings.h"
 #include "include/pc_artwork.h"
+#include "include/pc_language.h"
 #include "include/pc_timestep.h"
 #include "include/pc_vk_render.h"
+#include "ps2/cdvd.h"
 #include "ps2/dynlib.h"
 #include "ps2/gs_internal.h"
 #include "ps2/memory.h"
 #include "ps2/ps2.h"
+#include "ps2/png.h"
 #include "ps2/tex_dump.h"
 #include "ps2/tex_replace.h"
 #include "ps2/holiday_textures.h"
@@ -327,6 +330,8 @@ uint8_t detect_fb_sample(uint64_t tex0)
 
 std::mutex g_inv_mutex;
 std::vector<const void*> g_inv_meshes;
+// Language switches resize label quads in place, including instances off screen.
+std::atomic<uint32_t> gQuadRevision { 0 };
 
 // Display lists can keep drawing a released mesh. Evict it again after its last draw.
 void Retire_Meshes(RenderFrame& frame)
@@ -637,6 +642,7 @@ std::shared_ptr<const DecodedTexture> g_last_tex;
 
 // DynamicPrim batch-merge state tracking (avoids calling resolve_decoded_texture per sprite/glyph).
 uint64_t g_prev_dp_vram_gen = 0, g_prev_dp_clut_hash = 0, g_prev_dp_texa = 0;
+bool sPreviousFont = false;
 
 uint64_t g_clut_cbp_gen[2] = { ~0ull, ~0ull };
 uint32_t g_clut_cbp_addr[2] = { ~0u, ~0u };
@@ -1050,7 +1056,105 @@ void compute_sprite_uv_bounds(bool enable, float tw, float th, float u0, float u
     inset(v0, v1, th, out[1], out[3]);
 }
 
-void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyzf, bool draw_kick)
+std::shared_ptr<const DecodedTexture> Load_Font(const char* path, uint32_t width, uint32_t height)
+{
+    ps2::HostAllocScope host;
+    ps2::PngImage image;
+    if (!gs::texrep::Load_Atlas(path, width, height, image)) {
+        return {};
+    }
+    auto font = std::make_shared<DecodedTexture>();
+    font->width = image.Width;
+    font->height = image.Height;
+    font->content_hash = Content_Hash(image.Pixels.data(), image.Pixels.size() * sizeof(uint32_t));
+    font->rgba_shared = std::make_shared<std::vector<uint32_t>>(std::move(image.Pixels));
+    return font;
+}
+
+constexpr int kFontRows = 22;
+constexpr int kExtended = 16 * kFontRows;
+constexpr int kGlyphsPerPage = 32 * 16;
+constexpr int kGlyphPages = 16;
+std::shared_ptr<const DecodedTexture> sFonts[3 + kGlyphPages];
+std::unordered_map<unsigned, int> sGlyphs;
+
+std::vector<unsigned> Read_Glyphs(const std::string& path)
+{
+    std::vector<uint8_t> bytes;
+    std::vector<unsigned> glyphs;
+    if (!ps2::cdvd_read_file(path, &bytes)) {
+        return {};
+    }
+    bytes.push_back(0);
+    auto* text = reinterpret_cast<const char*>(bytes.data());
+    const auto* end = text + bytes.size() - 1;
+    while (text < end) {
+        if (*text == '\r' || *text == '\n') {
+            ++text;
+            continue;
+        }
+        const int length = PC_Utf8Length(text);
+        if (!length || glyphs.size() >= kGlyphPages * kGlyphsPerPage) {
+            return {};
+        }
+        const unsigned code = PC_Codepoint(text, length);
+        text += length;
+        if (glyphs.empty() && code == 0xfeff) {
+            continue;
+        }
+        if (!glyphs.empty() && glyphs.back() >= code) {
+            return {};
+        }
+        glyphs.push_back(code);
+    }
+    return glyphs;
+}
+
+template<class Emit>
+void Emit_Text(const PcFontRun& text, PendingVtx a, PendingVtx b, float height, Emit emit)
+{
+    const int left = std::lround(a.u * 128);
+    const int right = std::lround(b.u * 128);
+    const int top = std::lround(a.v * height);
+    const int bottom = std::lround(b.v * height);
+    if (left == right || top == bottom) {
+        return;
+    }
+    const int width = text.Height == 16 ? 10 : 14;
+    const float dx = (b.x - a.x) / (right - left);
+    const float dy = (b.y - a.y) / (top - bottom);
+    for (int index = 0; index < text.Count; ++index) {
+        const auto& cell = text.Cells[index];
+        const int start = std::max<int>(left, cell.Left);
+        const int end = std::min<int>(right, cell.Left + cell.Width);
+        const int high = std::min<int>(top, cell.Top);
+        const int low = std::max<int>(bottom, cell.Top - text.Height);
+        if (!cell.Index || start >= end || high <= low) {
+            continue;
+        }
+        const bool extended = cell.Index >= kExtended;
+        const int page = extended ? 3 + (cell.Index - kExtended) / kGlyphsPerPage : (text.Height == 16 ? 1 : 2);
+        const int glyph = extended ? (cell.Index - kExtended) % kGlyphsPerPage : cell.Index;
+        const int columns = extended ? 32 : 16;
+        const int rows = extended ? 16 : kFontRows;
+        const int step_x = extended ? 22 : width;
+        const int step_y = extended ? 22 : text.Height + 2;
+        const float scale_x = extended && text.Height == 16 ? 10.0f / 7 : 1;
+        const float scale_y = extended && text.Height == 16 ? 20.0f / 16 : 1;
+        const int u = glyph % columns * step_x + 1;
+        const int v = glyph / columns * step_y + 1;
+        auto vertex = [&](int x, int y) {
+            return PendingVtx {
+                a.x + dx * (x - left), a.y + dy * (top - y), b.z,
+                (u + (cell.Start + x - cell.Left) * scale_x) / (columns * step_x),
+                (v + (cell.Top - y) * scale_y) / (rows * step_y), b.rgba
+            };
+        };
+        emit(vertex(start, high), vertex(end, low), page);
+    }
+}
+
+void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyzf, bool draw_kick, const PcFontRun* text = nullptr)
 {
     if (g_head_drawing) {
         draw_kick = false; // (a portrait's: only its meshes go to the heads picture, nothing to the screen)
@@ -1090,7 +1194,9 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
     bool iip = ((attr >> 3) & 1u) != 0;
     uint32_t eff_prim = static_cast<uint32_t>((g_gs.prim & 7u) | (attr & ~7u));
 
-    auto append_cmd = [&](bool is_lines) -> DynamicPrimCmd& {
+    const bool glyphs = text && tme && fst && !fb_samp && ptype == 6 &&
+        (text->Height ? tw == 128 && text->Count : tw == 256 && th == 256 && sFonts[0]);
+    auto append_cmd = [&](bool is_lines, int page = 0) -> DynamicPrimCmd& {
         const bool is_map = g_map_drawing && g_map_scissor_set, textured = tme && !fb_samp;
         DynamicPrimCmd* prev = (!f.commands.empty() && f.commands.back().kind == CommandKind::DynamicPrim)
             ? &f.dynamic_prims[f.commands.back().index] : nullptr;
@@ -1101,9 +1207,16 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
             && prev->scissor == g_gs.scissor[ctx] && prev->map == is_map
             && prev->first_vert + prev->vert_count == f.ui_verts.size();
         // Nothing a texture is decoded from has changed since the previous prim: the same one, unresolved.
-        if (same_state && (!textured || (g_vram_write_gen == g_prev_dp_vram_gen
+        if (same_state && !glyphs && !sPreviousFont && (!textured || (g_vram_write_gen == g_prev_dp_vram_gen
                 && gs::detail::g_clut_hash == g_prev_dp_clut_hash && g_gs.texa == g_prev_dp_texa))) return *prev;
-        std::shared_ptr<const DecodedTexture> dec = textured ? resolve_decoded_texture(tex0, g_gs.texa, g_gs.texclut, false) : nullptr;
+        std::shared_ptr<const DecodedTexture> dec;
+        if (textured && (!glyphs || gs::texdump::enabled())) {
+            dec = resolve_decoded_texture(tex0, g_gs.texa, g_gs.texclut, false);
+        }
+        if (glyphs) {
+            dec = sFonts[page];
+        }
+        sPreviousFont = glyphs;
         g_prev_dp_vram_gen = g_vram_write_gen;
         g_prev_dp_clut_hash = gs::detail::g_clut_hash;
         g_prev_dp_texa = g_gs.texa;
@@ -1153,13 +1266,31 @@ void kick_gs_vertex(RenderFrame& f, int x16, int y16, uint32_t zval, bool is_xyz
             if (draw_kick) {
                 PendingVtx a = g_gs.vq[0], b = pv;
                 a.rgba = b.rgba; a.z = b.z;
-                PendingVtx tr { b.x, a.y, b.z, b.u, a.v, b.rgba };
-                PendingVtx bl { a.x, b.y, b.z, a.u, b.v, b.rgba };
-                float bounds[4];
-                compute_sprite_uv_bounds(tme && fst, tw, th, a.u, b.u, a.v, b.v, bounds);
-                auto& cmd = append_cmd(false);
-                push_v(cmd, a, bounds); push_v(cmd, tr, bounds); push_v(cmd, b, bounds);
-                push_v(cmd, a, bounds); push_v(cmd, b, bounds); push_v(cmd, bl, bounds);
+                DynamicPrimCmd* cmd = nullptr;
+                int current_page = -1;
+                auto quad = [&](PendingVtx first, PendingVtx last, int page = 0) {
+                    if (page != current_page) {
+                        cmd = &append_cmd(false, page);
+                        current_page = page;
+                    }
+                    PendingVtx tr { last.x, first.y, last.z, last.u, first.v, last.rgba };
+                    PendingVtx bl { first.x, last.y, last.z, first.u, last.v, last.rgba };
+                    const auto* sheet = glyphs ? cmd->mat.decoded_tex.get() : nullptr;
+                    float bounds[4];
+                    compute_sprite_uv_bounds(tme && fst, sheet ? sheet->width : tw, sheet ? sheet->height : th, first.u, last.u, first.v, last.v, bounds);
+                    push_v(*cmd, first, bounds);
+                    push_v(*cmd, tr, bounds);
+                    push_v(*cmd, last, bounds);
+                    push_v(*cmd, first, bounds);
+                    push_v(*cmd, last, bounds);
+                    push_v(*cmd, bl, bounds);
+                };
+                if (glyphs && text->Height) {
+                    Emit_Text(*text, a, b, th, quad);
+                }
+                else {
+                    quad(a, b);
+                }
             }
             g_gs.vq_count = 0;
         }
@@ -1197,6 +1328,61 @@ inline ScissorRect to_scissor(const unsigned int sc[4])
 }
 
 } // namespace
+
+void Load_Fonts(bool custom)
+{
+    sGlyphs.clear();
+    std::fill(std::begin(sFonts), std::end(sFonts), nullptr);
+    if (!vk_active()) {
+        return;
+    }
+    // XASC shares VRAM with the dynamic glyphs. Load both before drawing any menus.
+    sFonts[0] = Load_Font("textures/xasc00.png", 256, 256);
+    if (custom) {
+        return;
+    }
+    sFonts[1] = Load_Font("textures/ef8x16.png", 16 * 10, kFontRows * 18);
+    if (!sFonts[1]) {
+        return;
+    }
+    auto files = ps2::cdvd_mod_paths("textures/glyphs-");
+    files.insert(files.begin(), "textures/glyphs.txt");
+    std::vector<std::string> pages;
+    std::vector<unsigned> codes;
+    for (const auto& file : files) {
+        if (file.compare(file.size() - 4, 4, ".txt") != 0) {
+            continue;
+        }
+        const auto glyphs = Read_Glyphs(file);
+        if (glyphs.empty() || glyphs.size() > (kGlyphPages - pages.size()) * kGlyphsPerPage) {
+            continue;
+        }
+        codes.resize(pages.size() * kGlyphsPerPage);
+        codes.insert(codes.end(), glyphs.begin(), glyphs.end());
+        for (size_t index = 0; index * kGlyphsPerPage < glyphs.size(); ++index) {
+            pages.push_back(file.substr(0, file.size() - 4) + std::to_string(index) + ".png");
+        }
+    }
+    std::vector<std::thread> workers;
+    const size_t count = std::min<size_t>(4, pages.size());
+    for (size_t first = 0; first < count; ++first) {
+        workers.emplace_back([&, first] {
+            for (size_t index = first; index < pages.size(); index += count) {
+                sFonts[3 + index] = Load_Font(pages[index].c_str(), 32 * 22, 16 * 22);
+            }
+        });
+    }
+    sFonts[2] = Load_Font("textures/ef12x20.png", 16 * 14, kFontRows * 22);
+    for (auto& worker : workers) {
+        worker.join();
+    }
+    sGlyphs.reserve(codes.size());
+    for (size_t index = 0; index < codes.size(); ++index) {
+        if (codes[index] && sFonts[3 + index / kGlyphsPerPage]) {
+            sGlyphs.try_emplace(codes[index], kExtended + static_cast<int>(index));
+        }
+    }
+}
 
 void set_vk_active(bool on) { g_vk_active.store(on, std::memory_order_release); }
 void want_map() { g_map_wanted_ms.store(steady_ms(), std::memory_order_relaxed); }
@@ -1603,7 +1789,7 @@ void capture_gs_reg(int addr, uint64_t v)
     }
 }
 
-void capture_gif_packet(const void* data, size_t qwc)
+void capture_gif_packet(const void* data, size_t qwc, const PcFontRun* text)
 {
     ps2::HostAllocScope host_alloc;
     if (!data || qwc == 0) return;
@@ -1656,7 +1842,7 @@ void capture_gif_packet(const void* data, size_t qwc)
                     bool kick = (reg == 0x4 || reg == 0x5) && (((d1 >> 47) & 1u) == 0);
                     uint32_t z = is_f ? static_cast<uint32_t>((d1 >> 4) & 0xFFFFFFu) : static_cast<uint32_t>(d1);
                     kick_gs_vertex(*g_build_frame, static_cast<int>(d0 & 0xFFFFu),
-                        static_cast<int>((d0 >> 32) & 0xFFFFu), z, is_f, kick);
+                        static_cast<int>((d0 >> 32) & 0xFFFFu), z, is_f, kick, text);
                 }
                 break;
             case 0x6: case 0x7: case 0x8: case 0x9: capture_gs_reg(static_cast<int>(reg), d0); break;
@@ -1954,6 +2140,27 @@ void Surface_Bounds(SurfaceRange& range, const SurfaceVertex* vertices)
 extern "C" {
 
 int PC_VkActive(void) { return render::vk_active() ? 1 : 0; }
+
+int PC_VkFont(void)
+{
+    return render::sFonts[1] && render::sFonts[2];
+}
+
+int PC_VkGlyph(unsigned code)
+{
+    if (code >= 0xA0 && code < 0x180) {
+        return 112 + code - 0xA0;
+    }
+    constexpr char32_t punctuation[] = U"\u2010\u2011\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2022\u2026\u20ac\u2122\u2039\u203a";
+    for (int index = 0; punctuation[index]; ++index) {
+        if (code == punctuation[index]) {
+            return 336 + index;
+        }
+    }
+    const auto entry = render::sGlyphs.find(code);
+    return entry == render::sGlyphs.end() ? -1 : entry->second;
+}
+
 int PC_VkWorldDof(void)
 {
     const auto& settings = host::settings::get();
@@ -2771,6 +2978,9 @@ void PC_VkExecStaticMesh(void* raw)
     render::Capture_Mesh(f, cmd, in, in.isWaterRefract != 0);
     cmd.vertex_scale = in.vertexScale;
     cmd.model_type = in.modelType;
+    if (in.vertexNum == 4 || in.vertexNum == 8) {
+        cmd.QuadRevision = render::gQuadRevision.load(std::memory_order_relaxed);
+    }
     const bool shell = in.modelType == 1 && (in.prim & 0x40u) && (in.alpha & 0xffu) == 0x09u;
     cmd.dynamic_verts = in.dynamicVerts != 0 || shell;
     cmd.src_vertex = in.vertex; cmd.src_normal = in.normal; cmd.src_color = in.color; cmd.src_st = in.st;
@@ -2873,6 +3083,11 @@ void PC_VkExecPostFx(void* raw)
     uint32_t idx = static_cast<uint32_t>(f.post_fx.size());
     f.post_fx.push_back(cmd);
     f.commands.push_back({ render::CommandKind::PostFx, idx });
+}
+
+void PC_VkInvalidateQuads(void)
+{
+    render::gQuadRevision.fetch_add(1, std::memory_order_relaxed);
 }
 
 void PC_VkInvalidateMesh(const void* key)

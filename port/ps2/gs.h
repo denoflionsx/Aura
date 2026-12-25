@@ -9,6 +9,8 @@
 #include <memory>
 #include <vector>
 
+struct PcFontRun;
+
 namespace gs {
 
 void reset();
@@ -35,7 +37,7 @@ void write_reg(int addr, uint64_t value);
 // 128-bit quadwords; a packet may continue in the next call.
 void gif_transfer(const void* data, size_t qwc);
 // The same for a given path: 2 is VIF1 DIRECT/DIRECTHL, 3 is GIF DMA.
-void gif_path(int path, const void* data, size_t qwc);
+void gif_path(int path, const void* data, size_t qwc, const PcFontRun* text = nullptr);
 // Ends a transfer on `path`: a DMA transfer always finishes on a packet boundary, so any
 // packet left open is dropped (and logged) instead of swallowing the next one.
 void gif_path_end(int path);

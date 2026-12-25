@@ -261,18 +261,20 @@ bool AssetCache::create_samplers()
     VkDevice dev = ctx_->device();
     float max_aniso = ctx_->has_anisotropy() ? std::min(16.0f, ctx_->max_anisotropy()) : 1.0f;
 
-    for (int f = 0; f < 4; f++) {
+    for (size_t f = 0; f < std::size(samplers_); ++f) {
         for (int u = 0; u < 2; u++) {
             for (int v = 0; v < 2; v++) {
                 VkSamplerCreateInfo ci { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
-                ci.magFilter = ci.minFilter = (f == 3) ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-                ci.mipmapMode = (f < 2) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+                const bool mips = f < 2 || f == 4;
+                ci.magFilter = f >= 3 ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+                ci.minFilter = f == 3 ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+                ci.mipmapMode = mips ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
                 ci.addressModeU = u ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
                 ci.addressModeV = v ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
                 ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                 ci.anisotropyEnable = (f == 0 && ctx_->has_anisotropy()) ? VK_TRUE : VK_FALSE;
                 ci.maxAnisotropy = (f == 0) ? max_aniso : 1.0f;
-                ci.maxLod = (f < 2) ? VK_LOD_CLAMP_NONE : 0.0f;
+                ci.maxLod = mips ? VK_LOD_CLAMP_NONE : 0.0f;
                 if (vkCreateSampler(dev, &ci, nullptr, &samplers_[f][u][v]) != VK_SUCCESS) {
                     return false;
                 }
@@ -293,9 +295,10 @@ VkSampler AssetCache::get_sampler(host::TextureFilterMode mode, uint64_t clamp, 
     return samplers_[render::Sampler_Filter(mode, tex1)][render::Uses_Clamp(clamp)][render::Uses_Clamp(clamp >> 2)];
 }
 
-VkSampler AssetCache::get_ui_sampler(uint64_t clamp, bool nearest) const
+VkSampler AssetCache::get_ui_sampler(uint64_t clamp, bool nearest, bool mips) const
 {
-    return samplers_[nearest ? 3 : 2][render::Uses_Clamp(clamp)][render::Uses_Clamp(clamp >> 2)];
+    const int filter = mips ? (nearest ? 4 : 1) : (nearest ? 3 : 2);
+    return samplers_[filter][render::Uses_Clamp(clamp)][render::Uses_Clamp(clamp >> 2)];
 }
 
 void AssetCache::retire_buffer(GpuBuffer& buffer)
@@ -708,7 +711,7 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
         const auto& c = it->second;
         if (c.src_vertex == m.src_vertex && c.src_normal == m.src_normal && c.src_color == m.src_color
             && c.src_st == m.src_st && c.src_vertex_num == m.vertex_num && c.src_model_type == m.model_type
-            && c.src_vertex_scale == m.vertex_scale && c.baked_foliage == is_foliage) {
+            && c.src_vertex_scale == m.vertex_scale && c.QuadRevision == m.QuadRevision && c.baked_foliage == is_foliage) {
             return &it->second;
         }
         retire_buffer(it->second.vbo);
@@ -763,6 +766,7 @@ const CachedStaticMesh* AssetCache::get_static_mesh(VkCommandBuffer cmd, uint32_
     cached.vertex_count = static_cast<uint32_t>(tris.size());
     cached.src_vertex = m.src_vertex; cached.src_normal = m.src_normal; cached.src_color = m.src_color; cached.src_st = m.src_st;
     cached.src_vertex_num = m.vertex_num; cached.src_model_type = m.model_type; cached.src_vertex_scale = m.vertex_scale;
+    cached.QuadRevision = m.QuadRevision;
     return &static_meshes_.emplace(m.mesh_key, std::move(cached)).first->second;
 }
 

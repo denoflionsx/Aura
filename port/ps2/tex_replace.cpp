@@ -570,6 +570,20 @@ Replacement Title_Logo()
 
 } // namespace
 
+bool Load_Atlas(const char* path, uint32_t width, uint32_t height, ps2::PngImage& image)
+{
+    std::vector<uint8_t> bytes;
+    if (turned_off() || !ps2::cdvd_read_file(path, &bytes)) {
+        return false;
+    }
+    std::string error;
+    if (!image.Decode(bytes.data(), bytes.size(), 8 * std::max(width, height), Image::Mode::Texture, error) || image.Indexed() || !image.Scale_For(width, height)) {
+        ps2_log("[texpack] %s: expected a 1x to 8x colour atlas (%ux%u)", path, width, height);
+        return false;
+    }
+    return true;
+}
+
 bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why)
 {
     if (turned_off()) {

@@ -5505,10 +5505,10 @@ void set_gif_sink(GifSink* sink)
     t_sink = sink;
 }
 
-void gif_path(int path, const void* data, size_t qwc)
+void gif_path(int path, const void* data, size_t qwc, const PcFontRun* text)
 {
     if (render::vk_active() && !t_sink) {
-        render::capture_gif_packet(data, qwc);
+        render::capture_gif_packet(data, qwc, text);
         return;
     }
     ps2::census::packet(path, data, qwc);

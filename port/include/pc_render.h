@@ -61,7 +61,7 @@ void PC_RenderFrame(void);
 // A sprite batch (ccSprite::SendPacket: the sprites, the menus, the fonts): its GS state (the
 // texture, test, depth and blend registers as A+D) and its quads (a GIF packet in the sprite's
 // format, ccSprite::SetPrim's tag), with the texture's identity (its chunk and palette, or the
-// image group), for a renderer that keeps textures by what they are rather than where in GS
+// glyph run), for a renderer that keeps textures by what they are rather than where in GS
 // memory they went. The executor sends both packets as the sprite's own VIF DIRECTs did.
 typedef struct PcSpriteBatch {
     const void* state;      // GIF packet: the tag and 7 A+D (ccSpriteTex from its giftag)
@@ -70,7 +70,7 @@ typedef struct PcSpriteBatch {
     unsigned int quadsQwc;
     const void* texChunk;   // ccTexChunk, or 0
     const void* clutChunk;  // ccClutChunk, or 0
-    const void* bltGrp;     // ccBltGrp (an image group in place of a chunk), or 0
+    const struct PcFontRun* Text;
     int ctrl, type, nreg, count;
 } PcSpriteBatch;
 

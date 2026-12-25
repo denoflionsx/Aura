@@ -1,4 +1,5 @@
 #include "pc_artwork.h"
+#include "pc_exec_assets.h"
 #include "source/namemsg.h"
 #include <vector>
 #include "string.h"
@@ -17,7 +18,6 @@
 #include "system/system.h"
 #include "system/thread.h"
 #include "source/webnews.h"
-#include "imoq/text.h"
 
 #include "pc_input.h"
 
@@ -245,9 +245,6 @@ void Web_control::WebDataSet()
 
     for (m = 0; m < htmlnumber; m++) {
         kanji[m].SetDrawLayer(Layer);
-
-        kanji[m].SetColor(7);
-
         kanji[m].OffCtrl(0x10);
     }
 }
@@ -444,37 +441,26 @@ void Web_control::WebMove()
 
 void Web_control::WriteList()
 {
-    int counter;
-    int n = counter = 0;
-    char colortitle[64] = "";
-    char colorfrom[20] = "";
-    HtmlData* Temphtml;
+    const bool japanese = PC_Executable_Assets().JapaneseArtwork;
+    const int normal_color = japanese ? 15 : 7;
+    const int selected_color = japanese ? 12 : 20;
+    int n = 0;
     int csr = 0;
-    std::vector<HtmlData*>::iterator theIterator;
-    float kh;
-    imoq::CopyText(colortitle, "#G");
-    imoq::CopyText(colorfrom, "#G");
 
-    for (theIterator = htmllist.begin() + MinMax; theIterator != htmllist.end(); theIterator++) {
-        Temphtml = *theIterator;
-
-        kh = 16.5f * n;
+    for (auto entry = htmllist.begin() + MinMax; entry != htmllist.end(); ++entry) {
+        const float kh = 16.5f * n;
+        const bool selected = listNO == n + MinMax;
         pc_news_rows.Begin();
-        if (listNO == n + MinMax) {
-            imoq::AppendText(colortitle, Temphtml->title);
-            kanji[n].OffCtrl(0x10);
-            kanji[n].SetPos(44.0f, kh + 5.0f);
-            kanji[n].Disp(colortitle, -1, 1.0f, 1.0f);
-
-            csr = kh + 5.0f;
-        }
-        else {
-            kanji[n].SetPos(44.0f, kh + 5.0f);
-            kanji[n].Disp(Temphtml->title, -1, 1.0f, 1.0f);
-        }
+        kanji[n].SetColor(selected ? selected_color : normal_color);
+        kanji[n].SetPos(44.0f, kh + 5.0f);
+        kanji[n].Disp((*entry)->title);
         pc_news_rows.End(n);
 
-        if (Temphtml->flg == 0) {
+        if (selected) {
+            csr = kh + 5.0f;
+        }
+
+        if ((*entry)->flg == 0) {
             mask->SetTexPos(0, 55, 1);
             mask->SetSize(25, 9);
             mask->SetPos(12.0f, kh + 7.0f);

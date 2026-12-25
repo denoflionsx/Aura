@@ -1494,7 +1494,7 @@ void flush_vk_uploads()
     g_vk_uploads.clear();
 }
 
-unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
+unsigned long long make_vk_texture(int w, int h, const TextureWriter& write)
 {
     vk::Context& ctx = g_vk->context();
     VkImageCreateInfo ii { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
@@ -1528,7 +1528,7 @@ unsigned long long make_vk_texture(const unsigned int* rgba, int w, int h)
         vmaDestroyImage(ctx.allocator(), t.image, t.alloc);
         return 0;
     }
-    std::memcpy(staging_info.pMappedData, rgba, static_cast<size_t>(bytes));
+    write(static_cast<unsigned int*>(staging_info.pMappedData));
     vmaFlushAllocation(ctx.allocator(), staging_alloc, 0, VK_WHOLE_SIZE);
     g_vk_uploads.push_back({ t.image, ii.extent, staging, staging_alloc }); // (sent with the frame's others)
     bool ok = true;
@@ -1616,14 +1616,14 @@ bool head_ready(int slot)
 #endif
 }
 
-unsigned long long make_texture(const unsigned int* rgba, int w, int h)
+unsigned long long make_texture(int w, int h, const TextureWriter& write)
 {
     if (!g_ready || w <= 0 || h <= 0) {
         return 0;
     }
 #ifdef IMOQ_VULKAN
     if (g_vk && g_vk->valid()) {
-        return make_vk_texture(rgba, w, h);
+        return make_vk_texture(w, h, write);
     }
 #endif
     if (g_renderer) {
@@ -1631,7 +1631,9 @@ unsigned long long make_texture(const unsigned int* rgba, int w, int h)
         if (!t) {
             return 0;
         }
-        SDL_UpdateTexture(t, nullptr, rgba, w * 4);
+        std::vector<unsigned int> pixels(static_cast<size_t>(w) * h);
+        write(pixels.data());
+        SDL_UpdateTexture(t, nullptr, pixels.data(), w * 4);
         SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
         return reinterpret_cast<uintptr_t>(t);

@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <string>
 
 #ifdef IMOQ_VULKAN
@@ -43,10 +44,9 @@ void Toggle_Controller_Menu();
 float ui_scale();
 inline float px(float v) { return v * ui_scale(); }
 
-// Textures for drawing in the overlay (UI mods' images): w x h pixels of R, G, B, A bytes. The id
-// is ImGui's texture id; 0 when there's no overlay to make one in. Free them together (the GPU
-// is waited for first).
-unsigned long long make_texture(const unsigned int* rgba, int w, int h);
+// Fill the upload buffer with RGBA pixels. Free textures in batches to share the GPU wait.
+using TextureWriter = std::function<void(unsigned int*)>;
+unsigned long long make_texture(int w, int h, const TextureWriter& write);
 void free_textures(const unsigned long long* ids, int n);
 // UI mods' map picture (the Vulkan renderer's: the minimap layer drawn alone, a square): asks the
 // renderer to keep drawing it (for a second after the last call) and gives its texture id, 0 when

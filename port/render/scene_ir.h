@@ -130,6 +130,7 @@ struct StaticMeshCmd : MeshCmd {
     bool dynamic_verts = false;
     uint32_t dynamic_first_vert = 0, dynamic_vert_count = 0;
     bool dyn_uv_unit_u = false, dyn_uv_unit_v = false;
+    uint32_t QuadRevision = 0;
     const int16_t* src_vertex = nullptr;
     const int8_t* src_normal = nullptr;
     const uint8_t* src_color = nullptr;

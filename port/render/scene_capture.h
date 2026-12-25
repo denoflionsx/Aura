@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <memory>
 
+struct PcFontRun;
+
 namespace render {
 
 // Shared by scene signatures and the bake cache. Mix whole words, then the remaining bytes.
@@ -35,6 +37,7 @@ void Write_Lighting_Cache(const std::filesystem::path& path, const void* header,
 
 void set_vk_active(bool on);
 bool vk_active();
+void Load_Fonts(bool custom);
 // UI mods' map picture: a mod drew it this frame (the host); whether one did in the last second.
 void want_map();
 bool map_wanted();
@@ -63,7 +66,7 @@ struct FramePair {
 FramePair acquire_frame_pair();
 
 void capture_gs_reg(int addr, uint64_t value);
-void capture_gif_packet(const void* data, size_t qwc);
+void capture_gif_packet(const void* data, size_t qwc, const PcFontRun* text = nullptr);
 void capture_gif_path_end();
 void capture_tex_upload(const void* key, const void* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint32_t upload_epoch = 0);
 

@@ -3399,7 +3399,7 @@ extern "C" void PC_RenderSpriteBatch(void* p)
     const PcSpriteBatch& b = *static_cast<const PcSpriteBatch*>(p);
     gs::gif_path(2, b.state, b.stateQwc);
     if (b.quads) {
-        gs::gif_path(2, b.quads, b.quadsQwc);
+        gs::gif_path(2, b.quads, b.quadsQwc, b.Text);
     }
 }
 

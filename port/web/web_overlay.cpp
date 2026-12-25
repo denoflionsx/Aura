@@ -602,9 +602,9 @@ bool screen_up()
 }
 unsigned fonts_generation() { return g_fonts_gen; }
 
-unsigned long long make_texture(const unsigned int* rgba, int w, int h)
+unsigned long long make_texture(int w, int h, const TextureWriter& write)
 {
-    if (!rgba || w <= 0 || h <= 0) {
+    if (w <= 0 || h <= 0) {
         return 0;
     }
     // (called inside the frame: the lock is the frame's, held by this thread)
@@ -612,7 +612,8 @@ unsigned long long make_texture(const unsigned int* rgba, int w, int h)
     t.id = kTexTag | g_next_texture++;
     t.w = w;
     t.h = h;
-    t.rgba.assign(rgba, rgba + static_cast<size_t>(w) * h);
+    t.rgba.resize(static_cast<size_t>(w) * h);
+    write(t.rgba.data());
     g_new_textures.push_back(std::move(t));
     return g_new_textures.back().id;
 }

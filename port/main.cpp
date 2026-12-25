@@ -1353,7 +1353,8 @@ int main(int argc, char** argv)
         return 1;
     }
     else if (disc) {
-        assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets)); // (a mod's FONT/ sheets over the executable's own)
+        const int fonts = assets::patch_fonts(args.assets.empty() ? std::filesystem::path() : std::filesystem::u8path(args.assets));
+        render::Load_Fonts(fonts != 0);
         if (localize) {
             assets::language_start(args.language, PC_RefreshLanguage);
         }

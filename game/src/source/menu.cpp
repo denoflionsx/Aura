@@ -1465,14 +1465,6 @@ static inline ulong GetColor(ccSprite* s)
     return (s->color[0][0] & 0xFF) | ((s->color[0][0] & 0xFF00000000) >> 24) | ((s->color[0][1] & 0xFF) << 16) | ((s->color[0][1] & 0xFF00000000) >> 8);
 }
 
-static inline void ScaleXY(ccSprite* s, float x, float y)
-{
-    s->sx *= x;
-    s->sy *= y;
-    s->cx *= x;
-    s->cy *= y;
-}
-
 static inline ccBattleAbility* EnemyAbility(ccChar* c)
 {
     return &((ccEnemyParam*)c->personality)->real.battleAbility;
@@ -2852,6 +2844,7 @@ void ccMenuCtrl::Disp()
                 ccEvent* e = eventMng;
                 int st = EvStatusOf(e);
                 if (!st && e->bossEntry < 0) {
+                    const bool japanese = PC_Executable_Assets().JapaneseArtwork;
                     n0 = game->inBattleCnt;
                     if (n0) {
                         if (n0 > 15) {
@@ -2882,30 +2875,29 @@ void ccMenuCtrl::Disp()
                                 }
                             }
 
-                            if (game->inBattle == 1) {
-                                SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
-                                i = 0;
-                            }
-                            else if (game->inBattle == 2) {
-                                SetSpriteColor0(eneLife, ccSpriteColorTable[17]);
-                                i = 1;
-                            }
-
+                            const bool off = game->inBattle == 2;
+                            SetSpriteColor0(eneLife, ccSpriteColorTable[off ? 17 : 2]);
                             eneLife->SetAlpha(n1);
-                            // (BATTLE MODE, then ON or OFF; the Spanish words are of different lengths)
-                            const bool off = i != 0;
-                            eneLife->SetTexPos(0, 0xA0, 1);
-                            eneLife->SetSize(PC_LocPicture(144, 144, 144, 96, off ? 87 : 96), 32);
-                            eneLife->SetCenter(-92.0f, -8.0f);
-                            ScaleXY(eneLife, 1.8f, 2.0f);
-                            SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
-                            eneLife->MakePacket(0, 1);
-                            eneLife->SetTexPos(PC_LocPicture(0x90, 0x90, 0x90, 96, 96), 0xA0, 2);
-                            eneLife->SetSize(PC_LocPicture(48, 48, 48, 80, off ? 80 : 96), 32);
-                            eneLife->SetCenter(PC_LocPicture(52.0f, 52.0f, 52.0f, 15.0f, off ? -7.0f : 4.0f), -8.0f);
-                            ScaleXY(eneLife, 1.8f, 2.0f);
-                            SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
-                            eneLife->MakePacket(i, 1);
+                            auto banner = [&](int u, int v, int width, int height, float left, bool lower = false) {
+                                eneLife->SetTexPos(u, v, 1);
+                                eneLife->SetSize(width, height);
+                                eneLife->SetCenter(left, lower ? -16.0f : -8.0f);
+                                eneLife->Scale(japanese ? 2.0f : 1.8f, 2.0f);
+                                eneLife->SetPos(lower ? 256 + xo : 256 - xo, lower ? 240.0f : 176.0f);
+                                eneLife->MakePacket(0, 1);
+                            };
+                            if (japanese) {
+                                banner(168, 160, 80, 16, -56);
+                                banner(off ? 200 : 168, 176, 32, 16, 24);
+                                banner(0, 160, 56, 32, -56, true);
+                                banner(off ? 112 : 56, 160, 56, 32, 0, true);
+                            }
+                            else {
+                                const int prefix = PC_LocPicture(144, 144, 144, 96, 144);
+                                const int suffix = PC_LocPicture(48, 48, 48, 80, off ? 64 : 48);
+                                banner(0, 160, prefix, 32, -92);
+                                banner(off ? PC_LocPicture(192, 192, 192, 176, 192) : prefix, 160, suffix, 32, PC_LocPicture(52, 52, 52, 15, 52));
+                            }
                             SetSpriteColor0(eneLife, ccSpriteColorTable[7]);
                             eneLife->SetCenter(0.0f, 0.0f);
                         }
@@ -2913,10 +2905,17 @@ void ccMenuCtrl::Disp()
                     else if (game->inBattle == 1) {
                         SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
                         eneLife->SetAlpha(bc);
-                        eneLife->SetTexPos(0, 0xA0, 1);
-                        eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
-                        eneLife->SetCenter(PC_LocPicture(-92.0f, -92.0f, -92.0f, -108.0f, -92.0f), -16.0f);
-                        eneLife->Scale(1.0f);
+                        if (japanese) {
+                            eneLife->SetTexPos(168, 160, 1);
+                            eneLife->SetSize(80, 16);
+                            eneLife->SetCenter(-40, -8);
+                            eneLife->Scale(2.0f);
+                        }
+                        else {
+                            eneLife->SetTexPos(0, 160, 1);
+                            eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
+                            eneLife->SetCenter(PC_LocPicture(-92, -92, -92, -108, -92), -16);
+                        }
                         SetSpritePosF(SpriteOf(eneLife), 128.0f - 256.0f * battleCnt / 48.0f, 16.0f);
                         eneLife->MakePacket(0, 1);
                         SetSpritePosF(SpriteOf(eneLife), 384.0f - 256.0f * battleCnt / 48.0f, 16.0f);

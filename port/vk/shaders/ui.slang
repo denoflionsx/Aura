@@ -3,7 +3,7 @@
 struct UiPush {
     float2 texSize;     // Texture dimensions in pixels (0 if untextured)
     float2 dstSize;     // Target viewport dimensions in pixels
-    int    filterMode;  // 0 = Sharp Bilinear, 1 = Bilinear, 2 = Nearest
+    int    filterMode;  // 0 sharp bilinear, 1 bilinear, 2 nearest, 3 replacement mips
     uint   flags;
     float  aref;        // Alpha test threshold [0..1]
     float  fixAlpha;
@@ -67,6 +67,13 @@ float4 Shade(VSOut input, out bool failed)
         float2 baseUV = Clamp_UV(input.uv, tsz, wms, wmt, pc.regionClamp, input.uvBounds);
 
         float4 tex;
+#ifndef IMOQ_WGSL
+        // Minify high-resolution UI pages without changing derivatives at atlas boundaries.
+        if (pc.filterMode == 3) {
+            tex = uTex.SampleGrad(baseUV, ddx(input.uv), ddy(input.uv));
+        }
+        else
+#endif
         if (kSharpEffect) {
             tex = uTex.SampleLevel(sharp_uv(input.uv, pc.texSize), 0.0);
         }

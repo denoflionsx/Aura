@@ -20,8 +20,11 @@
 #include "include/pc_unifont.h"
 #include "ps2/cdvd.h"
 #include "ps2/png.h"
+#include "ps2/tex_replace.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "include/pc_vk_render.h"
+#include "ps2/tex_dump.h"
 #endif
 
 #include <imgui.h>
@@ -1748,7 +1751,9 @@ Image* image_of(lua_State* L, int i)
     Image& img = it->second;
     if (!img.tried) {
         img.tried = true;
-        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
+        img.texture = overlay::make_texture(img.w, img.h, [&](uint32_t* output) {
+            std::copy(img.rgba.begin(), img.rgba.end(), output);
+        });
     }
     return &img;
 }
@@ -1802,18 +1807,13 @@ Image* game_image_of(lua_State* L, int fi, int ti)
         heads.texture = overlay::heads_texture();
         return &heads;
     }
-    std::string key = file + "|" + tex;
-    auto it = m.game_images.find(key);
-    if (it != m.game_images.end()) {
-        Image& img = it->second;
-        if (!img.tried && img.w > 0) {
-            img.tried = true;
-            img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
-        }
+    auto [entry, inserted] = m.game_images.try_emplace(file + "|" + tex);
+    auto& img = entry->second;
+    if (!inserted && (!img.Pending || !gs::texrep::ready(img.Pending))) {
         return &img;
     }
-    Image& img = m.game_images[key];
 #ifdef IMOQ_HAVE_ASSETS
+    img.Pending = 0;
     std::string path = file;
     std::replace(path.begin(), path.end(), '\\', '/');
     if (squash(path.substr(0, 5).c_str()) != "data/") {
@@ -1824,25 +1824,48 @@ Image* game_image_of(lua_State* L, int fi, int ti)
             if (squash(t.name.c_str()) != squash(tex.c_str()) || t.w <= 0 || t.h <= 0) {
                 continue;
             }
+            gs::texrep::Replacement image;
+            if (PC_VkActive() && gs::texrep::active()) {
+                const auto key = gs::texdump::key(t.bits, t.w, t.h, t.indices.data());
+                image = gs::texrep::lookup(key, t.w, t.h, t.bits, t.indices.data(), t.palette.data());
+                if (image.Pending) {
+                    img.Pending = image.Id;
+                }
+                if (img.texture && !image.Pixels) {
+                    break;
+                }
+            }
+            // Lua sizes and crop coordinates stay in original pixels.
             img.w = t.w;
             img.h = t.h;
-            img.rgba.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h));
-            for (int y = 0; y < t.h; y++) {
-                for (int x = 0; x < t.w; x++) {
-                    unsigned i = t.indices[static_cast<size_t>(t.h - 1 - y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)]; // (stored bottom row first)
-                    uint32_t c = t.palette[i & 0xFFu];
-                    uint32_t a = std::min<uint32_t>(255u, ((c >> 24) & 0xFFu) * 2u); // (the GS's alpha is 0-128)
-                    img.rgba[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)] = (c & 0x00FFFFFFu) | a << 24;
+            const int width = t.w * image.Scale;
+            const int height = t.h * image.Scale;
+            auto rgba = [](uint32_t color) {
+                return (color & 0x00ffffffu) | (std::min(255u, (color >> 24) * 2) << 24);
+            };
+            auto write = [&](uint32_t* output) {
+                for (int y = height - 1; y >= 0; --y) {
+                    if (image.Pixels) {
+                        const auto* input = image.Pixels->data() + y * width;
+                        std::transform(input, input + width, output, rgba);
+                    }
+                    else {
+                        const auto* indices = t.indices.data() + y * width;
+                        std::transform(indices, indices + width, output, [&](uint8_t index) {
+                            return rgba(t.palette[index]);
+                        });
+                    }
+                    output += width;
                 }
+            };
+            if (auto texture = overlay::make_texture(width, height, write)) {
+                img.Original = img.texture;
+                img.texture = texture;
             }
             break;
         }
     }
 #endif
-    if (img.w > 0) {
-        img.tried = true;
-        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
-    }
     return &img;
 }
 
@@ -2293,6 +2316,9 @@ void free_images(Mod& m)
         img.tried = false;
     }
     for (auto& [name, img] : m.game_images) {
+        if (img.Original) {
+            ids.push_back(img.Original);
+        }
         if (img.texture) {
             ids.push_back(img.texture);
         }

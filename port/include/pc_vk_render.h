@@ -147,7 +147,21 @@ void PC_VkHoldPicture(int on);
 void PC_VkHoldPictureUntilDrawn(void (*let_go)(int static_meshes));
 
 void PC_VkInvalidateMesh(const void* key);
+void PC_VkInvalidateQuads(void);
 void PC_VkInvalidateTex(const void* key);
+
+typedef struct PcFontCell {
+    unsigned short Index;
+    unsigned char Left, Top, Start, Width;
+} PcFontCell;
+
+typedef struct PcFontRun {
+    unsigned char Height, Count;
+    PcFontCell Cells[128];
+} PcFontRun;
+
+int PC_VkFont(void);
+int PC_VkGlyph(unsigned code);
 void PC_VkWaitForSurfaces(void);
 void PC_VkPreloadSurface(unsigned int width, unsigned int height, unsigned int bits, const void* pixels, const void* palette);
 unsigned int PC_VkTexEpoch(void);

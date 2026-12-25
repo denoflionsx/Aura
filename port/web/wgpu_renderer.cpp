@@ -114,6 +114,7 @@ struct StaticMesh {
     const uint16_t* src_st = nullptr;
     uint32_t src_vertex_num = 0, src_model_type = 0;
     float src_vertex_scale = 0.0f;
+    uint32_t QuadRevision = 0;
 };
 
 struct SkinnedMesh {
@@ -916,7 +917,7 @@ const StaticMesh* Renderer::get_static_mesh(const render::StaticMeshCmd& m)
         const auto& c = it->second;
         if (c.src_vertex == m.src_vertex && c.src_normal == m.src_normal && c.src_color == m.src_color
             && c.src_st == m.src_st && c.src_vertex_num == m.vertex_num && c.src_model_type == m.model_type
-            && c.src_vertex_scale == m.vertex_scale) {
+            && c.src_vertex_scale == m.vertex_scale && c.QuadRevision == m.QuadRevision) {
             return &c;
         }
         static_meshes_.erase(it);
@@ -932,6 +933,7 @@ const StaticMesh* Renderer::get_static_mesh(const render::StaticMeshCmd& m)
     c.vertex_count = static_cast<uint32_t>(tris.size());
     c.src_vertex = m.src_vertex; c.src_normal = m.src_normal; c.src_color = m.src_color; c.src_st = m.src_st;
     c.src_vertex_num = m.vertex_num; c.src_model_type = m.model_type; c.src_vertex_scale = m.vertex_scale;
+    c.QuadRevision = m.QuadRevision;
     return &static_meshes_.emplace(m.mesh_key, std::move(c)).first->second;
 }
 

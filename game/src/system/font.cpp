@@ -11,6 +11,7 @@
 #include "imoq/text.h"
 #include "pc_exec_assets.h"
 #include "pc_language.h"
+#include "pc_vk_render.h"
 #include <algorithm>
 
 ccLayer* fontLayer;
@@ -101,6 +102,8 @@ void fontOffFlip()
 
 void ccFont::SetType(int t)
 {
+    static const PcFontRun sheet {};
+    Text = &sheet;
     switch (t) {
     case 1:
         SetSize(12, 16);
@@ -242,8 +245,18 @@ void ccKanji::Init(int l, int m)
     bltGrp->SetBuffAdrs(tex0.TBP0);
 
     texAdrsIndex = 0;
-    texAdrs[0] = (u_long128*)ccMalloc(biT->dataSize * 16);
-    texAdrs[1] = (u_long128*)ccMalloc(biT->dataSize * 16);
+    // Glyph positions retire with the corresponding page, including deferred draws.
+    const unsigned int bytes = biT->dataSize * 16;
+    const bool atlas = PC_VkFont();
+    for (auto& page : texAdrs) {
+        page = static_cast<u_long128*>(ccMalloc(bytes + (atlas ? sizeof(PcFontRun) : 0)));
+    }
+    if (atlas) {
+        auto* run = reinterpret_cast<PcFontRun*>(texAdrs[0] + biT->dataSize);
+        run->Height = 16;
+        run->Count = 0;
+        Text = run;
+    }
     biT->SetDataAdrs(texAdrs[texAdrsIndex]);
 
     ctrl |= 0x10;
@@ -363,13 +376,24 @@ struct TextReader {
                     next = icon & 255;
                 }
             }
-            if (code == '%' && next && ((next >= '0' && next <= '9') || (next >= 'A' && next <= 'G'))) {
+            if (code == '%' && ((next >= '0' && next <= '9') || (next >= 'A' && next <= 'E'))) {
                 index = next + (next <= '9' ? 0x2F : 0x28);
                 text++;
             }
-            else if (!resume && code == '%' && (next == 'H' || next == 'I')) {
+            else if (!resume && code == '%' && next >= 'F' && next <= 'I') {
+                static constexpr const char* buttons[] = { "L1", "L2", "R1", "R2" };
                 resume = text + 1;
-                text = next == 'H' ? "R1" : "R2";
+                if (!strncmp(resume, "   ", 3)) {
+                    resume += 3; // PAL pads the button graphic.
+                    if (*resume == ' ' && (resume[1] == '-' || resume[1] == '#')) {
+                        ++resume;
+                    }
+                }
+                text = buttons[next - 'F'];
+                continue;
+            }
+            else if (code == '%' && next == 'J' && text[1] == 'I') {
+                text++; // PAL inserts %J before some capital Is.
                 continue;
             }
             else if (code == '%' && (next == '%' || next == '#')) {
@@ -449,6 +473,13 @@ void ccKanji::Extract(const char* str)
     const int rows = (1 << tex0.TH) / height;
     const int bottom = (1 << tex0.TH) % height;
     memset(texture, 0, 64 << tex0.TH);
+    PcFontRun* run = nullptr;
+    if (Text) {
+        run = reinterpret_cast<PcFontRun*>(texAdrs[texAdrsIndex] + biT->dataSize);
+        Text = run;
+        run->Height = height;
+        run->Count = 0;
+    }
 
     TextReader reader{str};
     int left = 0;
@@ -464,12 +495,25 @@ void ccKanji::Extract(const char* str)
         int advance = reader.Advance(kt) / count;
         int trim = (kt & 1) ? reader.Trim(kt) : 0;
         int indent = reader.codepoint ? trim / 2 : (trim / 4) * 2;
+        const int index = run && reader.codepoint ? PC_VkGlyph(reader.codepoint) : static_cast<int>(reader.index);
+        if (run && index < 0) {
+            run->Count = 0;
+            run = nullptr;
+        }
         for (int part = 0; part < count; part++) {
             int top = bottom + (rows - clm / cells) * height;
             int start = part * advance - indent;
             int skip = start < 0 ? -start : 0;
             int width = advance - skip - (reader.codepoint && part + 1 == count ? trim - indent : 0);
             DrawGlyph(texture, reader, kt, left + skip, top, start + skip, width);
+            if (run) {
+                auto& cell = run->Cells[run->Count++];
+                cell.Index = index;
+                cell.Left = left + skip;
+                cell.Top = top;
+                cell.Start = start + skip;
+                cell.Width = width;
+            }
             clm++;
             left = clm % cells ? left + advance : 0;
         }
@@ -496,13 +540,10 @@ void ccKanji::Disp(const char* str, int c, float scale, float)
         if (!width) {
             return;
         }
-        SetDrawSize((width - (kt == 0)) * scale, height);
-        SetTexelSize(width - (kt == 2), height);
+        SetDrawSize(width * scale, height);
+        SetTexelSize(width, height);
         SetTexPos(left, height * ((column - 1) / cells), 1);
         MakePacket(0, 1);
-        if (kt == 0) {
-            SetPos(dx + scale, dy);
-        }
         left = column % cells ? left + width : 0;
         width = 0;
     };
@@ -656,7 +697,7 @@ void PC_KanjiText(char* output, int capacity, const char* text, int cells)
     if (capacity <= 0) {
         return;
     }
-    constexpr char32_t symbols[] = U"ΔΛΣΩΘ○△□×";
+    constexpr char32_t symbols[] = U"ΔΛΣΩΘ○△□×★\0⊘\0‘®";
     TextReader reader{text};
     int used = 0;
     while (reader.Next()) {
@@ -672,7 +713,10 @@ void PC_KanjiText(char* output, int capacity, const char* text, int cells)
                 codepoint = reader.index + 0x20;
             }
             else {
-                codepoint = reader.index < 104 ? symbols[reader.index - 95] : '?';
+                codepoint = symbols[reader.index - 95];
+                if (!codepoint) {
+                    continue; // Second half of a two-cell icon.
+                }
             }
         }
         int bytes = codepoint < 0x80 ? 1 : codepoint < 0x800 ? 2 : codepoint < 0x10000 ? 3 : 4;

@@ -891,8 +891,9 @@ struct Renderer::Scene {
     {
         const CachedTexture* tex = renderer.dyn_tex_[index];
         VkImageView tv = Texture_View(dp.mat, *tex);
-        VkSampler ts = (dp.mat.fb_sample != 0u) ? renderer.assets_.linear_clamp_sampler()
-            : renderer.assets_.get_ui_sampler(dp.mat.clamp, settings.upscale_filter == host::UpscaleFilter::Nearest);
+        const bool replacement = dp.is_2d && (dp.mat.prim & 0x100u) && dp.mat.decoded_tex && dp.mat.decoded_tex->rgba_shared;
+        VkSampler ts = dp.mat.fb_sample ? renderer.assets_.linear_clamp_sampler()
+            : renderer.assets_.get_ui_sampler(dp.mat.clamp, settings.upscale_filter == host::UpscaleFilter::Nearest, replacement);
         VkDescriptorSet ui_ds = renderer.get_tex_set(frame_index, tv, ts);
         if (!ui_ds) {
             return;
@@ -908,7 +909,7 @@ struct Renderer::Scene {
         auto up = render::Ui_Parameters(
             dp.mat, state, dp.mat.fb_sample ? renderer.scene_w_ : tex->width, dp.mat.fb_sample ? renderer.scene_h_ : tex->height,
             to_map ? map_vp.width : static_cast<float>(renderer.scene_w_), to_map ? map_vp.height : static_cast<float>(renderer.scene_h_),
-            static_cast<int32_t>(settings.upscale_filter)
+            replacement ? 3 : static_cast<int32_t>(settings.upscale_filter)
         );
         if (!dp.mat.fb_sample && dp.mat.Textured()) {
             // Region coordinates are in the original texture's pixels.

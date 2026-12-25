@@ -30,6 +30,23 @@ Use the original size or the same integer scale up to 8× on both axes. Save wit
 
 For changing palettes, use an **indexed** `<texture>.png` as the fallback. Keep equal-looking indices distinct if they animate separately. Add full-colour pairs for any fixed looks. Unmatched palettes use the live game texture when there is no fallback. A full-colour fallback intentionally fixes every remaining look to one image.
 
+#### Native fonts
+
+For high-resolution text, supply both colour sheets in `textures/` at 1× to 8× scale. Keep the sheets upright, with one base pixel of padding on each side of each glyph. Extend ink colours one pixel into transparent edges before saving.
+
+| File | Base size | Padded cell |
+| --- | --- | --- |
+| `ef8x16.png` | 160×396 | 10×18 |
+| `ef12x20.png` | 224×484 | 14×22 |
+
+Each sheet has 16 columns and 22 rows. Use the original 112 cells in `FONT/` order, then U+00A0 through U+017F, then `‐‑–—‘’‚“”„•…€™‹›`. The optional `textures/xasc00.png` uses the dumped 256×256 sprite sheet orientation.
+
+List extra non-ASCII characters in `textures/glyphs.txt` in increasing code point order (UTF-8, no duplicates, line breaks optional). Pack them left to right into `glyphs0.png`, `glyphs1.png` and so on, 512 per sheet. Each sheet is 32 columns by 16 rows of 22×22 cells (704×352 before scaling). Leave a one-pixel border around the 20×20 ink area. Use its left 10×20 for narrow characters.
+
+Separate packs can add `textures/glyphs-japanese.txt`, `glyphs-japanese0.png` and so on. The game loads the main list first, then named lists alphabetically, up to 16 sheets total. The first available copy of each character wins.
+
+Missing glyphs or sheets fall back to the game's renderer for the entire text run. Custom `FONT/` sheets or `FONT/spacing.json` take priority over the two text sizes.
+
 #### Toon materials
 
 For toon actors, add an optional `<texture>-<palette>.surface.png` beside the colour PNG. Use `<texture>.surface.png` for a general replacement. The two files can use different integer scales. Keep the same orientation and UV layout.
@@ -65,13 +82,13 @@ Upscaled images are kept in the work folder (by default beside `OUT.zip`), and o
 
 ## Region replacements
 
-Some textures change as the game runs, such as the page the game writes text into. A region replacement covers a rectangle of one that stays the same:
+A region replacement covers a fixed rectangle on a texture that changes during play.
 
 ```
 textures/r<W>x<H>b<bits>_<x>_<y>_<w>x<h>_<key>.png
 ```
 
-The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.png X Y W H PACK_DIR` crops and names one from a dumped texture. The font page's glyphs are replaced this way.
+The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.png X Y W H PACK_DIR` crops and names one from a dumped texture. For example, crop the field minimap at `80 160 176 96` to replace just the icons while the game generates the terrain.
 
 ## Memory and speed
 

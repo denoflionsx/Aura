@@ -70,6 +70,7 @@ struct CachedStaticMesh {
     const uint16_t* src_st = nullptr;
     uint32_t src_vertex_num = 0, src_model_type = 0;
     float src_vertex_scale = 0.0f;
+    uint32_t QuadRevision = 0;
 };
 
 struct CachedSkinnedMesh {
@@ -164,7 +165,7 @@ public:
     bool Has_Costumes() const { return costumes_.view != VK_NULL_HANDLE; }
 
     VkSampler get_sampler(host::TextureFilterMode mode, uint64_t clamp, uint64_t tex1) const;
-    VkSampler get_ui_sampler(uint64_t clamp, bool nearest) const;
+    VkSampler get_ui_sampler(uint64_t clamp, bool nearest, bool mips) const;
     VkSampler linear_clamp_sampler() const { return samplers_[1][1][1]; }
     VkSampler nearest_clamp_sampler() const { return nearest_clamp_; }
 
@@ -241,7 +242,7 @@ private:
     std::unordered_map<TextureKey, std::vector<uint8_t>, TextureKeyHash> toonPalettes;
     size_t toonReadyBytes = 0;
 
-    VkSampler samplers_[4][2][2] {}; // [0=16xAF, 1=Trilinear, 2=Bilinear, 3=Nearest][clampU][clampV]
+    VkSampler samplers_[5][2][2] {}; // AF, trilinear, bilinear, nearest, nearest with trilinear minification
     VkSampler nearest_clamp_ = VK_NULL_HANDLE;
 };
 
