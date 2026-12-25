@@ -241,17 +241,21 @@ local function skills(c, w, h)
   local info = O.skill_info(at.id) or { target = "party" }
   -- (Data Drain has its own scene: the action bar does it.)
   local cast = kite and at.kind ~= "data_drain" and personal_open()
-  local foot = cast and targets_height(info) or 24 * s
+  local bar = kite and input.use_skill and settings.hotbar
+  local foot = (cast and targets_height(info) or 24 * s) + (bar and 32 * s or 0)
   ui.set_cursor_pos(x + lw + 14 * s, y)
   O.pane("skill", dw, h - foot, c.key .. at.id)
   O.skill_body(at.id)
-  if kite and input.use_skill then
-    ui.spacing()
-    ui.text_colored(O.C.faint, "Drag it onto the action bar to keep it there.")
-  end
   O.pane_end()
   ui.set_cursor_pos(x + lw + 14 * s, y + h - foot + 4 * s)
   ui.begin_group(dw)
+  if bar then
+    if by_keys and (not cast or #targets(info) == 0) then ui.focus_next() end
+    if O.button("##bar", "Put on the action bar", dw, 26 * s) then
+      O.assign({ kind = "skill", id = at.id, name = at.name, icon = O.skill_icon(at.kind) })
+    end
+    if ui.is_item_hovered() then ui.tooltip("Or drag it there from the list") end
+  end
   if cast then
     ui.text_colored(O.C.dim, "Cast on")
     local key = target_rows(info, dw, by_keys)
@@ -340,7 +344,8 @@ local function items(w, h)
   ui.set_cursor_pos(x + lw + 14 * s, y + h - foot - 30 * s)
   ui.begin_group(dw)
   local locked = O.locked(it)
-  local half = (dw - 6 * s) / 2
+  local bar = input.use_item and settings.hotbar and it.category >= 10 and it.category <= 13
+  local half = bar and (dw - 12 * s) / 3 or (dw - 6 * s) / 2
   -- (with nothing to use it for, a list's OK leads here)
   if by_keys and not aimed and (not ready or gear and not fits or not gear and it.usable == false) then ui.focus_next() end
   if O.button("##lock", locked and "Unlock" or "Lock", half, 26 * s, locked) then O.toggle_lock(it) end
@@ -349,6 +354,13 @@ local function items(w, h)
   if O.button("##discard", "Discard", half, 26 * s, false, nil, locked or not ready) and not locked and ready then
     local function throw(n) return function() O.act("Discard", "discard", it, n) end end
     O.ask("Throw away " .. it.name .. "?", it.count > 1 and "Just one" or "Discard", throw(1), it.count > 1 and "All " .. it.count, throw(it.count))
+  end
+  if bar then
+    ui.same_line(0, 6 * s)
+    if O.button("##bar", "Action bar", half, 26 * s) then
+      O.assign({ kind = "item", category = it.category, id = it.id, name = it.name, icon = O.item_icon(it) })
+    end
+    if ui.is_item_hovered() then ui.tooltip("Put it on a slot of the action bar (or drag it there from the list)") end
   end
   if aimed then
     ui.text_colored(O.C.dim, "Use on")
@@ -457,6 +469,12 @@ end
 
 local function character_window(replacing)
   if O.sheet("Character", 820, 540, not replacing and { live = true, close = function() O.open.character = false end } or nil) then
+    if O.assigning() then -- (picking the action bar's slot for something: 31_padbar.lua)
+      O.assign_page((O.room()))
+      O.assign_footer()
+      O.sheet_end()
+      return
+    end
     local s = O.s
     local x, y = ui.cursor_pos()
     local _, room = O.room()

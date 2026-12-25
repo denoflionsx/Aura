@@ -16,8 +16,8 @@
     }
   },
   "obsidian": {
-    "version": "1.0.7",
-    "sha256": "5804dcc8b970a4df153ac59010266d280fb732205d3ec57a2cdb399a83ab0eb1",
+    "version": "1.0.8",
+    "sha256": "07811edde3a87645f7accd16a3ef296ed04e9538e9489790c43970fe39dae008",
     "earlier": {
       "1.0.0": "9eefcddc75905a09f4f396326027b052e6b747bbb7b1a1e338303ada971b4b27",
       "1.0.1": "782753289bb3cec8c1367565d16041eca70a7064925f5ac9ef765f2433befcdc",
@@ -25,7 +25,8 @@
       "1.0.3": "a8a2b43713b914dfb054ec92409a1c3a8e32aff170b4845a6cd8ef24127d13d3",
       "1.0.4": "cf01a8e828ab15439bd6be2b9f977aec95f7c1aed4628e7304cbe9a5034ba80b",
       "1.0.5": "51f5fcd189ec01a502d52ea2bed999ef338ae848263c5a64230430b3cab28b88",
-      "1.0.6": "37ff30f8d7bdeba6f3c35080f6e42a8e0f0b3ddc7996782b002f541875fc77fa"
+      "1.0.6": "37ff30f8d7bdeba6f3c35080f6e42a8e0f0b3ddc7996782b002f541875fc77fa",
+      "1.0.7": "5804dcc8b970a4df153ac59010266d280fb732205d3ec57a2cdb399a83ab0eb1"
     }
   }
 }

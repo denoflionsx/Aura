@@ -146,9 +146,12 @@ end
 function O.unask() question = nil end
 
 local answered = false
+-- The keys go back to the row the next list was on (a page over it has closed).
+function O.back_to_list() answered = true end
 
 on("hotkey", function(id)
   if id ~= "nav_cancel" then return end
+  if O.assign_cancel() then return end -- (picking a slot: back to the page it came from)
   if question then question, answered = nil, true return end
   for title, close in pairs(closers) do
     if seen[title] >= frame - 1 then close() return end
@@ -211,12 +214,16 @@ end
 
 -- ---------------------------------------------------------------- tabs, rows, lists
 
--- names, the one in front; returns the one the player wants in front (its own row, w wide).
+-- names, the one in front; returns the one the player wants in front (its own row, w wide). L1/R1
+-- turn a window's first row of tabs only; the ones under it are a D-pad's.
+local turned = -1
 function O.tabs(id, names, at, w)
   local s = O.s
   local gap = 4 * s
   w = w or ui.content_region_avail()
-  local step = ui.category_step()
+  local step = turned ~= frame and ui.category_step() or 0
+  turned = frame
+  if step ~= 0 then to_list = true end -- (the keys go to the new page's list, where it has one)
   local want = step ~= 0 and (at - 1 + step) % #names + 1 or at
   local each = (w - gap * (#names - 1)) / #names
   for i, name in ipairs(names) do

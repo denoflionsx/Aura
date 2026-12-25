@@ -29,7 +29,7 @@ local PARTS = {
 -- The windows whose places the player may have moved, by title (for "put it back").
 local WINDOWS = {
   "Obsidian: player", "Obsidian: target", "Obsidian: party", "Obsidian: enemies", "Obsidian: map",
-  "Obsidian: action bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat", "Obsidian: quests", "Obsidian: dialog##box",
+  "Obsidian: action bar", "Obsidian: controller bar", "Obsidian: skill bar", "Obsidian: data bar", "Obsidian: meter", "Obsidian: chat", "Obsidian: quests", "Obsidian: dialog##box",
 }
 local MENUS = { "Character", "Merchant", "Storage", "Save", "Bag full", "Chaos Gate", "Options", "Trade", "Present", "Grunty",
   "Springs of Myst", "Quests", "Town traders" }
@@ -140,6 +140,36 @@ function O.settings_ui()
     _, settings.meter_mode = ui.combo("Meter shows", settings.meter_mode, { "Damage done", "Healing", "Damage taken" })
     _, settings.meter_rows = ui.slider_int("Meter rows", settings.meter_rows, 1, 10)
     _, settings.toast_seconds = ui.slider("Messages stay", settings.toast_seconds, 1, 10, "%.0f s")
+  end
+
+  if O.pad_can and ui.collapsing_header("Controller") then
+    local _
+    ui.push_item_width(220 * s)
+    _, settings.pad_bar = ui.combo("Controller bar", settings.pad_bar, { "While a controller plays", "Always", "Off: the triggers are the game's" })
+    if settings.pad_bar < 3 then
+      check("pad_more", "Show the sets for both triggers")
+      check("pad_names", "Name the slots while a trigger is held")
+      check("pad_double", "Four more sets: tap a trigger, then hold it")
+      if settings.pad_double then
+        _, settings.pad_double_ms = ui.slider_int("Time for the tap", settings.pad_double_ms, 50, 500, "%d ms")
+        settings.pad_double_ms = math.max(50, math.min(500, settings.pad_double_ms))
+      end
+      _, settings.pad_view = ui.combo("First person view", settings.pad_view, { "Where the game has it", "A click of the right stick" })
+      if settings.pad_view == 2 and not O.pad_view_free() then
+        ui.text_disabled("(Only while that click is free, and the view is on a trigger.)")
+      end
+      _, settings.pad_glyphs = ui.combo("Button pictures", settings.pad_glyphs, O.PAD_FAMILIES)
+      -- What the triggers do besides the slots.
+      ui.dummy(1, 2 * s)
+      for _, h in ipairs({ { { "l2", "start" }, "Character" }, { { "l2", "r1" }, "Next enemy" }, { { "r2", "l1" }, "Next ally" }, { { "r2", "start" }, "Auto-attack" } }) do
+        local x, y = ui.cursor_screen_pos()
+        O.pad_glyphs(ui.draw_list(), x, y, 16 * s, h[1])
+        ui.dummy(90 * s, 17 * s)
+        ui.same_line()
+        ui.text(h[2])
+      end
+    end
+    ui.pop_item_width()
   end
 
   if ui.collapsing_header("Hotkeys") then

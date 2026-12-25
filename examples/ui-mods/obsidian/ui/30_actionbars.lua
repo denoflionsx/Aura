@@ -5,6 +5,8 @@
 -- (input.use_skill / use_item; a key's goes to the frame under the mouse, input.hover_target); slots
 -- drag onto each other to swap, skills and items drag in from the spellbook and the bags, and a
 -- right click empties one.
+-- With a controller its own bar takes this one's place (31_padbar.lua), its slots drawn, filled and
+-- used by what this file puts in O.slots.
 -- Elsewhere (no game.actions): Kite's first ten skills; a click casts through the Personal menu
 -- (menu.act "use_skill"), opening it first (input.press "personal") when it's closed.
 -- Auto-attack (game.auto_attack): a button at the bar's left end turns the
@@ -25,30 +27,36 @@ end
 
 -- One slot: the frame, the icon, the key, the count or SP; returns clicked, hovered.
 -- entry: { kind = "skill"/"item", id, category, count, sp_cost, usable, binding } or { empty }.
-local function slot(i, e, size, ready)
+-- fade (the controller's bar: how much of it shows, 1 all), lit (its button is held), quiet (no tooltip).
+local function slot(i, e, size, ready, fade, lit, quiet)
   local s = O.s
+  fade = fade or 1
+  local function f(c) return O.alpha(c, (c >> 24) / 255 * fade) end
+  local small = size < 26 * s -- (no room for its number)
   local x, y = ui.cursor_screen_pos()
   local clicked = ui.invisible_button("##slot" .. i, size, size)
   local hovered = ui.is_item_hovered()
   local dl = ui.draw_list()
-  dl:image("icons/ui_slot.png", x, y, x + size, y + size)
+  dl:image("icons/ui_slot.png", x, y, x + size, y + size, f(0xffffffff))
   if not e.empty then
     local icon = e.kind == "skill" and O.skill_icon(O.skill_kind(e.id)) or O.item_icon(e)
     local usable = e.usable and ready
     local tint = usable and 0xffffffff or 0xff707070
     if e.kind == "skill" and e.sp_cost and game.player and game.player.sp < e.sp_cost then tint = 0xff8080d0 end
-    O.icon(dl, icon, x + 3 * s, y + 3 * s, x + size - 3 * s, y + size - 3 * s, tint)
-    if e.kind == "item" and e.count then
-      O.text(dl, x + size - 4 * s, y + size - 15 * s, O.C.text, tostring(e.count), 12, "right")
+    O.icon(dl, icon, x + 3 * s, y + 3 * s, x + size - 3 * s, y + size - 3 * s, f(tint))
+    if small then
+    elseif e.kind == "item" and e.count then
+      O.text(dl, x + size - 4 * s, y + size - 15 * s, f(O.C.text), tostring(e.count), 12, "right")
     elseif e.sp_cost and e.sp_cost > 0 then
-      O.text(dl, x + size - 4 * s, y + size - 15 * s, 0xff9ac4ff, tostring(e.sp_cost), 11, "right")
+      O.text(dl, x + size - 4 * s, y + size - 15 * s, f(0xff9ac4ff), tostring(e.sp_cost), 11, "right")
     end
   end
-  dl:image("icons/ui_gloss.png", x, y, x + size, y + size)
+  dl:image("icons/ui_gloss.png", x, y, x + size, y + size, f(0xffffffff))
   if e.binding then O.text(dl, x + 4 * s, y + 2 * s, O.C.dim, e.binding, 11) end
+  if lit then dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, O.C.gold, 0, 2 * s) end
   if hovered then
     dl:rect(x + 1, y + 1, x + size - 1, y + size - 1, settings.accent, 0, 2)
-    if not e.empty then
+    if not e.empty and not quiet then
       if e.kind == "skill" then O.skill_tooltip(e.id) else O.item_tooltip(e.category, e.id, e.count) end
     end
   end
@@ -63,6 +71,12 @@ local function slots()
     if type(t[i]) ~= "table" then t[i] = {} end
   end
   return t
+end
+
+-- Where slot i is kept: 1-10 are this bar's, 101-164 the controller's (31_padbar.lua: O.slots.pad).
+local function cell(i)
+  if i > 100 then return O.slots.pad(), i - 100 end
+  return slots(), i
 end
 
 on("save_loaded", function()
@@ -81,7 +95,8 @@ end
 -- Slot i for slot(): { empty = true }, or what's on it with the game's name, SP cost, count and
 -- whether it's usable now, and its key.
 local function entry(i)
-  local s = slots()[i]
+  local t, at = cell(i)
+  local s = t[at]
   local e = { empty = true }
   if s.kind then
     local a = action(s.kind, s.id, s.category)
@@ -92,18 +107,22 @@ local function entry(i)
       e.count = 0 -- (none left: the game doesn't list it)
     end
   end
-  local key = input.hotkey("slot" .. i)
-  e.binding = key ~= "" and key or nil
+  if i <= 10 then
+    local key = input.hotkey("slot" .. i)
+    e.binding = key ~= "" and key or nil
+  end
   return e
 end
 
 local function put(i, e)
-  slots()[i] = (e and not e.empty) and { kind = e.kind, id = e.id, category = e.category } or {}
+  local t, at = cell(i)
+  t[at] = (e and not e.empty) and { kind = e.kind, id = e.id, category = e.category } or {}
 end
 
 -- Uses slot i (on the character with key, else the target or the frame under the mouse).
 local function use(i, key)
-  local s = slots()[i]
+  local t, at = cell(i)
+  local s = t[at]
   if not s.kind then return false end
   if s.kind == "skill" then return input.use_skill(s.id, key) end
   return input.use_item(s.category, s.id, key)
@@ -113,11 +132,23 @@ if input.use_skill then
   for i = 1, 10 do input.bind("slot" .. i, "Action bar slot " .. i, tostring(i % 10)) end
   on("hotkey", function(id)
     local i = tonumber(id:match("^slot(%d+)$") or "")
-    if i and settings.hotbar and not use(i) then
-      local e = entry(i)
-      if not e.empty then O.toast((e.name or "That") .. " can't be used now", O.C.bad) end
-    end
+    if i and settings.hotbar and not O.assign_to(i) then O.slots.press(i) end
   end)
+end
+
+-- The same, saying so when it can't be (an empty slot says nothing).
+local function press(i)
+  if use(i) then return end
+  local e = entry(i)
+  if not e.empty then O.toast((O.slots.name(e) or "That") .. " can't be used now", O.C.bad) end
+end
+
+-- What's on a slot, by name (the game's, also with none left).
+local function name(e)
+  if e.empty then return nil end
+  if e.name then return e.name end
+  local info = e.kind == "skill" and O.skill_info(e.id) or e.kind == "item" and O.item_info(e.category, e.id)
+  return info and info.name
 end
 
 -- Auto-attack's button: lit while on, the border pulsing while Kite swings; a click turns it over.
@@ -181,6 +212,23 @@ local function drop_on(i)
   ui.end_drop_target()
 end
 
+-- A slot at the cursor that works: a click uses it, a right click empties it, it drags and is dropped on.
+local function live_slot(i, size, active, fade, lit)
+  local e = entry(i)
+  local clicked = slot(i, e, size, active, fade, lit)
+  if clicked and not e.empty and not ui.layout_mode() then press(i) end
+  if ui.is_item_clicked(1) and not e.empty then put(i, nil) end
+  if not e.empty and ui.begin_drag_source() then
+    ui.set_drag_payload("slot", tostring(i))
+    O.icon_item(e.kind == "skill" and O.skill_icon(O.skill_kind(e.id)) or O.item_icon(e), size)
+    ui.end_drag_source()
+  end
+  drop_on(i)
+end
+
+-- For the controller's bar and the picker (31_padbar.lua); pad (its slots) is put here by that file.
+O.slots = { entry = entry, put = put, press = press, name = name, slot = slot, live_slot = live_slot, auto_attack = auto_attack_button }
+
 local function hotbar_window()
   local active = game.actions.active
   local title = "Obsidian: action bar"
@@ -195,18 +243,7 @@ local function hotbar_window()
       ui.same_line(0, 9 * s)
     end
     for i = 1, 10 do
-      local e = entry(i)
-      local clicked = slot(i, e, size, active)
-      if clicked and not e.empty then
-        if not use(i) then O.toast((e.name or "That") .. " can't be used now", O.C.bad) end
-      end
-      if ui.is_item_clicked(1) and not e.empty then put(i, nil) end
-      if not e.empty and ui.begin_drag_source() then
-        ui.set_drag_payload("slot", tostring(i))
-        O.icon_item(e.kind == "skill" and O.skill_icon(O.skill_kind(e.id)) or O.item_icon(e), size)
-        ui.end_drag_source()
-      end
-      drop_on(i)
+      live_slot(i, size, active)
       if i < 10 then ui.same_line() end
     end
     ui.pop_style_var()
@@ -284,6 +321,7 @@ on("frame", function()
   -- but stays, greyed, while the Character or Bags window is open, to drag skills and items onto
   -- (a town's included).
   if game.actions then
+    if O.pad_bar_up() then return end -- (the controller's, in this one's place)
     if game.actions.active or ui.layout_mode() or O.open.character or O.open.bags or m then hotbar_window() end
   else
     skill_bar()

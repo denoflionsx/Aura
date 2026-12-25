@@ -22,6 +22,7 @@ settings.default{
   text_size = 18, text_crits = 1.6,
   meter_mode = 1, meter_rows = 5,
   bag_sort = 1, bag_view = 1,
+  pad_bar = 1, pad_double = true, pad_double_ms = 200, pad_more = true, pad_names = true, pad_view = 1, pad_glyphs = 1,
   toast_seconds = 4,
 }
 
@@ -341,6 +342,89 @@ function O.press_name(name)
   end
   local pad = input.button(name) or name
   return PAD_NAMES[pad] or pad
+end
+
+-- A controller's button drawn at x, y, h high; returns its width. key: a pad button's name, "dpad" or
+-- "then" (the arrow between two triggers). It's the picture on the player's own controller
+-- (input.last_device's family, or settings.pad_glyphs) of whatever the controls put on that button
+-- (input.bindings).
+local SDL = { a = "cross", b = "circle", x = "square", y = "triangle", dpup = "up", dpdown = "down", dpleft = "left", dpright = "right",
+  leftshoulder = "l1", rightshoulder = "r1", lefttrigger = "l2", righttrigger = "r2", leftstick = "l3", rightstick = "r3", back = "select", start = "start" }
+O.PAD_FAMILIES = { "Automatic", "PlayStation", "Xbox", "Nintendo" }
+local LETTERS = {
+  xbox = { circle = "B", triangle = "Y", square = "X", cross = "A", l1 = "LB", l2 = "LT", r1 = "RB", r2 = "RT", l3 = "LS", r3 = "RS", start = "Menu", select = "View" },
+  nintendo = { circle = "A", triangle = "X", square = "Y", cross = "B", l1 = "L", l2 = "ZL", r1 = "R", r2 = "ZR", l3 = "LS", r3 = "RS", start = "+", select = "-" },
+  playstation = { l1 = "L1", l2 = "L2", r1 = "R1", r2 = "R2", l3 = "L3", r3 = "R3", start = "Start", select = "Select" },
+}
+local FACES = {
+  playstation = { circle = 0xffff6a6a, triangle = 0xff50d0a8, square = 0xffe898d8, cross = 0xff8cb0f0 },
+  xbox = { circle = 0xffff6a5a, triangle = 0xfff0c840, square = 0xff62a8ff, cross = 0xff78d870 },
+  nintendo = { circle = 0xffeae6da, triangle = 0xffeae6da, square = 0xffeae6da, cross = 0xffeae6da },
+}
+local on_pad, on_pad_until = {}, 0 -- a button of the game's -> the controller's own (asked twice a second)
+local ARROWS = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
+
+function O.pad_glyph(dl, x, y, h, key, fade)
+  fade = fade or 1
+  local cx, cy = x + h / 2, y + h / 2
+  if key == "then" then
+    dl:triangle_filled(x + h * 0.15, y + h * 0.28, x + h * 0.15, y + h * 0.72, x + h * 0.5, cy, O.alpha(O.C.dim, fade))
+    return h * 0.62
+  end
+  local _, family = input.last_device()
+  if settings.pad_glyphs > 1 then family = O.PAD_FAMILIES[settings.pad_glyphs]:lower() end
+  if not LETTERS[family] then family = "playstation" end
+  if key ~= "dpad" then
+    if ui.time() > on_pad_until then on_pad, on_pad_until = {}, ui.time() + 0.5 end
+    if not on_pad[key] then
+      local b = input.bindings(key)
+      on_pad[key] = b and SDL[b.pad[1]] or key
+    end
+    key = on_pad[key]
+  end
+  local face, arrow, letters = FACES[family][key], ARROWS[key], LETTERS[family][key]
+  if face or arrow or key == "dpad" then
+    dl:circle_filled(cx, cy, h * 0.5, O.alpha(0xff0c0d10, fade * 0.92))
+    dl:circle(cx, cy, h * 0.5, O.alpha(0xff4a505a, fade), 1)
+  end
+  if arrow then
+    local ax, ay, c = arrow[1] * h, arrow[2] * h, O.alpha(O.C.text, fade)
+    dl:triangle_filled(cx + ax * 0.28, cy + ay * 0.28, cx - ax * 0.16 - ay * 0.27, cy - ay * 0.16 + ax * 0.27, cx - ax * 0.16 + ay * 0.27, cy - ay * 0.16 - ax * 0.27, c)
+    return h
+  elseif key == "dpad" then
+    local c = O.alpha(O.C.text, fade)
+    dl:rect_filled(cx - h * 0.3, cy - h * 0.1, cx + h * 0.3, cy + h * 0.1, c)
+    dl:rect_filled(cx - h * 0.1, cy - h * 0.3, cx + h * 0.1, cy + h * 0.3, c)
+    return h
+  elseif face and not letters then
+    local c, r, t = O.alpha(face, fade), h * 0.23, math.max(1, h * 0.09)
+    if key == "circle" then dl:circle(cx, cy, r * 1.1, c, t)
+    elseif key == "square" then dl:rect(cx - r, cy - r, cx + r, cy + r, c, 0, t)
+    elseif key == "triangle" then
+      dl:line(cx, cy - r * 1.15, cx - r * 1.15, cy + r * 0.8, c, t)
+      dl:line(cx, cy - r * 1.15, cx + r * 1.15, cy + r * 0.8, c, t)
+      dl:line(cx - r * 1.15, cy + r * 0.8, cx + r * 1.15, cy + r * 0.8, c, t)
+    else
+      dl:line(cx - r, cy - r, cx + r, cy + r, c, t)
+      dl:line(cx + r, cy - r, cx - r, cy + r, c, t)
+    end
+    return h
+  end
+  local size = h * 0.72 / O.s
+  if face then O.text(dl, cx, y + h * 0.12, O.alpha(face, fade), letters, size, "center") return h end
+  letters = letters or key
+  local w = ui.text_size(letters) * size * O.s / ui.font_size() + h * 0.5
+  dl:rect_filled(x, y, x + w, y + h, O.alpha(0xff262a31, fade), h * 0.22)
+  dl:rect(x, y, x + w, y + h, O.alpha(0xff4a505a, fade), h * 0.22, 1)
+  O.text(dl, x + w / 2, y + h * 0.12, O.alpha(O.C.text, fade), letters, size, "center")
+  return w
+end
+
+-- Several in a row; returns their width.
+function O.pad_glyphs(dl, x, y, h, keys, fade)
+  local at = x
+  for _, k in ipairs(keys) do at = at + O.pad_glyph(dl, at, y, h, k, fade) + h * 0.14 end
+  return at - x
 end
 
 -- A character's portrait to draw (character.portrait): its head from its 3D model, in its own
