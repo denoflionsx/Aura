@@ -132,9 +132,8 @@ void set_gif_sink(GifSink* sink);
 void gif_kick_begin(const void* vu_mem, uint32_t mem_qwc, uint32_t addr);
 bool gif_kick_step(uint32_t qwc);
 
-// Converts the displayed framebuffer to RGBA8. Returns false when the display is off, or
-// when the rasterizer has not finished the displayed frame by `deadline` (the caller keeps
-// showing the previous image rather than delaying the next vblank).
+// Converts the displayed framebuffer to RGBA8. At the deadline, use the latest
+// completed snapshot. Returns false if no picture is available.
 bool read_display(std::vector<uint32_t>& rgba, int& width, int& height,
     std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max());
 

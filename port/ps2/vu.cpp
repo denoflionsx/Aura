@@ -84,22 +84,6 @@ inline float vf(float f)
     return f;
 }
 
-// Clang lowers these four lanes to SSE, NEON or wasm SIMD.
-using Float4 = float __attribute__((ext_vector_type(4)));
-using Word4 = uint32_t __attribute__((ext_vector_type(4)));
-
-inline Word4 Clamp_Bits(Word4 bits)
-{
-    Word4 exponent = bits & 0x7f800000u;
-    Word4 sign = bits & 0x80000000u;
-    return exponent == 0 ? sign : exponent == 0x7f800000u ? sign | 0x7f7fffffu : bits;
-}
-
-inline Float4 vf4(Float4 value)
-{
-    return __builtin_bit_cast(Float4, Clamp_Bits(__builtin_bit_cast(Word4, value)));
-}
-
 struct FlagUpdate {
     uint64_t ready;
     bool has_mac;

@@ -3042,6 +3042,7 @@ struct DisplaySnap {
 DisplaySnap g_snaps[2];
 int g_snap_latest = -1;
 std::mutex g_snap_m;
+int gReadySnapshot = -1;
 
 namespace {
 bool gpu_display_async(); // (read_display)
@@ -3127,6 +3128,7 @@ void queue_display_snapshot()
     g_snaps[slot].batch = submit_op(PageSet {}, all, [slot, priv, gpu_frame, gbp, gbw, gpsm, gw, composed, shown] {
         std::lock_guard<std::mutex> lk(g_snap_m);
         DisplaySnap& d = g_snaps[slot];
+        gReadySnapshot = slot;
         std::memcpy(d.priv, priv->data(), sizeof(d.priv));
         d.check = composed->px;
         d.check_w = composed->w;
@@ -6447,13 +6449,23 @@ bool read_display(std::vector<uint32_t>& rgba, int& width, int& height, std::chr
             want = g_snaps[snap].batch;
         }
     }
-    // The displayed frame was submitted at its buffer swap; wait for it to be drawn without
-    // holding the GS lock, so the game keeps running. Newer batches only touch the back buffer.
-    if (pool && want && !pool->wait_until(want, deadline)) {
+    // A swap snapshot can be ready even when the rest of its batch misses vblank.
+    const bool late = pool && want && !pool->wait_until(want, deadline);
+    if (late && snap < 0) {
         return false;
     }
     if (snap >= 0) {
-        std::lock_guard<std::mutex> lk(g_snap_m);
+        std::unique_lock<std::mutex> lock(g_snap_m, std::defer_lock);
+        if (late) {
+            if (!lock.try_lock() || gReadySnapshot < 0) {
+                return false;
+            }
+            snap = gReadySnapshot;
+        }
+        else {
+            lock.lock();
+        }
+        gReadySnapshot = -1;
         const DisplaySnap& d = g_snaps[snap];
         if (d.shown && !d.check.empty()) {
             static bool said;

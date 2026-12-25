@@ -79,7 +79,7 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
                        std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height) };
     if (!extent_.width || !extent_.height) return false;
 
-    uint32_t fc = 0, mc = 0;
+    uint32_t fc = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surf, &fc, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fc);
     vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surf, &fc, fmts.data());
@@ -95,17 +95,20 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     bool format_changed = (!render_pass_ || chosen.format != format_);
     format_ = chosen.format; color_space_ = chosen.colorSpace;
 
-    vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &mc, nullptr);
-    std::vector<VkPresentModeKHR> modes(mc);
-    vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &mc, modes.data());
-    auto has_mode = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
     vsync_ = vsync;
-    // Prefer MAILBOX for VSync: tear-free without blocking the 60 Hz EE vblank loop.
-    present_mode_ = vsync
-        ? (has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR
-           : has_mode(VK_PRESENT_MODE_FIFO_RELAXED_KHR) ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR)
-        : (has_mode(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR
-           : has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR);
+    present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
+    if (!vsync) {
+        uint32_t count = 0;
+        vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &count, nullptr);
+        std::vector<VkPresentModeKHR> modes(count);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &count, modes.data());
+        for (auto mode : { VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR }) {
+            if (std::find(modes.begin(), modes.end(), mode) != modes.end()) {
+                present_mode_ = mode;
+                break;
+            }
+        }
+    }
 
     uint32_t img_count = std::max(caps.minImageCount + 1, 3u);
     if (caps.maxImageCount > 0) img_count = std::min(img_count, caps.maxImageCount);
