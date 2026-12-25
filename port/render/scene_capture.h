@@ -5,9 +5,29 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 
 namespace render {
+
+// Shared by scene signatures and the bake cache. Mix whole words, then the remaining bytes.
+constexpr uint64_t kHashSeed = 14695981039346656037ull;
+
+inline uint64_t Hash_Bytes(uint64_t hash, const void* data, size_t size)
+{
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    while (size >= sizeof(uint64_t)) {
+        uint64_t word;
+        std::memcpy(&word, bytes, sizeof(word));
+        hash = (hash ^ word) * 1099511628211ull;
+        bytes += sizeof(word);
+        size -= sizeof(word);
+    }
+    for (size_t index = 0; index < size; ++index) {
+        hash = (hash ^ bytes[index]) * 1099511628211ull;
+    }
+    return hash;
+}
 
 void set_vk_active(bool on);
 bool vk_active();

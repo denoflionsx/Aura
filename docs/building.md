@@ -62,7 +62,8 @@ Install `slangc` from Slang or the Vulkan SDK on the **build host** before confi
 The game supports `--gs-backend vulkan`, `--gs-backend parallel` (paraLLEl-GS)
 and `--gs-backend builtin` (CPU). Use `--ss 1`, `2`, `4`, `8` or `16` with paraLLEl-GS.
 
-The bundled dependencies provide SDL, ImGui, Lua, miniz and the Vulkan headers. The two optional runtime libraries
+SDL, ImGui, Lua, miniz and the Vulkan headers are bundled. Native builds use static libdeflate
+for faster texture and archive reads when CMake finds it. The two optional runtime libraries
 come from separate checkouts. Install GNU Make for FFmpeg and use a checkout path without spaces.
 
 ```sh

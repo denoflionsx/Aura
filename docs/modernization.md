@@ -1031,48 +1031,18 @@ before going on with the whole conversion.
    an object list only through live heap blocks now: a list rebuilt just after a load can hold a
    freed entry for a frame (the game doesn't walk it then).
 8. **Modern rendering**, with a classic mode that reproduces the original look.
-   *Texture replacement* (built, below; the Vulkan renderer draws it too): higher-resolution textures swapped in where the
-   texture cache decodes a texture, drawn at their scale through the shader's scaled sampling
-   (`wrap_scaled`, as render targets at `--gpu-scale` already are). The game's own files can't hold
-   larger textures (GS memory is 4 MB). Steps: dumping (built), a pack's loading (`textures/` in
-   a mod), the renderer using them (indexed replacements taking the palette drawn with, so
-   recolours and palette animations still work; RGBA ones fixed), then mipmaps, sub-images, the
-   recolour code's edited copies of body textures, and memory.
-   *Built: dumping.* `--dump-textures [DIR]` (`IMOQ_TEX_DUMP`; default `texture-dump` beside the
-   game) writes every paletted texture the game draws with (T8, T4, T8H, T4HL, T4HH; through the
-   texture cache: the builtin and GPU renderers, not paraLLEl-GS) once, as an indexed PNG named by
-   its key: a 64-bit hash of its indices, size and depth, not its palette, so a texture under any
-   palette is the same one (`port/ps2/tex_dump.cpp`). The PNG keeps the indices with the first
-   palette it was drawn with (the GS's alpha 0-128 as 0-255); `index.tsv` lists each with its
-   size, format, GS address and host frame. Left out: textures in memory the GPU drew (offscreen
-   effects read as textures) and decodes queued behind drawing. Textures are dumped as the game
-   holds them: some (the area names' lettering) are stored upside down. A town's first seconds:
-   44 textures, mostly 256x256 8-bit.
-   *Built: every texture at once.* `--dump-all-textures [DIR]` writes every paletted texture in
-   DATA.BIN's CCS files as mounted (the base and the mods) the way `--dump-textures` does, without
-   playing: the first level's indices in memory order (as uploaded: the texture cache decodes them
-   so, so the key is the one the game works out; the asset tools' PNGs are turned upright), the
-   palette as stored, and in `index.tsv` the file and texture name (`spc/CBU1BODY.CCS
-   TEX_cbu1body`). 4306 textures in 1023 files, 3406 different, in about 7 seconds (70 MB). Of the
-   89 a walk through Mac Anu dumped in game, every one loaded from a file is there with the same key
-   and palette (one drawn recoloured has another palette); the rest are pages the game composes as
-   it runs (the font page it writes text into) and textures the recolour code edits, which only
-   the in-game dump catches. Not looked into yet: STREAM's cutscene files.
-   *Built: packs, drawn by the GPU renderer.* A pack is `textures/<key>.png` in a mod (folder or
-   zip; `ps2::cdvd_mod_paths` lists the layers above the base), each the original's size times a
-   whole factor up to 8 on both sides (`port/ps2/tex_replace.cpp`). Indexed PNGs (8 bits or fewer a
-   pixel) are drawn through the palette the game draws the texture with, their own ignored; colour
-   PNGs (RGB, RGBA, grey) as they are (alpha 255 the GS's 128). The texture cache works out a
-   decoded texture's key when a pack is loaded (the identity-palette decode the dump uses) and asks
-   for its replacement: decoded from its PNG in the background at the first sighting (the game's
-   texture meanwhile; the entry is decoded again once it's ready), then the colours a palette makes
-   kept by key and palette within 384 MB. `gpu::State` carries them (`hires`, its scale and id); the
-   GPU renderer uploads them once by id and draws with the draw's texture scale (`u.fogcol.w`, the
-   shader's `wrap_scaled`), so wrapping and clamping stay the game's. The builtin renderer and
-   paraLLEl-GS draw the originals. `IMOQ_TEX_REPLACE=0` turns packs off. Tested headless in Mac Anu at `--gpu-scale 4`:
-   every dumped texture at 4x with lines a quarter of a texel wide, the lines drawn on the gate,
-   floor, map and HUD; at 4x as plain enlargements, a deterministic frame matching the plain run
-   but for the bilinear filter's edges.
+   *Texture replacement.* `--dump-all-textures [DIR]` enumerates mounted DATA and STREAM
+   texture/palette pairs in GS order (including alternate CLUTs). `index.tsv` lists one row per
+   pair and `bindings.tsv` lists each source file and TEX/CLT name. `--dump-textures [DIR]`
+   or `IMOQ_TEX_DUMP` captures runtime pairs and writes `runtime.tsv`. Both default to
+   `texture-dump` beside the game. The PNGs preserve indices and map GS alpha 0–128 to 0–255.
+   *Packs.* A mod's `textures/<texture>-<palette>.png` takes precedence over `<texture>.png`.
+   The first key hashes size, bit depth and indices, the second all RGBA entries in index order
+   (see `port/ps2/tex_dump.cpp`). RGB(A) supplies the final colours. Indexed PNGs use the live
+   palette, ideal as a generic fallback for animated or edited palettes. Missing pairs without a
+   fallback retain the original. PNGs must be non-interlaced and scaled by an integer from 1 to 8.
+   Workers decode them on first use, drawing the original in the meantime. `IMOQ_TEX_REPLACE=0`
+   disables the packs.
    *Imported textures at full size.* A texture the Blender import makes from a larger image than
    GS memory holds (a body's 512 KB, so 512x512 at 256 colours at most) keeps the image beside it
    (`TEX_<name>.hd.png`, the game's size times a whole factor up to 8; `"hd"` in `ccs.json`). When
@@ -1103,15 +1073,9 @@ before going on with the whole conversion.
    *Making a pack* (`tools/make_texture_pack.sh DUMP OUT.zip [--model M] [--rgba] [--gpu N]`):
    Real-ESRGAN's portable upscaler (`tools/fetch_upscaler.sh`, realesrgan-ncnn-vulkan, BSD-3; from
    WSL its Windows build runs on the GPU) between two steps of `imoq_texpack`
-   (`tools/texpack/texpack.cpp`). *prepare* writes each dumped texture through its palette, padded
-   16 pixels: wrapped round on an axis where its opposite edges match (it tiles), its edge pixels
-   repeated where they don't (pieces drawn side by side: wrapping showed a seam down the middle of
-   the area name's panel); its transparency as a grey image of its own. *finish* cuts the 4x
-   result back and maps it onto the texture's own palette (nearest by a weighted distance, alpha
-   weighed most), so recolours and palette animations still work (`--rgba` keeps full colour). The
-   work folder keeps the upscaled images; prepare drops only those whose input changed, and only
-   those are upscaled again. The whole dump (3407 with the font region; 811 with transparency) on
-   an RTX 5060 Laptop GPU: 17 minutes, a 628 MB pack.
+   (`tools/texpack/texpack.cpp`). By default, process each texture once. `prepare` pads RGB and
+   alpha separately for tiling and `finish` maps each upscaled pixel to a source index from
+   the surrounding 3×3 texels. Use `--rgba` on both passes to keep full colour for every pair.
    *Budgets:* decoded PNGs within 512 MB (the least recently used dropped, decoded again when
    asked), the colours palettes make within 384 MB, the GPU's copies evicted with its other idle
    textures (`evict_idle`).

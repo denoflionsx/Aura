@@ -171,10 +171,10 @@ struct RawSource {
     VkVUpload* last_vup = nullptr;
     uint64_t content_id = 0;
     uint64_t last_use = 0;
-    uint32_t texrep_w = 0, texrep_h = 0, texrep_bpp = 0;
-    uint64_t texrep_key = 0;
-    uint8_t texrep_state = 0; // 0=look it up, 1=no replacement, 2=one that ignores the palette (texrep_rgba_dec)
-    std::shared_ptr<const DecodedTexture> texrep_rgba_dec;
+    uint64_t layout = 0;
+    uint64_t texture_key = 0;
+    bool may_replace = false;
+    std::weak_ptr<const DecodedTexture> replacement;
 };
 
 std::unordered_map<const void*, std::shared_ptr<RawSource>> g_raw_sources;
@@ -352,43 +352,32 @@ std::shared_ptr<RawSource> intern_raw_source(const void* key, const void* data, 
     return fresh;
 }
 
-// Decoded texture cache keyed by (content_id, fmt, texa, clut_hash) — survives VRAM ping-pong.
-struct ContentCacheKey {
-    uint64_t content_id, tex0_fmt, texa, clut_hash;
-    bool operator==(const ContentCacheKey& o) const
+// A linear upload is keyed by content. A VRAM read uses the page generations.
+struct TextureKey {
+    uint64_t Source, Format, Texa, Palette;
+
+    bool operator==(const TextureKey& other) const
     {
-        return content_id == o.content_id && tex0_fmt == o.tex0_fmt && texa == o.texa && clut_hash == o.clut_hash;
-    }
-};
-struct ContentCacheKeyHash {
-    size_t operator()(const ContentCacheKey& k) const
-    {
-        uint64_t h = (k.content_id * 0x9e3779b97f4a7c15ull) ^ (k.tex0_fmt * 0xbf58476d1ce4e5b9ull)
-            ^ (k.texa * 0x94d049bb133111ebull) ^ k.clut_hash;
-        return static_cast<size_t>(h ^ (h >> 33));
+        return Source == other.Source && Format == other.Format && Texa == other.Texa && Palette == other.Palette;
     }
 };
 
-struct DecodedCacheKey {
-    uint64_t tex0_sig, texa, page_sig;
-    bool operator==(const DecodedCacheKey& o) const { return tex0_sig == o.tex0_sig && texa == o.texa && page_sig == o.page_sig; }
-};
-struct DecodedCacheKeyHash {
-    size_t operator()(const DecodedCacheKey& k) const
+struct TextureHash {
+    size_t operator()(const TextureKey& key) const
     {
-        uint64_t h = k.tex0_sig ^ (k.texa * 0x9e3779b97f4a7c15ull) ^ (k.page_sig * 0xbf58476d1ce4e5b9ull);
-        return static_cast<size_t>(h ^ (h >> 33));
+        const uint64_t hash = (key.Source * 0x9e3779b97f4a7c15ull) ^ (key.Format * 0xbf58476d1ce4e5b9ull) ^ (key.Texa * 0x94d049bb133111ebull) ^ key.Palette;
+        return static_cast<size_t>(hash ^ (hash >> 33));
     }
 };
+
 struct DecodedCacheEntry {
     std::shared_ptr<const DecodedTexture> tex;
     uint64_t last_use = 0;
 };
 
-std::unordered_map<ContentCacheKey, DecodedCacheEntry, ContentCacheKeyHash> g_content_dec_cache;
-std::unordered_map<DecodedCacheKey, DecodedCacheEntry, DecodedCacheKeyHash> g_dec_cache;
-// A texture pack replacement's DecodedTexture by its id, while anything still holds it (weak: this
-// map pinned the pixels past the texture pack's own budgets before).
+using TextureCache = std::unordered_map<TextureKey, DecodedCacheEntry, TextureHash>;
+TextureCache g_content_dec_cache, g_dec_cache;
+// Don't pin replacements beyond the cache budget.
 std::unordered_map<uint64_t, std::weak_ptr<const DecodedTexture>> g_hd_decoded;
 // Bytes of texture pack replacements added to the two decode caches since they were last counted.
 size_t g_hd_cached_bytes = 0;
@@ -399,7 +388,7 @@ struct PendingTexture {
     std::shared_ptr<const DecodedTexture> tex;
     uint64_t texrep_key = 0;
 };
-std::unordered_map<uint64_t, PendingTexture> g_pending_frame_cache;
+std::unordered_map<TextureKey, PendingTexture, TextureHash> g_pending_frame_cache;
 constexpr size_t kMaxHdEntries = 2048;
 constexpr size_t kMaxContentCacheEntries = 2048;
 constexpr size_t kMaxDecodedCacheEntries = 1024;
@@ -420,24 +409,51 @@ uint32_t g_clut_cbp_addr[2] = { ~0u, ~0u };
 bool g_cur_clut_valid = false;
 uint64_t g_cur_clut_sig = 0, g_cur_clut_texclut = 0, g_cur_clut_vram_gen = 0, g_cur_clut_pgen = 0, g_cur_clut_hash_after = 0;
 
-template <typename Map>
-void evict_lru_map(Map& m, size_t limit)
+void Evict_Textures(TextureCache& cache, size_t limit)
 {
-    if (m.size() < limit) return;
-    using K = typename Map::key_type;
-    std::vector<std::pair<uint64_t, K>> order;
-    order.reserve(m.size());
-    for (const auto& [k, v] : m) order.push_back({ v.last_use, k });
-    size_t evict = order.size() / 4;
-    std::nth_element(order.begin(), order.begin() + evict, order.end(),
-        [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (size_t i = 0; i < evict; i++) m.erase(order[i].second);
+    if (cache.size() < limit) {
+        return;
+    }
+    std::vector<std::pair<uint64_t, TextureCache::iterator>> order;
+    order.reserve(cache.size());
+    for (auto entry = cache.begin(); entry != cache.end(); ++entry) {
+        order.emplace_back(entry->second.last_use, entry);
+    }
+    const auto end = order.begin() + order.size() / 4;
+    std::nth_element(order.begin(), end, order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto item = order.begin(); item != end; ++item) {
+        cache.erase(item->second);
+    }
 }
 
-inline bool is_paletted(uint32_t psm)
+void Refresh_Pending_Textures()
 {
-    using namespace gs::detail;
-    return psm == PSMT8 || psm == PSMT4 || psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
+    static uint64_t generation = 0;
+    const auto ready = gs::texrep::ready_generation();
+    if (ready == generation) {
+        return;
+    }
+    generation = ready;
+    if (g_pending_frame_cache.empty()) {
+        return;
+    }
+    std::unordered_map<uint64_t, bool> checked;
+    for (auto it = g_pending_frame_cache.begin(); it != g_pending_frame_cache.end();) {
+        const auto key = it->second.texrep_key;
+        auto [entry, inserted] = checked.try_emplace(key);
+        if (inserted) {
+            entry->second = gs::texrep::ready(key);
+        }
+        if (entry->second) {
+            if (g_last_tex == it->second.tex) {
+                g_last_tex.reset();
+            }
+            it = g_pending_frame_cache.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
 }
 
 inline bool is_linear_virtual_psm(uint32_t psm)
@@ -459,42 +475,22 @@ inline float bits_to_f32(uint32_t u)
     return f;
 }
 
-uint64_t hash_rgba(const uint8_t* data, size_t len)
+uint64_t Content_Hash(const void* data, size_t size)
 {
-    uint64_t h = 14695981039346656037ull;
-    const uint8_t* p = data;
-    for (size_t i = 0; i < (len >> 3); i++, p += 8) {
-        uint64_t v;
-        std::memcpy(&v, p, 8);
-        h = (h ^ v) * 1099511628211ull;
-    }
-    for (size_t i = len & ~size_t(7); i < len; i++) h = (h ^ data[i]) * 1099511628211ull;
-    return (h ^ len) * 1099511628211ull;
-}
-
-uint64_t compute_tex_page_sig(uint64_t tex0, bool has_clut)
-{
-    using namespace gs::detail;
-    uint32_t tbp = static_cast<uint32_t>(bits(tex0, 0, 14));
-    uint32_t tbw = static_cast<uint32_t>(bits(tex0, 14, 6));
-    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
-    uint32_t w = 1u << std::min<uint32_t>(static_cast<uint32_t>(bits(tex0, 26, 4)), 10);
-    uint32_t h = 1u << std::min<uint32_t>(static_cast<uint32_t>(bits(tex0, 30, 4)), 10);
-    uint64_t sig = hash_rect_pages(psm, tbp, tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
-    return has_clut ? ((sig ^ g_clut_hash) * 1099511628211ull) : sig;
+    return (Hash_Bytes(kHashSeed, data, size) ^ size) * 1099511628211ull;
 }
 
 void safe_clut_load(uint64_t tex0, uint64_t texclut)
 {
     using namespace gs::detail;
-    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
-    if (!is_paletted(psm)) return;
-    uint32_t cld = static_cast<uint32_t>(bits(tex0, 61, 3));
-    if (cld == 0) return;
-
+    const auto depth = Palette_Depth(bits(tex0, 20, 6));
+    const auto cld = bits(tex0, 61, 3);
+    if (!depth || !cld) {
+        return;
+    }
     uint32_t cbp = static_cast<uint32_t>(bits(tex0, 37, 14));
     uint32_t csm = static_cast<uint32_t>(bits(tex0, 55, 1));
-    bool t8 = (psm == PSMT8 || psm == PSMT8H);
+    const bool t8 = depth == 8;
     // Signature of everything that affects what clut_load reads and where in g_clut it writes.
     uint64_t sig = (tex0 & (0xFFFFFFull << 37)) | (t8 ? 1ull : 0ull);
 
@@ -555,318 +551,223 @@ void safe_clut_load(uint64_t tex0, uint64_t texclut)
     g_cur_clut_hash_after = g_clut_hash;
 }
 
-std::shared_ptr<const DecodedTexture> make_hd_decoded(uint64_t hd_id, uint32_t nw, uint32_t nh,
-    std::shared_ptr<const std::vector<uint32_t>> hd)
+std::shared_ptr<const DecodedTexture> Decode_Replacement(uint32_t width, uint32_t height, gs::texrep::Replacement&& image)
 {
-    if (auto it = g_hd_decoded.find(hd_id); it != g_hd_decoded.end()) {
-        if (auto held = it->second.lock()) return held;
+    if (auto it = g_hd_decoded.find(image.Id); it != g_hd_decoded.end()) {
+        if (auto held = it->second.lock()) {
+            return held;
+        }
     }
     auto dec = std::make_shared<DecodedTexture>();
-    dec->width = nw;
-    dec->height = nh;
-    dec->rgba_shared = std::move(hd);
-    dec->content_hash = (hd_id * 0x9e3779b97f4a7c15ull) ^ 0x4844544558000001ull;
+    dec->width = width * image.Scale;
+    dec->height = height * image.Scale;
+    dec->rgba_shared = std::move(image.Pixels);
+    dec->Toon = std::move(image.Toon);
+    dec->Surface = std::move(image.Surface);
+    dec->content_hash = gs::texrep::Content_Hash(image.Id);
     if (g_hd_decoded.size() >= kMaxHdEntries) {
         for (auto it = g_hd_decoded.begin(); it != g_hd_decoded.end();) {
             it = it->second.expired() ? g_hd_decoded.erase(it) : std::next(it);
         }
-        if (g_hd_decoded.size() >= kMaxHdEntries) g_hd_decoded.clear();
+        if (g_hd_decoded.size() >= kMaxHdEntries) {
+            g_hd_decoded.clear();
+        }
     }
-    g_hd_decoded[hd_id] = dec;
+    g_hd_decoded[image.Id] = dec;
     return dec;
 }
 
-// The decode caches limit entries by count, which for texture pack replacements (megabytes each)
-// was no limit at all: past kHdCacheBudget the least recently used replacements leave them.
+size_t Replacement_Bytes(const DecodedTexture& texture)
+{
+    return (texture.rgba_shared ? texture.rgba_shared->size() * 4 : 0) + (texture.Toon ? texture.Toon->size() : 0)
+        + (texture.Surface ? texture.Surface->Pixels.size() * 4 : 0);
+}
+
+// Many VRAM and palette keys can share one decoded texture.
 void trim_hd_cached()
 {
-    struct Hd {
-        uint64_t last_use;
-        size_t bytes;
-        bool content;
-        ContentCacheKey ckey;
-        DecodedCacheKey dkey;
+    using Image = const DecodedTexture*;
+    std::unordered_map<Image, uint64_t> used;
+    auto collect = [&](const auto& cache) {
+        for (const auto& [key, entry] : cache) {
+            if (entry.tex && entry.tex->rgba_shared) {
+                auto& last = used[entry.tex.get()];
+                last = std::max(last, entry.last_use);
+            }
+        }
     };
-    std::vector<Hd> hd;
+    collect(g_content_dec_cache);
+    collect(g_dec_cache);
+
+    std::vector<std::pair<Image, uint64_t>> order(used.begin(), used.end());
+    std::sort(order.begin(), order.end(), [](const auto& left, const auto& right) { return left.second > right.second; });
     size_t total = 0;
-    auto bytes_of = [](const DecodedTexture& t) { return t.rgba_shared ? t.rgba_shared->size() * 4 : 0; };
-    for (const auto& [k, e] : g_content_dec_cache) {
-        if (size_t b = e.tex ? bytes_of(*e.tex) : 0) {
-            hd.push_back({ e.last_use, b, true, k, {} });
-            total += b;
+    for (const auto& [image, time] : order) {
+        const size_t size = Replacement_Bytes(*image);
+        if (total + size <= kHdCacheBudget * 3 / 4) {
+            total += size;
+        }
+        else {
+            used.erase(image);
         }
     }
-    for (const auto& [k, e] : g_dec_cache) {
-        if (size_t b = e.tex ? bytes_of(*e.tex) : 0) {
-            hd.push_back({ e.last_use, b, false, {}, k });
-            total += b;
+    auto discard = [&](auto& cache) {
+        for (auto entry = cache.begin(); entry != cache.end();) {
+            const auto& texture = entry->second.tex;
+            entry = texture && texture->rgba_shared && !used.count(texture.get()) ? cache.erase(entry) : std::next(entry);
         }
-    }
-    if (total > kHdCacheBudget) {
-        std::sort(hd.begin(), hd.end(), [](const Hd& a, const Hd& b) { return a.last_use < b.last_use; });
-        for (const Hd& h : hd) {
-            if (total <= kHdCacheBudget / 4 * 3) break;
-            if (h.content) g_content_dec_cache.erase(h.ckey);
-            else g_dec_cache.erase(h.dkey);
-            total -= h.bytes;
-        }
-    }
+    };
+    discard(g_content_dec_cache);
+    discard(g_dec_cache);
     g_hd_cached_bytes = total;
 }
 
 void note_cached(const std::shared_ptr<const DecodedTexture>& t)
 {
     if (t && t->rgba_shared) {
-        g_hd_cached_bytes += t->rgba_shared->size() * 4;
+        g_hd_cached_bytes += Replacement_Bytes(*t);
         if (g_hd_cached_bytes > kHdCacheBudget) trim_hd_cached();
     }
 }
 
-void decode_linear_pixels(uint32_t psm, uint32_t stride, uint32_t w, uint32_t h, const uint8_t* src,
-    const uint32_t* palette, uint64_t texa, uint32_t* out)
+VkVUpload* Linear_Upload(uint32_t psm, uint32_t tbp, uint32_t tbw, uint32_t width, uint32_t height)
 {
     using namespace gs::detail;
-    if (psm == PSMT8) {
-        if (stride == w) {
-            size_t n = static_cast<size_t>(w) * h;
-            for (size_t i = 0; i < n; i++) out[i] = palette[src[i]];
-        } else {
-            for (uint32_t y = 0; y < h; y++) {
-                const uint8_t* row = src + static_cast<size_t>(y) * stride;
-                uint32_t* dst = out + static_cast<size_t>(y) * w;
-                for (uint32_t x = 0; x < w; x++) dst[x] = palette[row[x]];
-            }
-        }
-        return;
+    auto* upload = g_vk_vpending ? g_vk_vowner[tbp % kBlocks] : nullptr;
+    if (!upload || !upload->pending || upload->trxpos || upload->dpsm != psm || upload->dbp != tbp || upload->dbw != tbw || !upload->src) {
+        return nullptr;
     }
-    if (psm == PSMT4) {
-        for (uint32_t y = 0; y < h; y++) {
-            size_t row_nib = static_cast<size_t>(y) * stride;
-            uint32_t* dst = out + static_cast<size_t>(y) * w;
-            if ((row_nib & 1u) == 0 && (w & 1u) == 0) {
-                const uint8_t* row = src + (row_nib >> 1);
-                for (uint32_t x = 0; x < w; x += 2) {
-                    uint8_t b = row[x >> 1];
-                    dst[x] = palette[b & 0xFu];
-                    dst[x + 1] = palette[b >> 4];
-                }
-            } else {
-                for (uint32_t x = 0; x < w; x++) {
-                    size_t nib = row_nib + x;
-                    dst[x] = palette[(src[nib >> 1] >> ((nib & 1u) * 4)) & 0xFu];
-                }
-            }
-        }
-        return;
+    if (upload->w < width || upload->h < height) {
+        return nullptr;
     }
-    if (psm == PSMCT32) {
-        const uint32_t* s32 = reinterpret_cast<const uint32_t*>(src);
-        if (stride == w) {
-            std::memcpy(out, s32, static_cast<size_t>(w) * h * 4);
-        } else {
-            for (uint32_t y = 0; y < h; y++) std::memcpy(out + static_cast<size_t>(y) * w, s32 + static_cast<size_t>(y) * stride, static_cast<size_t>(w) * 4);
-        }
-        return;
-    }
-    const uint16_t* s16 = reinterpret_cast<const uint16_t*>(src);
-    for (uint32_t y = 0; y < h; y++) {
-        const uint16_t* row = s16 + static_cast<size_t>(y) * stride;
-        uint32_t* dst = out + static_cast<size_t>(y) * w;
-        for (uint32_t x = 0; x < w; x++) dst[x] = expand16(row[x], texa);
-    }
+    const size_t pixels = static_cast<size_t>(upload->w) * (height - 1) + width;
+    return (pixels * transfer_bpp(psm) + 7) / 8 <= upload->src->bytes.size() ? upload : nullptr;
 }
 
 std::shared_ptr<const DecodedTexture> resolve_decoded_texture(uint64_t tex0, uint64_t texa, uint64_t texclut, bool load_clut)
 {
     using namespace gs::detail;
-    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
-    bool pal = is_paletted(psm);
-
+    const auto psm = static_cast<uint32_t>(bits(tex0, 20, 6));
+    const auto depth = Palette_Depth(psm);
+    const bool paletted = depth != 0;
     auto last_hit = [&] {
-        return g_last_tex && tex0 == g_last_tex0 && texa == g_last_texa && g_vram_write_gen == g_last_vram_gen
-            && (!pal || g_clut_hash == g_last_clut_hash);
+        return g_last_tex && tex0 == g_last_tex0 && texa == g_last_texa && g_vram_write_gen == g_last_vram_gen && (!paletted || g_clut_hash == g_last_clut_hash);
     };
-    if (last_hit() && !(pal && load_clut && texclut != g_last_texclut)) return g_last_tex;
-    if (load_clut && pal) {
+    if (last_hit() && !(paletted && load_clut && texclut != g_last_texclut)) {
+        return g_last_tex;
+    }
+    if (load_clut && paletted) {
         safe_clut_load(tex0, texclut);
-        if (last_hit()) { g_last_texclut = texclut; return g_last_tex; }
+        if (last_hit()) {
+            g_last_texclut = texclut;
+            return g_last_tex;
+        }
     }
 
-    uint32_t tbp = static_cast<uint32_t>(bits(tex0, 0, 14));
-    uint32_t tbw = static_cast<uint32_t>(bits(tex0, 14, 6));
-    uint32_t w = 1u << std::min<uint32_t>(static_cast<uint32_t>(bits(tex0, 26, 4)), 10);
-    uint32_t h = 1u << std::min<uint32_t>(static_cast<uint32_t>(bits(tex0, 30, 4)), 10);
+    const auto tbp = static_cast<uint32_t>(bits(tex0, 0, 14));
+    const auto tbw = static_cast<uint32_t>(bits(tex0, 14, 6));
+    const auto width = 1u << std::min<uint32_t>(bits(tex0, 26, 4), 10);
+    const auto height = 1u << std::min<uint32_t>(bits(tex0, 30, 4), 10);
+    auto* upload = Linear_Upload(psm, tbp, tbw, width, height);
+    auto* source = upload ? upload->src.get() : nullptr;
+    // In a linear upload the row stride replaces the GS base address and buffer width.
+    constexpr uint64_t kLinear = 1ull << 63;
+    const uint64_t layout = (tex0 & (0x3fffull << 20)) | (source ? kLinear | upload->w : bits(tex0, 0, 20));
+    const auto clut = source ? (0xfull << 51) | (0x1full << 56) : (0xffffffull << 37);
+    TextureKey key { 0, layout | (tex0 & clut), texa, paletted ? g_clut_hash : 0ull };
+    if (source) {
+        key.Source = source->content_id;
+    }
+    else {
+        vk_materialize_rect(psm, tbp, tbw, 0, 0, width - 1, height - 1);
+        key.Source = hash_rect_pages(psm, tbp, tbw, 0, 0, width - 1, height - 1);
+    }
 
-    auto remember_last = [&](const std::shared_ptr<const DecodedTexture>& t) -> const std::shared_ptr<const DecodedTexture>& {
-        g_last_tex0 = tex0; g_last_texa = texa; g_last_texclut = texclut;
-        g_last_vram_gen = g_vram_write_gen; g_last_clut_hash = g_clut_hash;
-        g_last_tex = t;
-        return t;
+    g_last_tex0 = tex0;
+    g_last_texa = texa;
+    g_last_texclut = texclut;
+    g_last_vram_gen = g_vram_write_gen;
+    g_last_clut_hash = g_clut_hash;
+    auto& cache = source ? g_content_dec_cache : g_dec_cache;
+    ++g_dec_use_tick;
+    if (auto hit = cache.find(key); hit != cache.end()) {
+        hit->second.last_use = g_dec_use_tick;
+        return g_last_tex = hit->second.tex;
+    }
+    if (!g_pending_frame_cache.empty()) {
+        if (auto pending = g_pending_frame_cache.find(key); pending != g_pending_frame_cache.end()) {
+            return g_last_tex = pending->second.tex;
+        }
+    }
+
+    auto keep = [&](const std::shared_ptr<const DecodedTexture>& texture) {
+        Evict_Textures(cache, source ? kMaxContentCacheEntries : kMaxDecodedCacheEntries);
+        cache.emplace(key, DecodedCacheEntry{ texture, g_dec_use_tick });
+        note_cached(texture);
+        return g_last_tex = texture;
     };
-
-    // Fast path: the texture is covered by a virtual identity upload (no swizzle; cached by content).
-    VkVUpload* vu = (g_vk_vpending != 0) ? g_vk_vowner[tbp % kBlocks] : nullptr;
-    if (vu && vu->pending && vu->trxpos == 0 && vu->dpsm == psm && vu->dbp == tbp && vu->dbw == tbw
-        && vu->w >= w && vu->h >= h && vu->src) {
-        size_t need_bytes = (static_cast<size_t>(vu->w) * (h - 1) + w) * static_cast<size_t>(transfer_bpp(psm));
-        need_bytes = (need_bytes + 7) / 8;
-        if (need_bytes <= vu->src->bytes.size()) {
-            RawSource& rs = *vu->src;
-            constexpr uint64_t kFmtMask = (0x3FFFull << 20) | (0xFull << 51) | (0x1Full << 56);
-            ContentCacheKey ckey { rs.content_id, tex0 & kFmtMask, texa, pal ? g_clut_hash : 0ull };
-            auto keep = [&](const std::shared_ptr<const DecodedTexture>& t) -> const std::shared_ptr<const DecodedTexture>& {
-                evict_lru_map(g_content_dec_cache, kMaxContentCacheEntries);
-                g_content_dec_cache.emplace(ckey, DecodedCacheEntry { t, g_dec_use_tick });
-                note_cached(t);
-                return remember_last(t);
-            };
-            g_dec_use_tick++;
-            if (auto it = g_content_dec_cache.find(ckey); it != g_content_dec_cache.end()) {
-                it->second.last_use = g_dec_use_tick;
-                return remember_last(it->second.tex);
-            }
-
-            uint64_t pkey = ContentCacheKeyHash {}(ckey);
-            if (auto pit = g_pending_frame_cache.find(pkey); pit != g_pending_frame_cache.end()) {
-                return remember_last(pit->second.tex);
-            }
-
-            uint32_t palette[256] {};
-            if (pal) texture_palette(tex0, texa, palette);
-
-            bool pending = false;
-            uint32_t bpp = (psm == PSMT4) ? 4u : 8u;
-            if (pal && gs::texrep::may_replace_size(w, h, bpp)) {
-                bool dim_match = (rs.texrep_w == w && rs.texrep_h == h && rs.texrep_bpp == bpp);
-                if (dim_match && rs.texrep_state == 2 && rs.texrep_rgba_dec) {
-                    // Palette-independent RGBA replacement: no lock, palette hash or re-lookup.
-                    return keep(rs.texrep_rgba_dec);
-                }
-                if (!(dim_match && rs.texrep_state == 1)) {
-                    thread_local std::vector<uint8_t> scratch_idx;
-                    const uint8_t* idx_ptr = nullptr;
-                    bool need_idx = !dim_match || gs::texrep::has_regions_for(w, h, bpp) || gs::holiday::may_paint_size(w, h, bpp);
-                    if (need_idx) {
-                        if (psm == PSMT8 && vu->w == w) {
-                            idx_ptr = rs.bytes.data();
-                        } else {
-                            scratch_idx.resize(static_cast<size_t>(w) * h);
-                            if (psm == PSMT8) {
-                                for (uint32_t y = 0; y < h; y++)
-                                    std::memcpy(&scratch_idx[static_cast<size_t>(y) * w], &rs.bytes[static_cast<size_t>(y) * vu->w], w);
-                            } else {
-                                const uint8_t* src = rs.bytes.data();
-                                for (uint32_t y = 0; y < h; y++) {
-                                    size_t rn = static_cast<size_t>(y) * vu->w;
-                                    uint8_t* dst = &scratch_idx[static_cast<size_t>(y) * w];
-                                    for (uint32_t x = 0; x < w; x++) {
-                                        size_t nib = rn + x;
-                                        dst[x] = static_cast<uint8_t>((src[nib >> 1] >> ((nib & 1u) * 4)) & 0xFu);
-                                    }
-                                }
-                            }
-                            idx_ptr = scratch_idx.data();
-                        }
-                    }
-                    uint64_t tkey = 0;
-                    if (dim_match) {
-                        tkey = rs.texrep_key;
-                    } else {
-                        tkey = gs::texdump::key(bpp, w, h, idx_ptr);
-                        rs.texrep_w = w; rs.texrep_h = h; rs.texrep_bpp = bpp;
-                        rs.texrep_key = tkey;
-                        rs.texrep_state = 0;
-                        rs.texrep_rgba_dec.reset();
-                    }
-                    if (!gs::texrep::may_have_replacement(tkey, w, h, bpp)) {
-                        rs.texrep_state = 1;
-                    } else {
-                        int hd_scale = 1;
-                        uint64_t hd_id = 0;
-                        bool ignores_pal = false;
-                        auto hd = gs::texrep::lookup(tkey, w, h, bpp, idx_ptr, palette, &hd_scale, &hd_id, &pending, &ignores_pal);
-                        if (hd && hd_scale >= 1 && hd->size() >= static_cast<size_t>(w * hd_scale) * (h * hd_scale)) {
-                            auto dec = make_hd_decoded(hd_id, w * static_cast<uint32_t>(hd_scale), h * static_cast<uint32_t>(hd_scale), std::move(hd));
-                            if (ignores_pal) {
-                                rs.texrep_state = 2;
-                                rs.texrep_rgba_dec = dec;
-                            }
-                            return keep(dec);
-                        } else if (!pending) {
-                            rs.texrep_state = 1;
-                        }
-                    }
-                }
-            }
-
-            auto dec = std::make_shared<DecodedTexture>();
-            dec->width = w;
-            dec->height = h;
-            dec->rgba.resize(static_cast<size_t>(w) * h * 4);
-            decode_linear_pixels(psm, vu->w, w, h, rs.bytes.data(), palette, texa, reinterpret_cast<uint32_t*>(dec->rgba.data()));
-            dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
-            if (pending) {
-                g_pending_frame_cache.emplace(pkey, PendingTexture { dec, rs.texrep_key });
-                return remember_last(dec);
-            }
-            return keep(dec);
-        }
-    }
-
-    // Fallback path: materialize any pending virtual uploads overlapping this texture, then decode from g_vram.
-    vk_materialize_rect(psm, tbp, tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1);
-
-    constexpr uint64_t kTex0Mask = ((1ull << 34) - 1ull) | (((1ull << 24) - 1ull) << 37);
-    DecodedCacheKey key { tex0 & kTex0Mask, texa, compute_tex_page_sig(tex0, pal) };
-
-    g_dec_use_tick++;
-    if (auto it = g_dec_cache.find(key); it != g_dec_cache.end()) {
-        it->second.last_use = g_dec_use_tick;
-        return remember_last(it->second.tex);
-    }
-
-    uint64_t pkey = DecodedCacheKeyHash {}(key) ^ 0x50454E4400000001ull;
-    if (auto pit = g_pending_frame_cache.find(pkey); pit != g_pending_frame_cache.end()) {
-        return remember_last(pit->second.tex);
-    }
-
-    evict_lru_map(g_dec_cache, kMaxDecodedCacheEntries);
-
-    auto dec = std::make_shared<DecodedTexture>();
-    dec->width = w;
-    dec->height = h;
-    dec->rgba.resize(static_cast<size_t>(w) * h * 4);
-    decode_texture(tex0, texa, w, h, reinterpret_cast<uint32_t*>(dec->rgba.data()));
-
-    if (uint32_t bpp = (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4u : 8u; pal && gs::texrep::may_replace_size(w, h, bpp)) {
-        thread_local std::vector<uint8_t> idx;
-        idx.resize(static_cast<size_t>(w) * h);
-        for (uint32_t y = 0; y < h; y++)
-            for (uint32_t x = 0; x < w; x++)
-                idx[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>(read_pixel(psm, tbp, tbw, x, y));
-        uint32_t palette[256] {};
+    uint32_t palette[256];
+    if (paletted) {
         texture_palette(tex0, texa, palette);
-        int hd_scale = 1;
-        uint64_t hd_id = 0;
-        bool pending = false;
-        uint64_t tkey = gs::texdump::key(bpp, w, h, idx.data());
-        auto hd = gs::texrep::lookup(tkey, w, h, bpp, idx.data(), palette, &hd_scale, &hd_id, &pending);
-        if (hd && hd_scale >= 1 && hd->size() >= static_cast<size_t>(w * hd_scale) * (h * hd_scale)) {
-            auto hdec = make_hd_decoded(hd_id, w * static_cast<uint32_t>(hd_scale), h * static_cast<uint32_t>(hd_scale), std::move(hd));
-            g_dec_cache.emplace(key, DecodedCacheEntry { hdec, g_dec_use_tick });
-            note_cached(hdec);
-            return remember_last(hdec);
+    }
+    const bool dumping = paletted && gs::texdump::enabled();
+    const bool known = source && source->layout == layout;
+    const uint8_t* indices = nullptr;
+    gs::texrep::Replacement image;
+    const bool check_pack = paletted && (known ? source->may_replace : gs::texrep::may_replace_size(width, height, depth));
+    if (dumping || check_pack) {
+        if (known && !dumping) {
+            if (auto decoded = source->replacement.lock()) {
+                return keep(decoded);
+            }
         }
-        if (pending) {
-            dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
-            g_pending_frame_cache.emplace(pkey, PendingTexture { dec, tkey });
-            return remember_last(dec);
+        if (!known || dumping || gs::texrep::has_regions_for(width, height, depth) || gs::holiday::may_paint_size(width, height, depth)) {
+            indices = Read_Indices(tex0, width, height, source ? source->bytes.data() : nullptr, upload ? upload->w : 0);
+        }
+        const auto texture = known ? source->texture_key : gs::texdump::key(depth, width, height, indices);
+        if (dumping) {
+            gs::texdump::note(texture, tex0, width, height, indices, palette);
+        }
+        const bool candidate = known ? source->may_replace : gs::texrep::may_have_replacement(texture, width, height, depth);
+        if (source && !known) {
+            source->layout = layout;
+            source->texture_key = texture;
+            source->may_replace = candidate;
+            source->replacement.reset();
+        }
+        if (candidate) {
+            image = gs::texrep::lookup(texture, width, height, depth, indices, palette);
+            if (image.Pixels) {
+                const bool reusable = image.IgnoresPalette;
+                auto decoded = Decode_Replacement(width, height, std::move(image));
+                if (source && reusable) {
+                    source->replacement = decoded;
+                }
+                return keep(decoded);
+            }
         }
     }
 
-    dec->content_hash = hash_rgba(dec->rgba.data(), dec->rgba.size());
-    g_dec_cache.emplace(key, DecodedCacheEntry { dec, g_dec_use_tick });
-    return remember_last(dec);
+    auto decoded = std::make_shared<DecodedTexture>();
+    decoded->width = width;
+    decoded->height = height;
+    decoded->rgba.resize(width * height * 4);
+    auto* pixels = reinterpret_cast<uint32_t*>(decoded->rgba.data());
+    if (indices) {
+        Decode_Linear(PSMT8, width, width, height, indices, palette, texa, pixels);
+    }
+    else if (source) {
+        Decode_Linear(psm, upload->w, width, height, source->bytes.data(), palette, texa, pixels);
+    }
+    else {
+        decode_texture_with(tex0, texa, width, height, palette, pixels);
+    }
+    decoded->content_hash = Content_Hash(decoded->rgba.data(), decoded->rgba.size());
+    if (image.Pending) {
+        g_pending_frame_cache.emplace(key, PendingTexture{ decoded, image.Id });
+        return g_last_tex = std::move(decoded);
+    }
+    return keep(decoded);
 }
 
 void record_camera(RenderFrame& f, const void* cam_id, const float wv[4][4], const float vs[4][4])
@@ -1452,30 +1353,7 @@ void PC_VkBeginFrame(int screenW, int screenH, unsigned int clearRgba)
     if (!render::g_build_frame) render::g_build_frame = render::acquire_build_frame();
     auto& f = *render::g_build_frame;
     f.clear();
-    static uint64_t s_last_texrep_gen = 0;
-    if (uint64_t gen = gs::texrep::ready_generation(); gen != s_last_texrep_gen) {
-        s_last_texrep_gen = gen;
-        // Only the textures whose own replacement is ready are looked up again (clearing them all
-        // on every finished PNG decoded the rest again, about K*K/2 times for K waiting).
-        auto& pend = render::g_pending_frame_cache;
-        if (!pend.empty()) {
-            std::unordered_map<uint64_t, bool> ready; // (asked once per key: ready() forgets the wait)
-            for (const auto& [k, p] : pend) {
-                ready.emplace(p.texrep_key, false);
-            }
-            bool any = false;
-            for (auto& [key, r] : ready) {
-                r = gs::texrep::ready(key);
-                any = any || r;
-            }
-            if (any) {
-                for (auto it = pend.begin(); it != pend.end();) {
-                    it = ready[it->second.texrep_key] ? pend.erase(it) : std::next(it);
-                }
-                render::g_last_tex.reset();
-            }
-        }
-    }
+    render::Refresh_Pending_Textures();
     f.screen_w = screenW > 0 ? screenW : 512;
     f.screen_h = screenH > 0 ? screenH : 448;
     f.clear_rgba = clearRgba;

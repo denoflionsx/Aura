@@ -101,29 +101,6 @@ void clut_state_set(const ClutState& s)
     g_clut_hash = s.hash;
 }
 
-int transfer_bpp(uint32_t psm)
-{
-    switch (psm) {
-    case PSMCT24:
-    case PSMZ24:
-        return 24;
-    case PSMCT16:
-    case PSMCT16S:
-    case PSMZ16:
-    case PSMZ16S:
-        return 16;
-    case PSMT8:
-    case PSMT8H:
-        return 8;
-    case PSMT4:
-    case PSMT4HL:
-    case PSMT4HH:
-        return 4;
-    default:
-        return 32;
-    }
-}
-
 bool is_16bit(uint32_t psm)
 {
     return transfer_bpp(psm) == 16;
@@ -417,11 +394,7 @@ void write_row32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, const uint32_
 template <uint32_t Psm>
 void transfer_run(Transfer& t, const uint32_t* words, size_t count)
 {
-    constexpr int bpp = Psm == PSMCT24 || Psm == PSMZ24 ? 24
-        : (Psm == PSMCT16 || Psm == PSMCT16S || Psm == PSMZ16 || Psm == PSMZ16S) ? 16
-        : (Psm == PSMT8 || Psm == PSMT8H) ? 8
-        : (Psm == PSMT4 || Psm == PSMT4HL || Psm == PSMT4HH) ? 4
-        : 32;
+    constexpr int bpp = transfer_bpp(Psm);
     if constexpr (Psm == PSMT8 || Psm == PSMCT32) {
         // Whole pixels per word: copy row runs (no partial pixel is ever buffered).
         if (t.nbits == 0 && t.x0 + t.w <= 2048) {
@@ -530,30 +503,147 @@ size_t upload_words(uint64_t bitbltbuf, uint64_t trxreg)
     return (static_cast<size_t>(t.w) * t.h * static_cast<size_t>(t.bpp) + 31) / 32;
 }
 
+// A PSMT8 column interleaves rows 0/2 and 1/3. byte8 accounts for the alternating 32-byte swap.
+static void Upload_Columns_8(const Transfer& transfer, const uint8_t* source)
+{
+    using Row = uint8_t __attribute__((ext_vector_type(16)));
+    auto store = [](uint32_t address, Row packed) {
+        auto* destination = reinterpret_cast<uint8_t*>(g_vram) + address;
+        std::memcpy(destination, &packed, 8);
+        std::memcpy(destination + 16, reinterpret_cast<const uint8_t*>(&packed) + 8, 8);
+    };
+    for (uint32_t y = 0; y < transfer.h; y += 4) {
+        for (uint32_t x = 0; x < transfer.w; x += 16) {
+            const auto base = byte8(transfer.bp, transfer.bw, transfer.x0 + x, (transfer.y0 + y) & 2047);
+            for (uint32_t pair = 0; pair < 2; ++pair) {
+                const auto* row = source + (y + pair) * transfer.w + x;
+                Row upper, lower;
+                std::memcpy(&upper, row, 16);
+                std::memcpy(&lower, row + 2 * transfer.w, 16);
+                const auto address = base + pair * 8;
+                store(address, __builtin_shufflevector(upper, lower, 0, 20, 8, 28, 1, 21, 9, 29, 2, 22, 10, 30, 3, 23, 11, 31));
+                store(address ^ 32u, __builtin_shufflevector(upper, lower, 4, 16, 12, 24, 5, 17, 13, 25, 6, 18, 14, 26, 7, 19, 15, 27));
+            }
+        }
+    }
+}
+
 void upload_apply(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint32_t* words, size_t count)
 {
     Transfer t = make_upload(bitbltbuf, trxpos, trxreg);
+    if (t.psm == PSMT8 && t.active && (t.x0 | t.w) % 16 == 0 && (t.y0 | t.h) % 4 == 0 && t.x0 + t.w <= 2048 && count >= t.w * t.h / 4) {
+        Upload_Columns_8(t, reinterpret_cast<const uint8_t*>(words));
+        return;
+    }
     transfer_run_any(t, words, count);
+}
+
+void Decode_Linear(uint32_t psm, uint32_t stride, uint32_t width, uint32_t height, const uint8_t* source, const uint32_t* palette, uint64_t texa, uint32_t* pixels)
+{
+    if (stride == width) {
+        width *= height;
+        height = 1;
+    }
+    const auto depth = Palette_Depth(psm);
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint32_t offset = y * stride;
+        if (depth == 8) {
+            const auto* row = source + offset;
+            for (uint32_t x = 0; x < width; ++x) {
+                pixels[x] = palette[row[x]];
+            }
+        }
+        else if (depth == 4) {
+            uint32_t x = 0;
+            if (offset & 1) {
+                pixels[x++] = palette[source[offset >> 1] >> 4];
+            }
+            for (; x + 1 < width; x += 2) {
+                const auto pair = source[(offset + x) >> 1];
+                pixels[x] = palette[pair & 15];
+                pixels[x + 1] = palette[pair >> 4];
+            }
+            if (x < width) {
+                pixels[x] = palette[source[(offset + x) >> 1] & 15];
+            }
+        }
+        else if (psm == PSMCT32) {
+            std::memcpy(pixels, source + offset * 4, width * 4);
+        }
+        else {
+            const auto* row = reinterpret_cast<const uint16_t*>(source) + offset;
+            for (uint32_t x = 0; x < width; ++x) {
+                pixels[x] = expand16(row[x], texa);
+            }
+        }
+        pixels += width;
+    }
+}
+
+const uint8_t* Unpack_Indices(const uint8_t* source, uint32_t width, uint32_t height, uint32_t stride, uint32_t bits, std::vector<uint8_t>& scratch)
+{
+    if (bits == 8 && stride == width) {
+        return source;
+    }
+    scratch.resize(width * height);
+    for (uint32_t y = 0; y < height; ++y) {
+        auto* row = scratch.data() + y * width;
+        if (bits == 8) {
+            std::memcpy(row, source + y * stride, width);
+        }
+        else {
+            for (uint32_t x = 0; x < width; ++x) {
+                const uint32_t index = y * stride + x;
+                row[x] = (source[index >> 1] >> ((index & 1) * 4)) & 15;
+            }
+        }
+    }
+    return scratch.data();
+}
+
+// Decode each 16-texel span with one block lookup.
+template <class Store>
+static void Read_T8(uint32_t bp, uint32_t bw, uint32_t width, uint32_t height, Store store)
+{
+    const auto* bytes = reinterpret_cast<const uint8_t*>(g_vram);
+    for (uint32_t y = 0; y < height; ++y) {
+        const auto* column = kCol.c8[y & 15];
+        for (uint32_t x = 0; x < width; x += 16) {
+            const auto base = block8_base(bp, bw, x & 2047, y & 2047);
+            for (uint32_t index = 0; index < std::min(16u, width - x); ++index) {
+                store(bytes[(base + column[index]) & (kVramBytes - 1)]);
+            }
+        }
+    }
+}
+
+const uint8_t* Read_Indices(uint64_t tex0, uint32_t width, uint32_t height, const uint8_t* source, uint32_t stride)
+{
+    thread_local std::vector<uint8_t> indices;
+    const auto psm = static_cast<uint32_t>(bits(tex0, 20, 6));
+    if (source) {
+        return Unpack_Indices(source, width, height, stride, Palette_Depth(psm), indices);
+    }
+    const auto base = static_cast<uint32_t>(bits(tex0, 0, 14));
+    const auto buffer_width = static_cast<uint32_t>(bits(tex0, 14, 6));
+    indices.resize(width * height);
+    auto* out = indices.data();
+    if (psm == PSMT8) {
+        Read_T8(base, buffer_width, width, height, [&](uint8_t index) { *out++ = index; });
+    }
+    else {
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                *out++ = static_cast<uint8_t>(read_pixel(psm, base, buffer_width, x, y));
+            }
+        }
+    }
+    return indices.data();
 }
 
 template <uint32_t Psm>
 void decode_run(uint32_t tbp, uint32_t tbw, uint32_t w, uint32_t h, const uint32_t* palette, uint64_t texa, uint32_t* out)
 {
-    if constexpr (Psm == PSMT8) {
-        if (w <= 2048) {
-            const uint8_t* mem8 = reinterpret_cast<const uint8_t*>(g_vram);
-            for (uint32_t y = 0; y < h; y++) {
-                const uint8_t* col = kCol.c8[y & 15];
-                for (uint32_t x = 0; x < w;) {
-                    uint32_t base = block8_base(tbp, tbw, x, y & 2047);
-                    for (uint32_t k = x & 15; k < 16 && x < w; k++, x++) {
-                        *out++ = palette[mem8[(base + col[k]) & (kVramBytes - 1)]];
-                    }
-                }
-            }
-            return;
-        }
-    }
     for (uint32_t y = 0; y < h; y++) {
         for (uint32_t x = 0; x < w; x++) {
             uint32_t raw = read_pixel_in(g_vram, Psm, tbp, tbw, x & 2047, y & 2047);
@@ -578,11 +668,9 @@ void decode_run(uint32_t tbp, uint32_t tbw, uint32_t w, uint32_t h, const uint32
 
 void texture_palette(uint64_t tex0, uint64_t texa, uint32_t* palette)
 {
-    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
-    bool t4 = psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH;
-    if (t4 || psm == PSMT8 || psm == PSMT8H) {
-        for (uint32_t i = 0; i < (t4 ? 16u : 256u); i++) {
-            palette[i] = clut_lookup(tex0, i, texa);
+    if (const auto depth = Palette_Depth(bits(tex0, 20, 6))) {
+        for (uint32_t index = 0; index < (1u << depth); ++index) {
+            palette[index] = clut_lookup(tex0, index, texa);
         }
     }
 }
@@ -604,7 +692,7 @@ void decode_texture_with(uint64_t tex0, uint64_t texa, uint32_t w, uint32_t h, c
     case PSMCT24: decode_run<PSMCT24>(tbp, tbw, w, h, palette, texa, out); break;
     case PSMCT16: decode_run<PSMCT16>(tbp, tbw, w, h, palette, texa, out); break;
     case PSMCT16S: decode_run<PSMCT16S>(tbp, tbw, w, h, palette, texa, out); break;
-    case PSMT8: decode_run<PSMT8>(tbp, tbw, w, h, palette, texa, out); break;
+    case PSMT8: Read_T8(tbp, tbw, w, h, [&](uint8_t index) { *out++ = palette[index]; }); break;
     case PSMT4: decode_run<PSMT4>(tbp, tbw, w, h, palette, texa, out); break;
     case PSMT8H: decode_run<PSMT8H>(tbp, tbw, w, h, palette, texa, out); break;
     case PSMT4HL: decode_run<PSMT4HL>(tbp, tbw, w, h, palette, texa, out); break;
@@ -646,11 +734,12 @@ void clut_load_impl(uint64_t tex0, uint64_t texclut, ReadFn&& read_pixel)
     uint32_t csm = static_cast<uint32_t>(bits(tex0, 55, 1));
     uint32_t csa = static_cast<uint32_t>(bits(tex0, 56, 5));
     uint32_t cld = static_cast<uint32_t>(bits(tex0, 61, 3));
-    bool t8 = psm == PSMT8 || psm == PSMT8H;
-    bool t4 = psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH;
-    if (!t8 && !t4) {
+    const auto depth = Palette_Depth(psm);
+    if (!depth) {
         return;
     }
+    const bool t8 = depth == 8;
+    const uint32_t count = 1u << depth;
     switch (cld) {
     case 0:
         return;
@@ -686,39 +775,32 @@ void clut_load_impl(uint64_t tex0, uint64_t texclut, ReadFn&& read_pixel)
         uint32_t cbw = static_cast<uint32_t>(bits(texclut, 0, 6));
         uint32_t cou = static_cast<uint32_t>(bits(texclut, 6, 6)) * 16;
         uint32_t cov = static_cast<uint32_t>(bits(texclut, 12, 10));
-        uint32_t n = t8 ? 256 : 16;
         uint32_t fmt = cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
-        for (uint32_t i = 0; i < n; i++) {
+        for (uint32_t i = 0; i < count; i++) {
             g_clut[(csa * 16 + i) & 511] = static_cast<uint16_t>(read_pixel(fmt, cbp, cbw, (cou + i) & 2047, cov & 2047));
         }
         rehash_clut();
         return;
     }
-    // CSM1: 256 entries as a 16x16 image (entries 8-15 and 16-23 of each 32 swapped),
-    // 16 entries as 8x2, in a buffer one 64-pixel unit wide.
-    uint32_t n = t8 ? 256 : 16;
-    bool c32 = cpsm == PSMCT32 || cpsm == PSMCT24;
-    for (uint32_t i = 0; i < n; i++) {
-        uint32_t x;
-        uint32_t y;
-        if (t8) {
-            uint32_t j = (i & ~0x18u) | ((i & 0x08) << 1) | ((i & 0x10) >> 1);
-            x = j & 15;
-            y = j >> 4;
-        }
-        else {
-            x = i & 7;
-            y = i >> 3;
-        }
+    // Each 16-color CSM1 group is an 8x2 column, ordered left then right.
+    const bool c32 = cpsm == PSMCT32 || cpsm == PSMCT24;
+    for (uint32_t group = 0; group < count; group += 16) {
+        const uint32_t x = (group & 16) / 2;
+        const uint32_t y = (group / 32) * 2;
         if (c32) {
-            uint32_t v = read_pixel(PSMCT32, cbp, 1, x, y);
-            uint32_t slot = t8 ? i : ((csa & 15) * 16 + i);
-            g_clut[slot & 255] = static_cast<uint16_t>(v);
-            g_clut[(slot & 255) + 256] = static_cast<uint16_t>(v >> 16);
+            const auto slot = t8 ? group : (csa & 15) * 16;
+            for (uint32_t entry = 0; entry < 16; ++entry) {
+                const auto color = read_pixel(PSMCT32, cbp, 1, x + (entry & 7), y + (entry >> 3));
+                g_clut[slot + entry] = static_cast<uint16_t>(color);
+                g_clut[slot + entry + 256] = static_cast<uint16_t>(color >> 16);
+            }
         }
         else {
-            uint32_t v = read_pixel(cpsm == PSMCT16S ? PSMCT16S : PSMCT16, cbp, 1, x, y);
-            g_clut[(csa * 16 + i) & 511] = static_cast<uint16_t>(v);
+            const auto slot = (csa * 16 + group) & 511;
+            const auto format = cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
+            for (uint32_t entry = 0; entry < 16; ++entry) {
+                g_clut[slot + entry] = static_cast<uint16_t>(read_pixel(format, cbp, 1, x + (entry & 7), y + (entry >> 3)));
+            }
         }
     }
     rehash_clut();
@@ -752,12 +834,12 @@ uint32_t clut_lookup(uint64_t tex0, uint32_t index, uint64_t texa)
     uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
     uint32_t cpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
     uint32_t csa = static_cast<uint32_t>(bits(tex0, 56, 5));
-    bool t4 = psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH;
+    const bool t4 = Palette_Depth(psm) == 4;
     if (cpsm == PSMCT32 || cpsm == PSMCT24) {
         uint32_t slot = (t4 ? (csa & 15) * 16 + index : index) & 255;
         return g_clut[slot] | (static_cast<uint32_t>(g_clut[slot + 256]) << 16);
     }
-    uint32_t slot = (t4 ? csa * 16 + index : csa * 16 + index) & 511;
+    uint32_t slot = (csa * 16 + index) & 511;
     return expand16(g_clut[slot], texa);
 }
 

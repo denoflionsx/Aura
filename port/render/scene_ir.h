@@ -6,6 +6,10 @@
 #include <memory>
 #include <vector>
 
+namespace gs::texrep {
+struct SurfaceMap;
+}
+
 namespace render {
 
 struct DecodedTexture {
@@ -13,6 +17,8 @@ struct DecodedTexture {
     uint32_t width = 0, height = 0;
     std::vector<uint8_t> rgba; // width * height * 4 (PS2 0..128 alpha preserved)
     std::shared_ptr<const std::vector<uint32_t>> rgba_shared; // a texture pack's pixels, shared with it (rgba stays empty)
+    std::shared_ptr<const std::vector<uint8_t>> Toon;
+    std::shared_ptr<const gs::texrep::SurfaceMap> Surface;
 
     const uint8_t* pixels() const
     {

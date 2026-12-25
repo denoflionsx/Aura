@@ -6,9 +6,9 @@ A texture pack replaces the game's textures with larger ones, up to 8× their si
 
 ## How a texture is named
 
-Each texture is named by a **key**: a 64-bit hash of its pixels' palette indices, its size and its depth, but not its palette. So a texture is the same one whatever palette it's drawn with: one replacement covers every recolour of it.
+`textures/<texture>-<palette>.png` replaces one colourway. `textures/<texture>.png` covers all palettes and remains compatible with older packs. An exact pair wins over the general file. The later mod wins for the same path.
 
-A replacement is `textures/<key>.png`, the original's size times a whole number up to 8, on both sides.
+Each key is 16 hex digits. The texture key covers indices, size and depth. The palette key covers all 16 or 256 RGBA entries in index order, including transparency. Copy the filename from a dump before painting.
 
 ## Making replacements
 
@@ -16,25 +16,41 @@ A replacement is `textures/<key>.png`, the original's size times a whole number 
 
 | Command | What it writes |
 |---|---|
-| `imoq --dump-textures [DIR]` | Every paletted texture the game draws while you play, once each, as an indexed PNG named by its key (default `texture-dump` beside the game). `IMOQ_TEX_DUMP` does the same. |
-| `imoq --dump-all-textures [DIR]` | Every paletted texture in the game's model files, including your mods', without playing (about 3400 textures, 70 MB, in seconds). |
+| `imoq --dump-textures [DIR]` | Indexed PNGs of pairs seen in play, including generated palettes and pages. `runtime.tsv` records new files, GS addresses and frames. `IMOQ_TEX_DUMP` also selects the folder. |
+| `imoq --dump-all-textures [DIR]` | Static pairs from mounted DATA and cutscenes, including alternate palettes and mods. `index.tsv` lists each pair once. `bindings.tsv` lists every source, texture and palette name. |
 
-Both write `index.tsv`, listing each texture's size and format. The second also lists the file and texture name it came from (`spc/CBU1BODY.CCS TEX_cbu1body`). Some textures are stored upside down, as the game holds them (the area names' lettering).
+Both default to `texture-dump` beside the game and keep existing PNGs. Some images are upside down in memory. Keep that orientation.
 
 ### 2. Paint or upscale
 
-Edit the PNG at a larger size: 2×, 4× or 8× the original on both sides. Two kinds of PNG work:
+Use the original size or the same integer scale up to 8× on both axes. Save without interlacing.
 
 - **Indexed PNGs** (8 bits or fewer per pixel) are drawn through the palette the game draws the texture with. Their own palette is ignored, so the game's recolours and palette animations keep working.
 - **Colour PNGs** (RGB, RGBA, grey) are drawn as they are. Alpha 255 is fully opaque.
+
+For changing palettes, use an **indexed** `<texture>.png` as the fallback. Keep equal-looking indices distinct if they animate separately. Add full-colour pairs for any fixed looks. Unmatched palettes use the live game texture when there is no fallback. A full-colour fallback intentionally fixes every remaining look to one image.
+
+#### Toon materials
+
+For toon actors, add an optional `<texture>-<palette>.surface.png` beside the colour PNG. Use `<texture>.surface.png` for a general replacement. The two files can use different integer scales. Keep the same orientation and UV layout.
+
+Save as linear 8-bit RGBA with straight alpha. Red selects skin and green selects hair. Alpha shifts the cel boundary. Use 128 for neutral, lower for a crease and higher to lift a cheek into the light. Opacity comes from the colour PNG.
+
+Keep reflections out of the colour PNG. Blue controls the response to light.
+
+- On clothing and equipment, use 0 for matte cloth, 177 for a broad metal reflection, 210 for a narrow band across a plate and 254 for a streak along the UV island's V axis.
+- On hair, vary the grooves around 120 to break up the character's highlight.
+- On skin, leave blue near zero. To place an eye catchlight, paint a small convex dome in the iris, from 255 at its centre to 0 at its edge.
+
+Keep red and green at a combined 255 or below for ordinary surfaces. Any excess makes the pixel emit its painted colour into the scene before bloom. Use `(255, 255, 0, 128)` for full emission without gloss.
 
 ### 3. Put them in a mod
 
 ```
 mods/my-pack/
   textures/
-    0123456789abcdef.png
-    ...
+    97635f397b58d427.png
+    97635f397b58d427-56ea993044a4244d.png
 ```
 
 Turn the mod on in the Mods window and start the game.
@@ -43,11 +59,9 @@ Turn the mod on in the Mods window and start the game.
 
 `tools/make_texture_pack.sh DUMP OUT.zip [--model M] [--rgba] [--work DIR] [--gpu N]` makes a pack from a dump with the Real-ESRGAN upscaler:
 
-1. It writes each dumped texture through its palette, padded so edges and tiling come out right, with its transparency as an image of its own.
-2. The upscaler makes it 4× larger.
-3. It cuts the result back and maps it onto the texture's own palette, so recolours still work (`--rgba` keeps full colour instead).
+The default upscales one image per texture and maps each pixel to a nearby source index. `--rgba` processes every pair separately, keeping full colour. When calling `imoq_texpack` directly, use `--rgba` on both `prepare` and `finish`. RGB and alpha are padded and upscaled separately.
 
-Upscaled images are kept in the work folder (by default beside `OUT.zip`), and only textures whose input changed are upscaled again. A whole dump took 17 minutes on a laptop GPU and made a 628 MB pack.
+Upscaled images are kept in the work folder (by default beside `OUT.zip`), and only textures whose input changed are upscaled again.
 
 ## Region replacements
 
@@ -61,11 +75,11 @@ The key is that of the rectangle's own indices. `tools/texture_region.py DUMP.pn
 
 ## Memory and speed
 
-- PNGs are decoded on worker threads the first time a texture is seen. The game's own texture shows until the replacement is ready.
-- Decoded images are kept within 512 MB, and the coloured copies made from them for each palette within 384 MB. The least recently used are dropped and decoded again when needed.
+- Materials queue matching pairs and surface maps on first binding. Workers decode the remaining PNGs on demand. The game draws its own texture until the replacement is ready.
+- The cache holds up to 512 MiB of decoded images and 384 MiB of palette expansions. It discards the least recently used first.
 - Each replacement gets mip levels, so it doesn't shimmer when it's drawn small.
 - `IMOQ_TEX_REPLACE=0` turns packs off.
-- Aura's logo is drawn over a pack's title logo too, unless **Title logo** in PC Settings is on Original.
+- Aura's logo is drawn over a pack's title logo too, unless **Aura Settings → System → Title logo** is on Original.
 
 ## See also
 

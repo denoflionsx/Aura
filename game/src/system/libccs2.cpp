@@ -110,24 +110,6 @@ struct alignas(16) HitDecodeWork {
     float zmax;
 };
 
-struct ClutDecodeWork {
-    ccBltData* bltData;
-    ccClutChunkDesc desc;
-    unsigned short w;
-    unsigned short h;
-    unsigned int dataSize;
-    unsigned int* dataAdrs;
-};
-
-struct TexDecodeWork {
-    ccTexChunkDesc desc;
-    ccBltData* bltData;
-    u_long128* dataAdrs;
-    unsigned int dataSize;
-    unsigned short w;
-    unsigned short h;
-};
-
 struct MorpherFrameWork {
     CCSTRM_FSET_MORPHER f;
     CCSTRM_FSET_MORPHER_TBL t;
@@ -266,11 +248,6 @@ void ccSetHitData(HIT_POLYGON* hit, sceVu0FVECTOR* vt, int, unsigned int attlibu
     sceVu0Normalize(hit->dv3, hit->dv3);
 
     hit->d = -1.0f * sceVu0InnerProduct(hit->nv, hit->vp1);
-}
-
-static inline u_long128* TextureDataOf(ccTexChunk* chunk, int j)
-{
-    return chunk->bltData ? chunk->bltData[j].dataAdrs : 0;
 }
 
 static inline void* SubstOf(ccStream* stream, unsigned int id)
@@ -1854,237 +1831,120 @@ void ccStream::Decode_DummyPosRot()
     }
 }
 
-// 8-bit GS CLUTs swap the middle two groups of 8 per 32 colours
-static unsigned char clut256Tbl[256] = {
-    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x18, 0x19,
-    0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x28, 0x29, 0x2A, 0x2B,
-    0x2C, 0x2D, 0x2E, 0x2F, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
-    0x56, 0x57, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67,
-    0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F, 0x80, 0x81,
-    0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8D, 0x8E, 0x8F, 0x98, 0x99, 0x9A, 0x9B,
-    0x9C, 0x9D, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xB0, 0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD,
-    0xAE, 0xAF, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7,
-    0xC8, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF, 0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xF0, 0xF1,
-    0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF,
-};
+static void Resolve_Texture_Position(ccBuffPos& position, unsigned short& flags, ccBuffPos fallback)
+{
+    if (position.x < 0x300) {
+        position = fallback;
+    }
+    // The upper pages are shared with streamed textures and offscreen targets.
+    if (position.x >= 0x380) {
+        flags |= 1;
+    }
+}
+
+static void Finish_Texture(ccStream& stream, auto* chunk, u16 flags, ccChunkIndex* group, int levels = 1)
+{
+    if (!(flags & 1) && chunk->bltData) {
+        auto* data = chunk->bltData;
+        PC_ArtPatch(&stream, stream.ccsName, chunk->index - stream.chunkIndex, data->dataAdrs, data->dataSize * 16, true);
+        for (int level = 0; level < levels; ++level) {
+            data[level].LoadData();
+        }
+        chunk->DelBltData();
+    }
+    chunk->flag = flags;
+    if (group && group->name[0]) {
+        chunk->AddBltGrp(group);
+    }
+}
 
 void ccStream::Decode_Clut()
 {
-    ClutDecodeWork s[1];
-    ccChunkIndex* bltIndex;
-    unsigned int i;
-    int f;
-    unsigned int d;
-    unsigned int alpha;
-    ccChunkIndex* index;
-    ccClutChunk* chunk;
-
-    bltIndex = 0;
-
-    s->desc.pos.x = s->desc.pos.y = 0;
-
-    index = GetChunkIndex(readBuff->ReadU32());
-    if (version >= 0x92) {
-        bltIndex = &chunkIndex[readBuff->ReadU32()];
-    }
-
-    if (version >= 0x90) {
-        s->desc.flag = readBuff->ReadU8();
-        s->desc.cpsm = readBuff->ReadU8();
-        readBuff->ReadU8();
-        readBuff->ReadU8();
-        s->desc.pos.x = readBuff->ReadU16();
-        s->desc.pos.y = readBuff->ReadU16();
-        s->dataSize = readBuff->ReadU32();
-    }
-    if (s->dataSize > 16) {
-        s->desc.psm = 0x13;
-        s->w = 16;
-        s->h = 16;
-    }
-    else {
-        s->desc.psm = 0x14;
-        s->w = 8;
-        s->h = 2;
-    }
-
-    f = 0;
-
-    if (!(s->desc.pos.x | s->desc.pos.y)) {
-        f = 1;
-    }
-    else if (s->desc.pos.x < 0x300) {
-        f = 1;
-    }
-
-    if (f) {
-        s->desc.pos.x = 0x380;
-        s->desc.pos.y = 0x3E0;
-        s->desc.flag |= 1;
-    }
-
-    if (index->chunk) {
-        for (i = 0; i < s->dataSize; i++) {
-            readBuff->ReadU32();
-        }
-
+    auto* index = GetChunkIndex(readBuff->ReadU32());
+    auto* group = version >= 0x92 ? GetChunkIndex(readBuff->ReadU32()) : nullptr;
+    ccClutChunkDesc palette {};
+    palette.flag = readBuff->ReadU8();
+    palette.cpsm = readBuff->ReadU8();
+    readBuff->ReadU16();
+    palette.pos.x = readBuff->ReadS16();
+    palette.pos.y = readBuff->ReadS16();
+    const u32 count = readBuff->ReadU32();
+    if (index->chunk || count > 256) {
+        readBuff->ReadStruct(nullptr, count * sizeof(u32));
         return;
     }
 
-    chunk = new ccClutChunk(index, &s->desc);
-
+    palette.psm = count > 16 ? PSMT8 : PSMT4;
+    Resolve_Texture_Position(palette.pos, palette.flag, { 0x380, 0x3E0 });
+    auto* chunk = new ccClutChunk(index, &palette);
     chunk->next = clutChunkRoot;
     clutChunkRoot = chunk;
-
     index->Set_Chunk(chunk);
     index->ccstag = 0x400;
-    alpha = 0;
 
-    s->dataAdrs = chunk->bltData ? (unsigned int*)chunk->bltData->dataAdrs : 0;
-    if (s->desc.psm == 0x13) {
-        for (i = 0; i < s->dataSize; i++) {
-            d = readBuff->ReadU32();
-            s->dataAdrs[clut256Tbl[i]] = d;
-            alpha |= d & 0xFF000000;
+    auto* colors = reinterpret_cast<u32*>(chunk->bltData->dataAdrs);
+    const u32 capacity = chunk->bltData->dataSize * 4;
+    u32 alpha = 0;
+    for (u32 entry = 0; entry < count; ++entry) {
+        const u32 color = readBuff->ReadU32();
+        const u32 slot = palette.psm == PSMT8 ? PC_PaletteSlot(entry) : entry;
+        if (slot < capacity) {
+            colors[slot] = color;
         }
+        alpha |= color;
     }
-    else {
-        for (i = 0; i < s->dataSize; i++) {
-            d = readBuff->ReadU32();
-            s->dataAdrs[i] = d;
-            alpha |= d & 0xFF000000;
-        }
+    if (alpha & 0x7F000000) {
+        palette.flag |= 4;
     }
-    s->desc.flag |= (alpha & 0x7F000000) == 0 ? 0 : 4;
-
-    if (!(s->desc.flag & 1)) {
-        PC_ArtPatch(this, ccsName, index - chunkIndex, chunk->bltData->dataAdrs, chunk->bltData->dataSize * 16, true);
-        chunk->bltData->LoadData();
-
-        chunk->DelBltData();
-    }
-    chunk->flag = s->desc.flag;
-
-    if (bltIndex && bltIndex->name[0]) {
-        chunk->AddBltGrp(bltIndex);
-    }
+    Finish_Texture(*this, chunk, palette.flag, group);
 }
 
 void ccStream::Decode_Texture()
 {
-    TexDecodeWork s[1];
-    ccChunkIndex* bltIndex;
-    unsigned int i;
-    unsigned short w;
-    unsigned short h;
-    unsigned int dataSize;
-    unsigned int alpha;
-    int j;
-    unsigned int size;
-    unsigned int* dp;
-    int f;
-    static const short warnPos[4][2] = { { 0x380, 0 }, { 0x3C0, 0 }, { 0x3C0, 0x200 }, { 0x3C0, 0x300 } };
-    ccChunkIndex* index;
-    ccChunkIndex* clutIndex;
-    ccTexChunk* chunk;
+    static constexpr ccBuffPos fallback[] = { { 0x380, 0 }, { 0x3C0, 0 }, { 0x3C0, 0x200 }, { 0x3C0, 0x300 } };
+    auto* index = GetChunkIndex(readBuff->ReadU32());
+    auto* palette = GetChunkIndex(readBuff->ReadU32());
+    auto* group = version >= 0x92 ? GetChunkIndex(readBuff->ReadU32()) : nullptr;
+    ccTexChunkDesc texture {};
+    texture.flag = readBuff->ReadU8();
+    texture.psm = readBuff->ReadU8();
+    texture.mipmap = readBuff->ReadU8();
+    texture.aref = readBuff->ReadU8();
+    texture.tw = readBuff->ReadU8();
+    texture.th = readBuff->ReadU8();
+    readBuff->ReadPadding(4);
 
-    bltIndex = 0;
-    index = GetChunkIndex(readBuff->ReadU32());
-    clutIndex = GetChunkIndex(readBuff->ReadU32());
-    if (version >= 0x92) {
-        bltIndex = &chunkIndex[(readBuff->ReadU32())];
+    ccTexChunk* chunk = nullptr;
+    if (!index->chunk && texture.mipmap < std::size(texture.pos)) {
+        chunk = new ccTexChunk(index, palette, &texture);
+        chunk->next = texChunkRoot;
+        texChunkRoot = chunk;
+        index->Set_Chunk(chunk);
+        index->ccstag = 0x300;
+    }
+    for (int level = 0; level <= texture.mipmap; ++level) {
+        ccBuffPos position { readBuff->ReadS16(), readBuff->ReadS16() };
+        const u32 words = readBuff->ReadU32();
+        if (chunk) {
+            Resolve_Texture_Position(position, texture.flag, fallback[level]);
+            texture.pos[level] = position;
+        }
+        if (!chunk || !chunk->bltData) {
+            readBuff->ReadStruct(nullptr, words * sizeof(u32));
+            continue;
+        }
+        auto& data = chunk->bltData[level];
+        const u32 used = std::min(words, data.dataSize * 4);
+        readBuff->ReadStruct(data.dataAdrs, used * sizeof(u32));
+        if (words > used) {
+            readBuff->ReadStruct(nullptr, (words - used) * sizeof(u32));
+        }
+        PC_VkInvalidateTex(&data);
     }
 
-    s->desc.flag = readBuff->ReadU8();
-    s->desc.psm = readBuff->ReadU8();
-    if (version >= 0x90) {
-        s->desc.mipmap = readBuff->ReadU8();
-        s->desc.aref = readBuff->ReadU8();
-        s->desc.tw = readBuff->ReadU8();
-        s->desc.th = readBuff->ReadU8();
-        readBuff->ReadPadding(4);
-    }
-
-    w = 1 << s->desc.tw;
-    h = 1 << s->desc.th;
-    s->dataSize = 0;
-    for (i = 0; i <= s->desc.mipmap; i++) {
-        s->desc.pos[i].x = 0;
-        s->desc.pos[i].y = 0;
-        dataSize = ccGetTexTransSize(s->desc.psm, w, h) * 4;
-        s->dataSize += dataSize;
-    }
-
-    if (index->chunk) {
-        for (i = 0; i < s->dataSize; i++) {
-            readBuff->ReadU32();
-        }
-
-        return;
-    }
-
-    chunk = new ccTexChunk(index, clutIndex, &s->desc);
-    chunk->next = texChunkRoot;
-    texChunkRoot = chunk;
-    index->Set_Chunk(chunk);
-    index->ccstag = 0x300;
-    alpha = 0;
-    for (j = 0; j <= s->desc.mipmap; j++) {
-        dp = reinterpret_cast<unsigned int*>(TextureDataOf(chunk, j));
-        s->desc.pos[j].x = readBuff->ReadU16();
-        s->desc.pos[j].y = readBuff->ReadU16();
-        size = readBuff->ReadU32();
-        if (size) {
-            do {
-                dataSize = readBuff->ReadU32();
-                *dp++ = dataSize;
-                size--;
-                alpha |= dataSize >> 24;
-            } while (size);
-        }
-        if (chunk->bltData) {
-            PC_VkInvalidateTex(&chunk->bltData[j]);
-        }
-    }
-
-    if (!clutIndex) {
-        if (!(alpha & 0x7F)) {
-            s->desc.flag |= 4;
-        }
-    }
-
-    for (i = 0; i <= s->desc.mipmap; i++) {
-        f = 0;
-        if (!(s->desc.pos[i].x | s->desc.pos[i].y)) {
-            f = 1;
-        }
-        else if (s->desc.pos[i].x < 0x300) {
-            f = 1;
-        }
-
-        if (f) {
-            s->desc.pos[i].x = warnPos[i][0];
-            s->desc.pos[i].y = warnPos[i][1];
-            s->desc.flag |= 1;
-            chunk->SetBuffAdrs(s->desc.pos);
-        }
-    }
-
-    chunk->SetBuffAdrs(s->desc.pos);
-    if (!(s->desc.flag & 1)) {
-        for (int j = 0; j <= chunk->mipmap; j++) {
-            if (j == 0) {
-                PC_ArtPatch(this, ccsName, index - chunkIndex, chunk->bltData->dataAdrs, chunk->bltData->dataSize * 16, true);
-            }
-            chunk->bltData[j].LoadData();
-        }
-
-        chunk->DelBltData();
-    }
-
-    chunk->flag = s->desc.flag;
-    if (bltIndex && bltIndex->name[0]) {
-        chunk->AddBltGrp(bltIndex);
+    if (chunk) {
+        chunk->SetBuffAdrs(texture.pos);
+        Finish_Texture(*this, chunk, texture.flag, group, texture.mipmap + 1);
     }
 }
 

@@ -64,6 +64,9 @@ private:
     bool m_open = false;
 };
 
+// The output size must match exactly.
+bool Inflate(const void* input, size_t bytes, void* output, size_t size, bool zlib_header);
+
 // Deflates bytes (raw deflate, for ZipWriter::add_deflated) and gives their CRC-32.
 std::vector<uint8_t> zip_deflate(const std::vector<uint8_t>& data, int level, uint32_t* crc);
 

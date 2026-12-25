@@ -457,7 +457,7 @@ using Texels = std::vector<uint32_t, NoInitAlloc<uint32_t>>;
 struct TexEntry {
     bool valid = false;
     uint64_t key = 0, clut = 0, texa = 0;
-    uint32_t first_page = 0;
+    uint32_t upload_stride = 0;
     std::vector<uint32_t> gens;
     Texels rgba;
     uint64_t last_use = 0;
@@ -468,12 +468,7 @@ struct TexEntry {
     // writer of the texture (the game re-sends identical textures, see submit_upload).
     std::shared_ptr<std::vector<uint32_t>> upload_src;
     uint64_t decode_id = 0; // which decode rgba holds (unique per decode: the GPU renderer's texture key)
-    // A texture pack's replacement (tex_replace.h), for the GPU renderer: its colours under this
-    // entry's palette, their scale and id; rep_wait: its key's PNG was still being decoded.
-    std::shared_ptr<const std::vector<uint32_t>> hires;
-    int hires_scale = 1;
-    uint64_t hires_id = 0, rep_key = 0;
-    bool rep_wait = false;
+    texrep::Replacement replacement;
 };
 TexEntry g_tex_cache[48];
 uint64_t g_decode_ids;
@@ -512,15 +507,6 @@ uint64_t g_tex_rechecks; // stale entries kept because their pages' contents mat
 // cache, and texels decoded.
 uint64_t g_miss_stale, g_miss_new, g_miss_new_clut, g_decoded_texels, g_dec_upload, g_dec_deferred, g_dec_now;
 
-bool is_clut_format(uint32_t psm)
-{
-    return psm == PSMT8 || psm == PSMT4 || psm == PSMT8H || psm == PSMT4HL || psm == PSMT4HH;
-}
-
-
-const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u);
-std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& u);
-void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_t h, uint32_t mask, const uint32_t* palette, uint32_t* out);
 // The upload by identity a texture lies in, whole (its data decodes it), or null.
 const QueuedUpload* vcover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w, uint32_t h);
 // Debugging (IMOQ_VUP_CHECK=1): a texture from an upload by identity against the same texture
@@ -569,30 +555,66 @@ uint64_t hash_texture_blocks(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t w,
     return (a ^ (b >> 29) ^ (b << 7)) | 1;
 }
 
+void Decode_Indexed(TexEntry& entry, const Ctx& context, uint32_t width, uint32_t height, uint32_t depth, const uint32_t* palette)
+{
+    const auto stride = entry.upload_stride;
+    const uint8_t* source = nullptr;
+    if (entry.upload_src) {
+        const auto bits_needed = (static_cast<size_t>(height - 1) * stride + width) * depth;
+        if (width > stride || bits_needed > entry.upload_src->size() * 32) {
+            std::fill(entry.rgba.begin(), entry.rgba.end(), 0u);
+            return;
+        }
+        source = reinterpret_cast<const uint8_t*>(entry.upload_src->data());
+    }
+
+    // Only game textures have stable indices. Skip GPU render targets.
+    static const bool replacing = gpu::active() && texrep::active();
+    if (replacing || texdump::enabled()) {
+        BlockSet blocks;
+        rect_blocks(context.tpsm, context.tbp, context.tbw, 0, 0, width - 1, height - 1, blocks);
+        if (!(blocks & g_gpu_blocks).any()) {
+            const auto* indices = Read_Indices(context.tex0, width, height, source, stride);
+            const auto key = texdump::key(depth, width, height, indices);
+            if (texdump::enabled()) {
+                texdump::note(key, context.tex0, width, height, indices, palette);
+            }
+            if (replacing && texrep::may_have_replacement(key, width, height, depth)) {
+                entry.replacement = texrep::lookup(key, width, height, depth, indices, palette);
+            }
+            Decode_Linear(PSMT8, width, width, height, indices, palette, 0, entry.rgba.data());
+            return;
+        }
+    }
+    if (source) {
+        Decode_Linear(context.tpsm, stride, width, height, source, palette, 0, entry.rgba.data());
+    }
+    else {
+        decode_texture_with(context.tex0, context.texa, width, height, palette, entry.rgba.data());
+    }
+}
+
 const uint32_t* texture_lookup(const Ctx& c)
 {
     g_lookup_batch = 0;
     g_lookup_entry = -1;
-    if (!is_clut_format(c.tpsm)) {
+    const auto depth = Palette_Depth(c.tpsm);
+    if (!depth) {
         return nullptr; // direct colors: the rasterizer samples local memory (texel())
     }
     uint32_t w = 1u << c.tw;
     uint32_t h = 1u << c.th;
     uint64_t key = c.tbp | (static_cast<uint64_t>(c.tbw) << 14) | (static_cast<uint64_t>(c.tpsm) << 20) | (static_cast<uint64_t>(c.tw) << 26) | (static_cast<uint64_t>(c.th) << 30);
-    bool clut = is_clut_format(c.tpsm);
-    uint64_t clut_key = 0;
-    if (clut) {
-        clut_key = g_clut_hash ^ (bits(c.tex0, 51, 4) << 1) ^ (bits(c.tex0, 56, 5) << 8);
-        key |= bits(c.tex0, 51, 4) << 34 | bits(c.tex0, 56, 5) << 38;
-    }
-    bool uses_texa = !(c.tpsm == PSMCT32 || c.tpsm == PSMZ32) && !(clut && (bits(c.tex0, 51, 4) == PSMCT32 || bits(c.tex0, 51, 4) == PSMCT24));
-    uint64_t texa = uses_texa ? (c.texa & 0xff000080ffull) : 0;
+    const auto format = bits(c.tex0, 51, 4);
+    const auto bank = bits(c.tex0, 56, 5);
+    const uint64_t clut_key = g_clut_hash ^ (format << 1) ^ (bank << 8);
+    key |= (format << 34) | (bank << 38);
+    const uint64_t texa = format == PSMCT32 || format == PSMCT24 ? 0 : c.texa & 0xff000080ffull;
 
-    // Pages the texture can touch: page geometry by pixel size, rows of the buffer width.
-    int bpp = transfer_bpp(c.tpsm);
-    bool high = c.tpsm == PSMT8H || c.tpsm == PSMT4HL || c.tpsm == PSMT4HH;
-    uint32_t pw = (bpp >= 16 || high) ? 64 : 128;
-    uint32_t ph = (bpp == 32 || bpp == 24 || high) ? 32 : bpp == 4 ? 128 : 64;
+    // High-byte formats occupy 32-bit pages.
+    const bool high = c.tpsm != PSMT8 && c.tpsm != PSMT4;
+    const uint32_t pw = high ? 64 : 128;
+    const uint32_t ph = high ? 32 : depth == 4 ? 128 : 64;
     uint32_t stride = std::max<uint32_t>(1, c.tbw * 64 / pw);
     uint32_t rows = (h + ph - 1) / ph;
     uint32_t cols = std::min((w + pw - 1) / pw, stride);
@@ -603,7 +625,6 @@ const uint32_t* texture_lookup(const Ctx& c)
     const QueuedUpload* vc = vcover(c.tpsm, c.tbp, c.tbw, w, h);
     thread_local QueuedUpload held_tex;
     if (!vc && gpu::active() && gpu::raster_off()) {
-        // (stage 3: an upload written in already, or sent as packets, whose blocks still hold it)
         vc = held_cover(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, held_tex);
         g_tex_from_held += vc != nullptr;
     }
@@ -616,10 +637,32 @@ const uint32_t* texture_lookup(const Ctx& c)
         g_sync_why = "other";
     }
 
+    static const bool sync_decodes = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr;
+    static const bool no_recheck = std::getenv("IMOQ_TEX_NO_RECHECK") != nullptr;
+    static const bool check_uploads = std::getenv("IMOQ_VUP_CHECK") != nullptr;
+    auto texture_pages = [&] {
+        PageSet pages;
+        for (uint32_t index = 0; index < npages; ++index) {
+            pages.set((first + index) % kPages);
+        }
+        return pages;
+    };
+    auto pending = [&](const QueuedUpload*& upload) {
+        return pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &upload);
+    };
+    auto remember_pages = [&](TexEntry& entry) {
+        entry.gens.resize(npages);
+        for (uint32_t index = 0; index < npages; ++index) {
+            entry.gens[index] = g_page_gen[(first + index) % kPages];
+        }
+    };
+    auto matches = [&](const TexEntry& entry) {
+        return entry.valid && entry.key == key && entry.clut == clut_key && entry.texa == texa;
+    };
     g_tex_clock++;
     TexEntry* victim = &g_tex_cache[0];
     for (TexEntry& e : g_tex_cache) {
-        if (e.valid && e.key == key && e.clut == clut_key && e.texa == texa) {
+        if (matches(e)) {
             bool fresh = true;
             for (uint32_t i = 0; i < npages; i++) {
                 if (e.gens[i] != g_page_gen[(first + i) % kPages]) {
@@ -627,50 +670,33 @@ const uint32_t* texture_lookup(const Ctx& c)
                     break;
                 }
             }
-            if (!fresh && vc && e.upload_src.get() == queued_upload_words(*vc)) {
-                for (uint32_t i = 0; i < npages; i++) {
-                    e.gens[i] = g_page_gen[(first + i) % kPages];
-                }
+            // Identical re-uploads change page generations without changing the texture.
+            auto same_upload = [&](const QueuedUpload* upload) {
+                return upload && e.upload_src == upload->words && e.upload_stride == bits(upload->reg, 0, 12);
+            };
+            if (!fresh && same_upload(vc)) {
+                remember_pages(e);
                 fresh = true;
-                g_vup_hits++;
+                ++g_vup_hits;
             }
-            // The game re-uploads most textures with every draw, usually unchanged: when no
-            // queued work still writes the texture's blocks, compare their contents instead.
-            static const bool sync_decodes_ = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr;
-            static const bool no_recheck = std::getenv("IMOQ_TEX_NO_RECHECK") != nullptr;
-            if (!fresh && !vc && e.upload_src && !sync_decodes_ && !no_recheck) {
-                const QueuedUpload* src = nullptr;
-                if (pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &src) == Pending::UPLOAD && src && queued_upload_words(*src) == e.upload_src.get()) {
-                    for (uint32_t i = 0; i < npages; i++) {
-                        e.gens[i] = g_page_gen[(first + i) % kPages];
-                    }
-                    fresh = true;
-                    g_tex_rechecks++;
+            if (!fresh && !vc && !sync_decodes && !no_recheck) {
+                const QueuedUpload* source = nullptr;
+                if (e.upload_src) {
+                    fresh = pending(source) == Pending::UPLOAD && same_upload(source);
+                }
+                else if (e.content) {
+                    const bool current = !pending_writes(texture_pages()) || pending(source) == Pending::NONE_PENDING;
+                    fresh = current && hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h) == e.content;
+                }
+                if (fresh) {
+                    remember_pages(e);
+                    ++g_tex_rechecks;
                 }
             }
-            if (!fresh && !vc && e.content && !sync_decodes_ && !no_recheck) {
-                PageSet tex_pages;
-                for (uint32_t i = 0; i < npages; i++) {
-                    tex_pages.set((first + i) % kPages);
+            if (fresh && !(e.replacement.Pending && texrep::ready(e.replacement.Id))) {
+                if (vc && check_uploads) {
+                    vup_check(c, w, h, e.rgba.data(), "found");
                 }
-                const QueuedUpload* unused = nullptr;
-                bool current = !pending_writes(tex_pages) ||
-                    pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &unused) == Pending::NONE_PENDING;
-                if (current && hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h) == e.content) {
-                    for (uint32_t i = 0; i < npages; i++) {
-                        e.gens[i] = g_page_gen[(first + i) % kPages];
-                    }
-                    fresh = true;
-                    g_tex_rechecks++;
-                }
-            }
-            if (fresh && e.rep_wait && texrep::ready(e.rep_key)) {
-                fresh = false; // (its replacement is decoded now: decoded again to take it)
-            }
-            if (fresh && vc && std::getenv("IMOQ_VUP_CHECK")) {
-                vup_check(c, w, h, e.rgba.data(), "found");
-            }
-            if (fresh) {
                 e.last_use = g_tex_clock;
                 e.used_batch = current_batch_id();
                 g_lookup_batch = (e.decode_batch && !batch_done(e.decode_batch)) ? e.decode_batch : 0;
@@ -685,31 +711,17 @@ const uint32_t* texture_lookup(const Ctx& c)
             victim = &e;
         }
     }
-    // Render to texture: queued primitives must land before the texels are read, so the
-    // decode is queued behind them (with the palette as it is now).
-    PageSet pages;
-    for (uint32_t i = 0; i < npages; i++) {
-        pages.set((first + i) % kPages);
-    }
-    // When the texels are still to be written by a queued upload (textures re-uploaded each
-    // frame into memory that is drawn over), decode from the upload's data instead.
-    const QueuedUpload* from_upload = nullptr;
+    // Decode from a covering upload or queue the decode behind pending draws.
+    const auto pages = texture_pages();
+    const QueuedUpload* from_upload = vc;
     bool deferred = false;
-    static const bool sync_decodes = std::getenv("IMOQ_GS_SYNC_DECODES") != nullptr; // reference runs: decode after a drain
-    if (vc) {
-        from_upload = vc; // (nothing queued writes it: upload_identity_now checked)
-    }
-    else if (sync_decodes) {
+    if (!vc && sync_decodes) {
         sync_pages(pages, false);
     }
-    else if (pending_writes(pages)) {
-        Pending pc = pending_contents(c.tpsm, c.tbp, c.tbw, 0, 0, w - 1, h - 1, &from_upload);
-        deferred = pc == Pending::UNKNOWN;
-        if (pc != Pending::UPLOAD) {
-            from_upload = nullptr;
-        }
+    else if (!vc && pending_writes(pages)) {
+        deferred = pending(from_upload) == Pending::UNKNOWN;
     }
-    if (!(victim->valid && victim->key == key && victim->clut == clut_key && victim->texa == texa)) {
+    if (!matches(*victim)) {
         bool same_texture = false;
         for (const TexEntry& o : g_tex_cache) {
             same_texture |= o.valid && o.key == key;
@@ -727,101 +739,43 @@ const uint32_t* texture_lookup(const Ctx& c)
     e.key = key;
     e.clut = clut_key;
     e.texa = texa;
-    e.first_page = first;
     e.last_use = g_tex_clock;
-    e.gens.resize(npages);
-    for (uint32_t i = 0; i < npages; i++) {
-        e.gens[i] = g_page_gen[(first + i) % kPages];
-    }
+    remember_pages(e);
     e.rgba.resize(static_cast<size_t>(w) * h);
     e.decode_id = ++g_decode_ids;
-    if (from_upload) {
-        uint32_t palette[256];
-        texture_palette(c.tex0, c.texa, palette);
-        uint32_t* out = e.rgba.data();
-        uint32_t mask = (c.tpsm == PSMT8 || c.tpsm == PSMT8H) ? 0xff : 0xf;
-        decode_from_upload(*from_upload, c.tpsm, w, h, mask, palette, out);
-        e.decode_batch = 0;
-        e.content = 0;
-        e.upload_src = queued_upload_shared(*from_upload);
-        (vc ? g_vup_decodes : g_dec_upload)++;
-        if (vc && std::getenv("IMOQ_VUP_CHECK")) {
-            vup_check(c, w, h, out, "decoded");
-        }
-    }
-    else if (deferred) {
-        g_dec_deferred++;
-        std::array<uint32_t, 256> palette;
-        texture_palette(c.tex0, c.texa, palette.data());
-        uint32_t* out = e.rgba.data();
-        uint64_t tex0 = c.tex0, texa = c.texa;
-        e.decode_batch = submit_op(PageSet {}, pages, [tex0, texa, w, h, palette, out] { decode_texture_with(tex0, texa, w, h, palette.data(), out); });
-        g_lookup_batch = e.decode_batch;
-        e.used_batch = current_batch_id(); // later than the decode
-        e.content = 0;
+    e.replacement = {};
+    e.decode_batch = 0;
+    e.content = 0;
+    std::array<uint32_t, 256> palette {};
+    texture_palette(c.tex0, c.texa, palette.data());
+    if (deferred) {
         e.upload_src.reset();
+        ++g_dec_deferred;
+        auto* out = e.rgba.data();
+        const auto tex0 = c.tex0;
+        const auto alpha = c.texa;
+        e.decode_batch = submit_op(PageSet {}, pages, [tex0, alpha, w, h, palette, out] { decode_texture_with(tex0, alpha, w, h, palette.data(), out); });
+        g_lookup_batch = e.decode_batch;
+        e.used_batch = current_batch_id();
     }
     else {
-        decode_texture(c.tex0, c.texa, w, h, e.rgba.data());
-        g_dec_now++;
-        e.decode_batch = 0;
-        // Decoded now only when no queued work writes the texture's blocks: they are current.
-        e.content = sync_decodes ? 0 : hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h);
-        e.upload_src.reset();
-    }
-    g_tex_decodes++;
-    ps2::perf::add(ps2::perf::counters().tex_decodes, 1);
-    // --dump-textures (tex_dump.cpp) and texture packs (tex_replace.cpp): the texture's indices (an
-    // identity palette's decode), its key and the palette it's drawn with; not what the GPU drew
-    // (an offscreen effect read as a texture), nor what queued drawing is still writing.
-    e.hires.reset();
-    e.hires_scale = 1;
-    e.hires_id = 0;
-    e.rep_key = 0;
-    e.rep_wait = false;
-    static const bool replacing = gpu::active() && texrep::active();
-    if ((texdump::enabled() || replacing) && !deferred) {
-        BlockSet blocks;
-        rect_blocks(c.tpsm, c.tbp, c.tbw, 0, 0, static_cast<int>(w) - 1, static_cast<int>(h) - 1, blocks);
-        if (!(blocks & g_gpu_blocks).any()) {
-            static const auto identity = [] {
-                std::array<uint32_t, 256> a {};
-                for (uint32_t i = 0; i < 256; i++) {
-                    a[i] = i;
-                }
-                return a;
-            }();
-            thread_local std::vector<uint32_t> raw;
-            raw.resize(static_cast<size_t>(w) * h);
-            if (from_upload) {
-                decode_from_upload(*from_upload, c.tpsm, w, h, (c.tpsm == PSMT8 || c.tpsm == PSMT8H) ? 0xff : 0xf, identity.data(), raw.data());
-            }
-            else {
-                decode_texture_with(c.tex0, c.texa, w, h, identity.data(), raw.data());
-            }
-            uint32_t palette[256];
-            texture_palette(c.tex0, c.texa, palette);
-            if (texdump::enabled()) {
-                texdump::note(c.tpsm, c.tbp, static_cast<uint32_t>(bits(c.tex0, 37, 14)), w, h, raw.data(), palette);
-            }
-            if (replacing) {
-                uint32_t depth = c.tpsm == PSMT8 || c.tpsm == PSMT8H ? 8 : 4;
-                thread_local std::vector<uint8_t> idx;
-                idx.resize(raw.size());
-                for (size_t i = 0; i < raw.size(); i++) {
-                    idx[i] = static_cast<uint8_t>(raw[i] & (depth == 8 ? 0xFF : 0x0F));
-                }
-                e.rep_key = texdump::key(depth, w, h, idx.data());
-                int scale = 1;
-                uint64_t id = 0;
-                e.hires = texrep::lookup(e.rep_key, w, h, depth, idx.data(), palette, &scale, &id, &e.rep_wait);
-                if (e.hires) {
-                    e.hires_scale = scale;
-                    e.hires_id = id;
-                }
-            }
+        if (from_upload) {
+            e.upload_src = from_upload->words;
+            e.upload_stride = static_cast<uint32_t>(bits(from_upload->reg, 0, 12));
+            ++(vc ? g_vup_decodes : g_dec_upload);
+        }
+        else {
+            ++g_dec_now;
+            e.upload_src.reset();
+            e.content = sync_decodes ? 0 : hash_texture_blocks(c.tpsm, c.tbp, c.tbw, w, h);
+        }
+        Decode_Indexed(e, c, w, h, depth, palette.data());
+        if (vc && check_uploads) {
+            vup_check(c, w, h, e.rgba.data(), "decoded");
         }
     }
+    ++g_tex_decodes;
+    ps2::perf::add(ps2::perf::counters().tex_decodes, 1);
     // IMOQ_DUMP_TEX=N writes the first N decoded 8-bit textures as tex_<tbp>_<cbp>.ppm.
     static long dump_left = std::getenv("IMOQ_DUMP_TEX") ? std::atol(std::getenv("IMOQ_DUMP_TEX")) : 0;
     if (dump_left > 0 && c.tpsm == PSMT8 && w >= 128) {
@@ -2011,7 +1965,7 @@ void enqueue(const Ctx& c, int prim, const Vertex* v)
     static uint64_t last_key = ~0ull;
     bool trace_this = false;
     if (trace_swap >= 0) {
-        trace_this = gSwapCount.load() == trace_swap && (prim == SPRITE || c.fbp >= 0x2000 || (c.tme && c.tbp < 0x2000 && !is_clut_format(c.tpsm)));
+        trace_this = gSwapCount.load() == trace_swap && (prim == SPRITE || c.fbp >= 0x2000 || (c.tme && c.tbp < 0x2000 && !Palette_Depth(c.tpsm)));
     }
     else if (gHostFrame.load() == -trace_swap) {
         uint64_t key = static_cast<uint64_t>(c.fbp) | static_cast<uint64_t>(c.fbw) << 14 | static_cast<uint64_t>(c.tme ? c.tbp : 0x3fff) << 20 |
@@ -2713,11 +2667,11 @@ void gpu_state(const Ctx& c, gpu::State& s)
                 wait_batch(c.tex_batch);
             }
             s.texels = c.tex;
-            if (c.tex_entry >= 0 && g_tex_cache[c.tex_entry].hires) { // (a texture pack's, drawn at its scale)
-                const TexEntry& te = g_tex_cache[c.tex_entry];
-                s.hires = te.hires;
-                s.hires_scale = te.hires_scale;
-                s.hires_id = te.hires_id;
+            if (c.tex_entry >= 0 && g_tex_cache[c.tex_entry].replacement.Pixels) {
+                const auto& image = g_tex_cache[c.tex_entry].replacement;
+                s.hires = image.Pixels;
+                s.hires_scale = image.Scale;
+                s.hires_id = image.Id;
             }
         }
         else if (gpu::samples_target(s)) {
@@ -3496,16 +3450,6 @@ void upload_identity_now(uint64_t bitblt, uint64_t reg, const std::shared_ptr<co
     }
 }
 
-const std::vector<uint32_t>* queued_upload_words(const QueuedUpload& u)
-{
-    return u.words.get();
-}
-
-std::shared_ptr<std::vector<uint32_t>> queued_upload_shared(const QueuedUpload& u)
-{
-    return u.words;
-}
-
 void gpu_written(const PageSet& pages);
 
 void submit_upload()
@@ -3577,111 +3521,73 @@ const QueuedUpload* held_cover(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t 
 
 void load_clut_ordered(uint64_t tex0)
 {
-    uint64_t texclut = g_regs[R_TEXCLUT];
-    if (gpu::active() && gpu::raster_off() && bits(tex0, 61, 3) != 0) {
-        // The palette from the upload that holds it, when one does whole in its own layout.
-        uint32_t ppsm = static_cast<uint32_t>(bits(tex0, 20, 6));
-        if (ppsm == PSMT8 || ppsm == PSMT8H || ppsm == PSMT4 || ppsm == PSMT4HL || ppsm == PSMT4HH) {
-            uint32_t ccbp = static_cast<uint32_t>(bits(tex0, 37, 14)), ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
-            bool ct8 = ppsm == PSMT8 || ppsm == PSMT8H;
-            uint32_t fmt, cbw, x0, y0, x1, y1;
-            if (bits(tex0, 55, 1)) {
-                fmt = ccpsm == PSMCT16S ? PSMCT16S : PSMCT16;
-                cbw = static_cast<uint32_t>(bits(texclut, 0, 6));
-                x0 = static_cast<uint32_t>(bits(texclut, 6, 6)) * 16;
-                y0 = y1 = static_cast<uint32_t>(bits(texclut, 12, 10));
-                x1 = x0 + (ct8 ? 255 : 15);
+    const auto depth = Palette_Depth(bits(tex0, 20, 6));
+    const auto mode = bits(tex0, 61, 3);
+    if (!depth || !mode || mode > 5) {
+        return;
+    }
+    const uint64_t texclut = g_regs[R_TEXCLUT];
+    const bool gpu_only = gpu::active() && gpu::raster_off();
+    if (!gpu_only && nothing_queued()) {
+        clut_load(tex0, texclut);
+        return;
+    }
+
+    // CSM2 uses a single row. CSM1 uses an 8x2 or 16x16 rectangle.
+    const bool csm2 = bits(tex0, 55, 1);
+    const auto base = static_cast<uint32_t>(bits(tex0, 37, 14));
+    const auto format = static_cast<uint32_t>(bits(tex0, 51, 4));
+    const auto storage = !csm2 && (format == PSMCT32 || format == PSMCT24) ? PSMCT32 : format == PSMCT16S ? PSMCT16S : PSMCT16;
+    const uint32_t width = csm2 ? bits(texclut, 0, 6) : 1;
+    const uint32_t x0 = csm2 ? bits(texclut, 6, 6) * 16 : 0;
+    const uint32_t y0 = csm2 ? bits(texclut, 12, 10) : 0;
+    const uint32_t x1 = csm2 ? x0 + (1u << depth) - 1 : depth == 8 ? 15 : 7;
+    const uint32_t y1 = csm2 ? y0 : depth == 8 ? 15 : 1;
+    auto load_upload = [&](const QueuedUpload& upload) {
+        clut_load_with(tex0, texclut, [&](uint32_t, uint32_t, uint32_t, uint32_t x, uint32_t y) { return upload_pixel(upload, storage, x, y); });
+    };
+    if (gpu_only) {
+        QueuedUpload held;
+        if (const auto* upload = held_cover(storage, base, width, x0, y0, x1, y1, held)) {
+            static const bool check = std::getenv("IMOQ_CLUT_CHECK") != nullptr;
+            ClutState before, mine;
+            if (check) {
+                clut_state_get(before);
             }
-            else {
-                fmt = (ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16;
-                cbw = 1;
-                x0 = y0 = 0;
-                x1 = ct8 ? 15 : 7;
-                y1 = ct8 ? 15 : 1;
-            }
-            QueuedUpload held;
-            if (const QueuedUpload* up = held_cover(fmt, ccbp, cbw, x0, y0, x1, y1, held)) {
-                static const bool check = std::getenv("IMOQ_CLUT_CHECK") != nullptr; // IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's
-                ClutState before, mine;
-                if (check) {
-                    clut_state_get(before);
-                }
-                clut_load_with(tex0, texclut, [&](uint32_t, uint32_t, uint32_t, uint32_t x, uint32_t y) { return upload_pixel(*up, fmt, x, y); });
-                g_clut_from_upload++;
-                if (check) {
-                    clut_state_get(mine);
-                    clut_state_set(before);
-                    gpu_sync_rect(fmt, ccbp, cbw, static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1));
-                    flush_if_clut_drawn(tex0);
-                    clut_load(tex0, texclut);
-                    ClutState theirs;
-                    clut_state_get(theirs);
-                    if (std::memcmp(theirs.clut, mine.clut, sizeof mine.clut) != 0) {
-                        static int logged;
-                        if (logged++ < 20) {
-                            ps2_log("[gs] IMOQ_CLUT_CHECK: cbp %05x cpsm %02x csm %u differs from memory's", ccbp, ccpsm, static_cast<unsigned>(bits(tex0, 55, 1)));
-                        }
-                        g_clut_check_diffs++;
+            load_upload(*upload);
+            g_clut_from_upload++;
+            if (check) {
+                clut_state_get(mine);
+                clut_state_set(before);
+                gpu_sync_rect(storage, base, width, x0, y0, x1, y1);
+                flush_if_clut_drawn(tex0);
+                clut_load(tex0, texclut);
+                ClutState theirs;
+                clut_state_get(theirs);
+                if (std::memcmp(theirs.clut, mine.clut, sizeof mine.clut) != 0) {
+                    static int logged;
+                    if (logged++ < 20) {
+                        ps2_log("[gs] IMOQ_CLUT_CHECK: cbp %05x cpsm %02x csm %u differs from memory's", base, format, static_cast<unsigned>(csm2));
                     }
-                    clut_state_set(mine);
+                    g_clut_check_diffs++;
                 }
-                return;
+                clut_state_set(mine);
             }
+            return;
         }
+        note_fallback(csm2 ? "CLUT load (CSM2)" : "CLUT load", storage, base, width, x0, y0, x1, y1);
+        g_sync_why = "CLUT load";
+        gpu_sync_rect(storage, base, width, x0, y0, x1, y1);
+        g_sync_why = "other";
     }
-    if (gpu::active() && gpu::raster_off() && bits(tex0, 61, 3) != 0) { // a CLUT load: the GPU's drawing there read back first
-        uint32_t ccbp = static_cast<uint32_t>(bits(tex0, 37, 14));
-        bool ct8 = bits(tex0, 20, 6) == PSMT8 || bits(tex0, 20, 6) == PSMT8H;
-        uint32_t ccpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
-        if (bits(tex0, 55, 1)) {
-            int cx = static_cast<int>(bits(texclut, 6, 6)) * 16, cy = static_cast<int>(bits(texclut, 12, 10));
-            note_fallback("CLUT load (CSM2)", ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
-            g_sync_why = "CLUT load";
-            gpu_sync_rect(ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, static_cast<uint32_t>(bits(texclut, 0, 6)), cx, cy, cx + (ct8 ? 255 : 15), cy);
-            g_sync_why = "other";
-        }
-        else {
-            note_fallback("CLUT load", (ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
-            g_sync_why = "CLUT load";
-            gpu_sync_rect((ccpsm == PSMCT32 || ccpsm == PSMCT24) ? PSMCT32 : ccpsm == PSMCT16S ? PSMCT16S : PSMCT16, ccbp, 1, 0, 0, ct8 ? 15 : 7, ct8 ? 15 : 1);
-            g_sync_why = "other";
-        }
-    }
-    if (nothing_queued()) {
+    const QueuedUpload* upload = nullptr;
+    if (nothing_queued() || pending_contents(storage, base, width, x0, y0, x1, y1, &upload) == Pending::NONE_PENDING) {
         clut_load(tex0, texclut);
         return;
     }
-    uint32_t cbp = static_cast<uint32_t>(bits(tex0, 37, 14));
-    uint32_t psm = static_cast<uint32_t>(bits(tex0, 20, 6));
-    uint32_t cpsm = static_cast<uint32_t>(bits(tex0, 51, 4));
-    bool csm2 = bits(tex0, 55, 1);
-    bool t8 = psm == PSMT8 || psm == PSMT8H;
-    // The entries' rectangle in their buffer, and the format and width they are read in.
-    uint32_t fmt, bw, x0, y0, x1, y1;
-    if (csm2) {
-        fmt = cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
-        bw = static_cast<uint32_t>(bits(texclut, 0, 6));
-        x0 = static_cast<uint32_t>(bits(texclut, 6, 6)) * 16;
-        y0 = y1 = static_cast<uint32_t>(bits(texclut, 12, 10));
-        x1 = x0 + (t8 ? 255 : 15);
-    }
-    else {
-        fmt = (cpsm == PSMCT32 || cpsm == PSMCT24) ? PSMCT32 : cpsm == PSMCT16S ? PSMCT16S : PSMCT16;
-        bw = 1;
-        x0 = y0 = 0;
-        x1 = t8 ? 15 : 7;
-        y1 = t8 ? 15 : 1;
-    }
-    const QueuedUpload* up = nullptr;
-    switch (pending_contents(fmt, cbp, bw, x0, y0, x1, y1, &up)) {
-    case Pending::NONE_PENDING:
-        clut_load(tex0, texclut);
+    if (upload) {
+        load_upload(*upload);
         return;
-    case Pending::UPLOAD:
-        clut_load_with(tex0, texclut, [&](uint32_t, uint32_t, uint32_t, uint32_t x, uint32_t y) { return upload_pixel(*up, fmt, x, y); });
-        return;
-    case Pending::UNKNOWN:
-        break;
     }
     g_sync_tag = 1;
     flush_if_clut_drawn(tex0);
@@ -3776,48 +3682,6 @@ uint32_t upload_pixel(const QueuedUpload& u, uint32_t psm, uint32_t x, uint32_t 
         const uint8_t* b = reinterpret_cast<const uint8_t*>(words.data()) + k * 3;
         return b[0] | (b[1] << 8) | (b[2] << 16);
     }
-    }
-}
-
-// A CLUT texture's texels from the queued upload that covers it: rows of its data in
-// transfer order, 8 or 4 bits per index (as upload_pixel reads them).
-void decode_from_upload(const QueuedUpload& u, uint32_t psm, uint32_t w, uint32_t h, uint32_t mask, const uint32_t* palette, uint32_t* out)
-{
-    // The upload covers the texture (pending_contents checked it): rows of its data in
-    // transfer order, 8 or 4 bits per index (as upload_pixel reads them).
-    uint32_t udx = static_cast<uint32_t>(bits(u.pos, 32, 11)), udy = static_cast<uint32_t>(bits(u.pos, 48, 11));
-    uint32_t uw = static_cast<uint32_t>(bits(u.reg, 0, 12));
-    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(u.words->data());
-    int bpp = transfer_bpp(psm);
-    // (checked again here: a transfer whose data stopped short of its rectangle mustn't be read past)
-    size_t bits_needed = (static_cast<size_t>(h ? h - 1 : 0) * uw + (w ? w - 1 : 0) + 1) * static_cast<size_t>(bpp);
-    if (udx || udy || w > uw || bits_needed > u.words->size() * 32) {
-        static bool logged = false;
-        if (!logged) {
-            logged = true;
-            ps2_log("[gs] a texture's upload doesn't cover it (%ux%u from %u wide at %u,%u, %zu words): decoded as zeros", w, h, uw, udx, udy, u.words->size());
-        }
-        std::fill(out, out + static_cast<size_t>(w) * h, 0u);
-        return;
-    }
-    for (uint32_t y = 0; y < h; y++) {
-        size_t k = static_cast<size_t>(y - udy) * uw + (0 - udx);
-        if (bpp == 8) {
-            const uint8_t* row = bytes + k;
-            for (uint32_t x = 0; x < w; x++) {
-                *out++ = palette[row[x] & mask];
-            }
-        }
-        else if (bpp == 4) {
-            for (uint32_t x = 0; x < w; x++, k++) {
-                *out++ = palette[(bytes[k >> 1] >> ((k & 1) * 4)) & mask];
-            }
-        }
-        else {
-            for (uint32_t x = 0; x < w; x++) {
-                *out++ = palette[upload_pixel(u, psm, x, y) & mask];
-            }
-        }
     }
 }
 

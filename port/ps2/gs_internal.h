@@ -30,6 +30,14 @@ enum Psm : uint32_t {
     PSMZ16S = 0x3a,
 };
 
+constexpr uint32_t Palette_Depth(uint32_t psm)
+{
+    if (psm == PSMT8 || psm == PSMT8H) {
+        return 8;
+    }
+    return psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH ? 4 : 0;
+}
+
 extern uint32_t g_vram[kVramBytes / 4];
 
 // Write generation per 8 KB page, bumped by every local-memory write (texture cache).
@@ -52,7 +60,18 @@ inline uint64_t bits(uint64_t v, int lo, int n)
 }
 
 // Bits per pixel of a storage mode as transferred (24 for PSMCT24/Z24).
-int transfer_bpp(uint32_t psm);
+constexpr int transfer_bpp(uint32_t psm)
+{
+    if (psm == PSMCT24 || psm == PSMZ24) {
+        return 24;
+    }
+    if (psm == PSMCT16 || psm == PSMCT16S || psm == PSMZ16 || psm == PSMZ16S) {
+        return 16;
+    }
+    const auto depth = Palette_Depth(psm);
+    return depth ? depth : 32;
+}
+
 bool is_16bit(uint32_t psm);
 
 // Raw stored value of pixel (x, y) in a buffer at block `bp` (256-byte units) with width
@@ -98,6 +117,12 @@ void clut_load(uint64_t tex0, uint64_t texclut);
 // The same reading the entries through `read` (psm, bp, bw, x, y) instead of local memory.
 void clut_load_with(uint64_t tex0, uint64_t texclut, const std::function<uint32_t(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>& read);
 uint32_t clut_lookup(uint64_t tex0, uint32_t index, uint64_t texa);
+
+// One byte per index, borrowing contiguous 8-bit input when possible.
+const uint8_t* Unpack_Indices(const uint8_t* source, uint32_t width, uint32_t height, uint32_t stride, uint32_t bits, std::vector<uint8_t>& scratch);
+// Read a linear upload or swizzled VRAM. Scratch is valid until the next read on this thread.
+const uint8_t* Read_Indices(uint64_t tex0, uint32_t width, uint32_t height, const uint8_t* source, uint32_t stride);
+void Decode_Linear(uint32_t psm, uint32_t stride, uint32_t width, uint32_t height, const uint8_t* source, const uint32_t* palette, uint64_t texa, uint32_t* pixels);
 
 // Decodes a whole (w x h) texture to A8B8G8R8 (TEX0 format, CLUT buffer, TEXA).
 void decode_texture(uint64_t tex0, uint64_t texa, uint32_t w, uint32_t h, uint32_t* out);

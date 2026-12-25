@@ -5,7 +5,7 @@ region replacement's template, named so the game finds it.
     tools/texture_region.py DUMP.png X Y W H PACK_DIR
     tools/texture_region.py --key DUMP.png
 
---dump-textures writes each texture once as <key>.png, its key a hash of its indices. Some textures
+--dump-textures writes <key>-<palette>.png, the first key a hash of the index image. Some textures
 change in part while the rest stays (a page the game writes text into beside a font's glyphs), so
 their key changes with them and a whole-texture replacement never matches. A region replacement
 covers only a rectangle that stays the same: this crops it from a dump (an indexed PNG, its

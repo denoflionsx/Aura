@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -52,6 +53,7 @@ int patch_voice_with(const std::map<std::string, std::filesystem::path>& lines);
 
 // The executable's text and parameter tables into DIR/TEXT/ (text.cpp), from the disc. The count.
 int unpack_text(const std::filesystem::path& out);
+std::string Decode_CP932(const std::string& raw);
 
 // The disc's pass-through files and its image layout (iso/) into DIR (disc.cpp). The count written.
 int unpack_disc_rest(const std::filesystem::path& out);
@@ -224,12 +226,14 @@ std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data);
 // in memory order (as the game's texture cache decodes them: tex_dump.h keys them so), the palette
 // by index (A8B8G8R8, the GS's alpha 0-128), the texture's name in the file.
 struct CcsTexture {
-    std::string name;
+    std::string name, palette_name;
     int w = 0, h = 0, bits = 8;
     std::vector<uint8_t> indices;
     std::vector<uint32_t> palette;
 };
-std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
+std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data, bool variants = false);
+using StreamVisitor = std::function<void(const std::string&, const std::vector<uint8_t>&)>;
+void Visit_Stream_Files(const StreamVisitor& visit);
 
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);

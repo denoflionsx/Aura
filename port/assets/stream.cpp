@@ -81,7 +81,7 @@ struct StreamMember {
     std::string digest;
 };
 
-std::vector<StreamMember> members(const std::vector<uint8_t>& d, const std::string& file)
+std::vector<StreamMember> members(const std::vector<uint8_t>& d, const std::string& file, const StreamVisitor& visit = {})
 {
     std::vector<StreamMember> out;
     size_t position = 0;
@@ -105,7 +105,12 @@ std::vector<StreamMember> members(const std::vector<uint8_t>& d, const std::stri
             throw std::runtime_error(file + ": a member doesn't inflate");
         }
         size_t length = start + used + 8 - position;
-        out.push_back({ position, length, start, header, sha1_hex(payload.data(), payload.size()) });
+        if (visit) {
+            visit("STREAM/" + file + "/" + std::to_string(position), payload);
+        }
+        else {
+            out.push_back({ position, length, start, header, sha1_hex(payload.data(), payload.size()) });
+        }
         size_t gap = (SECTOR - length % SECTOR) % SECTOR;
         for (size_t i = position + length; i < std::min(d.size(), position + length + gap); i++) {
             if (d[i] != 0xFF) {
@@ -168,6 +173,23 @@ void read_tables(Json* tables_out)
 }
 
 } // namespace
+
+void Visit_Stream_Files(const StreamVisitor& visit)
+{
+    // Include unlisted resources. The two rebuilt voice banks reuse these images.
+    for (const char* bank : BANKS) {
+        std::vector<uint8_t> data;
+        if (!read_disc_file(std::string("\\STREAM\\") + bank + ";1", &data)) {
+            continue;
+        }
+        try {
+            members(data, bank, visit);
+        }
+        catch (const std::exception& error) {
+            ps2_log("[texdump] STREAM/%s: %s", bank, error.what());
+        }
+    }
+}
 
 // stream.unpack: STREAM's files into DIR/STREAM/. The count of members unpacked.
 int unpack_stream(const fs::path& out, bool write_payloads)

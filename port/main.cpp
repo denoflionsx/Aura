@@ -53,8 +53,8 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "assets/iso.h"
 #include "ps2/zip.h"
 #include "assets/language.h"
-#include "ps2/tex_dump.h"
 #endif
+#include "ps2/tex_dump.h"
 #include "host/config_file.h"
 #include "ps2/ps2_log.h"
 
@@ -80,6 +80,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include <unistd.h>
 #endif
 #include <cstring>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -196,11 +197,9 @@ void usage(const char* exe)
         "                 on 127.0.0.1:PORT (28011; $IMOQ_TEST_HOOK)\n"
         "  --debug-mode   testing: the decomp's debug mode (the party takes no damage, hits break\n"
         "                 protects ...), for the story runs ($IMOQ_DEBUG_MODE)\n"
-        "  --dump-all-textures [DIR]  every paletted texture in the game data's files (mods included), as\n"
-        "                 --dump-textures writes them, and exit\n"
-        "  --dump-textures [DIR]  every paletted texture the game draws with, written once as an\n"
-        "                 indexed PNG named by its key, to DIR (default texture-dump beside the game;\n"
-        "                 the builtin and GPU renderers; $IMOQ_TEX_DUMP)\n"
+        "  --dump-all-textures [DIR]  dump texture and palette pairs from the game and mods, then exit\n"
+        "  --dump-textures [DIR]  dump each pair seen in play as an indexed PNG (Vulkan, builtin or GPU)\n"
+        "                 to DIR (default texture-dump beside the game, $IMOQ_TEX_DUMP)\n"
         "  --quick-start [N] debugging: skip the title and desktop, load memory card file N (1)\n"
         "                    and log straight into The World ($IMOQ_QUICK_START)\n"
         "  --deterministic  a run that goes the same every time: a virtual clock, fields when the\n"
@@ -706,64 +705,75 @@ template <class F> int busy(const std::string& title, F work)
 }
 
 #ifdef IMOQ_HAVE_ASSETS
-// --dump-all-textures DIR: every paletted texture in DATA.BIN's CCS files as mounted (the base, the
-// mods), written as --dump-textures writes them (port/ps2/tex_dump.cpp: by key, which is the one
-// the game works out as it draws them), with each one's file and name in index.tsv. The count of
-// textures written (new ones: those there already are kept).
 int dump_all_textures(const std::filesystem::path& dir)
 {
     ps2::HostAllocScope host_alloc;
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    std::vector<std::pair<std::string, std::string>> members; // (category, name)
-    for (const ps2::CdvdEntry& c : ps2::cdvd_list("\\DATA")) {
-        if (c.dir) {
-            for (const ps2::CdvdEntry& e : ps2::cdvd_list(("\\DATA\\" + c.name).c_str())) {
-                if (!e.dir) {
-                    members.push_back({ c.name, e.name });
+    std::error_code error;
+    std::filesystem::create_directories(dir, error);
+    std::ofstream bindings(dir / "bindings.tsv");
+    std::ofstream index(dir / "index.tsv");
+    if (!bindings || !index) {
+        ps2_log("[texdump] can't write to %s", dir.u8string().c_str());
+        return 0;
+    }
+    std::set<std::string> pairs;
+    size_t written = 0;
+    auto collect = [&](const std::string& source, const std::vector<uint8_t>& data) {
+        static constexpr uint8_t magic[] = { 1, 0, 0xcc, 0xcc };
+        if (data.size() < sizeof magic || !std::equal(magic, magic + sizeof magic, data.begin())) {
+            return;
+        }
+        try {
+            for (const auto& texture : assets::ccs_textures(data, true)) {
+                const auto key = gs::texdump::key(texture.bits, texture.w, texture.h, texture.indices.data());
+                const auto palette = gs::texdump::Palette_Key(texture.palette.data(), texture.palette.size());
+                const auto name = gs::texdump::Pair_Name(key, palette);
+                const auto label = assets::Decode_CP932(texture.name);
+                bindings << name << '\t' << source << '\t' << label << '\t' << assets::Decode_CP932(texture.palette_name) << '\n';
+                if (pairs.insert(name).second) {
+                    written += gs::texdump::write_now(dir / name, texture.w, texture.h, texture.indices, texture.palette);
+                    index << name << '\t' << texture.w << 'x' << texture.h << "\tT" << texture.bits << '\t' << source << ' ' << label << '\n';
+                }
+            }
+        }
+        catch (const std::exception& exception) {
+            ps2_log("[texdump] %s: %s", source.c_str(), exception.what());
+        }
+    };
+    std::vector<std::string> paths;
+    for (const auto& category : ps2::cdvd_list("\\DATA")) {
+        if (category.dir) {
+            for (const auto& file : ps2::cdvd_list(("\\DATA\\" + category.name).c_str())) {
+                if (!file.dir) {
+                    paths.push_back("DATA/" + category.name + "/" + file.name);
                 }
             }
         }
     }
-    size_t i = 0, seen = 0, files = 0;
-    int written = 0;
-    std::set<uint64_t> keys;
-    for (const auto& [cat, name] : members) {
-        ps2::status_progress("Reading", ++i, members.size(), cat + "/" + name);
-        uint32_t lsn = 0, size = 0;
-        if (!ps2::cdvd_find(("\\DATA\\" + cat + "\\" + name + ";1").c_str(), &lsn, &size) || !size) {
+    for (const auto& path : ps2::cdvd_mod_paths("stream/setup/")) {
+        paths.push_back(path);
+    }
+    for (size_t slot = 0; slot < paths.size(); ++slot) {
+        const auto& path = paths[slot];
+        ps2::status_progress("Reading", slot + 1, paths.size(), path);
+        std::vector<uint8_t> data;
+        if (!ps2::cdvd_read_file(path, &data)) {
             continue;
         }
-        std::vector<uint8_t> data(static_cast<size_t>((size + 2047) / 2048) * 2048);
-        if (!ps2::cdvd_read_sectors(lsn, static_cast<uint32_t>(data.size() / 2048), data.data())) {
-            continue;
-        }
-        data.resize(size);
         try {
-            if (data.size() > 18 && data[0] == 0x1F && data[1] == 0x8B) {
+            if (data.size() >= 18 && data[0] == 0x1f && data[1] == 0x8b) {
                 data = assets::gunzip_bytes(data);
             }
-            static const uint8_t magic[4] = { 0x01, 0x00, 0xCC, 0xCC };
-            if (data.size() < 4 || !std::equal(magic, magic + 4, data.begin())) {
-                continue;
-            }
-            files++;
-            for (const assets::CcsTexture& t : assets::ccs_textures(data)) {
-                seen++;
-                uint64_t k = gs::texdump::key(static_cast<uint32_t>(t.bits), static_cast<uint32_t>(t.w), static_cast<uint32_t>(t.h), t.indices.data());
-                if (keys.insert(k).second && gs::texdump::write_now(dir, k, static_cast<uint32_t>(t.w), static_cast<uint32_t>(t.h), static_cast<uint32_t>(t.bits),
-                                                 t.indices.data(), t.palette.data(), cat + "/" + name + " " + t.name)) {
-                    written++;
-                }
-            }
+            collect(path.substr(0, 5) == "DATA/" ? path.substr(5) : path, data);
         }
-        catch (const std::exception& e) {
-            ps2_log("[texdump] DATA/%s/%s: %s", cat.c_str(), name.c_str(), e.what());
+        catch (const std::exception& exception) {
+            ps2_log("[texdump] %s: %s", path.c_str(), exception.what());
         }
     }
-    ps2_log("[texdump] %zu textures in %zu files (%zu different): %d written to %s", seen, files, keys.size(), written,
-        std::filesystem::absolute(dir, ec).u8string().c_str());
-    return static_cast<int>(keys.size());
+    ps2::status_set("Reading cutscenes");
+    assets::Visit_Stream_Files(collect);
+    ps2_log("[texdump] %zu texture and palette pairs, %zu written to %s", pairs.size(), written, dir.u8string().c_str());
+    return static_cast<int>(pairs.size());
 }
 #endif
 
@@ -1972,6 +1982,7 @@ int main(int argc, char** argv)
 #endif
     int code = ps2::kernel_exited() ? ps2::kernel_exit_code() : 0;
     host::shutdown();
+    gs::texdump::Finish();
     log_file_closed(host::config::restart_requested() ? "starting again" : ps2::kernel_exited() ? "the game ended" : "Quit, the window or the system");
 #ifndef __EMSCRIPTEN__
     if (host::config::restart_requested()) {

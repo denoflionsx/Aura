@@ -1544,6 +1544,11 @@ std::string decode_game_text(const std::string& game)
     return decode(game, true);
 }
 
+std::string Decode_CP932(const std::string& raw)
+{
+    return decode(raw);
+}
+
 // text.unpack: TEXT/<unit>.json for every unit. The count written.
 int unpack_text(const fs::path& out)
 {

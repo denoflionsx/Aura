@@ -19,6 +19,7 @@
 #endif
 #include "include/pc_unifont.h"
 #include "ps2/cdvd.h"
+#include "ps2/png.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #endif
@@ -28,8 +29,6 @@
 
 #include <SDL3/SDL.h>
 #include <set>
-
-#include <miniz.h>
 
 #include <algorithm>
 #include <list>
@@ -2277,120 +2276,15 @@ void free_images(Mod& m)
     }
 }
 
-namespace {
-
-uint32_t be32(const unsigned char* p)
+bool decode_png(const std::string& bytes, int* width, int* height, std::vector<uint32_t>* rgba, std::string* why)
 {
-    return static_cast<uint32_t>(p[0]) << 24 | static_cast<uint32_t>(p[1]) << 16 | static_cast<uint32_t>(p[2]) << 8 | p[3];
-}
-
-int paeth(int a, int b, int c)
-{
-    int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-}
-
-} // namespace
-
-bool decode_png(const std::string& bytes, int* w_out, int* h_out, std::vector<uint32_t>* rgba, std::string* why)
-{
-    const auto* d = reinterpret_cast<const unsigned char*>(bytes.data());
-    static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-    if (bytes.size() < 8 || std::memcmp(d, sig, 8) != 0) {
-        *why = "not a PNG";
+    ps2::PngImage image;
+    if (!image.Decode(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), 4096, ps2::PngImage::Mode::Color, *why)) {
         return false;
     }
-    uint32_t w = 0, h = 0;
-    int depth = 0, type = 0, interlace = 0;
-    std::vector<unsigned char> idat, plte, trns;
-    for (size_t at = 8; at + 12 <= bytes.size();) {
-        uint32_t len = be32(d + at);
-        if (len > bytes.size() - at - 12) {
-            break;
-        }
-        const unsigned char* t = d + at + 4;
-        const unsigned char* c = t + 4;
-        if (std::memcmp(t, "IHDR", 4) == 0 && len >= 13) {
-            w = be32(c);
-            h = be32(c + 4);
-            depth = c[8];
-            type = c[9];
-            interlace = c[12];
-        }
-        else if (std::memcmp(t, "PLTE", 4) == 0) {
-            plte.assign(c, c + len);
-        }
-        else if (std::memcmp(t, "tRNS", 4) == 0) {
-            trns.assign(c, c + len);
-        }
-        else if (std::memcmp(t, "IDAT", 4) == 0) {
-            idat.insert(idat.end(), c, c + len);
-        }
-        else if (std::memcmp(t, "IEND", 4) == 0) {
-            break;
-        }
-        at += 12 + len;
-    }
-    if (!w || !h || w > 4096 || h > 4096) {
-        *why = "no size, or larger than 4096x4096";
-        return false;
-    }
-    if (interlace) {
-        *why = "interlaced (save it without interlacing)";
-        return false;
-    }
-    int channels = type == 0 ? 1 : type == 2 ? 3 : type == 3 ? 1 : type == 4 ? 2 : type == 6 ? 4 : 0;
-    if (!channels || (type != 3 && depth != 8) || (type == 3 && depth != 1 && depth != 2 && depth != 4 && depth != 8)) {
-        *why = "an unsupported colour type or depth (indexed, or 8 bits a channel)";
-        return false;
-    }
-    size_t bpp = static_cast<size_t>((channels * depth + 7) / 8);
-    size_t stride = (static_cast<size_t>(w) * static_cast<size_t>(channels) * static_cast<size_t>(depth) + 7) / 8;
-    std::vector<unsigned char> raw((stride + 1) * h);
-    mz_ulong rawlen = static_cast<mz_ulong>(raw.size());
-    if (mz_uncompress(raw.data(), &rawlen, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || rawlen != raw.size()) {
-        *why = "its image data doesn't unpack";
-        return false;
-    }
-    std::vector<unsigned char> prev(stride, 0), row(stride);
-    rgba->assign(static_cast<size_t>(w) * h, 0);
-    for (uint32_t y = 0; y < h; y++) {
-        const unsigned char* src = raw.data() + y * (stride + 1);
-        int filter = src[0];
-        for (size_t x = 0; x < stride; x++) {
-            int a = x >= bpp ? row[x - bpp] : 0, b = prev[x], c = x >= bpp ? prev[x - bpp] : 0, v = src[x + 1];
-            switch (filter) {
-            case 1: v += a; break;
-            case 2: v += b; break;
-            case 3: v += (a + b) / 2; break;
-            case 4: v += paeth(a, b, c); break;
-            default: break;
-            }
-            row[x] = static_cast<unsigned char>(v);
-        }
-        for (uint32_t x = 0; x < w; x++) {
-            unsigned r, g, b, al = 255;
-            if (type == 3) {
-                int per = 8 / depth;
-                unsigned i = (row[x / static_cast<uint32_t>(per)] >> ((per - 1 - static_cast<int>(x % static_cast<uint32_t>(per))) * depth)) & ((1u << depth) - 1);
-                r = i * 3 + 2 < plte.size() ? plte[i * 3] : 0;
-                g = i * 3 + 2 < plte.size() ? plte[i * 3 + 1] : 0;
-                b = i * 3 + 2 < plte.size() ? plte[i * 3 + 2] : 0;
-                al = i < trns.size() ? trns[i] : 255;
-            }
-            else {
-                const unsigned char* p = row.data() + static_cast<size_t>(x) * static_cast<size_t>(channels);
-                r = p[0];
-                g = channels >= 3 ? p[1] : p[0];
-                b = channels >= 3 ? p[2] : p[0];
-                al = channels == 2 ? p[1] : channels == 4 ? p[3] : 255;
-            }
-            (*rgba)[static_cast<size_t>(y) * w + x] = r | g << 8 | b << 16 | al << 24; // (R, G, B, A bytes in memory order)
-        }
-        prev.swap(row);
-    }
-    *w_out = static_cast<int>(w);
-    *h_out = static_cast<int>(h);
+    *width = static_cast<int>(image.Width);
+    *height = static_cast<int>(image.Height);
+    *rgba = std::move(image.Pixels);
     return true;
 }
 
