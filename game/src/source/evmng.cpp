@@ -46,7 +46,7 @@
 #include "system/fade.h"
 #include "source/NameEntry.h"
 int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: the mouse camera counts in the tutorial's camera lesson
-void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode); // ... and turns the lesson's camera
+bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode); // ... and turns the lesson's camera
 int PC_MouseCameraReset(int reset); // ... and the middle button's reset counts in its reset step
 #include "source/effect.h"
 #include "source/skill.h"

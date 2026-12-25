@@ -125,7 +125,6 @@ bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
 // ... the same point on the desktop (X11: held there during the hold, issue #9)
 float g_look_gx = 0, g_look_gy = 0;
-uint32_t g_motion_events = 0;
 
 struct ControllerCursor {
     bool stick = false;
@@ -552,15 +551,15 @@ void load()
 
 // ---- reading ----
 
-// The game gets the mouse when the overlay doesn't want it (no window open, ImGui not over it).
-bool mouse_for_game()
+// Wheel zoom works over the game even with the menu bar open.
+bool mouse_for_game(bool zoom = false)
 {
 #ifdef IMOQ_UI_MODS
     if (ui_mods::menu_takes_pad() || ui_mods::in_layout()) {
         return false;
     }
 #endif
-    return !overlay::wants_pointer() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
+    return (zoom || !overlay::wants_pointer()) && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
 }
 
 // Strength 0..1 of an input (gamepad ones from `p`; keyboard and mouse ones when `desk`).
@@ -896,16 +895,19 @@ void event(const SDL_Event& e)
             captured(wheel(dir));
             return;
         }
-        if (!mouse_for_game()) {
+        const bool bound = Is_Bound(wheel(dir));
+        const bool zoom = !bound && g_bind.mouse_camera && g_bind.wheel_zoom && !overlay::Controller_Menu();
+        if (!g_relative && !mouse_for_game(zoom)) {
             return;
         }
-        const bool bound = Is_Bound(wheel(dir));
         if (!bound) {
-            ps2::pointer::wheel(-dir); // (the game's own screens scroll with it: up is SDL's positive)
-        }
-        if (g_bind.mouse_camera && g_bind.wheel_zoom && !bound) {
-            float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
-            ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch); // up: nearer
+            if (!overlay::wants_pointer()) {
+                ps2::pointer::wheel(-dir);
+            }
+            if (zoom) {
+                const float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch);
+            }
             return;
         }
         g_wheel_hold[dir > 0 ? 0 : 1] = 4; // (the game reads the pad once a frame: held a few fields)
@@ -922,7 +924,6 @@ void event(const SDL_Event& e)
             // Straight to the camera's angles (port/game/mouse_camera.cpp), not through the stick.
             float k = kLookPerPixel * g_bind.mouse_sens;
             ps2::mouse_add(-e.motion.xrel * k, (g_bind.mouse_invert_y ? -1.0f : 1.0f) * e.motion.yrel * k, 0.0f);
-            g_motion_events++;
         }
         return;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -1302,25 +1303,14 @@ void update()
         // with the right button down after it was let go, so the next press looked like no change
         // and only the click after it turned the camera.
         bool right = (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
-        if (right != ((mouse_buttons & SDL_BUTTON_RMASK) != 0)) {
-            static int said;
-            if (said++ < 5) {
-                ps2_log("[input] mouse camera: the right button is %s, though SDL has it %s", right ? "down" : "up", right ? "up" : "down");
-            }
-        }
 #else
         bool right = (mouse_buttons & SDL_BUTTON_RMASK) != 0;
 #endif
         if (g_bind.mouse_camera && g_bind.mouse_hold) {
-            if (right && !right_was) {
-                if (!capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
-                    g_look_held = true;
-                    SDL_GetMouseState(&g_look_x, &g_look_y);
-                    SDL_GetGlobalMouseState(&g_look_gx, &g_look_gy);
-                }
-                else {
-                    ps2_log("[input] mouse camera: the right button went to %s", capturing() ? "the control being bound" : "the overlay (it has the pointer)");
-                }
+            if (right && !right_was && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
+                g_look_held = true;
+                SDL_GetMouseState(&g_look_x, &g_look_y);
+                SDL_GetGlobalMouseState(&g_look_gx, &g_look_gy);
             }
             if (!right) {
                 g_look_held = false;
@@ -1354,8 +1344,11 @@ void update()
                 }
             }
             g_relative = want && ok;
-            ps2_log("[input] mouse camera: pointer %s%s%s", g_relative ? "captured" : "free",
-                want && !ok ? " (SDL refused: " : "", want && !ok ? SDL_GetError() : "");
+            static bool reported_failure = false;
+            if (want && !ok && !reported_failure) {
+                ps2_log("[input] mouse capture failed: %s", SDL_GetError());
+                reported_failure = true;
+            }
         }
         // X11 (XWayland too: this build has no Wayland backend) confines the pointer only once no
         // button is down: SDL holds the grab back while one is, so the hold's pointer went free and
@@ -1374,13 +1367,6 @@ void update()
                     SDL_WarpMouseGlobal(g_look_gx, g_look_gy);
                 }
             }
-        }
-        static uint32_t last_log = 0;
-        uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
-        if (g_relative && g_motion_events && now - last_log > 1000) {
-            last_log = now;
-            ps2_log("[input] mouse camera: %u motion events in the last second", g_motion_events);
-            g_motion_events = 0;
         }
     }
     // Targeting (port/game/targeting.cpp), while skills and items work without a menu (a field, no
