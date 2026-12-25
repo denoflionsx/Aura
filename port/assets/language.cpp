@@ -336,7 +336,7 @@ void language_start(const std::string& name, void (*refresh)())
         if (!language) {
             language = &sLanguages.front();
         }
-        ps2_log("[language] Language unavailable, using %s. Import regional discs in PC Settings.", language->id.c_str());
+        ps2_log("[language] Language unavailable, using %s. Import regional discs in Aura Settings.", language->id.c_str());
     }
     select_language(static_cast<size_t>(language - sLanguages.data()));
 }

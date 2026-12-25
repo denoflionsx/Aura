@@ -304,7 +304,7 @@ follows (later with movies on: copy `libimoq_mpeg.so` beside the exe, or leave i
 frames steady). From the title it's `to_desktop.txt`'s presses again, about 1300 frames after the
 game over, then on the desktop:
 
-- **PC Settings:** `start`, six `down`s, `cross`.
+- **Aura Settings** opens with `triangle` or `start`, six `down`s, `cross`.
 - **The World:** From the Mailer, press `up` then `cross` to enter The World.
 
 Use `IMOQ_INPUT_SWAPS=1` for this route: the game over's length varies in host frames. Run it with a
@@ -368,7 +368,7 @@ screenshot. Click its widgets with `uiclick=x/y`.
 
 Start an SDL build in a clean installation without `base.zip`. Select the four disc images and check that the next start uses the archive. Set `IMOQ_SETUP_TEST` to the four paths separated by semicolons to exercise setup unattended. Allow space for the archive and temporary files.
 
-Select **Language discs** in PC Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
+Select **Language discs** in Aura Settings and restart to test adding an optional set. Check an incomplete set, four discs from different regions and a full set from one region. Cancelling must leave the base and language choice intact.
 
 ### Windows
 

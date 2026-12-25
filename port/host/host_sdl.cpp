@@ -268,9 +268,7 @@ bool init(const Options& options)
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
         | (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0) | (use_vk ? SDL_WINDOW_VULKAN : 0);
 
-    int sc = std::max(1, options.scale);
-    int win_w = (sc > 2) ? ((ps2::widescreen() ? 796 : 640) * sc) : (ps2::widescreen() ? 1280 : 640 * sc);
-    int win_h = (sc > 2) ? (448 * sc) : (ps2::widescreen() ? 720 : 448 * sc);
+    const auto [win_w, win_h] = Window_Size(std::max(1, options.scale), ps2::widescreen());
 
     g_title = g_title_shown = options.title;
     g_fullscreen = options.fullscreen;

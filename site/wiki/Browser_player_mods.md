@@ -9,7 +9,7 @@ On the player's start screen, under **Mods folder**, click **Choose folder** and
 - In Chrome and Edge the page remembers the folder, and asks to read it again at each visit.
 - In other browsers, choose it at each visit.
 
-Turn mods on and off in **PC Settings**, **Data**, **Mods**. Your choices are kept in the browser with your saves, and apply at the next start (**Restart now**).
+Turn mods on and off in **Aura Settings**, **Data**, **Mods**. Your choices are kept in the browser with your saves, and apply at the next start (**Restart now**).
 
 ## What works
 

@@ -12,7 +12,8 @@
 
 #include "host/input.h"
 #include "host/software_keyboard.h"
-#include "host/settings.h"
+#include "host/graphics_options.h"
+#include "host/aura.h"
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #endif
@@ -341,7 +342,7 @@ void draw_hud_layout_editor()
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vw * 0.5f, vp->Pos.y + 36.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.90f);
     if (ImGui::Begin("##hud_edit_bar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        if (sControllerMenu) {
+        if (sControllerMenu || (aura::Active() && input::last_device() == "pad")) {
             auto position = [&](const char* label, float& x, float& y) {
                 float offset[] = { x, y };
                 ImGui::SetNextItemWidth(px(200));
@@ -360,7 +361,13 @@ void draw_hud_layout_editor()
         ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat(TR("overlay.minimap", "Minimap##hud_ms"), &s.hud_minimap_scale, 0.4f, 1.5f, "%.2fx");
         ImGui::SameLine(); ImGui::SetNextItemWidth(110.0f); changed |= ImGui::SliderFloat(TR("overlay.party", "Party##hud_ps"), &s.hud_party_scale, 0.4f, 1.5f, "%.2fx");
         ImGui::SameLine(); if (ImGui::Button(TR("overlay.reset", "Reset"))) { settings::reset_hud_layout(s); changed = true; }
-        ImGui::SameLine(); if (ImGui::Button(TR("overlay.done", "Done"))) { s.hud_edit_mode = false; changed = true; settings::set(s); settings::save(); }
+        ImGui::SameLine();
+        const bool back = aura::Active() && !ImGui::IsAnyItemActive() &&
+            (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+        if (ImGui::Button(TR("overlay.done", "Done")) || back) {
+            s.hud_edit_mode = false;
+            changed = true;
+        }
     }
     ImGui::End();
 
@@ -453,102 +460,154 @@ void draw_hud_layout_editor()
         (anchor && wide != 1.0f) ? 0.0f : (0.5f - 0.5f * wide), 1.0f, false, true,
         s.hud_party_dx, s.hud_party_dy, s.hud_party_scale);
 
-    if (changed) settings::set(s);
+    if (changed) {
+        settings::set(s);
+        if (!s.hud_edit_mode) {
+            settings::save();
+        }
+    }
+}
+
+bool Edit_Graphics_Row(const settings::GraphicsRow& row, RenderSettings& current)
+{
+    using Row = settings::GraphicsRow;
+    const int initial = row.Read(current);
+    int value = initial;
+    if (row.Kind == Row::Toggle) {
+        bool on = initial != 0;
+        ImGui::Checkbox(PC_LocGameToUi(row.Text(current)).append("###toggle").c_str(), &on);
+        value = on;
+    }
+    else if (!row.Names.empty()) {
+        if (!ImGui::BeginCombo("##choice", PC_LocGameToUi(row.Text(current)).c_str())) {
+            return false;
+        }
+        for (int choice = 0; choice < static_cast<int>(row.Names.size()); ++choice) {
+            if (ImGui::Selectable(PC_LocGameToUi(PC_LocGameText(row.Names[choice])).c_str(), choice == initial)) {
+                value = choice;
+            }
+            if (choice == initial) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    else if (row.Kind == Row::Percent) {
+        // Resize targets only on release.
+        static int pending;
+        if (ImGui::GetActiveID() != ImGui::GetID("##scale")) {
+            pending = initial;
+        }
+        ImGui::SliderInt("##scale", &pending, row.Min, row.Max, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            value = pending;
+        }
+    }
+    else {
+        float scale = initial * 0.01f;
+        const char* format = row.Kind == Row::Offset ? "%+.2f" : "%.2fx";
+        ImGui::SliderFloat("##size", &scale, row.Min * 0.01f, row.Max * 0.01f, format, ImGuiSliderFlags_AlwaysClamp);
+        value = static_cast<int>(std::round(scale * 100));
+    }
+    if (value == initial) {
+        return false;
+    }
+    row.Write(current, value);
+    return true;
 }
 
 void draw_graphics_window()
 {
-    ImGui::SetNextWindowSize(ImVec2(px(480), 0), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin(TR("overlay.graphics_display", "Graphics & Display###Graphics & Display"), &g_graphics_visible)) { ImGui::End(); return; }
+    using Row = settings::GraphicsRow;
+    const auto available = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(525), available.x), std::min(px(494), available.y)), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(TR("overlay.graphics_display", "Graphics & Display###Graphics & Display"), &g_graphics_visible)) {
+        ImGui::End();
+        return;
+    }
 
-    RenderSettings s = settings::get();
+    auto current = settings::get();
     bool changed = false;
-    auto enum_combo = [&](const char* lbl, auto& field, const char* const* items, int n) {
-        int v = static_cast<int>(field);
-        if (ImGui::Combo(lbl, &v, items, n)) { field = static_cast<std::decay_t<decltype(field)>>(v); changed = true; }
-    };
-
-    ImGui::SeparatorText(TR("overlay.presets", "Presets"));
-    if (ImGui::Button(TR("overlay.modern_pc", "Modern PC"))) { float ui = s.imgui_scale; s = settings::make_modern_preset(); s.imgui_scale = ui; changed = true; }
-    ImGui::SameLine();
-    if (ImGui::Button(TR("overlay.classic_ps2", "Classic PS2"))) { float ui = s.imgui_scale; s = settings::make_classic_preset(); s.imgui_scale = ui; changed = true; }
-    ImGui::SameLine();
-    if (ImGui::Button(TR("overlay.save_settings", "Save Settings"))) { settings::set(s); settings::save(); }
-
-    ImGui::SeparatorText(TR("overlay.resolution_aspect_ratio", "Resolution & Aspect Ratio"));
-    const char* rm_names[] = { TR("overlay.match_window", "Match Window"), TR("overlay.window_scale", "Window Scale (%)"), TR("overlay.ps2_multiple_512x448_x_n", "PS2 Multiple (512x448 x N)") };
-    enum_combo(TR("overlay.resolution_mode", "Resolution Mode"), s.resolution_mode, rm_names, 3);
-    if (s.resolution_mode == ResolutionMode::ScalePercent) changed |= ImGui::SliderInt(TR("overlay.render_scale", "Render Scale"), &s.resolution_percent, 50, 200, "%d%%");
-    else if (s.resolution_mode == ResolutionMode::Ps2Multiple) changed |= ImGui::SliderInt(TR("overlay.ps2_multiplier", "PS2 Multiplier"), &s.ps2_scale, 1, 8, "%dx");
-
-    const char* am_names[] = { TR("overlay.free_aspect", "Free Aspect"), "16:9", "4:3" };
-    enum_combo(TR("overlay.aspect_ratio", "Aspect Ratio"), s.aspect_mode, am_names, 3);
-    const char* fb_names[] = { TR("overlay.ambient_mode", "Ambient Mode"), TR("overlay.classic_black_bars", "Classic Black Bars") };
-    enum_combo(TR("overlay.letterbox_style", "Letterbox style"), s.fixed_aspect_backdrop, fb_names, 2);
-    if (s.fixed_aspect_backdrop == FixedAspectBackdrop::AmbientMode) {
-        changed |= ImGui::SliderFloat(TR("overlay.ambient_brightness", "Ambient Brightness"), &s.ambient_brightness, 0.1f, 1.0f, "%.2f");
-        changed |= ImGui::SliderFloat(TR("overlay.ambient_blur", "Ambient Blur"), &s.ambient_blur, 0.25f, 2.0f, "%.2f");
-    }
-    const char* uf_names[] = { TR("overlay.sharp_bilinear", "Sharp Bilinear"), TR("overlay.bilinear", "Bilinear"), TR("overlay.nearest", "Nearest") };
-    enum_combo(TR("overlay.upscale_filter", "Upscale Filter"), s.upscale_filter, uf_names, 3);
-
-    ImGui::SeparatorText(TR("overlay.options", "Options"));
-    const char* tf_names[] = { TR("overlay.16x_anisotropic", "16x Anisotropic"), TR("overlay.trilinear", "Trilinear"), TR("overlay.bilinear", "Bilinear"), TR("overlay.classic_ps2_per_material", "Classic PS2 (Per-Material)") };
-    enum_combo(TR("overlay.texture_filtering", "Texture Filtering"), s.texture_filter, tf_names, 4);
-    {
-        int ms = (s.msaa_samples >= 4) ? 2 : (s.msaa_samples >= 2) ? 1 : 0;
-        const char* ms_names[] = { TR("overlay.off", "Off"), TR("overlay.2x_msaa", "2x MSAA"), TR("overlay.4x_msaa", "4x MSAA") };
-        if (ImGui::Combo(TR("overlay.anti_aliasing_msaa", "Anti-Aliasing (MSAA)"), &ms, ms_names, 3)) { s.msaa_samples = (ms == 2) ? 4 : (ms == 1) ? 2 : 1; changed = true; }
-    }
-    const char* dm_names[] = { TR("overlay.modern", "Modern"), TR("overlay.ps2", "PS2"), TR("overlay.off", "Off") };
-    enum_combo(TR("overlay.depth_of_field", "Depth of Field"), s.dof_mode, dm_names, 3);
-    bool shadows = s.lighting_shadows != LightingQuality::Off;
-    if (ImGui::Checkbox(TR("overlay.shadows", "Shadows"), &shadows)) {
-        s.lighting_shadows = shadows ? settings::Default_Lighting_Quality() : LightingQuality::Off;
-        changed = true;
-    }
-    changed |= ImGui::Checkbox(TR("overlay.ps2_antiflicker", "PS2 Antiflicker"), &s.ps2_anti_flicker);
-
-    ImGui::SeparatorText(TR("overlay.framerate", "Framerate"));
-    if (ImGui::Checkbox(TR("overlay.dynamic_timestep", "Dynamic Timestep"), &s.dynamic_timestep)) {
-        if (s.dynamic_timestep) s.interpolation = false;
-        changed = true;
-    }
-    ImGui::BeginDisabled(s.dynamic_timestep);
-    changed |= ImGui::Checkbox(TR("overlay.interpolation", "Interpolation"), &s.interpolation);
-    ImGui::EndDisabled();
-    changed |= ImGui::Checkbox(TR("overlay.vsync", "VSync"), &s.vsync);
-    {
-        char custom_cap[24];
-        const char* cap_names[] = { TR("overlay.monitor_refresh", "Monitor Refresh"), TR("overlay.30_fps_classic", "30 FPS (Classic)"), TR("overlay.60_fps", "60 FPS"), TR("overlay.90_fps", "90 FPS"), TR("overlay.120_fps", "120 FPS"), TR("overlay.144_fps", "144 FPS"), TR("overlay.240_fps", "240 FPS"), custom_cap };
-        int index = settings::FPS_Cap_Index(s.fps_cap);
-        int count = IM_ARRAYSIZE(kFpsCaps);
-        if (index == count) {
-            std::snprintf(custom_cap, sizeof(custom_cap), "%d FPS", s.fps_cap);
-            ++count;
+    const char* hint = nullptr;
+    if (ImGui::BeginTabBar("##graphics")) {
+        for (int page : { PC_DT_PAGE_DISPLAY, PC_DT_PAGE_GRAPHICS, PC_DT_PAGE_LIGHTING, PC_DT_PAGE_MOTION, PC_DT_PAGE_HUD }) {
+            const int count = settings::Graphics_Count(page);
+            if (!count || !ImGui::BeginTabItem(PC_LocGameToUi(imoq_dt_title(page)).c_str())) {
+                continue;
+            }
+            ImGui::Spacing();
+            if (ImGui::BeginTable("##options", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("##name", ImGuiTableColumnFlags_WidthStretch, 0.52f);
+                ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.48f);
+                for (int index = 0; index < count; ++index) {
+                    const auto& row = settings::Graphics_Option(page, index, current);
+                    if (row.Kind == Row::Link) {
+                        continue;
+                    }
+                    const char* blocked = row.Blocked(current);
+                    const char* help = blocked ? blocked : row.Help(current);
+                    ImGui::PushID(index);
+                    ImGui::BeginDisabled(blocked != nullptr);
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextWrapped("%s", PC_LocGameToUi(PC_LocGameText(row.Label)).c_str());
+                    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+                    ImGui::TableNextColumn();
+                    ImGui::SetNextItemWidth(-1);
+                    changed |= Edit_Graphics_Row(row, current);
+                    if (help && (hovered || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) || ImGui::IsItemFocused())) {
+                        hint = help;
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                }
+                if (page == PC_DT_PAGE_DISPLAY || page == PC_DT_PAGE_GRAPHICS) {
+                    const int total = imoq_dt_rows(page);
+                    for (int index = count; index < total; ++index) {
+                        const auto row = imoq_dt_row(page, index);
+                        ImGui::PushID(index);
+                        ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextWrapped("%s", PC_LocGameToUi(row.Label).c_str());
+                        ImGui::TableNextColumn();
+                        if (ImGui::Button(PC_LocGameToUi(row.Value).append("  >###next").c_str(), ImVec2(-1, 0))) {
+                            imoq_dt_step(page, index, 1);
+                        }
+                        if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
+                            hint = row.Hint;
+                        }
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndTable();
+            }
+            if (page == PC_DT_PAGE_HUD) {
+                if (ImGui::Button(current.hud_edit_mode ? TR("overlay.finish_hud_edit_mode", "Finish HUD Edit Mode") : TR("overlay.edit_hud_layout", "Edit HUD Layout"))) {
+                    current.hud_edit_mode = !current.hud_edit_mode;
+                    changed = true;
+                }
+                ImGui::SameLine();
+                if (ImGui::Button(PC_LocGameToUi(TRG("options.reset_hud", "Reset HUD layout")).c_str())) {
+                    settings::reset_hud_layout(current);
+                    changed = true;
+                }
+            }
+            ImGui::EndTabItem();
         }
-        if (ImGui::Combo(TR("overlay.fps_cap", "FPS Cap"), &index, cap_names, count) && index < IM_ARRAYSIZE(kFpsCaps)) {
-            s.fps_cap = kFpsCaps[index];
-            changed = true;
-        }
+        ImGui::EndTabBar();
     }
-
-    ImGui::SeparatorText(TR("overlay.hud", "HUD"));
-    changed |= ImGui::SliderFloat(TR("overlay.global_hud_scale", "Global HUD Scale"), &s.hud_scale, 0.4f, 1.5f, "%.2fx");
-    changed |= ImGui::Checkbox(TR("overlay.expand_hud_to_edges", "Expand HUD to edges"), &s.hud_anchor_edges);
-    if (ImGui::Button(s.hud_edit_mode ? TR("overlay.finish_hud_edit_mode", "Finish HUD Edit Mode") : TR("overlay.edit_hud_layout", "Edit HUD Layout"))) { s.hud_edit_mode = !s.hud_edit_mode; changed = true; }
-    ImGui::SameLine();
-    if (ImGui::Button(TR("overlay.reset_hud_layout", "Reset HUD Layout"))) { settings::reset_hud_layout(s); changed = true; }
-
-    ImGui::SeparatorText(TR("overlay.overlay_imgui", "Overlay / ImGui"));
-    ImGui::TextDisabled(TR("overlay.os_display_dpi_scale_0f", "OS Display DPI Scale: %.0f%%"), (g_window ? SDL_GetWindowDisplayScale(g_window) : 1.0f) * 100.0f);
-    if (ImGui::SliderFloat(TR("overlay.imgui_ui_scale", "ImGui UI Scale"), &s.imgui_scale, 0.5f, 3.0f, "%.2fx")) { g_dpi_dirty = true; changed = true; }
-
-    // (saved when the control is let go: a slider being dragged changed the settings every frame,
-    //  and the file was written each time)
+    if (hint) {
+        ImGui::TextWrapped("%s", PC_LocGameToUi(hint).c_str());
+    }
     static bool save_pending = false;
-    if (changed) { settings::set(s); if (!s.hud_edit_mode) save_pending = true; }
-    if (save_pending && !ImGui::IsAnyItemActive()) { settings::save(); save_pending = false; }
+    if (changed) {
+        settings::set(current);
+        save_pending = true;
+    }
+    if (save_pending && !ImGui::IsAnyItemActive()) {
+        settings::save();
+        save_pending = false;
+    }
     ImGui::End();
 }
 
@@ -585,22 +644,31 @@ void draw_warp()
     ImGui::End();
 }
 
+constexpr const char* kMembers[] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone",
+    "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
+
+void Unlock_Members()
+{
+    for (int member : { 8, 11, 15, 16 }) {
+        imoq_party_request(member, 1);
+    }
+}
+
 void draw_party()
 {
-    static const int kInfection = (1 << 8) | (1 << 11) | (1 << 15) | (1 << 16);
-    static const char* const kNames[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone",
-        "Piros", "Wiseman", "Elk", "Natsume", "Rachel", "Gardenia", "Terajima Ryoko", "BlackRose", "Mistral", "Helba" };
     ImGui::SetNextWindowSize(ImVec2(px(420), px(520)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(px(80), px(60)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Party members", &g_party_visible)) { ImGui::End(); return; }
     int state = 0;
     if (!imoq_party_info(1, &state)) { ImGui::TextWrapped("Load or start a game first."); ImGui::End(); return; }
-    if (ImGui::Button("Unlock this volume's members")) for (int n = 1; n < 18; n++) if (kInfection & (1 << n)) imoq_party_request(n, 1);
+    if (ImGui::Button("Unlock this volume's members")) {
+        Unlock_Members();
+    }
     ImGui::Separator();
-    for (int n = 1; n < 18; n++) {
+    for (int n = 1; n < static_cast<int>(std::size(kMembers)); n++) {
         if (!imoq_party_info(n, &state)) continue;
         bool on = (state & 1) != 0;
-        char lbl[64]; std::snprintf(lbl, sizeof(lbl), "%s##%d", kNames[n], n);
+        char lbl[64]; std::snprintf(lbl, sizeof(lbl), "%s##%d", kMembers[n], n);
         ImGui::BeginDisabled((state & 4) != 0);
         if (ImGui::Checkbox(lbl, &on)) imoq_party_request(n, on ? 1 : 0);
         ImGui::EndDisabled();
@@ -671,6 +739,13 @@ bool small_button(const char* label)
 }
 
 std::vector<mod_updates::Info> g_mod_info; // (mod_updates::list(), as of the last frame: mod_update_notice)
+
+bool Mod_Downloading(const std::string& name)
+{
+    return std::any_of(g_mod_info.begin(), g_mod_info.end(), [&](const auto& mod) {
+        return mod.mod == name && mod.phase == mod_updates::Info::kDownloading;
+    });
+}
 
 // The mods' versions and what their own update checks said (docs/ui-mods-api.md, "Versions and updates").
 void draw_mod_updates(const std::set<std::string>& waits)
@@ -824,6 +899,16 @@ void add_mod_end(const ModArchive& what, const std::string& error)
 {
     std::error_code ec;
     std::filesystem::remove_all(add_mod_file().parent_path(), ec);
+    if (error.empty() && what.replaces.empty()) {
+        auto mods = assets::mods_list();
+        for (auto& mod : mods) {
+            if (!mod.enabled && mod.name == what.name + ".zip") {
+                mod.enabled = true;
+                assets::mods_save(mods);
+                break;
+            }
+        }
+    }
     ps2_log("[mods] %s: %s", what.name.empty() ? "a file" : what.name.c_str(), error.empty() ? "added; the next start loads it" : ("couldn't be added: " + error).c_str());
     std::lock_guard lock(g_add.mutex);
     g_add.what = what;
@@ -902,7 +987,7 @@ void add_mod_choose()
 
 void draw_mods()
 {
-    static std::vector<assets::ModEntry> rows, saved;
+    static std::vector<assets::ModEntry> rows;
     static std::map<std::string, ModPending> pending; // (what the next start does with them)
     static std::string note, removing;                // (removing: the one the question is about)
     auto look_again = [] {
@@ -913,7 +998,7 @@ void draw_mods()
     };
     ImGui::SetNextWindowSize(ImVec2(px(620), px(460)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(TR("overlay.mods", "Mods###Mods"), &g_mods_visible)) { ImGui::End(); return; }
-    if (ImGui::IsWindowAppearing()) { rows = saved = assets::mods_list(); note.clear(); look_again(); }
+    if (ImGui::IsWindowAppearing()) { rows = assets::mods_list(true); note.clear(); look_again(); }
     auto folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
     if (rows.empty()) {
@@ -944,8 +1029,7 @@ void draw_mods()
             }
             if (kAddMods) {
                 ImGui::TableNextColumn();
-                const bool downloading = std::any_of(g_mod_info.begin(), g_mod_info.end(), [&](const mod_updates::Info& u) { return u.mod == m.name && u.phase == mod_updates::Info::kDownloading; });
-                ImGui::BeginDisabled(downloading);
+                ImGui::BeginDisabled(Mod_Downloading(m.name));
                 if (next == ModPending::kRemoved) {
                     if (small_button(TR("overlay.keep_mod", "Keep it"))) {
                         mod_keep(folder, m.name);
@@ -962,8 +1046,8 @@ void draw_mods()
         if (mf >= 0) std::swap(rows[static_cast<size_t>(mf)], rows[static_cast<size_t>(mt)]);
         ImGui::EndTable();
     }
-    if (ImGui::Button(TR("overlay.save", "Save")) && assets::mods_save(rows)) { saved = rows; note = TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."); }
-    ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = saved = assets::mods_list(); note.clear(); look_again(); }
+    if (ImGui::Button(TR("overlay.save", "Save")) && assets::mods_save(rows)) { note = TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."); }
+    ImGui::SameLine(); if (ImGui::Button(TR("overlay.refresh", "Refresh"))) { rows = assets::mods_list(true); note.clear(); look_again(); }
 #ifndef __EMSCRIPTEN__
     AddMod::State adding;
     ModArchive what;
@@ -984,12 +1068,9 @@ void draw_mods()
     }
     static bool restart_to_load = false;
     if (adding == AddMod::kAdded) { // (its row, the others' changes kept)
-        for (const assets::ModEntry& m : assets::mods_list()) {
+        for (const assets::ModEntry& m : assets::mods_list(true)) {
             if (std::none_of(rows.begin(), rows.end(), [&](const assets::ModEntry& r) { return r.name == m.name; })) {
                 rows.push_back(m);
-                rows.back().enabled = true; // (a list that names it from before may have it off)
-                saved.push_back(rows.back());
-                assets::mods_save(saved);
             }
         }
         look_again();
@@ -1181,6 +1262,32 @@ void draw_menu()
         if (ImGui::MenuItem(TR("overlay.smooth_run_cycles", "Smooth run cycles"), nullptr, &smooth_running)) {
             config::set("smooth-running", smooth_running ? "true" : "");
         }
+        if (ImGui::BeginMenu(PC_LocGameToUi(TRG("options.holiday", "Holiday decorations")).c_str())) {
+            const auto normalize = [](const std::string& value) {
+                if (value == "winter" || value == "new-year") {
+                    return value;
+                }
+                return std::string(value == "off" || value == "false" || value == "no" ? "off" : "");
+            };
+            const auto holiday = normalize(config::get("holiday"));
+            const auto startup = normalize(config::at_start("holiday"));
+            const auto choice = [&](const char* label, const char* value) {
+                if (!ImGui::MenuItem(PC_LocGameToUi(label).c_str(), nullptr, holiday == value) || holiday == value) {
+                    return;
+                }
+                if (config::set("holiday", value) && startup != value) {
+                    ask_restart();
+                }
+            };
+            choice(TRG("options.in_season", "In season"), "");
+            choice(TRG("options.off", "Off"), "off");
+            choice(TRG("options.winter", "Winter"), "winter");
+            choice(TRG("options.new_year", "New Year's"), "new-year");
+            if (holiday != startup) {
+                ImGui::TextDisabled("%s", TR("overlay.saved_applies_on_restart", "Saved (applies on restart)."));
+            }
+            ImGui::EndMenu();
+        }
 #ifdef IMOQ_HAVE_ASSETS
         if (assets::language_count() && ImGui::BeginMenu(TR("overlay.language", "Language"))) {
             for (size_t index = 0; index < assets::language_count(); ++index) {
@@ -1260,6 +1367,7 @@ void init_common(SDL_Window* window)
     g_base_style = ImGui::GetStyle();
     g_window = window;
     g_dpi_dirty = g_ready = true;
+    aura::Enable();
     if (const char* e = std::getenv("IMOQ_OVERLAY")) { // IMOQ_OVERLAY=1|mods: start with the performance window open, or the Mods window
         g_mods_visible = std::strcmp(e, "mods") == 0;
         g_visible = !g_mods_visible;
@@ -1564,7 +1672,7 @@ float ui_scale() { return g_applied_scale > 0.0f ? g_applied_scale : 1.0f; }
 
 bool wants_pointer()
 {
-    return g_ready && (g_menu_visible || g_visible || g_graphics_visible || g_controls_visible
+    return g_ready && (g_menu_visible || (g_visible && !aura::Active()) || g_graphics_visible || g_controls_visible
         || g_party_visible || g_warp_visible || g_mods_visible || g_confirm || settings::get().hud_edit_mode);
 }
 
@@ -1869,6 +1977,186 @@ static void test_click()
 }
 #endif
 
+#ifdef IMOQ_HAVE_ASSETS
+static void Aura_Mods(aura::Page& page)
+{
+    if (page.Id == PC_DT_PAGE_UPDATES) {
+        bool enabled = mod_updates::enabled();
+        const char* check = TRG("options.updates_summary", "Check for new mod versions.");
+        if (page.Toggle(TRG("options.check_startup", "Check at startup"), enabled, nullptr, check)) {
+            mod_updates::enable(enabled);
+        }
+        const char* blocked = enabled ? nullptr : TRG("options.updates_hint", "Turn on update checks first.");
+        if (page.Add({ TRG("options.check_now", "Check now"), "", enabled ? PC_DT_ACTION : PC_DT_DISABLED, blocked ? blocked : check })) {
+            mod_updates::check();
+        }
+        for (const auto& mod : g_mod_info) {
+            if (!mod.site.empty()) {
+                bool on = !mod.off;
+                if (page.Toggle(mod.title.c_str(), on, blocked, TRG("options.check_mod_hint", "Include this mod in update checks."))) {
+                    mod_updates::enable_mod(mod.mod, on);
+                }
+            }
+            if (mod.phase == mod_updates::Info::kNewer) {
+                const char* hint = mod.changed ? TRG("options.update_warning", "Replaces your modified copy on restart.")
+                    : TRG("options.replacing", "A new copy will load on restart.");
+                if (mod.can_update && page.Add({ mod.title, TRG("options.update", "Update"), PC_DT_CONFIRM, hint })) {
+                    mod_updates::update(mod.mod);
+                }
+                if (!mod.page.empty() && page.Add({ mod.title, TRG("options.website", "Open website"), PC_DT_CONFIRM,
+                        TRG("options.website_hint", "Open this mod's page in a browser.") })) {
+                    SDL_OpenURL(mod.page.c_str());
+                }
+            }
+            else if (mod.phase != mod_updates::Info::kNone) {
+                const char* status = nullptr;
+                switch (mod.phase) {
+                case mod_updates::Info::kCurrent: status = TRG("options.current", "Up to date"); break;
+                case mod_updates::Info::kWaiting: status = TRG("options.checking", "Checking..."); break;
+                case mod_updates::Info::kFailed: status = TRG("options.check_failed", "Check failed"); break;
+                case mod_updates::Info::kDownloading: status = TRG("options.downloading", "Downloading..."); break;
+                default: status = TRG("options.ready", "Ready on restart"); break;
+                }
+                page.Add({ mod.title + " " + mod.version, status, PC_DT_INFO });
+            }
+        }
+        return;
+    }
+#ifndef __EMSCRIPTEN__
+    const auto folder = assets::mods_folder();
+    if (folder.empty()) {
+        return;
+    }
+    static std::vector<std::pair<std::string, ModPending>> files;
+    static bool refresh;
+    if (page.Entered || refresh) {
+        files.clear();
+        for (const auto& mod : assets::mods_list()) {
+            files.emplace_back(mod.name, mod_pending(folder, mod.name));
+        }
+        refresh = false;
+    }
+    {
+        std::unique_lock lock(g_add.mutex);
+        if (g_add.state == AddMod::kWorking) {
+            page.Add({ TRG("options.adding", "Adding mod..."), "", PC_DT_INFO });
+        }
+        else if (g_add.state == AddMod::kAsk) {
+            const char* hint = TRG("options.replace_hint", "Your old copy is kept in the mods folder.");
+            if (page.Add({ TRG("options.replace", "Replace mod"), g_add.what.replaces, PC_DT_CONFIRM, hint })) {
+                lock.unlock();
+                add_mod_put();
+            }
+            else if (page.Add({ TRG("options.cancel_add", "Cancel installation"), "", PC_DT_ACTION,
+                         TRG("options.cancel_install_hint", "Discard the pending installation.") })) {
+                std::error_code error;
+                std::filesystem::remove_all(add_mod_file().parent_path(), error);
+                g_add.state = AddMod::kIdle;
+            }
+        }
+        else {
+            if (g_add.state == AddMod::kAdded) {
+                refresh = true;
+                g_add.state = AddMod::kIdle;
+            }
+            const bool failed = g_add.state == AddMod::kFailed;
+            if (page.Add({ TRG("options.add_mod", "Add a mod"), failed ? TRG("options.add_failed", "Try again") : "ZIP", PC_DT_ACTION,
+                    TRG("options.add_mod_hint", "Choose a ZIP file to install.") })) {
+                lock.unlock();
+                add_mod_choose();
+            }
+        }
+    }
+    if (page.Add({ TRG("options.refresh", "Refresh"), "", PC_DT_ACTION, TRG("options.refresh_hint", "Scan the mods folder again.") })) {
+        refresh = true;
+    }
+    for (const auto& [name, pending] : files) {
+        const bool busy = Mod_Downloading(name);
+        const bool keep = pending == ModPending::kRemoved;
+        const char* hint = keep ? TRG("options.removing", "Will be removed on restart. Select Keep to undo.")
+            : pending == ModPending::kNewCopy ? TRG("options.replacing", "A new copy will load on restart.")
+            : TRG("options.remove_hint", "Changes apply the next time the game starts.");
+        if (!page.Add({ name, keep ? TRG("options.keep", "Keep") : TRG("options.remove", "Remove"), busy ? PC_DT_DISABLED : PC_DT_CONFIRM, hint })) {
+            continue;
+        }
+        if (keep) {
+            mod_keep(folder, name);
+        }
+        else if (mod_remove(folder, name)) {
+            mod_updates::dropped(name);
+        }
+        refresh = true;
+    }
+#endif
+}
+#endif
+
+static void Aura_Tools(aura::Page& page)
+{
+    if (page.Id == PC_DT_PAGE_TOOLS) {
+        page.Toggle(TRG("options.performance", "Performance monitor"), g_visible, nullptr, TRG("options.monitor_hint", "Show frame rate and rendering time."));
+        if (g_visible) {
+            char rates[48];
+            std::snprintf(rates, sizeof(rates), "%.1f FPS  %.2f ms", g_rates.host_fps, g_rates.frame_ms_avg);
+            page.Add({ TRG("options.display", "Display"), rates, PC_DT_INFO, TRG("options.monitor_hint", "Show frame rate and rendering time.") });
+        }
+        int state;
+        const bool loaded = imoq_party_info(1, &state);
+        const char* blocked = loaded ? nullptr : TRG("options.load_first", "Load a game first.");
+        page.Link(PC_DT_PAGE_PARTY, blocked);
+    }
+    else if (page.Id == PC_DT_PAGE_PARTY) {
+        const char* load = TRG("options.load_first", "Load a game first.");
+        int state;
+        if (!imoq_party_info(1, &state)) {
+            page.Add({ load, "", PC_DT_INFO });
+            return;
+        }
+        const char* hint = TRG("options.party_hint", "Change who can join the party.");
+        if (page.Add({ TRG("options.unlock_members", "Unlock this volume's members"), "", PC_DT_CONFIRM, hint })) {
+            Unlock_Members();
+        }
+        for (int member = 1; member < static_cast<int>(std::size(kMembers)); ++member) {
+            if (imoq_party_info(member, &state)) {
+                bool unlocked = state & 1;
+                const char* blocked = state & 4 ? TRG("options.already_in_party", "Already in your party.") : nullptr;
+                if (page.Toggle(kMembers[member], unlocked, blocked, hint)) {
+                    imoq_party_request(member, unlocked);
+                }
+            }
+        }
+    }
+}
+
+static void Aura_Page(aura::Page& page)
+{
+    switch (page.Id) {
+    case PC_DT_PAGE_CONTROLS:
+    case PC_DT_PAGE_BINDINGS:
+    case PC_DT_PAGE_POINTER:
+        aura::Controls(page);
+        break;
+    case PC_DT_PAGE_INTERFACE:
+    case PC_DT_PAGE_MOD_MENU:
+    case PC_DT_PAGE_SHORTCUTS:
+#ifdef IMOQ_UI_MODS
+        aura::Interface(page);
+#else
+        page.Link(PC_DT_PAGE_MODS);
+#endif
+        break;
+    case PC_DT_PAGE_PACKS:
+    case PC_DT_PAGE_UPDATES:
+#ifdef IMOQ_HAVE_ASSETS
+        Aura_Mods(page);
+#endif
+        break;
+    default:
+        Aura_Tools(page);
+        break;
+    }
+}
+
 void frame()
 {
     if (!g_ready) return;
@@ -1931,10 +2219,10 @@ void frame()
 #endif
     const bool popup = !GImGui->OpenPopupStack.empty();
     const bool pointer = input::Cursor_Active();
-    bool navigate = g_modal || popup;
+    bool navigate = g_modal || popup || (aura::Active() && settings::get().hud_edit_mode);
 #ifdef IMOQ_UI_MODS
     const bool menu = ui_mods::menu_takes_pad();
-    navigate |= menu;
+    navigate |= menu || ui_mods::editor_open();
 #endif
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigNavCursorVisibleAlways = !pointer && (sControllerMenu || (navigate && input::last_device() == "pad"));
@@ -1948,7 +2236,7 @@ void frame()
     }
     SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
     // Run a final frame to release the software cursor and text focus.
-    if (!wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
+    if (!aura::Needs_Frame() && !wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
         !g_modal && !notice && !mod_notice && !toasts && !auto_marker && !touch::visible()) {
         shown = g_drawn = false;
         return;
@@ -1998,6 +2286,7 @@ void frame()
     const bool back = sControllerMenu && !context.ActiveId && context.OpenPopupStack.empty()
         && !(context.NavWindow && (context.NavWindow->Flags & ImGuiWindowFlags_ChildWindow));
     ImGui::NewFrame();
+    aura::Pump(Aura_Page);
     if (back && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
         if (context.NavWindow && context.NavWindow->Flags & ImGuiWindowFlags_MenuBar) {
             Toggle_Controller_Menu();
@@ -2052,7 +2341,9 @@ void frame()
     if (g_menu_visible) draw_menu();
     if (g_confirm) draw_confirm();
     if (g_graphics_visible) draw_graphics_window();
-    if (g_visible) draw_perf(g_rates);
+    if (g_visible && !aura::Active()) {
+        draw_perf(g_rates);
+    }
     if (g_controls_visible) input::draw_window(&g_controls_visible);
     if (g_party_visible) draw_party();
     if (g_warp_visible) draw_warp();

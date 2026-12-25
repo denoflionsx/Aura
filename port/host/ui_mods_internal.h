@@ -3,6 +3,7 @@
 #pragma once
 
 #include <ctime>
+#include "host/aura.h"
 #include "ps2/actions.h"
 #include "ps2/ui_state_host.h"
 
@@ -88,6 +89,7 @@ struct Mod {
     std::string savedata_alias;                         // same mod packaged as a folder or zip
     std::string savedata_pushed;                        // its savedata as last handed to the save (ps2/savedata.h)
     unsigned savedata_quiet = 0;                        // checks to skip (a savedata too large to keep: looked at less often)
+    aura::Page* native_menu = nullptr;
     bool settings_open = false;                         // its settings window is open
     bool menu_stopped = false;                          // an error in its on("menu_bar") handler (until a reload)
     std::vector<int> protected_items;                   // category << 16 | id

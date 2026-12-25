@@ -25,7 +25,7 @@
 #include <iterator>
 
 #include "pc_input.h"
-#include "pc_desktop.h" // (the port's own pages)
+#include "pc_desktop.h"
 #include "stdio.h"
 #include "string.h"
 
@@ -83,11 +83,8 @@ static inline const char* NextName(ccDtMenu* m, short*& d)
 }
 
 // Layout: disp type, width, item count, then item pages
-// (and PC Settings, 19: the port's own pages, 13 on: Display, Game, Data, Updates (18) from it,
-// Mods (16) from Data, The World's sign-in (17) from its icon. One entry: the menu's text holds
-// eight lines.)
-static signed short defOptionMenu[11] = { 7, 9, 8, 2, 3, 4, 5, 10, 11, 19, 6 };
-static signed short defTitleOptionMenu[10] = { 5, 9, 7, 2, 3, 4, 5, 10, 11, 19 };
+static signed short defOptionMenu[11] = { 7, 9, 8, 2, 3, 4, 5, 10, 11, kDtMenuAura, 6 };
+static signed short defTitleOptionMenu[10] = { 5, 9, 7, 2, 3, 4, 5, 10, 11, kDtMenuAura };
 static signed short defDialogMenu[5] = { 11, 6, 2, -1, -1 };
 static signed short defNothingMenu[3] = { 4, 0, 0 };
 static ccMenuElement dtMenuElementData[] = {
@@ -104,13 +101,7 @@ static ccMenuElement dtMenuElementData[] = {
     { "Voiceover", 0, defNothingMenu },
     { "Movie Text", 0, defNothingMenu },
     { 0, 0, defNothingMenu },
-    { "Display", "DISPLAY", defNothingMenu }, // (PC: the port's pages, PortMenu)
-    { "Game", "GAME", defNothingMenu },
-    { "Data", "DATA", defNothingMenu },
-    { "Mods", "MODS", defNothingMenu },
-    { "The World", "THE WORLD", defNothingMenu }, // (opened by The World's icon: its sign-in, desktopMode.cpp)
-    { "Updates", "UPDATES", defNothingMenu },
-    { "PC Settings", "PC SETTINGS", defNothingMenu },
+    { "Aura Settings", "AURA SETTINGS", defNothingMenu },
 };
 static_assert(std::size(dtMenuElementData) == kDtMenuCount);
 static void ccThDtMenuDelete(void* p)
@@ -198,13 +189,11 @@ ccDtMenu::ccDtMenu()
     InitMenuList();
 }
 
-static void PC_DtPortTextFree(ccDtMenu* menu);
-
 ccDtMenu::~ccDtMenu()
 {
     int i;
 
-    PC_DtPortTextFree(this); // (before the layer they draw in)
+    PC_Aura_Free(menuLayer);
     delete ccMsg;
     delete menuNoiz;
     delete menuMask;
@@ -223,28 +212,7 @@ ccDtMenu::~ccDtMenu()
 
 void PC_UpdateDesktopLabels()
 {
-    static const auto originals = std::to_array(dtMenuElementData);
-    // PC: the port's pages, translated (pc_loc.h). Untranslated: as they are, or as a mod's TEXT made them.
-    static const struct {
-        int at;
-        PC_LocText str, strT;
-    } kPages[] = {
-        { 13, TRGN("options.display", "Display"), TRGN("options.title_display", "DISPLAY") },
-        { 14, TRGN("options.game", "Game"), TRGN("options.title_game", "GAME") },
-        { 15, TRGN("options.data", "Data"), TRGN("options.title_data", "DATA") },
-        { 16, TRGN("options.mods", "Mods"), TRGN("options.title_mods", "MODS") },
-        { 17, TRGN("options.the_world", "The World"), TRGN("options.title_the_world", "THE WORLD") },
-        { 18, TRGN("options.updates", "Updates"), TRGN("options.title_updates", "UPDATES") },
-        { 19, TRGN("options.pc_settings", "PC Settings"), TRGN("options.title_pc_settings", "PC SETTINGS") },
-    };
-
-    for (const auto& p : kPages) {
-        auto& entry = dtMenuElementData[p.at];
-        const char* label = PC_LocGameText(p.str);
-        const char* title = PC_LocGameText(p.strT);
-        entry.str = label == p.str.text ? originals[p.at].str : const_cast<char*>(label);
-        entry.strT = title == p.strT.text ? originals[p.at].strT : const_cast<char*>(title);
-    }
+    dtMenuElementData[kDtMenuAura].str = imoq_dt_title(PC_DT_PAGE_SETTINGS);
 }
 
 void ccDtMenu::InitMenuList()
@@ -305,7 +273,7 @@ void ccDtMenu::Disp()
             x = 0xC1;
             y = 0x98;
             if (game->status == 1) {
-                y += 12;
+                y += 9;
             }
 
             w = ml->x;
@@ -343,7 +311,7 @@ void ccDtMenu::Disp()
 
                 menuKanji->SetAlpha(alpha);
                 if (game->status == 1) {
-                    menuKanji->SetPos(x, y + i * 24);
+                    menuKanji->SetPos(x, y + i * 21);
                 }
                 else if (ml->disp == 10) {
                     menuKanji->SetPos(x + 14, y + i * 20);
@@ -397,14 +365,8 @@ void ccDtMenu::ExceptionDisp()
     case kDtMenuStrwin:
         StrwinMenuDisp();
         break;
-    case 13:
-    case 14:
-    case 15:
-    case 16:
-    case 17:
-    case 18:
-    case 19:
-        PortMenuDisp();
+    case kDtMenuAura:
+        PC_Aura_Draw(menuWindow, alpha);
         break;
     }
 }
@@ -661,14 +623,8 @@ void ccThDtMenu(void* data)
             break;
         case kDtMenuIdle:
             break;
-        case 13:
-        case 14:
-        case 15:
-        case 16:
-        case 17:
-        case 18:
-        case 19:
-            dtMenu->PortMenu();
+        case kDtMenuAura:
+            dtMenu->AuraMenu();
             break;
         }
 
@@ -1704,244 +1660,24 @@ void ccDtMenu::SoundMenuDisp()
     PC_DT_ROW(3, PC_DT_OUT(1, menuKanji->MakePacket(5, 1)));
 }
 
-// The port's own pages (docs/desktop.md; menu 13 on: Display), in the game's window and with its
-// cursor: rows of a label and its value, the rows given by the host (port/include/pc_desktop.h).
-// Up and Down choose a row, Left and Right step its value; OK steps it on too; a row under the
-// mouse takes the cursor and a click steps it (Select); Cancel or the right button goes back.
-
-static ccKanji* pc_dt_label[16];
-static ccKanji* pc_dt_value[16];
-static ccDtMenu* pc_dt_made_for; // (the text objects draw in its layer: made again for a new one)
-
-// The menu's going (its layer with it): its rows' text objects go too. A menu made later can
-// land at the same address, so pc_dt_made_for alone can't tell they're stale (issue #3: PC
-// Settings after The World drew through the old layer).
-static void PC_DtPortTextFree(ccDtMenu* menu)
+void ccDtMenu::AuraMenu()
 {
-    if (pc_dt_made_for != menu) {
-        return;
-    }
-    for (int i = 0; i < 16; i++) {
-        delete pc_dt_label[i];
-        delete pc_dt_value[i];
-        pc_dt_label[i] = pc_dt_value[i] = 0;
-    }
-    pc_dt_made_for = 0;
-}
-
-// A text row being typed into (the keyboard: the game's text input, pc_input.h), and what it holds.
-static int pc_dt_editing = -1;
-static char pc_dt_edit[64];
-
-void ccDtMenu::PortMenu()
-{
-    ccMenuList* ml = &menuListDt[menu];
-    int page = menu - 13;
-    int key;
-    int kind;
-
-    switch (proccess) {
-    case 0:
+    if (!proccess) {
         exceptionDisp = 1;
-        pc_dt_editing = -1;
-        imoq_dt_page_opened(page);
-        if (ml->select < 0) {
-            ml->select = 0;
-        }
-        proccess++;
-        // fall through
-    case 1:
-        ml->y = imoq_dt_rows(page); // (rows may come and go: Restart now)
-        if (ml->y > 16) {
-            ml->y = 16;
-        }
-        if (int row = imoq_dt_cursor(page); row >= 0) { // (a long list went on a page)
-            ml->select = row;
-        }
-        if (ml->select >= ml->y) {
-            ml->select = ml->y - 1;
-        }
-
-        if (pc_dt_editing >= 0) {
-            // Typing: letters into the text, Backspace takes one off; Return, Start or OK keeps it,
-            // Esc or Cancel leaves it as it was. (While typing the keyboard's keys are letters, not
-            // the pad's buttons: Return and Esc come as typed codes, and before they did nothing
-            // here, so a keyboard alone couldn't leave the row.)
-            int c;
-            int keep = 0;
-            int n = (int)strlen(pc_dt_edit);
-            imoq_text_want();
-            while ((c = imoq_text_take()) != 0) {
-                if (c == 27) {
-                    pc_dt_editing = -2; // (Esc: as Cancel)
-                    break;
-                }
-                if (c == 13) {
-                    keep = 1; // (Return: as OK)
-                    break;
-                }
-                if (c == 8) {
-                    if (n > 0) {
-                        pc_dt_edit[--n] = 0;
-                    }
-                }
-                else if (c >= 0x20 && c < 0x7F && n < imoq_dt_text_max(page, pc_dt_editing) && n < static_cast<int>(sizeof pc_dt_edit) - 1) {
-                    pc_dt_edit[n++] = (char)c;
-                    pc_dt_edit[n] = 0;
-                }
-            }
-            if (pc_dt_editing == -2) {
-                ccSeOn(0x13);
-                pc_dt_editing = -1;
-            }
-            else if (keep || (ccSys->pad[0].push & (0x800 | saveData->assignPADok))) {
-                imoq_dt_set_text(page, pc_dt_editing, pc_dt_edit);
-                ccSeOn(0x12);
-                pc_dt_editing = -1;
-            }
-            else if (ccSys->pad[0].push & saveData->assignPADcancel) {
-                ccSeOn(0x13);
-                pc_dt_editing = -1;
-            }
-            break;
-        }
-
-        Select(0, 0);
-        kind = imoq_dt_kind(page, ml->select);
-        if (ccSys->pad[0].push & (0x4 | 0x8)) { // (L1, R1: moves the row up or down, in a list that has an order: the mods)
-            int to = imoq_dt_move(page, ml->select, (ccSys->pad[0].push & 0x4) ? -1 : 1);
-            if (to != ml->select) {
-                ml->select = to;
-                ccSeOn(0x11);
-            }
-        }
-        if (kind == PC_DT_CHOICE && (ccSys->pad[0].repeat & 0x8000)) {
-            if (imoq_dt_step(page, ml->select, -1)) {
-                ccSeOn(0x11);
-            }
-        }
-        else if (kind == PC_DT_CHOICE && (ccSys->pad[0].repeat & 0x2000)) {
-            if (imoq_dt_step(page, ml->select, 1)) {
-                ccSeOn(0x11);
-            }
-        }
-
-        if ((ccSys->pad[0].push & saveData->assignPADok) && imoq_dt_opens(page, ml->select) >= 0) {
-            // A row that opens another page (Data's Mods): as the Options menu opens its pages.
-            ccSeOn(0x12);
-            menuWindow->InitCursol(1);
-            menuNext = 13 + imoq_dt_opens(page, ml->select);
-            menuListDt[menuNext].prev = menu;
-            menuStatus = 3;
-            proccess = 0;
-            waitCount = 0;
-            break;
-        }
-
-        if (ccSys->pad[0].push & saveData->assignPADok) {
-            if (kind == PC_DT_INFO) {
-                // (information only)
-            }
-            else if (kind == PC_DT_TEXT) {
-                imoq_dt_text(page, ml->select, pc_dt_edit, sizeof pc_dt_edit);
-                pc_dt_editing = ml->select;
-                ccSeOn(0x12);
-            }
-            else if (imoq_dt_step(page, ml->select, 1)) {
-                ccSeOn(kind == PC_DT_ACTION ? 0x12 : 0x11);
-            }
-        }
-
-        key = 0;
-        if (ccSys->pad[0].push & saveData->assignPADcancel) {
-            ccSeOn(game->status != 1 ? 0x13 : 7);
-            key = saveData->assignPADcancel;
-        }
-
-        if (key == saveData->assignPADcancel) {
-            menuWindow->InitCursol(1);
-            menuNext = menuListDt[menu].prev;
-            menuStatus = 3;
-            proccess = 0;
-            waitCount = 0;
-            if (menuNext == -1 && still == 1) {
-                // A page opened by itself (The World's sign-in), not from Options: the game's threads
-                // wake as Options' Cancel wakes them.
-                ccWakeAllThread();
-                Disp();
-                ccBreathThread(1);
-                still = 0;
-                fontOnFlip();
-                menuLayer->OnFlipExcept();
-            }
-        }
-        break;
+        PC_Aura_Open(menuLayer);
+        proccess = 1;
     }
-}
-
-void ccDtMenu::PortMenuDisp()
-{
-    ccMenuList* ml = &menuListDt[menu];
-    int page = menu - 13;
-    int n = ml->y;
-    char label[48];
-    char value[48];
-    float x;
-    float y;
-    int i;
-
-    if (pc_dt_made_for != this) {
-        pc_dt_made_for = this;
-        for (i = 0; i < 16; i++) {
-            pc_dt_label[i] = new ccKanji(1, 40);
-            pc_dt_label[i]->SetDrawLayer(menuLayer);
-            pc_dt_value[i] = new ccKanji(1, 40);
-            pc_dt_value[i]->SetDrawLayer(menuLayer);
-        }
-    }
-
-    // The window: 24 cells wide (14 px each, with its 14 px edges), a row of 20 px a line.
-    x = 74.0f;
-    y = 40.0f;
-    menuWindow->SetType(1);
-    menuWindow->SetColor(7);
-    menuWindow->SetAlpha(alpha);
-    menuWindow->SetPos(x, y);
-    menuWindow->DispSquare(24, n, ml->element->strT); // (a cell of height a row)
-    x += 28.0f;
-    y += 22.0f;
-    for (i = 0; i < n; i++) {
-        imoq_dt_row(page, i, label, sizeof label, value, sizeof value);
-        constexpr int text_limit = 24;
-        if (i == pc_dt_editing) {
-            const int typed = static_cast<int>(strlen(pc_dt_edit));
-            const int first = typed >= text_limit ? typed - text_limit + 1 : 0;
-            snprintf(value, sizeof value, "%s%c", pc_dt_edit + first, (ccSys->count & 0x20) ? '_' : ' ');
-        }
-        else if (imoq_dt_kind(page, i) == PC_DT_TEXT && strlen(value) > text_limit) {
-            strcpy(value + text_limit - 2, "..");
-        }
-        if (ml->select == i && game->status != 1) {
-            menuWindow->DispSelectCursol(x - 14.0f, y + i * 20, 23, ml->select, alpha, 3);
-        }
-
-        pc_dt_label[i]->SetPos(x, y + i * 20);
-        pc_dt_label[i]->SetColor(ml->select == i && game->status == 1 ? 20 : 7);
-        pc_dt_label[i]->SetAlpha(alpha);
-        pc_dt_value[i]->SetPos(x + 150.0f, y + i * 20);
-        pc_dt_value[i]->SetColor(imoq_dt_kind(page, i) == PC_DT_INFO ? 7 : 22);
-        pc_dt_value[i]->SetAlpha(alpha);
-        PC_DT_ROW(i, {
-            pc_dt_label[i]->Disp(label, -1, 1.0f, 1.0f);
-            pc_dt_value[i]->Disp(value, -1, 1.0f, 1.0f);
-        });
-    }
-    // The rows' boxes, one against the next (no gaps between the lines for the mouse to fall in).
-    for (i = 1; i < n; i++) {
-        if (pc_dt_rows.Shown(i) && pc_dt_rows.Shown(i - 1) && pc_dt_rows.box[i][1] > pc_dt_rows.box[i - 1][3]) {
-            float mid = (pc_dt_rows.box[i][1] + pc_dt_rows.box[i - 1][3]) / 2.0f;
-            pc_dt_rows.box[i - 1][3] = mid;
-            pc_dt_rows.box[i][1] = mid;
+    else if (PC_Aura_Update(menuWindow)) {
+        menuWindow->InitCursol(1);
+        menuNext = menuListDt[menu].prev;
+        menuStatus = 3;
+        proccess = 0;
+        waitCount = 0;
+        if (menuNext == -1 && still) {
+            ccWakeAllThread();
+            Disp();
+            ccBreathThread(1);
+            StillOff();
         }
     }
 }

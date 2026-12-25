@@ -173,31 +173,6 @@ LightingQuality Default_Lighting_Quality()
     return g_default_quality;
 }
 
-int FPS_Cap_Index(int fps_cap)
-{
-    return static_cast<int>(std::find(std::begin(kFpsCaps), std::end(kFpsCaps), fps_cap) - std::begin(kFpsCaps));
-}
-
-RenderSettings make_modern_preset() { return {}; }
-
-RenderSettings make_classic_preset()
-{
-    RenderSettings s;
-    s.resolution_mode = ResolutionMode::Ps2Multiple;
-    s.ps2_scale = 1;
-    s.aspect_mode = AspectMode::Ratio4x3;
-    s.fixed_aspect_backdrop = FixedAspectBackdrop::BlackBars;
-    s.texture_filter = TextureFilterMode::ClassicPS2;
-    s.msaa_samples = 1;
-    s.dof_mode = DofMode::Classic;
-    s.lighting_shadows = LightingQuality::Low;
-    s.ps2_anti_flicker = true;
-    s.dynamic_timestep = false;
-    s.interpolation = false;
-    s.hud_anchor_edges = false;
-    return s;
-}
-
 void reset_hud_layout(RenderSettings& s)
 {
     s.hud_scale = s.hud_minimap_scale = s.hud_party_scale = 1.0f;

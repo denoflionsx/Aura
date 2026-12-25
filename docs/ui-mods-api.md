@@ -135,7 +135,7 @@ Say where the new version's zip is, and the game can install it too, when the pl
   update button. Level 4 covers ordered controller chords, scrolling lists, navigation groups,
   acquisition order, context menus, keyboard bounds, language and gate word IDs, menu and dialogue
   fades and the mail notice. Level 5 adds double-tap chords, 64 hotkeys per mod and custom drag
-  headers. See `kModLevel` in `port/host/mod_updates.h`.
+  headers. Level 6 adds the [Aura Settings menu](#aura-settings). See `kModLevel` in `port/host/mod_updates.h`.
 
 The download is checked against its size and checksum and unpacked to `mods/.updates`. The next start
 moves the old copy to `mods/.old` and the new one into its place, before any mod is read. The whole
@@ -213,7 +213,7 @@ stops if a mod's files changed without a new version.
 | `"menu_act"` | `fn(ev)` | The game's result of this mod's `menu.act`, `{ action, ok, reason }` ([menu.act](#menuact)). |
 | `"pickup"` | `fn(ev)` | Kite picked up an item (it went into his items): `{ name, category, id, count, source }`, `source` `"field"` (Grunty's food on the field), `"chest"`, `"object"` (a broken barrel, crate or pot, an item idol) or `"other"`. |
 | `"bubble"` | `fn(ev)` | A speech bubble opened over a character: `{ key, name, text }` (as the entries of `game.bubbles`). Once each. |
-| `"autosave"` | `fn(ev)` | The game autosaved, or tried to (PC Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
+| `"autosave"` | `fn(ev)` | The game autosaved, or tried to (Aura Settings' Autosave: on leaving or entering a town): `{ slot, ok, why }`, `slot` the file it wrote (1-12), `why` when it didn't (no card, its files all hold the player's own saves). The overlay shows its own short notice as well. |
 | `"save_loaded"` | `fn()` | A save was loaded: `savedata` is now that save's ([`savedata`](#savedata-kept-with-the-save)). |
 | `"hotkey"` | `fn(id)` | The player pressed one of this mod's hotkeys ([Hotkeys](#hotkeys)). The press is the player's action, as a click. |
 | `"menu_bar"` | `fn()` | While the mod's menu is open in the overlay's menu bar ([Menus](#menus)). It draws the menu's items. |
@@ -670,6 +670,14 @@ purpose in the game).
 | `menu.protected(item)` → `bool` | Whether any loaded mod locks it. |
 | `menu.protected_items()` → `{ item, ... }` | This mod's locks, each `{ category, id }`. |
 
+### Aura Settings
+
+Level 6 adds `menu.act("aura_settings")` to Personal and live panels. Check `menu.can("aura_settings")` first. Use `menu.current().page` for the page ID. Call `menu.replace("aura_settings")` before reading `menu.options()`. Other mods receive nil so generic list renderers leave the native controls visible. This works on the title screen and desktop too.
+
+`menu.options()` gives the page title, visible `items`, selected row, one-based `first` row, `total` rows and `busy`. Each item has a `label`, `value`, `hint`, `enabled` flag and `kind` (`choice`, `action`, `binding`, `confirm`, `disabled` or `info`). Submenu links include `opens`, the destination page ID.
+
+Use the visible row number with `menu.choose(i)` to select it. An optional second argument accepts `"left"` or `"right"` to change a value or binding slot, `"clear"` for bindings and `"up"` or `"down"` for mod order. Use `menu.page(n)` for long lists and `menu.back()` to go up one level. Each action needs a player gesture. Draw the `confirm` page when it appears and wait for the player's next choice.
+
 ### Locked items (`menu.protect`)
 
 A mod can lock items so they aren't lost by accident. While an item is locked, the game's own
@@ -1031,7 +1039,7 @@ player's action: an `input.press`, `menu.act` in it counts as a click's.
 
 - **A key that's taken stays unbound:** one the game's controls use (the Controller window), the
   overlay's own (`` ` ``, Tab, F2, Ctrl+F1-F3, Ctrl+F5, Ctrl+F6, Alt+Enter, Esc, Backspace and
-  Delete, and R while PC Settings' Auto-attack is on),
+  Delete, and R while Aura Settings' Auto-attack is on),
   or another mod's hotkey. The Mods window shows it with what has the key.
 - **The player rebinds them** in the Mods window, under the mod: click the key, press another
   (Backspace for none, Esc to cancel), or Default for the mod's. Their choice is kept in

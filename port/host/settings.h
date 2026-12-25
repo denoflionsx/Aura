@@ -81,10 +81,6 @@ uint64_t generation();
 std::pair<uint32_t, uint32_t> Render_Size(const RenderSettings& settings, uint32_t width, uint32_t height, uint32_t max_width, uint32_t max_height);
 
 LightingQuality Default_Lighting_Quality();
-int FPS_Cap_Index(int fps_cap);
-
-RenderSettings make_modern_preset();
-RenderSettings make_classic_preset();
 void reset_hud_layout(RenderSettings& s);
 
 struct HudMetrics {

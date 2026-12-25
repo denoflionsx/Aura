@@ -167,7 +167,8 @@ endfunction()
 
 list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/settings.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_options.cpp" # (the desktop's own pages: their rows)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/desktop_options.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/graphics_options.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/config_file.cpp" # (imoq.ini, edited in place)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/discord.cpp" # (the player's status on Discord)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/https_get.cpp" # (a small file by the system's curl)
@@ -605,7 +606,7 @@ if(IMOQ_VULKAN)
     target_include_directories(imoq_vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port" "${IMOQ_VK_SHADER_OUT}")
     target_include_directories(imoq_vk SYSTEM PUBLIC ${IMOQ_VK_INC_DIRS})
     target_compile_definitions(imoq_vk PUBLIC IMOQ_VULKAN=1 VK_NO_PROTOTYPES)
-    set_property(SOURCE port/render/scene_capture.cpp APPEND PROPERTY COMPILE_DEFINITIONS IMOQ_VULKAN=1)
+    set_property(SOURCE port/host/graphics_options.cpp port/render/scene_capture.cpp APPEND PROPERTY COMPILE_DEFINITIONS IMOQ_VULKAN=1)
     target_link_libraries(imoq_vk PUBLIC ps2rt)
     if(IMOQ_HOST STREQUAL "sdl")
         target_compile_definitions(imoq_vk PUBLIC IMOQ_VK_SDL=1)

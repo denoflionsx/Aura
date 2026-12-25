@@ -74,6 +74,14 @@ nil when the open menu isn't a list of choices (an item list, a status page, a k
   the game's window shows 8. Each item has `category`, `id` (for `game.item_info`) and `count`.
   `menu.choose(i)` throws that piece in (the game asks first), and `menu.back()` leaves.
 
+### Aura Settings
+
+Level 6 adds `menu.act("aura_settings")` to Personal and live panels. Check `menu.can("aura_settings")` first. Use `menu.current().page` for the page ID. Call `menu.replace("aura_settings")` before reading `menu.options()`. Other mods receive nil so generic list renderers leave the native controls visible. This works on the title screen and desktop too.
+
+`menu.options()` gives the page title, visible `items`, selected row, one-based `first` row, `total` rows and `busy`. Each item has a `label`, `value`, `hint`, `enabled` flag and `kind` (`choice`, `action`, `binding`, `confirm`, `disabled` or `info`). Submenu links include `opens`, the destination page ID.
+
+Use the visible row number with `menu.choose(i)` to select it. An optional second argument accepts `"left"` or `"right"` to change a value or binding slot, `"clear"` for bindings and `"up"` or `"down"` for mod order. Use `menu.page(n)` for long lists and `menu.back()` to go up one level. Each action needs a player gesture. Draw the `confirm` page when it appears and wait for the player's next choice.
+
 ### Locked items (`menu.protect`)
 
 A mod can lock items so they aren't lost by accident. While an item is locked, the game's own

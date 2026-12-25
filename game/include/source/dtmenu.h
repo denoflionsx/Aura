@@ -18,14 +18,7 @@ enum DtMenuId : int {
     kDtMenuVoice,
     kDtMenuStrwin,
     kDtMenuIdle,
-    // The port's pages after the game's (dtmenu.cpp, PortMenu)
-    kDtMenuPcDisplay,
-    kDtMenuPcGame,
-    kDtMenuPcData,
-    kDtMenuPcMods,
-    kDtMenuPcWorld,
-    kDtMenuPcUpdates,
-    kDtMenuPcSettings,
+    kDtMenuAura,
     kDtMenuCount,
 };
 
@@ -121,8 +114,7 @@ public:
     void SaveMenuDisp();
     void VoiceMenuDisp();
     void StrwinMenuDisp();
-    void PortMenu(); // (PC: the port's own pages, docs/desktop.md)
-    void PortMenuDisp();
+    void AuraMenu();
     int GetOpenReqNum()
     {
         return openReqNum;

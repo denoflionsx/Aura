@@ -2,17 +2,19 @@
 // (menu.current), the names (menu.list); hiding one while a mod draws its own (menu.replace);
 // closing it (menu.close) and doing what it does on confirm (menu.act) on the player's click.
 //
-// The game's menus are the types its menu thread dispatches (menu.cpp: ccThMenu, 0-88). A mod sees
+// The game's menus are the types its menu thread dispatches (menu.cpp: ccThMenu). A mod sees
 // names, never those numbers: an id (the menu: "personal", "shop", ...) and a page (the part of it
 // open: "items", "buy", ...). A page reached from another menu (the merchant's Talk) takes its id
 // from the first menu of its chain.
 #include "host/ui_mods_internal.h"
 
 #include "include/pc_hud.h"
+#include "include/pc_desktop.h"
 #include "ps2/ui_state_host.h"
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <string>
 #include <utility>
@@ -106,6 +108,7 @@ const MenuName kMenus[] = {
     { 84, "tutorial", "item_box" }, { 85, "tutorial", "item_box" },
     { 86, "field_transfer", "main" },
     { 87, "personal", "area_info" },
+    { IMOQ_MENU_AURA, "aura_settings", "settings" },
 };
 
 const MenuName* name_of(int type)
@@ -212,7 +215,7 @@ int l_release(lua_State* L)
 int l_close(lua_State* L)
 {
     Mod& m = mod_of(L);
-    if (!g_menu_have || g_menu_state_p->menu_type < 0 || !may_act_menu(m)) {
+    if (!g_menu_have || g_menu_state_p->menu_type < 0 || (g_menu_state_p->menu_type == IMOQ_MENU_AURA && g_menu_state_p->aura.busy) || !may_act_menu(m)) {
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -225,7 +228,8 @@ int l_close(lua_State* L)
 
 struct Pending {
     unsigned seq;
-    std::string mod, action;
+    std::string mod;
+    const char* action;
 };
 std::vector<Pending> g_pending; // queued, waiting for the game's result
 unsigned g_act_seq = 0;
@@ -251,6 +255,7 @@ const ActName kActs[] = {
     { "party_add", IMOQ_ACT_PARTY_ADD, "personal" },
     { "party_remove", IMOQ_ACT_PARTY_REMOVE, "personal" },
     { "party_disband", IMOQ_ACT_PARTY_DISBAND, "personal" },
+    { "aura_settings", IMOQ_ACT_OPEN_AURA, "personal" },
     { "gate_out", IMOQ_ACT_GATE_OUT, "personal" },
     { "log_out", IMOQ_ACT_LOG_OUT, "personal" },
     { "deposit", IMOQ_ACT_DEPOSIT, "storage" },
@@ -271,19 +276,6 @@ const ActName kActs[] = {
 // game.options' ids, in IMOQ_OPT_* order.
 const char* const kOptionIds[IMOQ_OPT_COUNT] = { "controller", "vibration", "screen_x", "screen_y", "main_volume", "bgm_volume", "se_volume", "output",
     "voice", "text_window" };
-
-const char* act_name(int kind)
-{
-    if (kind == IMOQ_ACT_CHOOSE || kind == IMOQ_ACT_BACK || kind == IMOQ_ACT_PAGE) {
-        return kind == IMOQ_ACT_CHOOSE ? "choose" : kind == IMOQ_ACT_PAGE ? "page" : "back"; // (menu.choose, menu.page, menu.back)
-    }
-    for (const ActName& a : kActs) {
-        if (a.kind == kind) {
-            return a.name;
-        }
-    }
-    return "?";
-}
 
 // An item argument: a table with category and id (game.items' entries, game.item_info's, ...).
 void check_item(lua_State* L, int arg, imoq_ui_action& a)
@@ -393,6 +385,8 @@ const char* precheck(const imoq_ui_action& a)
             }
         }
         return "not in the party";
+    case IMOQ_ACT_OPEN_AURA:
+        return (s.menu_type >= 0 && s.menu_type <= 2) || s.personal_ready ? nullptr : "not now";
     case IMOQ_ACT_GATE_OUT:
         return s.gate_out_ok ? nullptr : s.in_battle ? "not in battle" : "not here";
     case IMOQ_ACT_LOG_OUT:
@@ -570,26 +564,46 @@ int act_result(lua_State* L, bool ok, const char* why)
     return 2;
 }
 
-// The checks menu.act and menu.can share: the action's arguments read (a Lua error for bad ones),
-// then what the runtime can tell before the game is asked. A reason, or null.
-const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
+const ActName& Check_Action(lua_State* L, const char* name)
 {
-    const char* name = luaL_checkstring(L, 1);
-    act = nullptr;
-    for (const ActName& k : kActs) {
-        if (std::strcmp(k.name, name) == 0) {
-            act = &k;
+    const auto found = std::find_if(std::begin(kActs), std::end(kActs), [&](const ActName& act) {
+        return std::strcmp(act.name, name) == 0;
+    });
+    if (found == std::end(kActs)) {
+        luaL_Buffer names;
+        luaL_buffinit(L, &names);
+        for (const auto& action : kActs) {
+            if (action.kind) {
+                if (luaL_bufflen(&names)) {
+                    luaL_addstring(&names, ", ");
+                }
+                luaL_addstring(&names, action.name);
+            }
         }
+        luaL_pushresult(&names);
+        luaL_error(L, "no action \"%s\" (%s)", name, lua_tostring(L, -1));
     }
-    if (!act) {
-        luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
-        return "?";
+    return *found;
+}
+
+bool Menu_Open(const ActName& action)
+{
+    const auto& state = *g_menu_state_p;
+    if (!g_menu_have || !state.valid) {
+        return false;
     }
-    if (!act->kind) {
+    if (state.menu_type < 0) {
+        return action.kind == IMOQ_ACT_OPTION && state.options_valid;
+    }
+    return std::strcmp(id_of(state.menu_type, state.menu_root), action.menu) == 0;
+}
+
+const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName& act)
+{
+    if (!act.kind) {
         return "not available";
     }
-    std::memset(&a, 0, sizeof a);
-    a.kind = act->kind;
+    a.kind = act.kind;
     a.count = 1;
     switch (a.kind) {
     case IMOQ_ACT_USE_ITEM:
@@ -628,6 +642,7 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         }
         break;
     case IMOQ_ACT_PARTY_DISBAND:
+    case IMOQ_ACT_OPEN_AURA:
     case IMOQ_ACT_GATE_OUT:
     case IMOQ_ACT_LOG_OUT:
     case IMOQ_ACT_BOX_LEAVE:
@@ -748,20 +763,15 @@ const char* act_prepare(lua_State* L, imoq_ui_action& a, const ActName*& act)
         a.count = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 3, 1), -1, 99));
         break;
     }
-    bool open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type >= 0
-        && std::strcmp(id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root), act->menu) == 0;
-    // The Personal actions (request 27) also run without the menu, when it could open now.
-    bool personal = std::strcmp(act->menu, "personal") == 0 && a.kind != IMOQ_ACT_USE_KEY_ITEM;
-    if (!open && personal && g_menu_have && g_menu_state_p->valid && g_menu_state_p->personal_ready) {
-        open = true;
-    }
-    // Options also change with no menu open (request 36), as they would from the Options menu.
-    if (!open && a.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0 && g_menu_state_p->options_valid) {
-        open = true;
-    }
-    if (!open) {
-        bool none_open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0;
-        return personal && none_open ? "not now" : "menu not open"; // (another menu open: that's the reason)
+    if (!Menu_Open(act)) {
+        // Personal actions can also run when the menu could open.
+        const bool personal = std::strcmp(act.menu, "personal") == 0 && a.kind != IMOQ_ACT_USE_KEY_ITEM;
+        if (!personal || !g_menu_have || !g_menu_state_p->valid) {
+            return "menu not open";
+        }
+        if (!g_menu_state_p->personal_ready) {
+            return g_menu_state_p->menu_type < 0 ? "not now" : "menu not open";
+        }
     }
     bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;
     bool locked = parts && imoq_item_protected(a.category, a.id);
@@ -875,65 +885,38 @@ int name_act(lua_State* L, const char* name)
 
 int l_act(lua_State* L)
 {
-    if (std::strncmp(luaL_checkstring(L, 1), "name_", 5) == 0) {
-        return name_act(L, lua_tostring(L, 1));
+    const char* name = luaL_checkstring(L, 1);
+    if (std::strncmp(name, "name_", 5) == 0) {
+        return name_act(L, name);
     }
-    imoq_ui_action a;
-    const ActName* act = nullptr;
-    const char* why = act_prepare(L, a, act);
-    if (why && std::strcmp(why, "menu not open") != 0 && std::strcmp(why, "not available") != 0) {
-        // (the click is checked before the snapshot's reasons, as before)
-        if (!may_act_menu(mod_of(L))) {
-            return act_result(L, false, "no click");
-        }
+    const auto& act = Check_Action(L, name);
+    imoq_ui_action action {};
+    const char* why = act_prepare(L, action, act);
+    if (why && (std::strcmp(why, "menu not open") == 0 || std::strcmp(why, "not available") == 0)) {
         return act_result(L, false, why);
     }
-    if (why) {
-        return act_result(L, false, why);
-    }
-    Mod& m = mod_of(L);
-    if (!may_act_menu(m)) {
+    Mod& mod = mod_of(L);
+    if (!may_act_menu(mod)) {
         return act_result(L, false, "no click");
     }
-    why = act_queue(m, a, act->name);
+    if (!why) {
+        why = act_queue(mod, action, act.name);
+    }
     return act_result(L, why == nullptr, why);
 }
 
-// menu.can(name, ...) --> ok [, reason]: whether menu.act(name, ...) would be taken now (the same
-// arguments and checks, without the click and without acting); menu.can(name) alone: whether the
-// action is available in the open menu at all. The game still checks again when it runs one.
 int l_can(lua_State* L)
 {
-    if (lua_gettop(L) == 1) { // (the action alone: available in the open menu now, whatever its arguments)
-        const char* name = luaL_checkstring(L, 1);
-        for (const ActName& k : kActs) {
-            if (std::strcmp(k.name, name) == 0) {
-                if (!k.kind) {
-                    return act_result(L, false, "not available");
-                }
-                if (k.kind == IMOQ_ACT_GATE_OUT || k.kind == IMOQ_ACT_LOG_OUT) {
-                    // (where the game's menu would offer it now: request 34)
-                    imoq_ui_action a;
-                    std::memset(&a, 0, sizeof a);
-                    a.kind = k.kind;
-                    lua_settop(L, 1);
-                    const ActName* act = nullptr;
-                    const char* why = act_prepare(L, a, act);
-                    return act_result(L, why == nullptr, why);
-                }
-                bool open = g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type >= 0
-                    && std::strcmp(id_of(g_menu_state_p->menu_type, g_menu_state_p->menu_root), k.menu) == 0;
-                if (k.kind == IMOQ_ACT_OPTION && g_menu_have && g_menu_state_p->valid && g_menu_state_p->menu_type < 0 && g_menu_state_p->options_valid) {
-                    open = true; // (no menu open: options change anyway)
-                }
-                return act_result(L, open, open ? nullptr : "menu not open");
-            }
+    const auto& act = Check_Action(L, luaL_checkstring(L, 1));
+    if (lua_gettop(L) == 1 && act.kind != IMOQ_ACT_OPEN_AURA && act.kind != IMOQ_ACT_GATE_OUT && act.kind != IMOQ_ACT_LOG_OUT) {
+        // With just the name, check availability without reading any arguments.
+        if (!act.kind) {
+            return act_result(L, false, "not available");
         }
-        return luaL_error(L, "no action \"%s\" (use_item, use_skill, equip, discard, buy, sell, gate, gate_town, use_key_item, option, party_add, party_remove, party_disband, gate_out, log_out, deposit, withdraw, save, box_take, box_leave, trade, present, tutorial, grunty_feed, save_card)", name);
+        return act_result(L, Menu_Open(act), "menu not open");
     }
-    imoq_ui_action a;
-    const ActName* act = nullptr;
-    const char* why = act_prepare(L, a, act);
+    imoq_ui_action action {};
+    const char* why = act_prepare(L, action, act);
     return act_result(L, why == nullptr, why);
 }
 
@@ -1004,12 +987,22 @@ int l_protected_items(lua_State* L)
 int l_options(lua_State* L)
 {
     const imoq_ui_state& s = *g_menu_state_p;
-    if (!g_menu_have || !s.valid || s.menu_type < 0 || s.opt_count <= 0) {
+    const bool aura = s.menu_type == IMOQ_MENU_AURA;
+    const bool unclaimed = aura && !mod_of(L).menus_replaced.test(IMOQ_MENU_AURA);
+    if (!g_menu_have || !s.valid || s.menu_type < 0 || s.opt_count <= 0 || unclaimed) {
         lua_pushnil(L);
         return 1;
     }
-    lua_createtable(L, 0, 3);
-    lua_pushstring(L, s.opt_title);
+    lua_createtable(L, 0, aura ? 8 : 3);
+    if (aura) {
+        lua_pushinteger(L, s.aura.first + 1);
+        lua_setfield(L, -2, "first");
+        lua_pushinteger(L, s.aura.total);
+        lua_setfield(L, -2, "total");
+        lua_pushboolean(L, s.aura.busy);
+        lua_setfield(L, -2, "busy");
+    }
+    lua_pushstring(L, aura ? s.aura.title : s.opt_title);
     lua_setfield(L, -2, "title");
     if (s.opt_question[0]) { // (a question the menu asks, its words and who asks: request 61)
         lua_pushstring(L, s.opt_question);
@@ -1019,28 +1012,42 @@ int l_options(lua_State* L)
             lua_setfield(L, -2, "from");
         }
     }
-    lua_createtable(L, s.opt_count, 0);
-    for (int i = 0; i < s.opt_count && i < IMOQ_OPT_ROWS; i++) {
-        lua_createtable(L, 0, 4);
-        lua_pushstring(L, s.opt_label[i]);
+    const int count = std::min<int>(s.opt_count, aura ? IMOQ_AURA_ROWS : IMOQ_OPT_ROWS);
+    lua_createtable(L, count, 0);
+    for (int index = 0; index < count; ++index) {
+        lua_createtable(L, 0, aura ? 6 : 4);
+        lua_pushstring(L, aura ? s.aura.label[index] : s.opt_label[index]);
         lua_setfield(L, -2, "label");
-        lua_pushboolean(L, !(s.opt_disabled >> i & 1ull));
+        lua_pushboolean(L, !(s.opt_disabled >> index & 1ull));
         lua_setfield(L, -2, "enabled");
-        if (s.opt_item[i] >= 0) { // (an item list, the Springs of Myst's: request 56)
-            lua_pushinteger(L, s.opt_item[i] >> 16);
+        if (aura) {
+            static const char* const kinds[] = { "choice", "action", "info", "confirm", "binding", "disabled" };
+            lua_pushstring(L, s.aura.value[index]);
+            lua_setfield(L, -2, "value");
+            lua_pushstring(L, s.aura.hint[index]);
+            lua_setfield(L, -2, "hint");
+            lua_pushstring(L, kinds[s.aura.kind[index]]);
+            lua_setfield(L, -2, "kind");
+            if (s.aura.opens[index] >= 0) {
+                lua_pushstring(L, imoq_dt_id(s.aura.opens[index]));
+                lua_setfield(L, -2, "opens");
+            }
+        }
+        else if (s.opt_item[index] >= 0) { // (an item list, the Springs of Myst's: request 56)
+            lua_pushinteger(L, s.opt_item[index] >> 16);
             lua_setfield(L, -2, "category");
-            lua_pushinteger(L, s.opt_item[i] & 0xFFFF);
+            lua_pushinteger(L, s.opt_item[index] & 0xFFFF);
             lua_setfield(L, -2, "id");
-            lua_pushinteger(L, s.opt_item_count[i]);
+            lua_pushinteger(L, s.opt_item_count[index]);
             lua_setfield(L, -2, "count");
         }
-        if (s.opt_row_page[i] >= 0 && s.opt_row_page[i] < 5) { // (a list of several pages shown as one: each row's page and its heading, requests 48, 49)
-            lua_pushinteger(L, s.opt_row_page[i] + 1);
+        if (!aura && s.opt_row_page[index] >= 0 && s.opt_row_page[index] < 5) { // (a list of several pages shown as one: each row's page and its heading, requests 48, 49)
+            lua_pushinteger(L, s.opt_row_page[index] + 1);
             lua_setfield(L, -2, "page");
-            lua_pushstring(L, s.opt_tabs[s.opt_row_page[i]]);
+            lua_pushstring(L, s.opt_tabs[s.opt_row_page[index]]);
             lua_setfield(L, -2, "type");
         }
-        lua_rawseti(L, -2, i + 1);
+        lua_rawseti(L, -2, index + 1);
     }
     lua_setfield(L, -2, "items");
     lua_pushinteger(L, s.opt_selected + 1);
@@ -1050,12 +1057,14 @@ int l_options(lua_State* L)
         lua_setfield(L, -2, "page");
         lua_pushinteger(L, s.opt_pages);
         lua_setfield(L, -2, "pages");
-        lua_createtable(L, s.opt_pages, 0);
-        for (int i = 0; i < s.opt_pages && i < 4; i++) {
-            lua_pushstring(L, s.opt_tabs[i]);
-            lua_rawseti(L, -2, i + 1);
+        if (!aura) {
+            lua_createtable(L, s.opt_pages, 0);
+            for (int i = 0; i < s.opt_pages && i < 4; i++) {
+                lua_pushstring(L, s.opt_tabs[i]);
+                lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "tabs");
         }
-        lua_setfield(L, -2, "tabs");
         if (s.opt_current >= 0) {
             lua_pushinteger(L, s.opt_current + 1);
             lua_setfield(L, -2, "current");
@@ -1064,48 +1073,65 @@ int l_options(lua_State* L)
     return 1;
 }
 
-// menu.choose(i) --> ok [, reason]: picks choice i of menu.options() as the cursor there and OK
-// would, so the menu goes on through its own steps. menu.back() --> ok [, reason]: as Cancel. On
-// the player's click only, one a click; the game's result comes as on("menu_act") ("choose",
-// "back").
-int menu_step(lua_State* L, int kind, int row)
+int menu_step(lua_State* L, int kind, const char* name)
 {
+    const lua_Integer position = kind == IMOQ_ACT_BACK ? 1 : luaL_checkinteger(L, 1);
     Mod& m = mod_of(L);
-    if (!g_menu_have || !g_menu_state_p->valid || g_menu_state_p->menu_type < 0) {
+    const auto& state = *g_menu_state_p;
+    if (!g_menu_have || !state.valid || state.menu_type < 0) {
         return act_result(L, false, "menu not open");
     }
-    if (kind == IMOQ_ACT_CHOOSE
-        && (row < 0 || row >= g_menu_state_p->opt_count || (g_menu_state_p->opt_disabled >> row & 1ull))) {
-        return act_result(L, false, "can't choose that");
+    const bool aura = state.menu_type == IMOQ_MENU_AURA;
+    if (aura && (!m.menus_replaced.test(IMOQ_MENU_AURA) || state.aura.busy)) {
+        return act_result(L, false, "settings unavailable");
     }
-    if (kind == IMOQ_ACT_PAGE && (row < 0 || row >= g_menu_state_p->opt_pages)) {
-        return act_result(L, false, g_menu_state_p->opt_pages ? "no such page" : "no pages");
+    if (kind == IMOQ_ACT_CHOOSE) {
+        const int count = std::min<int>(state.opt_count, aura ? IMOQ_AURA_ROWS : IMOQ_OPT_ROWS);
+        if (position < 1 || position > count || (state.opt_disabled >> (position - 1) & 1ull)) {
+            return act_result(L, false, "can't choose that");
+        }
+    }
+    if (kind == IMOQ_ACT_PAGE && (position < 1 || position > state.opt_pages)) {
+        return act_result(L, false, state.opt_pages ? "no such page" : "no pages");
     }
     if (!may_act_menu(m)) {
         return act_result(L, false, "no click");
     }
-    imoq_ui_action a;
-    std::memset(&a, 0, sizeof a);
+    imoq_ui_action a {};
     a.kind = kind;
-    a.id = row;
-    const char* why = act_queue(m, a, kind == IMOQ_ACT_CHOOSE ? "choose" : kind == IMOQ_ACT_PAGE ? "page" : "back");
+    a.id = static_cast<int>(position) - 1;
+    if (aura) {
+        a.kind = IMOQ_ACT_AURA;
+        a.who = state.aura.revision;
+        a.category = kind;
+        if (kind == IMOQ_ACT_CHOOSE) {
+            static const char* const operations[] = { "select", "left", "right", "clear", "up", "down", nullptr };
+            static const int directions[] = { 0, -1, 1, 2, -3, 3 };
+            a.count = directions[luaL_checkoption(L, 2, "select", operations)];
+            if ((a.count == 2 && state.aura.kind[a.id] != PC_DT_BINDING)
+                || (std::abs(a.count) == 3 && std::strcmp(state.opt_page_name, "mods") != 0)) {
+                return act_result(L, false, "not available");
+            }
+            a.id += state.aura.first;
+        }
+    }
+    const char* why = act_queue(m, a, name);
     return act_result(L, why == nullptr, why);
 }
 
 int l_choose(lua_State* L)
 {
-    return menu_step(L, IMOQ_ACT_CHOOSE, static_cast<int>(luaL_checkinteger(L, 1)) - 1);
+    return menu_step(L, IMOQ_ACT_CHOOSE, "choose");
 }
 
 int l_back(lua_State* L)
 {
-    return menu_step(L, IMOQ_ACT_BACK, 0);
+    return menu_step(L, IMOQ_ACT_BACK, "back");
 }
 
-// menu.page(n) --> ok [, reason]: a tabbed list's tab n (menu.options' pages), as L1/R1 turn it.
 int l_page(lua_State* L)
 {
-    return menu_step(L, IMOQ_ACT_PAGE, static_cast<int>(luaL_checkinteger(L, 1)) - 1);
+    return menu_step(L, IMOQ_ACT_PAGE, "page");
 }
 
 } // namespace
@@ -1585,9 +1611,7 @@ void menu_set_state(const imoq_ui_state* s)
         g_gate_asked = -1;
     }
     g_menu_have = s != nullptr;
-    if (s) {
-        g_menu_state_p = s;
-    }
+    g_menu_state_p = s ? s : &kNoMenuState;
 }
 
 std::vector<MenuActResult> menu_act_new_results()
@@ -1603,7 +1627,7 @@ std::vector<MenuActResult> menu_act_new_results()
         if (p == g_pending.end()) {
             continue;
         }
-        out.push_back({ p->mod, act_name(a.kind), a.ok != 0, a.reason });
+        out.push_back({ std::move(p->mod), p->action, a.ok != 0, a.reason });
         g_pending.erase(p);
     }
     return out;

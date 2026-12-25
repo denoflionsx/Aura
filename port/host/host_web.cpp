@@ -400,7 +400,7 @@ bool pump_events()
         ps2::pad_set_state(1, page_pad(g_shared.buttons2.load(std::memory_order_relaxed), g_shared.sticks2));
     }
     if (config::restart_requested()) {
-        return false; // (PC Settings' Restart now: main.cpp asks the page to start the game again)
+        return false; // (Aura Settings' Restart now: main.cpp asks the page to start the game again)
     }
     take_input_events();
     return true;

@@ -1,4 +1,4 @@
-// The towns' holiday decorations (PC Settings, Display, Holiday decorations; docs/desktop.md).
+// The towns' holiday decorations (Aura Settings, System, Holiday decorations; docs/desktop.md).
 #ifndef PC_HOLIDAY_H
 #define PC_HOLIDAY_H
 

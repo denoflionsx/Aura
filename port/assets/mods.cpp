@@ -686,46 +686,6 @@ std::vector<fs::path> unpack_from_game_data(const std::string& what, const fs::p
 
 namespace {
 fs::path g_folder; // (the mods folder, set at start-up whether mods load or not)
-
-// What a mod changes, by its paths (relative, '/' separated, any case).
-void count_paths(const std::vector<std::string>& paths, ModEntry* m)
-{
-    std::set<std::string> members, streams, banks;
-    for (std::string p : paths) {
-        std::string l = lower(p);
-        auto part = [&](size_t n) { // the first n components
-            size_t at = 0;
-            for (size_t k = 0; k < n && at != std::string::npos; k++) {
-                at = l.find('/', at + (k ? 1 : 0));
-            }
-            return at == std::string::npos ? l : l.substr(0, at);
-        };
-        if (l.rfind("data/data.bin/", 0) == 0) {
-            members.insert(part(4));
-        }
-        else if (l.rfind("text/", 0) == 0 && l.size() > 5 && l.find('/', 5) == std::string::npos) {
-            m->text++;
-        }
-        else if (l.rfind("stream/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
-            streams.insert(part(3));
-        }
-        else if (l.rfind("textures/", 0) == 0 && l.size() > 13 && l.compare(l.size() - 4, 4, ".png") == 0) {
-            m->textures++; // (a texture pack's replacement, port/ps2/tex_replace.cpp)
-        }
-        else if (l.rfind("data/snddata/", 0) == 0 && std::count(l.begin(), l.end(), '/') >= 3) {
-            banks.insert(part(3));
-        }
-        else if (l.rfind("data/", 0) == 0 && std::count(l.begin(), l.end(), '/') == 2 && l != "data/data.bin.json") {
-            members.insert(l); // (a packed member: DATA/<category>/<name>)
-        }
-        else if (!l.empty() && l.back() != '/' && l != "load_order.txt" && l.rfind(".complete", 0) != 0) {
-            m->files++;
-        }
-    }
-    m->members = static_cast<int>(members.size());
-    m->streams = static_cast<int>(streams.size());
-    m->banks = static_cast<int>(banks.size());
-}
 } // namespace
 
 bool mod_archive(const ps2::ZipReader& zip, std::string* prefix)
@@ -750,7 +710,7 @@ fs::path mods_folder()
     return g_folder;
 }
 
-std::vector<ModEntry> mods_list()
+std::vector<ModEntry> mods_list(bool inspect_archives)
 {
     ps2::HostAllocScope host_alloc;
     std::vector<ModEntry> out;
@@ -758,41 +718,23 @@ std::vector<ModEntry> mods_list()
     if (g_folder.empty() || !fs::is_directory(g_folder, ec)) {
         return out;
     }
+    const auto loaded = mods_loaded();
     for (const auto& [path, on] : ordered_mods(g_folder)) {
-        ModEntry m;
-        m.name = path.filename().u8string();
-        m.enabled = on;
-        m.loaded = std::find(g_loaded.begin(), g_loaded.end(), m.name) != g_loaded.end();
-        std::vector<std::string> paths;
+        auto& mod = out.emplace_back();
+        mod.name = path.filename().u8string();
+        mod.enabled = on;
+        mod.loaded = std::find(loaded.begin(), loaded.end(), mod.name) != loaded.end();
+        if (!inspect_archives) {
+            continue;
+        }
         if (fs::is_directory(path, ec)) {
-            for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                if (it->is_directory(ec) && it->path().filename() == "blender") {
-                    it.disable_recursion_pending();
-                    continue;
-                }
-                if (it->is_regular_file(ec)) {
-                    paths.push_back(it->path().lexically_relative(path).generic_u8string());
-                }
-            }
-            m.kind = "folder";
+            mod.kind = "folder";
         }
         else {
-            m.zip = true;
             ps2::ZipReader zip;
-            if (zip.open(path)) {
-                std::string prefix;
-                bool editable = editable_archive(zip, &prefix);
-                m.kind = editable ? "zip (folder layout)" : "zip (packed files)";
-                for (const auto& e : zip.entries()) {
-                    paths.push_back(e.name.size() > prefix.size() ? e.name.substr(prefix.size()) : e.name);
-                }
-            }
-            else {
-                m.kind = "zip (doesn't read)";
-            }
+            std::string prefix;
+            mod.kind = !zip.open(path) ? "zip (doesn't read)" : editable_archive(zip, &prefix) ? "zip (folder layout)" : "zip (packed files)";
         }
-        count_paths(paths, &m);
-        out.push_back(m);
     }
     return out;
 }

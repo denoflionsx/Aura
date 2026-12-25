@@ -7,7 +7,7 @@ Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
 
 - Left thumb: the stick appears where it lands. The D-pad is beside it, and takes its place in menus.
 - Right thumb: the PS2 buttons. Drag anywhere else to turn the camera, pinch to zoom.
-- With **PC Settings → Game → Auto-attack** on, an **AUTO** button turns the attacking on and off.
+- With **Aura Settings → Game → Auto-attack** on, an **AUTO** button turns the attacking on and off.
 - In menus: tap a row to choose it, drag to scroll.
 - The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
 - Using a controller hides the controls; a touch brings them back.
@@ -129,7 +129,7 @@ Choose the four disc images from one region (US, PAL, JP or KR) in Android's fil
 Select them together or one by one from the phone or a USB drive. Allow 7.5 GB of free space
 in addition to the images. Keep Aura open during setup. Afterward you can remove the images.
 
-Under **PC Settings → Game**, choose **Language** to switch languages or
+Under **Aura Settings → Game**, choose **Language** to switch languages or
 **Language discs** to import another region's text and artwork on the next start.
 You can also switch languages from **☰ → Game → Language**.
 

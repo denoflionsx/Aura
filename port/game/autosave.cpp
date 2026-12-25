@@ -1,6 +1,6 @@
 // Autosave (issue #7): when Kite leaves a town for a field or a dungeon, or comes back to one, the
 // game saves by itself to one of the memory card's last files, kept in rotation, with no save screen
-// (PC Settings, Game: Autosave, and how many files it keeps). Off by default.
+// (Aura Settings, Game: Autosave, and how many files it keeps). Off by default.
 //
 // It runs the save screen's steps without the screen (menu.cpp RecordMenu: ccSaveSys's requests,
 // the card's overwrite question answered Yes, its notices confirmed), once the new place is up and

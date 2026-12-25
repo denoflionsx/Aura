@@ -182,14 +182,13 @@ std::vector<std::filesystem::path> unpack_from_game_data(const std::string& what
 // load_order.txt (applied at the next launch).
 struct ModEntry {
     std::string name, kind; // ("folder", "zip (packed files)", "zip (folder layout)")
-    bool zip = false, enabled = true, loaded = false;
-    int members = 0, text = 0, streams = 0, banks = 0, files = 0, textures = 0;
+    bool enabled = true, loaded = false;
 };
 void mods_set_folder(const std::filesystem::path& dir);
 // Whether an archive is a mod, by what's in it, and the one folder its files are all in ("my-mod/", or empty).
 bool mod_archive(const ps2::ZipReader& zip, std::string* prefix);
 std::filesystem::path mods_folder();
-std::vector<ModEntry> mods_list();
+std::vector<ModEntry> mods_list(bool inspect_archives = false);
 std::vector<std::string> mods_loaded();
 std::vector<std::pair<std::string, std::filesystem::path>> mods_loaded_folders(); // (the loaded mods in the folder layout: name in mods/, files)
 std::vector<std::filesystem::path> mods_folders(); // (the mounted mods' folders, in load order: archives' unpacked copies; port/ps2/loc_load.cpp reads their LANG/)

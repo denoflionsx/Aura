@@ -89,7 +89,7 @@ const char* scope_name(Scope s)
     return "?";
 }
 
-void close_one(Scope s)
+void close_one(Mod& mod, Scope s)
 {
     switch (s) {
     case Scope::Window: ImGui::End(); break;
@@ -106,7 +106,14 @@ void close_one(Scope s)
     case Scope::Id: ImGui::PopID(); break;
     case Scope::ItemWidth: ImGui::PopItemWidth(); break;
     case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
-    case Scope::Menu: ImGui::EndMenu(); break;
+    case Scope::Menu:
+        if (mod.native_menu) {
+            --mod.native_menu->Depth;
+        }
+        else {
+            ImGui::EndMenu();
+        }
+        break;
     case Scope::MenuBar: ImGui::EndMenuBar(); break;
     case Scope::Context: ImGui::EndPopup(); break;
     case Scope::Font: ImGui::PopFont(); break;
@@ -132,13 +139,13 @@ void scope_close(lua_State* L, Scope s, const char* what)
         luaL_error(L, "%s, but %s", what, m.scopes.empty() ? "nothing is open" : (std::string("the newest thing open is ") + scope_name(m.scopes.back())).c_str());
     }
     m.scopes.pop_back();
-    close_one(s);
+    close_one(m, s);
 }
 
 void unwind(Mod& m)
 {
     while (m.scopes.size() > m.base) {
-        close_one(m.scopes.back());
+        close_one(m, m.scopes.back());
         m.scopes.pop_back();
     }
 }
@@ -579,7 +586,9 @@ int l_begin_menu(lua_State* L)
 {
     need_menu(L);
     bool enabled = lua_isnoneornil(L, 2) ? true : lua_toboolean(L, 2) != 0;
-    bool open = ImGui::BeginMenu(label_arg(L, 1), enabled);
+    auto* page = mod_of(L).native_menu;
+    const char* label = label_arg(L, 1);
+    const bool open = page ? page->Submenu(label, enabled) : ImGui::BeginMenu(label, enabled);
     if (open) {
         scope_open(mod_of(L), Scope::Menu);
     }
@@ -600,7 +609,18 @@ int l_menu_item(lua_State* L)
     const char* shortcut = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
     bool selected = lua_toboolean(L, 3) != 0;
     bool enabled = lua_isnoneornil(L, 4) ? true : lua_toboolean(L, 4) != 0;
-    bool clicked = ImGui::MenuItem(label_arg(L, 1), shortcut, &selected, enabled);
+    bool clicked;
+    if (auto* page = mod_of(L).native_menu) {
+        const char* name = label_arg(L, 1);
+        const char* value = lua_isnoneornil(L, 3) ? (shortcut ? shortcut : "") : selected ? TRG("options.on", "On") : TRG("options.off", "Off");
+        clicked = page->Add({ name, value, enabled ? PC_DT_ACTION : PC_DT_DISABLED });
+        if (clicked) {
+            selected = !selected;
+        }
+    }
+    else {
+        clicked = ImGui::MenuItem(label_arg(L, 1), shortcut, &selected, enabled);
+    }
     if (clicked) {
         input_clicked(L);
     }
@@ -1208,7 +1228,14 @@ int l_same_line(lua_State* L)
         call; \
         return 0; \
     }
-SIMPLE(l_separator, ImGui::Separator())
+int l_separator(lua_State* L)
+{
+    need_window(L);
+    if (!mod_of(L).native_menu) {
+        ImGui::Separator();
+    }
+    return 0;
+}
 SIMPLE(l_new_line, ImGui::NewLine())
 SIMPLE(l_spacing, ImGui::Spacing())
 SIMPLE(l_dummy, ImGui::Dummy(ImVec2(num(L, 1), num(L, 2))))

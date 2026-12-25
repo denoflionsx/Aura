@@ -28,7 +28,6 @@
 
 #include "source/dtmenu.h"
 #include "pc_input.h"
-#include "pc_desktop.h" // (The World's sign-in)
 
 // The desktop with the mouse: its six icons (measured as drawn, DrawBack). Pointing at one moves
 // the selection to it a step at a time, as the pad does (each step waits for the page's slide); a
@@ -155,6 +154,11 @@ void Desktop_control::PlayOpening()
 
 void Desktop_control::SelectMode()
 {
+    if (App == -1 && check && StartFlg && dtMenu && dtMenu->CheckMenuType() == -1 && dtMenu->openReqNum < 0 && (ccSys->pad[0].push & SCE_PADRup)
+        && game->enableReset && !dtMenu->forbid && eventMng->CheckOperate(11, 0) && eventMng->CheckOperate(0x1C, 0)) {
+        dtMenu->openReqNum = kDtMenuAura;
+        return;
+    }
     int pc_step = 0; // -1: a step left, 1: right (the pointer's, as the pad's)
     {
         float sx, sy;

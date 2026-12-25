@@ -646,7 +646,7 @@ self.onmessage = event => {
         // The mods folder the player chose (docs/web.md): read where it is, a slice at a time, at
         // /modsrc. The game's --mods is /mods, made here of links to its mods, so that what the game
         // writes there can be: .cache (zips of a folder's layout unpacked, in memory for this run)
-        // and load_order.txt (PC Settings' Mods page), a link to one kept with the saves.
+        // and load_order.txt (Aura Settings' Mods page), a link to one kept with the saves.
         function mountMods() {
             if (!mods || !mods.length) {
                 return;

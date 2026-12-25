@@ -314,7 +314,7 @@ std::tm holiday_clock()
 
 extern "C" bool imoq_new_year(int* since_midnight)
 {
-    static const bool always = host::config::get("holiday") == "new-year";
+    static const bool always = host::config::at_start("holiday") == "new-year";
     const std::tm d = holiday_clock();
     *since_midnight = d.tm_mon == 0 && d.tm_mday == 1 ? d.tm_hour * 3600 + d.tm_min * 60 + d.tm_sec : -1;
     return always || PC_NewYearOn(d.tm_mon + 1, d.tm_mday);
@@ -323,7 +323,7 @@ extern "C" bool imoq_new_year(int* since_midnight)
 extern "C" int imoq_holiday()
 {
     static const int now = [] {
-        const std::string s = host::config::get("holiday");
+        const std::string s = host::config::at_start("holiday");
         if (s == "winter" || s == "new-year") {
             return PC_HOLIDAY_WINTER;
         }

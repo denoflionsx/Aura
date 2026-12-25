@@ -1,46 +1,64 @@
-// PC Settings pages drawn by the game's desktop.
-#ifndef PC_DESKTOP_H
-#define PC_DESKTOP_H
+// Aura Settings. The title, desktop and Personal menus share one navigator.
+#pragma once
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* A page's number is its desktop menu's less 13 (dtmenu.cpp: Display 13 ... PC Settings 19), so
-   every number keeps its place: The World's sign-in (17) and Updates (18) are the online branch's
-   pages, never shown here, but PC Settings is page 6 all the same (without them it was page 4,
-   and its menu, opened as page 6, had no rows). */
-enum { PC_DT_PAGE_DISPLAY = 0, PC_DT_PAGE_GAME, PC_DT_PAGE_DATA, PC_DT_PAGE_MODS, PC_DT_PAGE_WORLD, PC_DT_PAGE_UPDATES, PC_DT_PAGE_SETTINGS, PC_DT_PAGES };
-/* A row: a choice (Left/Right step it), text (OK edits it with the keyboard), an action (OK), or
-   information only. */
-enum { PC_DT_CHOICE = 0, PC_DT_TEXT, PC_DT_ACTION, PC_DT_INFO };
+enum {
+    PC_DT_PAGE_SETTINGS,
+    PC_DT_PAGE_DISPLAY,
+    PC_DT_PAGE_GRAPHICS,
+    PC_DT_PAGE_LIGHTING,
+    PC_DT_PAGE_MOTION,
+    PC_DT_PAGE_HUD,
+    PC_DT_PAGE_GAME,
+    PC_DT_PAGE_SYSTEM,
+    PC_DT_PAGE_DATA,
+    PC_DT_PAGE_MODS,
+    PC_DT_PAGE_CONTROLS,
+    PC_DT_PAGE_BINDINGS,
+    PC_DT_PAGE_POINTER,
+    PC_DT_PAGE_INTERFACE,
+    PC_DT_PAGE_PACKS,
+    PC_DT_PAGE_UPDATES,
+    PC_DT_PAGE_SHORTCUTS,
+    PC_DT_PAGE_MOD_MENU,
+    PC_DT_PAGE_TOOLS,
+    PC_DT_PAGE_PARTY,
+    PC_DT_PAGES
+};
+enum { PC_DT_CHOICE, PC_DT_ACTION, PC_DT_INFO, PC_DT_CONFIRM, PC_DT_BINDING, PC_DT_DISABLED };
 
 int imoq_smooth_running(void);
-int imoq_dt_page_available(int page);
-
-/* A page opened (what it shows of the files and the mods is read then, and after a change it makes,
-   not every frame). */
-void imoq_dt_page_opened(int page);
-
-/* How many rows page has; row i's label and value (printable ASCII). */
+void imoq_dt_page_opened(int page, int group);
+const char* imoq_dt_group(void);
+const char* imoq_dt_title(int page);
+const char* imoq_dt_id(int page);
 int imoq_dt_rows(int page);
-void imoq_dt_row(int page, int i, char* label, int label_size, char* value, int value_size);
-/* The row the cursor goes to as page's rows change (a long list's More), once, or -1. */
-int imoq_dt_cursor(int page);
-/* Steps row i's value (dir -1 or 1), or runs an action row: 1 if something changed (saved at once). */
-int imoq_dt_step(int page, int i, int dir);
-int imoq_dt_kind(int page, int i);
-/* A text row's text, and setting it (saved at once). */
-void imoq_dt_text(int page, int i, char* text, int size);
-int imoq_dt_text_max(int page, int i);
-void imoq_dt_set_text(int page, int i, const char* text);
-/* The page row i opens (OK on it), or -1. */
-int imoq_dt_opens(int page, int i);
-/* Moves row i up (dir -1) or down (1) in its list (the mods' order): its new place, or i. */
-int imoq_dt_move(int page, int i, int dir);
+typedef struct {
+    char Label[96], Value[96];
+    const char* Hint;
+    int Kind, Opens;
+} PC_AuraRow;
+
+PC_AuraRow imoq_dt_row(int page, int index);
+int imoq_dt_step(int page, int index, int direction);
+int imoq_dt_move(int page, int index, int direction);
+int imoq_dt_busy(void);
+int imoq_dt_hidden(void);
 
 #ifdef __cplusplus
 }
-#endif
 
+class ccLayer;
+class ccMenuWindow;
+struct imoq_ui_state;
+
+void PC_Aura_Open(ccLayer* layer);
+bool PC_Aura_Update(ccMenuWindow* window);
+void PC_Aura_Draw(ccMenuWindow* window, int alpha);
+void PC_Aura_Close();
+void PC_Aura_Free(ccLayer* layer);
+void PC_Aura_Snapshot(imoq_ui_state* state);
 #endif

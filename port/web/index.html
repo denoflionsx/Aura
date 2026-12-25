@@ -246,7 +246,7 @@
                 <span id="mods-name">None</span>
                 <button class="quiet" id="mods-forget" hidden>Forget</button>
             </div>
-            <span class="hint">Select your <code>mods</code> folder. Enable mods in PC Settings → Data → Mods.
+            <span class="hint">Select your <code>mods</code> folder. Enable mods in Aura Settings → Data → Mods.
                 <span id="mods-kept-hint">Your browser may ask for access again next time.</span></span>
         </div>
         <div class="row">
@@ -940,7 +940,7 @@ function launch(choice) {
     worker.postMessage({ start: { ...choice, canvas: offscreen, size: canvasSize() } }, [offscreen]);
 }
 function restart(choice) {
-    addLog('[web] restarting the game (PC Settings)');
+    addLog('[web] restarting the game (Aura Settings)');
     status('Restarting...');
     const old = worker;
     let done = false;

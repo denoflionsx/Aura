@@ -39,6 +39,7 @@ std::vector<Status> status();
 // The Mods window: a mod's settings window opened; layout mode (every mod window movable, where
 // they're put kept) on or off, and whether it's on; a mod's layout forgotten.
 void open_settings(const std::string& mod);
+bool editor_open();
 void toggle_layout();
 // The overlay's menu bar: the "UI mods" menu (each mod's on("menu_bar") items). Inside its
 // BeginMainMenuBar.

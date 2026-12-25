@@ -19,6 +19,8 @@ extern "C" {
 #define IMOQ_UI_MEMBERS 21  /* the cast: imoq::kTotalCharacterCount */
 #define IMOQ_UI_CONDITIONS 16
 #define IMOQ_UI_NPCS 24
+#define IMOQ_MENU_AURA 93
+#define IMOQ_AURA_ROWS 12
 #define IMOQ_OPT_ROWS 40 /* menu.options rows (a bag's worth: the Springs of Myst lists every piece) */
 
 /* The game's conditions, in ccCondition's order: each its time left as the game counts it (0: not
@@ -185,6 +187,8 @@ enum {
     IMOQ_ACT_PRESENT,       /* a present: Kite's item (category, id) x count */
     IMOQ_ACT_FEED,          /* the Grunty: food (key item id 26-41) x count */
     IMOQ_ACT_SAVE_CARD,     /* the save screen's card: id 0 or 1 */
+    IMOQ_ACT_AURA,
+    IMOQ_ACT_OPEN_AURA,
 };
 
 /* The game's options (game.options, menu.act("option")), as the Options menu's screens set them
@@ -381,6 +385,13 @@ typedef struct imoq_ui_state {
     char opt_page_name[16];
     char opt_question[160];
     char opt_from[32];
+    struct {
+        unsigned revision;
+        int first, total, busy;
+        char title[96], label[IMOQ_AURA_ROWS][96];
+        char value[IMOQ_AURA_ROWS][96], hint[IMOQ_AURA_ROWS][128];
+        signed char kind[IMOQ_AURA_ROWS], opens[IMOQ_AURA_ROWS];
+    } aura;
     /* An item list (the Springs of Myst's, 41: request 56): each row's item, category << 16 | id, and
        how many; -1 for a row that isn't an item. */
     int opt_item[IMOQ_OPT_ROWS];

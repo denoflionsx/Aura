@@ -1,6 +1,6 @@
 # Translations
 
-Aura uses one complete set of four US, PAL, Japanese or Korean discs. Choose **Game → Language** in the desktop window or **PC Settings → Game → Language** in the game. Both switch immediately and save your choice. To start in a specific language, use `--language ID` or `language = ID` in `imoq.ini`.
+Aura uses one complete set of four US, PAL, Japanese or Korean discs. Choose **Game → Language** in the desktop window or **Aura Settings → Game → Language** in the game. Both switch immediately and save your choice. To start in a specific language, use `--language ID` or `language = ID` in `imoq.ini`.
 
 | ID | Text |
 | --- | --- |
@@ -13,7 +13,7 @@ US English is always available. Setup extracts the other languages from your dis
 
 ## Import another region
 
-1. Choose **PC Settings → Game → Language discs** or **Game → Language → Import from discs on next launch** and restart Aura.
+1. Choose **Aura Settings → Game → Language discs** or **Game → Language → Import from discs on next launch** and restart Aura.
 2. Select all four volumes from one region. Choose **Add another set** to queue another region, then **Import**. Cancel discards the queue.
 3. Choose an imported language in **Game → Language**. You can put the discs away.
 

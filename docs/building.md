@@ -137,14 +137,14 @@ build/linux/imoq --iso infection.iso --iso mutation.iso --iso outbreak.iso --iso
 
 Allow 7.5 GB of free space for setup. The first run builds `base.zip` beside the executable. With no `--iso` arguments, the setup screen can use `IMOQ_ISO` or `game.iso` as one of the discs. Use `--base PATH` for an existing archive, `--mods DIR` to choose a mod folder or `--no-mods` to disable mods. Saves live in `memcard/` unless you set `IMOQ_MEMCARD`. See `imoq --help` and the [environment reference](environment.md).
 
-Switch languages in **PC Settings → Game → Language** or **Game → Language** on the SDL toolbar.
-For another region's text and artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in PC Settings and restart.
+Switch languages in **Aura Settings → Game → Language** or **Game → Language** on the SDL toolbar.
+For another region's text and artwork, put its four ISOs in `isos/` beside the executable, or choose **Language discs** in Aura Settings and restart.
 See [Translations](translations.md).
 
 Options can also go in `imoq.ini` next to the executable. Pass `--config PATH` for another file. Command-line options take precedence.
 
 - `--coop` gives a second controller a party member in fields and dungeons. Cross attacks, Square uses a skill, Circle stops attacking and Triangle restores AI control.
-- Use `--widescreen` for a wider 3D view. The default is 4:3. Movies, the title screen and desktop retain their original aspect ratio.
+- **Aura Settings → Display** controls the aspect ratio and startup window size. **Graphics** includes the renderer and, for paraLLEl-GS, super-sampling. Movies, the title screen and desktop retain their original aspect ratio.
 
 ## Controls and debugging
 
@@ -164,11 +164,11 @@ Under **Game → Controller**, select a binding and press the new key or control
 | Toggle auto-attack when enabled | R |
 | L3, R3, Start, Select | F, H, Enter, Backspace |
 
-Enable **Smooth run cycles** in **PC Settings → Game** or the toolbar’s **Game** menu to remove a brief jerk in some characters’ running animations. It defaults to off.
+Enable **Smooth run cycles** in **Aura Settings → Game** or the toolbar’s **Game** menu to remove a brief jerk in some characters’ running animations. It defaults to off.
 
-In **PC Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
+In **Aura Settings → Game**, choose Original, Quick or Instant for room changes inside dungeons. The entry and exit fades stay the same. Quick and Instant also carry a walk through a door on into the next room: Kite keeps his facing (within 60° of the door's way) and his run's step, and the party comes through behind him on the side each was on, rather than placed ahead of him (`port/game/room_carry.cpp`). The camera already keeps its angle and distance within a floor. They also skip the fade to black at a door: with the Vulkan renderer the old room's last picture stays on screen while the game sets up the next room, and the game's frames run unpaced meanwhile, each a whole game tick (no one sees them), so the new room follows in a few milliseconds (`render::hold_picture`). The picture is let go when the game draws a room again, or after 3 seconds at most.
 
-**PC Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
+**Aura Settings → Game → Discord status** shows on your Discord profile where you are in The World, your level and class, and who's in your party. Choose Without the area to leave the place out, or Off (`imoq.ini`: `discord = no-area` or `off`). It needs the Discord app running on the same computer; the browser version can't show it. The row appears only in builds that have a Discord application ID (`kApplication` in `port/host/discord.cpp`). For tests, `IMOQ_DISCORD_APP` gives an ID and `IMOQ_DISCORD_PIPE` a stand-in's pipe or socket; automated runs tell Discord nothing without the latter.
 
 Use a separate `IMOQ_MEMCARD` folder when testing. **Debug → Save anywhere** writes to slot 12 by default. Loading restores story progress, party and inventory at the desktop. To save at game frame N, set `IMOQ_DEBUG_SAVE_AT=N` and `IMOQ_DEBUG_SAVE_SLOT=1..12`.
 

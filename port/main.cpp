@@ -147,7 +147,7 @@ void usage(const char* exe)
         "  --unpack-ccs FILE DIR  one CCS file (as stored, or gzipped) unpacked into the folder DIR, and exit\n"
         "  --swap DONOR TARGET MOD  the unpacked CCS folder DONOR as TARGET (e.g. spc/CTU1BODY.CCS, Kite) in the mod folder MOD, its names renamed, and exit\n"
         "  --frames N     exit after N frames\n"
-        "  --scale N      the window at N times 640x448 (796x448 with --widescreen; default 2)\n"
+        "  --scale N      startup window scale (default 2, 1280x720 in widescreen)\n"
         "  --fullscreen   start full screen\n"
         "  --gs-replay F  render a GS capture (IMOQ_GS_CAPTURE) and exit\n"
         "  --gs-backend NAME  vulkan (default, alias gpu: native PC Vulkan renderer), parallel (opt-in paraLLEl-GS), or builtin ($IMOQ_GS_BACKEND)\n"
@@ -1995,7 +1995,7 @@ int main(int argc, char** argv)
 #ifdef __EMSCRIPTEN__
     // (Node: _Exit's proc_exit runs on the main thread, but the process stays while the pthreads'
     // workers do, so the main thread ends it outright; a browser's tab just stops)
-    // (a browser: PC Settings' Restart now, done by the page, which keeps the saves and starts a
+    // (a browser: Aura Settings' Restart now, done by the page, which keeps the saves and starts a
     //  new runtime with the same choices: port/web/index.html)
     MAIN_THREAD_ASYNC_EM_ASM({
         if (typeof process === 'object' && process.exit) {

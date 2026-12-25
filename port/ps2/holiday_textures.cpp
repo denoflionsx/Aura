@@ -1,4 +1,4 @@
-// The towns' textures in the holidays' seasons (PC Settings, Display, Holiday decorations): snow on
+// The towns' textures in the holidays' seasons (Aura Settings, System, Holiday decorations): snow on
 // Mac Anu's streets, roofs and ledges, its gold banners green, and a colder sky; on Dun Loireag's
 // grass, cliffs and straw roofs, under a pale sky; on Carmina Gadelica's streets and ledges, its
 // night sky as it is; on Fort Ouph's terraces, domes and trees, its sunset gone grey;

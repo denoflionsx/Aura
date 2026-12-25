@@ -31,7 +31,7 @@ Some things can't change. A table's number of rows is fixed, because the game's 
 
 ## Translations
 
-Add `LANG/<id>/retail.json` to translate the game's text. Put Aura's menus and interface in `game.json` and `ui.json` alongside it. Aura discovers the language at startup. Choose it in **PC Settings → Game → Language**.
+Add `LANG/<id>/retail.json` to translate the game's text. Put Aura's menus and interface in `game.json` and `ui.json` alongside it. Aura discovers the language at startup. Choose it in **Aura Settings → Game → Language**.
 
 For custom textures, put uncompressed CCS files or unpacked CCS folders in `LANG/<id>/textures/`. Set `"textures"` in `language.json` to another language ID to use its artwork. Missing artwork falls back to the base. See the [translation guide](https://github.com/denoflionsx/Aura/blob/main/docs/translations.md).
 
