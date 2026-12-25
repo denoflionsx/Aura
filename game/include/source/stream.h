@@ -40,8 +40,9 @@ public:
 class ccStreamLoadOnmTbl {
 public:
     u8* pcHostBuf = nullptr;
-    unsigned int bankOffset = 0;
-    STREAMDATA* sd = nullptr;
+    u32 Sector = 0;
+    u32 Size = 0;
+    u32 Unpacked = 0;
     ccRingBufferTh* rb0 = nullptr;
     ccStreamReader* rb1 = nullptr;
     ccUngzip* ungzip = nullptr;

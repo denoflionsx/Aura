@@ -2,6 +2,8 @@
 
 The game's models (characters, weapons, enemies, towns) live in its model files (`.CCS`). A mod changes one by holding the file unpacked in `DATA/DATA.BIN/<category>/<file>/`. Edit it in Blender, swap in another character, or import a model from elsewhere as one of the bodies.
 
+A packed cutscene setup goes in `STREAM/setup/<entry name>`, for example `STREAM/setup/str0301e`. Both voice tracks use it.
+
 ## Editing in Blender
 
 1. Export the file:

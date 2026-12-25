@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <iterator>
 #include <span>
+#include <string_view>
 #include <vector>
 
 int __model;
@@ -2168,10 +2169,12 @@ struct ccStreamObjPose {
 struct ccStreamObjSlot {
     ccCoord* coord;
     ccStreamObjPose prev, curr;
+    float keyedOpacity, fadeTarget;
     unsigned char hasPrev, hasCurr;
     unsigned char kind; // 0 = ccObj, 1 = ccEffObj, 2 = ccPart
     unsigned char shadowSW;
     unsigned short pattern;
+    bool expression;
 };
 struct ccStreamMatPose {
     float u, v;
@@ -2449,11 +2452,43 @@ void ccStream::InterpBeginFrame()
         interp->camHasPrev = 1;
     }
 }
+// Expressions can overlap. Pick one mesh per head, carrying its fade across the swap.
+static void Resolve_Expressions(std::span<ccStreamObjSlot> objects)
+{
+    for (auto& face : objects) {
+        if (!face.expression || !face.hasCurr) {
+            continue;
+        }
+        if (face.keyedOpacity == 0.0f && (!face.hasPrev || face.prev.transp == 0.0f)) {
+            face.fadeTarget = 0.0f;
+            continue;
+        }
+        const ccStreamObjSlot* current = nullptr;
+        const ccStreamObjSlot* previous = nullptr;
+        float opacity = 0.0f;
+        for (const auto& other : objects) {
+            if (!other.expression || !other.hasCurr || other.coord->parent != face.coord->parent) {
+                continue;
+            }
+            if (other.hasPrev && other.prev.transp > 0.0f) {
+                previous = &other;
+            }
+            if (other.curr.dispSW == 3 && other.keyedOpacity > opacity) {
+                current = &other;
+                opacity = other.keyedOpacity;
+            }
+        }
+        const auto* fading = previous ? previous : current;
+        face.curr.transp = current == &face ? opacity : 0.0f;
+        face.fadeTarget = fading == &face ? opacity : 0.0f;
+    }
+}
 void ccStream::InterpEndFrame()
 {
     if (!interp) {
         return;
     }
+    Resolve_Expressions(interp->objs.Items());
     if (interp->camHasPrev && interp->camHasCurr) {
         float dist = sqrtf(ccDistSq3(interp->camPrev.pos, interp->camCurr.pos));
         float dfov = fabsf(interp->camCurr.fov - interp->camPrev.fov);
@@ -2472,6 +2507,15 @@ void ccStream::InterpEndFrame()
         interp->camCut = 0;
         interp->prevCamStepDist = 0.0f;
     }
+}
+static bool Is_Expression(const ccObj& object)
+{
+    if (!object.model || !object.index || !object.parent || object.parent->ccstag != 0x100) {
+        return false;
+    }
+    const auto* joint = static_cast<const ccObj*>(object.parent)->index;
+    const char* name = object.index->name;
+    return joint && std::string_view(joint->name).ends_with(" head") && (strstr(name, "hedn") || strstr(name, "fac") || strstr(name, "c1ha2f"));
 }
 static void ccStreamRecordObj(
     ccStream* st,
@@ -2506,11 +2550,13 @@ static void ccStreamRecordObj(
     else {
         ccQuatFromEuler(s->curr.quat, rot[0], rot[1], rot[2], 0);
         if (!s->hasPrev && kind == 0) {
-            s->shadowSW = static_cast<ccObj*>(coord)->shadowSW;
+            const auto* object = static_cast<const ccObj*>(coord);
+            s->shadowSW = object->shadowSW;
+            s->expression = Is_Expression(*object);
         }
     }
     memcpy(s->curr.scale, scale, sizeof(s->curr.scale));
-    s->curr.transp = transp;
+    s->keyedOpacity = s->curr.transp = s->fadeTarget = transp;
     s->curr.dispSW = dispSW;
     s->hasCurr = 1;
 }
@@ -2677,7 +2723,7 @@ int ccStream::InterpApply(float t)
         const int canLerp = (st < 1.0f && s.hasPrev);
         // Shown again far from where it was hidden: the pose jumps, it does not glide.
         const int lerpPose = canLerp && !(s.prev.transp == 0.0f && s.curr.transp > 0.0f && ccDistSq3(s.prev.pos, s.curr.pos) > 250000.0f);
-        const float transp = canLerp ? ccLerp(s.prev.transp, s.curr.transp, st) : s.curr.transp;
+        const float transp = canLerp ? ccLerp(s.prev.transp, s.fadeTarget, st) : s.curr.transp;
         if (s.kind == 0) {
             ccObj* obj = static_cast<ccObj*>(s.coord);
             if (interp->camCut && !s.hasPrev) {
@@ -4511,29 +4557,28 @@ int ccAnm::_AnimateFrame(unsigned int frame)
     unsigned int fn;
     unsigned int f;
     void (*funcSave)(ccAnmNote*);
-    ccAnmCtrlWork* now;
     if (!anmIndex) {
         return 0;
     }
-    loopPending = 0;
     f = (frameNow << 8) + frameCnt;
-    if (frame == f) {
-        if (noteRoot) { // (as above)
-
-            noteRoot->DelAll();
-        }
-        noteRoot = 0;
-        return 0;
-    }
-
     if (frame < f) {
-        for (now = workRoot; now; now = now->next) {
-            ResetAnmCtrlWork(now);
-        }
+        RewindAnm(this);
+        PcResetStep();
         frameNow = 0;
         frameCnt = 0;
         f = 0;
-        primed = 0;
+    }
+    if (frame == f) {
+        if (!frame) {
+            for (ccAnmCtrlWork* work = workRoot; work; work = work->next) {
+                SetAnmCtrlWork(work, 0, 0.0f);
+            }
+        }
+        if (noteRoot) {
+            noteRoot->DelAll();
+            noteRoot = 0;
+        }
+        return 0;
     }
 
     funcSave = funcNoteProcess;

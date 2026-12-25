@@ -162,10 +162,6 @@ void ccThPlayerDelete(void*)
 
 ccPlayer::ccPlayer(int listNum)
 {
-    ccClutChunk* adrs0;
-    ccClutChunk* adrs1;
-    ccAnmClumpList* clp;
-
     dneFlag = 0;
 
     SetBaseParam(ccGetCharParam(0));
@@ -328,17 +324,20 @@ ccPlayer::ccPlayer(int listNum)
     installSW = saveData->plcol != 0;
 
     if (!installSW) {
-        adrs0 = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ctu1body", 0);
-        adrs1 = (ccClutChunk*)ccsc->GetChunkAdrsF("CLT_ctu1bodyc1", 0);
+        auto* original_palette = static_cast<ccClutChunk*>(ccsc->GetChunkAdrsF("CLT_ctu1body", 0));
+        auto* green_palette = static_cast<ccClutChunk*>(ccsc->GetChunkAdrsF("CLT_ctu1bodyc1", 0));
 
-        clp = anm->clumpListRoot;
-        for (;;) {
-            clp->clump->Duplicate(0x3800);
-            clp->clump->ChangeClut(adrs1, adrs0);
-            if (!clp->next) {
-                break;
+        // The green cutscene outfit also changes the texture indices.
+        auto* green = static_cast<ccTexChunk*>(ccsc->GetChunkAdrsF("TEX_ckitbodh2", 1));
+        auto* body = green ? static_cast<ccMaterialChunk*>(ccsc->GetChunkAdrsF("MAT_clut", 1)) : nullptr;
+        for (auto* link = anm->clumpListRoot; link; link = link->next) {
+            link->clump->Duplicate(0x3800);
+            if (body) {
+                link->clump->ChangeTex(green, body);
             }
-            clp = clp->next;
+            else {
+                link->clump->ChangeClut(green_palette, original_palette);
+            }
         }
     }
     pcLivePlayer = this;
