@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-25
+- Obsidian: a bar for controllers. Hold L2, R2 or both for sets of eight slots. Settings under Controller.
+
 ## 2026-12-24
 - New: a game you host can connect to an outside randomizer program (randomizer-api in imoq.ini; off by default).
 - Fixed: the title screen kept the original logo in Japanese and Korean.
