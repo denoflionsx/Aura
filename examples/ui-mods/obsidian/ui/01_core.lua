@@ -482,13 +482,15 @@ function O.hp_colors(c)
   return O.C.bad
 end
 
--- In The World (a town, a field, a dungeon): the HUD's parts show only then, not on the desktop
--- or in the title's menus (where game.valid is already true).
--- Playing in The World (game.mode), and not in an event scene (game.cutscene: the game's own HUD
--- is off then too, the tutorial's scripted scenes included; game.hud_hidden says so, menus too). Layout mode always shows, so windows can be placed anywhere.
+local aura_open
+on("frame", function()
+  local current = menu.current()
+  aura_open = current and current.id == "aura_settings"
+end)
+
 function O.in_world()
   if ui.layout_mode() then return game.valid end
-  return game.mode == "world" and not game.cutscene and game.place and game.place.kind ~= "none"
+  return not aura_open and game.mode == "world" and not game.cutscene and game.place and game.place.kind ~= "none"
 end
 
 -- Targeting (input.target) is nil on builds without the port's target lock.

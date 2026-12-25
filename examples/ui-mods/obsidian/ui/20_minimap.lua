@@ -27,6 +27,7 @@ on("frame", function()
   if not settings.minimap then hud.show("minimap") hud.show("map_arrow") return end
   hud.hide("minimap")
   hud.hide("map_arrow")
+  if O.hud_aside() and not ui.layout_mode() then return end
   local map = O.in_world() and game.map
   if not map and not (ui.layout_mode() and O.in_world()) then return end
   local title = "Obsidian: map"

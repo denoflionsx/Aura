@@ -708,6 +708,7 @@ end
 function SUI.hide_reason()
   if not game.valid then return "no game" end
   if game.mode ~= "world" then return game.mode end
+  if SUI.aura_open then return "Aura Settings" end
   local g = settings.global
   if g.hide_cutscenes and game.cutscene then return "a cutscene" end
   if g.dialogs == 3 and SUI.dialog_open() then return "a game menu or dialog" end

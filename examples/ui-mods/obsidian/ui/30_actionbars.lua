@@ -184,7 +184,7 @@ local function auto_attack_button(size)
     end
     ui.text_wrapped("Kite swings his weapon by himself while his target is in reach. Click to turn it "
       .. (on and "off" or "on") .. ".")
-    ui.text_disabled("With PC Settings > Game > Auto-attack: hold the attack button, or R.")
+    ui.text_disabled("With Aura Settings > Game > Auto-attack: hold the attack button, or R.")
     ui.end_tooltip()
   end
   if clicked and not input.auto_attack(not on) then
@@ -229,12 +229,21 @@ end
 -- For the controller's bar and the picker (31_padbar.lua); pad (its slots) is put here by that file.
 O.slots = { entry = entry, put = put, press = press, name = name, slot = slot, live_slot = live_slot, auto_attack = auto_attack_button }
 
+local function begin_bar(title)
+  local x, y = O.at(0.5, 0.955)
+  if settings.databar then
+    local sc = game.screen
+    y = math.min(y, sc.y + sc.h - 24 * O.k("Obsidian: data bar") - 4)
+  end
+  ui.set_next_window_pos(x, y, "always", 0.5, 1)
+  local open = O.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true })
+  if open then O.bar_top = select(2, ui.window_pos()) end
+  return open
+end
+
 local function hotbar_window()
   local active = game.actions.active
-  local title = "Obsidian: action bar"
-  local x, y = O.at(0.5, 0.955)
-  ui.set_next_window_pos(x, y, "always", 0.5, 1)
-  if O.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
+  if begin_bar("Obsidian: action bar") then
     local s = O.s
     local size = 42 * s
     ui.push_style_var("item_spacing", 3 * s, 3 * s)
@@ -260,10 +269,7 @@ end
 local function skill_bar()
   local p = game.player
   if not p or not p.skills or #p.skills == 0 then return end
-  local title = "Obsidian: skill bar"
-  local x, y = O.at(0.5, 0.955)
-  ui.set_next_window_pos(x, y, "always", 0.5, 1)
-  if O.begin(title, { no_title = true, auto_resize = true, no_scrollbar = true, no_saved = true }) then
+  if begin_bar("Obsidian: skill bar") then
     local s = O.s
     local size = 42 * s
     local open = menu.current()
@@ -307,6 +313,7 @@ local function has_aa_part()
 end
 
 on("frame", function()
+  O.bar_top = nil
   -- The game's auto-attack marker goes while the bar (and its button) is on.
   if has_aa_part() then
     if settings.hotbar and game.actions then hud.hide("auto_attack") else hud.show("auto_attack") end

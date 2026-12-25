@@ -106,7 +106,10 @@ function O.sheet(name, w, h, o)
   local title = o.id and (name .. "###" .. o.id) or (name .. "##menu")
   local sc = game.screen
   local s = math.max(ui.scale(), math.min(sc.w / 1600, sc.h / 900)) * settings.scale * ui.layout_scale(title)
-  s = math.min(s, (sc.w - 16) / w, (o.top and math.max(sc.h * 0.4, O.dialog_top() - sc.y - 16) or sc.h - 36) / h)
+  local bottom = sc.y + sc.h - 32
+  if O.bar_top and O.bar_top > sc.y + sc.h * 0.75 then bottom = math.min(bottom, O.bar_top - 6) end
+  local height = o.top and math.max(sc.h * 0.4, O.dialog_top() - sc.y - 16) or bottom - sc.y - 4
+  s = math.min(s, (sc.w - 16) / w, height / h)
   local appearing = (seen[title] or -9) < frame - 1
   seen[title], current = frame, title
   if o.live then
@@ -118,7 +121,8 @@ function O.sheet(name, w, h, o)
     if question and question.sheet == title then input.navigate() end -- (Cancel answers No)
   end
   local x, y = O.at(0.5, 0.46)
-  ui.set_next_window_pos(x - w * s / 2, o.top and sc.y + 8 or math.max(sc.y + 4, y - h * s / 2), "always")
+  local top = math.max(sc.y + 4, math.min(y - h * s / 2, bottom - h * s))
+  ui.set_next_window_pos(x - w * s / 2, o.top and sc.y + 8 or top, "always")
   ui.set_next_window_size(w * s, h * s, "always")
   ui.set_next_window_bg_alpha(0.97)
   local focus = appearing and (not o.live or input.last_device() == "pad")

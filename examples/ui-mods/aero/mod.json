@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.2.0",
-  "needs": 5,
+  "version": "1.2.2",
+  "needs": 6,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Double-tap trigger sets, four movable keyboard bars, Personal options and menu fixes. Requires Aura mod level 5."
+  "notes": "Open Aura Settings under Options in either Personal menu. Keep tutorial dialogue below the menu. Requires Aura mod level 6."
 }

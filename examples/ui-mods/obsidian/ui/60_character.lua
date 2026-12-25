@@ -515,7 +515,6 @@ local function character_window(replacing)
     elseif c and tab == 3 then skills(c, w, h)
     elseif c then items(w, h) end
     ui.end_group()
-    -- The footer: the game's own menu, Gate Out and Log Out where it would offer them, Close.
     local left, right = {}, {}
     if replacing then
       left[1] = { "Game's menu", function() O.original = "personal" end, "The game's own Personal menu, this once" }
@@ -523,6 +522,11 @@ local function character_window(replacing)
       left[1] = { "Game's menu", function() if menu.open("personal") then O.open.character = false; O.original = "personal" end end, "The game's own Personal menu, this once" }
     end
     left[#left + 1] = { "Bags", function() O.show("bags") end, "Kite's items as a grid" }
+    if menu.can("aura_settings") then
+      left[#left + 1] = { "Aura Settings", function()
+        if O.act("Aura Settings", "aura_settings") then O.open.character = false end
+      end }
+    end
     for _, a in ipairs({ { "gate_out", "Gate Out", "Back to the root town?" }, { "log_out", "Log Out", "Log out to the log-in screen?" } }) do
       if menu.can(a[1]) then
         right[#right + 1] = { a[2], function() O.ask(a[3], a[2], function() O.act(a[2], a[1]) end) end }

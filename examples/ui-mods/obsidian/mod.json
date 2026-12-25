@@ -1,7 +1,7 @@
 {
   "name": "Obsidian",
-  "version": "1.0.8",
-  "needs": 5,
+  "version": "1.0.9",
+  "needs": 6,
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "A bar for controllers: hold L2, R2 or both for eight slots each on the D-pad and face buttons, tap first for four more sets. Skills and items go on it from the Character window. Its settings are under Controller. L1 and R1 turn only the top row of tabs. Ryu Books open and close properly: the windows step aside for the book. The menus reworked: one frame for all of them, lists with the details beside them, questions in the footer, and a pad or the keyboard works every window. Orca's tutorial is played in those windows, with what he asks for lit."
+  "notes": "Open Aura Settings from the Character window. Hold L2, R2 or both for the controller bar. Requires Aura mod level 6."
 }

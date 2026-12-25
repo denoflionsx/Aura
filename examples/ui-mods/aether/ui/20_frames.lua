@@ -307,6 +307,8 @@ local DRAW = {
 
 on("frame", function()
   SUI.frame_no = SUI.frame_no + 1
+  local current = menu.current()
+  SUI.aura_open = current and current.id == "aura_settings" and not ui.layout_mode()
   SUI.draw_config()
   local g = settings.global
   for _, part in ipairs(SUI.PARTS) do
@@ -316,7 +318,7 @@ on("frame", function()
     -- SUI.hidden_for_dialog)
     local mine = part == "enemy_bars" and settings.overhead and settings.overhead.plates
       and (not SUI.hidden or SUI.hidden_for_dialog)
-    if g.enabled and (settings.hide[part] or mine) then hud.hide(part) else hud.show(part) end
+    if g.enabled and (SUI.aura_open or settings.hide[part] or mine) then hud.hide(part) else hud.show(part) end
   end
   if not g.enabled or not game.valid then SUI.hidden = true; return end
   -- Cutscenes, the desktop, menus (as chosen): nothing of the HUD shows.
