@@ -5,7 +5,7 @@
 
 struct DrawUniforms {
     float4x4 mvp;           // Local -> Vulkan Clip Space (Reverse-Z: near=1, far=0)
-    float4x4 lightNormal;   // Rows 0..2: -light directions in local space (VU0 NormalLightMatrix * LW)
+    float4   lightRows[3];  // -light directions in local space (VU0 NormalLightMatrix * LW)
     float4x4 lightColor;    // Cols 0..2: light RGB, Col 3: ambient RGB
     float4   fogParams;     // x=fogMin, y=fogMax, z=fogB, w=fogA
     float4   fogColor;      // rgb in [0..1], a=fogEnable (0 or 1)
@@ -87,11 +87,11 @@ float4 unpack_rgba8(uint c)
 float3 compute_ps2_lighting(float3 n, bool isSkinned)
 {
     // PS2 VU1 lighting (mc_SetMatrix / mc03m / mc03b):
-    //   Each of the 3 light direction rows in lightNormal is normalized before dotting with n
+    //   Each of the 3 light direction rows is normalized before dotting with n
     //   so non-unit object scale in local_world never blows out or dims lighting!
-    float3 l0 = uDraw.lightNormal[0].xyz;
-    float3 l1 = uDraw.lightNormal[1].xyz;
-    float3 l2 = uDraw.lightNormal[2].xyz;
+    float3 l0 = uDraw.lightRows[0].xyz;
+    float3 l1 = uDraw.lightRows[1].xyz;
+    float3 l2 = uDraw.lightRows[2].xyz;
     float len0 = dot(l0, l0);
     float len1 = dot(l1, l1);
     float len2 = dot(l2, l2);

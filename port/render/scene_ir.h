@@ -26,6 +26,14 @@ struct DecodedTexture {
 
 using Mat4 = std::array<float, 16>; // Column-major 4x4 (VU0 sceVu0FMATRIX layout)
 
+// The three light directions as vectors, for the mesh shader. Some phone drivers (Adreno) read a
+// matrix's columns where a shader asks for its rows, so the rows are picked out here.
+inline void light_rows(const Mat4& m, float (&rows)[3][4])
+{
+    for (int row = 0; row < 3; row++)
+        for (int col = 0; col < 4; col++) rows[row][col] = m[4 * col + row];
+}
+
 struct ScissorRect {
     int32_t x0 = 0, y0 = 0, x1 = 512, y1 = 448;
 };

@@ -54,7 +54,7 @@ namespace {
 struct PresentPush { float dstRect[4], srcSize[2], dstSize[2]; int32_t filterMode, backdropMode; float antiFlicker, ambientGain; };
 struct AmbientPush { float direction[2], param0, param1; };
 struct DrawUniforms {
-    float mvp[16], lightNormal[16], lightColor[16];
+    float mvp[16], lightRows[3][4], lightColor[16];
     float fogParams[4], fogColor[4], matParams[4], texSize[4], blendParams[4], regionClamp[4];
     uint32_t flags, boneOffset, infOffset, vertOffset;
 };
@@ -1512,7 +1512,7 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
         const bool is_skinned = sk_cm != nullptr;
         DrawUniforms u {};
         std::memcpy(u.mvp, mvp.data(), sizeof(u.mvp));
-        std::memcpy(u.lightNormal, mesh.light_normal.data(), sizeof(u.lightNormal));
+        render::light_rows(mesh.light_normal, u.lightRows);
         std::memcpy(u.lightColor, mesh.light_color.data(), sizeof(u.lightColor));
         std::memcpy(u.fogParams, mesh.fog, sizeof(u.fogParams));
         u.fogColor[0] = (fog_col & 0xFFu) / 255.0f; u.fogColor[1] = ((fog_col >> 8) & 0xFFu) / 255.0f;

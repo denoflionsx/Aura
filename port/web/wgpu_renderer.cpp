@@ -65,7 +65,7 @@ namespace {
 struct PresentPush { float dstRect[4], srcSize[2], dstSize[2]; int32_t filterMode, backdropMode; float antiFlicker, ambientGain; };
 struct AmbientPush { float direction[2], param0, param1; };
 struct DrawUniforms {
-    float mvp[16], lightNormal[16], lightColor[16];
+    float mvp[16], lightRows[3][4], lightColor[16];
     float fogParams[4], fogColor[4], matParams[4], texSize[4], blendParams[4], regionClamp[4];
     uint32_t flags, boneOffset, infOffset, vertOffset;
 };
@@ -1425,7 +1425,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
                             const float fog[4], uint32_t fog_col, const render::MaterialState& mat, const render::ScissorRect& scissor,
                             const Tex* tex, uint32_t extra_flags, bool uv_u, bool uv_v, auto&& emit_geom) {
         DrawUniforms u {};
-        std::memcpy(u.mvp, mvp.data(), 64); std::memcpy(u.lightNormal, ln.data(), 64); std::memcpy(u.lightColor, lc.data(), 64);
+        std::memcpy(u.mvp, mvp.data(), 64); render::light_rows(ln, u.lightRows); std::memcpy(u.lightColor, lc.data(), 64);
         std::memcpy(u.fogParams, fog, 16);
         u.fogColor[0] = (fog_col & 0xFFu) / 255.0f; u.fogColor[1] = ((fog_col >> 8) & 0xFFu) / 255.0f;
         u.fogColor[2] = ((fog_col >> 16) & 0xFFu) / 255.0f; u.fogColor[3] = ((mat.prim >> 5) & 1u) ? 1.0f : 0.0f;
