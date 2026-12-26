@@ -461,22 +461,27 @@ const char* precheck(const imoq_ui_action& a)
         return a.id >= 0 && a.id < 12 ? nullptr : "no such file";
     case IMOQ_ACT_DEPOSIT:
     case IMOQ_ACT_WITHDRAW: {
-        // (the game checks the slots and the 99 too: storage_move)
-        int have = 0;
-        if (a.kind == IMOQ_ACT_DEPOSIT) {
-            have = it ? it->count : 0;
-        }
-        else {
-            for (int i = 0; i < s.storage_count && i < IMOQ_UI_STORAGE; i++) {
-                if (s.storage[i].category == a.category && s.storage[i].id == a.id) {
-                    have = s.storage[i].count;
-                }
-            }
-        }
         if (a.count < 1 || a.category == 15) {
             return a.count < 1 ? "not that many" : "can't store that";
         }
-        return have <= 0 ? "none there" : have < a.count ? "not that many" : nullptr;
+        int stored = 0;
+        for (int index = 0; index < s.storage_count && index < IMOQ_UI_STORAGE; index++) {
+            if (s.storage[index].category == a.category && s.storage[index].id == a.id) {
+                stored = s.storage[index].count;
+                break;
+            }
+        }
+        const bool deposit = a.kind == IMOQ_ACT_DEPOSIT;
+        const int carried = it ? it->count : 0;
+        const int source = deposit ? carried : stored;
+        const int destination = deposit ? stored : carried;
+        if (source < a.count) {
+            return source ? "not that many" : "none there";
+        }
+        if (!destination && (deposit ? s.storage_count >= IMOQ_UI_STORAGE : s.item_count >= IMOQ_UI_ITEMS)) {
+            return deposit ? "storage full" : "bag full";
+        }
+        return destination + a.count > 99 ? "too many" : nullptr;
     }
     case IMOQ_ACT_PARTY_DISBAND:
         if (s.area != 0) {
@@ -534,6 +539,9 @@ const char* precheck(const imoq_ui_action& a)
         imoq_ui_item_info info;
         if (!sold || a.count < 1 || !imoq_ui_item_info_get(a.category, a.id, &info)) {
             return "not sold here";
+        }
+        if (!it && s.item_count >= IMOQ_UI_ITEMS) {
+            return "bag full";
         }
         if ((it ? it->count : 0) + a.count > 99) {
             return "full";
