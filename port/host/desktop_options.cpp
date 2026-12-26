@@ -800,6 +800,9 @@ extern "C" PC_AuraRow imoq_dt_row(int page, int index)
         else {
             row.Kind = imoq_dt_updates_kind(index);
             imoq_dt_updates_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
+            if (row.Kind == PC_DT_CONFIRM) {
+                row.Hint = TRG("options.unsaved", "Unsaved progress will be lost.");
+            }
         }
         return row;
     }
@@ -842,8 +845,8 @@ extern "C" void imoq_dt_text(int page, int index, char* text, int size)
         return;
     }
     auto value = config::get(page == PC_DT_PAGE_DATA ? "iso" : "name");
-    if (value.empty()) {
-        value = page == PC_DT_PAGE_DATA ? config::path("iso") : "Player";
+    if (value.empty() && page == PC_DT_PAGE_DATA) {
+        value = config::path("iso");
     }
     std::snprintf(text, size, "%s", value.c_str());
 }

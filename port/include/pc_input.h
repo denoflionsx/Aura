@@ -9,6 +9,8 @@
 // one at a time (imoq_text_take: 0 when there are none; 8 is Backspace).
 extern "C" void imoq_text_want(void);
 extern "C" int imoq_text_take(void);
+// 1 while a screen keyboard (a phone's) covers the lower half of the picture.
+extern "C" int imoq_text_covered(void);
 
 // The mouse over the picture, in fractions of it (0..1 across, 0..1 down). Read once a frame by a
 // screen; reading doesn't take the event (every thread reading in that frame sees it).
