@@ -156,7 +156,7 @@ on("frame", function()
   local k = A.k()
   if settings.low_hp then draw_low_hp(ui.draw_list("background"), k) end
   local dl = ui.draw_list("foreground")
-  if zone and not A.open.hub and not menu.current() and not game.dialog then draw_zone(dl, k) end
+  if zone and not A.open.hub and not A.editing_hotbar() and not menu.current() and not game.dialog then draw_zone(dl, k) end
   if callout then draw_callout(dl, k) end
   if #A.toasts > 0 then draw_toasts(dl, k) end
 end)

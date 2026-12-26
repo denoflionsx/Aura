@@ -46,7 +46,7 @@ local function names(n)
         if A.button("##back", "Back", 74 * s, 28 * s) then A.act("name_back") end
       end
       ui.same_line()
-      if A.button("##next", back and "Review" or "Next", 82 * s, 28 * s, { selected = true }) or entered then
+      if A.button("##next", back and "Review" or "Next", 82 * s, 28 * s, { primary = true }) or entered then
         local ok, why = menu.act("name_enter", text)
         if not ok then
           problem = why == "not allowed" and "Use characters from the original grid." or why == "no name" and "Enter a name." or why

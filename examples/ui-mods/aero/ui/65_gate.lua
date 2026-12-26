@@ -1,7 +1,7 @@
 -- Only the gate's first page is ours. Warp checks and Gate Hacking stay with the game.
 local tabs = { "New Keyword", "Random", "Find Areas", "Word List", "Warp History", "Starred", "Servers" }
 local elements = { "Any element", "Earth", "Water", "Fire", "Wood", "Thunder", "Darkness" }
-local towns = { [0] = "Mac Anu", "Dun Loireag", "Carmina Gadelica", "Fort Ouph", "Lia Fail" }
+local towns = A.TOWNS
 local gems = { red = 0xffff5a50, green = 0xff60e070, blue = 0xff5a90ff }
 local empty = {
   [3] = "No matching areas. Try another element or level range.",
@@ -19,6 +19,7 @@ local function open(g)
   local level = game.player and game.player.level or 1
   G = {
     server = g.server, language = game.language, tab = 1, reset = {}, pick = { 1, 1, 1 }, filter = { "", "", "" },
+    column = 1, enter = input.last_device() ~= "mouse" and 1 or nil,
     low = math.max(1, level - 3), high = math.min(99, level + 3), element = 1,
     ids = { {}, {}, {} }, names = {}, events = {}, prefix = "@" .. g.server .. ":",
   }
@@ -85,7 +86,7 @@ local function star(words, focused, pressed)
     end
   end
   local opts = { color = A.C.number, selected = index ~= nil, icon = shortcut(focused and G.star_button) }
-  if A.button("##star", index and "Unstar" or "Star", 98 * A.s, 34 * A.s, opts) or focused and pressed then
+  if A.button("##star", index and "Unstar" or "Star", 98 * A.s, 34 * A.s, opts) or pressed then
     if index then table.remove(settings.favorites, index) else table.insert(settings.favorites, 1, key) end
     return true
   end
@@ -103,16 +104,16 @@ local function random_words(g)
   end
 end
 
-local function rows(key, list, x, y, width, height, draw, empty)
+local function rows(key, list, x, y, width, height, draw, empty, selected)
   ui.set_cursor_pos(x, y)
+  local target = G.enter == key and (selected or 1) or G.reset[key] and 0 or nil
+  if G.enter == key then G.enter = nil end
+  G.reset[key] = nil
   if #list == 0 then
     ui.text_disabled(empty)
     return
   end
   local stride = (key == "towns" and 45 or 33) * A.s
-  local target = G.enter == key and (key == "areas" and G.selected or 1) or G.reset[key] and 0 or nil
-  if G.enter == key then G.enter = nil end
-  G.reset[key] = nil
   local count = math.max(1, math.floor(height / stride))
   if #list > count then G.long = true end
   A.scroll(key, list, width, count, draw, target, stride, G.tab >= 4 and A.controller())
@@ -122,26 +123,35 @@ local function keywords(g, x, y, width, height)
   local words, s = {}, A.s
   local w = (width - 16 * s) / 3
   local navigate = input.last_device() ~= "mouse"
+  local step = ui.section_step and ui.section_step(true) or 0
+  if step ~= 0 then G.enter = (G.column - 1 + step) % 3 + 1 end
   for n, column in ipairs(g.words) do
     ui.set_cursor_pos(x, y)
     ui.begin_group(w)
     ui.set_next_item_width(w)
-    local changed, value = ui.input_text("##filter" .. n, G.filter[n], 64, { hint = "Filter word " .. n })
+    local changed, value, entered = ui.input_text("##filter" .. n, G.filter[n], 64, { hint = "Filter word " .. n, enter = true })
+    if ui.is_item_focused() then G.column = n end
     if changed then G.filter[n], G.reset[n] = value, true end
-    local indices, filter = {}, G.filter[n]:lower()
+    if entered then G.enter = n end
+    local indices, filter, selected = {}, G.filter[n]:lower()
     for i, word in ipairs(column) do
-      if word:lower():find(filter, 1, true) then indices[#indices + 1] = i end
+      if word:lower():find(filter, 1, true) then
+        indices[#indices + 1] = i
+        if G.pick[n] == i then selected = #indices end
+      end
     end
+    if not selected and indices[1] then G.pick[n] = indices[1] end
+    if G.enter == n and not indices[1] then ui.default_focus(true) end
     rows(n, indices, x, y + 34 * s, w, height - 34 * s, function(i, _, w, h)
       local click, hover, left, upper = A.row("##word", w, h, G.pick[n] == i)
-      if click or navigate and ui.is_item_focused() then G.pick[n] = i end
+      if click or navigate and ui.is_item_focused() then G.pick[n], G.column = i, n end
       if click and navigate then G.enter = n < 3 and n + 1 or "warp" end
       local text = A.fit(column[i], w - 14 * s, 15)
       A.text(ui.draw_list(), left + 7 * s, upper + (h - 17 * s) / 2, A.C.text, text, 15, nil, true)
       if hover and text ~= column[i] then ui.tooltip(column[i]) end
-    end, "No words")
+    end, "No words", selected)
     ui.end_group()
-    words[n] = column[G.pick[n]]
+    if indices[1] then words[n] = column[G.pick[n]] end
     x = x + w + 8 * s
   end
   if words[1] and words[2] and words[3] then return words end
@@ -197,10 +207,11 @@ local function areas(list, x, y, width, height)
     local dl = ui.draw_list()
     A.text(dl, left + 15 * s, middle, (entry.story or entry.note) and A.C.drain or A.C.text, A.fit(label, limit, 15), 15, nil, true)
     if entry.battle_level then
-      A.text(dl, left + w - 8 * s, middle, A.C.number, "Lv " .. entry.battle_level .. "   " .. entry.element, 14, "right", true)
+      local level = (entry.protected and "Hack   " or "") .. "Lv " .. entry.battle_level .. "   " .. entry.element
+      A.text(dl, left + w - 8 * s, middle, entry.protected and A.C.bad or A.C.number, level, 13, "right", true)
     end
     if hover and not navigate and words.note then ui.tooltip(words.note) end
-  end, empty[G.tab])
+  end, empty[G.tab], G.selected)
   local entry = list[G.selected]
   return entry and (entry.words or entry), warp, focused
 end
@@ -213,8 +224,8 @@ local function status(words, width, height)
     A.text(dl, x + px, y + py * s, color or A.C.text, text, size or 14, align, true)
   end
   local st = game.gate_status(words[1], words[2], words[3])
-  if not st then label(12 * s, 14, "Unavailable on this server", A.C.dim) return false end
-  label(12 * s, 12, "STATUS", A.C.cyan, 16)
+  if not st then return "These keywords are unavailable on this server." end
+  label(12 * s, 12, "AREA", A.C.cyan, 16)
   if st.pending then
     label(width - 12 * s, 12, "Reading area...", A.C.dim, 14, "right")
   else
@@ -222,13 +233,22 @@ local function status(words, width, height)
     local n = A.ELEMENTS[st.element]
     if n then A.element_icon(dl, n, x + width - 108 * s, y + 10 * s, x + width - 88 * s, y + 32 * s) end
     label(width - 12 * s, 12, st.element, A.C.text, 15, "right")
+    if st.protected then label(12 * s, 38, "Gate Hacking required", A.C.bad) end
+    if st.story then label(width - 12 * s, 38, "Story", A.C.drain, 14, "right") end
+    for i, enemy in ipairs(st.enemies) do
+      local row = 39 + i * 22
+      label(12 * s, row, A.fit(enemy.name, width - 160 * s, 14))
+      label(width - 12 * s, row, "Lv " .. enemy.level .. (enemy.weak_to and "   Weak to " .. enemy.weak_to or ""), A.C.number, 13, "right")
+    end
   end
+  dl:line(x + 10 * s, y + 130 * s, x + width - 10 * s, y + 130 * s, A.C.faint)
+  label(12 * s, 138, "KEYWORD INFLUENCE", A.C.cyan, 15)
   local cell = (width - 126 * s) / 3
-  for n = 1, 3 do label(120 * s + (n - 0.5) * cell, 46, A.fit(words[n], cell - 4 * s, 13), A.C.dim, 13, "center") end
+  for n = 1, 3 do label(120 * s + (n - 0.5) * cell, 165, A.fit(words[n], cell - 4 * s, 13), A.C.dim, 13, "center") end
   local mx, my = ui.mouse_pos()
   local tip
   for i, row in ipairs(st.rows) do
-    local top = 55 + i * 20
+    local top = 174 + i * 20
     label(12 * s, top - 8, row.label)
     for n = 1, 3 do
       local cx, cy = x + 120 * s + (n - 0.5) * cell, y + top * s
@@ -243,30 +263,22 @@ local function status(words, width, height)
       end
     end
   end
-  label(12 * s, 256, "Red decides", gems.red)
-  label(width / 2, 256, "Green  2nd", gems.green, 14, "center")
-  label(width - 12 * s, 256, "Blue  3rd", gems.blue, 14, "right")
-  if st.protected then label(12 * s, 285, "Gate Hacking required", A.C.bad) end
-  if st.story then label(width - 12 * s, 285, "Story", A.C.drain, 14, "right") end
-  for i, enemy in ipairs(st.enemies or {}) do
-    local row = 289 + i * 23
-    label(12 * s, row, A.fit(enemy.name, width - 160 * s, 14))
-    label(width - 12 * s, row, "Lv " .. enemy.level .. (enemy.weak_to and "   Weak to " .. enemy.weak_to or ""), A.C.number, 13, "right")
-  end
+  label(12 * s, 375, "Red decides", gems.red)
+  label(width / 2, 375, "Green  2nd", gems.green, 14, "center")
+  label(width - 12 * s, 375, "Blue  3rd", gems.blue, 14, "right")
   ui.dummy(width, height)
   if tip then ui.tooltip(tip) end
-  return true
 end
 
 local function switch_tab(tab)
   G.tab, G.reset.areas, G.selected = tab, true, 1
-  G.enter = A.controller() and tab >= 3 and tab <= 6 and "areas" or nil
+  G.enter = input.last_device() ~= "mouse" and (tab == 1 and G.column or tab == 7 and "towns" or tab >= 3 and "areas") or nil
 end
 
 local function content(g)
   local s = A.s
   local held = input.pad_held(G.star_button)
-  local pressed = held and not G.star_held
+  local pressed = held and not G.star_held or ui.secondary_action and ui.secondary_action()
   G.star_held = held
   local width = ui.content_region_avail()
   local tab_width = (width - (#tabs - 1) * 5 * s) / #tabs
@@ -319,39 +331,48 @@ local function content(g)
       words, warp, focused = areas(list, x, top, w, y + h - top)
     end
   end
-  local valid
+  local reason
   if words then
     ui.set_cursor_pos(x + w + 12 * s, y)
-    valid = status(words, width - w - 12 * s, h)
+    reason = status(words, width - w - 12 * s, h)
+  elseif G.tab ~= 7 then
+    reason = G.tab == 1 and "Match a keyword in each column." or G.tab == 3 and not list and "Finding areas..." or "No destination selected."
   end
   local destination = words and address(words)
   local event = destination and G.events[destination]
   ui.set_cursor_pos(x, y + h + 4 * s)
-  if event and event.note then
+  if reason then
+    ui.text_colored(A.C.dim, reason)
+  elseif event and event.note then
     ui.text_colored(A.C.drain, A.fit(event.note, width, 15))
     ui.tooltip(event.note)
   else
     A.hints({
-      { "Click", focused and "dpad" or "ok", focused and "Move" or "Choose" },
-      { nil, G.long and { "left", "right" }, "Page" },
-      { nil, { "l1", "r1" }, "Category" },
-      { nil, not focused and "cancel", "Close" },
+      { "Enter", focused and "dpad" or "ok", focused and "Move" or "Choose" },
+      { G.tab == 1 and "A/D", G.tab == 1 and { "left", "right" }, "Column" },
+      { G.long and "PgUp/PgDn", G.long and G.tab ~= 1 and { "left", "right" }, "Page" },
+      { "Q/E", { "l1", "r1" }, "Category" },
+      { words and ui.secondary_action and "F", words and not focused and G.star_button, "Star" },
+      { "Esc", not focused and "cancel", "Close" },
     })
   end
   ui.set_cursor_pos(x, y + h + 36 * s)
   local left, top = ui.cursor_screen_pos()
-  local title = g.server_name .. "   /   " .. (destination or towns[g.server])
+  local title = g.server_name .. "   /   " .. (destination or (G.tab == 7 and towns[g.server] or "Select a destination"))
   A.text(ui.draw_list(), left, top + 6 * s, A.C.cyan, A.fit(title, width - 340 * s, 17), 17)
   ui.set_cursor_pos(x + width - 330 * s, y + h + 36 * s)
   ui.begin_group(0, not focused)
-  if words then
-    if star(words, focused, pressed) and focused and G.tab == 6 then
+  if G.tab ~= 7 then
+    if words and star(words, focused, pressed) and G.tab == 6 then
       G.enter = #list == 1 and "tab" or "areas"
     end
-    ui.same_line(0, 8 * s)
-    if valid and G.enter == "warp" then ui.focus_next() G.enter = nil end
-    local opts = { selected = true, size = 16, icon = shortcut(focused and input.button("ok")) }
-    if valid and (A.button("##warp", "Warp", 110 * s, 34 * s, opts) or warp) then A.act("gate", words[1], words[2], words[3]) end
+    ui.set_cursor_pos(x + width - 224 * s, y + h + 36 * s)
+    if G.enter == "warp" then
+      if not reason then ui.focus_next() end
+      G.enter = nil
+    end
+    local opts = { primary = true, disabled = reason ~= nil, size = 16, icon = shortcut(focused and input.button("ok")) }
+    if (A.button("##warp", "Warp", 110 * s, 34 * s, opts) or warp) and not reason then A.act("gate", words[1], words[2], words[3]) end
   end
   ui.set_cursor_pos(x + width - 106 * s, y + h + 36 * s)
   if A.button("##close", "Close", 106 * s, 34 * s, { icon = shortcut(focused and input.button("cancel")) }) then menu.close() end

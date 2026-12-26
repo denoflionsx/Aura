@@ -89,7 +89,7 @@ end
 on("frame", function()
   if not settings.infobar or not A.in_world() then hud.show("mail_notice") return end
   hud.hide("mail_notice")
-  if menu.current() or A.open.hub or game.dialog then return end
+  if menu.current() or A.open.hub or A.editing_hotbar() or game.dialog then return end
   fps = fps + (1 / math.max(0.001, ui.delta_time()) - fps) * 0.05
   local title = "Aero: info bar"
   local x, y = A.at(0.014, 0.02)
@@ -143,20 +143,20 @@ end
 on("frame", function()
   local x, y = A.at(0.014, 0.02)
   A.below_info = y + (settings.infobar and 84 * A.k("Aero: info bar") or 0)
-  if not settings.core_hints or not A.in_world() or menu.current() or A.open.hub or game.dialog then return end
+  if not settings.core_hints or not A.in_world() or menu.current() or A.open.hub or A.editing_hotbar() or game.dialog then return end
   ui.set_next_window_pos(x, A.below_info, "always")
   if A.begin("Aero: controls", { avoid = settings.minimap and "Aero: map", no_title = true, no_saved = true, no_scroll = true, auto_resize = true }) then
     if A.pad() then
-      if settings.chords and settings.hotbar then
-        A.hints({ { nil, { "l2", "r2" }, "Hold one + direction or face button" } }, true)
-        A.hints({ { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } }, true)
-        if settings.wxhb then
-          A.hints({ { nil, { "l2", "then", "l2" }, "Double left" }, { nil, { "r2", "then", "r2" }, "Double right" } }, true)
-        end
-        A.hints({ { nil, { "r2", "start" }, "Auto-attack" } }, true)
-        A.hints({ { nil, { "r2", "l1" }, "Party" }, { nil, { "l2", "r1" }, "Enemy" }, { nil, { "l2", "start" }, "Live menu" } }, true)
+      local trigger = input.pad_held("l2") and "l2" or input.pad_held("r2") and "r2"
+      if settings.chords and settings.hotbar and trigger then
+        local left = trigger == "l2"
+        A.hints({ { nil, left and "r1" or "l1", left and "Enemy" or "Party" }, { nil, "start", left and "Live menu" or "Auto-attack" },
+          { nil, ui.keyboard_navigation and "select", "Edit bar" } }, true)
+        A.hints({ { nil, left and "r2" or "l2", "Extra slots" }, { nil, settings.wxhb and { trigger, "then", trigger }, "Double tap" } }, true)
+      else
+        A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
+        if settings.chords and settings.hotbar then A.hints({ { nil, { "l2", "r2" }, "Hold either for actions" } }, true) end
       end
-      A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
     else
       if settings.hotbar then
         A.hints({ { "1 … =", nil, "Bar 1" }, { "Shift", nil, "Bar 2" }, { "Ctrl", nil, "Bar 3" }, { "Alt", nil, "Bar 4" } }, true)

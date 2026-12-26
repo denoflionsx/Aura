@@ -45,6 +45,7 @@ function A.item_body(category, id, count, who, compact)
   A.tip_title(info.name)
   local kind = info.job_name or A.CATEGORIES[category] or "?"
   ui.text_disabled(kind .. (A.slot_of(category) and ("  " .. A.slot_of(category)) or ""))
+  if count and category ~= 15 then ui.text_colored(A.capacity_color(count, 99), "Owned " .. count .. " / 99") end
   who = who or game.player
   if info.level and info.level > 0 then
     local ok = who and who.level >= info.level
@@ -88,7 +89,6 @@ function A.item_body(category, id, count, who, compact)
     ui.text_colored(A.C.cyan, "Worn now")
   end
   if compact then return end
-  if count then ui.text_disabled("Carrying " .. count) end
   if info.price and info.price > 0 then
     ui.text_colored(A.C.number, "Sells for " .. A.short(info.sell_price) .. " GP")
   end

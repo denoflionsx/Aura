@@ -1,5 +1,6 @@
 -- The settings window and the overlay menu.
 local prompts = { "Keyboard and mouse", "Controller", "Automatic" }
+local layouts = { "Automatic", "Controller", "Keyboard", "Both" }
 local families = { "Auto", "Sony", "Xbox", "Nintendo", "Generic" }
 
 local PARTS = {
@@ -125,6 +126,9 @@ function A.input_settings(enter)
   check("core_hints", "Core controls")
   ui.same_line()
   check("context_hints", "Context controls")
+  local changed, layout = ui.combo("Hotbar layout", settings.bar_layout, layouts)
+  if changed then settings.bar_layout = layout end
+  if settings.hotbar and A.in_world() and ui.button("Edit action bar") then A.edit_hotbar() end
   check("chords", "Controller shortcuts")
   if settings.chords then
     check("wxhb", "Double-tap hotbars")
@@ -167,6 +171,8 @@ end
 
 on("menu_bar", function()
   options("Prompts", "prompts", prompts)
+  options("Hotbar layout", "bar_layout", layouts)
+  if settings.hotbar and A.in_world() and ui.menu_item("Edit action bar") then A.edit_hotbar() end
   options("Controller glyphs", "glyphs", families)
   toggle("Core controls", "core_hints")
   toggle("Context controls", "context_hints")
@@ -196,7 +202,8 @@ end)
 
 A.context["Aero: map"] = function()
   if ui.menu_item("Reset zoom") then settings.map_zoom = 1.8 end
-  if ui.menu_item("Open map") then input.press("map") end
+  if ui.menu_item("Map and legend") then A.show_map() end
+  if ui.menu_item("Toggle game map") then input.press("map") end
 end
 
 A.context["Aero: player"] = function()

@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.2.2",
-  "needs": 6,
+  "version": "1.4.0",
+  "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Open Aura Settings under Options in either Personal menu. Keep tutorial dialogue below the menu. Requires Aura mod level 6."
+  "notes": "Edit action bars with a trigger and Select. Navigate menus with WASD or arrows. Adds map legends, inventory counts and Aura Settings under Start. Requires Aura mod level 7."
 }

@@ -4,14 +4,146 @@ local ICONS = {
   portal = 0xff40f0ff, object = 0xffffe070, up = 0xff7cf08a, down = 0xffff7a6a, place = 0xfff4fbff, dungeon = 0xffffa050,
 }
 
-local function tip_for(ic)
-  if ic.name then return ic.name end
-  if ic.kind == "portal" then return ic.used and "Magic portal (opened)" or "Magic portal" end
-  if ic.kind == "up" then return "Way up" end
-  if ic.kind == "down" then return "Way down" end
-  if ic.kind == "dungeon" then return "Dungeon entrance" end
-  if ic.kind == "place" then return "Place " .. (ic.index or "") end
-  return ic.kind
+-- The game's six town symbols in service order.
+local places = { "Chaos Gate", "Recorder (Save)", "Item Shop", "Elf's Haven (Storage)", "Magic Shop", "Weapon Shop" }
+local rows = { 120, 96, 48, 24, 72, 0 }
+local labels = { portal = "Magic portal", object = "Object", up = "Way up", down = "Way down", dungeon = "Dungeon entrance" }
+local legends = {
+  town = { "place", "place", "place", "place", "place", "place" },
+  field = { "portal", "used", "dungeon" },
+  dungeon = { "portal", "object", "up", "down" },
+}
+
+function A.map_icon(dl, x, y, r, index)
+  local v = rows[index]
+  dl:circle_filled(x, y, r + 1.5 * A.s, 0xeb092033)
+  dl:game_image("town/TOWN01.CCS", "TEX_sr1map1", x - r, y - r, x + r, y + r, nil, 231 / 256, v / 256, 1, (v + 24) / 256)
+end
+
+local function marker(dl, x, y, kind, index, used, large)
+  local s = A.s
+  if kind == "place" and rows[index] then
+    A.map_icon(dl, x, y, (large and 12 or 10) * s, index)
+    return places[index]
+  end
+  local r = (large and 8 or 5) * s
+  local col = ICONS[kind] or A.C.text
+  dl:circle_filled(x, y, r + 2 * s, 0xd0001018)
+  if kind == "portal" then
+    dl:circle(x, y, r, used and A.alpha(col, 0.5) or col, 2 * s)
+    if used then
+      dl:poly({ x - r * 0.6, y, x - r * 0.2, y + r * 0.4, x + r * 0.7, y - r * 0.5 }, col, false, 1.5 * s)
+      return "Opened portal"
+    end
+  elseif kind == "up" or kind == "down" then
+    local h = kind == "up" and r or -r
+    dl:triangle_filled(x, y - h, x + r, y + h, x - r, y + h, col)
+  elseif kind == "dungeon" then
+    dl:poly({ x - r, y + r, x - r, y, x, y - r, x + r, y, x + r, y + r }, col, false, 2 * s)
+  else
+    dl:poly_filled({ x, y - r, x + r, y, x, y + r, x - r, y }, col)
+  end
+  return labels[kind] or kind
+end
+
+local function draw_map(dl, map, ready, cx, cy, r, large)
+  local s, size = A.s, 2 * r
+  local half = large and 0.5 or 0.5 / settings.map_zoom
+  local ku, kv = map.kite.u, map.kite.v
+  local u0 = math.max(0, math.min(1 - 2 * half, ku - half))
+  local v0 = math.max(0, math.min(1 - 2 * half, kv - half))
+  local u1, v1 = u0 + 2 * half, v0 + 2 * half
+  local town = large and map.kind == "town" and map.top
+  if town then
+    -- The live view is 160 units square and scrolls vertically across the 140 x 256 map.
+    local server = game.place.server + 1
+    local dx = r * 140 / 256
+    dl:game_image("town/TOWN0" .. server .. ".CCS", "TEX_sr" .. server .. "map1", cx - dx, cy - r, cx + dx, cy + r, nil, 0, 0, 140 / 256, 1)
+  elseif large then
+    ready = dl:map_image(cx - r, cy - r, cx + r, cy + r)
+    if not ready then
+      A.text(dl, cx, cy, A.C.dim, "Live map unavailable", 15, "center")
+      return
+    end
+  elseif ready then
+    A.circle_strips(cx, cy, r, u0, v0, u1, v1, function(xa, ya, xb, yb, ua, va, ub, vb)
+      dl:map_image(xa, ya, xb, yb, nil, ua, va, ub, vb)
+    end, 36)
+  end
+  local function place(u, v)
+    if town then return cx + (160 * u - 70) * size / 256, cy - r + (160 * v + town) * size / 256 end
+    return cx - r + (u - u0) / (u1 - u0) * size, cy - r + (v - v0) / (v1 - v0) * size
+  end
+  local function inside(px, py, margin)
+    local limit = r - (margin or 0)
+    if large then return math.max(math.abs(px - cx), math.abs(py - cy)) <= limit end
+    return (px - cx) ^ 2 + (py - cy) ^ 2 <= limit ^ 2
+  end
+  local mx, my = ui.mouse_pos()
+  local hovered = ui.is_window_hovered() and inside(mx, my)
+  local tip
+  for _, ic in ipairs(map.icons) do
+    local px, py = place(ic.u, ic.v)
+    local radius = (ic.kind == "place" and 11 or 7) * s
+    if inside(px, py, radius) then
+      local label = marker(dl, px, py, ic.kind, ic.index, ic.used, large)
+      if hovered and math.abs(mx - px) <= radius and math.abs(my - py) <= radius then tip = ic.name or label end
+    end
+  end
+  local function dot(c, col, rad)
+    if not c.pos then return end
+    local u, v = game.map_to_picture(c.pos.x, c.pos.y)
+    if not u then return end
+    local px, py = place(u, v)
+    if inside(px, py, 3 * s) then
+      dl:circle_filled(px, py, rad + 1.5, 0xff001018)
+      dl:circle_filled(px, py, rad, col)
+      if game.target and game.target.key == c.key then dl:circle(px, py, rad + 4 * s, A.C.cyan, 1.5) end
+      if hovered and math.abs(mx - px) < 6 * s and math.abs(my - py) < 6 * s then tip = c.name .. "  Lv " .. c.level end
+    end
+  end
+  for _, e in ipairs(game.enemies) do
+    if not e.dead then dot(e, e.drainable and A.C.drain or 0xffff6a5a, 3 * s) end
+  end
+  for i = 2, #game.party do dot(game.party[i], A.name_color(game.party[i]), 3.5 * s) end
+  -- Kite's arrow, as the game draws its own: turned by facing, pointing down at 0 in towns and
+  -- up in fields and dungeons (their maps flip the sprite: ctrl 0x40).
+  local kx, ky = place(ku, kv)
+  local a = map.kite.facing or 0
+  local c, sn = math.cos(a), math.sin(a)
+  local function pt(dx, dy)
+    return kx + (dx * c + dy * sn) * s, ky + (-dx * sn + dy * c) * s
+  end
+  local point = map.kind == "town" and 1 or -1 -- (1: down)
+  local ax, ay = pt(0, 9 * point)
+  local bx, by = pt(-7, -7 * point)
+  local mx2, my2 = pt(0, -3 * point)
+  local ex, ey = pt(7, -7 * point)
+  dl:triangle_filled(ax, ay, bx, by, mx2, my2, 0xffffffff)
+  dl:triangle_filled(ax, ay, mx2, my2, ex, ey, 0xffb8f0ff)
+  dl:poly({ ax, ay, bx, by, mx2, my2, ex, ey }, 0xff002030, true, 1.2)
+  return tip
+end
+
+function A.map_page()
+  local map = game.map
+  if not map then ui.text_disabled("Enable the game map to show this area.") return end
+  local s, dl = A.s, ui.draw_list()
+  local x, y = ui.cursor_screen_pos()
+  local r = 165 * s
+  A.well(dl, x, y, x + 2 * r, y + 2 * r)
+  local tip = draw_map(dl, map, true, x + r, y + r, r, true)
+  local name, server = A.place_name()
+  x = x + 360 * s
+  A.text(dl, x, y + 4 * s, A.C.cyan, name, 20)
+  A.text(dl, x, y + 31 * s, A.C.dim, server, 14)
+  for index, kind in ipairs(legends[map.kind]) do
+    local cy = y + (42 + index * 38) * s
+    local label = marker(dl, x + 12 * s, cy, kind == "used" and "portal" or kind, index, kind == "used", true)
+    A.text(dl, x + 40 * s, cy - 8 * s, A.C.text, label, 16)
+  end
+  if tip then A.text(dl, x, y + 306 * s, A.C.number, A.fit(tip, 260 * s, 14), 14) end
+  ui.dummy(620 * s, 2 * r)
 end
 
 on("frame", function()
@@ -27,8 +159,7 @@ on("frame", function()
     hud.show("map_arrow")
     if not (settings.minimap and ui.layout_mode() and A.in_world()) then return end
   end
-  local m = menu.current()
-  if not ui.layout_mode() and game.dialog and not (m and m.id == "personal") then return end
+  if not ui.layout_mode() and (A.open.hub or A.editing_hotbar() or game.dialog or menu.current()) then return end
   local title = "Aero: map"
   local x, y = A.at(0.988, 0.035)
   ui.set_next_window_pos(x, y, "always", 1, 0)
@@ -48,86 +179,18 @@ on("frame", function()
     local bottom = cy - math.sqrt(outer * outer - cap * cap) + 6 * s
     dl:image("tex/map_title.png", cx - cap, y0, cx + cap, bottom)
     A.text(dl, cx, y0 + (13 - font / 2) * s, A.C.text, name, font, "center")
-    -- 1/zoom of the picture round Kite, kept inside it.
-    local half = 0.5 / settings.map_zoom
-    local ku, kv = 0.5, 0.5
-    if map then ku, kv = map.kite.u, map.kite.v end
-    local u0 = math.max(0, math.min(1 - 2 * half, ku - half))
-    local v0 = math.max(0, math.min(1 - 2 * half, kv - half))
-    local u1, v1 = u0 + 2 * half, v0 + 2 * half
-    local function place(u, v)
-      return cx - r + (u - u0) / (u1 - u0) * size, cy - r + (v - v0) / (v1 - v0) * size
-    end
-    local function inside(px, py, m) return (px - cx) ^ 2 + (py - cy) ^ 2 <= (r - (m or 0)) ^ 2 end
     dl:circle_filled(cx, cy, r, 0xf0061826, 64)
-    if ready then
-      A.circle_strips(cx, cy, r, u0, v0, u1, v1, function(xa, ya, xb, yb, ua, va, ub, vb)
-        dl:map_image(xa, ya, xb, yb, nil, ua, va, ub, vb)
-      end, 36)
-    end
-    local mx, my = ui.mouse_pos()
-    local hovered = ui.is_window_hovered() and inside(mx, my)
-    local tip = nil
-    if map then
-      for _, ic in ipairs(map.icons) do
-        local px, py = place(ic.u, ic.v)
-        if inside(px, py, 4 * s) then
-          local col = ICONS[ic.kind] or A.C.text
-          local m = 5 * s
-          dl:circle_filled(px, py, m + 2 * s, 0xc0001018)
-          if ic.kind == "portal" then
-            dl:circle(px, py, m, ic.used and A.alpha(col, 0.4) or col, 2 * s)
-          elseif ic.kind == "up" then
-            dl:triangle_filled(px, py - m, px + m, py + m - 1, px - m, py + m - 1, col)
-          elseif ic.kind == "down" then
-            dl:triangle_filled(px - m, py - m + 1, px + m, py - m + 1, px, py + m, col)
-          elseif ic.kind == "object" or ic.kind == "dungeon" then
-            dl:poly_filled({ px, py - m, px + m, py, px, py + m, px - m, py }, col)
-          else
-            A.text(dl, px, py - 7 * s, col, tostring(ic.index or "?"), 11, "center", true)
-          end
-          if hovered and math.abs(mx - px) < 8 * s and math.abs(my - py) < 8 * s then tip = tip_for(ic) end
-        end
-      end
-      local function dot(c, col, rad)
-        if not c.pos then return end
-        local u, v = game.map_to_picture(c.pos.x, c.pos.y)
-        if not u then return end
-        local px, py = place(u, v)
-        if inside(px, py, 3 * s) then
-          dl:circle_filled(px, py, rad + 1.5, 0xff001018)
-          dl:circle_filled(px, py, rad, col)
-          if game.target and game.target.key == c.key then dl:circle(px, py, rad + 4 * s, A.C.cyan, 1.5) end
-          if hovered and math.abs(mx - px) < 6 * s and math.abs(my - py) < 6 * s then tip = c.name .. "  Lv " .. c.level end
-        end
-      end
-      for _, e in ipairs(game.enemies) do
-        if not e.dead then dot(e, e.drainable and A.C.drain or 0xffff6a5a, 3 * s) end
-      end
-      for i = 2, #game.party do dot(game.party[i], A.name_color(game.party[i]), 3.5 * s) end
-      -- Kite's arrow, as the game draws its own: turned by facing, pointing down at 0 in towns and
-      -- up in fields and dungeons (their maps flip the sprite: ctrl 0x40).
-      local kx, ky = place(ku, kv)
-      local a = map.kite.facing or 0
-      local c, sn = math.cos(a), math.sin(a)
-      local function pt(dx, dy)
-        return kx + (dx * c + dy * sn) * s, ky + (-dx * sn + dy * c) * s
-      end
-      local point = map.kind == "town" and 1 or -1 -- (1: down)
-      local ax, ay = pt(0, 9 * point)
-      local bx, by = pt(-7, -7 * point)
-      local mx2, my2 = pt(0, -3 * point)
-      local ex, ey = pt(7, -7 * point)
-      dl:triangle_filled(ax, ay, bx, by, mx2, my2, 0xffffffff)
-      dl:triangle_filled(ax, ay, mx2, my2, ex, ey, 0xffb8f0ff)
-      dl:poly({ ax, ay, bx, by, mx2, my2, ex, ey }, 0xff002030, true, 1.2)
-    end
+    local tip = map and draw_map(dl, map, ready, cx, cy, r, false)
+    local wx, wy = ui.window_pos()
+    local hit = r * 1.4
+    ui.set_cursor_pos(cx - wx - hit / 2, cy - wy - hit / 2)
+    if ui.invisible_button("##map", hit, hit) then A.show_map() end
+    if ui.is_item_hovered() and not tip then tip = "Map and legend" end
     dl:image("tex/ring.png", cx - r - 7 * s, cy - r - 7 * s, cx + r + 7 * s, cy + r + 7 * s)
     if map and map.explored and #map.explored > 0 then
       A.text(dl, cx, cy + r - 22 * s, A.C.dim, #map.explored .. " rooms", 11, "center")
     end
     local bs = 22 * s
-    local wx, wy = ui.window_pos()
     for i, d in ipairs({ { "+", 0.3 }, { "-", -0.3 } }) do
       local ang = math.pi * (0.18 + 0.14 * (i - 1))
       local bx, by = cx + math.cos(ang) * (r + 2 * s) - bs / 2, cy + math.sin(ang) * (r + 2 * s) - bs / 2

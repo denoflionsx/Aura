@@ -105,7 +105,7 @@ on("frame", function()
   local covered = m and A.replaced[m.id]
   -- Registration starts with dialogue on the desktop. Leave its menu help in place.
   local desktop = game.mode == "desktop" and (not d or d.kind ~= "notice")
-  local enabled = settings.dialogue and (game.mode == "world" or desktop) and not A.interactions.original
+  local enabled = settings.dialogue and not game.book and (game.mode == "world" or desktop) and not A.interactions.original
   if enabled and game.mode == "world" then
     hud.hide("speech_bubbles")
     if not A.aura_open and game.bubbles and #game.bubbles > 0 then bubbles() end

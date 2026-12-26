@@ -71,9 +71,13 @@ local function draw(m)
 end
 
 on("menu_act", function(event)
-  if I.state and I.state.pending == event.action then
-    I.state.pending = nil
-    if event.ok then I.state.index, I.state.offer = nil, nil end
+  local state = I.state
+  if state and state.pending == event.action then
+    state.ask, state.pending, state.restore = nil, nil, true
+    if event.ok then
+      state.n = 1
+      if event.action == "trade" then state.index, state.offer = nil, nil end
+    end
   end
 end)
 
@@ -85,7 +89,7 @@ on("frame", function()
   if m and titles[m.id] and not I.original and settings[m.id == "shop" and "shop" or "interactions"] then
     local key = m.id .. "/" .. m.page
     if not I.state or I.state.key ~= key then I.state = { key = key, reset = true } end
-    if m.closing or not I.state.pending and draw(m) and not I.original then want = m.id end
+    if m.closing or draw(m) and not I.original then want = m.id end
   end
   if not want and not (m and I.state and I.state.pending) then I.state = nil end
   -- The greeting and the action list open in the same game frame.

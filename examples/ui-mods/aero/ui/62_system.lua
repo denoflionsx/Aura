@@ -53,8 +53,8 @@ local function setting(o)
         active = o.value == value
       end
       local enabled = menu.can("option", o.id, value)
-      local style = { selected = active, color = enabled and A.C.text or A.C.faint }
-      if A.button("##choice" .. index, text, (270 / #choices - 4) * s, 28 * s, style) and enabled and not active then
+      local style = { selected = active, disabled = not enabled }
+      if A.button("##choice" .. index, text, (270 / #choices - 4) * s, 28 * s, style) and not active then
         A.act("option", o.id, value)
       end
     end
@@ -63,17 +63,24 @@ local function setting(o)
 end
 
 function I.options(options)
+  local pages = options and options.items
+  local aura = pages and #pages == 9
   return I.panel("Options", 508, 503, function()
     for _, option in ipairs(game.options) do setting(option) end
-    -- Data Drain and returning to the title use the game's own pages.
-    if options and #options.items == 8 then
+    if pages and #pages >= 8 then
       ui.separator()
-      for _, index in ipairs({ 5, 8 }) do
-        local item = options.items[index]
-        if index == 8 then ui.same_line() end
-        local style = { color = item.enabled and A.C.text or A.C.faint }
-        if A.button("##page" .. index, item.label, 228 * A.s, 28 * A.s, style) and item.enabled then I.step(menu.choose(index)) end
+      local function page(index)
+        local item = pages[index]
+        if A.button("##page" .. index, item.label, 228 * A.s, 28 * A.s, { disabled = not item.enabled }) then
+          I.step(menu.choose(index))
+        end
+        if options.selected == index and not I.state.ready then ui.default_focus(true) end
       end
+      page(5)
+      ui.same_line()
+      page(#pages)
+      if aura then page(6) end
+      I.state.ready = true
     end
   end)
 end

@@ -1,29 +1,34 @@
 # Aero
 
-Requires Aura mod level 6. Add `aero.zip` under **Game → Mods**, enable Aero and restart. To load the source directly, point `IMOQ_UI_MOD` at this folder.
+Requires Aura mod level 7. Add `aero.zip` under **Game → Mods**, enable Aero and restart. To load the source directly, point `IMOQ_UI_MOD` at this folder.
 
 ## Controls
 
-Open **Options → Aura Settings** from either Personal menu. The game's Personal button opens the regular menu. **Live Personal** keeps the world running. Move with the left stick or WASD. The right stick controls the camera when the focused description fits.
+Press **Start** and choose **Aura Settings** below **Data Drain**, or open **Options → Aura Settings** in either Personal menu. **Live Personal** keeps the world running. The left stick moves Kite and the right stick controls the camera when the focused description fits.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |
 | Live Personal | P | L2 + Start |
-| Cycle Personal categories | Up / Down | Up / Down |
-| Enter a category or select a row | Click or press Enter | Confirm |
-| Switch tabs or party members | Click a tab or portrait | L1 / R1 |
-| Scroll lists | Wheel or arrows | Up / Down, Left / Right to move one screen |
+| Navigate menus | Arrows or WASD | D-pad |
+| Select | Click, Enter or Space | Confirm |
+| Switch tabs or party members | Q / E or click | L1 / R1 |
+| Change sections | Tab / Shift+Tab | D-pad |
+| Scroll lists | Wheel, PgUp / PgDn, Home / End | Up / Down, Left / Right to move one screen |
 | Scroll details | Wheel over the description | Right stick |
-| Return to categories, then close | Esc or Backspace in Live Personal | Cancel |
-| Chaos Gate lists | Click a row, then Warp or Star. Use arrows and Enter to warp | Confirm to warp, Square (Xbox X, Nintendo Y) to star or unstar |
+| Go back | Esc or Backspace | Cancel |
+| Chaos Gate | Left / Right for columns, F to star, Enter to advance or warp | Confirm to advance or warp, Square (Xbox X, Nintendo Y) to star |
+| Map and legend | Click the minimap or open Personal → Map | Personal → Map |
 | Pin or unpin a quest | Click Pin or Unpin | Confirm on the quest |
 | Window options | Right-click | R3 in a menu |
 | Use a slot | Click or press 1 through = with the bar’s modifier | Hold a trigger set and press a direction or face button |
+| Edit action bar | Right-click a bar or open Personal → Options | Hold L2 or R2 and press Select |
 | Target | Click a frame or enemy row | R2 + L1 for allies, L2 + R1 for enemies |
 | Auto-attack | R when enabled | R2 + Start |
 
 ## Action bars
 
+- **Edit action bar** — Pick a filled slot, then another to move or swap. Pick the same slot twice to confirm removal. Pick an empty slot to assign an action. **Clear set** and **Clear all** ask first. **Undo** reverses the last edit. **Suggest** fills empty bars only when no assignments exist.
+- **Hotbar layout** — Choose Automatic, Controller, Keyboard or Both in Options. Automatic follows the last keyboard or controller input. Using a mouse or touch keeps the layout. Keyboard and controller slots share assignments.
 - **Controller** — Hold **L2**, **R2**, **L2 → R2** or **R2 → L2** for four sets of eight slots. For another four sets, tap and release the first trigger, then hold it and finish the same sequence. The active set moves forward. Release either trigger to use the remaining one. Simultaneous presses start on the left.
 - **Keyboard** — From the bottom up, the four bars use **1 through =**, **Shift**, **Ctrl** and **Alt**. The first two are visible by default. Under **Personal → Options → Keyboard hotbars**, show or hide each bar and choose its rows and columns. Hidden shortcuts still work. Move each bar separately in the HUD editor.
 - **Assign** — Choose a skill or item, select **Assign to action bar**, then press a shortcut or pick a slot. Select **Clear a slot** to remove an assignment. With a mouse, drag actions onto the bar, drag slots to swap them or right-click to clear a slot. Hover a unit to cast on it without changing targets.

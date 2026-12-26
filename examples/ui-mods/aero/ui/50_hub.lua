@@ -8,7 +8,7 @@ local H = {
 local PAGES = {
   { "skills", "Skills" }, { "items", "Items" }, { "equipment", "Equipment" },
   { "status", "Status" }, { "party", "Party" }, { "quests", "Quests" },
-  { "traders", "Town traders" }, { "options", "Options" }, { "system", "System" },
+  { "map", "Map" }, { "traders", "Town traders" }, { "options", "Options" }, { "system", "System" },
 }
 
 local FILTERS = {
@@ -33,7 +33,11 @@ local orders = {
 }
 orders.stock = orders.items
 
-function A.sort_picker(id)
+function A.sort_picker(id, locked)
+  if locked then
+    A.button("##sort" .. id, orders[id][settings.sort[id] or 1], 134 * A.s, 24 * A.s, { disabled = true, size = 13 })
+    return false
+  end
   ui.set_next_item_width(134 * A.s)
   local changed, order = ui.combo("##sort" .. id, settings.sort[id] or 1, orders[id])
   if ui.is_item_hovered() then ui.tooltip("Sort order") end
@@ -229,14 +233,14 @@ for _, kind in ipairs(A.SKILL_KINDS) do
   skill_filters[#skill_filters + 1] = { A.KIND[kind][1], kind }
 end
 
-function A.categories(filters, current, available)
-  local step = ui.category_step()
+function A.categories(filters, current, available, locked)
+  local step = locked and 0 or ui.category_step()
   local selected = (current - 1 + step) % #filters + 1
   local s = A.s
   local width = (available - (#filters - 1) * 4 * s) / #filters
   for index, filter in ipairs(filters) do
     if index > 1 then ui.same_line(0, 4 * s) end
-    if A.button("##filter" .. index, filter[1], width, 24 * s, { selected = selected == index, size = 13 }) then selected = index end
+    if A.button("##filter" .. index, filter[1], width, 24 * s, { selected = selected == index, size = 13, disabled = locked }) then selected = index end
     if step ~= 0 and index == selected then ui.default_focus(true) end
   end
   return selected
@@ -304,7 +308,7 @@ function A.same_item(a, b)
 end
 
 local function assignable(it)
-  return it.category == 10 or it.category == 11 or it.category == 13
+  return it.category >= 10 and it.category <= 13
 end
 
 local function item_actions(it, dw)
@@ -339,7 +343,7 @@ local function item_actions(it, dw)
     local kite = game.player
     local fits = it.category > 5 or it.category == kite.job
     if fits and live() then
-      if A.button("##equip", "Equip", dw, 32 * s, { selected = true }) then
+      if A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then
         A.act("equip", kite.key, it)
       end
     else
@@ -351,7 +355,7 @@ local function item_actions(it, dw)
     local sk = A.skill_info(info.skill)
     local key = target_buttons(sk or { target = "party" }, dw)
     if key then A.use(action, key) end
-  elseif A.button("##use", "Use", dw, 32 * s, { selected = true }) then
+  elseif A.button("##use", "Use", dw, 32 * s, { primary = true }) then
     A.use(action)
   end
   if menu.protected(it) or not live() then return end
@@ -393,7 +397,7 @@ local function items_page(lw, dw)
     local dim = it.category == 15 and not it.usable
     local clicked = list_row(width, A.same_item(H.sel.item, it), function(dl, x0, y0, x1, y1)
       A.item_icon(dl, it.category, x0, y0, x1, y1, dim and 0xff707070 or nil)
-    end, it.name, (menu.protected(it) and "Locked   " or "") .. "x" .. it.count, dim and A.C.faint or A.C.text)
+    end, it.name, (menu.protected(it) and "Locked   " or "") .. "x" .. it.count, dim and A.C.faint or A.C.text, it.category ~= 15 and A.capacity_color(it.count, 99))
     if assignable(it) then
       drag("item", it.category .. ":" .. it.id, function(dl, x, y) A.item_icon(dl, it.category, x, y, x + 36 * s, y + 36 * s) end)
     end
@@ -638,11 +642,17 @@ local function page_glyph(id, dl, x0, y0, x1, y1)
   elseif id == "items" then A.item_icon(dl, 10, x0, y0, x1, y1)
   elseif id == "equipment" then A.item_icon(dl, 7, x0, y0, x1, y1)
   elseif id == "quests" then A.item_icon(dl, 12, x0, y0, x1, y1)
+  elseif id == "map" then A.map_icon(dl, cx, cy, r, 1)
   elseif id == "traders" then A.item_icon(dl, 14, x0, y0, x1, y1)
   elseif id == "party" then A.job_icon(dl, game.player.job, x0, y0, x1, y1)
   elseif id == "status" then A.element_icon(dl, 6, x0, y0, x1, y1)
   elseif id == "options" then A.gear(dl, cx, cy, r)
   else A.glyph(dl, "strengthen", cx, cy, r, 0xffffffff) end
+end
+
+function A.show_map()
+  if menu.current() or ui.layout_mode() or A.editing_hotbar() then return end
+  A.open.hub, H.page, H.search, H.inside, H.returning = true, "map", "", false, true
 end
 
 function A.back_to_categories()
@@ -653,15 +663,20 @@ end
 
 local function window(replacing)
   if A.sheet("Personal", 860, 540) then
-    local bindings = replacing and input.bindings("cancel")
-    local cancel_key = bindings and bindings.keys[1] or not replacing and "Esc"
-    if A.assignment(cancel_key) then H.assigning = true A.finish() return end
+    if A.assignment() then H.assigning = true A.finish() return end
     local s = A.s
-    local controller = A.controller()
+    local navigating = input.last_device() ~= "mouse"
     if H.assigning then H.enter, H.assigning = true, false end
+    local step = ui.section_step and ui.section_step() or 0
+    if step ~= 0 then
+      local section = ((H.searching and 2 or H.inside and 1 or 0) + step) % 3
+      if H.page == "map" and section == 1 then section = section + step end
+      H.inside, H.enter, H.returning = section ~= 0, section == 1, section == 0
+      H.searching = section == 2
+    end
     local switch_member = H.search == "" and #game.party > 1 and (H.page == "equipment" or H.page == "status")
     if switch_member then H.member = (H.member - 1 + ui.category_step()) % #game.party + 1 end
-    ui.begin_group(0, not controller or H.inside == true)
+    ui.begin_group(0, not navigating or H.inside == true)
     ui.begin_group(math.max(1, #game.party) * 158 * s)
     members()
     ui.end_group()
@@ -670,8 +685,10 @@ local function window(replacing)
     local sx, sy = ui.cursor_pos()
     ui.set_cursor_pos(sx, sy + 9 * s)
     ui.set_next_item_width(math.min(220 * s, ui.content_region_avail() - 154 * s))
+    if step ~= 0 and H.searching then ui.focus_next() end
     local _, text, entered = ui.input_text("##search", H.search, 60, { hint = "Search skills and items", enter = true })
-    if controller and not H.was_pad and ui.is_item_focused() then H.inside = true end
+    H.searching = ui.is_item_focused()
+    if H.searching and not H.returning then H.inside = true end
     if text ~= H.search or entered then H.reset = "search" end
     H.search = text
     if H.search == "" and orders[H.page] then
@@ -690,25 +707,28 @@ local function window(replacing)
     local width = ui.content_region_avail()
     if width > 105 * s then
       local x, y = ui.cursor_screen_pos()
-      A.text(ui.draw_list(), x + width, y + 6 * s, replacing and A.C.number or A.C.good, replacing and "Personal menu" or "Live", 14, "right")
+      local label, color = replacing and "Personal menu" or "Live", replacing and A.C.number or A.C.good
+      if H.page == "items" and H.search == "" then label, color = A.bag_capacity() end
+      A.text(ui.draw_list(), x + width, y + 6 * s, color, label, 14, "right")
     end
     ui.end_group()
     ui.separator()
-    ui.begin_group(156 * s, not (controller and H.inside))
+    ui.begin_group(156 * s, not (navigating and H.inside))
     A.scroll("categories", PAGES, 156 * s, #PAGES, function(p, _, width, height)
       local clicked, _, left, top = A.row("##p" .. p[1], width, height, H.page == p[1])
       local dl = ui.draw_list()
       page_glyph(p[1], dl, left + 11 * s, top + 5 * s, left + 34 * s, top + 28 * s)
       A.text(dl, left + 42 * s, top + 7 * s, A.C.text, p[2], 16)
-      if clicked or controller and not H.inside and not H.returning and ui.is_item_focused() then
+      if clicked or navigating and not H.inside and not H.returning and ui.is_item_focused() then
         H.page, H.search, H.confirm = p[1], "", nil
       end
       if clicked then
-        H.inside, H.enter = controller, input.last_device() ~= "mouse"
+        H.inside = navigating and H.page ~= "map"
+        H.enter = H.inside
       end
-      if H.page == p[1] and not H.inside then ui.default_focus(H.returning or controller and not H.was_pad) end
-    end, nil, 38 * s, true)
-    H.was_pad, H.returning = controller, false
+      if H.page == p[1] and not H.inside then ui.default_focus(H.returning or navigating and not H.was_nav) end
+    end, nil, 34 * s, true)
+    H.was_nav, H.returning = navigating, false
     if H.inside then input.navigate() end
     ui.end_group()
     ui.same_line(0, 14 * s)
@@ -721,7 +741,7 @@ local function window(replacing)
       dl:rect_gradient(x0 + lw + 7 * s, y0 + dy, x0 + lw + 8 * s, y0 + 311 * s, 0xba70d6ff, 0xba70d6ff, 0x0070d6ff, 0x0070d6ff)
     end
     H.long, H.overflow = false, false
-    ui.begin_group(lw + dw + 32 * s, not controller or H.inside == true)
+    ui.begin_group(lw + dw + 32 * s, not navigating or H.inside == true)
     if H.search ~= "" then
       search_page(search_results(), lw + dw + 14 * s, entered)
     elseif H.page == "skills" then skills_page(c, lw, dw)
@@ -733,6 +753,7 @@ local function window(replacing)
       A.end_details()
     elseif H.page == "party" then A.party_page(lw, dw)
     elseif H.page == "quests" then A.quest_page(lw, dw)
+    elseif H.page == "map" then A.map_page()
     elseif H.page == "traders" then A.trader_page(lw, dw)
     elseif H.page == "options" then
       A.details("options", lw + dw)
@@ -749,20 +770,26 @@ local function window(replacing)
     -- Both lists can be empty until the next game update.
     H.enter = H.enter and (H.page == "quests" or H.page == "traders" and game.place.kind == "town") and H.search == ""
     local hints = {
+      { "WASD", "dpad", "Move" },
       { "Enter", "ok", H.inside and H.page == "quests" and "Toggle pin" or "Select" },
-      { settings.hotbar and (H.page == "skills" or H.page == "items") and "Drag", nil, "To action bar" },
-      { nil, "dpad", "Move" },
+      { "Tab", nil, "Section" },
       { nil, "r3", "Menu" },
     }
     local category = H.search == "" and (H.page == "skills" or H.page == "items")
     if category or switch_member then
-      hints[#hints + 1] = { nil, { "l1", "r1" }, category and "Category" or "Member" }
+      hints[#hints + 1] = { "Q/E", { "l1", "r1" }, category and "Category" or "Member" }
     end
-    if H.long and H.inside then hints[#hints + 1] = { nil, { "left", "right" }, "Page" } end
+    if H.long and H.inside then hints[#hints + 1] = { "PgUp/Dn", { "left", "right" }, "Page" } end
     if H.overflow then hints[#hints + 1] = { nil, { "r3", "up", "down" }, "Scroll", physical = true } end
-    hints[#hints + 1] = { cancel_key, "cancel", H.inside and "Back" or "Close" }
-    A.footer(hints, 110 * s)
-    ui.begin_group(110 * s, not controller)
+    hints[#hints + 1] = { "Esc", "cancel", H.inside and "Back" or "Close" }
+    local edit = category and settings.hotbar
+    local buttons = (edit and 266 or 110) * s
+    A.footer(hints, buttons)
+    ui.begin_group(buttons, not navigating or H.inside)
+    if edit then
+      if A.button("##edit", "Edit action bar", 144 * s, 26 * s) then A.edit_hotbar() end
+      ui.same_line()
+    end
     if A.button("##close", "Close", 110 * s, 26 * s) then
       if replacing then menu.close() else A.open.hub = false end
     end
@@ -772,6 +799,7 @@ local function window(replacing)
 end
 
 A.context["Aero: Personal"] = function()
+  if settings.hotbar and ui.menu_item("Edit action bar") then A.edit_hotbar() end
   if ui.menu_item("Original menu") then
     H.released = menu.current() ~= nil or input.press("personal")
     H.awaiting = ui.time() + 1
@@ -793,9 +821,10 @@ on("frame", function()
   if not world or m or d then A.open.hub = false end
   local replace = world and settings.hub and personal and not H.released and not (d and d.waiting) and (m.page == "main" or m.page == "key_items")
   A.menu("personal", not not replace)
+  if A.editing_hotbar() then return end
   if not replace and not A.open.hub then
     H.confirm, H.search, H.last, H.enter, H.refocus, H.assigning = nil, "", nil, nil, nil, nil
-    H.inside, H.returning, H.was_pad, H.detail_key = false, false, false, nil
+    H.inside, H.returning, H.was_nav, H.searching, H.detail_key = false, false, false, false, nil
     return
   end
   if replace and m.page == "key_items" and H.last ~= "key_items" then

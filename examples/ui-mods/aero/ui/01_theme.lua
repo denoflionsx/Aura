@@ -3,6 +3,8 @@
 
 A = {}
 
+if ui.keyboard_navigation then ui.keyboard_navigation(true) end
+
 settings.default{
   scale = 1.0,
   prompts = 3, glyphs = 1, camera = 0, stock_portraits = false,
@@ -64,6 +66,7 @@ A.CATEGORIES = {
   "Head", "Body", "Hand", "Leg", "Recovery", "Scroll", "Book", "Special", "Doll & Card", "Key item",
 }
 A.SERVERS = { [0] = "Delta", "Theta", "Lambda", "Sigma", "Omega" }
+A.TOWNS = { [0] = "Mac Anu", "Dun Loireag", "Carmina Gadelica", "Fort Ouph", "Lia Fail" }
 A.ELEMENTS = { Earth = 0, Water = 1, Fire = 2, Wood = 3, Thunder = 4, Darkness = 5 }
 
 function A.shade(c, f, a)
@@ -91,6 +94,11 @@ end
 function A.controller()
   local device, _, cursor = input.last_device()
   return device == "pad" and not cursor
+end
+
+function A.last_pad()
+  local device, _, cursor, _, last = input.last_device()
+  return last == "pad" or not last and (cursor or device == "pad")
 end
 
 local layout_pad
@@ -526,6 +534,10 @@ function A.amount(v, max)
   return A.short(v) .. " / " .. A.short(max)
 end
 
+function A.capacity_color(used, limit)
+  return used >= limit and A.C.bad or used >= limit * 0.9 and A.C.number or A.C.dim
+end
+
 -- Condition timers count game updates (60 a second): "45s", "3m".
 function A.seconds(t)
   local s = math.ceil(t / 60)
@@ -793,14 +805,16 @@ local function menu_item(id, w, h, selected, button)
   local mouse = input.last_device() == "mouse"
   local hovered = ui.is_item_hovered() or not mouse and ui.is_item_focused()
   local dl = ui.draw_list()
-  if button and not menu then
+  if button and ui.is_item_active and ui.is_item_active() then
+    A.well(dl, x, y, x + w, y + h)
+  elseif button and not menu then
     if selected then A.cursor(dl, x, y, x + w, y + h) else A.plate(dl, x, y, x + w, y + h, hovered) end
   else
     -- Repeated row IDs use their position in the list, independent of scrolling.
     local key = table.concat({ window.title, list_id or "", id, left, top }, "/")
     local active = hovered or not menu and selected and not mouse
     local alpha = selection(key, active)
-    if button and not selected then A.plate(dl, x, y, x + w, y + h) end
+    if button and not selected then A.plate(dl, x, y, x + w, y + h, hovered and mouse) end
     if selected and not active then alpha = math.max(alpha, 64) end
     if alpha > 0 then strip(dl, x, y, w, h, alpha) end
     if active and wings.frame ~= frame then feather(dl, x, y, h, alpha) end
@@ -809,12 +823,21 @@ local function menu_item(id, w, h, selected, button)
 end
 
 -- A plate button (pad-navigable); returns clicked, hovered.
--- o: { selected, icon = fn(dl, x0, y0, x1, y1), color, size }.
+-- selected is a persistent choice. primary marks the main action.
 function A.button(id, label, w, h, o)
   o = o or {}
   local s = A.s
-  local clicked, hovered, x, y = menu_item(id, w, h, o.selected, true)
   local dl = ui.draw_list()
+  local clicked, hovered, x, y
+  if o.disabled then
+    x, y = ui.cursor_screen_pos()
+    ui.dummy(w, h)
+    A.well(dl, x, y, x + w, y + h)
+    hovered = ui.is_item_hovered()
+  else
+    clicked, hovered, x, y = menu_item(id, w, h, o.selected, true)
+    if o.primary then dl:rect(x, y, x + w, y + h, A.alpha(A.C.cyan, 0.68), 4 * s, s) end
+  end
   local tx = x + w / 2
   if o.icon then
     local is = h - 8 * s
@@ -824,7 +847,8 @@ function A.button(id, label, w, h, o)
   if label and label ~= "" then
     local size = o.size or 15
     local space = w - (o.icon and h + 6 * s or 8 * s)
-    A.text(dl, tx, y + (h - size * s * 1.15) / 2, o.color or A.C.text, A.fit(label, space, size), size, "center", true)
+    local color = o.disabled and A.C.faint or o.color or o.primary and A.C.cyan or A.C.text
+    A.text(dl, tx, y + (h - size * s * 1.15) / 2, color, A.fit(label, space, size), size, "center", true)
   end
   return clicked, hovered
 end
@@ -996,7 +1020,7 @@ function A.place_name(p)
   p = p or game.place
   if not p or p.kind == "none" then return "", "" end
   local server = (A.SERVERS[p.server] or "?") .. " Server"
-  if p.kind == "town" then return "Root Town", server end
+  if p.kind == "town" then return A.TOWNS[p.server] or "Root Town", server end
   if p.kind == "field" then return "Field" .. (p.level and p.level > 0 and ("  Lv " .. p.level) or ""), server end
   return "Dungeon  B" .. ((p.floor or 0) + 1) .. "F", server
 end
