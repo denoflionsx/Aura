@@ -154,6 +154,13 @@ std::pair<uint32_t, uint32_t> Render_Size(const RenderSettings& settings, uint32
     return { scaled(width), scaled(height) };
 }
 
+void Set_Graphics_Caps(GraphicsCaps caps)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_settings.caps = caps;
+    g_gen.fetch_add(1, std::memory_order_release);
+}
+
 void Set_Lighting_Default(LightingQuality quality)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -254,7 +261,11 @@ void load()
 
 bool save()
 {
-    RenderSettings s = get();
+    RenderSettings s;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        s = g_settings;
+    }
     std::filesystem::path p = settings_path();
     std::ofstream f(p, std::ios::trunc);
     if (!f.is_open()) {
@@ -279,6 +290,12 @@ const RenderSettings& get()
     if (t_gen != gen) {
         std::lock_guard<std::mutex> lock(g_mutex);
         t_cached = g_settings;
+        const auto& caps = t_cached.caps;
+        t_cached.modern_lighting = caps.ModernLighting && g_settings.modern_lighting;
+        t_cached.dof_mode = caps.DepthOfField ? g_settings.dof_mode : DofMode::Off;
+        t_cached.fixed_aspect_backdrop = caps.Ambient ? g_settings.fixed_aspect_backdrop : FixedAspectBackdrop::BlackBars;
+        t_cached.msaa_samples = caps.Samples(t_cached.msaa_samples);
+        t_cached.texture_filter = caps.Filter(t_cached.texture_filter);
         t_gen = g_gen.load(std::memory_order_acquire);
     }
     return t_cached;
@@ -290,6 +307,18 @@ void set(const RenderSettings& in)
     sanitize(s);
     {
         std::lock_guard<std::mutex> lock(g_mutex);
+        // Preserve saved preferences when the GPU uses a fallback.
+        const auto& caps = g_settings.caps;
+        s.caps = caps;
+        s.modern_lighting = caps.ModernLighting ? s.modern_lighting : g_settings.modern_lighting;
+        s.dof_mode = caps.DepthOfField ? s.dof_mode : g_settings.dof_mode;
+        s.fixed_aspect_backdrop = caps.Ambient ? s.fixed_aspect_backdrop : g_settings.fixed_aspect_backdrop;
+        if (s.msaa_samples == caps.Samples(g_settings.msaa_samples)) {
+            s.msaa_samples = g_settings.msaa_samples;
+        }
+        if (s.texture_filter == caps.Filter(g_settings.texture_filter)) {
+            s.texture_filter = g_settings.texture_filter;
+        }
         g_settings = s;
         g_gi_set = g_shadows_set = true;
     }

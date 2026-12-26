@@ -15,6 +15,14 @@ static const uint kPostHdr = 0u;
 [[vk::constant_id(0)]] const uint kPostHdr = 0u;
 #endif
 
+#ifndef IMOQ_WGSL
+[shader("fragment")]
+float4 fs_restore(VSOut input) : SV_Target0
+{
+    return uSceneColor.Sample(input.uv);
+}
+#endif
+
 [shader("fragment")]
 float4 fs_shadow() : SV_Target0
 {

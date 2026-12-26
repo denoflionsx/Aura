@@ -34,6 +34,16 @@ struct DecodedTexture {
 
 using Mat4 = std::array<float, 16>; // Column-major 4x4 (VU0 sceVu0FMATRIX layout)
 
+// Some mobile drivers read matrix rows as columns.
+inline void light_rows(const Mat4& matrix, float (&rows)[3][4])
+{
+    for (unsigned row = 0; row < 3; ++row) {
+        for (unsigned column = 0; column < 4; ++column) {
+            rows[row][column] = matrix[4 * column + row];
+        }
+    }
+}
+
 struct ScissorRect {
     int32_t x0 = 0, y0 = 0, x1 = 512, y1 = 448;
 

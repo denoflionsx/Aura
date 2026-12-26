@@ -84,7 +84,7 @@ hfloat3 Local_Lights_CS_H(bool active, float3 position, float3 normal)
     uint3 slice = Light_Slices(scene, position);
     for (uint word = 0u; word * 32u < count; ++word) {
         uint bits = active ? Light_Mask(dyn, slice, word) : 0u;
-        uint wave_bits = WaveActiveBitOr(bits);
+        uint wave_bits = Wave_Union(bits);
         while (wave_bits != 0u) {
             uint bit_idx = firstbitlow(wave_bits);
             wave_bits &= wave_bits - 1u;
@@ -494,13 +494,18 @@ VisibleGrassGpu Light_Root(CulledRoot root, float3 tint, hfloat3 localLight)
 // One atomic reservation per active mesh in the wave.
 void Emit_Root(bool visible, uint bucket, VisibleGrassGpu packed)
 {
-    uint activeBuckets = WaveActiveBitOr(visible ? (1u << bucket) : 0u);
+    uint activeBuckets = Wave_Union(visible ? (1u << bucket) : 0u);
     while (activeBuckets != 0u) {
         uint mesh = firstbitlow(activeBuckets);
         activeBuckets &= activeBuckets - 1u;
         bool selected = visible && (bucket == mesh);
+#ifdef IMOQ_NO_SUBGROUP
+        uint offset = 0u;
+        uint count = 1u;
+#else
         uint offset = WavePrefixCountBits(selected);
         uint count = WaveActiveCountBits(selected);
+#endif
         uint cap = mesh == kGroundMesh ? cull.groundCap : cull.bucketCap03[min(mesh, 3u)];
         uint base = 0u;
         if (selected && offset == 0u) {
@@ -509,7 +514,7 @@ void Emit_Root(bool visible, uint bucket, VisibleGrassGpu packed)
                 InterlockedMin(indirect[mesh].instanceCount, cap);
             }
         }
-        base = WaveActiveBitOr(base);
+        base = Wave_Union(base);
         if (selected && (base + offset) < cap) {
             visibleGrass[uint(indirect[mesh].vertexOffset) / kGrassVertexStride + base + offset] = packed;
         }

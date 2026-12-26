@@ -192,7 +192,7 @@ struct CacheHeader {
     float Origin[4];
     uint32_t SurfelCount;
     uint16_t ProbeCount;
-    uint8_t HasDepth;
+    uint8_t DepthPairs;
     uint8_t AutoRoofFlag;
 };
 static_assert(sizeof(CacheHeader) == 48);
@@ -454,6 +454,7 @@ struct ShadowMaterial {
 struct Renderer::LightingState {
     uint32_t LocalFaceSize = 0;
     uint32_t GiQuality = 0;
+    uint8_t DepthPairs = 1;
 
     // Shadow maps
     RenderTarget SunStaticDepth {};
@@ -526,7 +527,7 @@ struct Renderer::LightingState {
     }
     size_t Cache_Bytes(const CacheHeader& header) const
     {
-        size_t bytes = header.HasDepth ? kOctAtlasW * kOctAtlasH * 4 : 0;
+        size_t bytes = header.DepthPairs * kOctAtlasW * kOctAtlasH * 4;
         for (const auto& block : Cache_Blocks(header)) {
             bytes += block.Size;
         }
@@ -650,43 +651,35 @@ struct Renderer::LightingState {
     void Gather_Capsules(LightingDynamic& dyn, AssetCache& assets, const render::RenderFrame& frame, const render::InterpContext& context);
 };
 
-// Both compute shaders bind the scene, dynamic lights and dispatch parameters first.
-template<uint32_t Buffers, uint32_t Samplers, uint32_t Outputs = 0>
-static bool Create_Compute_Layout(VkDevice device, VkDescriptorSetLayout& layout, VkPipelineLayout& pipeline)
+bool Renderer::ComputeLayout::Create(VkDevice device, std::initializer_list<uint32_t> slots, uint32_t buffers, uint32_t samplers)
 {
-    VkDescriptorSetLayoutBinding bindings[Buffers + Samplers + Outputs];
-    for (uint32_t index = 0; index < std::size(bindings); ++index) {
-        VkDescriptorType type;
-        if (index < Buffers) {
-            type = index == 0 || index == 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        }
-        else {
-            type = index < Buffers + Samplers ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        }
-        bindings[index] = { index, type, 1, VK_SHADER_STAGE_COMPUTE_BIT };
+    if (slots.size() > std::size(Bindings)) {
+        return false;
     }
-    VkDescriptorSetLayoutCreateInfo info { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, std::size(bindings), bindings };
-    VkPipelineLayoutCreateInfo pipeline_info { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &layout };
-    return vkCreateDescriptorSetLayout(device, &info, nullptr, &layout) == VK_SUCCESS && vkCreatePipelineLayout(device, &pipeline_info, nullptr, &pipeline) == VK_SUCCESS;
+    BufferCount = buffers;
+    for (uint32_t slot : slots) {
+        const auto type = slot < buffers ? (slot == 0 || slot == 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+            : slot < buffers + samplers ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        Bindings[Count++] = { slot, type, 1, VK_SHADER_STAGE_COMPUTE_BIT };
+    }
+    VkDescriptorSetLayoutCreateInfo info { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, Count, Bindings };
+    VkPipelineLayoutCreateInfo pipeline { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &Set };
+    return vkCreateDescriptorSetLayout(device, &info, nullptr, &Set) == VK_SUCCESS && vkCreatePipelineLayout(device, &pipeline, nullptr, &Pipeline) == VK_SUCCESS;
 }
 
-template<uint32_t Buffers, uint32_t Images>
-static void Write_Compute_Set(
-    VkDevice device, VkDescriptorSet set, const VkDescriptorBufferInfo (&buffers)[Buffers], const VkDescriptorImageInfo (&images)[Images], uint32_t samplers = Images
-)
+void Renderer::ComputeLayout::Write(VkDevice device, VkDescriptorSet set, const VkDescriptorBufferInfo* buffers, const VkDescriptorImageInfo* images) const
 {
-    const VkWriteDescriptorSet writes[] {
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &buffers[0] },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffers[1] },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &buffers[2] },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, Buffers - 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffers[3] },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, Buffers, 0, samplers, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, Buffers + samplers, 0, Images - samplers, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, images + samplers }
-    };
-    vkUpdateDescriptorSets(device, samplers == Images ? 5 : 6, writes, 0, nullptr);
+    VkWriteDescriptorSet writes[kCapacity];
+    for (uint32_t index = 0; index < Count; ++index) {
+        const auto& entry = Bindings[index];
+        const auto slot = entry.binding;
+        writes[index] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, slot, 0, 1, entry.descriptorType,
+            slot < BufferCount ? nullptr : &images[slot - BufferCount], slot < BufferCount ? &buffers[slot] : nullptr };
+    }
+    vkUpdateDescriptorSets(device, Count, writes, 0, nullptr);
 }
 
-bool Renderer::Create_Lighting_Pipelines()
+bool Renderer::Create_Lighting_Layouts()
 {
     auto* st = &lighting_pipelines_;
     VkDevice device = ctx_.device();
@@ -717,69 +710,11 @@ bool Renderer::Create_Lighting_Pipelines()
         return false;
     }
 
-    const auto raster = Rasterization(ctx_.enabled_features().depthClamp);
-    VkPipelineMultisampleStateCreateInfo ms { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, VK_SAMPLE_COUNT_1_BIT };
-    VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-    ds.depthTestEnable = VK_TRUE;
-    ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS;
-
-    auto shadow_pipeline = [&](VkPipeline& pipeline, ShaderId shader, bool cutout) {
-        const bool world = shader == SH_SUN_STATIC;
-        const bool skinned = shader == SH_SUN_SKINNED;
-        const VkShaderModule vertex = shaders_[shader];
-        const VkShaderModule fragment = shaders_[ctx_.discard_keeps_depth() ? SH_SHADOW_DEPTH : SH_SUN_CUTOUT];
-        const VkPipelineShaderStageCreateInfo stages[] = {
-            { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vertex, "main" },
-            { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main" }
-        };
-        const uint32_t stride = world ? 3 * sizeof(float) : sizeof(render::StaticVertex);
-        const VkVertexInputBindingDescription binding { 0, stride, VK_VERTEX_INPUT_RATE_VERTEX };
-        const VkVertexInputAttributeDescription attributes[] = {
-            { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 },
-            { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24 },
-            { 3, 0, VK_FORMAT_R32G32_SFLOAT, 28 }
-        };
-        const VkPipelineVertexInputStateCreateInfo input {
-            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, skinned ? 0u : 1u, &binding, skinned ? 0u : world ? 1u : 3u, attributes
-        };
-        const VkGraphicsPipelineCreateInfo info {
-            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, cutout ? 2u : 1u, stages, &input, &kTriangles, nullptr, &kViewport, &raster, &ms,
-            &ds, nullptr, &kDynamicViewport, world ? st->PlSunStatic : pl_mesh_, st->DepthPass
-        };
-        return vkCreateGraphicsPipelines(device, ctx_.pipeline_cache(), 1, &info, nullptr, &pipeline) == VK_SUCCESS;
-    };
-    if (!shadow_pipeline(st->SunStaticPipe, SH_SUN_STATIC, false) ||
-        !shadow_pipeline(st->SunSkinnedPipe, SH_SUN_SKINNED, false) ||
-        !shadow_pipeline(st->SunSkinnedCutoutPipe, SH_SUN_SKINNED, true) ||
-        !shadow_pipeline(st->SunDynamicPipe, SH_SUN_DYNAMIC, false) ||
-        !shadow_pipeline(st->SunCutoutPipe, SH_SUN_DYNAMIC, true)) {
-        return false;
-    }
-
-    if (!Create_Compute_Layout<kLightingStorageBuffers + 2, 1, kLightingStorageImages>(device, st->ComputeLayout, st->PlCompute) ||
-        !Create_Compute_Layout<7, 8>(device, st->GrassCullLayout, st->PlGrassCull)) {
-        return false;
-    }
-    auto make_compute = [&](ShaderId shader, VkPipeline& pipeline, uint32_t flags = 0) {
-        const VkSpecializationMapEntry entry { 0, 0, sizeof(flags) };
-        const VkSpecializationInfo spec { 1, &entry, sizeof(flags), &flags };
-        VkComputePipelineCreateInfo info { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
-        info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, shaders_[shader], "main", flags ? &spec : nullptr };
-        info.layout = shader == SH_GRASS_CULL ? st->PlGrassCull : st->PlCompute;
-        return vkCreateComputePipelines(device, ctx_.pipeline_cache(), 1, &info, nullptr, &pipeline) == VK_SUCCESS;
-    };
-    // kBakeSpec bits select 32 rays and skip depth storage, respectively.
-    if (!make_compute(SH_CS_BAKE_SURFELS, st->CsBakeSurfels[0], 0) ||
-        !make_compute(SH_CS_BAKE_SURFELS, st->CsBakeSurfels[1], 1) ||
-        !make_compute(SH_CS_BAKE_PROBES, st->CsBakeProbes[0], 0) ||
-        !make_compute(SH_CS_BAKE_PROBES, st->CsBakeProbes[1], 1) ||
-        !make_compute(SH_CS_BAKE_PROBES, st->CsBakeProbes[2], 3) ||
-        !make_compute(SH_CS_RELIGHT_SURFELS, st->CsRelightSurfels) ||
-        !make_compute(SH_CS_BOUNCE_SURFELS, st->CsBounceSurfels) ||
-        !make_compute(SH_CS_GATHER_PROBES, st->CsGatherProbes) ||
-        !make_compute(SH_CS_BAKE_SHAFTS, st->CsBakeShafts) ||
-        !make_compute(SH_GRASS_CULL, st->CsCullGrass)) {
+    // Keep the shader binding numbers, but count only the resources used by each pass.
+    if (!st->Bake.Create(device, { 0, 2, 3, 4, 5, 6, 7, 8, 9, 13, 18 }) ||
+        !st->Direct.Create(device, { 0, 1, 2, 3, 4, 5, 7, 10, 11, 14, 19 }) ||
+        !st->Bounce.Create(device, { 0, 2, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17 }) ||
+        !st->Grass.Create(device, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 }, 7, 8)) {
         return false;
     }
 
@@ -796,11 +731,68 @@ bool Renderer::Create_Lighting_Pipelines()
     const VkPushConstantRange push { VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(VolPush) };
     const VkPipelineLayoutCreateInfo pipeline { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &st->VolLayout, 1, &push };
     return vkCreateDescriptorSetLayout(device, &layout, nullptr, &st->VolLayout) == VK_SUCCESS
-        && vkCreatePipelineLayout(device, &pipeline, nullptr, &st->PlVol) == VK_SUCCESS
-        && Create_Fullscreen_Pipeline(SH_VOL_HIZ_DOWN, st->PlVol, st->VolHizPass, 0, st->PipeHizDown)
-        && Create_Fullscreen_Pipeline(SH_VOL_SSILVB, st->PlVol, rp_rgba16f_, 0, st->PipeSsilvb)
-        && Create_Fullscreen_Pipeline(SH_VOL_GODRAYS, st->PlVol, rp_rgba16f_, 0, st->PipeGodrays)
-        && Create_Fullscreen_Pipeline(SH_VOL_BILATERAL, st->PlVol, rp_rgba16f_, 0, st->PipeBilateral);
+        && vkCreatePipelineLayout(device, &pipeline, nullptr, &st->PlVol) == VK_SUCCESS;
+}
+
+bool Renderer::Shadow_Pipeline(VkPipeline& pipeline, ShaderId shader, bool cutout)
+{
+    if (pipeline || !caps_.ModernLighting) {
+        return pipeline != VK_NULL_HANDLE;
+    }
+    const auto raster = Rasterization(ctx_.enabled_features().depthClamp);
+    VkPipelineMultisampleStateCreateInfo ms { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineDepthStencilStateCreateInfo ds { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_TRUE;
+    ds.depthCompareOp = VK_COMPARE_OP_LESS;
+
+    const bool world = shader == SH_SUN_STATIC;
+    const bool skinned = shader == SH_SUN_SKINNED;
+    const VkShaderModule vertex = Shader(shader);
+    const VkShaderModule fragment = cutout ? Shader(ctx_.discard_keeps_depth() ? SH_SHADOW_DEPTH : SH_SUN_CUTOUT) : VK_NULL_HANDLE;
+    const VkPipelineShaderStageCreateInfo stages[] = {
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vertex, "main" },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main" }
+    };
+    const uint32_t stride = world ? 3 * sizeof(float) : sizeof(render::StaticVertex);
+    const VkVertexInputBindingDescription binding { 0, stride, VK_VERTEX_INPUT_RATE_VERTEX };
+    const VkVertexInputAttributeDescription attributes[] = {
+        { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 },
+        { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24 },
+        { 3, 0, VK_FORMAT_R32G32_SFLOAT, 28 }
+    };
+    const VkPipelineVertexInputStateCreateInfo input {
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, skinned ? 0u : 1u, &binding, skinned ? 0u : world ? 1u : 3u, attributes
+    };
+    const VkGraphicsPipelineCreateInfo info {
+        VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, cutout ? 2u : 1u, stages, &input, &kTriangles, nullptr, &kViewport, &raster, &ms,
+        &ds, nullptr, &kDynamicViewport, world ? lighting_pipelines_.PlSunStatic : pl_mesh_, lighting_pipelines_.DepthPass
+    };
+    if (!Compile(pipeline, info)) {
+        Disable(caps_.ModernLighting, "shadow pipeline");
+        return false;
+    }
+    return true;
+}
+
+bool Renderer::Compute_Pipeline(VkPipeline& pipeline, ShaderId shader, const ComputeLayout& layout, uint32_t flags)
+{
+    if (pipeline || !caps_.ModernLighting) {
+        return pipeline != VK_NULL_HANDLE;
+    }
+    const VkSpecializationMapEntry entry { 0, 0, sizeof(flags) };
+    const VkSpecializationInfo spec { 1, &entry, sizeof(flags), &flags };
+    VkComputePipelineCreateInfo info { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+    info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, Shader(shader), "main", flags ? &spec : nullptr };
+    info.layout = layout.Pipeline;
+    const auto build = [&] {
+        return vkCreateComputePipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &info, nullptr, &pipeline) == VK_SUCCESS;
+    };
+    if (!info.stage.module || !Compile(build)) {
+        Disable(caps_.ModernLighting, "lighting compute pipeline");
+        return false;
+    }
+    return true;
 }
 
 bool Renderer::Create_Lighting(uint32_t sun_static_size, uint32_t sun_dynamic_size, uint32_t local_face_size)
@@ -824,15 +816,18 @@ bool Renderer::Create_Lighting(uint32_t sun_static_size, uint32_t sun_dynamic_si
     }
 
     constexpr VkImageUsageFlags probe_usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    const VkFormat ao = ctx_.wide_probes() ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UNORM;
+    const VkFormat moments = ctx_.wide_probes() ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R16G16_SFLOAT;
+    st->DepthPairs = ctx_.wide_probes() ? 2 : 1;
     if (!create_target(st->ProbeLumaSH, kProbeX, kProbeY, VK_FORMAT_R16G16B16A16_SFLOAT, VK_SAMPLE_COUNT_1_BIT, probe_usage, VK_IMAGE_ASPECT_COLOR_BIT, kProbeZ) ||
         !create_target(st->ProbeChromaZ, kProbeX, kProbeY, VK_FORMAT_R16G16B16A16_SFLOAT, VK_SAMPLE_COUNT_1_BIT, probe_usage, VK_IMAGE_ASPECT_COLOR_BIT, kProbeZ) ||
-        !create_target(st->ProbeAO, kProbeX, kProbeY, VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, probe_usage, VK_IMAGE_ASPECT_COLOR_BIT, kProbeZ)) {
+        !create_target(st->ProbeAO, kProbeX, kProbeY, ao, VK_SAMPLE_COUNT_1_BIT, probe_usage, VK_IMAGE_ASPECT_COLOR_BIT, kProbeZ)) {
         return false;
     }
     constexpr VkImageUsageFlags depth_usage = probe_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     constexpr VkImageUsageFlags lut_usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_target(st->ShaftVol3D, kShaftX, kShaftY, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, probe_usage, VK_IMAGE_ASPECT_COLOR_BIT, kShaftZ) ||
-        !create_target(st->ProbeDepthOct, kOctAtlasW, kOctAtlasH, VK_FORMAT_R16G16_SFLOAT, VK_SAMPLE_COUNT_1_BIT, depth_usage, VK_IMAGE_ASPECT_COLOR_BIT) ||
+        !create_target(st->ProbeDepthOct, kOctAtlasW, kOctAtlasH, moments, VK_SAMPLE_COUNT_1_BIT, depth_usage, VK_IMAGE_ASPECT_COLOR_BIT) ||
         !create_target(st->CelRampLut, kCelWidth, kCelRows, VK_FORMAT_R16G16B16A16_SFLOAT, VK_SAMPLE_COUNT_1_BIT, lut_usage, VK_IMAGE_ASPECT_COLOR_BIT)) {
         return false;
     }
@@ -953,11 +948,13 @@ void Renderer::Destroy_Lighting_Pipelines()
     vkDestroyRenderPass(device, st->DepthPass, nullptr);
     vkDestroyRenderPass(device, st->VolHizPass, nullptr);
     vkDestroySampler(device, st->ShadowSampler, nullptr);
-    for (VkPipelineLayout layout : { st->PlSunStatic, st->PlCompute, st->PlGrassCull, st->PlVol }) {
+    for (VkPipelineLayout layout : { st->PlSunStatic, st->PlVol }) {
         vkDestroyPipelineLayout(device, layout, nullptr);
     }
-    vkDestroyDescriptorSetLayout(device, st->ComputeLayout, nullptr);
-    vkDestroyDescriptorSetLayout(device, st->GrassCullLayout, nullptr);
+    for (const auto* layout : { &st->Bake, &st->Direct, &st->Bounce, &st->Grass }) {
+        vkDestroyPipelineLayout(device, layout->Pipeline, nullptr);
+        vkDestroyDescriptorSetLayout(device, layout->Set, nullptr);
+    }
     vkDestroyDescriptorSetLayout(device, st->VolLayout, nullptr);
     lighting_pipelines_ = {};
 }
@@ -1332,7 +1329,11 @@ void Renderer::Dispatch_Grass_Cull(VkCommandBuffer command, uint32_t frame_index
     std::memcpy(params_slice.mapped, &params, sizeof(params));
     std::memcpy(groups_slice.mapped, chunks.data(), static_cast<size_t>(group_bytes));
 
-    VkDescriptorSet cs_set = alloc_frame_set(frame_index, lighting_pipelines_.GrassCullLayout);
+    auto& pipes = lighting_pipelines_;
+    if (!Compute_Pipeline(pipes.CsCullGrass, SH_GRASS_CULL, pipes.Grass)) {
+        return;
+    }
+    VkDescriptorSet cs_set = alloc_frame_set(frame_index, pipes.Grass.Set);
     if (!cs_set) {
         return;
     }
@@ -1357,14 +1358,14 @@ void Renderer::Dispatch_Grass_Cull(VkCommandBuffer command, uint32_t frame_index
         { trilinear, st->CurCloudView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { linear, st->CelRampLut.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
     };
-    Write_Compute_Set(ctx_.device(), cs_set, buffers, images);
+    pipes.Grass.Write(ctx_.device(), cs_set, buffers, images);
 
     VkMemoryBarrier pre_cs { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT,
         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &pre_cs, 0, nullptr, 0, nullptr);
 
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, lighting_pipelines_.CsCullGrass);
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, lighting_pipelines_.PlGrassCull, 0, 1, &cs_set, 0, nullptr);
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipes.CsCullGrass);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipes.Grass.Pipeline, 0, 1, &cs_set, 0, nullptr);
     vkCmdDispatch(command, static_cast<uint32_t>(chunks.size()), 1, 1);
 
     VkMemoryBarrier post_cs { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
@@ -1403,12 +1404,11 @@ void Renderer::Draw_Grass(VkCommandBuffer command, uint32_t frame_index, const r
             { clouds, st->Wind, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { clouds, assets_.Brushes(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
         };
-        const VkWriteDescriptorSet writes[] {
+        VkWriteDescriptorSet writes[2 + std::size(images)] {
             { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, draw_set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &info },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, draw_set, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, draw_set, 2, 0, 6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, draw_set, 8, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[6] }
+            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, draw_set, 1, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header }
         };
+        Write_Images(draw_set, writes, images, std::size(images), 2);
         vkUpdateDescriptorSets(ctx_.device(), std::size(writes), writes, 0, nullptr);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_grass_draw_, 0, 1, &draw_set, 0, nullptr);
         return true;
@@ -1714,7 +1714,7 @@ bool Renderer::LightingState::Load_Bake(bool allow_disk)
     const uint32_t max_surfels = GiQuality * kSurfelsPerLevel;
     auto matches = [&](const CacheHeader& header) {
         return header.Magic == kCacheMagic && header.Version == kCacheVersion && header.SceneKey == LastSceneKey && header.GeomHash == StaticGeomHash
-            && header.HasDepth == (GiQuality >= 2) && header.SurfelCount && header.SurfelCount <= max_surfels && header.ProbeCount <= kProbeCount
+            && header.DepthPairs == (GiQuality >= 2 ? DepthPairs : 0) && header.SurfelCount && header.SurfelCount <= max_surfels && header.ProbeCount <= kProbeCount
             && !std::memcmp(header.Origin, CurHeader.Origin, sizeof(header.Origin));
     };
     for (auto entry = BakeLru.end(); entry != BakeLru.begin();) {
@@ -2748,7 +2748,7 @@ void Renderer::Draw_Shadow_World(VkCommandBuffer command, const ShadowView& view
 {
     const auto* st = lighting_state_;
     const auto& projection = view.Projection;
-    if (!st->StaticVertCount) {
+    if (!st->StaticVertCount || !Shadow_Pipeline(lighting_pipelines_.SunStaticPipe, SH_SUN_STATIC, false)) {
         return;
     }
 
@@ -2825,8 +2825,11 @@ void Renderer::Draw_Shadow_Casters(
         DrawUniforms uniforms {};
         uniforms.Mvp = mvp;
         uniforms.Material = material.Uniforms;
-        const auto& pipes = lighting_pipelines_;
-        const VkPipeline pipeline = skinned ? (cutout ? pipes.SunSkinnedCutoutPipe : pipes.SunSkinnedPipe) : (cutout ? pipes.SunCutoutPipe : pipes.SunDynamicPipe);
+        auto& pipes = lighting_pipelines_;
+        auto& pipeline = skinned ? (cutout ? pipes.SunSkinnedCutoutPipe : pipes.SunSkinnedPipe) : (cutout ? pipes.SunCutoutPipe : pipes.SunDynamicPipe);
+        if (!pipeline && !Shadow_Pipeline(pipeline, skinned ? SH_SUN_SKINNED : SH_SUN_DYNAMIC, cutout != nullptr)) {
+            return false;
+        }
         if (pipeline != active) {
             vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             active = pipeline;
@@ -3048,11 +3051,11 @@ VkDescriptorSet Renderer::Create_Lighting_Set(uint32_t frame_index)
         { trilinear, assets_.Brushes(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { linear, assets_.Costumes(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }
     };
-    const VkWriteDescriptorSet writes[] {
+    VkWriteDescriptorSet writes[2 + std::size(images)] {
         { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &b_hdr },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &b_dyn },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, std::size(images), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images }
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &b_dyn }
     };
+    Write_Images(set, writes, images, std::size(images), 2);
     vkUpdateDescriptorSets(ctx_.device(), std::size(writes), writes, 0, nullptr);
     return set;
 }
@@ -3128,7 +3131,7 @@ bool Renderer::Upload_Cached_Bake(VkCommandBuffer command, uint32_t frame_index)
     auto* st = lighting_state_;
     const auto& entry = st->BakeLru.back();
     const auto& header = entry.Header;
-    const bool has_depth = header.HasDepth != 0;
+    const bool has_depth = header.DepthPairs != 0;
 
     st->SurfelCount = header.SurfelCount;
     st->ActiveProbeCount = header.ProbeCount;
@@ -3169,9 +3172,13 @@ bool Renderer::Bake_Visibility(VkCommandBuffer command, uint32_t frame_index, Vk
     const bool store_depth = st->GiQuality >= 2;
     const CacheHeader header { kCacheMagic, kCacheVersion, st->LastSceneKey, st->StaticGeomHash,
         { hdr.Origin[0], hdr.Origin[1], hdr.Origin[2], hdr.Origin[3] }, st->SurfelCount, static_cast<uint16_t>(st->ActiveProbeCount),
-        static_cast<uint8_t>(store_depth), static_cast<uint8_t>(st->AutoRoofShelter > 0.5f) };
+        static_cast<uint8_t>(store_depth ? st->DepthPairs : 0), static_cast<uint8_t>(st->AutoRoofShelter > 0.5f) };
     Finish_Lighting_Upload(command);
-    if (!set) {
+    auto& pipelines = lighting_pipelines_;
+    const uint32_t variant = st->Bake32Ray ? 1u : 0u;
+    const uint32_t probe = store_depth ? variant : 2u;
+    if (!set || !Compute_Pipeline(pipelines.CsBakeSurfels[variant], SH_CS_BAKE_SURFELS, pipelines.Bake, variant) ||
+        (st->ActiveProbeCount && !Compute_Pipeline(pipelines.CsBakeProbes[probe], SH_CS_BAKE_PROBES, pipelines.Bake, store_depth ? variant : 3u))) {
         return false;
     }
 
@@ -3189,15 +3196,14 @@ bool Renderer::Bake_Visibility(VkCommandBuffer command, uint32_t frame_index, Vk
         transition_image(command, st->ProbeDepthOct.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, VK_ACCESS_SHADER_WRITE_BIT);
     }
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, lighting_pipelines_.PlCompute, 0, 1, &set, 0, nullptr);
-    const uint32_t variant = st->Bake32Ray ? 1u : 0u;
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.Bake.Pipeline, 0, 1, &set, 0, nullptr);
     auto dispatch = [&](VkPipeline pipeline, uint32_t count) {
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdDispatch(command, st->Bake32Ray ? (count + 1u) / 2u : count, 1, 1);
     };
-    dispatch(lighting_pipelines_.CsBakeSurfels[variant], st->SurfelCount);
+    dispatch(pipelines.CsBakeSurfels[variant], st->SurfelCount);
     if (st->ActiveProbeCount > 0u) {
-        dispatch(lighting_pipelines_.CsBakeProbes[store_depth ? variant : 2u], st->ActiveProbeCount);
+        dispatch(pipelines.CsBakeProbes[probe], st->ActiveProbeCount);
     }
 
     const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -3248,14 +3254,10 @@ bool Renderer::Bake_Visibility(VkCommandBuffer command, uint32_t frame_index, Vk
 struct Renderer::LightingDispatch {
     BakeParams Bake {};
     StagingSlice Uniform {};
-    VkDescriptorSet Forward = VK_NULL_HANDLE;
 };
 
-VkDescriptorSet Renderer::Compute_Set(uint32_t frame_index, LightingDispatch& dispatch, bool reverse)
+VkDescriptorSet Renderer::Compute_Set(uint32_t frame_index, LightingDispatch& dispatch, const ComputeLayout& layout, bool reverse)
 {
-    if (!reverse && dispatch.Forward) {
-        return dispatch.Forward;
-    }
     const auto* st = lighting_state_;
     auto& params = dispatch.Uniform;
     if (!params.mapped) {
@@ -3272,7 +3274,7 @@ VkDescriptorSet Renderer::Compute_Set(uint32_t frame_index, LightingDispatch& di
     }
     const auto& header = st->CurHeaderSlice;
     const auto& dynamic = st->CurDynSlice;
-    VkDescriptorSet set = alloc_frame_set(frame_index, lighting_pipelines_.ComputeLayout);
+    VkDescriptorSet set = alloc_frame_set(frame_index, layout.Set);
     if (!set) {
         return VK_NULL_HANDLE;
     }
@@ -3296,16 +3298,16 @@ VkDescriptorSet Renderer::Compute_Set(uint32_t frame_index, LightingDispatch& di
         { VK_NULL_HANDLE, st->ProbeDepthOct.view, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, st->ShaftVol3D.view, VK_IMAGE_LAYOUT_GENERAL }
     };
-    Write_Compute_Set(ctx_.device(), set, buffers, images, 1);
-    if (!reverse) {
-        dispatch.Forward = set;
-    }
+    layout.Write(ctx_.device(), set, buffers, images);
     return set;
 }
 
-void Renderer::Configure_Lighting(const host::RenderSettings& settings)
+void Renderer::Configure_Lighting(const host::RenderSettings& settings, bool has_camera)
 {
-    const bool enabled = settings.modern_lighting && lighting_pipelines_.DepthPass;
+    const bool enabled = settings.modern_lighting && caps_.ModernLighting;
+    if (enabled && !has_camera) {
+        return;
+    }
     const uint32_t quality = enabled ? std::max(1u, static_cast<uint32_t>(settings.lighting_shadows)) : 0u;
     if (quality == lighting_quality_) {
         return;
@@ -3318,12 +3320,17 @@ void Renderer::Configure_Lighting(const host::RenderSettings& settings)
     if (!enabled) {
         return;
     }
+    if (!lighting_pipelines_.DepthPass && !Create_Lighting_Layouts()) {
+        Destroy_Lighting_Pipelines();
+        Disable(caps_.ModernLighting, "lighting layouts");
+        return;
+    }
     constexpr uint32_t far_sizes[] = { 0, 1024, 2048, 2048, 4096 };
     constexpr uint32_t near_sizes[] = { 0, 1024, 1536, 2048, 4096 };
     constexpr uint32_t local_sizes[] = { 0, 256, 256, 384, 512 };
     if (!Create_Lighting(far_sizes[quality], near_sizes[quality], local_sizes[quality])) {
         Destroy_Lighting();
-        ps2_log("[vk] Could not create modern lighting resources");
+        Disable(caps_.ModernLighting, "lighting resources");
     }
 }
 
@@ -3399,7 +3406,7 @@ uint64_t Renderer::LightingState::Relight_Hash(uint64_t lights, const BakeParams
     return lights;
 }
 
-void Renderer::Relight_Probes(VkCommandBuffer command, VkDescriptorSet input, VkDescriptorSet output, uint32_t bounces)
+void Renderer::Relight_Probes(VkCommandBuffer command, VkDescriptorSet direct, VkDescriptorSet input, VkDescriptorSet output, uint32_t bounces)
 {
     const auto& state = *lighting_state_;
     const auto& pipelines = lighting_pipelines_;
@@ -3424,9 +3431,10 @@ void Renderer::Relight_Probes(VkCommandBuffer command, VkDescriptorSet input, Vk
     // Direct light seeds each solve. Swap radiance buffers after every bounce.
     const auto groups = (state.SurfelCount + 63u) / 64u;
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.CsRelightSurfels);
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.PlCompute, 0, 1, &input, 0, nullptr);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.Direct.Pipeline, 0, 1, &direct, 0, nullptr);
     vkCmdDispatch(command, groups, 1, 1);
     vkCmdPipelineBarrier(command, compute, compute, 0, 1, &radiance, 0, nullptr, 0, nullptr);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.Bounce.Pipeline, 0, 1, &input, 0, nullptr);
     if (bounces) {
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.CsBounceSurfels);
     }
@@ -3434,7 +3442,7 @@ void Renderer::Relight_Probes(VkCommandBuffer command, VkDescriptorSet input, Vk
         vkCmdDispatch(command, groups, 1, 1);
         vkCmdPipelineBarrier(command, compute, compute, 0, 1, &radiance, 0, nullptr, 0, nullptr);
         std::swap(input, output);
-        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.PlCompute, 0, 1, &input, 0, nullptr);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.Bounce.Pipeline, 0, 1, &input, 0, nullptr);
     }
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines.CsGatherProbes);
     vkCmdDispatch(command, (kProbeCount + 63u) / 64u, 1, 1);
@@ -3474,7 +3482,7 @@ bool Renderer::Bake_Scene(VkCommandBuffer command, uint32_t frame_index, const r
     if (scene.Is_Field() || !st->SurfelCount) {
         return true;
     }
-    return Bake_Visibility(command, frame_index, Compute_Set(frame_index, dispatch), allow_disk);
+    return Bake_Visibility(command, frame_index, Compute_Set(frame_index, dispatch, lighting_pipelines_.Bake), allow_disk);
 }
 
 VkDescriptorSet Renderer::Prepare_Lighting(VkCommandBuffer command, uint32_t frame_index, const render::RenderFrame& frame, const host::RenderSettings& settings)
@@ -3483,7 +3491,7 @@ VkDescriptorSet Renderer::Prepare_Lighting(VkCommandBuffer command, uint32_t fra
     const auto* camera = frame.find_camera(scene.Camera);
     const auto& geometry = Scene_Geometry(scene);
     const bool direct_only = scene.Stream && (!scene.Lights.empty() || scene.Sun[0] || scene.Sun[1] || scene.Sun[2]);
-    if (!ctx_.has_modern_lighting_caps() || !camera || !scene.Camera || (geometry.Vertices.empty() && !direct_only)) {
+    if (!caps_.ModernLighting || !settings.modern_lighting || !camera || !scene.Camera || (geometry.Vertices.empty() && !direct_only)) {
         return VK_NULL_HANDLE;
     }
 
@@ -3571,6 +3579,9 @@ VkDescriptorSet Renderer::Prepare_Lighting(VkCommandBuffer command, uint32_t fra
     }
 
     Draw_Lighting_Shadows(command, frame_index, frame, settings, shadow_count);
+    if (!caps_.ModernLighting) {
+        return VK_NULL_HANDLE;
+    }
 
     const bool shafts = settings.lighting_godrays != host::LightingQuality::Off && hdr.Direction[3] > 0.5f && hdr.Eye[3] < 0.9f;
     st->ShaftsVisible = shafts && Shafts_In_View(hdr);
@@ -3582,24 +3593,36 @@ VkDescriptorSet Renderer::Prepare_Lighting(VkCommandBuffer command, uint32_t fra
     const auto hash = indirect ? st->Relight_Hash(lights_hash, dispatch.Bake, settings) : 0;
     const bool relight = indirect && (!st->ProbesValid || st->DynamicLightHash != hash);
     if (run_shafts || relight) {
-        const auto set = Compute_Set(frame_index, dispatch);
-        if (set && run_shafts) {
+        auto& pipes = lighting_pipelines_;
+        const auto direct = Compute_Set(frame_index, dispatch, pipes.Direct);
+        if (!direct) {
+            return VK_NULL_HANDLE;
+        }
+        if (run_shafts) {
+            if (!Compute_Pipeline(pipes.CsBakeShafts, SH_CS_BAKE_SHAFTS, pipes.Direct)) {
+                return VK_NULL_HANDLE;
+            }
             transition_image(command, st->ShaftVol3D.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 kGraphicsReaders, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, VK_ACCESS_SHADER_WRITE_BIT);
-            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, lighting_pipelines_.PlCompute, 0, 1, &set, 0, nullptr);
-            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, lighting_pipelines_.CsBakeShafts);
+            vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipes.Direct.Pipeline, 0, 1, &direct, 0, nullptr);
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipes.CsBakeShafts);
             vkCmdDispatch(command, kShaftX / 4u, kShaftY / 4u, kShaftZ / 4u);
             transition_image(command, st->ShaftVol3D.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, kGraphicsReaders, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
             st->ShaftVolValid = true;
         }
-        if (set && relight) {
+        if (relight) {
             const uint32_t bounces = field ? 0 : gi_quality;
-            if (const auto reverse = bounces ? Compute_Set(frame_index, dispatch, true) : set) {
-                Relight_Probes(command, set, reverse, bounces);
-                st->DynamicLightHash = hash;
-                st->ProbesValid = true;
+            const auto input = Compute_Set(frame_index, dispatch, pipes.Bounce);
+            const auto output = bounces ? Compute_Set(frame_index, dispatch, pipes.Bounce, true) : input;
+            if (!input || !output || !Compute_Pipeline(pipes.CsRelightSurfels, SH_CS_RELIGHT_SURFELS, pipes.Direct) ||
+                (bounces && !Compute_Pipeline(pipes.CsBounceSurfels, SH_CS_BOUNCE_SURFELS, pipes.Bounce)) ||
+                !Compute_Pipeline(pipes.CsGatherProbes, SH_CS_GATHER_PROBES, pipes.Bounce)) {
+                return VK_NULL_HANDLE;
             }
+            Relight_Probes(command, direct, input, output, bounces);
+            st->DynamicLightHash = hash;
+            st->ProbesValid = true;
         }
     }
 
@@ -3638,10 +3661,10 @@ bool Renderer::Create_Depth_Pyramid(uint32_t width, uint32_t height)
 
 Renderer::VolOutput Renderer::Run_Lighting_Post_Passes(VkCommandBuffer command, uint32_t frame_index, const host::RenderSettings& settings)
 {
-    const auto& pipes = lighting_pipelines_;
+    auto& pipes = lighting_pipelines_;
     VolOutput result {};
     auto* st = lighting_state_;
-    if (!st || st->VolFailed || !scene_depth_only_view_ || !st->CurHeaderSlice.buffer) {
+    if (!caps_.ModernLighting || !st || st->VolFailed || !scene_depth_only_view_ || !st->CurHeaderSlice.buffer) {
         return result;
     }
     const bool do_ssilvb = settings.lighting_gi == host::LightingQuality::Ultra;
@@ -3652,6 +3675,13 @@ Renderer::VolOutput Renderer::Run_Lighting_Post_Passes(VkCommandBuffer command, 
 
     const bool ultra = settings.lighting_godrays == host::LightingQuality::Ultra;
     const bool need_pyramid = do_ssilvb || !ultra;
+    if ((need_pyramid && !Create_Fullscreen_Pipeline(SH_VOL_HIZ_DOWN, pipes.PlVol, pipes.VolHizPass, 0, pipes.PipeHizDown)) ||
+        (do_ssilvb && !Create_Fullscreen_Pipeline(SH_VOL_SSILVB, pipes.PlVol, rp_rgba16f_, 0, pipes.PipeSsilvb)) ||
+        (do_godrays && !Create_Fullscreen_Pipeline(SH_VOL_GODRAYS, pipes.PlVol, rp_rgba16f_, 0, pipes.PipeGodrays)) ||
+        !Create_Fullscreen_Pipeline(SH_VOL_BILATERAL, pipes.PlVol, rp_rgba16f_, 0, pipes.PipeBilateral)) {
+        Disable(caps_.ModernLighting, "volumetric pipeline");
+        return result;
+    }
     const uint32_t vw = std::max(1u, scene_w_ / 4u);
     const uint32_t vh = std::max(1u, scene_h_ / 4u);
     const uint32_t shaft_width = ultra ? post_scratch_.width : vw;
@@ -3691,11 +3721,10 @@ Renderer::VolOutput Renderer::Run_Lighting_Post_Passes(VkCommandBuffer command, 
         };
         const auto header = Lighting_Header_Buffer();
         const VkDescriptorImageInfo shafts { linear, st->ShaftVol3D.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        const VkWriteDescriptorSet writes[] {
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 0, 0, std::size(images), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 5, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &shafts }
-        };
+        VkWriteDescriptorSet writes[7];
+        Write_Images(ds, writes, images, std::size(images));
+        writes[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 5, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header };
+        writes[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ds, 6, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &shafts };
         vkUpdateDescriptorSets(ctx_.device(), std::size(writes), writes, 0, nullptr);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes.PlVol, 0, 1, &ds, 0, nullptr);
         return true;

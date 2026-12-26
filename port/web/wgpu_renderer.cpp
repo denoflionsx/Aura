@@ -21,6 +21,7 @@
 #include "render/mesh_decode.h"
 #include "render/scene_capture.h"
 
+#include <emscripten/em_asm.h>
 #include <webgpu/webgpu_cpp.h>
 
 #include "wg_shaders.h"
@@ -43,11 +44,13 @@ namespace {
 
 // The WebGPU mesh uniform layout matches Slang's WGSL output.
 struct DrawUniforms {
-    render::Mat4 Mvp, LightNormal, LightColor;
+    render::Mat4 Mvp;
+    float LightRows[3][4];
+    render::Mat4 LightColor;
     float FogParams[4], FogColor[4], Viewport[4];
     render::MeshMaterial Material;
 };
-static_assert(sizeof(DrawUniforms) == 288);
+static_assert(sizeof(DrawUniforms) == 272);
 
 constexpr uint32_t kAmbW = 64, kAmbH = 36;
 constexpr uint32_t kMapSize = 512, kHeadSize = 256, kHeadSlots = 4; // (UI mods' pictures: vk_renderer.h's)
@@ -185,12 +188,20 @@ public:
     bool ready() const { return ready_; }
 
 private:
-    wgpu::ShaderModule shader(const char* code, const char* name);
+    enum ShaderId { SH_FULLSCREEN_VS, SH_PRESENT_FS, SH_AMB_DOWN, SH_AMB_BLUR,
+        SH_MESH_STATIC_VS, SH_MESH_SKINNED_VS, SH_MESH_FS, SH_UI_VS, SH_UI_FS,
+        SH_SHADOW_VOL_VS, SH_SHADOW_VOL_FS, SH_SHADOW_COMP_FS,
+        SH_DOF_COC, SH_DOF_BOKEH, SH_DOF_PAINT, SH_DOF_COMP,
+        SH_POST_REFLEX, SH_POST_NOISE, SH_POST_INVERT, SH_DEPTH_RESOLVE, SH_COUNT };
+    enum DrawKind { StaticMeshDraw, SkinnedMeshDraw, UiDraw, LineDraw };
+    const wgpu::ShaderModule& Shader(ShaderId id);
     wgpu::BindGroupLayout tex_layout(uint32_t n, bool depth_third);
-    wgpu::RenderPipeline make_pipeline(const wgpu::ShaderModule& vs, const char* vs_entry, const wgpu::ShaderModule& fs, const char* fs_entry,
-        const wgpu::PipelineLayout& layout, const wgpu::VertexBufferLayout* vb, wgpu::PrimitiveTopology topo,
-        wgpu::TextureFormat color, uint8_t blend_mode, bool write_color, const wgpu::DepthStencilState* ds, bool unclipped = false, uint32_t samples = 1);
-    void Create_Draw_Pipelines();
+    wgpu::RenderPipeline Make_Pipeline(ShaderId vertex, ShaderId fragment, const wgpu::PipelineLayout& layout, uint8_t blend,
+        const wgpu::DepthStencilState* depth = nullptr, uint32_t samples = 1, const wgpu::VertexBufferLayout* vertices = nullptr,
+        wgpu::PrimitiveTopology topology = wgpu::PrimitiveTopology::TriangleList);
+    const wgpu::RenderPipeline& Draw_Pipeline(DrawKind kind, uint8_t blend, bool test, bool write);
+    const wgpu::RenderPipeline& Fullscreen_Pipeline(ShaderId fragment, const wgpu::PipelineLayout& layout, uint8_t blend = 0);
+    const wgpu::RenderPipeline& Shadow_Pipeline(bool composite);
     bool ensure_stream();
     bool ensure_scene_targets(uint32_t w, uint32_t h, uint32_t samples);
     void resolve_depth();
@@ -222,7 +233,7 @@ private:
     wgpu::Sampler sampler(host::TextureFilterMode mode, uint64_t clamp, uint64_t tex1) const;
     wgpu::Sampler ui_sampler(uint64_t clamp, bool nearest) const;
 
-    bool ready_ = false, unclipped_depth_ = false;
+    bool ready_ = false, unclipped_depth_ = false, compiling_ = false;
     wgpu::Instance instance_;
     wgpu::Device device_;
     wgpu::Queue queue_;
@@ -231,26 +242,39 @@ private:
     uint32_t canvas_w_ = 0, canvas_h_ = 0;
     uint64_t frame_counter_ = 0;
 
-    // Shaders, layouts, the fixed pipelines.
-    enum { SH_FULLSCREEN_VS, SH_PRESENT_FS, SH_AMB_DOWN, SH_AMB_BLUR,
-        SH_MESH_STATIC_VS, SH_MESH_SKINNED_VS, SH_MESH_FS, SH_UI_VS, SH_UI_FS,
-        SH_SHADOW_VOL_VS, SH_SHADOW_VOL_FS, SH_SHADOW_COMP_FS,
-        SH_DOF_COC, SH_DOF_BOKEH, SH_DOF_PAINT, SH_DOF_COMP,
-        SH_POST_REFLEX, SH_POST_NOISE, SH_POST_INVERT, SH_COUNT };
+    // WebGPU resolves only color. Keep the nearest depth for DoF.
+    static constexpr char kDepthResolve[] = R"(
+@group(0) @binding(0) var d: texture_depth_multisampled_2d;
+@fragment fn fs_main(@builtin(position) p: vec4f) -> @builtin(frag_depth) f32 {
+    let pixel = vec2i(p.xy);
+    return max(max(textureLoad(d, pixel, 0), textureLoad(d, pixel, 1)),
+               max(textureLoad(d, pixel, 2), textureLoad(d, pixel, 3)));
+}
+)";
+    struct ShaderSource {
+        const char* Code;
+        const char* Entry;
+    };
+    static constexpr ShaderSource kShaders[] {
+        { kWg_fullscreen_vs_main, "vs_main" }, { kWg_present_fs_main, "fs_main" },
+        { kWg_ambient_fs_downsample, "fs_downsample" }, { kWg_ambient_fs_blur, "fs_blur" },
+        { kWg_mesh_vs_static, "vs_static" }, { kWg_mesh_vs_skinned, "vs_skinned" }, { kWg_mesh_fs_main, "fs_main" },
+        { kWg_ui_vs_main, "vs_main" }, { kWg_ui_fs_main, "fs_main" },
+        { kWg_shadow_vs_volume, "vs_volume" }, { kWg_shadow_fs_volume, "fs_volume" }, { kWg_post_fx_fs_shadow, "fs_shadow" },
+        { kWg_dof_fs_coc_down, "fs_coc_down" }, { kWg_dof_fs_bokeh, "fs_bokeh" },
+        { kWg_dof_fs_paint, "fs_paint" }, { kWg_dof_fs_composite, "fs_composite" },
+        { kWg_post_fx_fs_reflex, "fs_reflex" }, { kWg_post_fx_fs_noise, "fs_noise" }, { kWg_post_fx_fs_invert, "fs_invert" },
+        { kDepthResolve, "fs_main" }
+    };
+    static_assert(std::size(kShaders) == SH_COUNT);
     wgpu::ShaderModule sh_[SH_COUNT];
     wgpu::BindGroupLayout bgl_mesh_, bgl_tex_[3], bgl_dof_, bgl_push_, bgl_empty_;
     wgpu::BindGroup empty_group_; // (the shadow pipelines' group 0)
     wgpu::PipelineLayout pl_mesh_, pl_ui_, pl_push_, pl_dof_, pl_tex2_;
-    // MSAA (4x: WebGPU has 1 or 4): the scene's passes' pipelines at 4 samples; the restore (the
-    // picture back into the samples after a pass drew on the resolved picture); the depth's resolve.
-    wgpu::RenderPipeline pipe_shadow_vol4_, pipe_shadow_comp4_, pipe_restore4_, pipe_depth_resolve_;
-    uint32_t pass_samples_ = 1; // (the open pass's: picks the pipelines)
-    wgpu::RenderPipeline pipe_shadow_vol_, pipe_shadow_comp_, pipe_dof_coc_, pipe_dof_bokeh_, pipe_dof_paint_, pipe_dof_comp_,
-        pipe_post_reflex_[3], pipe_post_noise_, pipe_post_invert_, pipe_amb_down_, pipe_amb_blur_, pipe_present_;
-    struct DrawPipelines {
-        wgpu::RenderPipeline Mesh[2], Ui[2];
-    };
-    DrawPipelines draw_pipelines_[2][7][2][2]; // MSAA, blend, depth test, depth write
+    uint32_t pass_samples_ = 1;
+    wgpu::RenderPipeline shadow_[2][2], pipe_restore4_, pipe_depth_resolve_;
+    wgpu::RenderPipeline fullscreen_[SH_COUNT][4]; // Fragment, blend
+    wgpu::RenderPipeline draw_pipelines_[2][7][2][2][4]; // MSAA, blend, depth test, depth write, draw kind
 
     // Samplers and the textures, meshes and bind groups made for them.
     wgpu::Sampler samplers_[4][2][2], linear_clamp_, nearest_clamp_;
@@ -310,14 +334,17 @@ void store_rect(const float r[4])
     }
 }
 
-wgpu::ShaderModule Renderer::shader(const char* code, const char* name)
+const wgpu::ShaderModule& Renderer::Shader(ShaderId id)
 {
-    wgpu::ShaderSourceWGSL wgsl;
-    wgsl.code = code;
-    wgpu::ShaderModuleDescriptor d;
-    d.nextInChain = &wgsl;
-    d.label = name;
-    return device_.CreateShaderModule(&d);
+    if (!sh_[id]) {
+        wgpu::ShaderSourceWGSL source;
+        source.code = kShaders[id].Code;
+        wgpu::ShaderModuleDescriptor descriptor;
+        descriptor.nextInChain = &source;
+        descriptor.label = kShaders[id].Entry;
+        sh_[id] = device_.CreateShaderModule(&descriptor);
+    }
+    return sh_[id];
 }
 
 // n textures (texture 2i, its sampler 2i + 1: bindings.slang); depth_third: the third is the depth
@@ -341,32 +368,36 @@ wgpu::BindGroupLayout Renderer::tex_layout(uint32_t n, bool depth_third)
     return device_.CreateBindGroupLayout(&d);
 }
 
-wgpu::RenderPipeline Renderer::make_pipeline(const wgpu::ShaderModule& vs, const char* vs_entry, const wgpu::ShaderModule& fs, const char* fs_entry,
-    const wgpu::PipelineLayout& layout, const wgpu::VertexBufferLayout* vb, wgpu::PrimitiveTopology topo,
-    wgpu::TextureFormat color, uint8_t blend_mode, bool write_color, const wgpu::DepthStencilState* ds, bool unclipped, uint32_t samples)
+wgpu::RenderPipeline Renderer::Make_Pipeline(ShaderId vertex, ShaderId fragment, const wgpu::PipelineLayout& layout, uint8_t blend_mode,
+    const wgpu::DepthStencilState* depth, uint32_t samples, const wgpu::VertexBufferLayout* vertices, wgpu::PrimitiveTopology topology)
 {
+    if (!compiling_) {
+        EM_ASM({ postMessage({ compiling: true }); });
+        compiling_ = true;
+    }
     wgpu::BlendState blend;
-    bool blended = blend_state(blend_mode, blend);
     wgpu::ColorTargetState ct;
-    ct.format = color;
-    ct.blend = blended ? &blend : nullptr;
-    ct.writeMask = write_color ? wgpu::ColorWriteMask::All : wgpu::ColorWriteMask::None;
-    wgpu::FragmentState fst;
-    fst.module = fs;
-    fst.entryPoint = fs_entry;
-    fst.targetCount = 1;
-    fst.targets = &ct;
+    ct.format = fragment == SH_PRESENT_FS ? canvas_format_ : kColor;
+    ct.blend = blend_state(blend_mode, blend) ? &blend : nullptr;
+    ct.writeMask = fragment == SH_SHADOW_VOL_FS ? wgpu::ColorWriteMask::None : wgpu::ColorWriteMask::All;
+    wgpu::FragmentState fst {};
+    fst.module = Shader(fragment);
+    fst.entryPoint = kShaders[fragment].Entry;
+    if (fragment != SH_DEPTH_RESOLVE) {
+        fst.targetCount = 1;
+        fst.targets = &ct;
+    }
     wgpu::RenderPipelineDescriptor pd;
     pd.layout = layout;
-    pd.vertex.module = vs;
-    pd.vertex.entryPoint = vs_entry;
-    pd.vertex.bufferCount = vb ? 1 : 0;
-    pd.vertex.buffers = vb;
-    pd.primitive.topology = topo;
+    pd.vertex.module = Shader(vertex);
+    pd.vertex.entryPoint = kShaders[vertex].Entry;
+    pd.vertex.bufferCount = vertices ? 1 : 0;
+    pd.vertex.buffers = vertices;
+    pd.primitive.topology = topology;
     pd.primitive.frontFace = wgpu::FrontFace::CCW;
     pd.primitive.cullMode = wgpu::CullMode::None;
-    pd.primitive.unclippedDepth = unclipped;
-    pd.depthStencil = ds;
+    pd.primitive.unclippedDepth = vertex == SH_SHADOW_VOL_VS && unclipped_depth_;
+    pd.depthStencil = depth;
     pd.multisample.count = samples;
     pd.fragment = &fst;
     return device_.CreateRenderPipeline(&pd);
@@ -383,55 +414,70 @@ wgpu::DepthStencilState scene_depth(bool test, bool write)
     return ds;
 }
 
-void Renderer::Create_Draw_Pipelines()
+const wgpu::RenderPipeline& Renderer::Draw_Pipeline(DrawKind kind, uint8_t blend, bool test, bool write)
 {
-    wgpu::VertexAttribute mesh_attributes[4] = {
-        { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32x3, 12, 1 },
-        { nullptr, wgpu::VertexFormat::Unorm8x4, 24, 2 }, { nullptr, wgpu::VertexFormat::Float32x2, 28, 3 },
-    };
-    wgpu::VertexBufferLayout mesh;
-    mesh.stepMode = wgpu::VertexStepMode::Vertex;
-    mesh.arrayStride = sizeof(render::StaticVertex);
-    mesh.attributeCount = 4;
-    mesh.attributes = mesh_attributes;
-
-    // WGSL input locations are checked by embed_wgsl.py.
-    wgpu::VertexAttribute ui_attributes[4] = {
-        { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32x2, 12, 2 },
-        { nullptr, wgpu::VertexFormat::Unorm8x4, 20, 3 }, { nullptr, wgpu::VertexFormat::Float32x4, 24, 1 },
-    };
-    wgpu::VertexBufferLayout ui;
-    ui.stepMode = wgpu::VertexStepMode::Vertex;
-    ui.arrayStride = sizeof(render::UiVertex);
-    ui.attributeCount = 4;
-    ui.attributes = ui_attributes;
-
-    for (uint32_t samples : { 1u, 4u }) {
-        for (uint8_t blend = 0; blend < 7; ++blend) {
-            for (bool test : { false, true }) {
-                for (bool write : { false, true }) {
-                    const auto depth = scene_depth(test, write);
-                    auto& pipelines = draw_pipelines_[samples > 1][blend][test][write];
-                    for (bool skinned : { false, true }) {
-                        pipelines.Mesh[skinned] = make_pipeline(
-                            sh_[skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS], skinned ? "vs_skinned" : "vs_static",
-                            sh_[SH_MESH_FS], "fs_main", pl_mesh_, skinned ? nullptr : &mesh, wgpu::PrimitiveTopology::TriangleList,
-                            kColor, blend, true, &depth, false, samples
-                        );
-                    }
-                    if (test || !write) {
-                        for (bool lines : { false, true }) {
-                            pipelines.Ui[lines] = make_pipeline(
-                                sh_[SH_UI_VS], "vs_main", sh_[SH_UI_FS], "fs_main", pl_ui_, &ui,
-                                lines ? wgpu::PrimitiveTopology::LineList : wgpu::PrimitiveTopology::TriangleList,
-                                kColor, blend, true, &depth, false, samples
-                            );
-                        }
-                    }
-                }
-            }
-        }
+    auto& pipeline = draw_pipelines_[pass_samples_ > 1][blend][test][write][kind];
+    if (pipeline) {
+        return pipeline;
     }
+    // Input locations are checked by embed_wgsl.py.
+    const wgpu::VertexAttribute mesh_attributes[] {
+        { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32x3, 12, 1 },
+        { nullptr, wgpu::VertexFormat::Unorm8x4, 24, 2 }, { nullptr, wgpu::VertexFormat::Float32x2, 28, 3 }
+    };
+    const wgpu::VertexAttribute ui_attributes[] {
+        { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32x2, 12, 2 },
+        { nullptr, wgpu::VertexFormat::Unorm8x4, 20, 3 }, { nullptr, wgpu::VertexFormat::Float32x4, 24, 1 }
+    };
+    const bool ui = kind == UiDraw || kind == LineDraw;
+    const bool skinned = kind == SkinnedMeshDraw;
+    wgpu::VertexBufferLayout layout;
+    layout.stepMode = wgpu::VertexStepMode::Vertex;
+    layout.arrayStride = ui ? sizeof(render::UiVertex) : sizeof(render::StaticVertex);
+    layout.attributeCount = 4;
+    layout.attributes = ui ? ui_attributes : mesh_attributes;
+    const auto depth = scene_depth(test, write);
+    pipeline = Make_Pipeline(
+        ui ? SH_UI_VS : skinned ? SH_MESH_SKINNED_VS : SH_MESH_STATIC_VS, ui ? SH_UI_FS : SH_MESH_FS, ui ? pl_ui_ : pl_mesh_,
+        blend, &depth, pass_samples_, skinned ? nullptr : &layout, kind == LineDraw ? wgpu::PrimitiveTopology::LineList : wgpu::PrimitiveTopology::TriangleList
+    );
+    return pipeline;
+}
+
+const wgpu::RenderPipeline& Renderer::Fullscreen_Pipeline(ShaderId fragment, const wgpu::PipelineLayout& layout, uint8_t blend)
+{
+    auto& pipeline = fullscreen_[fragment][blend];
+    if (!pipeline) {
+        pipeline = Make_Pipeline(SH_FULLSCREEN_VS, fragment, layout, blend);
+    }
+    return pipeline;
+}
+
+const wgpu::RenderPipeline& Renderer::Shadow_Pipeline(bool composite)
+{
+    auto& pipeline = shadow_[pass_samples_ > 1][composite];
+    if (pipeline) {
+        return pipeline;
+    }
+    auto depth = scene_depth(false, false);
+    if (composite) {
+        depth.stencilFront = { wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Zero, wgpu::StencilOperation::Zero, wgpu::StencilOperation::Zero };
+        depth.stencilBack = depth.stencilFront;
+        pipeline = Make_Pipeline(SH_FULLSCREEN_VS, SH_SHADOW_COMP_FS, pl_push_, 1, &depth, pass_samples_);
+    }
+    else {
+        const wgpu::VertexAttribute attributes[] = { { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32, 12, 1 } };
+        wgpu::VertexBufferLayout layout;
+        layout.stepMode = wgpu::VertexStepMode::Vertex;
+        layout.arrayStride = sizeof(render::ShadowVolumeVertex);
+        layout.attributeCount = 2;
+        layout.attributes = attributes;
+        depth.depthCompare = wgpu::CompareFunction::Less;
+        depth.stencilFront = { wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, wgpu::StencilOperation::DecrementWrap, wgpu::StencilOperation::Keep };
+        depth.stencilBack = { wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, wgpu::StencilOperation::IncrementWrap, wgpu::StencilOperation::Keep };
+        pipeline = Make_Pipeline(SH_SHADOW_VOL_VS, SH_SHADOW_VOL_FS, pl_push_, 0, &depth, pass_samples_, &layout);
+    }
+    return pipeline;
 }
 
 bool Renderer::init(bool canvas_bgra, bool unclipped_depth)
@@ -464,22 +510,6 @@ bool Renderer::init(bool canvas_bgra, bool unclipped_depth)
     }
     canvas_format_ = canvas_bgra ? wgpu::TextureFormat::BGRA8Unorm : wgpu::TextureFormat::RGBA8Unorm;
     unclipped_depth_ = unclipped_depth;
-
-    struct { int id; const char* code; const char* name; } shaders[] = {
-        { SH_FULLSCREEN_VS, kWg_fullscreen_vs_main, "fullscreen_vs" }, { SH_PRESENT_FS, kWg_present_fs_main, "present_fs" },
-        { SH_AMB_DOWN, kWg_ambient_fs_downsample, "ambient_down" },
-        { SH_AMB_BLUR, kWg_ambient_fs_blur, "ambient_blur" },
-        { SH_MESH_STATIC_VS, kWg_mesh_vs_static, "mesh_static" }, { SH_MESH_SKINNED_VS, kWg_mesh_vs_skinned, "mesh_skinned" },
-        { SH_MESH_FS, kWg_mesh_fs_main, "mesh_fs" }, { SH_UI_VS, kWg_ui_vs_main, "ui_vs" }, { SH_UI_FS, kWg_ui_fs_main, "ui_fs" },
-        { SH_SHADOW_VOL_VS, kWg_shadow_vs_volume, "shadow_volume_vs" }, { SH_SHADOW_VOL_FS, kWg_shadow_fs_volume, "shadow_volume_fs" },
-        { SH_SHADOW_COMP_FS, kWg_post_fx_fs_shadow, "shadow_composite_fs" },
-        { SH_DOF_COC, kWg_dof_fs_coc_down, "dof_coc" },
-        { SH_DOF_PAINT, kWg_dof_fs_paint, "dof_paint" },
-        { SH_DOF_BOKEH, kWg_dof_fs_bokeh, "dof_bokeh" }, { SH_DOF_COMP, kWg_dof_fs_composite, "dof_composite" },
-        { SH_POST_REFLEX, kWg_post_fx_fs_reflex, "post_reflex" },
-        { SH_POST_NOISE, kWg_post_fx_fs_noise, "post_noise" }, { SH_POST_INVERT, kWg_post_fx_fs_invert, "post_invert" },
-    };
-    for (const auto& s : shaders) sh_[s.id] = shader(s.code, s.name);
 
     // Layouts: the mesh's group 0 (draw uniforms and bones at dynamic offsets into the stream, the
     // skinned mesh's influences and vertices), texture groups, and the push group (group 1).
@@ -530,88 +560,6 @@ bool Renderer::init(bool canvas_bgra, bool unclipped_depth)
         empty_group_ = device_.CreateBindGroup(&d);
     }
 
-    // Fixed pipelines.
-    {
-        // Shadow volumes: Carmack's reverse with reverse Z (LESS: behind the scene's surface). The
-        // count's sign follows the winding, which the composite's test (not zero) doesn't mind.
-        wgpu::VertexAttribute attrs[2] = { { nullptr, wgpu::VertexFormat::Float32x3, 0, 0 }, { nullptr, wgpu::VertexFormat::Float32, 12, 1 } };
-        wgpu::VertexBufferLayout vb;
-        vb.stepMode = wgpu::VertexStepMode::Vertex;
-        vb.arrayStride = sizeof(render::ShadowVolumeVertex);
-        vb.attributeCount = 2;
-        vb.attributes = attrs;
-        wgpu::DepthStencilState ds;
-        ds.format = kDepth;
-        ds.depthWriteEnabled = wgpu::OptionalBool::False;
-        ds.depthCompare = wgpu::CompareFunction::Less;
-        ds.stencilFront = { wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, wgpu::StencilOperation::DecrementWrap, wgpu::StencilOperation::Keep };
-        ds.stencilBack = { wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, wgpu::StencilOperation::IncrementWrap, wgpu::StencilOperation::Keep };
-        pipe_shadow_vol_ = make_pipeline(sh_[SH_SHADOW_VOL_VS], "vs_volume", sh_[SH_SHADOW_VOL_FS], "fs_volume", pl_push_, &vb,
-            wgpu::PrimitiveTopology::TriangleList, kColor, 0, false, &ds, unclipped_depth_);
-        pipe_shadow_vol4_ = make_pipeline(sh_[SH_SHADOW_VOL_VS], "vs_volume", sh_[SH_SHADOW_VOL_FS], "fs_volume", pl_push_, &vb,
-            wgpu::PrimitiveTopology::TriangleList, kColor, 0, false, &ds, unclipped_depth_, 4);
-
-        wgpu::DepthStencilState cds;
-        cds.format = kDepth;
-        cds.depthWriteEnabled = wgpu::OptionalBool::False;
-        cds.depthCompare = wgpu::CompareFunction::Always;
-        cds.stencilFront = { wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Zero, wgpu::StencilOperation::Zero, wgpu::StencilOperation::Zero };
-        cds.stencilBack = cds.stencilFront;
-        pipe_shadow_comp_ = make_pipeline(sh_[SH_FULLSCREEN_VS], "vs_main", sh_[SH_SHADOW_COMP_FS], "fs_shadow", pl_push_, nullptr,
-            wgpu::PrimitiveTopology::TriangleList, kColor, 1, true, &cds);
-        pipe_shadow_comp4_ = make_pipeline(sh_[SH_FULLSCREEN_VS], "vs_main", sh_[SH_SHADOW_COMP_FS], "fs_shadow", pl_push_, nullptr,
-            wgpu::PrimitiveTopology::TriangleList, kColor, 1, true, &cds, false, 4);
-        // (the restore: the reflex shader as a plain copy; the scene's depth attachment is there, unused)
-        wgpu::DepthStencilState rds = scene_depth(false, false);
-        pipe_restore4_ = make_pipeline(sh_[SH_FULLSCREEN_VS], "vs_main", sh_[SH_POST_REFLEX], "fs_reflex", pl_ui_, nullptr,
-            wgpu::PrimitiveTopology::TriangleList, kColor, 0, true, &rds, false, 4);
-    }
-    auto fs_pipe = [&](int fs, const char* fs_entry, const wgpu::PipelineLayout& pl, uint8_t blend, wgpu::TextureFormat fmt = kColor) {
-        return make_pipeline(sh_[SH_FULLSCREEN_VS], "vs_main", sh_[fs], fs_entry, pl, nullptr, wgpu::PrimitiveTopology::TriangleList, fmt, blend, true, nullptr);
-    };
-    Create_Draw_Pipelines();
-    pipe_dof_coc_ = fs_pipe(SH_DOF_COC, "fs_coc_down", pl_dof_, 0);
-    pipe_dof_bokeh_ = fs_pipe(SH_DOF_BOKEH, "fs_bokeh", pl_dof_, 0);
-    pipe_dof_paint_ = fs_pipe(SH_DOF_PAINT, "fs_paint", pl_dof_, 1);
-    pipe_dof_comp_ = fs_pipe(SH_DOF_COMP, "fs_composite", pl_dof_, 0);
-    for (int i = 0; i < 3; i++) pipe_post_reflex_[i] = fs_pipe(SH_POST_REFLEX, "fs_reflex", pl_ui_, static_cast<uint8_t>(i + 1));
-    pipe_post_noise_ = fs_pipe(SH_POST_NOISE, "fs_noise", pl_ui_, 1);
-    pipe_post_invert_ = fs_pipe(SH_POST_INVERT, "fs_invert", pl_ui_, 1);
-    pipe_amb_down_ = fs_pipe(SH_AMB_DOWN, "fs_downsample", pl_ui_, 0);
-    pipe_amb_blur_ = fs_pipe(SH_AMB_BLUR, "fs_blur", pl_ui_, 0);
-    pipe_present_ = fs_pipe(SH_PRESENT_FS, "fs_main", pl_tex2_, 0, canvas_format_);
-    {
-        // WebGPU resolves only color. Keep the nearest depth for DoF.
-        static const char* kCode = R"(
-@group(0) @binding(0) var d: texture_depth_multisampled_2d;
-@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
-}
-@fragment fn fs_main(@builtin(position) p: vec4f) -> @builtin(frag_depth) f32 {
-    let pixel = vec2i(p.xy);
-    return max(max(textureLoad(d, pixel, 0), textureLoad(d, pixel, 1)),
-               max(textureLoad(d, pixel, 2), textureLoad(d, pixel, 3)));
-}
-)";
-        wgpu::ShaderModule m = shader(kCode, "depth_resolve");
-        wgpu::DepthStencilState ds;
-        ds.format = kDepth;
-        ds.depthWriteEnabled = wgpu::OptionalBool::True;
-        ds.depthCompare = wgpu::CompareFunction::Always;
-        wgpu::FragmentState fst;
-        fst.module = m;
-        fst.entryPoint = "fs_main";
-        fst.targetCount = 0;
-        wgpu::RenderPipelineDescriptor pd;
-        pd.vertex.module = m;
-        pd.vertex.entryPoint = "vs_main";
-        pd.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
-        pd.depthStencil = &ds;
-        pd.fragment = &fst;
-        pipe_depth_resolve_ = device_.CreateRenderPipeline(&pd);
-    }
-
     // Samplers: [16x AF, trilinear, bilinear, nearest][clamp u][clamp v], as vk_assets.cpp's.
     for (int f = 0; f < 4; f++) {
         for (int u = 0; u < 2; u++) {
@@ -651,7 +599,7 @@ bool Renderer::init(bool canvas_bgra, bool unclipped_depth)
     queue_.Submit(1, &cb);
     enc_ = nullptr;
 
-    ready_ = static_cast<bool>(pipe_present_) && static_cast<bool>(white_.view);
+    ready_ = static_cast<bool>(pl_tex2_) && static_cast<bool>(white_.view);
     ps2_log("[webgpu] renderer ready (canvas %s%s)", canvas_bgra ? "bgra8unorm" : "rgba8unorm",
         unclipped_depth_ ? ", unclipped shadow volumes" : "");
     return ready_;
@@ -1032,11 +980,12 @@ void Renderer::ambient_pass(const wgpu::TextureView& src, const host::RenderSett
     auto step = [&](const Target& dst, const wgpu::RenderPipeline& pipe, const wgpu::TextureView& v0, render::AmbientPush pc) {
         fullscreen(dst.view, kAmbW, kAmbH, false, pipe, tex_group(v0, linear_clamp_), &pc, sizeof pc);
     };
-    step(amb_down_, pipe_amb_down_, src, { { 1.0f / kAmbW, 1.0f / kAmbH }, 0.0f, 1.25f });
+    step(amb_down_, Fullscreen_Pipeline(SH_AMB_DOWN, pl_ui_), src, { { 1.0f / kAmbW, 1.0f / kAmbH }, 0.0f, 1.25f });
+    const auto& blur = Fullscreen_Pipeline(SH_AMB_BLUR, pl_ui_);
     for (int i = 0; i < 2; i++) {
         float rad = s.ambient_blur * (i == 0 ? 1.2f : 2.0f);
-        step(amb_ping_, pipe_amb_blur_, amb_down_.view, { { 1.0f / kAmbW, 0.0f }, rad, 0.0f });
-        step(amb_down_, pipe_amb_blur_, amb_ping_.view, { { 0.0f, 1.0f / kAmbH }, rad, 0.0f });
+        step(amb_ping_, blur, amb_down_.view, { { 1.0f / kAmbW, 0.0f }, rad, 0.0f });
+        step(amb_down_, blur, amb_ping_.view, { { 0.0f, 1.0f / kAmbH }, rad, 0.0f });
     }
 }
 
@@ -1051,11 +1000,16 @@ void Renderer::present_pass(const wgpu::TextureView& canvas, uint32_t cw, uint32
         static_cast<int32_t>(s.fixed_aspect_backdrop), s.ps2_anti_flicker ? 1.0f : 0.0f, s.ambient_brightness };
     const wgpu::TextureView views[2] = { src, amb_down_.view };
     const wgpu::Sampler samps[2] = { linear_clamp_, linear_clamp_ };
-    fullscreen(canvas, cw, ch, false, pipe_present_, tex_group_n(bgl_tex_[1], views, samps, 2), &pc, sizeof pc);
+    fullscreen(canvas, cw, ch, false, Fullscreen_Pipeline(SH_PRESENT_FS, pl_tex2_), tex_group_n(bgl_tex_[1], views, samps, 2), &pc, sizeof pc);
 }
 
 void Renderer::resolve_depth()
 {
+    if (!pipe_depth_resolve_) {
+        const auto depth = scene_depth(false, true);
+        pipe_depth_resolve_ = Make_Pipeline(SH_FULLSCREEN_VS, SH_DEPTH_RESOLVE, nullptr, 0, &depth);
+    }
+
     wgpu::RenderPassDepthStencilAttachment da;
     da.view = depth_1x_.view;
     da.depthLoadOp = wgpu::LoadOp::Clear;
@@ -1089,16 +1043,16 @@ void Renderer::dof_pass(const render::DofPush& pc)
         copy_scene_to(scene_copy_);
     }
     if (samples_ > 1) resolve_depth();
-    uint32_t hw = dof_coc_.w, hh = dof_coc_.h;
-    auto pass = [&](const Target& dst, uint32_t w, uint32_t h, const wgpu::RenderPipeline& pipe, const wgpu::TextureView& c0, const wgpu::TextureView& b2, bool load) {
-        const wgpu::TextureView views[3] = { c0, depth_only_view_, b2 };
+    auto pass = [&](const Target& dst, ShaderId shader, const wgpu::TextureView& color, const wgpu::TextureView& blur, bool load = false) {
+        const auto& pipeline = Fullscreen_Pipeline(shader, pl_dof_, shader == SH_DOF_PAINT);
+        const wgpu::TextureView views[3] = { color, depth_only_view_, blur };
         const wgpu::Sampler samps[3] = { linear_clamp_, nearest_clamp_, linear_clamp_ };
-        fullscreen(dst.view, w, h, load, pipe, tex_group_n(bgl_dof_, views, samps, 3), &pc, sizeof pc);
+        fullscreen(dst.view, dst.w, dst.h, load, pipeline, tex_group_n(bgl_dof_, views, samps, 3), &pc, sizeof pc);
     };
     const auto& source = painterly ? scene_color_.view : scene_copy_.view;
-    pass(dof_coc_, hw, hh, pipe_dof_coc_, source, source, false);
-    pass(dof_bokeh_, hw, hh, pipe_dof_bokeh_, dof_coc_.view, dof_coc_.view, false);
-    pass(scene_color_, scene_w_, scene_h_, painterly ? pipe_dof_paint_ : pipe_dof_comp_, painterly ? dof_bokeh_.view : source, dof_bokeh_.view, true);
+    pass(dof_coc_, SH_DOF_COC, source, source);
+    pass(dof_bokeh_, SH_DOF_BOKEH, dof_coc_.view, dof_coc_.view);
+    pass(scene_color_, painterly ? SH_DOF_PAINT : SH_DOF_COMP, painterly ? dof_bokeh_.view : source, dof_bokeh_.view, true);
 }
 
 void Renderer::post_fx_pass(const render::PostFxCmd& fx, int ps2_w, int ps2_h)
@@ -1110,7 +1064,8 @@ void Renderer::post_fx_pass(const render::PostFxCmd& fx, int ps2_w, int ps2_h)
     Rect sc = fx_scissor(fx.scissor, ps2_w, ps2_h, scene_w_, scene_h_);
     if (!sc.w || !sc.h) return;
     // SetReflex blends the last tick's picture: the feedback runs once a tick at any frame rate.
-    const bool feedback = fx.kind == PC_VK_POSTFX_REFLEX && fx.page != 0;
+    const bool reflex = fx.kind == PC_VK_POSTFX_REFLEX;
+    const bool feedback = reflex && fx.page != 0;
     if (feedback) {
         prev_scene_wanted_ = scene_frames_;
     }
@@ -1118,7 +1073,7 @@ void Renderer::post_fx_pass(const render::PostFxCmd& fx, int ps2_w, int ps2_h)
     if (!use_prev) {
         copy_scene_to(scene_copy_);
     }
-    const auto& pipe = fx.kind == PC_VK_POSTFX_REFLEX ? pipe_post_reflex_[render::Reflex_Blend(fx)] : pipe_post_invert_;
+    const auto& pipe = Fullscreen_Pipeline(reflex ? SH_POST_REFLEX : SH_POST_INVERT, pl_ui_, reflex ? 1 + render::Reflex_Blend(fx) : 1);
     const auto pc = render::Post_Parameters(fx);
     fullscreen(scene_color_.view, scene_w_, scene_h_, true, pipe, tex_group(use_prev ? prev_scene_.view : scene_copy_.view, linear_clamp_), &pc, sizeof pc, &sc);
 }
@@ -1135,7 +1090,7 @@ void Renderer::noise_batch(const render::RenderFrame& curr, size_t first, size_t
     rp.colorAttachments = &ca;
     wgpu::RenderPassEncoder p = enc_.BeginRenderPass(&rp);
     p.SetViewport(0, 0, static_cast<float>(scene_w_), static_cast<float>(scene_h_), 0, 1);
-    p.SetPipeline(pipe_post_noise_);
+    p.SetPipeline(Fullscreen_Pipeline(SH_POST_NOISE, pl_ui_, 1));
     p.SetBindGroup(0, tex_group(scene_copy_.view, linear_clamp_));
     // A new noise pattern each tick under the dynamic timestep; each frame drawn with it off.
     const float seed = static_cast<float>((ps2::timestep_dynamic_enabled() ? curr.tick_id : static_cast<uint32_t>(frame_counter_)) & 0xFFFFu);
@@ -1239,11 +1194,15 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
         in_scene = true;
         bound = {};
         if (restore) {
-            // (the picture back into the samples: the reflex shader as a copy, as vk_renderer.cpp's)
+            // Restore the resolved color into all four samples.
             render::PostPush pc { { 0.5f, 0.5f, 0.5f, 1.0f }, { 0.5f, 0.5f, 1.0f, 1.0f }, { 0.0f, 1.0f, 0.0f, 0.0f } };
             uint32_t off = push(&pc, sizeof pc);
             if (off != UINT32_MAX) {
                 pass_.SetScissorRect(0, 0, scene_w_, scene_h_);
+                if (!pipe_restore4_) {
+                    const auto depth = scene_depth(false, false);
+                    pipe_restore4_ = Make_Pipeline(SH_FULLSCREEN_VS, SH_POST_REFLEX, pl_ui_, 0, &depth, 4);
+                }
                 pass_.SetPipeline(pipe_restore4_);
                 pass_.SetBindGroup(0, tex_group(scene_copy_.view, nearest_clamp_));
                 pass_.SetBindGroup(1, push_group_, 1, &off);
@@ -1320,7 +1279,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
         }
         begin_scene(false);
         set_scissor(opt_sc ? fx_scissor(*opt_sc, curr.screen_w, curr.screen_h, scene_w_, scene_h_) : Rect { 0, 0, scene_w_, scene_h_ });
-        bind_pipe(pass_samples_ > 1 ? pipe_shadow_comp4_ : pipe_shadow_comp_);
+        bind_pipe(Shadow_Pipeline(true));
         const auto tint = render::Shadow_Tint(alpha, false);
         uint32_t off = push(&tint, sizeof(tint));
         if (off != UINT32_MAX) {
@@ -1341,7 +1300,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
         const auto state = render::Decode_Draw(mat);
         DrawUniforms uniforms {};
         uniforms.Mvp = mvp;
-        uniforms.LightNormal = mesh.light_normal;
+        render::light_rows(mesh.light_normal, uniforms.LightRows);
         uniforms.LightColor = mesh.light_color;
         std::copy_n(mesh.fog, 4, uniforms.FogParams);
         render::Unpack_RGB(mesh.fog_color, uniforms.FogColor);
@@ -1371,7 +1330,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
             pass_.SetBindGroup(0, skin ? skin->group : static_group_, 2, offs);
             bound.g0 = nullptr;
             if (bound.g1 != tg.Get()) { pass_.SetBindGroup(1, tg); bound.g1 = tg.Get(); }
-            bind_pipe(draw_pipelines_[pass_samples_ > 1][state.Blend][mat.Tests_Depth()][pzw].Mesh[skin != nullptr]);
+            bind_pipe(Draw_Pipeline(skin ? SkinnedMeshDraw : StaticMeshDraw, state.Blend, mat.Tests_Depth(), pzw));
             emit_geometry();
         };
         one_pass(flags, state.WriteDepth);
@@ -1401,7 +1360,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
         auto draw_ui = [&](const render::UiPush& p, bool pzw) {
             uint32_t off = push(&p, sizeof p);
             if (off == UINT32_MAX) return;
-            bind_pipe(draw_pipelines_[pass_samples_ > 1][state.Blend][z_test][pzw].Ui[dp.is_lines]);
+            bind_pipe(Draw_Pipeline(dp.is_lines ? LineDraw : UiDraw, state.Blend, z_test, pzw));
             pass_.SetBindGroup(1, push_group_, 1, &off);
             bound.g1 = nullptr;
             pass_.Draw(dp.vert_count, 1, 0, 0);
@@ -1509,7 +1468,7 @@ void Renderer::record_scene(const render::FramePair& pair, const host::RenderSet
             if (voff == UINT32_MAX || poff == UINT32_MAX) continue;
             begin_scene(false);
             set_scissor(map_scissor(sh.scissor, curr.screen_w, curr.screen_h, scene_w_, scene_h_));
-            bind_pipe(pass_samples_ > 1 ? pipe_shadow_vol4_ : pipe_shadow_vol_);
+            bind_pipe(Shadow_Pipeline(false));
             if (bound.g0 != empty_group_.Get()) { pass_.SetBindGroup(0, empty_group_); bound.g0 = empty_group_.Get(); }
             pass_.SetBindGroup(1, push_group_, 1, &poff);
             bound.g1 = nullptr;
@@ -1739,6 +1698,10 @@ void Renderer::frame(uint32_t cw, uint32_t ch, bool fixed_aspect, const uint32_t
     wgpu::CommandBuffer cb = enc_.Finish();
     queue_.Submit(1, &cb);
     enc_ = nullptr;
+    if (compiling_) {
+        EM_ASM({ postMessage({ compiling: false }); });
+        compiling_ = false;
+    }
 }
 
 } // namespace

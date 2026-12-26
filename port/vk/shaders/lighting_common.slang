@@ -80,6 +80,15 @@ uint Light_Mask(StructuredBuffer<LightingDynamic> data, uint3 slice, uint word)
     return data[0].lightMasks[slice.x + word] & data[0].lightMasks[slice.y + word] & data[0].lightMasks[slice.z + word];
 }
 
+uint Wave_Union(uint bits)
+{
+#ifdef IMOQ_NO_SUBGROUP
+    return bits;
+#else
+    return WaveActiveBitOr(bits);
+#endif
+}
+
 float Scene_Visibility(float4 fog, float distance)
 {
     return saturate(clamp(fog.z + distance * fog.w, fog.x, fog.y) / 255.0);

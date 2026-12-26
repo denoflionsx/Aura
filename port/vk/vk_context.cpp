@@ -1,4 +1,4 @@
-// Vulkan 1.2/1.3 instance, physical/logical device, VMA allocator, and pipeline cache.
+// Vulkan instance, device, allocator and pipeline cache.
 #include "vk/vk_context.h"
 
 #include "host/settings.h"
@@ -20,13 +20,6 @@
 namespace vk {
 
 namespace {
-
-// Phones with Vulkan 1.1 are common: the shaders are made for it there (CMakeLists.txt).
-#ifdef __ANDROID__
-constexpr uint32_t kLowest = VK_API_VERSION_1_1;
-#else
-constexpr uint32_t kLowest = VK_API_VERSION_1_2;
-#endif
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT,
     const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
@@ -70,8 +63,7 @@ bool Context::init(SDL_Window* window)
 
     bool selected = select_device(window);
 #if !defined(_WIN32)
-    // Turnip reads this preference during vkCreateInstance, before driver identification.
-    // Prefer sysmem at 1x MSAA on Turnip; keep the GMEM autotuner for transient MSAA.
+    // Turnip reads this at instance creation. Prefer sysmem at 1x.
     constexpr const char* option = "tu_autotune_algorithm";
     const char* tu_mode = std::getenv("IMOQ_TU_AUTOTUNE");
     const bool msaa_on = host::settings::get().msaa_samples > 1;
@@ -151,6 +143,10 @@ void Context::shutdown()
     physical_device_ = VK_NULL_HANDLE;
     has_memory_budget_ = false;
     modern_lighting_ = false;
+    fast_shaders_ = false;
+    dof_ = false;
+    depth_resolve_ = false;
+    create_render_pass_2_ = nullptr;
     msrtss_enabled_ = false;
     validation_enabled_ = false;
     driver_id_ = {};
@@ -158,7 +154,10 @@ void Context::shutdown()
 
 bool Context::create_instance(SDL_Window* window)
 {
-    api_version_ = std::clamp(volkGetInstanceVersion(), kLowest, uint32_t(VK_API_VERSION_1_3));
+    api_version_ = std::min(volkGetInstanceVersion(), uint32_t(VK_API_VERSION_1_3));
+    if (api_version_ < VK_API_VERSION_1_0) {
+        return false;
+    }
     api_version_ = VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(api_version_), 0);
 
     uint32_t ec = 0, lc = 0;
@@ -227,13 +226,12 @@ bool Context::select_device(SDL_Window* window)
         return false;
     }
 
-    bool driver_properties = false;
-    bool compute = false;
+    bool driver_properties = false, compute = false;
     int best_score = -1;
     for (VkPhysicalDevice device : devices) {
         VkPhysicalDeviceProperties props {};
         vkGetPhysicalDeviceProperties(device, &props);
-        if (props.apiVersion < kLowest) {
+        if (props.apiVersion < VK_API_VERSION_1_0) {
             continue;
         }
         const int score = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1 : 0;
@@ -275,59 +273,91 @@ bool Context::select_device(SDL_Window* window)
             }
         }
         if (selected != family_count) {
-            driver_properties = std::min(props.apiVersion, api_version_) >= VK_API_VERSION_1_2 || supports(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+            const uint32_t api = std::min(props.apiVersion, api_version_);
+            const bool core11 = api >= VK_API_VERSION_1_1;
+            const bool core12 = api >= VK_API_VERSION_1_2;
+            driver_properties = core12 || (core11 && supports(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME));
             best_score = score;
             physical_device_ = device;
             props_ = props;
             graphics_family_ = selected;
+            has_memory_budget_ = core11 && vkGetPhysicalDeviceMemoryProperties2 && supports(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+            depth_resolve_ = core12 || (core11 && supports(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME) && supports(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME));
+            msrtss_enabled_ = depth_resolve_ && Enabled("IMOQ_MSRTSS") && supports(VK_EXT_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_EXTENSION_NAME);
             compute = (families[selected].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
-            has_memory_budget_ = supports(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-            msrtss_enabled_ = Enabled("IMOQ_MSRTSS") && supports(VK_EXT_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_EXTENSION_NAME);
+            fast_shaders_ = core12 || (core11 && supports(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME));
         }
     }
     if (!physical_device_) {
-        ps2_log("[vk] no suitable Vulkan 1.%u+ GPU found", VK_API_VERSION_MINOR(kLowest));
+        ps2_log("[vk] no suitable Vulkan GPU found");
         return false;
     }
 
     api_version_ = std::min(api_version_, props_.apiVersion);
     VkPhysicalDeviceSubgroupProperties subgroup { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };
     VkPhysicalDeviceDriverProperties driver { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
-    if (driver_properties) {
-        subgroup.pNext = &driver;
+    if (api_version_ >= VK_API_VERSION_1_1 && vkGetPhysicalDeviceProperties2) {
+        subgroup.pNext = driver_properties ? &driver : nullptr;
+        VkPhysicalDeviceProperties2 properties { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &subgroup };
+        vkGetPhysicalDeviceProperties2(physical_device_, &properties);
     }
-    VkPhysicalDeviceProperties2 properties { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &subgroup };
-    vkGetPhysicalDeviceProperties2(physical_device_, &properties);
     driver_id_ = driver.driverID;
     gpu_name_ = props_.deviceName;
-
-    const auto supports = [&](VkFormat format, VkFormatFeatureFlags flags) {
-        VkFormatProperties info;
-        vkGetPhysicalDeviceFormatProperties(physical_device_, format, &info);
-        return (info.optimalTilingFeatures & flags) == flags;
-    };
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     constexpr auto operations = VK_SUBGROUP_FEATURE_ARITHMETIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT;
-    modern_lighting_ = compute && (subgroup.supportedStages & stages) == stages && (subgroup.supportedOperations & operations) == operations &&
-        props_.limits.maxPerStageDescriptorStorageBuffers >= kLightingStorageBuffers && props_.limits.maxPerStageDescriptorStorageImages >= kLightingStorageImages &&
-        supports(VK_FORMAT_R8_UNORM, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && supports(VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT);
+    fast_shaders_ = fast_shaders_ && (subgroup.supportedStages & stages) == stages && (subgroup.supportedOperations & operations) == operations;
+
+    const auto supports = [&](VkFormat format, VkFormatFeatureFlags flags, VkImageUsageFlags usage, VkImageType type = VK_IMAGE_TYPE_2D) {
+        VkFormatProperties info {};
+        vkGetPhysicalDeviceFormatProperties(physical_device_, format, &info);
+        return (info.optimalTilingFeatures & flags) == flags && Image_Properties(format, usage, type).sampleCounts;
+    };
 
     // Prefer D24S8 on Turnip to halve depth bandwidth and GMEM footprint.
     const char* ds_env = std::getenv("IMOQ_DEPTH_FORMAT");
     const bool force_d32 = ds_env && (std::strcmp(ds_env, "d32s8") == 0 || std::strcmp(ds_env, "D32S8") == 0);
     const bool force_d24 = ds_env && (std::strcmp(ds_env, "d24s8") == 0 || std::strcmp(ds_env, "D24S8") == 0);
     const bool prefer_d24 = force_d24 || (!force_d32 && driver_id_ == VK_DRIVER_ID_MESA_TURNIP);
-    constexpr auto depth = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
-    depth_stencil_format_ = prefer_d24 ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
-    if (!supports(depth_stencil_format_, depth)) {
-        depth_stencil_format_ = prefer_d24 ? VK_FORMAT_D32_SFLOAT_S8_UINT : VK_FORMAT_D24_UNORM_S8_UINT;
-        if (!supports(depth_stencil_format_, depth)) {
-            ps2_log("[vk] no sampleable depth/stencil format");
-            return false;
+    constexpr auto depth = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    constexpr auto sampled = VK_IMAGE_USAGE_SAMPLED_BIT;
+    constexpr auto color = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | sampled;
+    constexpr auto linear = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    VkFormat formats[] { VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM_S8_UINT };
+    if (prefer_d24) {
+        std::swap(formats[0], formats[1]);
+    }
+    depth_stencil_format_ = VK_FORMAT_UNDEFINED;
+    bool sampled_depth = false;
+    for (VkFormat format : formats) {
+        if (supports(format, 0, depth | sampled)) {
+            depth_stencil_format_ = format;
+            sampled_depth = true;
+            break;
+        }
+        if (depth_stencil_format_ == VK_FORMAT_UNDEFINED && supports(format, 0, depth)) {
+            depth_stencil_format_ = format;
         }
     }
-    constexpr auto hdr = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    hdr_color_format_ = supports(VK_FORMAT_B10G11R11_UFLOAT_PACK32, hdr) ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R16G16B16A16_SFLOAT;
+    if (depth_stencil_format_ == VK_FORMAT_UNDEFINED) {
+        ps2_log("[vk] no depth/stencil attachment format");
+        return false;
+    }
+    dof_ = sampled_depth && supports(VK_FORMAT_R16G16B16A16_SFLOAT, linear, color);
+    constexpr auto hdr = linear | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+    constexpr auto hdr_usage = color | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    hdr_color_format_ = supports(VK_FORMAT_B10G11R11_UFLOAT_PACK32, hdr, hdr_usage) ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 :
+        supports(VK_FORMAT_R16G16B16A16_SFLOAT, hdr, hdr_usage) ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+
+    constexpr auto probe = sampled | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    constexpr auto moments = probe | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    wide_probes_ = !supports(VK_FORMAT_R16G16_SFLOAT, linear, moments) || !supports(VK_FORMAT_R8_UNORM, linear, probe, VK_IMAGE_TYPE_3D);
+    const auto& limits = props_.limits;
+    modern_lighting_ = compute && dof_ && hdr_color_format_ != VK_FORMAT_R8G8B8A8_UNORM &&
+        std::min(limits.maxPerStageDescriptorStorageBuffers, limits.maxDescriptorSetStorageBuffers) >= kLightingStorageBuffers &&
+        std::min(limits.maxPerStageDescriptorStorageImages, limits.maxDescriptorSetStorageImages) >= kLightingStorageImages &&
+        supports(VK_FORMAT_D16_UNORM, 0, depth | sampled) && supports(VK_FORMAT_R32_SFLOAT, 0, color) &&
+        (!wide_probes_ || supports(VK_FORMAT_R16G16B16A16_SFLOAT, linear, moments)) && supports(VK_FORMAT_R8G8B8A8_UNORM, linear, probe, VK_IMAGE_TYPE_3D) &&
+        supports(VK_FORMAT_R16G16B16A16_SFLOAT, linear, probe, VK_IMAGE_TYPE_3D);
     return true;
 }
 
@@ -337,6 +367,7 @@ bool Context::create_device()
     if (surface_) {
         exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
+    const auto required = static_cast<uint32_t>(exts.size());
     if (has_memory_budget_) {
         exts.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     }
@@ -347,40 +378,61 @@ bool Context::create_device()
     };
     // Older lavapipe leaks both temporary MSAA attachments on every pass.
     const bool leaks_msaa = driver_id_ == VK_DRIVER_ID_MESA_LLVMPIPE && props_.driverVersion < VK_MAKE_API_VERSION(0, 25, 3, 0);
-    if (core12 && msrtss_enabled_ && !leaks_msaa) {
+    if (msrtss_enabled_ && vkGetPhysicalDeviceFeatures2 && !leaks_msaa) {
         available.pNext = &msrtss;
     }
-    VkPhysicalDeviceVulkan12Features supported { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, available.pNext };
-    if (core12) {
-        available.pNext = &supported;
+    VkPhysicalDeviceShaderFloat16Int8Features precision { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, available.pNext };
+    if (fast_shaders_ && vkGetPhysicalDeviceFeatures2) {
+        available.pNext = &precision;
     }
-    vkGetPhysicalDeviceFeatures2(physical_device_, &available);
+    if (available.pNext) {
+        vkGetPhysicalDeviceFeatures2(physical_device_, &available);
+    }
+    else {
+        vkGetPhysicalDeviceFeatures(physical_device_, &available.features);
+    }
     enabled_features_ = {};
     enabled_features_.samplerAnisotropy = available.features.samplerAnisotropy;
     enabled_features_.dualSrcBlend = available.features.dualSrcBlend;
     enabled_features_.depthClamp = available.features.depthClamp;
 
     msrtss_enabled_ = msrtss.multisampledRenderToSingleSampled;
-    modern_lighting_ &= supported.shaderFloat16 != 0;
+    fast_shaders_ = precision.shaderFloat16;
+    if (!core12 && depth_resolve_) {
+        exts.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        exts.push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+    }
+    if (!core12 && fast_shaders_) {
+        exts.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+    }
     if (msrtss_enabled_) {
         exts.push_back(VK_EXT_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_EXTENSION_NAME);
     }
 
-    VkPhysicalDeviceVulkan12Features enabled { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
-    enabled.shaderFloat16 = modern_lighting_;
-    enabled.scalarBlockLayout = supported.scalarBlockLayout;
-    if (msrtss_enabled_) {
-        enabled.pNext = &msrtss;
-    }
+    precision.shaderInt8 = VK_FALSE;
+    precision.pNext = msrtss_enabled_ ? &msrtss : nullptr;
     const float priority = 1.0f;
     VkDeviceQueueCreateInfo queue { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, graphics_family_, 1, &priority };
-    VkDeviceCreateInfo dci { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, core12 ? &enabled : nullptr, 0, 1, &queue, 0, nullptr,
+    VkDeviceCreateInfo dci { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, fast_shaders_ ? &precision : precision.pNext, 0, 1, &queue, 0, nullptr,
         static_cast<uint32_t>(exts.size()), exts.data(), &enabled_features_ };
-    if (VkResult res = vkCreateDevice(physical_device_, &dci, nullptr, &device_); res != VK_SUCCESS) {
+    VkResult res = vkCreateDevice(physical_device_, &dci, nullptr, &device_);
+    if (res != VK_SUCCESS && (dci.pNext || dci.enabledExtensionCount > required)) {
+        ps2_log("[vk] retrying device creation without optional features (%d)", static_cast<int>(res));
+        fast_shaders_ = msrtss_enabled_ = has_memory_budget_ = false;
+        depth_resolve_ = core12;
+        dci.pNext = nullptr;
+        dci.enabledExtensionCount = required;
+        res = vkCreateDevice(physical_device_, &dci, nullptr, &device_);
+    }
+    if (res != VK_SUCCESS) {
+        device_ = VK_NULL_HANDLE;
         ps2_log("[vk] vkCreateDevice failed (%d)", static_cast<int>(res));
         return false;
     }
     volkLoadDevice(device_);
+    if (depth_resolve_) {
+        create_render_pass_2_ = core12 ? vkCreateRenderPass2 : vkCreateRenderPass2KHR;
+    }
     vkGetDeviceQueue(device_, graphics_family_, 0, &graphics_queue_);
     return true;
 }
@@ -405,24 +457,33 @@ bool Context::create_allocator()
     return true;
 }
 
+bool Context::Create_Render_Pass_2(const VkRenderPassCreateInfo2& info, VkRenderPass& pass) const
+{
+    return create_render_pass_2_ && create_render_pass_2_(device_, &info, nullptr, &pass) == VK_SUCCESS;
+}
+
+VkImageFormatProperties Context::Image_Properties(VkFormat format, VkImageUsageFlags usage, VkImageType type) const
+{
+    VkImageFormatProperties image {};
+    if (vkGetPhysicalDeviceImageFormatProperties(physical_device_, format, type, VK_IMAGE_TILING_OPTIMAL, usage, 0, &image) != VK_SUCCESS) {
+        return {};
+    }
+    return image;
+}
+
 VkSampleCountFlags Context::Scene_Sample_Counts() const
 {
-    if (api_version_ < VK_API_VERSION_1_2) {
+    if (!create_render_pass_2_) {
         return VK_SAMPLE_COUNT_1_BIT;
     }
     const auto& limits = props_.limits;
     VkSampleCountFlags counts = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.framebufferStencilSampleCounts;
-    for (VkFormat format : { VK_FORMAT_R8G8B8A8_UNORM, hdr_color_format_, depth_stencil_format_ }) {
-        const auto attachment = format == depth_stencil_format_ ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-        VkImageFormatProperties image {};
-        if (vkGetPhysicalDeviceImageFormatProperties(
-            physical_device_, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, attachment | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, 0, &image
-        ) != VK_SUCCESS) {
-            return VK_SAMPLE_COUNT_1_BIT;
-        }
-        counts &= image.sampleCounts;
+    counts &= Image_Properties(depth_stencil_format_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT).sampleCounts;
+    counts &= Image_Properties(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).sampleCounts;
+    if (modern_lighting_) {
+        counts &= Image_Properties(hdr_color_format_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT).sampleCounts;
     }
-    return counts;
+    return VK_SAMPLE_COUNT_1_BIT | (counts & (VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT));
 }
 
 bool Context::submit_immediate(const std::function<void(VkCommandBuffer)>& fn)
@@ -475,15 +536,26 @@ void Context::load_pipeline_cache()
 {
     std::vector<char> data;
     if (std::ifstream f(std::filesystem::u8path(pipeline_cache_path()), std::ios::binary | std::ios::ate); f.is_open()) {
-        std::streamsize sz = f.tellg();
-        if (sz >= static_cast<std::streamsize>(sizeof(VkPipelineCacheHeaderVersionOne)) && sz <= 128 * 1024 * 1024) {
+        const std::streamsize sz = f.tellg();
+        VkPipelineCacheHeaderVersionOne header {};
+        f.seekg(0);
+        if (sz >= static_cast<std::streamsize>(sizeof(header)) && sz <= 128 * 1024 * 1024 && f.read(reinterpret_cast<char*>(&header), sizeof(header)) &&
+            header.headerSize == sizeof(header) && header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+            header.vendorID == props_.vendorID && header.deviceID == props_.deviceID && !std::memcmp(header.pipelineCacheUUID, props_.pipelineCacheUUID, VK_UUID_SIZE)) {
             data.resize(static_cast<size_t>(sz));
             f.seekg(0);
-            if (!f.read(data.data(), sz)) data.clear();
+            if (!f.read(data.data(), sz)) {
+                data.clear();
+            }
         }
     }
     VkPipelineCacheCreateInfo ci { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, nullptr, 0, data.size(), data.empty() ? nullptr : data.data() };
-    vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_);
+    if (vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_) != VK_SUCCESS) {
+        ci = { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+        if (data.empty() || vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_) != VK_SUCCESS) {
+            pipeline_cache_ = VK_NULL_HANDLE;
+        }
+    }
 }
 
 void Context::save_pipeline_cache() const

@@ -13,12 +13,10 @@
 #include "vk_shaders.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <chrono>
-#include <thread>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <vector>
 
 namespace vk {
@@ -73,7 +71,8 @@ void Write_Mesh_Set(VkDevice device, VkDescriptorSet set, const VkDescriptorBuff
     const VkWriteDescriptorSet writes[] {
         { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, buffers },
         { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, nullptr, buffers + 1 },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, buffers + 2 },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, buffers + 2 },
+        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, buffers + 3 },
         { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 4, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, buffers + 4 }
     };
     vkUpdateDescriptorSets(device, std::size(writes), writes, 0, nullptr);
@@ -141,14 +140,8 @@ bool Renderer::init(SDL_Window* window, uint32_t window_w, uint32_t window_h)
     ssbo_align_ = std::max<VkDeviceSize>(64, ctx_.properties().limits.minStorageBufferOffsetAlignment);
 
     requested_scene_ = {};
-    sample_counts_ = ctx_.Scene_Sample_Counts();
-    const bool ready = create_descriptor_layouts_and_pools() && create_render_passes()
-        && (headless_ || create_ambient_resources()) && create_pipelines() && Prepare_Pipelines(window);
-    for (auto& module : shaders_) {
-        vkDestroyShaderModule(ctx_.device(), module, nullptr);
-        module = VK_NULL_HANDLE;
-    }
-    if (!ready) {
+    caps_ = { ctx_.has_modern_lighting_caps(), ctx_.has_dof(), ctx_.Scene_Sample_Counts(), ctx_.has_anisotropy(), !headless_ };
+    if (!create_descriptor_layouts_and_pools() || !create_render_passes() || !Create_Pipeline_Layouts()) {
         shutdown();
         return false;
     }
@@ -157,13 +150,11 @@ bool Renderer::init(SDL_Window* window, uint32_t window_w, uint32_t window_h)
         [this](VkImageView v) { erase_tex_sets(v); },
         [this](VkBuffer b) { erase_skinned_sets(b); });
 
-    host::settings::Set_Lighting_Default(ctx_.driver_id() == VK_DRIVER_ID_MESA_TURNIP ? host::LightingQuality::Low : host::LightingQuality::High);
-    if (headless_) {
-        ctx_.save_pipeline_cache();
-    }
-    else {
-        Ensure_Window_Targets(host::settings::get(), false);
-    }
+    const uint32_t vendor = ctx_.properties().vendorID;
+    // Qualcomm, Arm, Imagination and Samsung, including Windows on Arm.
+    const bool mobile = vendor == 0x5143 || vendor == 0x13B5 || vendor == 0x1010 || vendor == 0x144D || ctx_.driver_id() == VK_DRIVER_ID_MESA_TURNIP;
+    host::settings::Set_Lighting_Default(mobile ? host::LightingQuality::Low : host::LightingQuality::High);
+    host::settings::Set_Graphics_Caps(caps_);
     stats_.gpu_name = ctx_.gpu_name();
     initialized_ = true;
     if (headless_) ps2_log("[vk] native Vulkan renderer ready (headless offscreen)");
@@ -177,6 +168,14 @@ void Renderer::shutdown()
     VkDevice dev = ctx_.device();
     vkDeviceWaitIdle(dev);
 
+    if (initialized_) {
+        ctx_.save_pipeline_cache();
+        host::settings::Set_Graphics_Caps({});
+    }
+    for (auto& module : shaders_) {
+        vkDestroyShaderModule(dev, module, nullptr);
+        module = VK_NULL_HANDLE;
+    }
     assets_.set_destroy_callbacks({}, {});
     Destroy_Lighting();
     lighting_quality_ = 0;
@@ -200,16 +199,17 @@ void Renderer::shutdown()
     }
     draw_pipelines_.clear();
     for (auto& pass : passes_) {
+        release(vkDestroyPipeline, pass.Restore);
         release(vkDestroyPipeline, pass.ShadowVolume);
         release(vkDestroyPipeline, pass.ShadowComposite);
         for (auto& pipe : pass.Reflex) {
             release(vkDestroyPipeline, pipe);
         }
+        release(vkDestroyRenderPass, pass.ClearDepth);
         release(vkDestroyRenderPass, pass.Clear);
         release(vkDestroyRenderPass, pass.Load);
         release(vkDestroyRenderPass, pass.Single);
     }
-    release(vkDestroyRenderPass, rp_menu_3d_clear_depth_);
     for (auto& pipe : post_pipelines_) {
         release(vkDestroyPipeline, pipe);
     }
@@ -305,9 +305,12 @@ bool Renderer::create_descriptor_layouts_and_pools()
         composite[index] = { index, sampler, 1, fragment };
     }
     composite[7] = { 7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, fragment };
-    if (!layout(set_layout_mesh_ubo_, mesh) || !layout(lighting_layout_, lighting) || !layout(set_layout_grass_draw_, grass) ||
-        !layout(set_layout_bloom_, bloom) || !layout(set_layout_uber_, composite)) {
+    if (!layout(set_layout_mesh_ubo_, mesh)) {
         return false;
+    }
+    if (caps_.ModernLighting && (!layout(lighting_layout_, lighting) || !layout(set_layout_grass_draw_, grass)
+        || !layout(set_layout_bloom_, bloom) || !layout(set_layout_uber_, composite))) {
+        Disable(caps_.ModernLighting, "lighting descriptors");
     }
     for (uint32_t index = 0; index < std::size(set_layout_tex_); ++index) {
         if (!layout(set_layout_tex_[index], composite, index + 1)) {
@@ -367,12 +370,31 @@ bool Renderer::create_render_passes()
 {
     const VkFormat hdr = ctx_.hdr_color_format();
     if (!Create_Color_Pass(rp_post_1x_, VK_FORMAT_R8G8B8A8_UNORM) ||
-        !Create_Color_Pass(rp_post_1x_blend_, VK_FORMAT_R8G8B8A8_UNORM, VK_ATTACHMENT_LOAD_OP_LOAD) ||
-        !Create_Color_Pass(rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT) ||
-        !Create_Color_Pass(rp_bloom_down_, hdr) || !Create_Color_Pass(rp_bloom_up_, hdr, VK_ATTACHMENT_LOAD_OP_LOAD)) {
+        !Create_Color_Pass(rp_post_1x_blend_, VK_FORMAT_R8G8B8A8_UNORM, VK_ATTACHMENT_LOAD_OP_LOAD)) {
         return false;
     }
-
+    if ((caps_.DepthOfField || caps_.ModernLighting) && !Create_Color_Pass(rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT)) {
+        Disable(caps_.DepthOfField, "depth of field");
+        Disable(caps_.ModernLighting, "HDR filters");
+    }
+    for (unsigned index = 0; index < UberUi; ++index) {
+        auto& pass = passes_[index];
+        if (!(caps_.SampleCounts & pass.Samples) || (pass.Hdr && !caps_.ModernLighting) || Create_Scene_Pass(pass)) {
+            continue;
+        }
+        if (pass.Samples != VK_SAMPLE_COUNT_1_BIT) {
+            caps_.SampleCounts &= ~pass.Samples;
+        }
+        else if (pass.Hdr) {
+            Disable(caps_.ModernLighting, "HDR pass");
+        }
+        else {
+            return false;
+        }
+    }
+    if (!caps_.ModernLighting) {
+        return true;
+    }
     // Keep the composite and UI in one tile pass.
     VkAttachmentReference ref { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkAttachmentDescription ucol { 0, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
@@ -391,7 +413,11 @@ bool Renderer::create_render_passes()
           VK_DEPENDENCY_BY_REGION_BIT }
     };
     VkRenderPassCreateInfo uci { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, nullptr, 0, 1, &ucol, 2, usubs, 2, udeps };
-    return vkCreateRenderPass(ctx_.device(), &uci, nullptr, &passes_[UberUi].Clear) == VK_SUCCESS;
+    if (!Create_Color_Pass(rp_bloom_down_, hdr) || !Create_Color_Pass(rp_bloom_up_, hdr, VK_ATTACHMENT_LOAD_OP_LOAD)
+        || vkCreateRenderPass(ctx_.device(), &uci, nullptr, &passes_[UberUi].Clear) != VK_SUCCESS) {
+        Disable(caps_.ModernLighting, "lighting passes");
+    }
+    return true;
 }
 
 bool Renderer::create_target(RenderTarget& rt, uint32_t w, uint32_t h, VkFormat fmt,
@@ -407,15 +433,9 @@ bool Renderer::create_target(RenderTarget& rt, uint32_t w, uint32_t h, VkFormat 
     image.samples = samples;
     image.usage = usage;
     VmaAllocationCreateInfo allocation {};
-    const bool transient = (usage & VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT) != 0u;
-    allocation.usage = transient ? VMA_MEMORY_USAGE_GPU_LAZILY_ALLOCATED : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    allocation.flags = transient ? 0u : VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+    allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    allocation.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
     VkResult res = vmaCreateImage(ctx_.allocator(), &image, &allocation, &rt.image, &rt.alloc, nullptr);
-    if (res != VK_SUCCESS && transient) {
-        allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        allocation.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
-        res = vmaCreateImage(ctx_.allocator(), &image, &allocation, &rt.image, &rt.alloc, nullptr);
-    }
     if (res != VK_SUCCESS) {
         return false;
     }
@@ -469,27 +489,19 @@ bool Renderer::create_fb(VkRenderPass rp, const VkImageView* views, uint32_t cou
     return vkCreateFramebuffer(ctx_.device(), &ci, nullptr, &out) == VK_SUCCESS;
 }
 
-bool Renderer::Create_Reflex_Pipelines(ReflexPipelines& pipelines, ReflexSpace space, VkRenderPass pass, VkSampleCountFlagBits samples)
-{
-    VkPipelineDepthStencilStateCreateInfo depth { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-    for (uint8_t index = 0; index < std::size(pipelines); ++index) {
-        if (!Create_Fullscreen_Pipeline(SH_POST_REFLEX, pl_post_, pass, index + 1, pipelines[index], space, samples, &depth)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool Renderer::Create_Fullscreen_Pipeline(
     ShaderId shader, VkPipelineLayout layout, VkRenderPass pass, uint8_t blend, VkPipeline& pipeline,
     uint32_t flags, VkSampleCountFlagBits samples, const VkPipelineDepthStencilStateCreateInfo* depth
 )
 {
+    if (pipeline) {
+        return true;
+    }
     const VkSpecializationMapEntry entry { 0, 0, sizeof(flags) };
     const VkSpecializationInfo spec { 1, &entry, sizeof(flags), &flags };
     VkPipelineShaderStageCreateInfo st[2] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[SH_FULLSCREEN_VS], "main", nullptr },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[shader], "main", flags ? &spec : nullptr },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, Shader(SH_FULLSCREEN_VS), "main", nullptr },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, Shader(shader), "main", flags ? &spec : nullptr },
     };
     VkPipelineVertexInputStateCreateInfo vi { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     const auto raster = Rasterization();
@@ -500,7 +512,7 @@ bool Renderer::Create_Fullscreen_Pipeline(
         VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, st, &vi, &kTriangles, nullptr, &kViewport, &raster, &ms,
         depth, &cb, &kDynamicViewport, layout, pass
     };
-    return vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipeline) == VK_SUCCESS;
+    return Compile(pipeline, pci);
 }
 
 void Renderer::destroy_scene_targets()
@@ -508,8 +520,8 @@ void Renderer::destroy_scene_targets()
     if (!ctx_.valid()) return;
     VkDevice dev = ctx_.device();
     Destroy_Lighting_Targets();
-    for (auto* framebuffer : { &fb_scene_, &fb_scene_1x_, &fb_scene_hdr_, &fb_scene_hdr_1x_,
-            &fb_scene_hdr_color_1x_, &fb_ldr_1x_depth_, &fb_uber_ui_, &fb_dof_copy_ }) {
+    for (auto* framebuffer : { &fb_scene_, &fb_scene_1x_, &fb_scene_hdr_,
+            &fb_scene_hdr_color_1x_, &fb_uber_ui_, &fb_dof_copy_ }) {
         Destroy_Framebuffer(*framebuffer);
     }
     for (auto& target : bloom_rt_) {
@@ -529,18 +541,21 @@ void Renderer::destroy_scene_targets()
     prev_scene_valid_ = tick_scene_kept_ = false;
 }
 
-void Renderer::Destroy_Picture_Targets()
+void Renderer::Destroy_Picture_Targets(bool keep_color)
 {
-    Destroy_Framebuffer(fb_map_);
-    Destroy_Framebuffer(fb_heads_);
-    destroy_target(map_depth_);
-    destroy_target(heads_depth_);
-    destroy_target(map_color_1x_);
-    destroy_target(heads_color_1x_);
+    for (auto* picture : { &map_, &heads_ }) {
+        Destroy_Framebuffer(picture->Color.framebuffer);
+        destroy_target(picture->Depth);
+        destroy_target(picture->Multisample);
+        destroy_target(picture->Resolve);
+        if (!keep_color) {
+            destroy_target(picture->Color);
+        }
+    }
     heads_kept_ = false;
 }
 
-bool Renderer::Ensure_Window_Targets(const host::RenderSettings& settings, bool fixed_aspect)
+bool Renderer::Ensure_Window_Targets(host::RenderSettings& settings, bool fixed_aspect)
 {
     VkExtent2D swap_ext = swapchain_.extent();
     float rect[4];
@@ -551,20 +566,15 @@ bool Renderer::Ensure_Window_Targets(const host::RenderSettings& settings, bool 
     const auto max_width = std::min({ limits.maxImageDimension2D, limits.maxFramebufferWidth, limits.maxViewportDimensions[0] });
     const auto max_height = std::min({ limits.maxImageDimension2D, limits.maxFramebufferHeight, limits.maxViewportDimensions[1] });
     const auto [rw, rh] = host::settings::Render_Size(settings, width, height, max_width, max_height);
-    if (!Ensure_Scene_Targets(rw, rh, settings.msaa_samples)) {
-        return false;
-    }
-    Configure_Lighting(settings);
-    return true;
+    return Ensure_Scene_Targets(rw, rh, settings);
 }
 
-bool Renderer::Ensure_Scene_Targets(uint32_t w, uint32_t h, int msaa_samples)
+bool Renderer::Ensure_Scene_Targets(uint32_t w, uint32_t h, host::RenderSettings& settings)
 {
-    auto samples = msaa_samples >= 4 ? VK_SAMPLE_COUNT_4_BIT : msaa_samples >= 2 ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
-    while (!(sample_counts_ & samples) && samples != VK_SAMPLE_COUNT_1_BIT) {
-        samples = static_cast<VkSampleCountFlagBits>(samples >> 1);
-    }
-    if (requested_scene_.width == w && requested_scene_.height == h && scene_samples_ == samples) {
+    const auto samples = static_cast<VkSampleCountFlagBits>(caps_.Samples(settings.msaa_samples));
+    const bool modern = caps_.ModernLighting && settings.modern_lighting;
+    const bool dof = caps_.DepthOfField && settings.dof_mode != host::DofMode::Off;
+    if (requested_scene_.width == w && requested_scene_.height == h && scene_samples_ == samples && scene_modern_ == modern && scene_dof_ == dof) {
         return fb_scene_ != VK_NULL_HANDLE;
     }
     if (!w || !h || vkDeviceWaitIdle(ctx_.device()) != VK_SUCCESS) {
@@ -573,6 +583,11 @@ bool Renderer::Ensure_Scene_Targets(uint32_t w, uint32_t h, int msaa_samples)
 
     destroy_scene_targets();
     requested_scene_ = { w, h };
+    if (scene_samples_ != samples) {
+        Destroy_Picture_Targets(true);
+    }
+    scene_modern_ = modern;
+    scene_dof_ = dof;
     scene_samples_ = samples;
     scene_ldr_ = samples == VK_SAMPLE_COUNT_4_BIT ? Ldr4x : samples == VK_SAMPLE_COUNT_2_BIT ? Ldr2x : Ldr1x;
     scene_hdr_ = samples == VK_SAMPLE_COUNT_4_BIT ? Hdr4x : samples == VK_SAMPLE_COUNT_2_BIT ? Hdr2x : Hdr1x;
@@ -582,6 +597,20 @@ bool Renderer::Ensure_Scene_Targets(uint32_t w, uint32_t h, int msaa_samples)
     }
     destroy_scene_targets();
     ps2_log("[vk] failed to create %ux%u scene targets (%ux MSAA)", w, h, static_cast<unsigned>(samples));
+    if (samples != VK_SAMPLE_COUNT_1_BIT || modern || dof) {
+        if (samples != VK_SAMPLE_COUNT_1_BIT) {
+            caps_.SampleCounts &= ~samples;
+            host::settings::Set_Graphics_Caps(caps_);
+        }
+        else if (modern) {
+            Disable(caps_.ModernLighting, "lighting targets");
+        }
+        else {
+            Disable(caps_.DepthOfField, "depth of field targets");
+        }
+        settings = host::settings::get();
+        return Ensure_Scene_Targets(w, h, settings);
+    }
     if (!headless_ && w > 1 && h > 1) {
         if (Create_Scene_Targets(w / 2, h / 2, samples)) {
             ps2_log("[vk] using %ux%u until render settings change", scene_w_, scene_h_);
@@ -599,51 +628,55 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     scene_w_ = w;
     scene_h_ = h;
     scene_drawn_ = false;
-    const bool msaa = (samples != VK_SAMPLE_COUNT_1_BIT);
+    const bool msaa = samples != VK_SAMPLE_COUNT_1_BIT;
     const bool use_msrtss = msaa && ctx_.has_msrtss();
     const bool explicit_msaa = msaa && !use_msrtss;
     const VkFormat ds_fmt = ctx_.depth_stencil_format();
     const VkFormat hdr_fmt = ctx_.hdr_color_format();
     constexpr VkImageUsageFlags kColSamp = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    constexpr VkImageUsageFlags kTransientCol = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-    constexpr VkImageUsageFlags kTransientDs = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+    const bool sample_depth = scene_dof_ || scene_modern_;
+    const VkImageUsageFlags depth_usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (sample_depth ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
     const VkImageCreateFlags msrtss_flags = use_msrtss ? VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT : 0u;
 
-    if (!create_target(scene_color_1x_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 1, msrtss_flags)
-        || !create_target(scene_color_copy_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(scene_hdr_1x_, w, h, hdr_fmt, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, 1, msrtss_flags)
-        || !create_target(scene_hdr_copy_, w, h, hdr_fmt, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(prev_scene_color_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(tick_scene_color_, w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
-            kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(scene_depth_, w, h, ds_fmt, explicit_msaa ? samples : VK_SAMPLE_COUNT_1_BIT,
-            explicit_msaa ? kTransientDs : (VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT),
-            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 1, explicit_msaa ? 0u : msrtss_flags)) return false;
-
-    if (explicit_msaa && (!create_target(scene_color_msaa_, w, h, VK_FORMAT_R8G8B8A8_UNORM, samples, kTransientCol, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(scene_hdr_msaa_, w, h, hdr_fmt, samples, kTransientCol, VK_IMAGE_ASPECT_COLOR_BIT)
-        || !create_target(scene_depth_1x_, w, h, ds_fmt, VK_SAMPLE_COUNT_1_BIT,
-            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) return false;
-
-    const RenderTarget& depth_1x = explicit_msaa ? scene_depth_1x_ : scene_depth_;
+    constexpr auto single = VK_SAMPLE_COUNT_1_BIT;
+    constexpr auto color = VK_IMAGE_ASPECT_COLOR_BIT;
+    constexpr auto depth = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    constexpr auto copy_usage = kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    constexpr auto rgba = VK_FORMAT_R8G8B8A8_UNORM;
+    if (!create_target(scene_color_1x_, w, h, rgba, single, copy_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, color, 1, msrtss_flags)
+        || !create_target(scene_color_copy_, w, h, rgba, single, copy_usage, color)
+        || !create_target(prev_scene_color_, w, h, rgba, single, copy_usage, color)
+        || !create_target(tick_scene_color_, w, h, rgba, single, copy_usage, color)) {
+        return false;
+    }
+    if (scene_modern_ && (!create_target(scene_hdr_1x_, w, h, hdr_fmt, single, kColSamp | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, color, 1, msrtss_flags)
+        || !create_target(scene_hdr_copy_, w, h, hdr_fmt, single, copy_usage, color))) {
+        return false;
+    }
+    if (explicit_msaa && (!create_target(scene_color_msaa_, w, h, rgba, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, color)
+        || (scene_modern_ && !create_target(scene_hdr_msaa_, w, h, hdr_fmt, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, color))
+        || !create_target(scene_depth_, w, h, ds_fmt, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depth))) {
+        return false;
+    }
+    auto& depth_1x = explicit_msaa ? scene_depth_1x_ : scene_depth_;
+    if (!create_target(depth_1x, w, h, ds_fmt, single, depth_usage, depth, 1, msrtss_flags)) {
+        return false;
+    }
     VkImageViewCreateInfo dvci { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0,
         depth_1x.image, VK_IMAGE_VIEW_TYPE_2D, ds_fmt, {}, { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 } };
     VkImageViewCreateInfo svci { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0,
         depth_1x.image, VK_IMAGE_VIEW_TYPE_2D, ds_fmt, {}, { VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1 } };
-    if (vkCreateImageView(dev, &dvci, nullptr, &scene_depth_only_view_) != VK_SUCCESS
-        || vkCreateImageView(dev, &svci, nullptr, &scene_stencil_only_view_) != VK_SUCCESS) return false;
-
-    if (!Create_Filter_Target(post_scratch_, hw, hh, rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT)
-        || !Create_Filter_Target(dof_bokeh_rt_, hw, hh, rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT)) {
+    if (sample_depth && (vkCreateImageView(dev, &dvci, nullptr, &scene_depth_only_view_) != VK_SUCCESS
+        || !Create_Filter_Target(post_scratch_, hw, hh, rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT))) {
         return false;
     }
-    for (uint32_t mip = 0; mip < kBloomMips; ++mip) {
+    if (scene_modern_ && vkCreateImageView(dev, &svci, nullptr, &scene_stencil_only_view_) != VK_SUCCESS) {
+        return false;
+    }
+    if (scene_dof_ && !Create_Filter_Target(dof_bokeh_rt_, hw, hh, rp_rgba16f_, VK_FORMAT_R16G16B16A16_SFLOAT)) {
+        return false;
+    }
+    for (uint32_t mip = 0; scene_modern_ && mip < kBloomMips; ++mip) {
         const uint32_t width = std::max(1u, w >> (mip + 1));
         const uint32_t height = std::max(1u, h >> (mip + 1));
         if (!Create_Filter_Target(bloom_rt_[mip], width, height, rp_bloom_down_, hdr_fmt)) {
@@ -655,33 +688,35 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
     constexpr VkAccessFlags writes = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     VkImageView scene_views[4] = { explicit_msaa ? scene_color_msaa_.view : scene_color_1x_.view, scene_depth_.view, scene_color_1x_.view, scene_depth_1x_.view };
     VkImageView hdr_views[4] = { explicit_msaa ? scene_hdr_msaa_.view : scene_hdr_1x_.view, scene_depth_.view, scene_hdr_1x_.view, scene_depth_1x_.view };
-    VkImageView hdr_1x_views[2] = { scene_hdr_1x_.view, depth_1x.view };
-    VkImageView ldr_1x_views[2] = { scene_color_1x_.view, depth_1x.view };
-    if (!create_fb(passes_[scene_ldr_].Clear, scene_views, explicit_msaa ? 4u : 2u, w, h, fb_scene_)
-        || !create_fb(passes_[scene_hdr_].Clear, hdr_views, explicit_msaa ? 4u : 2u, w, h, fb_scene_hdr_)
-        || !create_fb(passes_[Hdr1x].Load, hdr_1x_views, 2u, w, h, fb_scene_hdr_1x_)
+    if (scene_modern_ && (!create_fb(passes_[scene_hdr_].Clear, hdr_views, explicit_msaa ? 4u : 2u, w, h, fb_scene_hdr_)
         || !create_fb(rp_bloom_up_, &scene_hdr_1x_.view, 1u, w, h, fb_scene_hdr_color_1x_)
-        || !create_fb(passes_[Ldr1x].Load, ldr_1x_views, 2u, w, h, fb_ldr_1x_depth_)
-        || !create_fb(passes_[UberUi].Clear, &scene_color_1x_.view, 1u, w, h, fb_uber_ui_)
+        || !create_fb(passes_[UberUi].Clear, &scene_color_1x_.view, 1u, w, h, fb_uber_ui_))) {
+        return false;
+    }
+    if (!create_fb(passes_[scene_ldr_].Clear, scene_views, explicit_msaa ? 4u : 2u, w, h, fb_scene_)
         || !create_fb(rp_post_1x_, &scene_color_1x_.view, 1, w, h, fb_scene_1x_)
         || !create_fb(rp_post_1x_, &scene_color_copy_.view, 1, w, h, fb_dof_copy_)) {
         return false;
     }
 
-    const bool first = !fb_map_;
-    auto create_picture = [&](uint32_t width, uint32_t height, RenderTarget& color, RenderTarget& depth, VkFramebuffer& framebuffer) {
-        constexpr auto aspects = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    // ImGui retains the sampled color views across resolution and MSAA changes.
+    const bool first = !map_.Color.image;
+    const bool rebuild_pictures = !map_.Color.framebuffer;
+    const auto create_picture = [&](Picture& picture, uint32_t width, uint32_t height) {
         constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        constexpr auto format = VK_FORMAT_R8G8B8A8_UNORM;
-        if (!create_target(depth, width, height, ds_fmt, VK_SAMPLE_COUNT_1_BIT, usage, aspects)
-            || !create_target(color, width, height, format, VK_SAMPLE_COUNT_1_BIT, kColSamp | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)) {
+        const VkImageCreateFlags flags = ctx_.has_msrtss() ? VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT : 0u;
+        if (!create_target(picture.Depth, width, height, ds_fmt, explicit_msaa ? samples : single, usage, depth, 1, msrtss_flags)
+            || (first && !create_target(picture.Color, width, height, rgba, single, copy_usage, color, 1, flags))) {
             return false;
         }
-        VkImageView views[2] = { color.view, depth.view };
-        return create_fb(passes_[Ldr1x].Clear, views, 2u, width, height, framebuffer);
+        if (explicit_msaa && (!create_target(picture.Multisample, width, height, rgba, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, color)
+            || !create_target(picture.Resolve, width, height, ds_fmt, single, usage, depth))) {
+            return false;
+        }
+        VkImageView views[] = { explicit_msaa ? picture.Multisample.view : picture.Color.view, picture.Depth.view, picture.Color.view, picture.Resolve.view };
+        return create_fb(passes_[scene_ldr_].Clear, views, explicit_msaa ? 4u : 2u, width, height, picture.Color.framebuffer);
     };
-    const bool ready = !first || (create_picture(kMapSize, kMapSize, map_color_1x_, map_depth_, fb_map_)
-        && create_picture(kHeadSize * kHeadSlots, kHeadSize, heads_color_1x_, heads_depth_, fb_heads_));
+    const bool ready = !rebuild_pictures || (create_picture(map_, kMapSize, kMapSize) && create_picture(heads_, kHeadSize * kHeadSlots, kHeadSize));
     if (!ready || !ctx_.submit_immediate([&](VkCommandBuffer command) {
         auto clear = [&](VkImage image, float alpha) {
             VkClearColorValue black {{ 0, 0, 0, alpha }};
@@ -691,19 +726,30 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
             transition_color(command, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         };
         clear(scene_color_copy_.image, 1);
-        clear(scene_hdr_copy_.image, 1);
+        if (scene_modern_) {
+            clear(scene_hdr_copy_.image, 1);
+        }
         clear(prev_scene_color_.image, 1);
         clear(tick_scene_color_.image, 1);
         if (first) {
-            clear(map_color_1x_.image, 0);
-            clear(heads_color_1x_.image, 0);
+            clear(map_.Color.image, 0);
+            clear(heads_.Color.image, 0);
         }
-        transition_image(command, depth_1x.image, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
-            VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, stages, 0, writes);
+        if (explicit_msaa) {
+            // Depth resolves run at color output, outside the normal depth layout transitions.
+            auto prepare_depth = [&](VkImage image) {
+                transition_image(command, image, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, stages, 0, writes);
+            };
+            prepare_depth(depth_1x.image);
+            if (rebuild_pictures) {
+                prepare_depth(map_.Resolve.image);
+                prepare_depth(heads_.Resolve.image);
+            }
+            transition_color(command, scene_color_msaa_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        }
     })) {
-        if (first) {
-            Destroy_Picture_Targets();
-        }
+        Destroy_Picture_Targets(!first);
         return false;
     }
     return true;
@@ -744,7 +790,7 @@ bool Renderer::Create_Scene_Pass(ScenePass& pass)
         const auto initial_color = color_load == load ? color_layout : VK_IMAGE_LAYOUT_UNDEFINED;
         const auto initial_depth = depth_load == load ? depth_layout : VK_IMAGE_LAYOUT_UNDEFINED;
         if (!msaa) {
-            // Vulkan 1.1 devices can use this path without RenderPass2.
+            // Vulkan 1.0 has no RenderPass2.
             const VkAttachmentDescription attachments[] = {
                 { 0, color, samples, color_load, store, discard_load, discard_store, initial_color, color_layout },
                 { 0, depth, samples, depth_load, depth_store, depth_load, depth_store, initial_depth, depth_layout }
@@ -764,8 +810,8 @@ bool Renderer::Create_Scene_Pass(ScenePass& pass)
         const bool keep_depth = ctx_.driver_id() == VK_DRIVER_ID_NVIDIA_PROPRIETARY && depth == VK_FORMAT_D32_SFLOAT_S8_UINT;
         const auto resolved_depth_load = explicit_msaa ? discard_load : depth_load;
         const VkAttachmentDescription2 attachments[] = {
-            { description, nullptr, 0, color, samples, clear, discard_store, discard_load, discard_store, VK_IMAGE_LAYOUT_UNDEFINED, color_layout },
-            { description, nullptr, 0, depth, samples, clear, keep_depth ? store : discard_store, clear, discard_store, VK_IMAGE_LAYOUT_UNDEFINED, depth_layout },
+            { description, nullptr, 0, color, samples, color_load, depth_store, discard_load, discard_store, initial_color, color_layout },
+            { description, nullptr, 0, depth, samples, depth_load, keep_depth ? store : depth_store, depth_load, depth_store, initial_depth, depth_layout },
             { description, nullptr, 0, color, single, explicit_msaa ? discard_load : color_load, store, discard_load, discard_store, initial_color, color_layout },
             { description, nullptr, 0, depth, single, resolved_depth_load, depth_store, resolved_depth_load, depth_store,
               explicit_msaa ? depth_layout : initial_depth, depth_layout }
@@ -795,26 +841,22 @@ bool Renderer::Create_Scene_Pass(ScenePass& pass)
         const VkRenderPassCreateInfo2 info {
             VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2, nullptr, 0, explicit_msaa ? 4u : 2u, explicit_msaa ? attachments : attachments + 2, 1, &subpass, 1, &dependency
         };
-        return vkCreateRenderPass2(dev, &info, nullptr, &result) == VK_SUCCESS;
+        return ctx_.Create_Render_Pass_2(info, result);
     };
 
-    // After an explicit resolve, drawing always resumes on the 1x target.
-    if (!create(pass.Clear, clear, clear, store) || (!explicit_msaa && !create(pass.Load, load, load, store))
-        || (!pass.Hdr && !create(pass.Single, clear, clear, discard_store))
-        || (!msaa && !pass.Hdr && !create(rp_menu_3d_clear_depth_, load, clear, store))) {
-        return false;
-    }
-
-    return Create_Shadow_Pipelines(pass)
-        && (!pass.Hdr || !ctx_.has_modern_lighting_caps() || Create_Reflex_Pipelines(pass.Reflex, ReflexSrgbToHdr, pass.Clear, samples));
+    return create(pass.Clear, clear, clear, store) && create(pass.Load, load, load, store)
+        && (pass.Hdr || (create(pass.Single, clear, clear, discard_store) && create(pass.ClearDepth, load, clear, store)));
 }
 
 bool Renderer::Create_Shadow_Pipelines(ScenePass& pass)
 {
+    if (pass.ShadowComposite) {
+        return true;
+    }
     const uint32_t mask = pass.Hdr ? (1u << kShadowBits) - 1u : 0x7fu;
     const VkPipelineShaderStageCreateInfo stages[] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[SH_SHADOW_VOL_VS], "main" },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[SH_SHADOW_VOL_FS], "main" }
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, Shader(SH_SHADOW_VOL_VS), "main" },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, Shader(SH_SHADOW_VOL_FS), "main" }
     };
     const VkVertexInputBindingDescription binding { 0, sizeof(ShadowVolumeVertex), VK_VERTEX_INPUT_RATE_VERTEX };
     const VkVertexInputAttributeDescription attributes[] = { { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 1, 0, VK_FORMAT_R32_SFLOAT, 12 } };
@@ -834,7 +876,7 @@ bool Renderer::Create_Shadow_Pipelines(ScenePass& pass)
         VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, nullptr, 0, 2, stages, &input, &kTriangles, nullptr, &kViewport, &raster, &samples,
         &volume, &blend, &kDynamicViewport, pl_shadow_vol_, pass.Clear
     };
-    if (vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pipeline, nullptr, &pass.ShadowVolume) != VK_SUCCESS) {
+    if (!Compile(pass.ShadowVolume, pipeline)) {
         return false;
     }
 
@@ -852,141 +894,56 @@ uint32_t Renderer::Lighting_Features(const host::RenderSettings& settings, bool 
     return field ? DrawFeature::SimpleProbes : 0u;
 }
 
-bool Renderer::Prepare_Pipelines([[maybe_unused]] SDL_Window* window)
+void Renderer::Disable(bool& capability, const char* feature)
 {
-#ifdef IMOQ_VK_SDL
-    const auto start = std::chrono::steady_clock::now();
-#endif
-    const bool modern = ctx_.has_modern_lighting_caps();
-    if (modern) {
-        if (!Create_Lighting_Pipelines()) {
-            return false;
-        }
-        for (uint32_t flags = 0; flags < std::size(post_pipelines_); ++flags) {
-            if (!(flags & PostFeature::Dof) && (flags & (PostFeature::Painterly | PostFeature::SampleZero))) {
-                continue;
-            }
-            if (!Create_Fullscreen_Pipeline(SH_UBER_POST, pl_uber_, passes_[UberUi].Clear, 0, post_pipelines_[flags], flags)) {
-                return false;
-            }
+    if (capability) {
+        ps2_log("[vk] %s unavailable, falling back", feature);
+        capability = false;
+        if (initialized_) {
+            host::settings::Set_Graphics_Caps(caps_);
         }
     }
+}
 
-    std::vector<decltype(draw_pipelines_)::value_type*> pending;
-    auto add = [&](uint32_t key) {
-        auto [entry, inserted] = draw_pipelines_.try_emplace(key, VK_NULL_HANDLE);
-        if (inserted) {
-            pending.push_back(&*entry);
-        }
-    };
-    for (auto pass : { Ldr1x, Hdr1x, Ldr2x, Hdr2x, Ldr4x, Hdr4x, UberUi }) {
-        auto& target = passes_[pass];
-        if (pass != UberUi) {
-            if (!(sample_counts_ & target.Samples)) {
-                continue;
-            }
-            if (!Create_Scene_Pass(target)) {
-                return false;
-            }
-        }
-        if (!modern && (target.Hdr || pass == UberUi)) {
-            continue;
-        }
-        const bool light = modern && (target.Hdr || pass == Ldr1x);
-        for (uint8_t blend = 0; blend <= 6; ++blend) {
-            for (unsigned depth = 0; depth < 3; ++depth) {
-                const bool test = depth != 0;
-                const bool write = depth == 2;
-                if (pass == UberUi && test) {
-                    continue;
-                }
-                add(Draw_Key(DrawType::UiLines, blend, test, write, 0, pass));
-                add(Draw_Key(DrawType::UiTriangles, blend, test, write, 0, pass));
-                add(Draw_Key(DrawType::UiTriangles, blend, test, write, DrawFeature::Modulate | DrawFeature::NoTest, pass));
-                add(Draw_Key(DrawType::UiTriangles, blend, test, write, DrawFeature::Modulate | DrawFeature::NoTest | DrawFeature::SharpEffect, pass));
-                if (pass == UberUi) {
-                    continue;
-                }
-                for (auto type : { DrawType::StaticMesh, DrawType::SkinnedMesh }) {
-                    auto material = [&](uint32_t features) {
-                        // The general shader handles every GS material. Specialize the frequent texture paths.
-                        for (uint32_t texture : { 0u, DrawFeature::Modulate, DrawFeature::Modulate | DrawFeature::NoTest }) {
-                            add(Draw_Key(type, blend, test, write, features | texture, pass));
-                        }
-                    };
-                    material(0);
-                    if (!light || !test) {
-                        continue;
-                    }
-                    for (uint32_t lit : { DrawFeature::Lit, DrawFeature::Lit | DrawFeature::HeightFog }) {
-                        material(lit | DrawFeature::FogOnly);
-                        if (blend > 1) {
-                            continue;
-                        }
-                        for (uint32_t quality : { 0u, DrawFeature::SimpleProbes, DrawFeature::Compact }) {
-                            material(lit | quality);
-                            if (type == DrawType::StaticMesh) {
-                                material(lit | quality | DrawFeature::Scenery);
-                            }
-                        }
-                        material(lit | DrawFeature::ToonActor);
-                        material(lit | DrawFeature::ToonActor | DrawFeature::Compact);
-                    }
-                }
-            }
-        }
-        if (pass != UberUi) {
-            add(Draw_Key(DrawType::StaticMesh, 0, true, true, DrawFeature::DepthOnly, pass));
-        }
-        if (light) {
-            add(Draw_Key(DrawType::StaticMesh, 0, true, true, DrawFeature::CutoutDepth, pass));
-            add(Draw_Key(DrawType::SkinnedMesh, 0, true, true, DrawFeature::CutoutDepth, pass));
-            for (uint32_t bucket = 0; bucket < kGrassBuckets; ++bucket) {
-                add(Draw_Key(DrawType::StaticMesh, 0, true, true, DrawFeature::Grass | (bucket << kGrassBucketShift), pass));
-            }
-            add(Draw_Key(DrawType::StaticMesh, 1, true, false, DrawFeature::Grass | (kGrassAir << kGrassBucketShift), pass));
-        }
+bool Renderer::Compile(VkPipeline& pipeline, const VkGraphicsPipelineCreateInfo& info)
+{
+    if (pipeline) {
+        return true;
     }
-
-    std::atomic<size_t> next { 0 };
-    auto compile = [&]([[maybe_unused]] SDL_Window* progress) {
-#ifdef IMOQ_VK_SDL
-        const std::string title = progress ? SDL_GetWindowTitle(progress) : "";
-        auto update = start + std::chrono::milliseconds(400);
-#endif
-        for (size_t index = next++; index < pending.size(); index = next++) {
-            auto& entry = *pending[index];
-            entry.second = Create_Draw_Pipeline(entry.first);
-#ifdef IMOQ_VK_SDL
-            if (progress && std::chrono::steady_clock::now() >= update) {
-                SDL_SetWindowTitle(progress, (title + " - Compiling shaders " + std::to_string(index * 100 / pending.size()) + "%").c_str());
-                SDL_PumpEvents();
-                update = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
-            }
-#endif
-        }
-#ifdef IMOQ_VK_SDL
-        if (progress) {
-            SDL_SetWindowTitle(progress, title.c_str());
-        }
-#endif
-    };
-    const auto count = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-    std::vector<std::thread> workers;
-    for (unsigned index = 1; index < count; ++index) {
-        workers.emplace_back(compile, nullptr);
-    }
-    compile(window);
-    for (auto& worker : workers) {
-        worker.join();
-    }
-    for (const auto* entry : pending) {
-        if (!entry->second) {
-            ps2_log("[vk] Draw pipeline creation failed (0x%x)", entry->first);
+    for (uint32_t index = 0; index < info.stageCount; ++index) {
+        if (!info.pStages[index].module) {
             return false;
         }
     }
-    return true;
+    return Compile([&] {
+        return vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &info, nullptr, &pipeline) == VK_SUCCESS;
+    });
+}
+
+bool Renderer::Compile(const std::function<bool()>& build)
+{
+    if (!ShaderProgress || headless_) {
+        return build();
+    }
+
+    // Keep short cache hits invisible. Several small misses can add up in one frame.
+    using namespace std::chrono;
+    const auto start = steady_clock::now();
+    auto result = std::async(build);
+    do {
+        const float elapsed = compile_time_ + duration<float>(steady_clock::now() - start).count();
+        if (elapsed >= next_progress_) {
+#ifdef IMOQ_VK_SDL
+            SDL_PumpEvents();
+#endif
+            swapchain_.Progress(ShaderProgress, compiled_, elapsed);
+            next_progress_ = elapsed + 0.08f;
+        }
+    } while (result.wait_for(milliseconds(50)) == std::future_status::timeout);
+    const bool ready = result.get();
+    compile_time_ += duration<float>(steady_clock::now() - start).count();
+    compiled_ += ready;
+    return ready;
 }
 
 bool Renderer::create_ambient_resources()
@@ -1007,124 +964,107 @@ bool Renderer::create_ambient_resources()
     });
 }
 
-bool Renderer::Load_Shaders()
+VkShaderModule Renderer::Shader(ShaderId id)
 {
-    bool ready = true;
-    const auto load = [&](ShaderId id, const auto& code) {
-        shaders_[id] = ctx_.create_shader_module(code, sizeof(code));
-        if (!shaders_[id]) {
-            ps2_log("[vk] failed to create shader module %u", id);
-            ready = false;
-        }
-    };
-
-    load(SH_FULLSCREEN_VS, kVk_fullscreen_vs_main);
-    load(SH_PRESENT_FS, kVk_present_fs_main);
-    load(SH_AMB_DOWN, kVk_ambient_fs_downsample);
-    load(SH_AMB_BLUR, kVk_ambient_fs_blur);
-    load(SH_MESH_STATIC_VS, kVk_mesh_vs_static);
-    load(SH_SUN_STATIC, kVk_lighting_vs_sun);
-    load(SH_MESH_SKINNED_VS, kVk_mesh_vs_skinned);
-    load(SH_UI_VS, kVk_ui_vs_main);
-    load(SH_MESH_FS_DEPTH, kVk_mesh_fs_depth_fp32);
-    load(SH_UI_FS_DEPTH, kVk_ui_fs_depth_fp32);
-    load(SH_SHADOW_VOL_VS, kVk_shadow_vs_volume);
-    load(SH_SHADOW_VOL_FS, kVk_shadow_fs_volume);
-    load(SH_SHADOW_COMP_FS, kVk_post_fx_fs_shadow);
-    load(SH_DOF_BOKEH, kVk_dof_fs_bokeh);
-    load(SH_DOF_PAINT, kVk_dof_fs_paint);
-    load(SH_DOF_COMP, kVk_dof_fs_composite);
-    load(SH_POST_NOISE, kVk_post_fx_fs_noise);
-    load(SH_POST_INVERT, kVk_post_fx_fs_invert);
-    if (!ctx_.has_modern_lighting_caps()) {
-        load(SH_MESH_FS, kVk_mesh_fs_main_fp32);
-        load(SH_UI_FS, kVk_ui_fs_main_fp32);
-        load(SH_DOF_COC, kVk_dof_fs_coc_down_fp32);
-        load(SH_POST_REFLEX, kVk_post_fx_fs_reflex_fp32);
-        return ready;
+    auto& module = shaders_[id];
+    if (module) {
+        return module;
     }
-
-    load(SH_MESH_FS, kVk_mesh_fs_main);
-    load(SH_UI_FS, kVk_ui_fs_main);
-    load(SH_DOF_COC, kVk_dof_fs_coc_down);
-    load(SH_POST_REFLEX, kVk_post_fx_fs_reflex);
-    load(SH_GRASS_CULL, kVk_grass_cull_cs_cull_grass);
-    load(SH_GRASS_VS, kVk_grass_vs_main);
-    load(SH_GRASS_FS, kVk_grass_fs_main);
-    load(SH_LIT_STATIC, kVk_lighting_vs_static);
-    load(SH_LIT_SKINNED, kVk_lighting_vs_skinned);
-    load(SH_LIT_FRAGMENT, kVk_lighting_fs_main);
-    load(SH_LIT_DEPTH, kVk_lighting_fs_depth);
-    load(SH_CUTOUT_DEPTH, kVk_lighting_fs_cutout_depth);
-    load(SH_SHADOW_DEPTH, kVk_lighting_fs_shadow_depth);
-    load(SH_SUN_SKINNED, kVk_lighting_vs_sun_skinned);
-    load(SH_SUN_DYNAMIC, kVk_lighting_vs_sun_dynamic);
-    load(SH_SUN_CUTOUT, kVk_lighting_fs_sun_cutout);
-    load(SH_CS_BAKE_SURFELS, kVk_lighting_compute_cs_bake_surfels);
-    load(SH_CS_BAKE_PROBES, kVk_lighting_compute_cs_bake_probes);
-    load(SH_CS_RELIGHT_SURFELS, kVk_lighting_compute_cs_relight_surfels);
-    load(SH_CS_BOUNCE_SURFELS, kVk_lighting_compute_cs_bounce_surfels);
-    load(SH_CS_GATHER_PROBES, kVk_lighting_compute_cs_gather_probes);
-    load(SH_CS_BAKE_SHAFTS, kVk_lighting_compute_cs_bake_shafts);
-    load(SH_VOL_HIZ_DOWN, kVk_volumetrics_fs_hiz_down);
-    load(SH_VOL_SSILVB, kVk_volumetrics_fs_ssilvb);
-    load(SH_VOL_GODRAYS, kVk_volumetrics_fs_godrays);
-    load(SH_VOL_BILATERAL, kVk_volumetrics_fs_bilateral);
-    load(SH_BLOOM_PREFILTER, kVk_bloom_fs_prefilter);
-    load(SH_BLOOM_DOWN, kVk_bloom_fs_down);
-    load(SH_BLOOM_UP, kVk_bloom_fs_up);
-    load(SH_UBER_POST, kVk_uber_post_fs_uber_post);
-    return ready;
+    const auto load = [&](const auto& code) {
+        module = ctx_.create_shader_module(code, sizeof(code));
+        return module;
+    };
+    const auto variant = [&](const auto& fast, const auto& portable) {
+        return ctx_.has_fast_shaders() ? load(fast) : load(portable);
+    };
+    switch (id) {
+    case SH_FULLSCREEN_VS: return load(kVk_fullscreen_vs_main);
+    case SH_PRESENT_FS: return load(kVk_present_fs_main);
+    case SH_AMB_DOWN: return load(kVk_ambient_fs_downsample);
+    case SH_AMB_BLUR: return load(kVk_ambient_fs_blur);
+    case SH_MESH_STATIC_VS: return load(kVk_mesh_vs_static);
+    case SH_SUN_STATIC: return load(kVk_lighting_vs_sun);
+    case SH_MESH_SKINNED_VS: return load(kVk_mesh_vs_skinned);
+    case SH_UI_VS: return load(kVk_ui_vs_main);
+    case SH_MESH_FS_DEPTH: return load(kVk_mesh_fs_depth_fp32);
+    case SH_UI_FS_DEPTH: return load(kVk_ui_fs_depth_fp32);
+    case SH_SHADOW_VOL_VS: return load(kVk_shadow_vs_volume);
+    case SH_SHADOW_VOL_FS: return load(kVk_shadow_fs_volume);
+    case SH_SHADOW_COMP_FS: return load(kVk_post_fx_fs_shadow);
+    case SH_DOF_BOKEH: return load(kVk_dof_fs_bokeh);
+    case SH_DOF_PAINT: return load(kVk_dof_fs_paint);
+    case SH_DOF_COMP: return load(kVk_dof_fs_composite);
+    case SH_POST_NOISE: return load(kVk_post_fx_fs_noise);
+    case SH_RESTORE: return load(kVk_post_fx_fs_restore);
+    case SH_POST_INVERT: return load(kVk_post_fx_fs_invert);
+    case SH_MESH_FS: return variant(kVk_mesh_fs_main, kVk_mesh_fs_main_fp32);
+    case SH_UI_FS: return variant(kVk_ui_fs_main, kVk_ui_fs_main_fp32);
+    case SH_DOF_COC: return variant(kVk_dof_fs_coc_down, kVk_dof_fs_coc_down_fp32);
+    case SH_POST_REFLEX: return variant(kVk_post_fx_fs_reflex, kVk_post_fx_fs_reflex_fp32);
+    case SH_GRASS_CULL: return variant(kVk_grass_cull_cs_cull_grass, kVk_grass_cull_cs_cull_grass_fp32);
+    case SH_GRASS_VS: return variant(kVk_grass_vs_main, kVk_grass_vs_main_fp32);
+    case SH_GRASS_FS: return variant(kVk_grass_fs_main, kVk_grass_fs_main_fp32);
+    case SH_LIT_STATIC: return variant(kVk_lighting_vs_static, kVk_lighting_vs_static_fp32);
+    case SH_LIT_SKINNED: return variant(kVk_lighting_vs_skinned, kVk_lighting_vs_skinned_fp32);
+    case SH_LIT_FRAGMENT: return variant(kVk_lighting_fs_main, kVk_lighting_fs_main_fp32);
+    case SH_LIT_DEPTH: return variant(kVk_lighting_fs_depth, kVk_lighting_fs_depth_fp32);
+    case SH_CUTOUT_DEPTH: return load(kVk_lighting_fs_cutout_depth);
+    case SH_SHADOW_DEPTH: return load(kVk_lighting_fs_shadow_depth);
+    case SH_SUN_SKINNED: return load(kVk_lighting_vs_sun_skinned);
+    case SH_SUN_DYNAMIC: return load(kVk_lighting_vs_sun_dynamic);
+    case SH_SUN_CUTOUT: return load(kVk_lighting_fs_sun_cutout);
+    case SH_CS_BAKE_SURFELS: return load(kVk_lighting_compute_cs_bake_surfels);
+    case SH_CS_BAKE_PROBES: return ctx_.wide_probes() ? load(kVk_lighting_compute_cs_bake_probes_wide) : load(kVk_lighting_compute_cs_bake_probes);
+    case SH_CS_RELIGHT_SURFELS: return variant(kVk_lighting_compute_cs_relight_surfels, kVk_lighting_compute_cs_relight_surfels_fp32);
+    case SH_CS_BOUNCE_SURFELS: return variant(kVk_lighting_compute_cs_bounce_surfels, kVk_lighting_compute_cs_bounce_surfels_fp32);
+    case SH_CS_GATHER_PROBES:
+        if (ctx_.wide_probes()) {
+            return load(kVk_lighting_compute_cs_gather_probes_wide);
+        }
+        return variant(kVk_lighting_compute_cs_gather_probes, kVk_lighting_compute_cs_gather_probes_fp32);
+    case SH_CS_BAKE_SHAFTS: return load(kVk_lighting_compute_cs_bake_shafts);
+    case SH_VOL_HIZ_DOWN: return load(kVk_volumetrics_fs_hiz_down);
+    case SH_VOL_SSILVB: return variant(kVk_volumetrics_fs_ssilvb, kVk_volumetrics_fs_ssilvb_fp32);
+    case SH_VOL_GODRAYS: return variant(kVk_volumetrics_fs_godrays, kVk_volumetrics_fs_godrays_fp32);
+    case SH_VOL_BILATERAL: return variant(kVk_volumetrics_fs_bilateral, kVk_volumetrics_fs_bilateral_fp32);
+    case SH_BLOOM_PREFILTER: return variant(kVk_bloom_fs_prefilter, kVk_bloom_fs_prefilter_fp32);
+    case SH_BLOOM_DOWN: return variant(kVk_bloom_fs_down, kVk_bloom_fs_down_fp32);
+    case SH_BLOOM_UP: return variant(kVk_bloom_fs_up, kVk_bloom_fs_up_fp32);
+    case SH_UBER_POST: return variant(kVk_uber_post_fs_uber_post, kVk_uber_post_fs_uber_post_fp32);
+    default: return VK_NULL_HANDLE;
+    }
 }
 
-bool Renderer::create_pipelines()
+bool Renderer::Create_Pipeline_Layouts()
 {
-    if (!Load_Shaders()) {
-        return false;
-    }
     auto make_pl = [&](const VkDescriptorSetLayout* sets, uint32_t count, uint32_t size, VkShaderStageFlags stages, VkPipelineLayout& out) {
         VkPushConstantRange pcr { stages, 0, size };
         VkPipelineLayoutCreateInfo ci { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, count, sets, 1, &pcr };
         return vkCreatePipelineLayout(ctx_.device(), &ci, nullptr, &out) == VK_SUCCESS;
     };
     VkDescriptorSetLayout mesh_sets[] = { set_layout_mesh_ubo_, set_layout_tex_[0], lighting_layout_, set_layout_tex_[0] };
-    if (!make_pl(mesh_sets, std::size(mesh_sets), sizeof(render::Mat4) + 16 * sizeof(float), VK_SHADER_STAGE_VERTEX_BIT, pl_mesh_)
-        || !make_pl(&set_layout_tex_[0], 1, sizeof(render::UiPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_ui_)
-        || !make_pl(nullptr, 0, sizeof(render::ShadowVolumePush), VK_SHADER_STAGE_VERTEX_BIT, pl_shadow_vol_)
-        || !make_pl(&set_layout_tex_[2], 1, sizeof(render::DofPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_dof_)
-        || !make_pl(&set_layout_tex_[0], 1, sizeof(render::PostPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_post_)
-        || !make_pl(&set_layout_bloom_, 1, sizeof(BloomPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_bloom_)
+    if (caps_.ModernLighting && (!make_pl(&set_layout_bloom_, 1, sizeof(BloomPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_bloom_)
         || !make_pl(&set_layout_uber_, 1, sizeof(UberPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_uber_)
         || !make_pl(&set_layout_grass_draw_, 1, 128u, VK_SHADER_STAGE_VERTEX_BIT, pl_grass_draw_)
-        || !make_pl(&set_layout_tex_[0], 1, sizeof(render::AmbientPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_ambient_)
-        || !make_pl(&set_layout_tex_[1], 1, sizeof(render::PresentPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_present_)) {
-        return false;
+        || !make_pl(mesh_sets, std::size(mesh_sets), sizeof(render::Mat4) + 16 * sizeof(float), VK_SHADER_STAGE_VERTEX_BIT, pl_mesh_))) {
+        Disable(caps_.ModernLighting, "lighting layouts");
     }
-
-    if (!headless_ && (!Create_Fullscreen_Pipeline(SH_PRESENT_FS, pl_present_, swapchain_.render_pass(), 0, pipe_present_)
-        || !Create_Fullscreen_Pipeline(SH_AMB_DOWN, pl_ambient_, rp_post_1x_, 0, pipe_amb_down_)
-        || !Create_Fullscreen_Pipeline(SH_AMB_BLUR, pl_ambient_, rp_post_1x_, 0, pipe_amb_blur_))) {
-        return false;
+    if (caps_.DepthOfField && !make_pl(&set_layout_tex_[2], 1, sizeof(render::DofPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_dof_)) {
+        Disable(caps_.DepthOfField, "depth of field layout");
     }
-    if (ctx_.has_modern_lighting_caps() && (!Create_Fullscreen_Pipeline(SH_BLOOM_PREFILTER, pl_bloom_, rp_bloom_down_, 0, pipe_bloom_prefilter_)
-        || !Create_Fullscreen_Pipeline(SH_BLOOM_DOWN, pl_bloom_, rp_bloom_down_, 0, pipe_bloom_down_)
-        || !Create_Fullscreen_Pipeline(SH_BLOOM_UP, pl_bloom_, rp_bloom_up_, 2, pipe_bloom_up_)
-        || !Create_Reflex_Pipelines(pipe_post_reflex_[ReflexSrgbToHdr], ReflexSrgbToHdr, rp_bloom_up_)
-        || !Create_Reflex_Pipelines(pipe_post_reflex_[ReflexHdr], ReflexHdr, rp_bloom_up_))) {
-        return false;
+    if (caps_.Ambient && !make_pl(&set_layout_tex_[0], 1, sizeof(render::AmbientPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_ambient_)) {
+        Disable(caps_.Ambient, "ambient layout");
     }
-    return Create_Fullscreen_Pipeline(SH_DOF_COC, pl_dof_, rp_rgba16f_, 0, pipe_dof_coc_)
-        && Create_Fullscreen_Pipeline(SH_DOF_BOKEH, pl_dof_, rp_rgba16f_, 0, pipe_dof_bokeh_)
-        && Create_Fullscreen_Pipeline(SH_DOF_PAINT, pl_dof_, rp_post_1x_blend_, 1, pipe_dof_paint_)
-        && Create_Fullscreen_Pipeline(SH_DOF_COMP, pl_dof_, rp_post_1x_, 0, pipe_dof_comp_)
-        && Create_Reflex_Pipelines(pipe_post_reflex_[ReflexLdr], ReflexLdr, rp_post_1x_blend_)
-        && Create_Fullscreen_Pipeline(SH_POST_NOISE, pl_post_, rp_post_1x_blend_, 1, pipe_post_noise_)
-        && Create_Fullscreen_Pipeline(SH_POST_INVERT, pl_post_, rp_post_1x_blend_, 1, pipe_post_invert_);
+    return (pl_mesh_ || make_pl(mesh_sets, 2, sizeof(render::Mat4) + 16 * sizeof(float), VK_SHADER_STAGE_VERTEX_BIT, pl_mesh_))
+        && make_pl(&set_layout_tex_[0], 1, sizeof(render::UiPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_ui_)
+        && make_pl(nullptr, 0, sizeof(render::ShadowVolumePush), VK_SHADER_STAGE_VERTEX_BIT, pl_shadow_vol_)
+        && make_pl(&set_layout_tex_[0], 1, sizeof(render::PostPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_post_)
+        && (headless_ || make_pl(&set_layout_tex_[1], 1, sizeof(render::PresentPush), VK_SHADER_STAGE_FRAGMENT_BIT, pl_present_));
 }
 
 bool Renderer::Dynamic_Depth(uint32_t features, TargetPass pass) const
 {
-    return ctx_.api_version() >= VK_API_VERSION_1_3 && !(features & (DrawFeature::ToonActor | DrawFeature::DepthOnly | DrawFeature::Grass)) && pass != UberUi;
+    return ctx_.has_dynamic_depth() && !(features & (DrawFeature::ToonActor | DrawFeature::DepthOnly | DrawFeature::Grass)) && pass != UberUi;
 }
 
 uint32_t Renderer::Draw_Key(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass) const
@@ -1167,9 +1107,20 @@ uint32_t Renderer::Draw_Key(DrawType type, uint8_t blend_mode, bool depth_test, 
         | (static_cast<uint32_t>(type) << 24) | (static_cast<uint32_t>(pass) << 26);
 }
 
-VkPipeline Renderer::Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass) const
+VkPipeline Renderer::Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass)
 {
-    return draw_pipelines_.at(Draw_Key(type, blend_mode, depth_test, depth_write, features, pass));
+    const auto key = Draw_Key(type, blend_mode, depth_test, depth_write, features, pass);
+    auto [entry, added] = draw_pipelines_.try_emplace(key);
+    if (added) {
+        entry->second = Create_Draw_Pipeline(key);
+        if (!entry->second) {
+            ps2_log("[vk] draw pipeline %08x failed", key);
+            if (passes_[pass].Hdr || pass == UberUi || (features & (DrawFeature::Lit | DrawFeature::Grass))) {
+                Disable(caps_.ModernLighting, "lighting pipeline");
+            }
+        }
+    }
+    return entry->second;
 }
 
 VkPipeline Renderer::Create_Draw_Pipeline(uint32_t key)
@@ -1205,8 +1156,8 @@ VkPipeline Renderer::Create_Draw_Pipeline(uint32_t key)
     const auto* vertex_info = grass || lit ? &specialization : nullptr;
     const auto* fragment_info = cutout_depth ? nullptr : &specialization;
     const VkPipelineShaderStageCreateInfo stages[] = {
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, shaders_[vertex], "main", vertex_info },
-        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, shaders_[fragment], "main", fragment_info },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, Shader(vertex), "main", vertex_info },
+        { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, depth_only ? VK_NULL_HANDLE : Shader(fragment), "main", fragment_info },
     };
     static constexpr VkVertexInputAttributeDescription mesh_attributes[] = {
         { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 24 },
@@ -1261,7 +1212,7 @@ VkPipeline Renderer::Create_Draw_Pipeline(uint32_t key)
     };
 
     VkPipeline pipe = VK_NULL_HANDLE;
-    vkCreateGraphicsPipelines(ctx_.device(), ctx_.pipeline_cache(), 1, &pci, nullptr, &pipe);
+    Compile(pipe, pci);
     return pipe;
 }
 
@@ -1398,8 +1349,9 @@ bool Renderer::Bind_Textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout 
         if (!set) {
             return false;
         }
-        VkWriteDescriptorSet write { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, count, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images };
-        vkUpdateDescriptorSets(ctx_.device(), 1, &write, 0, nullptr);
+        VkWriteDescriptorSet writes[3];
+        Write_Images(set, writes, images, count);
+        vkUpdateDescriptorSets(ctx_.device(), count, writes, 0, nullptr);
     }
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
     return true;
@@ -1475,6 +1427,18 @@ void Renderer::Transition_Scene_Depth(VkCommandBuffer command, bool sample)
     }
 }
 
+bool Renderer::Ensure_Dof(bool paint, bool hdr)
+{
+    if (!caps_.DepthOfField || !Create_Fullscreen_Pipeline(SH_DOF_COC, pl_dof_, rp_rgba16f_, 0, pipe_dof_coc_)
+        || !Create_Fullscreen_Pipeline(SH_DOF_BOKEH, pl_dof_, rp_rgba16f_, 0, pipe_dof_bokeh_)
+        || (!hdr && !(paint ? Create_Fullscreen_Pipeline(SH_DOF_PAINT, pl_dof_, rp_post_1x_blend_, 1, pipe_dof_paint_)
+                            : Create_Fullscreen_Pipeline(SH_DOF_COMP, pl_dof_, rp_post_1x_, 0, pipe_dof_comp_)))) {
+        Disable(caps_.DepthOfField, "depth of field");
+        return false;
+    }
+    return true;
+}
+
 void Renderer::run_dof_pass(VkCommandBuffer cmd, uint32_t fi, render::DofPush pc, VkImageView source, VkFramebuffer target)
 {
     // HDR composites in the final post pass with depth already readable.
@@ -1523,6 +1487,12 @@ bool Renderer::run_bloom_pass(VkCommandBuffer cmd, uint32_t fi)
         return false;
     }
 
+    if (!Create_Fullscreen_Pipeline(SH_BLOOM_PREFILTER, pl_bloom_, rp_bloom_down_, 0, pipe_bloom_prefilter_)
+        || !Create_Fullscreen_Pipeline(SH_BLOOM_DOWN, pl_bloom_, rp_bloom_down_, 0, pipe_bloom_down_)
+        || !Create_Fullscreen_Pipeline(SH_BLOOM_UP, pl_bloom_, rp_bloom_up_, 2, pipe_bloom_up_)) {
+        Disable(caps_.ModernLighting, "bloom");
+        return false;
+    }
     auto draw = [&](const RenderTarget& source, uint32_t mip, VkPipeline pipeline, BloomPush push) {
         VkDescriptorSet set = alloc_frame_set(fi, set_layout_bloom_);
         if (!set) {
@@ -1532,10 +1502,9 @@ bool Renderer::run_bloom_pass(VkCommandBuffer cmd, uint32_t fi)
             { assets_.linear_clamp_sampler(), source.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { assets_.nearest_clamp_sampler(), scene_depth_only_view_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }
         };
-        const VkWriteDescriptorSet writes[] {
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, images },
-            { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header }
-        };
+        VkWriteDescriptorSet writes[3];
+        Write_Images(set, writes, images, std::size(images));
+        writes[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &header };
         vkUpdateDescriptorSets(ctx_.device(), std::size(writes), writes, 0, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_bloom_, 0, 1, &set, 0, nullptr);
 
@@ -1591,10 +1560,8 @@ void Renderer::Composite_Scene(
         { nst, volume.DepthView ? volume.DepthView : dummy_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { VK_NULL_HANDLE, scene_stencil_only_view_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
     };
-    const VkWriteDescriptorSet writes[] {
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, uber_ds, 0, 0, 7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, infos },
-        { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, uber_ds, 7, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &infos[7] }
-    };
+    VkWriteDescriptorSet writes[std::size(infos)];
+    Write_Images(uber_ds, writes, infos, std::size(infos));
     vkUpdateDescriptorSets(ctx_.device(), std::size(writes), writes, 0, nullptr);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pl_uber_, 0, 1, &uber_ds, 0, nullptr);
 
@@ -1632,20 +1599,37 @@ void Renderer::Composite_Scene(
     if (actor_rim && scene_stencil_only_view_) {
         Lighting_Actor_Rim_Params(curr, up.sunRimDir, up.sunRimColor);
     }
+    if (!Create_Fullscreen_Pipeline(SH_UBER_POST, pl_uber_, passes_[UberUi].Clear, 0, post_pipelines_[uber_flags], uber_flags)) {
+        Disable(caps_.ModernLighting, "lighting composite");
+        return;
+    }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipelines_[uber_flags]);
     vkCmdPushConstants(cmd, pl_uber_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(up), &up);
     vkCmdDraw(cmd, 3, 1, 0, 0);
 }
 
-void Renderer::run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
+bool Renderer::run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t& image_index,
     VkImageView src_view, uint32_t src_w, uint32_t src_h, bool fixed_aspect, float target_aspect,
     const host::RenderSettings& s, const std::function<void(VkCommandBuffer)>& draw_imgui)
 {
     VkExtent2D ext = swapchain_.extent();
     float rect[4];
     picture_rect(ext.width, ext.height, fixed_aspect, target_aspect, rect);
-    if ((rect[2] < 0.999f || rect[3] < 0.999f) && s.fixed_aspect_backdrop == host::FixedAspectBackdrop::AmbientMode) {
+    if (!Create_Fullscreen_Pipeline(SH_PRESENT_FS, pl_present_, swapchain_.render_pass(), 0, pipe_present_)) {
+        return false;
+    }
+    bool ambient = caps_.Ambient && (rect[2] < 0.999f || rect[3] < 0.999f) && s.fixed_aspect_backdrop == host::FixedAspectBackdrop::AmbientMode;
+    if (ambient && ((!amb_down_rt_.view && !create_ambient_resources())
+        || !Create_Fullscreen_Pipeline(SH_AMB_DOWN, pl_ambient_, rp_post_1x_, 0, pipe_amb_down_)
+        || !Create_Fullscreen_Pipeline(SH_AMB_BLUR, pl_ambient_, rp_post_1x_, 0, pipe_amb_blur_))) {
+        Disable(caps_.Ambient, "ambient letterboxing");
+        ambient = false;
+    }
+    if (ambient) {
         run_ambient_pass(cmd, fi, src_view, s);
+    }
+    if (!swapchain_.Acquire(fi, image_index)) {
+        return false;
     }
 
     VkClearValue clear { { { 0, 0, 0, 1 } } };
@@ -1657,24 +1641,28 @@ void Renderer::run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image
     vkCmdSetScissor(cmd, 0, 1, &sc);
 
     VkSampler lin = assets_.linear_clamp_sampler();
-    VkDescriptorImageInfo ii[2] = { { lin, src_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { lin, amb_down_rt_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+    VkDescriptorImageInfo ii[2] = { { lin, src_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL }, { lin, ambient ? amb_down_rt_.view : src_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
     if (!Bind_Textures(cmd, fi, pl_present_, ii, 2)) {
         vkCmdEndRenderPass(cmd);
-        return;
+        return true;
     }
 
     render::PresentPush pc { { rect[0], rect[1], rect[2], rect[3] }, { static_cast<float>(src_w), static_cast<float>(src_h) },
         { ext.width * rect[2], ext.height * rect[3] }, static_cast<int32_t>(s.upscale_filter),
-        static_cast<int32_t>(s.fixed_aspect_backdrop), s.ps2_anti_flicker ? 1.0f : 0.0f, s.ambient_brightness };
+        static_cast<int32_t>(ambient ? host::FixedAspectBackdrop::AmbientMode : host::FixedAspectBackdrop::BlackBars), s.ps2_anti_flicker ? 1.0f : 0.0f, s.ambient_brightness };
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_present_);
     vkCmdPushConstants(cmd, pl_present_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     if (draw_imgui) draw_imgui(cmd);
     vkCmdEndRenderPass(cmd);
+    return true;
 }
 
 void Renderer::Reset_Frame(uint32_t frame_index)
 {
+    compiled_ = 0;
+    compile_time_ = 0;
+    next_progress_ = 0.15f;
     staging_.reset(frame_index);
     vkResetDescriptorPool(ctx_.device(), frame_pools_[frame_index], 0);
     assets_.begin_frame(++frame_counter_);
@@ -1686,7 +1674,7 @@ bool Renderer::present_rgba(const uint32_t* pixels, int width, int height, uint3
     if (!initialized_ || !pixels || width <= 0 || height <= 0) return false;
     host::RenderSettings s = host::settings::get();
     uint32_t fi = 0, img_idx = 0; VkCommandBuffer cmd = VK_NULL_HANDLE;
-    if (!swapchain_.begin_frame(window_w, window_h, s.vsync, fi, img_idx, cmd)) return false;
+    if (!swapchain_.begin_frame(window_w, window_h, s.vsync, fi, cmd)) return false;
 
     Reset_Frame(fi);
 
@@ -1707,7 +1695,9 @@ bool Renderer::present_rgba(const uint32_t* pixels, int width, int height, uint3
         transition_color(cmd, rgba_up_rt_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    run_present_pass(cmd, fi, img_idx, rgba_up_rt_.view, uw, uh, force_fixed_aspect, content_aspect, s, draw_imgui);
+    if (!run_present_pass(cmd, fi, img_idx, rgba_up_rt_.view, uw, uh, force_fixed_aspect, content_aspect, s, draw_imgui)) {
+        return swapchain_.end_frame(fi, UINT32_MAX);
+    }
 
     ReadbackBuf rb {};
     bool want_shot = !pending_screenshot_.empty();
@@ -1845,13 +1835,16 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
     }
     host::RenderSettings s = host::settings::get();
     uint32_t fi = 0, img_idx = 0; VkCommandBuffer cmd = VK_NULL_HANDLE;
-    if (!swapchain_.begin_frame(window_w, window_h, s.vsync, fi, img_idx, cmd)) return false;
+    if (!swapchain_.begin_frame(window_w, window_h, s.vsync, fi, cmd)) return false;
 
     Reset_Frame(fi);
 
     VkExtent2D swap_ext = swapchain_.extent();
     if (!Ensure_Window_Targets(s, fixed_aspect)) {
         // Keep the settings UI available even if no scene fits.
+        if (!swapchain_.Acquire(fi, img_idx)) {
+            return swapchain_.end_frame(fi, UINT32_MAX);
+        }
         const VkClearValue clear {};
         const VkRenderPassBeginInfo begin {
             VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, swapchain_.render_pass(), swapchain_.framebuffer(img_idx), { {}, swap_ext }, 1, &clear
@@ -1876,9 +1869,11 @@ bool Renderer::render_scene(uint32_t window_w, uint32_t window_h, const render::
     }
 
     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    run_present_pass(cmd, fi, img_idx, scene_color_1x_.view, scene_w_, scene_h_, fixed_aspect, fixed_aspect_ratio, s, draw_imgui);
+    const bool acquired = run_present_pass(cmd, fi, img_idx, scene_color_1x_.view, scene_w_, scene_h_, fixed_aspect, fixed_aspect_ratio, s, draw_imgui);
     transition_color(cmd, scene_color_1x_.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-
+    if (!acquired) {
+        return swapchain_.end_frame(fi, UINT32_MAX);
+    }
 
     ReadbackBuf rb {};
     bool want_shot = !pending_screenshot_.empty();
@@ -1905,10 +1900,9 @@ bool Renderer::render_scene_offscreen(const render::FramePair& pair, std::vector
     uint32_t scale = (s.resolution_mode == host::ResolutionMode::Ps2Multiple) ? static_cast<uint32_t>(std::clamp(s.ps2_scale, 1, 8)) : 1u;
     uint32_t rw = static_cast<uint32_t>(std::max(1, pair.curr->screen_w)) * scale;
     uint32_t rh = static_cast<uint32_t>(std::max(1, pair.curr->screen_h)) * scale;
-    if (!Ensure_Scene_Targets(rw, rh, s.msaa_samples)) {
+    if (!Ensure_Scene_Targets(rw, rh, s)) {
         return false;
     }
-    Configure_Lighting(s);
 
     VkDevice dev = ctx_.device();
     vkResetFences(dev, 1, &off_fence_);

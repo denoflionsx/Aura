@@ -221,10 +221,9 @@ struct Renderer::Scene {
     size_t primed = 0, primed_actors = 0, ui_start = 0;
     uint32_t draws = 0, static_draws = 0, skinned_draws = 0, shadow_draws = 0, ui_draws = 0;
 
-    TargetPass scene_pass = Ldr1x, active_pass = PassCount;
-    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    TargetPass active_pass = PassCount;
     VkClearValue scene_clear[2] {};
-    bool uber_done = false;
+    bool uber_done = false, restore_color = false;
     bool ui_since_menu_3d = false, heads_pass = false;
     const void* menu_3d_cam = nullptr;
     render::ScissorRect head_frame {};
@@ -251,7 +250,7 @@ struct Renderer::Scene {
 
     enum class CutoutPass { None, First, Second, ActorDepth };
 
-    void Record()
+    bool Record()
     {
         const auto& commands = frame.commands;
         Prepare();
@@ -280,6 +279,9 @@ struct Renderer::Scene {
             Finish_Hdr(false);
         }
         End_Scene();
+        if (lighting && !renderer.caps_.ModernLighting) {
+            return false;
+        }
 
         // Avoid a full frame copy unless a recent draw requested feedback.
         if (!renderer.tick_scene_kept_ && renderer.scene_frames_ - renderer.prev_scene_wanted_ < 120) {
@@ -287,10 +289,10 @@ struct Renderer::Scene {
             renderer.tick_scene_kept_ = true;
             renderer.kept_tick_id_ = frame.tick_id;
         }
-        if (frame.has_heads && renderer.fb_heads_) {
+        if (frame.has_heads) {
             Portraits();
         }
-        if (frame.has_map && ui_vbo.buffer && renderer.fb_map_ && render::map_wanted()) {
+        if (frame.has_map && ui_vbo.buffer && render::map_wanted()) {
             Map();
         }
         auto& stats = renderer.stats_;
@@ -306,13 +308,14 @@ struct Renderer::Scene {
         stats.cached_skinned_meshes = renderer.assets_.cached_skinned_count();
         stats.cached_textures = renderer.assets_.cached_texture_count();
         stats.tex_vram_bytes = renderer.assets_.texture_vram_bytes();
+        return true;
     }
 
     void Prepare()
     {
         renderer.shadow_receivers_.clear();
         extended = frame.lighting.Field[2] > 9600.0f;
-        toon = settings.modern_lighting && settings.actor_shading == host::ActorShading::Toon && renderer.ctx_.has_modern_lighting_caps();
+        toon = settings.modern_lighting && settings.actor_shading == host::ActorShading::Toon && renderer.caps_.ModernLighting;
         reads = renderer.Prepare_Meshes(command, frame_index, frame, toon);
         dyn_vbo = Upload(frame.dynamic_verts);
         ui_vbo = Upload(frame.ui_verts);
@@ -326,8 +329,8 @@ struct Renderer::Scene {
                 renderer.Dispatch_Grass_Cull(command, frame_index, frame, settings);
             }
         }
-        scene_pass = lighting ? renderer.scene_hdr_ : renderer.scene_ldr_;
-        framebuffer = lighting ? renderer.fb_scene_hdr_ : renderer.fb_scene_;
+        const auto scene_pass = lighting ? renderer.scene_hdr_ : renderer.scene_ldr_;
+        const auto framebuffer = lighting ? renderer.fb_scene_hdr_ : renderer.fb_scene_;
         if (lighting) {
             Hdr_Clear(frame.clear_rgba, scene_clear[0].color.float32);
         }
@@ -372,9 +375,12 @@ struct Renderer::Scene {
         }
     }
 
-    void Bind_Draw(DrawType type, uint8_t blend, bool test, bool write, uint32_t features, TargetPass pass)
+    bool Bind_Draw(DrawType type, uint8_t blend, bool test, bool write, uint32_t features, TargetPass pass)
     {
         const auto pipe = renderer.Get_Draw_Pipeline(type, blend, test, write, features, pass);
+        if (!pipe) {
+            return false;
+        }
         const bool changed = pipe != bound.pipe;
         Bind_Pipeline(pipe);
         if (renderer.Dynamic_Depth(features, pass)) {
@@ -387,6 +393,7 @@ struct Renderer::Scene {
                 bound.depth_write = write;
             }
         }
+        return true;
     }
 
     VkRect2D Scene_Scissor(const render::ScissorRect& rect) const
@@ -470,20 +477,20 @@ struct Renderer::Scene {
         }
         End_Pass();
         const bool hdr = lighting && !uber_done;
-        if (snapshot) {
-            Copy_Scene(hdr);
-        }
-        // Explicit MSAA attachments are transient. Resume on the resolved images.
-        const bool explicit_msaa = renderer.scene_depth_1x_.image != VK_NULL_HANDLE;
-        if (uber_done || (explicit_msaa && !hdr)) {
-            const auto pass = clear_depth ? renderer.rp_menu_3d_clear_depth_ : renderer.passes_[Ldr1x].Load;
-            Begin_Pass(Ldr1x, pass, renderer.fb_ldr_1x_depth_, clear_depth ? scene_clear : nullptr);
-        }
-        else if (explicit_msaa) {
-            Begin_Pass(Hdr1x, renderer.passes_[Hdr1x].Load, renderer.fb_scene_hdr_1x_);
-        }
-        else {
-            Begin_Pass(scene_pass, renderer.passes_[scene_pass].Load, framebuffer);
+        const auto target = hdr ? renderer.scene_hdr_ : renderer.scene_ldr_;
+        auto& pass = renderer.passes_[target];
+        // Post effects write the resolve image. Only these breaks need to reseed MSAA color.
+        const bool restore = restore_color && renderer.scene_depth_1x_.image;
+        restore_color = false;
+        const auto source = snapshot || restore ? Copy_Scene(hdr) : VK_NULL_HANDLE;
+        Begin_Pass(target, clear_depth ? pass.ClearDepth : pass.Load, hdr ? renderer.fb_scene_hdr_ : renderer.fb_scene_, clear_depth ? scene_clear : nullptr);
+        if (restore) {
+            const VkPipelineDepthStencilStateCreateInfo depth { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+            if (renderer.Create_Fullscreen_Pipeline(SH_RESTORE, renderer.pl_post_, pass.Clear, 0, pass.Restore, 0, pass.Samples, &depth) && Bind_Post_Image(source)) {
+                Bind_Pipeline(pass.Restore);
+                Set_Scissor({ {}, { renderer.scene_w_, renderer.scene_h_ } });
+                vkCmdDraw(command, 3, 1, 0, 0);
+            }
         }
     }
 
@@ -709,11 +716,7 @@ struct Renderer::Scene {
         uniforms.Mvp = mvp;
         uniforms.World = world;
         uniforms.LightColor = mesh.light_color;
-        for (unsigned row = 0; row < 3; ++row) {
-            for (unsigned column = 0; column < 4; ++column) {
-                uniforms.LightDir[row][column] = mesh.light_normal[4 * column + row];
-            }
-        }
+        render::light_rows(mesh.light_normal, uniforms.LightDir);
         CameraUniforms view {};
         view.ViewProj = camera;
         view.Viewport[0] = static_cast<float>(renderer.scene_w_);
@@ -759,7 +762,9 @@ struct Renderer::Scene {
                 return;
             }
             Bind_Mesh_Textures(texture_set, surface);
-            Bind_Draw(geometry.Skin ? DrawType::SkinnedMesh : DrawType::StaticMesh, mode, test_depth, write_depth, features, active_pass);
+            if (!Bind_Draw(geometry.Skin ? DrawType::SkinnedMesh : DrawType::StaticMesh, mode, test_depth, write_depth, features, active_pass)) {
+                return;
+            }
             if (hdr_active && (features & DrawFeature::ToonActor) && write_depth) {
                 const auto strength = static_cast<uint32_t>(material.camera_opacity * kInkMax + 0.5f);
                 vkCmdSetStencilReference(command, VK_STENCIL_FACE_FRONT_AND_BACK, strength << kShadowBits);
@@ -942,7 +947,9 @@ struct Renderer::Scene {
         const bool sharp_effect = !(dp.mat.prim & 0x100u) && settings.upscale_filter == host::UpscaleFilter::SharpBilinear && tex->width > 1 && tex->height > 1;
         const uint32_t features = Fragment_Features(dp.mat, draw_first && state.TestAlpha, state.Fixed, sharp_effect);
         auto draw_ui = [&](const render::UiPush& p, bool pzw) {
-            Bind_Draw(dp.is_lines ? DrawType::UiLines : DrawType::UiTriangles, state.Blend, z_test, pzw, features, active_pass);
+            if (!Bind_Draw(dp.is_lines ? DrawType::UiLines : DrawType::UiTriangles, state.Blend, z_test, pzw, features, active_pass)) {
+                return;
+            }
             vkCmdPushConstants(command, renderer.pl_ui_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), &p);
             vkCmdDraw(command, dp.vert_count, 1, 0, 0);
             if (!to_map) {
@@ -1117,7 +1124,11 @@ struct Renderer::Scene {
                 continue;
             }
             Begin_Mesh(camera_id, false);
-            Bind_Pipeline(renderer.Get_Draw_Pipeline(DrawType::StaticMesh, 0, true, true, DrawFeature::DepthOnly, active_pass));
+            const auto pipeline = renderer.Get_Draw_Pipeline(DrawType::StaticMesh, 0, true, true, DrawFeature::DepthOnly, active_pass);
+            if (!pipeline) {
+                return;
+            }
+            Bind_Pipeline(pipeline);
             Set_Scissor(Scene_Scissor(mesh.scissor));
             vkCmdPushConstants(command, renderer.pl_mesh_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(mvp), mvp.data());
             Bind_Vertices(cached->vbo.buffer, 0);
@@ -1171,6 +1182,7 @@ struct Renderer::Scene {
         renderer.Composite_Scene(command, frame_index, frame, vol, dof, has_bloom, drew_actor_stencil);
         vkCmdNextSubpass(command, VK_SUBPASS_CONTENTS_INLINE);
         uber_done = true;
+        restore_color = true;
         bound = {};
         if (!open_ui_subpass) {
             End_Pass();
@@ -1345,7 +1357,14 @@ struct Renderer::Scene {
         }
         Begin_Mesh(shadow.camera_id);
         Set_Scissor(Scene_Scissor(shadow.scissor));
-        Bind_Pipeline(renderer.passes_[active_pass].ShadowVolume);
+        auto& pass = renderer.passes_[active_pass];
+        if (!renderer.Create_Shadow_Pipelines(pass)) {
+            if (pass.Hdr) {
+                renderer.Disable(renderer.caps_.ModernLighting, "HDR shadows");
+            }
+            return;
+        }
+        Bind_Pipeline(pass.ShadowVolume);
         const auto push = render::Shadow_Parameters(mvp, shadow);
         vkCmdPushConstants(command, renderer.pl_shadow_vol_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), &push);
         Bind_Vertices(vertices.buffer, vertices.offset);
@@ -1390,6 +1409,10 @@ struct Renderer::Scene {
         const bool second = !paint && render::Next_Effect(frame, position, PC_VK_POSTFX_DOF);
         auto& color = renderer.scene_color_1x_;
         auto& copy = renderer.scene_color_copy_;
+        if (!renderer.Ensure_Dof(paint, hdr && !second)) {
+            return;
+        }
+        restore_color = true;
         if (hdr) {
             Finish_Hdr(!second, &parameters);
             if (!second) {
@@ -1438,9 +1461,11 @@ struct Renderer::Scene {
         while (render::Next_Effect(frame, position, PC_VK_POSTFX_NOISE)) {
             ++position;
         }
-        if (!Bind_Post_Image(renderer.scene_color_copy_.view)) {
+        if (!renderer.Create_Fullscreen_Pipeline(SH_POST_NOISE, renderer.pl_post_, renderer.rp_post_1x_blend_, 1, renderer.pipe_post_noise_)
+            || !Bind_Post_Image(renderer.scene_color_copy_.view)) {
             return;
         }
+        restore_color = true;
         Copy_Scene(false);
         Begin_Pass(Ldr1x, renderer.rp_post_1x_blend_, renderer.fb_scene_1x_);
         Bind_Pipeline(renderer.pipe_post_noise_);
@@ -1488,19 +1513,33 @@ struct Renderer::Scene {
             return;
         }
         if (in_place) {
-            Bind_Pipeline(renderer.passes_[active_pass].Reflex[render::Reflex_Blend(effect)]);
+            auto& pass = renderer.passes_[active_pass];
+            const auto blend = render::Reflex_Blend(effect);
+            const VkPipelineDepthStencilStateCreateInfo depth { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+            if (!renderer.Create_Fullscreen_Pipeline(SH_POST_REFLEX, renderer.pl_post_, pass.Clear, blend + 1, pass.Reflex[blend], ReflexSrgbToHdr, pass.Samples, &depth)) {
+                renderer.Disable(renderer.caps_.ModernLighting, "HDR reflection");
+                return;
+            }
+            Bind_Pipeline(pass.Reflex[blend]);
             Draw_Post(rect, push);
             bound.mesh_tex = bound.ui_tex = VK_NULL_HANDLE;
             return;
         }
 
-        VkPipeline pipeline = renderer.pipe_post_invert_;
-        if (effect.kind == PC_VK_POSTFX_REFLEX) {
-            const auto space = !hdr ? ReflexLdr : previous ? ReflexSrgbToHdr : ReflexHdr;
-            pipeline = renderer.pipe_post_reflex_[space][render::Reflex_Blend(effect)];
+        const auto target = hdr ? renderer.rp_bloom_up_ : renderer.rp_post_1x_blend_;
+        const bool reflex = effect.kind == PC_VK_POSTFX_REFLEX;
+        const auto space = !hdr ? ReflexLdr : previous ? ReflexSrgbToHdr : ReflexHdr;
+        const auto blend = reflex ? render::Reflex_Blend(effect) : 0;
+        auto& pipeline = reflex ? renderer.pipe_post_reflex_[space][blend] : renderer.pipe_post_invert_;
+        if (!renderer.Create_Fullscreen_Pipeline(reflex ? SH_POST_REFLEX : SH_POST_INVERT, renderer.pl_post_, target, blend + 1, pipeline, space)) {
+            if (hdr) {
+                renderer.Disable(renderer.caps_.ModernLighting, "HDR reflection");
+            }
+            return;
         }
+        restore_color = true;
         renderer.draw_fullscreen(
-            command, hdr ? renderer.rp_bloom_up_ : renderer.rp_post_1x_blend_, hdr ? renderer.fb_scene_hdr_color_1x_ : renderer.fb_scene_1x_,
+            command, target, hdr ? renderer.fb_scene_hdr_color_1x_ : renderer.fb_scene_1x_,
             renderer.scene_w_, renderer.scene_h_, pipeline, renderer.pl_post_, &push, sizeof(push), &rect
         );
     }
@@ -1542,15 +1581,16 @@ struct Renderer::Scene {
         }
     }
 
-    void Begin_Picture(VkFramebuffer target, VkExtent2D size, bool keep = false)
+    void Begin_Picture(const Picture& picture, bool keep = false)
     {
-        const auto& pass = renderer.passes_[Ldr1x];
+        const auto& pass = renderer.passes_[renderer.scene_ldr_];
         const VkClearValue clears[2] {};
         const VkRenderPassBeginInfo info {
-            VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? pass.Load : pass.Clear, target, { {}, size }, 2u, clears
+            VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? pass.Load : pass.Clear, picture.Color.framebuffer,
+            { {}, { picture.Color.width, picture.Color.height } }, 2u, clears
         };
         vkCmdBeginRenderPass(command, &info, VK_SUBPASS_CONTENTS_INLINE);
-        active_pass = Ldr1x;
+        active_pass = renderer.scene_ldr_;
     }
 
     VkViewport Picture_Viewport(const render::ScissorRect& rect, int size, int slot = 0) const
@@ -1564,11 +1604,11 @@ struct Renderer::Scene {
     {
         // Only clear the slots the game redraws this frame.
         ++renderer.heads_frame_;
-        const auto image = renderer.heads_color_1x_.image;
+        const auto image = renderer.heads_.Color.image;
         if (renderer.heads_kept_) {
             renderer.transition_color(command, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
-        Begin_Picture(renderer.fb_heads_, { kHeadSize * kHeadSlots, kHeadSize }, renderer.heads_kept_);
+        Begin_Picture(renderer.heads_, renderer.heads_kept_);
         if (renderer.heads_kept_) {
             const VkClearAttachment attachments[] {
                 { VK_IMAGE_ASPECT_COLOR_BIT, 0, {} }, { VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, {} }
@@ -1621,7 +1661,7 @@ struct Renderer::Scene {
 
     void Map()
     {
-        Begin_Picture(renderer.fb_map_, { kMapSize, kMapSize });
+        Begin_Picture(renderer.map_);
         map_vp = Picture_Viewport(frame.map_rect, kMapSize);
         vkCmdSetViewport(command, 0, 1, &map_vp);
         for (const auto& draw : frame.commands) {
@@ -1633,7 +1673,7 @@ struct Renderer::Scene {
             }
         }
         End_Pass();
-        renderer.transition_color(command, renderer.map_color_1x_.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        renderer.transition_color(command, renderer.map_.Color.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         renderer.map_drawn_ = true;
     }
 };
@@ -1658,7 +1698,12 @@ void Renderer::record_scene_commands(VkCommandBuffer cmd, uint32_t fi, const ren
     }
     map_drawn_ = false;
     render::build_interp_context(pair.prev.get(), curr, interp_alpha, s.interpolation && !ps2::timestep_dynamic_enabled(), ictx_);
-    Scene { *this, cmd, fi, curr, s }.Record();
+    Configure_Lighting(s, curr.lighting.Camera != nullptr);
+    Scene scene { *this, cmd, fi, curr, s };
+    if (!scene.Record()) {
+        // Retain uploads already recorded and redraw this frame without the failed effect.
+        Scene { *this, cmd, fi, curr, host::settings::get() }.Record();
+    }
 }
 
 } // namespace vk

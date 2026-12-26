@@ -187,6 +187,7 @@ private:
     bool upload_buffer(VkCommandBuffer cmd, uint32_t frame_index, const void* data, VkDeviceSize bytes, VkBufferUsageFlags usage, GpuBuffer& out);
     void Preload_Texture(VkCommandBuffer cmd, uint32_t frame_index);
     bool upload_texture_rgba8(VkCommandBuffer cmd, uint32_t frame_index, const uint8_t* rgba, uint32_t w, uint32_t h, Mips source, CachedTexture& out);
+    void Upload_Mips(VkCommandBuffer command, VkImage image, const render::MipChain& chain, const StagingSlice& slice, bool blit);
     bool Create_Texture_Image(TextureImage& texture, const render::MipChain& chain, bool blit, VmaAllocationInfo* reserve = nullptr);
     using Pixels = std::weak_ptr<const std::vector<uint32_t>>;
     void Reserve_Images(uint32_t width, uint32_t height, bool toon, uint64_t hash, Pixels pixels);
@@ -198,7 +199,8 @@ private:
 
     Context* ctx_ = nullptr;
     StagingRing* staging_ = nullptr;
-    bool supports_linear_blit_ = false;
+    uint32_t texture_limit_ = 0;
+    uint32_t blit_limit_ = 0;
     bool meshUploadsPending = false;
     uint64_t frame_num_ = 0, last_inv_scene_frame_id_ = 0, tex_vram_bytes_ = 0, max_tex_vram_bytes_ = kMaxTexVramBytes;
 

@@ -611,8 +611,8 @@ tested.
   game tick whether or not anything samples the previous frame (`port/vk/vk_renderer.cpp:1570`),
   with another copy for each draw that samples the frame. Measured 0.5 to 1 copy a frame in the
   dungeon.
-- **R3. First-use pipeline stalls.** Vulkan prepares all supported MSAA and lighting variants at startup
-  and saves the driver cache. Common materials use specialized shaders. General shaders cover the remaining GS states.
+- **R3. First-use pipeline stalls.** Vulkan builds pipelines on demand, shows progress after 150 ms
+  and saves the driver cache.
 - **R4. The software path uses 12 threads (measured).** The headless build run without `--server`
   draws with the CPU rasterizer on 12 threads at about 30% of a core each
   (`port/ps2/gs.cpp:1606`). It only matters for tools and tests that run that way.

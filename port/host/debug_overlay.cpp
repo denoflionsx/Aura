@@ -84,6 +84,7 @@ void (*g_modal)() = nullptr; // a host screen drawn in the frame (set_modal)
 unsigned g_fonts_gen = 0; // font atlas rebuilds (fonts_generation)
 #ifdef IMOQ_VULKAN
 vk::Renderer* g_vk = nullptr;
+ImGuiContext* sShaderProgress = nullptr;
 #endif
 
 bool g_ready = false, g_drawn = false;
@@ -483,16 +484,21 @@ bool Edit_Graphics_Row(const settings::GraphicsRow& row, RenderSettings& current
             return false;
         }
         for (int choice = 0; choice < static_cast<int>(row.Names.size()); ++choice) {
+            ImGui::BeginDisabled(!row.Allows(current, choice));
             if (ImGui::Selectable(PC_LocGameToUi(PC_LocGameText(row.Names[choice])).c_str(), choice == initial)) {
                 value = choice;
             }
             if (choice == initial) {
                 ImGui::SetItemDefaultFocus();
             }
+            ImGui::EndDisabled();
         }
         ImGui::EndCombo();
     }
     else if (row.Kind == Row::Percent) {
+        ImGui::SliderInt("##percent", &value, row.Min, row.Max, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    }
+    else if (row.Kind == Row::RenderScale) {
         // Resize targets only on release.
         static int pending;
         if (ImGui::GetActiveID() != ImGui::GetID("##scale")) {
@@ -1395,7 +1401,7 @@ void init_vulkan(SDL_Window* window, vk::Renderer* renderer)
         return vkGetInstanceProcAddr(static_cast<vk::Context*>(user)->instance(), fn);
     };
 #if IMGUI_VERSION_NUM >= 19200
-    ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_2, loader, &renderer->context());
+    ImGui_ImplVulkan_LoadFunctions(renderer->context().api_version(), loader, &renderer->context());
 #else
     ImGui_ImplVulkan_LoadFunctions(loader, &renderer->context());
 #endif
@@ -1407,7 +1413,7 @@ void init_vulkan(SDL_Window* window, vk::Renderer* renderer)
     info.Queue = renderer->context().graphics_queue();
     info.PipelineCache = renderer->context().pipeline_cache();
 #if IMGUI_VERSION_NUM >= 19200
-    info.ApiVersion = VK_API_VERSION_1_2;
+    info.ApiVersion = renderer->context().api_version();
     info.DescriptorPoolSize = 128;
     info.PipelineInfoMain.RenderPass = renderer->swapchain().render_pass();
     info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
@@ -1425,6 +1431,40 @@ void init_vulkan(SDL_Window* window, vk::Renderer* renderer)
 
 namespace {
 void flush_vk_uploads();
+}
+
+void shader_progress(VkCommandBuffer cmd, unsigned count, float elapsed_seconds)
+{
+    // The game UI may already have a frame queued.
+    ImGuiContext* game = ImGui::GetCurrentContext();
+    if (!sShaderProgress) {
+        sShaderProgress = ImGui::CreateContext();
+        sShaderProgress->IO.IniFilename = nullptr;
+        sShaderProgress->IO.BackendFlags = ImGuiBackendFlags_RendererHasTextures;
+        sShaderProgress->IO.Fonts->AddFontDefaultVector();
+    }
+    ImGui::SetCurrentContext(sShaderProgress);
+    const auto extent = g_vk->swapchain().extent();
+    const float scale = std::min({ ui_scale() * g_applied_density, extent.width / 320.0f, extent.height / 120.0f });
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = { extent.width / scale, extent.height / scale };
+    io.DisplayFramebufferScale = { scale, scale };
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
+    ImGui::SetNextWindowSize({ std::clamp(io.DisplaySize.x * 0.55f, 280.0f, 540.0f), 76.0f });
+    ImGui::Begin("##shaders", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextUnformatted(TR("overlay.compiling_shaders", "Compiling shaders"));
+    ImGui::SameLine(ImGui::GetWindowWidth() - 56.0f);
+    const int seconds = static_cast<int>(elapsed_seconds);
+    ImGui::TextDisabled("%d:%02d", seconds / 60, seconds % 60);
+    ImGui::ProgressBar(-elapsed_seconds, { -1.0f, 8.0f });
+    ImGui::TextDisabled("%s  %u", TR("overlay.pipelines_ready", "Pipelines ready"), count);
+    ImGui::End();
+    ImGui::Render();
+    ImDrawData* draw = ImGui::GetDrawData();
+    ImGui::SetCurrentContext(game);
+    std::lock_guard lock(g_vk->context().queue_mutex());
+    ImGui_ImplVulkan_RenderDrawData(draw, cmd);
 }
 
 void render_vulkan(VkCommandBuffer cmd)
@@ -1793,7 +1833,17 @@ void shutdown()
             Free_Overlay_Texture(g_vk->context(), id, texture);
         }
         g_vk_textures.clear();
+        // Let the shared backend release both font atlases.
+        if (sShaderProgress) {
+            for (auto* texture : sShaderProgress->PlatformIO.Textures) {
+                ImGui::GetPlatformIO().Textures.push_back(texture);
+            }
+        }
         ImGui_ImplVulkan_Shutdown();
+        if (sShaderProgress) {
+            ImGui::DestroyContext(sShaderProgress);
+            sShaderProgress = nullptr;
+        }
         g_vk = nullptr;
     }
     else

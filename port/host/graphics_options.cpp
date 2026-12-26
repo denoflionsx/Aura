@@ -21,7 +21,7 @@ std::string GraphicsRow::Text(const RenderSettings& settings) const
         }
         return Kind == Preset ? TRG("options.custom", "Custom") : std::to_string(settings.fps_cap);
     }
-    if (Kind == Percent) {
+    if (Kind == Percent || Kind == RenderScale) {
         return std::to_string(value) + "%";
     }
     char text[24];
@@ -29,16 +29,20 @@ std::string GraphicsRow::Text(const RenderSettings& settings) const
     return text;
 }
 
-int GraphicsRow::Next(int value, int direction) const
+int GraphicsRow::Next(const RenderSettings& settings, int value, int direction) const
 {
     if (Names.empty()) {
         return std::clamp(value + direction * Step, Min, Max);
     }
     const int count = static_cast<int>(Names.size());
-    if (value >= count) {
-        return direction < 0 ? count - 1 : 0;
+    int next = value >= count && direction > 0 ? -1 : value;
+    for (int index = 0; index < count; ++index) {
+        next = (next + direction + count) % count;
+        if (Allows(settings, next)) {
+            return next;
+        }
     }
-    return (value + direction + count) % count;
+    return value;
 }
 
 namespace {
@@ -52,36 +56,60 @@ const Names kQuality = {
 };
 
 template <auto Field>
-Row Choice(PC_LocText label, Names names, PC_LocText hint = {}, Row::Condition blocked = nullptr)
+Row Choice(PC_LocText label, Names names, PC_LocText hint = {}, Row::Condition blocked = nullptr, Row::ChoiceTest available = nullptr)
 {
     using Value = std::decay_t<decltype(RenderSettings{}.*Field)>;
     return {
         label, std::is_same_v<Value, bool> ? Row::Toggle : Row::Choice,
         [](const RenderSettings& settings) { return static_cast<int>(settings.*Field); },
         [](RenderSettings& settings, int value) { settings.*Field = static_cast<Value>(value); },
-        std::move(names), hint, 0, 0, 1, blocked
+        std::move(names), hint, blocked, available
     };
 }
 
 template <float RenderSettings::*Field>
-Row Scale(PC_LocText label, PC_LocText hint, int low = 40, int high = 150)
+Row Scale(PC_LocText label, PC_LocText hint, int low = 40, int high = 150, Row::Type kind = Row::Scale, Row::Condition blocked = nullptr)
 {
     return {
-        label, low < 0 ? Row::Offset : Row::Scale,
+        label, low < 0 ? Row::Offset : kind,
         [](const RenderSettings& settings) { return static_cast<int>(std::round(settings.*Field * 100)); },
-        [](RenderSettings& settings, int value) { settings.*Field = value * 0.01f; },
-        {}, hint, low, high, low < 0 ? 1 : 5
+        [](RenderSettings& settings, int value) { settings.*Field = value / 100.0f; },
+        {}, hint, blocked, nullptr, low, high, low < 0 ? 1 : 5
     };
 }
 
+const char* Unavailable()
+{
+    return TRG("options.unavailable", "Unavailable on this renderer or GPU.");
+}
+
+template <auto Feature>
+const char* Requires(const RenderSettings& settings)
+{
+    return settings.caps.*Feature ? nullptr : Unavailable();
+}
+
+constexpr auto Needs_Gpu = Requires<&GraphicsCaps::SampleCounts>;
+
+const char* Needs_Ambient(const RenderSettings& settings)
+{
+    if (!settings.caps.Ambient) {
+        return Unavailable();
+    }
+    return settings.fixed_aspect_backdrop == FixedAspectBackdrop::AmbientMode ? nullptr : TRG("options.needs_ambient", "Select Ambient for letterbox style.");
+}
+
 const Row kRenderScale = {
-    TRGN("options.render_scale", "Render scale"), Row::Percent,
+    TRGN("options.render_scale", "Render scale"), Row::RenderScale,
     [](const RenderSettings& settings) { return settings.resolution_percent; },
     [](RenderSettings& settings, int value) { settings.resolution_percent = value; },
-    {}, TRGN("options.scale_hint", "Higher scales use more GPU memory."), 50, 200, 5,
+    {}, TRGN("options.scale_hint", "Higher scales use more GPU memory."),
     [](const RenderSettings& settings) {
+        if (!settings.caps.SampleCounts) {
+            return Unavailable();
+        }
         return settings.resolution_mode == ResolutionMode::MatchWindow ? TRG("options.scale_disabled", "Select a scaled resolution first.") : nullptr;
-    }
+    }, nullptr, 50, 200, 5
 };
 
 const Row kPs2Scale = {
@@ -89,7 +117,7 @@ const Row kPs2Scale = {
     [](const RenderSettings& settings) { return settings.ps2_scale - 1; },
     [](RenderSettings& settings, int value) { settings.ps2_scale = value + 1; },
     { PC_LOC_AS_IS("x1"), PC_LOC_AS_IS("x2"), PC_LOC_AS_IS("x3"), PC_LOC_AS_IS("x4"), PC_LOC_AS_IS("x5"), PC_LOC_AS_IS("x6"), PC_LOC_AS_IS("x7"), PC_LOC_AS_IS("x8") },
-    TRGN("options.multiplier_hint", "Scale the original PS2 resolution.")
+    TRGN("options.multiplier_hint", "Scale the original PS2 resolution."), Needs_Gpu
 };
 
 const Row kClassicShadows = {
@@ -97,7 +125,7 @@ const Row kClassicShadows = {
     [](const RenderSettings& settings) { return static_cast<int>(settings.lighting_shadows != LightingQuality::Off); },
     [](RenderSettings& settings, int value) { settings.lighting_shadows = value ? Default_Lighting_Quality() : LightingQuality::Off; },
     { TRGN("options.off", "Off"), PC_LOC_AS_IS("PS2") },
-    TRGN("options.shadow_hint", "Enable modern lighting for more levels.")
+    TRGN("options.shadow_hint", "Show the original PS2 shadows."), Needs_Gpu
 };
 
 enum Preset { PS2, Modern, Stylized, Custom };
@@ -108,24 +136,32 @@ void Preset_Fields(Settings& settings, int preset, Visit field)
     const bool classic = preset == PS2;
     const bool stylized = preset == Stylized;
     const auto quality = Default_Lighting_Quality();
+    const auto& caps = settings.caps;
     field(settings.resolution_mode, classic ? ResolutionMode::Ps2Multiple : ResolutionMode::MatchWindow);
     if (classic) {
         field(settings.ps2_scale, 1);
     }
     field(settings.aspect_mode, classic ? AspectMode::Ratio4x3 : AspectMode::FreeAspect);
-    field(settings.fixed_aspect_backdrop, classic ? FixedAspectBackdrop::BlackBars : FixedAspectBackdrop::AmbientMode);
+    if (caps.Ambient) {
+        field(settings.fixed_aspect_backdrop, classic ? FixedAspectBackdrop::BlackBars : FixedAspectBackdrop::AmbientMode);
+        field(settings.ambient_brightness, RenderSettings{}.ambient_brightness);
+        field(settings.ambient_blur, RenderSettings{}.ambient_blur);
+    }
     field(settings.upscale_filter, UpscaleFilter::SharpBilinear);
-    field(settings.texture_filter, classic ? TextureFilterMode::ClassicPS2 : TextureFilterMode::Modern16xAF);
-    field(settings.msaa_samples, classic || quality == LightingQuality::Low ? 1 : 4);
-    field(settings.dof_mode, classic ? DofMode::Classic : stylized ? DofMode::Painterly : DofMode::Modern);
+    field(settings.texture_filter, caps.Filter(classic ? TextureFilterMode::ClassicPS2 : TextureFilterMode::Modern16xAF));
+    field(settings.msaa_samples, caps.Samples(classic || quality == LightingQuality::Low ? 1 : 4));
+    if (caps.DepthOfField) {
+        field(settings.dof_mode, classic ? DofMode::Classic : stylized ? DofMode::Painterly : DofMode::Modern);
+    }
     field(settings.ps2_anti_flicker, classic);
     field(settings.dynamic_timestep, !classic);
     field(settings.interpolation, false);
     field(settings.lighting_shadows, quality);
 #ifdef IMOQ_VULKAN
+    const bool lighting = !classic && caps.ModernLighting;
     field(settings.field_distance, classic ? FieldDistance::Normal : FieldDistance::Extended);
-    field(settings.modern_lighting, !classic);
-    if (!classic) {
+    field(settings.modern_lighting, lighting);
+    if (lighting) {
         field(settings.actor_shading, stylized ? ActorShading::Toon : ActorShading::Standard);
         field(settings.lighting_gi, quality);
         field(settings.lighting_fog, LightingQuality::Low);
@@ -142,7 +178,8 @@ void Preset_Fields(Settings& settings, int preset, Visit field)
 
 int Current_Preset(const RenderSettings& settings)
 {
-    const int preset = settings.dof_mode == DofMode::Classic ? PS2 : settings.dof_mode == DofMode::Painterly ? Stylized : Modern;
+    const bool stylized = settings.caps.DepthOfField ? settings.dof_mode == DofMode::Painterly : settings.modern_lighting && settings.actor_shading == ActorShading::Toon;
+    const int preset = settings.resolution_mode == ResolutionMode::Ps2Multiple ? PS2 : stylized ? Stylized : Modern;
     bool matches = true;
     Preset_Fields(settings, preset, [&](auto current, auto target) {
         matches &= current == target;
@@ -177,54 +214,65 @@ const Rows kDisplay = {
             }
         },
         { TRGN("options.fill", "Fill"), PC_LOC_AS_IS("16:9"), PC_LOC_AS_IS("4:3") }, TRGN("options.aspect_hint", "Keep the picture at this ratio.") },
-    Choice<&RenderSettings::fixed_aspect_backdrop>(TRGN("options.letterbox", "Letterbox style"),
-        { TRGN("options.ambient", "Ambient"), TRGN("options.bars", "Black bars") }, TRGN("options.letterbox_hint", "Fill unused space around the picture.")),
 #endif
+    Choice<&RenderSettings::fixed_aspect_backdrop>(TRGN("options.letterbox", "Letterbox style"),
+        { TRGN("options.ambient", "Ambient"), TRGN("options.bars", "Black bars") }, TRGN("options.letterbox_hint", "Fill unused space around the picture."),
+        Requires<&GraphicsCaps::Ambient>),
+    Scale<&RenderSettings::ambient_brightness>(TRGN("options.ambient_brightness", "Ambient brightness"),
+        TRGN("options.brightness_hint", "Adjust brightness outside the picture."), 5, 100, Row::Percent, Needs_Ambient),
+    Scale<&RenderSettings::ambient_blur>(TRGN("options.ambient_blur", "Ambient blur"),
+        TRGN("options.blur_hint", "Soften the background around the picture."), 25, 200, Row::Percent, Needs_Ambient),
     Choice<&RenderSettings::resolution_mode>(TRGN("options.resolution_mode", "Resolution mode"),
         { TRGN("options.window", "Match window"), TRGN("options.scaled", "Window scale"), TRGN("options.ps2_scale", "PS2 multiplier") },
-        TRGN("options.resolution_hint", "Choose how to size the rendered image.")),
-    kRenderScale
+        TRGN("options.resolution_hint", "Choose how to size the rendered image."), Needs_Gpu),
+    kRenderScale,
+    Choice<&RenderSettings::upscale_filter>(TRGN("options.upscale_filter", "Upscale filter"),
+        { TRGN("options.sharp_bilinear", "Sharp bilinear"), TRGN("options.bilinear", "Bilinear"), TRGN("options.nearest", "Nearest") },
+        TRGN("options.upscale_hint", "Choose how to enlarge the picture and UI."), Needs_Gpu)
 };
 
 const Rows kGraphics = {
     { TRGN("options.preset", "Preset"), Row::Preset, Current_Preset, Apply_Preset,
         { PC_LOC_AS_IS("PS2"), TRGN("options.modern", "Modern"), TRGN("options.stylized", "Stylized") },
-        TRGN("options.preset_hint", "Set display, graphics, lighting and motion.") },
+        TRGN("options.preset_hint", "Set display, graphics, lighting and motion."), Needs_Gpu,
+        [](const RenderSettings& settings, int value) { return value != Stylized || settings.caps.ModernLighting || settings.caps.DepthOfField; } },
     Choice<&RenderSettings::texture_filter>(TRGN("options.filter", "Texture filtering"),
         { TRGN("options.anisotropic", "16x anisotropic"), TRGN("options.trilinear", "Trilinear"), TRGN("options.bilinear", "Bilinear"), PC_LOC_AS_IS("PS2") },
-        TRGN("options.filter_hint", "Sharpen textures viewed at an angle.")),
+        TRGN("options.filter_hint", "Sharpen textures viewed at an angle."), Needs_Gpu,
+        [](const RenderSettings& settings, int value) { return value != static_cast<int>(TextureFilterMode::Modern16xAF) || settings.caps.Anisotropy; }),
     { PC_LOC_AS_IS("MSAA"), Row::Choice,
-#ifdef __EMSCRIPTEN__
-        [](const RenderSettings& settings) { return static_cast<int>(settings.msaa_samples > 1); },
-        [](RenderSettings& settings, int value) { settings.msaa_samples = value ? 4 : 1; }, { TRGN("options.off", "Off"), PC_LOC_AS_IS("4x") },
-#else
-        [](const RenderSettings& settings) { return settings.msaa_samples / 2; },
+        [](const RenderSettings& settings) { return settings.caps.SampleCounts ? settings.msaa_samples / 2 : 0; },
         [](RenderSettings& settings, int value) { settings.msaa_samples = 1 << value; }, { TRGN("options.off", "Off"), PC_LOC_AS_IS("2x"), PC_LOC_AS_IS("4x") },
-#endif
-        TRGN("options.msaa_hint", "Smooth edges at higher GPU cost.") },
+        TRGN("options.msaa_hint", "Smooth edges at higher GPU cost."),
+        [](const RenderSettings& settings) { return settings.caps.SampleCounts & (2 | 4) ? nullptr : Unavailable(); },
+        [](const RenderSettings& settings, int value) { return (settings.caps.SampleCounts & (1u << value)) != 0; } },
     Choice<&RenderSettings::dof_mode>(TRGN("options.depth_of_field", "Depth of field"),
         { TRGN("options.modern_depth_of_field", "Modern"), PC_LOC_AS_IS("PS2"), TRGN("options.off", "Off"), TRGN("options.painterly", "Painterly") },
-        TRGN("options.dof_hint", "Blur scenery outside the focus range.")),
+        TRGN("options.dof_hint", "Blur scenery outside the focus range."), Requires<&GraphicsCaps::DepthOfField>),
     Choice<&RenderSettings::ps2_anti_flicker>(TRGN("options.anti_flicker", "PS2 anti-flicker"), kToggle,
-        TRGN("options.flicker_hint", "Soften fine lines like the original PS2.")),
+        TRGN("options.flicker_hint", "Soften fine lines like the original PS2."), Needs_Gpu),
     kClassicShadows,
 #ifdef IMOQ_VULKAN
     Choice<&RenderSettings::field_distance>(TRGN("options.field_distance", "Field distance"), { PC_LOC_AS_IS("PS2"), TRGN("options.extended", "Extended") },
-        TRGN("options.field_hint", "Extended draws fields up to 156 m.")),
+        TRGN("options.field_hint", "Extended draws fields up to 156 m."), Needs_Gpu),
     { TRGN("options.lighting", "Modern lighting"), Row::Link,
         [](const RenderSettings& settings) { return static_cast<int>(settings.modern_lighting); }, nullptr, kToggle,
-        TRGN("options.lighting_link", "Open lighting, grass and dust settings.") },
+        TRGN("options.lighting_link", "Open lighting, grass and dust settings."), Requires<&GraphicsCaps::ModernLighting> },
 #endif
 };
 
 #ifdef IMOQ_VULKAN
 const char* Needs_Lighting(const RenderSettings& settings)
 {
+    if (!settings.caps.ModernLighting) {
+        return Unavailable();
+    }
     return settings.modern_lighting ? nullptr : TRG("options.needs_light", "Turn on modern lighting first.");
 }
 
 const Rows kLighting = {
-    Choice<&RenderSettings::modern_lighting>(TRGN("options.lighting", "Modern lighting"), kToggle, TRGN("options.light_hint", "Use real-time lighting with Vulkan.")),
+    Choice<&RenderSettings::modern_lighting>(TRGN("options.lighting", "Modern lighting"), kToggle, TRGN("options.light_hint", "Use real-time lighting with Vulkan."),
+        Requires<&GraphicsCaps::ModernLighting>),
     Choice<&RenderSettings::actor_shading>(TRGN("options.shading", "Character shading"),
         { TRGN("options.standard", "Standard"), TRGN("options.soft", "Soft"), TRGN("options.toon", "Toon") },
         TRGN("options.shading_hint", "Choose how light shapes characters."), Needs_Lighting),
@@ -316,7 +364,7 @@ int Graphics_Count(int page)
 const GraphicsRow& Graphics_Option(int page, int index, const RenderSettings& settings)
 {
     const auto& row = Graphics_Rows(page).begin()[index];
-    if (row.Kind == Row::Percent && settings.resolution_mode == ResolutionMode::Ps2Multiple) {
+    if (row.Kind == Row::RenderScale && settings.resolution_mode == ResolutionMode::Ps2Multiple) {
         return kPs2Scale;
     }
 #ifdef IMOQ_VULKAN

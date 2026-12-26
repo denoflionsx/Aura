@@ -415,15 +415,18 @@ static void Average_Mip_Row(uint8_t* __restrict destination, const uint8_t* top,
 }
 
 // Weight RGB by alpha to avoid dark fringes on transparent texels.
-void MipChain::Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha) const
+void MipChain::Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha, bool omit_base) const
 {
-    pixels.resize(Bytes);
-    std::memcpy(pixels.data(), rgba, static_cast<size_t>(Levels[0].Width) * Levels[0].Height * 4);
+    const size_t offset = omit_base && Count > 1 ? Levels[1].Offset : 0;
+    pixels.resize(Bytes - offset);
+    if (!offset) {
+        std::memcpy(pixels.data(), rgba, static_cast<size_t>(Levels[0].Width) * Levels[0].Height * 4);
+    }
     for (uint32_t index = 1; index < Count; ++index) {
         const auto [sw, sh, source] = Levels[index - 1];
         const auto [dw, dh, destination] = Levels[index];
-        const auto* sp = pixels.data() + source;
-        auto* dp = pixels.data() + destination;
+        const auto* sp = index == 1 ? rgba : pixels.data() + (source - offset);
+        auto* dp = pixels.data() + (destination - offset);
         for (uint32_t y = 0; y < dh; y++) {
             const uint8_t* r0 = sp + static_cast<size_t>(y * 2) * sw * 4;
             const uint8_t* r1 = sp + static_cast<size_t>(std::min(y * 2 + 1, sh - 1)) * sw * 4;

@@ -10,8 +10,9 @@
 namespace host::settings {
 
 struct GraphicsRow {
-    enum Type { Choice, Toggle, Scale, Offset, Percent, Link, Shadows, Aspect, Preset };
+    enum Type { Choice, Toggle, Scale, Offset, Percent, RenderScale, Link, Shadows, Aspect, Preset };
     using Condition = const char* (*)(const RenderSettings&);
+    using ChoiceTest = bool (*)(const RenderSettings&, int);
 
     PC_LocText Label;
     Type Kind;
@@ -19,12 +20,18 @@ struct GraphicsRow {
     void (*Write)(RenderSettings&, int);
     std::vector<PC_LocText> Names;
     PC_LocText Hint {};
-    int Min = 0, Max = 0, Step = 1;
     Condition Disabled = nullptr;
+    ChoiceTest Available = nullptr;
+    int Min = 0, Max = 0, Step = 1;
 
     const char* Blocked(const RenderSettings& settings) const
     {
         return Disabled ? Disabled(settings) : nullptr;
+    }
+
+    bool Allows(const RenderSettings& settings, int choice) const
+    {
+        return !Available || Available(settings, choice);
     }
 
     const char* Help(const RenderSettings& settings) const
@@ -33,7 +40,7 @@ struct GraphicsRow {
     }
 
     std::string Text(const RenderSettings& settings) const;
-    int Next(int value, int direction) const;
+    int Next(const RenderSettings& settings, int value, int direction) const;
 };
 
 int Graphics_Count(int page);

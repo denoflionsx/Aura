@@ -2,19 +2,20 @@
 
 struct DrawUniforms {
     float4x4 mvp;
-#ifdef IMOQ_WGSL
-    float4x4 lightNormal;
-    float4x4 lightColor;
-    float4   fogParams;
-    float4   fogColor;      // w enables fog
-    float4   viewport;
-#else
+#ifndef IMOQ_WGSL
     float4x4 world;
+#endif
     float4   lightDir0;     // light rows, w = inverse head extent
     float4   lightDir1;
     float4   lightDir2;
+#ifndef IMOQ_WGSL
     float4   actorCenter;   // w = bone + 1 or static face axis (+1 X, -1 Z)
+#endif
     float4x4 lightColor;
+#ifdef IMOQ_WGSL
+    float4   fogParams;
+    float4   fogColor;      // w enables fog
+    float4   viewport;
 #endif
     float4   matParams;     // opacity, alpha reference, UV offset
     float4   regionClamp;
@@ -102,15 +103,9 @@ float3 Light_Row(float3 light)
 
 float3 compute_ps2_lighting(float3 n, bool isSkinned)
 {
-#ifdef IMOQ_WGSL
-    float3 l0 = uDraw.lightNormal[0].xyz;
-    float3 l1 = uDraw.lightNormal[1].xyz;
-    float3 l2 = uDraw.lightNormal[2].xyz;
-#else
     float3 l0 = uDraw.lightDir0.xyz;
     float3 l1 = uDraw.lightDir1.xyz;
     float3 l2 = uDraw.lightDir2.xyz;
-#endif
     float3 dots = max(0.0, float3(dot(Light_Row(l0), n), dot(Light_Row(l1), n), dot(Light_Row(l2), n)));
     float3 c = mul(uDraw.lightColor, float4(dots, 1.0)).rgb;
     float maxLit = isSkinned ? 1.0 : PS2_HALF;

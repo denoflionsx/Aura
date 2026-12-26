@@ -291,7 +291,7 @@ bool init(const Options& options)
         if (g_vk->init(g_window, static_cast<uint32_t>(std::max(1, pw)), static_cast<uint32_t>(std::max(1, ph)))) {
             render::set_vk_active(true);
             overlay::init_vulkan(g_window, g_vk.get());
-            g_vk->context().save_pipeline_cache();
+            g_vk->ShaderProgress = overlay::shader_progress;
             ps2_log("[host] presenting through Native Vulkan Renderer");
         } else {
             ps2_log("[host] Native Vulkan init failed; falling back to SDL Renderer");

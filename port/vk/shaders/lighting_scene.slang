@@ -82,7 +82,7 @@ hfloat3 Local_Lights_FS_H(float3 position, float3 normal, bool wrap_diffuse, boo
             break;
         }
         uint bits = Light_Mask(dyn, slice, word);
-        uint wbits = WaveActiveBitOr(bits);
+        uint wbits = Wave_Union(bits);
         if (wbits != 0u) {
             total += Local_Lights_Word_Scalar_H(position, normal, word, bits, wbits, wrap_diffuse, toon, direction);
         }

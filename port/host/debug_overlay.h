@@ -24,6 +24,7 @@ void draw_auto_attack_marker();
 void init(SDL_Window* window, SDL_Renderer* renderer);
 #ifdef IMOQ_VULKAN
 void init_vulkan(SDL_Window* window, vk::Renderer* renderer);
+void shader_progress(VkCommandBuffer cmd, unsigned count, float elapsed_seconds);
 void render_vulkan(VkCommandBuffer cmd);
 #endif
 void shutdown();

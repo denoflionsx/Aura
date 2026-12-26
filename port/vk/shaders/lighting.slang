@@ -187,7 +187,7 @@ hfloat Capsule_Visibility_H(float3 position, float3 normal, float3 dom_dir, uint
             break;
         }
         uint bits = in_bounds ? (dyn[0].capsuleMasks[tx_base + word] & dyn[0].capsuleMasks[ty_base + word]) : 0u;
-        uint wbits = WaveActiveBitOr(bits);
+        uint wbits = Wave_Union(bits);
         if (wbits == 0u) {
             continue;
         }

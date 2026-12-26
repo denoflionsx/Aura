@@ -1,4 +1,4 @@
-// Vulkan 1.2/1.3 instance, physical/logical device, VMA allocator, and pipeline cache.
+// Vulkan instance, device, allocator and pipeline cache.
 #pragma once
 
 #ifndef VK_NO_PROTOTYPES
@@ -16,9 +16,9 @@ struct SDL_Window;
 
 namespace vk {
 
-// GI compute descriptors, excluding the two uniform buffers.
-constexpr uint32_t kLightingStorageBuffers = 12;
-constexpr uint32_t kLightingStorageImages = 5;
+// Peak descriptors across the GI passes.
+constexpr uint32_t kLightingStorageBuffers = 8;
+constexpr uint32_t kLightingStorageImages = 3;
 
 struct MemoryTelemetry {
     uint64_t device_used_bytes = 0;
@@ -63,9 +63,15 @@ public:
     bool has_anisotropy() const { return enabled_features_.samplerAnisotropy == VK_TRUE; }
     VkDriverId driver_id() const { return driver_id_; }
     bool has_modern_lighting_caps() const { return modern_lighting_; }
+    bool has_fast_shaders() const { return fast_shaders_; }
+    bool wide_probes() const { return wide_probes_; }
+    bool has_dof() const { return dof_; }
+    bool has_dynamic_depth() const { return api_version_ >= VK_API_VERSION_1_3 && vkCmdSetDepthTestEnable && vkCmdSetDepthWriteEnable; }
     bool has_msrtss() const { return msrtss_enabled_; }
     float max_anisotropy() const { return props_.limits.maxSamplerAnisotropy; }
+    VkImageFormatProperties Image_Properties(VkFormat format, VkImageUsageFlags usage, VkImageType type = VK_IMAGE_TYPE_2D) const;
     VkSampleCountFlags Scene_Sample_Counts() const;
+    bool Create_Render_Pass_2(const VkRenderPassCreateInfo2& info, VkRenderPass& pass) const;
     VkFormat depth_stencil_format() const { return depth_stencil_format_; }
     VkFormat hdr_color_format() const { return hdr_color_format_; }
 
@@ -117,9 +123,14 @@ private:
     VkFormat hdr_color_format_ = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     bool has_memory_budget_ = false, discard_keeps_depth_ = false;
     bool modern_lighting_ = false;
+    bool fast_shaders_ = false;
+    bool wide_probes_ = false;
+    bool dof_ = false;
+    bool depth_resolve_ = false;
+    PFN_vkCreateRenderPass2 create_render_pass_2_ = nullptr;
     bool msrtss_enabled_ = false;
     bool validation_enabled_ = false;
-    uint32_t api_version_ = VK_API_VERSION_1_2;
+    uint32_t api_version_ = VK_API_VERSION_1_0;
     std::string gpu_name_;
     std::mutex queue_mutex_;
 };

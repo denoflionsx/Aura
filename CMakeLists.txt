@@ -461,8 +461,7 @@ endif()
 add_library(imoq_host STATIC "${CMAKE_CURRENT_SOURCE_DIR}/port/host/host_${IMOQ_HOST}.cpp")
 target_link_libraries(imoq_host PUBLIC ps2rt)
 
-# The renderers' Slang shaders (port/vk/shaders), file:entry:stage: SPIR-V for the Vulkan renderer,
-# WGSL for the web build's WebGPU one.
+# file:entry:stage[:variant]. Vulkan also builds an FP32 fallback for each fast shader.
 set(IMOQ_SLANG_SPECS
     "fullscreen:vs_main:vertex"
     "present:fs_main:fragment"
@@ -470,17 +469,17 @@ set(IMOQ_SLANG_SPECS
     "ambient:fs_blur:fragment"
     "mesh:vs_static:vertex"
     "mesh:vs_skinned:vertex"
-    "mesh:fs_main:fragment"
+    "mesh:fs_main:fragment:fast"
     "ui:vs_main:vertex"
-    "ui:fs_main:fragment"
+    "ui:fs_main:fragment:fast"
     "shadow:vs_volume:vertex"
     "shadow:fs_volume:fragment"
     "post_fx:fs_shadow:fragment"
-    "dof:fs_coc_down:fragment"
+    "dof:fs_coc_down:fragment:fast"
     "dof:fs_bokeh:fragment"
     "dof:fs_paint:fragment"
     "dof:fs_composite:fragment"
-    "post_fx:fs_reflex:fragment"
+    "post_fx:fs_reflex:fragment:fast"
     "post_fx:fs_noise:fragment"
     "post_fx:fs_invert:fragment")
 
@@ -501,29 +500,26 @@ function(imoq_compile_shaders format output)
         set(prefix Vk)
         set(shader_target imoq_vk_shaders)
         set(extension spv)
-        if(ANDROID) # (Vulkan 1.1)
-            set(options -profile spirv_1_3 -emit-spirv-directly)
-        else()
-            set(options -profile spirv_1_4 -emit-spirv-directly)
-        endif()
-        list(APPEND options -O3 -fvk-use-scalar-layout
-            -capability spvImageGatherExtended+spvGroupNonUniform+spvGroupNonUniformBallot+spvGroupNonUniformArithmetic)
+        set(options -emit-spirv-directly -O3 -fvk-use-scalar-layout)
         list(APPEND IMOQ_SLANG_SPECS
-            "mesh:fs_depth:fragment:fp32" "ui:fs_depth:fragment:fp32" "lighting:fs_depth:fragment"
+            "mesh:fs_depth:fragment:fp32" "ui:fs_depth:fragment:fp32" "lighting:fs_depth:fragment:fast"
             "lighting:fs_cutout_depth:fragment" "lighting:fs_shadow_depth:fragment"
-            "mesh:fs_main:fragment:fp32" "ui:fs_main:fragment:fp32"
-            "dof:fs_coc_down:fragment:fp32" "post_fx:fs_reflex:fragment:fp32"
-            "grass_cull:cs_cull_grass:compute"
-            "grass:vs_main:vertex" "grass:fs_main:fragment"
-            "lighting:vs_static:vertex" "lighting:vs_skinned:vertex" "lighting:fs_main:fragment"
+            "post_fx:fs_restore:fragment" "grass_cull:cs_cull_grass:compute:fast"
+            "grass:vs_main:vertex:fast" "grass:fs_main:fragment:fast"
+            "lighting:vs_static:vertex:fast" "lighting:vs_skinned:vertex:fast" "lighting:fs_main:fragment:fast"
             "lighting:vs_sun:vertex" "lighting:vs_sun_skinned:vertex" "lighting:vs_sun_dynamic:vertex" "lighting:fs_sun_cutout:fragment"
             "lighting_compute:cs_bake_surfels:compute" "lighting_compute:cs_bake_probes:compute"
-            "lighting_compute:cs_relight_surfels:compute" "lighting_compute:cs_bounce_surfels:compute" "lighting_compute:cs_gather_probes:compute"
+            "lighting_compute:cs_relight_surfels:compute:fast" "lighting_compute:cs_bounce_surfels:compute:fast" "lighting_compute:cs_gather_probes:compute:fast"
             "lighting_compute:cs_bake_shafts:compute"
-            "volumetrics:fs_hiz_down:fragment" "volumetrics:fs_ssilvb:fragment" "volumetrics:fs_godrays:fragment"
-            "volumetrics:fs_bilateral:fragment"
-            "bloom:fs_prefilter:fragment" "bloom:fs_down:fragment" "bloom:fs_up:fragment"
-            "uber_post:fs_uber_post:fragment")
+            "volumetrics:fs_hiz_down:fragment" "volumetrics:fs_ssilvb:fragment:fast" "volumetrics:fs_godrays:fragment:fast"
+            "volumetrics:fs_bilateral:fragment:fast"
+            "bloom:fs_prefilter:fragment:fast" "bloom:fs_down:fragment:fast" "bloom:fs_up:fragment:fast"
+            "uber_post:fs_uber_post:fragment:fast")
+        set(portable_variants ${IMOQ_SLANG_SPECS})
+        list(FILTER portable_variants INCLUDE REGEX ":fast$")
+        list(TRANSFORM portable_variants REPLACE ":fast$" ":fp32")
+        list(APPEND IMOQ_SLANG_SPECS ${portable_variants}
+            "lighting_compute:cs_bake_probes:compute:wide" "lighting_compute:cs_gather_probes:compute:wide")
     endif()
 
     file(MAKE_DIRECTORY "${output}")
@@ -535,9 +531,17 @@ function(imoq_compile_shaders format output)
         list(POP_FRONT parts file entry stage)
         set(name "${file}_${entry}")
         set(precision)
-        if(parts STREQUAL "fp32")
-            string(APPEND name "_fp32")
-            set(precision -DIMOQ_FP32)
+        if(format STREQUAL "spirv" AND parts STREQUAL "fast")
+            set(precision -profile spirv_1_3 -capability spvImageGatherExtended+spvGroupNonUniform+spvGroupNonUniformBallot+spvGroupNonUniformArithmetic)
+        elseif(format STREQUAL "spirv")
+            set(precision -profile spirv_1_0 -capability spvImageGatherExtended)
+            if(parts)
+                string(APPEND name "_${parts}")
+                list(APPEND precision -DIMOQ_FP32 -DIMOQ_NO_SUBGROUP)
+            endif()
+            if(parts STREQUAL "wide")
+                list(APPEND precision -DIMOQ_WIDE_PROBES)
+            endif()
         endif()
         set(src "${shaders}/${file}.slang")
         set(stem "${file_prefix}_${name}")

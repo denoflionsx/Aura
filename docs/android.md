@@ -1,7 +1,7 @@
 # Aura on Android
 
-An early version: the same game as on a computer, as an app. It needs Android 10, a 64-bit ARM phone with
-Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
+Aura requires Android 10 or newer, a 64-bit ARM device and Vulkan 1.0 or newer.
+Play with the on-screen controls or a controller (Bluetooth or USB).
 
 ## Touch controls
 
@@ -170,7 +170,9 @@ configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF
 - The game's memory has to be below 2 GiB, and the Java runtime has its own blocks there (a Galaxy S21's
   from 32 to 544 MiB). If no room is left, logcat shows what has it.
 - The window's surface goes while the app is in the background, and the game waits.
-- The shaders are SPIR-V 1.3, for Vulkan 1.1. Anti-aliasing needs 1.2.
+- Modern lighting depends on GPU limits and image formats. Devices without FP16 or subgroup
+  operations use FP32 shaders. MSAA needs Vulkan 1.2 or Vulkan 1.1 with `VK_KHR_create_renderpass2`
+  and `VK_KHR_depth_stencil_resolve`.
 - paraLLEl-GS isn't built.
 - Files from the picker have addresses (`content://...`), not paths: `ps2::open_file` opens both, through
   the activity. Android may take the right to read one away later: then it's as if the file was gone.

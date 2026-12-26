@@ -73,7 +73,13 @@ bool AssetCache::init(Context& ctx, StagingRing& staging, bool async_toon)
     VkFormatProperties fp {};
     vkGetPhysicalDeviceFormatProperties(ctx_->physical_device(), VK_FORMAT_R8G8B8A8_UNORM, &fp);
     constexpr VkFormatFeatureFlags kBlitFlags = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    supports_linear_blit_ = (fp.optimalTilingFeatures & kBlitFlags) == kBlitFlags;
+    const auto limit = [&](VkImageUsageFlags usage) {
+        const auto extent = ctx.Image_Properties(VK_FORMAT_R8G8B8A8_UNORM, usage).maxExtent;
+        return std::min(extent.width, extent.height);
+    };
+    constexpr auto sampled = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    texture_limit_ = limit(sampled);
+    blit_limit_ = (fp.optimalTilingFeatures & kBlitFlags) == kBlitFlags ? limit(sampled | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) : 0;
     gs::texrep::Set_Texture_Reserve([this](uint32_t width, uint32_t height, bool toon, uint64_t hash, Pixels source) {
         Reserve_Images(width, height, toon, hash, std::move(source));
     });
@@ -454,11 +460,11 @@ bool AssetCache::Create_Texture_Image(TextureImage& texture, const render::MipCh
 void AssetCache::Reserve_Images(uint32_t width, uint32_t height, bool toon, uint64_t hash, Pixels source)
 {
     const auto pixels = static_cast<size_t>(width) * height;
-    if (pixels < 256u * 256u || pixels > 2048u * 2048u) {
+    if (pixels < 256u * 256u || pixels > 2048u * 2048u || std::max(width, height) > texture_limit_) {
         return;
     }
     const render::MipChain chain(width, height);
-    const bool blit = supports_linear_blit_ && pixels >= kBlitPixels;
+    const bool blit = std::max(width, height) <= blit_limit_ && pixels >= kBlitPixels;
     // A shared face and costume atlas needs both palettes.
     for (int copy = 0; copy < (toon ? 2 : 1); ++copy) {
         TextureImage image;
@@ -530,12 +536,15 @@ void AssetCache::Preload_Texture(VkCommandBuffer cmd, uint32_t frame_index)
     }
 }
 
-static void Upload_Mips(VkCommandBuffer command, VkImage image, const render::MipChain& chain, const StagingSlice& slice, bool blit)
+void AssetCache::Upload_Mips(VkCommandBuffer command, VkImage image, const render::MipChain& chain, const StagingSlice& slice, bool blit)
 {
     constexpr auto source = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     constexpr auto destination = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
-    constexpr auto readers = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    VkPipelineStageFlags readers = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    if (ctx_->has_modern_lighting_caps()) {
+        readers |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    }
     VkImageMemoryBarrier barrier {
         VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED, destination,
         VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image, { VK_IMAGE_ASPECT_COLOR_BIT, 0, chain.Count, 0, 1 }
@@ -583,13 +592,16 @@ static void Upload_Mips(VkCommandBuffer command, VkImage image, const render::Mi
 
 bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const uint8_t* rgba, uint32_t w, uint32_t h, Mips source, CachedTexture& out)
 {
-    if (!rgba || !w || !h) {
+    const auto side = std::max(w, h);
+    if (!rgba || !w || !h || !texture_limit_ || side / 2 > texture_limit_) {
         return false;
     }
-    const render::MipChain chain(w, h);
+    render::MipChain chain(w, h);
+    const bool shrink = side > texture_limit_;
     const bool replacement = source == Mips::Replacement || source == Mips::Surface;
-    const bool blit = replacement && supports_linear_blit_ && static_cast<size_t>(w) * h >= kBlitPixels;
-    const size_t base_bytes = static_cast<size_t>(w) * h * 4;
+    const auto pixels = static_cast<size_t>(w) * h;
+    const bool blit = replacement && !shrink && side <= blit_limit_ && pixels >= kBlitPixels;
+    const size_t base_bytes = pixels * 4;
     if (source != Mips::Surface && source != Mips::Supplied) {
         uint8_t minimum = 255, maximum = 0;
         for (size_t index = 3; index < base_bytes; index += 4) {
@@ -601,8 +613,15 @@ bool AssetCache::upload_texture_rgba8(VkCommandBuffer cmd, uint32_t fi, const ui
     }
 
     if (chain.Count > 1 && !blit && source != Mips::Supplied) {
-        chain.Build(rgba, mip_scratch_, source == Mips::Surface || out.MinAlpha == out.MaxAlpha);
+        chain.Build(rgba, mip_scratch_, source == Mips::Surface || out.MinAlpha == out.MaxAlpha, shrink);
         rgba = mip_scratch_.data();
+    }
+    // Skip the largest mip on smaller GPUs. Keep source dimensions for UVs.
+    if (shrink) {
+        if (source == Mips::Supplied) {
+            rgba += base_bytes;
+        }
+        chain = render::MipChain(chain.Levels[1].Width, chain.Levels[1].Height);
     }
     const size_t bytes = blit ? base_bytes : chain.Bytes;
     const auto slice = staging_->alloc(fi, bytes, 16);

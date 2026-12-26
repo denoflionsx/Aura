@@ -102,12 +102,20 @@ hfloat Grass_Shadow(LightingHeader scene, Sampler2DShadow sunStaticDepth, Sample
 
 uint Pack_Half2(hfloat2 v)
 {
+#ifdef IMOQ_FP32
+    return packHalf2x16(v);
+#else
     return bit_cast<uint>(v);
+#endif
 }
 
 hfloat2 Unpack_Half2(uint u)
 {
+#ifdef IMOQ_FP32
+    return unpackHalf2x16ToFloat(u);
+#else
     return bit_cast<hfloat2>(u);
+#endif
 }
 
 GrassKind Grass_Kind(uint attr)

@@ -32,6 +32,7 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -2657,6 +2658,67 @@ std::filesystem::path render::Lighting_Cache_Directory()
     return std::filesystem::u8path(ps2::exe_dir()) / "cache" / "lighting_v1";
 }
 
+static bool Lighting_Cache_File(std::string_view name)
+{
+    const auto key = [](std::string_view part) { return part.find_first_not_of("0123456789abcdef") == std::string_view::npos; };
+    if (name.size() == 20 && name.substr(16) == ".dyn") {
+        return key(name.substr(0, 16));
+    }
+    return name.size() == 41 && name[16] == '_' && name[33] == '_' && name.substr(38) == ".gi"
+        && key(name.substr(0, 16)) && key(name.substr(17, 16)) && name.substr(34, 4).find_first_not_of("0123456789") == std::string_view::npos;
+}
+
+static void Trim_Lighting_Cache(const std::filesystem::path& directory, size_t written)
+{
+    namespace fs = std::filesystem;
+    // Charge small files a minimum so both bytes and file count are bounded.
+    constexpr uint64_t budget = 512u << 20;
+    constexpr uint64_t minimum = budget / 1024;
+    static std::mutex mutex;
+    static uint64_t remaining = 0;
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto charge = std::max<uint64_t>(written, minimum);
+    if (remaining >= charge) {
+        remaining -= charge;
+        return;
+    }
+
+    struct File {
+        fs::path Path;
+        fs::file_time_type Time;
+        uint64_t Size;
+    };
+    std::vector<File> files;
+    uint64_t used = 0;
+    std::error_code error;
+    for (fs::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error)) {
+        if (!Lighting_Cache_File(entry->path().filename().u8string()) || !fs::is_regular_file(entry->symlink_status(error))) {
+            continue;
+        }
+        const auto size = std::max<uint64_t>(entry->file_size(error), minimum);
+        if (error) {
+            continue;
+        }
+        const auto time = entry->last_write_time(error);
+        if (!error) {
+            files.push_back({ entry->path(), time, size });
+            used += size;
+        }
+    }
+    if (used > budget) {
+        std::sort(files.begin(), files.end(), [](const File& a, const File& b) { return a.Time < b.Time; });
+        for (const auto& file : files) {
+            if (fs::remove(file.Path, error)) {
+                used -= file.Size;
+            }
+            if (used <= budget * 7 / 8) {
+                break;
+            }
+        }
+    }
+    remaining = budget - std::min(used, budget);
+}
+
 void render::Write_Lighting_Cache(const std::filesystem::path& path, const void* header, size_t header_bytes, const void* data, size_t bytes)
 {
     std::error_code error;
@@ -2677,6 +2739,9 @@ void render::Write_Lighting_Cache(const std::filesystem::path& path, const void*
     }
     if (!out || error) {
         std::filesystem::remove(temporary, error);
+    }
+    else {
+        Trim_Lighting_Cache(path.parent_path(), header_bytes + bytes);
     }
 }
 

@@ -543,7 +543,7 @@ Option Get_Row(int page, int index)
     const auto& settings = get();
     const auto& row = Graphics_Option(page, index, settings);
     const char* blocked = row.Blocked(settings);
-    const bool link = row.Kind == GraphicsRow::Link;
+    const bool link = !blocked && row.Kind == GraphicsRow::Link;
     return { PC_LocGameText(row.Label), row.Text(settings), blocked ? PC_DT_DISABLED : link ? PC_DT_ACTION : PC_DT_CHOICE,
         blocked ? blocked : row.Help(settings), link ? PC_DT_PAGE_LIGHTING : -1 };
 }
@@ -611,7 +611,7 @@ bool Step(int page, int index, int direction)
     else {
         const auto& row = Graphics_Option(page, index, settings);
         const int value = row.Read(settings);
-        const int next = row.Next(value, step);
+        const int next = row.Next(settings, value, step);
         if (next == value) {
             return false;
         }

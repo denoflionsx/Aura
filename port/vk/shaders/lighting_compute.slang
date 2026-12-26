@@ -48,8 +48,13 @@ static const bool kBakeNoOct = (kBakeSpec & 2u) != 0u;
 [[vk::binding(14, 0)]] Sampler2DShadow sunStaticDepth;
 [[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> probeLumaSH;
 [[vk::binding(16, 0)]] [[vk::image_format("rgba16f")]] RWTexture3D<float4> probeChromaZ;
+#ifdef IMOQ_WIDE_PROBES
+[[vk::binding(17, 0)]] [[vk::image_format("rgba8")]]   RWTexture3D<float4> probeAO;
+[[vk::binding(18, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> probeDepthOct;
+#else
 [[vk::binding(17, 0)]] [[vk::image_format("r8")]]      RWTexture3D<float>  probeAO;
 [[vk::binding(18, 0)]] [[vk::image_format("rg16f")]]   RWTexture2D<float2> probeDepthOct;
+#endif
 [[vk::binding(19, 0)]] [[vk::image_format("rgba8")]]   RWTexture3D<float4> shaftVol;
 
 uint Hash_U32(uint value)
@@ -425,7 +430,12 @@ void Write_Oct_Texel(uint probe, uint base, uint texel)
     // Reflect across the opposite axis at each folded edge.
     source = select(cell.yx != source.yx, kOctInner - 1 - source, source);
     int2 tile = int2(Probe_Tile(probe));
-    probeDepthOct[tile * kOctTile + pixel] = Load_Oct(base + uint(source.y * kOctInner + source.x));
+    float2 moments = Load_Oct(base + uint(source.y * kOctInner + source.x));
+#ifdef IMOQ_WIDE_PROBES
+    probeDepthOct[tile * kOctTile + pixel] = float4(moments, 0, 0);
+#else
+    probeDepthOct[tile * kOctTile + pixel] = moments;
+#endif
 }
 
 void Bake_Probe<let rays : uint>(uint group, uint lane)

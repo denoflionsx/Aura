@@ -21,6 +21,27 @@ constexpr int kMaxFps = 240;
 constexpr int kMonitorRefreshFps = -1;
 constexpr int kFpsCaps[] = { kMonitorRefreshFps, 30, 60, 90, 120, 144, kMaxFps };
 
+struct GraphicsCaps {
+    bool ModernLighting = false;
+    bool DepthOfField = false;
+    uint32_t SampleCounts = 0; // 1 | 2 | 4, zero outside Vulkan and WebGPU
+    bool Anisotropy = false;
+    bool Ambient = false;
+
+    int Samples(int requested) const
+    {
+        while (SampleCounts && requested > 1 && !(SampleCounts & requested)) {
+            requested /= 2;
+        }
+        return requested;
+    }
+
+    TextureFilterMode Filter(TextureFilterMode requested) const
+    {
+        return !Anisotropy && requested == TextureFilterMode::Modern16xAF ? TextureFilterMode::Trilinear : requested;
+    }
+};
+
 struct RenderSettings {
     ResolutionMode resolution_mode = ResolutionMode::MatchWindow;
     int resolution_percent = 100;
@@ -67,11 +88,13 @@ struct RenderSettings {
 
     float imgui_scale = 1.0f;
     bool hud_edit_mode = false; // Runtime-only
+    GraphicsCaps caps;
 };
 
 namespace settings {
 
 void load();
+void Set_Graphics_Caps(GraphicsCaps caps);
 void Set_Lighting_Default(LightingQuality quality);
 bool save();
 // Thread-local snapshot. The next get() may refresh it.

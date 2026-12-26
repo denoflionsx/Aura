@@ -75,7 +75,7 @@ struct MipChain {
     size_t Bytes = 0;
 
     MipChain(uint32_t width, uint32_t height, bool mipmaps = true);
-    void Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha = false) const;
+    void Build(const uint8_t* rgba, std::vector<uint8_t>& pixels, bool uniform_alpha = false, bool omit_base = false) const;
 };
 
 } // namespace render

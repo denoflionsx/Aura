@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <unordered_map>
 
@@ -75,17 +76,19 @@ public:
     // the screen fills it), sampled by the overlay (SHADER_READ_ONLY). The image lives as long as the
     // renderer, so an ImGui texture of it stays valid; map_drawn: the last frame drew the map into it.
     static constexpr uint32_t kMapSize = 512;
-    VkImageView map_view() const { return map_color_1x_.view; }
+    VkImageView map_view() const { return map_.Color.view; }
     bool map_drawn() const { return map_drawn_; }
     // UI mods' portraits: the party's heads (port/game/heads.cpp) drawn alone into kHeadSlots squares
     // of kHeadSize side by side (the heads layer's slots on the screen fill them), sampled by the
     // overlay. As the map's, the image lives as long as the renderer; heads_drawn: since when (the
     // frame count) each slot was last drawn, 0 never.
     static constexpr uint32_t kHeadSize = 256, kHeadSlots = 4;
-    VkImageView heads_view() const { return heads_color_1x_.view; }
+    VkImageView heads_view() const { return heads_.Color.view; }
     unsigned long long heads_frame() const { return heads_frame_; }
     unsigned long long head_drawn(int slot) const { return slot >= 0 && slot < static_cast<int>(kHeadSlots) ? head_drawn_[slot] : 0; }
     void picture_rect(uint32_t swap_w, uint32_t swap_h, bool fixed_aspect, float target_aspect, float out_rect[4]) const;
+
+    void (*ShaderProgress)(VkCommandBuffer, unsigned, float) = nullptr;
 
 private:
     struct alignas(16) DrawUniforms {
@@ -118,7 +121,7 @@ private:
         SH_UI_VS, SH_UI_FS, SH_UI_FS_DEPTH,
         SH_SHADOW_VOL_VS, SH_SHADOW_VOL_FS, SH_SHADOW_COMP_FS,
         SH_DOF_COC, SH_DOF_BOKEH, SH_DOF_PAINT, SH_DOF_COMP,
-        SH_POST_REFLEX, SH_POST_NOISE, SH_POST_INVERT,
+        SH_POST_REFLEX, SH_POST_NOISE, SH_POST_INVERT, SH_RESTORE,
         SH_COUNT
     };
 
@@ -143,12 +146,27 @@ private:
     bool create_descriptor_layouts_and_pools();
     bool Create_Color_Pass(VkRenderPass& pass, VkFormat format, VkAttachmentLoadOp load = VK_ATTACHMENT_LOAD_OP_DONT_CARE);
     bool create_render_passes();
-    bool Load_Shaders();
-    bool create_pipelines();
+    VkShaderModule Shader(ShaderId id);
+    bool Create_Pipeline_Layouts();
+    bool Compile(VkPipeline& pipeline, const VkGraphicsPipelineCreateInfo& info);
+    bool Compile(const std::function<bool()>& build);
+    void Disable(bool& capability, const char* feature);
+    bool Ensure_Dof(bool paint, bool hdr);
     bool create_ambient_resources();
-    bool Create_Lighting_Pipelines();
+    struct ComputeLayout {
+        static constexpr uint32_t kCapacity = 15;
+        VkDescriptorSetLayout Set = VK_NULL_HANDLE;
+        VkPipelineLayout Pipeline = VK_NULL_HANDLE;
+        VkDescriptorSetLayoutBinding Bindings[kCapacity] {};
+        uint32_t Count = 0, BufferCount = 0;
+        bool Create(VkDevice device, std::initializer_list<uint32_t> slots, uint32_t buffers = 14, uint32_t samplers = 1);
+        void Write(VkDevice device, VkDescriptorSet set, const VkDescriptorBufferInfo* buffers, const VkDescriptorImageInfo* images) const;
+    };
+    bool Create_Lighting_Layouts();
+    bool Shadow_Pipeline(VkPipeline& pipeline, ShaderId shader, bool cutout);
+    bool Compute_Pipeline(VkPipeline& pipeline, ShaderId shader, const ComputeLayout& layout, uint32_t flags = 0);
     void Destroy_Lighting_Pipelines();
-    void Configure_Lighting(const host::RenderSettings& settings);
+    void Configure_Lighting(const host::RenderSettings& settings, bool has_camera);
     bool Create_Lighting(uint32_t sun_static_size, uint32_t sun_dynamic_size, uint32_t local_face_size);
     void Destroy_Lighting();
     VkImageView Update_Lighting_Textures(const render::RenderFrame& frame, uint32_t shadow_quality);
@@ -167,9 +185,9 @@ private:
     bool Upload_Cached_Bake(VkCommandBuffer command, uint32_t frame_index);
     bool Bake_Visibility(VkCommandBuffer command, uint32_t frame_index, VkDescriptorSet set, bool write_disk);
     struct LightingDispatch;
-    VkDescriptorSet Compute_Set(uint32_t frame_index, LightingDispatch& dispatch, bool reverse = false);
+    VkDescriptorSet Compute_Set(uint32_t frame_index, LightingDispatch& dispatch, const ComputeLayout& layout, bool reverse = false);
     bool Bake_Scene(VkCommandBuffer command, uint32_t frame_index, const render::Lighting& scene, LightingDispatch& dispatch, bool allow_disk);
-    void Relight_Probes(VkCommandBuffer command, VkDescriptorSet input, VkDescriptorSet output, uint32_t bounces);
+    void Relight_Probes(VkCommandBuffer command, VkDescriptorSet direct, VkDescriptorSet input, VkDescriptorSet output, uint32_t bounces);
     VkDescriptorSet Create_Lighting_Set(uint32_t frame_index);
     VkDescriptorSet Prepare_Lighting(VkCommandBuffer command, uint32_t frame_index, const render::RenderFrame& frame, const host::RenderSettings& settings);
     bool Bind_Mesh(VkCommandBuffer command, uint32_t frame_index, const DrawUniforms& uniforms, const CameraUniforms& camera,
@@ -195,6 +213,8 @@ private:
         VkRenderPass Clear = VK_NULL_HANDLE;
         VkRenderPass Load = VK_NULL_HANDLE;
         VkRenderPass Single = VK_NULL_HANDLE;
+        VkRenderPass ClearDepth = VK_NULL_HANDLE;
+        VkPipeline Restore = VK_NULL_HANDLE;
         VkPipeline ShadowVolume = VK_NULL_HANDLE;
         VkPipeline ShadowComposite = VK_NULL_HANDLE;
         ReflexPipelines Reflex {};
@@ -223,11 +243,11 @@ private:
     uint32_t Lookup_Mesh_Lighting_Tags(uint32_t packed, const void* instance_id, const CachedSkinnedMesh* skinned, const float* world_pos, bool toon) const;
     bool Get_Scene_Fog(float out_params[4], uint32_t& out_color) const;
     void Reorient_Stencil_Shadow(const render::RenderFrame& frame, const render::Mat4& world, float light_normal[4], float shadow_vector[4], int& shadow_alpha) const;
-    bool Ensure_Window_Targets(const host::RenderSettings& settings, bool fixed_aspect);
-    bool Ensure_Scene_Targets(uint32_t w, uint32_t h, int msaa_samples);
+    bool Ensure_Window_Targets(host::RenderSettings& settings, bool fixed_aspect);
+    bool Ensure_Scene_Targets(uint32_t w, uint32_t h, host::RenderSettings& settings);
     bool Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBits samples);
     void destroy_scene_targets();
-    void Destroy_Picture_Targets();
+    void Destroy_Picture_Targets(bool keep_color = false);
     bool Create_Depth_Pyramid(uint32_t width, uint32_t height);
     void Destroy_Lighting_Targets();
     void destroy_target(RenderTarget& rt);
@@ -240,15 +260,13 @@ private:
         ShaderId shader, VkPipelineLayout layout, VkRenderPass pass, uint8_t blend, VkPipeline& pipeline,
         uint32_t flags = 0, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, const VkPipelineDepthStencilStateCreateInfo* depth = nullptr
     );
-    bool Create_Reflex_Pipelines(ReflexPipelines& pipelines, ReflexSpace space, VkRenderPass pass, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
     enum class DrawType { StaticMesh, SkinnedMesh, UiTriangles, UiLines };
-    bool Prepare_Pipelines(SDL_Window* window);
     static uint32_t Lighting_Features(const host::RenderSettings& settings, bool field);
     bool Dynamic_Depth(uint32_t features, TargetPass pass) const;
     uint32_t Draw_Key(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass) const;
     VkPipeline Create_Draw_Pipeline(uint32_t key);
-    VkPipeline Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass) const;
+    VkPipeline Get_Draw_Pipeline(DrawType type, uint8_t blend_mode, bool depth_test, bool depth_write, uint32_t features, TargetPass pass);
 
     void transition_image(VkCommandBuffer cmd, VkImage img, VkImageAspectFlags aspect,
         VkImageLayout old_l, VkImageLayout new_l,
@@ -263,6 +281,14 @@ private:
     VkDescriptorSet get_skinned_set(uint32_t fi, const CachedSkinnedMesh* cm);
     void erase_tex_sets(VkImageView view);
     void erase_skinned_sets(VkBuffer buf);
+    // Separate writes avoid a driver bug on Adreno when a write spans bindings.
+    static void Write_Images(VkDescriptorSet set, VkWriteDescriptorSet* writes, const VkDescriptorImageInfo* images, uint32_t count, uint32_t first = 0)
+    {
+        for (uint32_t index = 0; index < count; ++index) {
+            const auto type = images[index].sampler ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+            writes[first + index] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, first + index, 0, 1, type, images + index };
+        }
+    }
     bool Bind_Textures(VkCommandBuffer cmd, uint32_t fi, VkPipelineLayout layout, const VkDescriptorImageInfo* images, uint32_t count);
     void draw_fullscreen(VkCommandBuffer cmd, VkRenderPass rp, VkFramebuffer fb, uint32_t w, uint32_t h,
         VkPipeline pipe, VkPipelineLayout pl, const void* pc, uint32_t pc_sz, const VkRect2D* scissor = nullptr);
@@ -285,7 +311,7 @@ private:
         const render::DofPush* dof, bool bloom, bool actor_rim
     );
     bool run_bloom_pass(VkCommandBuffer cmd, uint32_t fi);
-    void run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t image_index,
+    bool run_present_pass(VkCommandBuffer cmd, uint32_t fi, uint32_t& image_index,
         VkImageView src_view, uint32_t src_w, uint32_t src_h,
         bool fixed_aspect, float target_aspect, const host::RenderSettings& s,
         const std::function<void(VkCommandBuffer)>& draw_imgui);
@@ -351,14 +377,16 @@ private:
     };
     TargetPass scene_ldr_ = Ldr1x;
     TargetPass scene_hdr_ = Hdr1x;
-    VkRenderPass rp_menu_3d_clear_depth_ = VK_NULL_HANDLE;
     VkRenderPass rp_bloom_down_ = VK_NULL_HANDLE, rp_bloom_up_ = VK_NULL_HANDLE;
     VkRenderPass rp_post_1x_ = VK_NULL_HANDLE, rp_post_1x_blend_ = VK_NULL_HANDLE, rp_rgba16f_ = VK_NULL_HANDLE;
 
     VkExtent2D requested_scene_ {};
     uint32_t scene_w_ = 0, scene_h_ = 0;
+    bool scene_modern_ = false, scene_dof_ = false;
     bool scene_drawn_ = false; // the scene target holds a picture (render_scene: holding it)
-    VkSampleCountFlags sample_counts_ = VK_SAMPLE_COUNT_1_BIT;
+    host::GraphicsCaps caps_;
+    unsigned compiled_ = 0;
+    float compile_time_ = 0, next_progress_ = 0;
     VkSampleCountFlagBits scene_samples_ = VK_SAMPLE_COUNT_1_BIT;
     RenderTarget scene_color_msaa_, scene_color_1x_, scene_color_copy_, scene_depth_, scene_depth_1x_;
     RenderTarget scene_hdr_msaa_, scene_hdr_1x_, scene_hdr_copy_;
@@ -373,16 +401,16 @@ private:
     VkImageView scene_depth_only_view_ = VK_NULL_HANDLE;
     VkImageView scene_stencil_only_view_ = VK_NULL_HANDLE;
     VkFramebuffer fb_scene_ = VK_NULL_HANDLE, fb_scene_1x_ = VK_NULL_HANDLE;
-    VkFramebuffer fb_scene_hdr_ = VK_NULL_HANDLE, fb_scene_hdr_1x_ = VK_NULL_HANDLE, fb_scene_hdr_color_1x_ = VK_NULL_HANDLE;
-    VkFramebuffer fb_ldr_1x_depth_ = VK_NULL_HANDLE, fb_uber_ui_ = VK_NULL_HANDLE;
+    VkFramebuffer fb_scene_hdr_ = VK_NULL_HANDLE, fb_scene_hdr_color_1x_ = VK_NULL_HANDLE;
+    VkFramebuffer fb_uber_ui_ = VK_NULL_HANDLE;
 
     RenderTarget post_scratch_, dof_bokeh_rt_;
 
-    RenderTarget map_color_1x_, map_depth_; // (1x RGBA8; map_color_1x_ kept across scene rebuilds)
-    VkFramebuffer fb_map_ = VK_NULL_HANDLE;
+    struct Picture {
+        RenderTarget Color, Depth, Multisample, Resolve;
+    };
+    Picture map_, heads_;
     bool map_drawn_ = false;
-    RenderTarget heads_color_1x_, heads_depth_; // (1x RGBA8; heads_color_1x_ kept across scene rebuilds)
-    VkFramebuffer fb_heads_ = VK_NULL_HANDLE;
     unsigned long long heads_frame_ = 0, head_drawn_[kHeadSlots] = {};
     bool heads_kept_ = false; // the heads picture's targets hold the last pass's slots (loaded, not cleared)
     VkFramebuffer fb_dof_copy_ = VK_NULL_HANDLE;
@@ -400,8 +428,7 @@ private:
         VkPipeline SunCutoutPipe = VK_NULL_HANDLE;
         VkSampler ShadowSampler = VK_NULL_HANDLE;
 
-        VkDescriptorSetLayout ComputeLayout = VK_NULL_HANDLE;
-        VkPipelineLayout PlCompute = VK_NULL_HANDLE;
+        ComputeLayout Bake, Direct, Bounce, Grass;
         VkPipeline CsBakeSurfels[2] {};
         VkPipeline CsBakeProbes[3] {};
         VkPipeline CsRelightSurfels = VK_NULL_HANDLE;
@@ -409,8 +436,6 @@ private:
         VkPipeline CsGatherProbes = VK_NULL_HANDLE;
         VkPipeline CsBakeShafts = VK_NULL_HANDLE;
 
-        VkDescriptorSetLayout GrassCullLayout = VK_NULL_HANDLE;
-        VkPipelineLayout PlGrassCull = VK_NULL_HANDLE;
         VkPipeline CsCullGrass = VK_NULL_HANDLE;
         VkDescriptorSetLayout VolLayout = VK_NULL_HANDLE;
         VkPipelineLayout PlVol = VK_NULL_HANDLE;
