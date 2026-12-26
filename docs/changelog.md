@@ -15,6 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - New: Get mods in Aura Settings (Mods and interface) lists Obsidian, Aether and Aero, and adds them.
 - Installing an update asks first.
 - Phones: a name or address being typed stays above the keyboard.
+- Fixed: thin gaps in the title tabs of menus.
 
 ## 2026-12-25
 - Obsidian: a bar for controllers. Hold L2, R2 or both for sets of eight slots. Settings under Controller.
