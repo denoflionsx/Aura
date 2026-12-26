@@ -140,8 +140,8 @@ SUI.DEFAULTS = {
     show_names = false, show_counts = true, show_cost = true, show_binding = true,
     dim_unusable = true, clickable = true, tooltips = true,
   },
-  crossbar = {  -- the hotbar for a controller (26_crossbar.lua)
-    enabled = true, scale = 1.0, background = true, slot = 25, show = 1,   -- 1 with a controller, 2 always
+  crossbar = {  -- the hotbar for a controller (26_crossbar.lua): off until chosen (first setup, or its page)
+    enabled = false, scale = 1.0, background = true, slot = 25, show = 1,   -- 1 with a controller, 2 always
     names = true, previews = true, buttons = true, show_counts = true, show_cost = false, tooltips = true,
     double = true, double_ms = 200,
   },

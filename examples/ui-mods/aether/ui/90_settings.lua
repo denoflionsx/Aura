@@ -30,7 +30,7 @@ SUI.PRESETS = {
     on = "all", menus = "all",
     hide = { party_panels = true, conditions = true, target = true, minimap = true, damage_numbers = true, enemy_bars = true } },
   { name = "Minimal", about = "Your frame, the target, the party and the hotbar; the game's map and numbers stay.",
-    on = { player = true, target = true, party = true, hotbar = true, crossbar = true, chat = true, warn = true },
+    on = { player = true, target = true, party = true, hotbar = true, chat = true, warn = true },
     hide = { party_panels = true, conditions = true, target = true, minimap = false, damage_numbers = false } },
   { name = "Default mix", about = "The defaults.", on = nil, hide = nil },
   { name = "Vanilla only", about = "Every window off; the game's HUD and menus back.",
@@ -42,7 +42,9 @@ function SUI.apply_preset(i)
   local p = SUI.PRESETS[i]
   for _, w in ipairs(SUI.WINDOWS) do
     local on
-    if p.on == "all" then on = true
+    -- (the crossbar is a choice of hotbar, made in the first setup or on its page)
+    if w.key == "crossbar" then on = settings.crossbar.enabled
+    elseif p.on == "all" then on = true
     elseif p.on == nil then on = SUI.DEFAULTS[w.key].enabled
     else on = p.on[w.key] == true end
     settings[w.key].enabled = on

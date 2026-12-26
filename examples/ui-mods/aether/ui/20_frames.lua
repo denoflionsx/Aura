@@ -312,7 +312,7 @@ local DRAW = {
 
 on("frame", function()
   SUI.frame_no = SUI.frame_no + 1
-  local current = menu.current()
+  local current = menu and menu.current()
   SUI.aura_open = current and current.id == "aura_settings" and not ui.layout_mode()
   SUI.draw_config()
   local g = settings.global

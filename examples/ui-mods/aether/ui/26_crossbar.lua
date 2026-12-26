@@ -11,7 +11,7 @@
 -- API: input.bind_pad (the double-tap id: mod level 5), input.pad_held,
 -- input.last_device.
 
-local BASE, PER, SETS = 100, 8, 8
+local BASE, PER = 100, 8   -- (eight sets of eight)
 SUI.CROSS_BASE = BASE
 
 local BUTTONS = { "left", "up", "right", "down", "square", "triangle", "circle", "cross" }
@@ -114,7 +114,7 @@ end
 local function trigger_label(dl, cx, y, h, g)
   local sep = h * 0.45
   local function run(draw, x)
-    for i, p in ipairs(LABELS[g]) do
+    for _, p in ipairs(LABELS[g]) do
       if p == ">" then
         if draw then dl:triangle_filled(x + 1, y + h * 0.3, x + 1, y + h * 0.7, x + sep - 1, y + h * 0.5, SUI.c(settings.global.subtext_color)) end
         x = x + sep
@@ -201,7 +201,7 @@ function SUI.crossbar()
 
       if f.previews and not (held and f.names) then
         local mw, mh, mgap = 11 * SUI.sx, 11 * SUI.sy, 5 * SUI.sx
-        local tw, th = set_size(mw, mh, mgap)
+        local tw = set_size(mw, mh, mgap)
         local mx = w + mid / 2 + (side == 1 and -tw - 10 * SUI.sx or 10 * SUI.sx)
         local my = 17 * SUI.sy
         SUI.alpha = alpha * (held and 0.4 or 0.75)

@@ -1,7 +1,7 @@
 {
   "name": "Aether",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "needs": 6,
   "update": "https://dothack.online/mods/aether.json",
-  "notes": "A crossbar for controllers, in the hotbar's place while one is played with: hold L2, R2 or both (or tap, then hold) and press the D-pad or a face button for up to 64 skills and items. Fill it from the Skills window or the Inventory. While it's on, the controller shortcuts for Aether's windows move to Start, Select, L1 and R1 with a trigger. Requires Aura mod level 6."
+  "notes": "The crossbar is now a choice in the first setup: a traditional hotbar or the crossbar, with a picture of each. It's off until chosen (or switched on from its settings page), and the window presets no longer turn it on or off. Requires Aura mod level 6."
 }
