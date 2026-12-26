@@ -4,7 +4,7 @@ On native Vulkan, open **Aura Settings → Graphics → Modern lighting** and tu
 
 Vulkan 1.0 is supported. The menus disable effects and sample counts the GPU cannot run. The renderer builds pipelines on first use and shows progress for slow builds. If modern lighting fails, the game continues with original lighting.
 
-In **F2** or **Aura Settings**, choose **Graphics → Preset**. **PS2** restores the original 4:3 picture and motion. **Modern** fills the window and enables extended fields and real-time lighting. **Stylized** adds toon shading, painterly depth of field, painted light shafts and shadow hatching. All three keep your frame limit, V-sync and HUD layout.
+In **F2** or **Aura Settings**, choose **Graphics → Preset**. **PS2** restores the original 4:3 picture and motion. **Faithful** fills the window at native resolution and keeps the original lighting and field distance. **Modern** adds extended fields and real-time lighting. **Stylized** adds toon shading, painterly depth of field, painted light shafts and shadow hatching. All presets keep your frame limit, V-sync and HUD layout.
 
 **Field distance** (PS2 or Extended to 156 m) and **Depth of field** work with either lighting mode. **Painterly** uses the scene's focus settings or fog range and scales strokes with depth and frame height.
 

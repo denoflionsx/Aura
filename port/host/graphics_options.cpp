@@ -128,13 +128,14 @@ const Row kClassicShadows = {
     TRGN("options.shadow_hint", "Show the original PS2 shadows."), Needs_Gpu
 };
 
-enum Preset { PS2, Modern, Stylized, Custom };
+enum Preset { PS2, Faithful, Modern, Stylized, Custom };
 
 template <typename Settings, typename Visit>
 void Preset_Fields(Settings& settings, int preset, Visit field)
 {
     const bool classic = preset == PS2;
     const bool stylized = preset == Stylized;
+    const bool enhanced = preset == Modern || stylized;
     const auto quality = Default_Lighting_Quality();
     const auto& caps = settings.caps;
     field(settings.resolution_mode, classic ? ResolutionMode::Ps2Multiple : ResolutionMode::MatchWindow);
@@ -149,7 +150,7 @@ void Preset_Fields(Settings& settings, int preset, Visit field)
     }
     field(settings.upscale_filter, UpscaleFilter::SharpBilinear);
     field(settings.texture_filter, caps.Filter(classic ? TextureFilterMode::ClassicPS2 : TextureFilterMode::Modern16xAF));
-    field(settings.msaa_samples, caps.Samples(classic || quality == LightingQuality::Low ? 1 : 4));
+    field(settings.msaa_samples, caps.Samples(enhanced && quality != LightingQuality::Low ? 4 : 1));
     if (caps.DepthOfField) {
         field(settings.dof_mode, classic ? DofMode::Classic : stylized ? DofMode::Painterly : DofMode::Modern);
     }
@@ -158,8 +159,8 @@ void Preset_Fields(Settings& settings, int preset, Visit field)
     field(settings.interpolation, false);
     field(settings.lighting_shadows, quality);
 #ifdef IMOQ_VULKAN
-    const bool lighting = !classic && caps.ModernLighting;
-    field(settings.field_distance, classic ? FieldDistance::Normal : FieldDistance::Extended);
+    const bool lighting = enhanced && caps.ModernLighting;
+    field(settings.field_distance, enhanced ? FieldDistance::Extended : FieldDistance::Normal);
     field(settings.modern_lighting, lighting);
     if (lighting) {
         field(settings.actor_shading, stylized ? ActorShading::Toon : ActorShading::Standard);
@@ -179,7 +180,12 @@ void Preset_Fields(Settings& settings, int preset, Visit field)
 int Current_Preset(const RenderSettings& settings)
 {
     const bool stylized = settings.caps.DepthOfField ? settings.dof_mode == DofMode::Painterly : settings.modern_lighting && settings.actor_shading == ActorShading::Toon;
-    const int preset = settings.resolution_mode == ResolutionMode::Ps2Multiple ? PS2 : stylized ? Stylized : Modern;
+#ifdef IMOQ_VULKAN
+    const int standard = settings.field_distance == FieldDistance::Extended ? Modern : Faithful;
+#else
+    const int standard = settings.msaa_samples > 1 ? Modern : Faithful;
+#endif
+    const int preset = settings.resolution_mode == ResolutionMode::Ps2Multiple ? PS2 : stylized ? Stylized : standard;
     bool matches = true;
     Preset_Fields(settings, preset, [&](auto current, auto target) {
         matches &= current == target;
@@ -233,7 +239,7 @@ const Rows kDisplay = {
 
 const Rows kGraphics = {
     { TRGN("options.preset", "Preset"), Row::Preset, Current_Preset, Apply_Preset,
-        { PC_LOC_AS_IS("PS2"), TRGN("options.modern", "Modern"), TRGN("options.stylized", "Stylized") },
+        { PC_LOC_AS_IS("PS2"), TRGN("options.faithful", "Faithful"), TRGN("options.modern", "Modern"), TRGN("options.stylized", "Stylized") },
         TRGN("options.preset_hint", "Set display, graphics, lighting and motion."), Needs_Gpu,
         [](const RenderSettings& settings, int value) { return value != Stylized || settings.caps.ModernLighting || settings.caps.DepthOfField; } },
     Choice<&RenderSettings::texture_filter>(TRGN("options.filter", "Texture filtering"),
