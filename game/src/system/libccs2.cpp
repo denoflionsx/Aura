@@ -2034,7 +2034,7 @@ struct ccStreamObjSlot {
     unsigned char kind; // 0 = ccObj, 1 = ccEffObj, 2 = ccPart
     unsigned char shadowSW;
     unsigned short pattern;
-    bool expression;
+    std::string_view expression;
 };
 struct ccStreamMatPose {
     float u, v;
@@ -2312,11 +2312,11 @@ void ccStream::InterpBeginFrame()
         interp->camHasPrev = 1;
     }
 }
-// Expressions can overlap. Pick one mesh per head, carrying its fade across the swap.
+// Carry the fade across alternatives of the same mesh.
 static void Resolve_Expressions(std::span<ccStreamObjSlot> objects)
 {
     for (auto& face : objects) {
-        if (!face.expression || !face.hasCurr) {
+        if (!face.hasCurr || face.expression.empty()) {
             continue;
         }
         if (face.keyedOpacity == 0.0f && (!face.hasPrev || face.prev.transp == 0.0f)) {
@@ -2327,7 +2327,7 @@ static void Resolve_Expressions(std::span<ccStreamObjSlot> objects)
         const ccStreamObjSlot* previous = nullptr;
         float opacity = 0.0f;
         for (const auto& other : objects) {
-            if (!other.expression || !other.hasCurr || other.coord->parent != face.coord->parent) {
+            if (!other.hasCurr || other.expression != face.expression || other.coord->parent != face.coord->parent) {
                 continue;
             }
             if (other.hasPrev && other.prev.transp > 0.0f) {
@@ -2368,14 +2368,24 @@ void ccStream::InterpEndFrame()
         interp->prevCamStepDist = 0.0f;
     }
 }
-static bool Is_Expression(const ccObj& object)
+static std::string_view Expression_Group(const ccObj& object)
 {
     if (!object.model || !object.index || !object.parent || object.parent->ccstag != 0x100) {
-        return false;
+        return {};
     }
     const auto* joint = static_cast<const ccObj*>(object.parent)->index;
-    const char* name = object.index->name;
-    return joint && std::string_view(joint->name).ends_with(" head") && (strstr(name, "hedn") || strstr(name, "fac") || strstr(name, "c1ha2f"));
+    if (!joint || !std::string_view(joint->name).ends_with(" head")) {
+        return {};
+    }
+    std::string_view name = object.index->name;
+    if (name.starts_with("OBJ_c1ha2f") && name.size() == 14 && name.ends_with("0n")) {
+        return "OBJ_c1ha2f";
+    }
+    if (name.empty() || name.back() < '0' || name.back() > '9') {
+        return {};
+    }
+    name.remove_suffix(1);
+    return name.ends_with("hedn") || name.ends_with("fac") ? name : std::string_view{};
 }
 static void ccStreamRecordObj(
     ccStream* st,
@@ -2412,7 +2422,7 @@ static void ccStreamRecordObj(
         if (!s->hasPrev && kind == 0) {
             const auto* object = static_cast<const ccObj*>(coord);
             s->shadowSW = object->shadowSW;
-            s->expression = Is_Expression(*object);
+            s->expression = Expression_Group(*object);
         }
     }
     memcpy(s->curr.scale, scale, sizeof(s->curr.scale));

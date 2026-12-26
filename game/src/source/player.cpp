@@ -332,11 +332,9 @@ ccPlayer::ccPlayer(int listNum)
         auto* body = green ? static_cast<ccMaterialChunk*>(ccsc->GetChunkAdrsF("MAT_clut", 1)) : nullptr;
         for (auto* link = anm->clumpListRoot; link; link = link->next) {
             link->clump->Duplicate(0x3800);
+            link->clump->ChangeClut(green_palette, original_palette);
             if (body) {
                 link->clump->ChangeTex(green, body);
-            }
-            else {
-                link->clump->ChangeClut(green_palette, original_palette);
             }
         }
     }
