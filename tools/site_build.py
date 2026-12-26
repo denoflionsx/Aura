@@ -3,6 +3,7 @@
 
 import argparse
 import html
+import json
 import shutil
 import sys
 import tempfile
@@ -34,6 +35,22 @@ def downloads(site, page, manifest, key):
     if key == "dl":
         page = page.replace("Downloads unavailable", "Test build " + release["commit"][:7])
     return page
+
+
+def mod_cards(page, folder):
+    """The official mods (mods/index.json, tools/ui_mods.py) as cards on the page."""
+    marker = "<!-- mods: tools/site_build.py -->"
+    if page.count(marker) != 1:
+        raise SystemExit(f"Expected one {marker} in site/index.html")
+    cards = []
+    for mod in json.loads((folder / "index.json").read_text(encoding="utf-8"))["mods"]:
+        name, version, about, url = (html.escape(mod[key]) for key in ("name", "version", "about", "url"))
+        cards.append(f"""<article class="tile">
+        <h3>{name} <small>{version}</small></h3>
+        <p>{about}</p>
+        <a class="btn" href="mods/{url}" download aria-label="Download {name}">Download ZIP ({mod["size"] / 1e6:.1f} MB)</a>
+      </article>""")
+    return page.replace(marker, "\n      ".join(cards))
 
 
 def credits(site):
@@ -71,11 +88,11 @@ def assemble(site, web, manifest):
         server = manifest.with_name("server-update.json")
         if server.is_file():
             page = downloads(site, page, server, "server")
-    (site / "index.html").write_text(page, encoding="utf-8")
+    ui_mods.publish(site / "mods")  # (what the game's mod update checks and Get mods read)
+    (site / "index.html").write_text(mod_cards(page, site / "mods"), encoding="utf-8")
     count, missing = site_wiki.build(source / "wiki", site / "wiki")
     if missing:
         raise SystemExit("Missing wiki pages: " + ", ".join(missing))
-    ui_mods.publish(site / "mods")  # (what the game's mod update checks read)
     (site / "play").mkdir()
     for name in PLAYER:
         shutil.copy2(web / name, site / "play")
