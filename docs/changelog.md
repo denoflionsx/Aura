@@ -10,6 +10,7 @@ and leave reasons, instructions and details to the docs and the commit.
 
 ## 2026-12-25
 - Obsidian: a bar for controllers. Hold L2, R2 or both for sets of eight slots. Settings under Controller.
+- Fixed: characters too dark on some Android phones.
 
 ## 2026-12-24
 - New: a game you host can connect to an outside randomizer program (randomizer-api in imoq.ini; off by default).
