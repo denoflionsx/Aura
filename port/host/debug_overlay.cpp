@@ -63,6 +63,8 @@
 #endif
 
 #include <algorithm>
+#include <functional>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1001,7 +1003,8 @@ void add_mod_put()
     std::thread([what] { add_mod_end(what, mod_add(assets::mods_folder(), add_mod_file(), what)); }).detach();
 }
 
-void add_mod_from(const std::string& source)
+// `fetch` puts the mod's zip in add_mod_file() and says what the file was called; its answer: why it couldn't.
+void add_mod_with(std::function<std::string(std::string*)> fetch)
 {
     {
         std::lock_guard lock(g_add.mutex);
@@ -1010,11 +1013,10 @@ void add_mod_from(const std::string& source)
         }
         g_add.state = AddMod::kWorking;
     }
-    std::thread([source] {
+    std::thread([fetch = std::move(fetch)] {
         ModArchive what;
-        std::string error = mod_fetch(source, add_mod_file());
+        std::string file, error = fetch(&file);
         if (error.empty()) {
-            const std::string file = ps2::is_content(source) ? (ps2::g_content_name ? ps2::g_content_name(source.c_str()) : std::string()) : std::filesystem::u8path(source).filename().u8string();
             what = mod_look(assets::mods_folder(), add_mod_file(), file);
             error = what.error;
         }
@@ -1029,6 +1031,14 @@ void add_mod_from(const std::string& source)
         }
         add_mod_end(what, error);
     }).detach();
+}
+
+void add_mod_from(const std::string& source)
+{
+    add_mod_with([source](std::string* file) {
+        *file = ps2::is_content(source) ? (ps2::g_content_name ? ps2::g_content_name(source.c_str()) : std::string()) : std::filesystem::u8path(source).filename().u8string();
+        return mod_fetch(source, add_mod_file());
+    });
 }
 
 #ifndef __EMSCRIPTEN__
@@ -1059,6 +1069,90 @@ void add_mod_choose()
 }
 #endif
 
+bool g_get_mods = false; // (the Mods window's "Get mods...")
+
+#ifndef __EMSCRIPTEN__
+// What dothack.online lists, each added by a click as a chosen zip is.
+std::string g_getting; // (the id being downloaded)
+
+void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, const std::string& note, bool restart)
+{
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize(ImVec2(std::min(px(560), screen.x * 0.95f), std::min(px(420), screen.y * 0.9f)), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    if (!ImGui::Begin(TR("overlay.get_mods_title", "Get mods###GetMods"), &g_get_mods)) {
+        ImGui::End();
+        return;
+    }
+    const mod_updates::Catalog list = mod_updates::catalog();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("%s", PC_LocFormat(TR("overlay.mods_from_0", "Aura's own mods, from {0}"), { mod_updates::kCatalogSite }).c_str());
+    ImGui::PopTextWrapPos();
+    if (list.state == mod_updates::Catalog::kAsking) {
+        ImGui::TextDisabled("%s", TR("overlay.checking", "checking..."));
+    }
+    if (list.state == mod_updates::Catalog::kFailed) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.5f, 1.0f), "%s", PC_LocFormat(TR("overlay.couldnt_list_mods_0", "The list couldn't be read: {0}"), { list.error }).c_str());
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button(TR("overlay.try_again", "Try again"))) {
+            mod_updates::catalog_ask();
+        }
+    }
+    auto same = [](std::string a, const std::string& id) { // (NAME or NAME.zip in mods/)
+        for (char& c : a) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return a == id || a == id + ".zip";
+    };
+    if (ImGui::BeginChild("list", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * (note.empty() ? 0.2f : 2.4f)))) {
+        for (const mod_updates::Listed& m : list.mods) {
+            ImGui::PushID(m.id.c_str());
+            ImGui::Separator();
+            char size[32];
+            std::snprintf(size, sizeof size, "%.1f MB", static_cast<double>(m.size) / 1e6);
+            ImGui::Text("%s %s", m.title.c_str(), m.version.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", size);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(m.about.c_str());
+            ImGui::PopTextWrapPos();
+            if (std::any_of(rows.begin(), rows.end(), [&](const assets::ModEntry& r) { return same(r.name, m.id); })) {
+                ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.65f, 1.0f), "%s", TR("overlay.have_mod", "You have it"));
+            }
+            else if (m.too_new) {
+                ImGui::TextDisabled("%s", TR("overlay.mod_needs_newer_aura", "(it needs a newer Aura)"));
+            }
+            else if (working && g_getting == m.id) {
+                ImGui::TextDisabled("%s", PC_LocFormat(TR("overlay.downloading_0", "downloading {0}..."), { m.title }).c_str());
+            }
+            else {
+                ImGui::BeginDisabled(working);
+                if (ImGui::Button(TR("overlay.get_mod", "Add"), ImVec2(px(120), 0))) {
+                    g_getting = m.id;
+                    add_mod_with([id = m.id](std::string* file) {
+                        *file = id + ".zip";
+                        return mod_updates::catalog_fetch(id, add_mod_file());
+                    });
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    if (!note.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(note.c_str());
+        ImGui::PopTextWrapPos();
+        if (restart && ImGui::Button(TR("overlay.restart_dots", "Restart..."))) {
+            ask_restart();
+        }
+    }
+    ImGui::End();
+}
+#endif
+
 void draw_mods()
 {
     static std::vector<assets::ModEntry> rows;
@@ -1072,7 +1166,7 @@ void draw_mods()
     };
     ImGui::SetNextWindowSize(ImVec2(px(620), px(460)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin(TR("overlay.mods", "Mods###Mods"), &g_mods_visible)) { ImGui::End(); return; }
-    if (ImGui::IsWindowAppearing()) { rows = assets::mods_list(true); note.clear(); look_again(); }
+    if (ImGui::IsWindowAppearing()) { rows = assets::mods_list(true); note.clear(); look_again(); g_get_mods = false; }
     auto folder = assets::mods_folder();
     ImGui::TextDisabled("%s", folder.empty() ? TR("overlay.mods_are_off_no_mods", "(mods are off: --no-mods)") : folder.u8string().c_str());
     if (rows.empty()) {
@@ -1139,6 +1233,11 @@ void draw_mods()
             add_mod_choose();
         }
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button(TR("overlay.get_mods", "Get mods..."))) {
+            g_get_mods = true;
+            mod_updates::catalog_ask();
+        }
     }
     static bool restart_to_load = false;
     if (adding == AddMod::kAdded) { // (its row, the others' changes kept)
@@ -1278,6 +1377,12 @@ void draw_mods()
     }
 #endif
     ImGui::End();
+#ifndef __EMSCRIPTEN__
+    if (g_get_mods && !folder.empty()) {
+        const std::string said = adding == AddMod::kFailed ? PC_LocFormat(TR("overlay.couldnt_add_0", "Couldn't add it: {0}"), { why }) : restart_to_load ? note : std::string();
+        draw_get_mods(rows, adding == AddMod::kWorking || adding == AddMod::kAsk, said, restart_to_load);
+    }
+#endif
 }
 #endif
 
