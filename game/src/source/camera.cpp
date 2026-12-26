@@ -457,7 +457,6 @@ void cameraPosCalc(float* target, CAMERA* cam)
     float dd;
     float df;
     float dm;
-    float cofst;
     sceVu0FVECTOR temp;
     float deg0;
     float deg1;
@@ -547,17 +546,6 @@ void cameraPosCalc(float* target, CAMERA* cam)
             cam->deg[1] -= ccScaleShort(pow, &s_cam_rem1);
         }
         mouse_pitch = PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0);
-        if (!mouse_pitch) {
-            if (cam->deg[1] < 0x7FFF && cam->deg[1] > 0x1FFF) {
-                cam->deg[1] = 0x1FFF;
-            }
-
-            dd = 1950.0f;
-            df = (dd - cam->dist) / (dd - 280.0f);
-            if (cam->deg[1] < (cofst = 896.0f - 896.0f * df)) {
-                cam->deg[1] = cofst;
-            }
-        }
 
         cam->rot[2] = DEG2RAD(cam->deg[0]);
         cam->rot[0] = DEG2RAD(cam->deg[1]);
@@ -654,14 +642,7 @@ void cameraSetEyeLevel(float* pos, float* rot)
             rateUD = 1.0f;
 
             deg[1] += ccScaleShort(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR, &s_fp_rem1);
-            if (!PC_MouseCamera(&deg[0], &deg[1], &sEyeZoom, 2)) {
-                if (deg[1] < 0x7FFF && deg[1] > 0x1F00) {
-                    deg[1] = 0x1F00;
-                }
-                if (deg[1] > -0x7FFF && deg[1] < -0x1F00) {
-                    deg[1] = -0x1F00;
-                }
-            }
+            PC_MouseCamera(&deg[0], &deg[1], &sEyeZoom, 2);
 
             rot[2] = DEG2RAD(deg[0]);
             rot[0] = DEG2RAD(deg[1]);

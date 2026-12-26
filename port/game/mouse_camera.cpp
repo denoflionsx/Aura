@@ -72,15 +72,20 @@ bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode)
     }
 
     *yaw = static_cast<short>(*yaw + turn);
-    if (mode != 1 && std::abs(*pitch - sTilt) > 2) {
-        sMousePitch = false;
-    }
-    if (tilt || sMousePitch) {
+    if (tilt || (sMousePitch && (mode == 1 || *pitch == sTilt))) {
         // Follow mode resets pitch each frame. Keep one angle unit off the pole.
         const int start = mode == 1 && sMousePitch ? sTilt : *pitch;
         sTilt = std::clamp(start + (mode == 2 ? -tilt : tilt), -0x3FFF, 0x3FFF);
-        *pitch = static_cast<short>(sTilt);
         sMousePitch = true;
     }
+    else {
+        const int low = mode == 2 ? -0x1F00 : zoom ? static_cast<int>(896.0f - 896.0f * ((1950.0f - *zoom) / 1670.0f)) : 0;
+        const int high = mode == 2 ? 0x1F00 : 0x1FFF;
+        // Outside the stick's range, allow movement back toward it without snapping.
+        const int previous = sMousePitch ? sTilt : low;
+        sTilt = std::clamp<int>(*pitch, std::min(low, previous), std::max(high, previous));
+        sMousePitch = sTilt < low || sTilt > high;
+    }
+    *pitch = static_cast<short>(sTilt);
     return sMousePitch;
 }
