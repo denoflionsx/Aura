@@ -528,6 +528,11 @@ copy.
 For **Add a mod...**, `IMOQ_TEST_ADD_MOD=FILE` answers the file dialog; the selftest covers names, copies of
 a mod that's there, and zips that aren't mods.
 
+For the website's **Add to Aura** links, a testing build registers nothing unless `IMOQ_TEST_LINK_SCHEME=NAME` is
+set: then NAME:// links open it, so the player's own `aura://` stays theirs. With `IMOQ_MOD_UPDATES_DIR` set as
+below, start the game once, then open `NAME://mod/aether` (`start "" "NAME://mod/aether"` in a .bat) with the game
+closed and with it running. Put `base`, `lobby` and `frames` in imoq.ini, as the link gives no other options.
+
 For **Get mods** (Aura Settings and the Mods window), run `python3 tools/ui_mods.py --out DIR` and set `IMOQ_MOD_UPDATES_DIR` to DIR: the
 list (`index.json`) and the zips are read from it. Check a mod added, one already there, a damaged zip and
 no `index.json`.

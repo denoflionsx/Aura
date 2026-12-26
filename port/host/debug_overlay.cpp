@@ -4,6 +4,7 @@
 #include "host/debug_overlay.h"
 #include "host/touch.h"
 #include "host/mod_install.h"
+#include "host/mod_link.h"
 #include "host/mod_updates.h"
 #include "ps2/auto_attack.h"
 #include "include/pc_loc.h"
@@ -1096,6 +1097,161 @@ std::vector<assets::ModEntry>::const_iterator find_mod(const std::vector<assets:
     });
 }
 
+// The website's Add to Aura (mod_link.h): the mod it names is found in the list, asked about, and added
+// as the list's own Add does.
+enum class Linked { kNone, kListing, kAsk, kGetting, kReady, kSaid };
+Linked g_linked = Linked::kNone;
+std::string g_linked_mod;
+std::string g_linked_said; // (kSaid)
+mod_updates::Listed g_linked_as;
+
+bool mod_link_update()
+{
+    if (g_linked != Linked::kGetting && mod_link::take(&g_linked_mod)) {
+        g_linked = Linked::kListing;
+        if (g_linked_mod.empty()) {
+            g_linked = Linked::kSaid;
+            g_linked_said = TR("overlay.link_unknown", "That link isn't for one of Aura's official mods.");
+        }
+        else if (assets::mods_folder().empty()) {
+            g_linked = Linked::kSaid;
+            g_linked_said = TR("overlay.link_mods_off", "This game was started without mods.");
+        }
+        else {
+            mod_updates::catalog_ask();
+        }
+    }
+    if (g_linked == Linked::kListing) {
+        const mod_updates::Catalog list = mod_updates::catalog();
+        if (list.state == mod_updates::Catalog::kFailed) {
+            g_linked = Linked::kSaid;
+            g_linked_said = PC_LocFormat(TR("overlay.couldnt_list_mods_0", "The list couldn't be read: {0}"), { list.error });
+        }
+        else if (list.state == mod_updates::Catalog::kReady) {
+            const auto mod = std::find_if(list.mods.begin(), list.mods.end(), [](const mod_updates::Listed& m) { return m.id == g_linked_mod; });
+            const std::vector<assets::ModEntry> rows = assets::mods_list();
+            g_linked = Linked::kSaid;
+            if (mod == list.mods.end()) {
+                g_linked_said = TR("overlay.link_unknown", "That link isn't for one of Aura's official mods.");
+            }
+            else if (const auto own = find_mod(rows, mod->id); own != rows.end()) {
+                g_linked_as = *mod;
+                if (own->enabled && !own->loaded) {
+                    g_linked = Linked::kReady;
+                }
+                g_linked_said = PC_LocFormat(TR("overlay.link_have_0", "You already have {0}. It's in Aura Settings, under Mods and interface."), { mod->title });
+            }
+            else if (mod->too_new) {
+                g_linked_said = PC_LocFormat(TR("overlay.link_too_new_0", "{0} needs a newer Aura."), { mod->title });
+            }
+            else {
+                g_linked = Linked::kAsk;
+                g_linked_as = *mod;
+            }
+        }
+    }
+    if (g_linked == Linked::kGetting) {
+        std::lock_guard lock(g_add.mutex);
+        if (g_add.state == AddMod::kFailed) {
+            g_linked = Linked::kSaid;
+            g_linked_said = PC_LocFormat(TR("overlay.couldnt_add_0", "Couldn't add it: {0}"), { g_add.error });
+            g_add.state = AddMod::kIdle;
+        }
+        else if (g_add.state == AddMod::kAsk) { // (there under another name: the Mods window's question)
+            g_linked = Linked::kNone;
+            g_mods_visible = true;
+        }
+        else if (g_add.state != AddMod::kWorking) {
+            g_linked = Linked::kReady;
+            if (!g_mods_visible) { // (else its row is still to come)
+                g_add.state = AddMod::kIdle;
+            }
+        }
+    }
+    return g_linked != Linked::kNone;
+}
+
+void draw_mod_link()
+{
+    float rx = 0, ry = 0, rw = ImGui::GetIO().DisplaySize.x, rh = ImGui::GetIO().DisplaySize.y;
+    picture_window_rect(&rx, &ry, &rw, &rh);
+    ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, ry + rh * 0.4f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowBgAlpha(0.95f);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.75f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
+    if (ImGui::Begin("##mod_link", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        static Linked shown = Linked::kNone;
+        const bool fresh = ImGui::IsWindowAppearing() || shown != g_linked;
+        shown = g_linked;
+        ImGui::PushTextWrapPos(std::min(px(380), rw * 0.8f));
+        auto title = [](const std::string& s) {
+            ImGui::SetWindowFontScale(1.25f);
+            ImGui::TextWrapped("%s", s.c_str());
+            ImGui::SetWindowFontScale(1.0f);
+        };
+        auto button = [&](const char* label, bool first) {
+            const bool pressed = ImGui::Button(label);
+            if (first && fresh) {
+                ImGui::SetItemDefaultFocus();
+            }
+            return pressed;
+        };
+        if (g_linked == Linked::kListing) {
+            ImGui::TextUnformatted(TR("overlay.checking", "checking..."));
+        }
+        else if (g_linked == Linked::kGetting) {
+            ImGui::TextWrapped("%s", PC_LocFormat(TR("overlay.downloading_0", "downloading {0}..."), { g_linked_as.title }).c_str());
+        }
+        else if (g_linked == Linked::kAsk) {
+            char size[32];
+            std::snprintf(size, sizeof size, "%.1f MB", static_cast<double>(g_linked_as.size) / 1e6);
+            title(PC_LocFormat(TR("overlay.link_add_0", "Add {0}?"), { g_linked_as.title + " " + g_linked_as.version }));
+            ImGui::TextWrapped("%s", g_linked_as.about.c_str());
+            ImGui::TextDisabled("%s", PC_LocFormat(TR("overlay.link_from_0_1", "An official mod from {0}, {1}"), { mod_updates::kCatalogSite, size }).c_str());
+            ImGui::Spacing();
+            bool busy;
+            {
+                std::lock_guard lock(g_add.mutex);
+                busy = g_add.state == AddMod::kWorking || g_add.state == AddMod::kAsk;
+            }
+            ImGui::BeginDisabled(busy); // (another mod is being added)
+            if (button(TR("overlay.link_add", "Add###add"), true)) {
+                g_linked = Linked::kGetting;
+                get_mod(g_linked_as.id);
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (button(TR("join.cancel", "Cancel###cancel"), false)) {
+                g_linked = Linked::kNone;
+            }
+        }
+        else if (g_linked == Linked::kReady) {
+            ImGui::TextWrapped("%s", PC_LocFormat(TR("overlay.0_is_ready_on_restart", "{0} is ready: the next start has it"), { g_linked_as.title }).c_str());
+            ImGui::Spacing();
+            if (button(TR("overlay.restart_dots", "Restart..."), true)) {
+                g_linked = Linked::kNone;
+                ask_restart(); // (unsaved progress: it asks)
+            }
+            ImGui::SameLine();
+            if (button(TR("servermods.later", "Later###later"), false)) {
+                g_linked = Linked::kNone;
+            }
+        }
+        else {
+            ImGui::TextWrapped("%s", g_linked_said.c_str());
+            ImGui::Spacing();
+            if (button(TR("overlay.link_ok", "OK###ok"), true)) {
+                g_linked = Linked::kNone;
+            }
+        }
+        ImGui::PopTextWrapPos();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+}
+
 void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, const std::string& note, bool restart)
 {
     const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
@@ -1395,6 +1551,14 @@ void draw_mods()
     }
 #endif
 }
+#endif
+
+#if !defined(IMOQ_HAVE_ASSETS) || defined(__EMSCRIPTEN__)
+bool mod_link_update() { return false; } // (the page adds its own mods)
+bool mod_link_asking() { return false; }
+void draw_mod_link() { }
+#else
+bool mod_link_asking() { return g_linked != Linked::kNone; }
 #endif
 
 // Restart or Quit, asked first (issue #12).
@@ -1928,7 +2092,7 @@ bool wants_pointer()
 {
     return g_ready && (g_menu_visible || (g_visible && !aura::Active()) || g_graphics_visible || g_controls_visible
         || g_party_visible || g_warp_visible || g_mods_visible || g_online_visible || g_look_visible || g_mail_visible || g_bbs_visible
-        || g_confirm || join_asking() || server_mods_asking() || terms_asking() || report_asking() || settings::get().hud_edit_mode);
+        || g_confirm || join_asking() || server_mods_asking() || mod_link_asking() || terms_asking() || report_asking() || settings::get().hud_edit_mode);
 }
 
 bool window_at(float x, float y)
@@ -2678,6 +2842,7 @@ void frame()
     bool connection = connection_notice_update();
     bool friend_join = join_notice_update();
     const bool server_mods = server_mods_update();
+    const bool link = mod_link_update();
     const bool safety = terms_asking() || report_asking();
     bool auto_marker = auto_attack_marker_wanted();
     bool notice = !g_autosave_notice.empty() && SDL_GetTicks() < g_autosave_until;
@@ -2700,7 +2865,7 @@ void frame()
 #endif
     const bool popup = !GImGui->OpenPopupStack.empty();
     const bool pointer = input::Cursor_Active();
-    bool navigate = g_modal || popup || server_mods || safety || (aura::Active() && settings::get().hud_edit_mode);
+    bool navigate = g_modal || popup || server_mods || link || safety || (aura::Active() && settings::get().hud_edit_mode);
 #ifdef IMOQ_UI_MODS
     const bool menu = ui_mods::menu_takes_pad();
     navigate |= menu || ui_mods::editor_open();
@@ -2718,7 +2883,7 @@ void frame()
     SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
     // Run a final frame to release the software cursor and text focus.
     if (!aura::Needs_Frame() && !wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
-        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !server_mods && !safety && !update_notice && !auto_marker && !touch::visible()) {
+        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !server_mods && !link && !safety && !update_notice && !auto_marker && !touch::visible()) {
         g_showing = g_drawn = false;
         return;
     }
@@ -2749,7 +2914,7 @@ void frame()
         }
     }
 #ifdef IMOQ_UI_MODS
-    const bool manual_nav = !typing && !pointer && !g_modal && !server_mods && !safety && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
+    const bool manual_nav = !typing && !pointer && !g_modal && !server_mods && !link && !safety && !sControllerMenu && !ui_mods::in_layout() && (menu || ui_mods::live_navigation());
     if (manual_nav) {
         controller = nullptr;
     }
@@ -2882,6 +3047,9 @@ void frame()
     }
     if (server_mods) {
         draw_server_mods();
+    }
+    if (link && !g_confirm) {
+        draw_mod_link();
     }
     if (auto_marker) {
         draw_auto_attack_marker();

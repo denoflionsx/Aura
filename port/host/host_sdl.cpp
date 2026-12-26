@@ -355,6 +355,19 @@ bool init(const Options& options)
     return true;
 }
 
+void to_front()
+{
+    SDL_RunOnMainThread([](void*) {
+        if (!g_window) {
+            return;
+        }
+        if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED) {
+            SDL_RestoreWindow(g_window);
+        }
+        SDL_RaiseWindow(g_window);
+    }, nullptr, false);
+}
+
 void shutdown()
 {
     if (g_audio) { ps2::audio::set_output_active(false); SDL_DestroyAudioStream(g_audio); g_audio = nullptr; }

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mods · Aura</title>
+<meta name="description" content="Official mods for Aura, with pictures. Add them from inside the game or download a ZIP.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#3a1d06">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<style>
+  body { padding: 0; }
+  .desk { max-width: 1480px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 20px; }
+  .mod { display: flex; flex-direction: column; gap: 16px; }
+  .mod h2 { font-size: 20px; margin: 0; color: var(--comp); }
+  .mod h2 small { color: var(--muted); font-size: 14px; font-weight: 400; margin-left: 6px; }
+  .mod:target { border-top-color: var(--active); }
+  .about { display: grid; grid-template-columns: 1fr 38%; gap: 16px; align-items: start; flex: 1; }
+  .get { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .shot { display: block; border: 1px solid rgba(204, 153, 102, 0.45); cursor: zoom-in; }
+  .shot:hover { border-color: var(--active); }
+  .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+  .viewer { max-width: none; max-height: none; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; background: rgba(10, 4, 0, 0.92); cursor: zoom-out; }
+  .viewer img { width: 100%; height: 100%; object-fit: contain; }
+</style>
+</head>
+<body>
+
+<div class="wallpaper" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<main class="desk">
+
+<a href="../">← Aura</a>
+
+<section class="window" aria-labelledby="mods-h">
+  <header class="titlebar">
+    <span class="tb-check" aria-hidden="true">✓</span>
+    <h1 class="tb-name" id="mods-h">Official mods</h1>
+    <span class="tb-addr">aura://mods</span>
+  </header>
+  <div class="body">
+    <p><b>Add to Aura</b> opens the game, which asks before it adds the mod. They work in single player and online.</p>
+    <p class="note">Nothing opens? Update Aura, start it once, then try again. In the game they’re also in <b>Aura Settings → Mods and interface → Get mods</b>. For the browser player, use the ZIP.</p>
+    <div class="grid">
+      <!-- mods: tools/site_build.py -->
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+// A picture opens over the page (a click or Esc closes it). Without dialogs, the link opens it.
+if (window.HTMLDialogElement) {
+  const viewer = document.body.appendChild(document.createElement('dialog'));
+  viewer.className = 'viewer';
+  viewer.addEventListener('click', () => viewer.close());
+  document.querySelectorAll('a.shot').forEach(link => link.addEventListener('click', e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const picture = new Image();
+    picture.src = link.href;
+    picture.alt = link.firstElementChild.alt;
+    viewer.replaceChildren(picture);
+    viewer.showModal();
+  }));
+}
+</script>
+
+</body>
+</html>

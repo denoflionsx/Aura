@@ -1,7 +1,7 @@
 # Aura website
 
 Edit `index.html` and `style.css` here. The player lives in [port/web](../port/web/).
-Keep the site free of disc assets, private links and game data.
+Keep the site free of disc assets, private links and game data (screenshots of official mods in `shots/` are fine).
 
 ## Preview
 
@@ -20,7 +20,9 @@ Keep `server-update.json` and its archives beside `update.json` to include the s
 Serve `build/site` over HTTPS. The player needs cross-origin isolation under `/play/`.
 See [Caddyfile.example](Caddyfile.example).
 
-The official mods' cards come from `examples/ui-mods/listing.json` and each mod's `mod.json`.
+The Mods page (`mods.html`, served as `mods/`) has a card for each official mod. The cards come from `examples/ui-mods/listing.json` and each mod's `mod.json`. Each
+needs two pictures in `shots/`, 16:9 JPEGs: `NAME-hud.jpg` in a field and `NAME-menu.jpg` with a menu
+open. Show Kite, not a player's name, and no overlapping windows. Retake them when a mod's look changes.
 
 The site's `mods/` folder has the update file and archive of each mod in `examples/ui-mods` with a
 `mod.json`: the game looks there for newer versions. Upload it with the rest. The build stops when a

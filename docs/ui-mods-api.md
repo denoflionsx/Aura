@@ -166,6 +166,13 @@ line in the list, and its place, come from `examples/ui-mods/listing.json`, whic
 has a `mod.json`. The game reads the list only when the player opens it, takes zips only from the same
 site, checks their size and checksum, and adds them as **Add a mod...** does.
 
+**Add to Aura** on the site's Mods page is a link, `aura://mod/NAME`, NAME being the mod's folder. At each start
+the game registers `aura://` for the current user (Windows: `HKCU\Software\Classes`; Linux:
+`~/.local/share/applications` and `xdg-mime`, as the type `x-scheme-handler/aura`; Android: the app's manifest),
+so the copy started last opens the links. The system then runs it with `--link`: a game already running in the same
+folder is given the link, else this one starts. Either way it looks NAME up in the official list and asks before
+it downloads anything. A link can't name an address, and options after it are ignored.
+
 ## How scripts run
 
 - **When:** each mod's files run when the game starts, and again at a reload (Ctrl+F5, or "Load

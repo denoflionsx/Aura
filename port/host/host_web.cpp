@@ -359,6 +359,8 @@ bool init(const Options&)
     return true;
 }
 
+void to_front() {}
+
 void shutdown()
 {
 }

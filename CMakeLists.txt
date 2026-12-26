@@ -185,6 +185,7 @@ list(APPEND IMOQ_PS2_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/https_get.cpp" # (a small file by the system's curl)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/mod_updates.cpp" # (mods' own update checks)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/mod_install.cpp" # (... and a new version put in place)
+    "${CMAKE_CURRENT_SOURCE_DIR}/port/host/mod_link.cpp" # (the website's Add to Aura: aura:// links)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/server_mods.cpp" # (a server's mods, for a player without them)
     "${CMAKE_CURRENT_SOURCE_DIR}/port/host/sha256.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/port/render/scene_capture.cpp"

@@ -221,11 +221,7 @@ p { margin: 0 0 14px; }
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
 }
 .tile p { color: var(--muted); margin: 0; font-size: 15.5px; }
-.tiles.mods { margin-bottom: 28px; }
-.tiles.mods .tile { display: flex; flex-direction: column; }
-.tiles.mods h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
-.tiles.mods .btn { margin-top: auto; align-self: flex-start; }
-.tiles.mods p { margin-bottom: 16px; }
+.cta.first { margin: 0 0 28px; }
 .hex {
   width: 46px; height: 40px; padding: 8px 11px; margin-bottom: 12px;
   background: var(--primary); fill: none; stroke: var(--comp); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round;

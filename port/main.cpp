@@ -10,6 +10,7 @@
 #endif
 #include "host/discord.h"
 #include "host/mod_install.h"
+#include "host/mod_link.h"
 #include "host/mod_updates.h"
 #include "host/host.h"
 #include "host/own_server.h"
@@ -240,6 +241,8 @@ void usage(const char* exe)
         "  --slot N       play character N (1 to 8) on a server that keeps your characters, unasked\n"
         "                 (0: ask, even with --quick-start)\n"
         "  --folder PATH  run in this folder: imoq.ini and the saves are there (how Discord starts the game)\n"
+        "  --link LINK    aura://mod/NAME: ask to add that official mod (how the website opens the game;\n"
+        "                 the last option: anything after it is ignored)\n"
         "  --config PATH  options file (default imoq.ini; its keys are these options without the\n"
         "                 dashes, \"key = value\", true or false for switches; options given here win)\n",
         exe);
@@ -964,6 +967,8 @@ int main(int argc, char** argv)
         std::string config = "imoq.ini";
         std::vector<std::string> words;
         std::vector<std::string> given;
+        std::string link;
+        bool linked = false;
         for (int i = 1; i < argc; i++) {
             if (std::string(argv[i]) == "--folder" && i + 1 < argc) {
                 std::error_code ec; // (first: imoq.ini is there)
@@ -976,9 +981,17 @@ int main(int argc, char** argv)
             else if (std::string(argv[i]) == "--config" && i + 1 < argc) {
                 config = argv[++i];
             }
+            else if (std::string(argv[i]) == "--link") {
+                link = argv[i + 1] ? argv[i + 1] : "";
+                linked = true;
+                break; // (the last option: a web page chose what comes after it)
+            }
             else {
                 given.push_back(argv[i]);
             }
+        }
+        if (linked && host::mod_link::open(link)) {
+            return 0; // (a running game has it)
         }
 #ifdef _WIN32
         _putenv_s("IMOQ_CONFIG_PATH", config.c_str()); // the overlay saves options it changes there
@@ -1644,6 +1657,7 @@ int main(int argc, char** argv)
     const bool automated = args.frames >= 0 || ps2::deterministic() || std::getenv("IMOQ_INPUT");
     host::discord::start(automated); // (the player's status on Discord)
     host::mod_updates::start(automated); // (mods' own update checks)
+    host::mod_link::start(automated, host::to_front); // (the website's Add to Aura)
     ps2_log("[host] game: %s", game.name ? game.name : "?");
     if (!ps2::deterministic()) {
         ps2::kernel_boot(game.game_main);

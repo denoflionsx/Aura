@@ -136,8 +136,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_KEEP_UP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_KINDS` | `game/src/source/entctrl.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_LINK_SCHEME` | `port/host/mod_link.cpp` | IMOQ_TEST_LINK_SCHEME=NAME (testing): NAME:// links instead of aura://, registered in automated runs too (see testing.md) |
 | `IMOQ_TEST_LOBBY` | `port/main.cpp` | (see web.md) |
-| `IMOQ_TEST_LOOK` | `port/game/body.cpp` | these ten values whatever the save says. (see testing.md) |
+| `IMOQ_TEST_LOOK` | `port/game/body.cpp` | IMOQ_TEST_LOOK=N,N,... (docs/testing.md): these ten values whatever the save says. (see testing.md) |
 | `IMOQ_TEST_LOOT` | `port/game/net_enemies.cpp` | in a field, as if Kite opened a box (docs/testing.md). (see testing.md) |
 | `IMOQ_TEST_LOOT_WRAP` | `port/game/net_enemies.cpp` | next field or dungeon does (each numbers its own from 1) (see testing.md) |
 | `IMOQ_TEST_MAP_PORTALS` | `port/game/ui_map.cpp` | (see testing.md) |
@@ -316,8 +317,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_CAMERA_CHECK` | `port/ps2/gs.cpp` | IMOQ_CAMERA_CHECK=1: the camera's matrices rebuilt at both ends against the frames' own, logged |
 | `IMOQ_CCS_NAMES` | `port/game/body.cpp` | IMOQ_CCS_NAMES=a,b: also each chunk name whose path contains one of those strings. |
 | `IMOQ_CCS_REFS` | `port/game/body.cpp` |  |
-| `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | IMOQ_CLUT_CHECK=1: palettes loaded from uploads compared with memory's (see modernization.md) |
+| `IMOQ_CLUT_CHECK` | `port/ps2/gs.cpp` | (see modernization.md) |
 | `IMOQ_CONFIG_PATH` | `port/host/config_file.cpp` | set by the game itself to the options file (`--config`) |
+| `IMOQ_DEPTH_FORMAT` | `port/vk/vk_context.cpp` | Prefer D24S8 on Turnip to halve depth bandwidth and GMEM footprint. |
 | `IMOQ_DISCORD_APP` | `port/host/discord.cpp` | (see building.md) |
 | `IMOQ_DISCORD_PIPE` | `port/host/discord.cpp` | (see building.md) |
 | `IMOQ_DIV_LOG` | `port/crash.cpp` | (see modernization.md) |
@@ -325,6 +327,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_EXIT_AT_SWAP` | `port/main.cpp` | (tools: end at a game frame) |
 | `IMOQ_FAST` | `port/main.cpp` | (see server.md) |
 | `IMOQ_KICK_WHY` | `port/ps2/render_native.cpp` |  |
+| `IMOQ_LINK_DONE` | `port/host/mod_link.cpp` | (set below, for the games this one starts) |
 | `IMOQ_LOG_BOSS` | `game/src/source/boss.cpp`, `game/src/source/boss04.cpp`, `game/src/source/stream.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_LOG_EVENTS` | `game/src/source/evmng.cpp`, `port/game/net_story.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_LOG_KYVIA` | `game/src/source/kyviaCore.cpp` | (where its core, Kite and the disc are, every 300 ticks) (see mmo-server.md) |
@@ -356,9 +359,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TRACE_KERNEL` | `port/ps2/kernel.cpp` | (see building.md) |
 | `IMOQ_TRACE_MPEG` | `port/ps2/libmpeg.cpp` |  |
 | `IMOQ_TRACE_SND` | `port/ps2/sound_rpc.cpp` | (see building.md) |
+| `IMOQ_TU_AUTOTUNE` | `port/vk/vk_context.cpp` |  |
 | `IMOQ_UI_BUDGET` | `port/host/ui_mods.cpp` | (instructions a mod's frame call may take) (see ui-mods-api.md, ui-mods.md) |
 | `IMOQ_UI_MEMORY` | `port/host/ui_mods.cpp` | (MB a UI mod may hold) (see ui-mods-api.md, ui-mods.md) |
 | `IMOQ_UI_MOD` | `port/host/ui_mods.cpp` | IMOQ_UI_MOD=dir[;dir...]: mod folders of UI scripts loaded besides the mods folder's (testing a mod) (see performance-audit.md, testing.md, ui-mods-api.md, ui-mods.md) |
-| `IMOQ_VK_DEBUG` | `port/vk/vk_context.cpp` |  |
 | `IMOQ_VK_DISCARD_DEPTH` | `port/vk/vk_context.cpp` | 1 or 0: with or without PowerVR's workaround, on any GPU |
 | `IMOQ_WARP_SPECIAL` | `port/game/debug_tools.cpp` | (see server.md) |

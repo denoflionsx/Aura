@@ -3,6 +3,7 @@
 #include "host/config_file.h"
 #include "host/https_get.h"
 #include "host/mod_install.h"
+#include "host/mod_link.h"
 #include "host/server_mods.h"
 #include "host/sha256.h"
 #include "ps2/dynlib.h"
@@ -624,6 +625,10 @@ int selftest()
     check_that(host_of("https://Site.example/a.json") == "site.example" && host_of("http://site.example/a").empty() && host_of("https://known@other/a").empty() && host_of("https://a b/").empty()
             && host_of("file:///etc/passwd").empty() && host_of("https://").empty(),
         "addresses: https, no user names");
+    check_that(mod_link::mod_of("aura://mod/aether") == "aether" && mod_link::mod_of("AURA://mod/my-mod_2/") == "my-mod_2" && mod_link::mod_of("aura://mod/").empty() && mod_link::mod_of("aura://mod/../x").empty()
+            && mod_link::mod_of("aura://mod/a?b").empty() && mod_link::mod_of("aura://mod/https://x.example/a.zip").empty() && mod_link::mod_of("aura://other/a").empty() && mod_link::mod_of("").empty()
+            && mod_link::mod_of("aura://mod/" + std::string(65, 'a')).empty(),
+        "the website's links: a mod's name, nothing else");
 #ifdef IMOQ_HAVE_ASSETS
     check_that(resolve("https://a.example/mods/x.json?1", "x.zip") == "https://a.example/mods/x.zip" && resolve("https://a.example/x.json", "https://b.example/x.zip") == "https://b.example/x.zip"
             && resolve("https://a.example/x.json", "http://b.example/x.zip").empty() && resolve("https://a.example/x.json", "file:///x").empty() && resolve("https://a.example/x.json", "//b/x.zip").empty(),

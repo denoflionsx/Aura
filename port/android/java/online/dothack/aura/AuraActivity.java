@@ -15,6 +15,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.util.Arrays;
 import javax.net.ssl.HttpsURLConnection;
 import org.libsdl.app.AuraTextEdit;
 import org.libsdl.app.SDLActivity;
@@ -26,19 +27,60 @@ public class AuraActivity extends SDLActivity {
         return new String[] { "main" }; // (SDL is inside it)
     }
 
+    // The website's Add to Aura: an aura://mod/NAME link (port/host/mod_link.h). The intent keeps none: SDL
+    // would take it for a dropped file.
+    private String link;
+
+    private static String takeLink(Intent intent) {
+        Uri uri = intent == null ? null : intent.getData();
+        if (uri == null) {
+            return null;
+        }
+        intent.setData(null);
+        boolean again = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0; // (from the recent apps)
+        String text = uri.toString();
+        return !again && "aura".equals(uri.getScheme()) && text.length() < 200 ? text : null;
+    }
+
+    // A link while the game runs: left where it looks.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String text = takeLink(intent);
+        File folder = getExternalFilesDir(null) != null ? getExternalFilesDir(null) : getFilesDir();
+        if (text == null) {
+            return;
+        }
+        File part = new File(folder, ".aura-link.part");
+        try (OutputStream out = new FileOutputStream(part)) {
+            out.write(text.getBytes("UTF-8"));
+        } catch (Exception e) {
+            Log.w("Aura", "A link can't be passed on: " + e);
+            return;
+        }
+        part.renameTo(new File(folder, ".aura-link"));
+    }
+
     // A debug build takes the game's options: adb shell am start -n online.dothack.aura/.AuraActivity
     // -e args "--frames 600 env:IMOQ_SCREENSHOT=500". Other apps could send them too, so no other build.
     @Override
     protected String[] getArguments() {
         String given = getIntent() == null ? null : getIntent().getStringExtra("args");
         boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        return debug && given != null && !given.trim().isEmpty() ? given.trim().split("\\s+") : new String[0];
+        String[] args = debug && given != null && !given.trim().isEmpty() ? given.trim().split("\\s+") : new String[0];
+        if (link != null) {
+            args = Arrays.copyOf(args, args.length + 2);
+            args[args.length - 2] = "--link";
+            args[args.length - 1] = link;
+        }
+        return args;
     }
 
     // Our text view in the place of the one SDL makes the first time the keyboard opens (AuraInputConnection
     // says why). Hidden until then, as SDL's is once it closes.
     @Override
     protected void onCreate(Bundle state) {
+        link = takeLink(getIntent());
         super.onCreate(state);
         if (mTextEdit == null && mLayout != null) {
             mTextEdit = new AuraTextEdit(this);

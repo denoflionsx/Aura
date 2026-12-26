@@ -37,20 +37,36 @@ def downloads(site, page, manifest, key):
     return page
 
 
-def mod_cards(page, folder):
-    """The official mods (mods/index.json, tools/ui_mods.py) as cards on the page."""
+def mods_page(folder):
+    """The Mods page, folder/index.html: site/mods.html with a card for each official mod (folder/index.json,
+    tools/ui_mods.py) and its two pictures in site/shots: NAME-hud.jpg in play, NAME-menu.jpg with a menu open."""
+    page = (ROOT / "site/mods.html").read_text(encoding="utf-8")
     marker = "<!-- mods: tools/site_build.py -->"
     if page.count(marker) != 1:
-        raise SystemExit(f"Expected one {marker} in site/index.html")
+        raise SystemExit(f"Expected one {marker} in site/mods.html")
     cards = []
     for mod in json.loads((folder / "index.json").read_text(encoding="utf-8"))["mods"]:
         name, version, about, url = (html.escape(mod[key]) for key in ("name", "version", "about", "url"))
-        cards.append(f"""<article class="tile">
-        <h3>{name} <small>{version}</small></h3>
-        <p>{about}</p>
-        <a class="btn" href="mods/{url}" download aria-label="Download {name}">Download ZIP ({mod["size"] / 1e6:.1f} MB)</a>
+        key = html.escape(Path(mod["url"]).stem)
+        shots = []
+        for kind, what in (("hud", "in a field"), ("menu", "with a menu open")):
+            picture = f"shots/{key}-{kind}.jpg"
+            if not (ROOT / "site" / picture).is_file():
+                raise SystemExit(f"site/{picture} is missing: every official mod has two pictures (site/README.md)")
+            shots.append(f'<a class="shot" href="../{picture}"><img src="../{picture}" alt="{name} {what}" width="1280" height="720" loading="lazy"></a>')
+        cards.append(f"""<article class="tile mod" id="{key}">
+        {shots[0]}
+        <h2>{name} <small>{version}</small></h2>
+        <div class="about">
+          <p>{about}</p>
+          {shots[1]}
+        </div>
+        <div class="get">
+          <a class="btn primary" href="aura://mod/{key}" aria-label="Add {name} to Aura">Add to Aura</a>
+          <a href="{url}" download aria-label="Download {name}">ZIP, {mod["size"] / 1e6:.1f} MB</a>
+        </div>
       </article>""")
-    return page.replace(marker, "\n      ".join(cards))
+    (folder / "index.html").write_text(page.replace(marker, "\n      ".join(cards)), encoding="utf-8")
 
 
 def credits(site):
@@ -82,6 +98,7 @@ def assemble(site, web, manifest):
     source = ROOT / "site"
     for name in ("style.css", "favicon.svg", "saves.html"):
         shutil.copy2(source / name, site)
+    shutil.copytree(source / "shots", site / "shots")
     page = (source / "index.html").read_text(encoding="utf-8")
     if manifest:
         page = downloads(site, page, manifest, "dl")
@@ -89,7 +106,8 @@ def assemble(site, web, manifest):
         if server.is_file():
             page = downloads(site, page, server, "server")
     ui_mods.publish(site / "mods")  # (what the game's mod update checks and Get mods read)
-    (site / "index.html").write_text(mod_cards(page, site / "mods"), encoding="utf-8")
+    mods_page(site / "mods")
+    (site / "index.html").write_text(page, encoding="utf-8")
     count, missing = site_wiki.build(source / "wiki", site / "wiki")
     if missing:
         raise SystemExit("Missing wiki pages: " + ", ".join(missing))

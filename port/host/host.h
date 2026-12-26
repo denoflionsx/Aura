@@ -26,6 +26,8 @@ inline std::pair<int, int> Window_Size(int scale, bool wide)
 
 bool init(const Options& options);
 void shutdown();
+// The window in front of the others, as far as the system lets it. Any thread.
+void to_front();
 
 // Processes OS events and pushes controller state to ps2::pad_set_state.
 // Returns false when the user closed the window.

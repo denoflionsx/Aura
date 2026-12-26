@@ -4,6 +4,7 @@
 #include "host/discord.h"
 
 #include "host/config_file.h"
+#include "host/mod_link.h"
 #include "include/pc_loc.h"
 #include "net/online.h"
 #include "ps2/presence.h"
@@ -377,85 +378,7 @@ void register_game()
     if ((pipe && *pipe && id == kApplication) || id.find_first_not_of("0123456789") != std::string::npos) {
         return;
     }
-    const std::string scheme = "discord-" + id;
-#ifdef _WIN32
-    wchar_t exe[2048], folder[2048];
-    const DWORD n = GetModuleFileNameW(nullptr, exe, 2048), m = GetCurrentDirectoryW(2048, folder);
-    if (!n || n >= 2048 || !m || m >= 2048) {
-        return;
-    }
-    std::wstring in = folder;
-    if (in.back() == L'\\') {
-        in += L'.'; // (a \ before the closing quote would escape it)
-    }
-    const std::wstring key = L"Software\\Classes\\" + std::wstring(scheme.begin(), scheme.end());
-    auto set = [](const std::wstring& k, const wchar_t* name, const std::wstring& v) {
-        HKEY h;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, k.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &h, nullptr) != ERROR_SUCCESS) {
-            return false;
-        }
-        const bool ok = RegSetValueExW(h, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
-        RegCloseKey(h);
-        return ok;
-    };
-    const bool ok = set(key, nullptr, L"URL:Aura") && set(key, L"URL Protocol", L"")
-        && set(key + L"\\shell\\open\\command", nullptr, L"\"" + std::wstring(exe, n) + L"\" --folder \"" + in + L"\"");
-#else
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const fs::path exe = fs::read_symlink("/proc/self/exe", ec), folder = fs::current_path(ec);
-    const char *data = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
-    if (exe.empty() || folder.empty() || !((data && *data) || (home && *home))) {
-        return;
-    }
-    auto argument = [](const std::string& s) { // (an Exec line's: quoted, then escaped once more as a string)
-        std::string o = "\"";
-        for (char c : s) {
-            if (c == '"' || c == '`' || c == '$') {
-                o += "\\\\";
-            }
-            else if (c == '\\') {
-                o += "\\\\\\";
-            }
-            else if (c == '%') {
-                o += '%';
-            }
-            o += c;
-        }
-        return o + "\"";
-    };
-    const fs::path apps = (data && *data ? fs::path(data) : fs::path(home) / ".local/share") / "applications";
-    const std::string name = scheme + ".desktop";
-    const std::string text = "[Desktop Entry]\nType=Application\nName=Aura\nNoDisplay=true\nExec=" + argument(exe.string()) + " --folder " + argument(folder.string())
-        + "\nMimeType=x-scheme-handler/" + scheme + ";\n";
-    std::string was;
-    {
-        std::ifstream f(apps / name, std::ios::binary);
-        was.assign(std::istreambuf_iterator<char>(f), {});
-    }
-    if (was == text) {
-        return;
-    }
-    fs::create_directories(apps, ec);
-    bool ok = false;
-    {
-        std::ofstream f(apps / name, std::ios::binary);
-        f << text;
-        f.flush();
-        ok = f.good();
-    }
-    if (ok) {
-        const std::string type = "x-scheme-handler/" + scheme;
-        const pid_t pid = fork();
-        if (pid == 0) {
-            execlp("xdg-mime", "xdg-mime", "default", name.c_str(), type.c_str(), static_cast<char*>(nullptr));
-            _exit(127);
-        }
-        int status = -1;
-        ok = pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    }
-#endif
-    if (!ok) {
+    if (!mod_link::register_scheme("discord-" + id, "")) {
         ps2_log("[discord] couldn't register the game: a friend's Join works only while it runs");
     }
 }

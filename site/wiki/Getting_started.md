@@ -36,7 +36,7 @@ Mods load when the game starts, so a change takes effect at the next start. Ther
 
 **Save** writes the list, and **Refresh** reads it again from the folder.
 
-**Get mods...** lists Aura's own mods from this site, and **Add** downloads one. It's in **Aura Settings → Mods and interface** too. **Add a mod...** puts a mod's `.zip` in the folder for you, and **Remove...** takes a mod out. Both happen at the next start. A removed mod is kept in `mods/.old`, except on Android, where it's deleted. A mod that says where its updates are gets a line under **Versions**, with **Update** when a newer one is out.
+**Get mods...** lists Aura's own mods from this site, and **Add** downloads one. It's in **Aura Settings → Mods and interface** too, and **Add to Aura** on the [Mods page](../mods/) opens the game and asks to add that mod. **Add a mod...** puts a mod's `.zip` in the folder for you, and **Remove...** takes a mod out. Both happen at the next start. A removed mod is kept in `mods/.old`, except on Android, where it's deleted. A mod that says where its updates are gets a line under **Versions**, with **Update** when a newer one is out.
 
 > **Tip** UI mods can be loaded again without a restart: Ctrl+F5, or **Load again** in the Mods window. See [[UI_mods]].
 

@@ -12,7 +12,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.
 - New: optional modern lighting, with shadows, grass and fog (Aura Settings, Graphics). Off by default.
 - New: optional controller targeting and right stick free look (Aura Settings, Controls).
-- New: Get mods in Aura Settings (Mods and interface) lists Obsidian, Aether and Aero, and adds them.
+- New: Get mods in Aura Settings (Mods and interface) lists Obsidian, Aether and Aero, and adds them. So does Add to Aura on the website.
 - Mods: a replaced character can follow the chosen clothes, hair and skin colours.
 - Installing an update asks first.
 - Phones: a name or address being typed stays above the keyboard.
