@@ -41,6 +41,8 @@ static inline void ccDampShort(short& deg, short dv, float damp)
 int checkCameraID();
 int checkCameraType();
 int checkCameraCtrlType();
+bool PC_FreeCamera();
+bool PC_StickZoom();
 float checkCameraDistModValue();
 void changeCamera(int id);
 void cameraGetPos(float* pos, int id);

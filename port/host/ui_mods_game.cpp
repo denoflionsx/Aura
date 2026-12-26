@@ -8,6 +8,7 @@
 #include "host/host.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
+#include "ps2/targeting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -752,10 +753,12 @@ void build_map(lua_State* L, const imoq_ui_state& s)
 void build_party(lua_State* L, const imoq_ui_state& s)
 {
     lua_createtable(L, IMOQ_UI_PARTY, 0);
+    const int heal_target = imoq_target_party_index();
     int n = 0;
     for (int i = 0; i < IMOQ_UI_PARTY; i++) {
         if (s.party[i].present) {
             push_char(L, s.party[i]);
+            set_bool(L, "heal_target", i == heal_target);
             if (s.party[i].job >= 0) { // (the cast's: the status page's data)
                 push_party_menu(L, s.party[i]);
             }

@@ -21,6 +21,7 @@ namespace {
 
 std::mutex g_mutex;
 ps2::PadState g_pads[2];
+ps2::PadState g_player_input; // Latched with port 1 on the game thread.
 int g_test_ly = -1; // PC_TestHoldStick
 bool g_swapped; // imoq_pad_swap: the game's port 1 reads the host's port 2, and the reverse
 // Per game port: buttons held when the swap changed, reported released until they are let go.
@@ -218,6 +219,21 @@ extern "C" int PC_PadDown(unsigned int bits)
     return (port1_buttons() & wire(bits)) != 0;
 }
 
+extern "C" unsigned PC_TargetButtons()
+{
+    return wire(g_player_input.target_buttons);
+}
+
+bool PC_FreeCamera()
+{
+    return g_player_input.free_camera;
+}
+
+bool PC_StickZoom()
+{
+    return g_player_input.stick_zoom;
+}
+
 extern "C" int PC_PadSwallow(unsigned int bits)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -236,6 +252,10 @@ int scePadRead(int port, int slot, unsigned char* rdata)
     std::lock_guard<std::mutex> lock(g_mutex);
     const int src = g_swapped ? 1 - port : port;
     ps2::PadState pad = src == 0 ? pad1(g_pads[0]) : g_pads[src];
+    if (port == 0) {
+        g_player_input = g_swapped ? ps2::PadState{} : pad;
+        g_player_input.target_buttons &= pad.buttons & ~g_held[0];
+    }
     if (port == 0 && g_test_ly >= 0) { // (PC_TestHoldStick: a test holds the left stick)
         pad.connected = true;
         pad.lx = 128;

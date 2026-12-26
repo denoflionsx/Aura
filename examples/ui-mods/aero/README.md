@@ -22,8 +22,12 @@ Press **Start** and choose **Aura Settings** below **Data Drain**, or open **Opt
 | Window options | Right-click | R3 in a menu |
 | Use a slot | Click or press 1 through = with the bar’s modifier | Hold a trigger set and press a direction or face button |
 | Edit action bar | Right-click a bar or open Personal → Options | Hold L2 or R2 and press Select |
-| Target | Click a frame or enemy row | R2 + L1 for allies, L2 + R1 for enemies |
+| Target | Click a frame or enemy row, Tab / Shift+Tab for enemies | R2 + L1 for allies, L2 + R1 for enemies |
+| Heal target | Ctrl+F1 through Ctrl+F3 | Up / Down with D-pad targeting |
+| Release target | Esc | Cancel (opt-in) |
 | Auto-attack | R when enabled | R2 + Start |
+
+In **Aura Settings → Controls**, enable **D-pad targeting** to move with the left stick and cycle enemies with Left / Right. Up / Down moves the green cross between party members without losing the enemy lock. For L1 / R1 cycling, enable **Right stick free look** and **Bumper targeting**. These options and **Cancel releases target** are off by default.
 
 ## Action bars
 

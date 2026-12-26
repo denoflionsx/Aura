@@ -4,6 +4,15 @@
   "dataload.import_outbreak_clear_data": "「侵食汚染」クリアデータを引継ぐ",
   "dataload.left_right_to_change_source": "左右でデータを選択します。",
   "dataload.load_imoq": "IMOQのデータをロード",
+  "options.bumper_targets": "L1/R1でターゲット切替",
+  "options.bumper_targets_hint": "L1/R1でフィールドやダンジョンの敵を切り替えます。",
+  "options.needs_stick_look": "先に右スティックの自由視点をオンにしてください。",
+  "options.pad_release": "キャンセルでターゲット解除",
+  "options.pad_release_hint": "キャンセルで敵のロックと回復対象を解除します。",
+  "options.pad_targets": "方向キーでターゲット切替",
+  "options.pad_targets_hint": "フィールドでは左右で敵、上下で回復対象を切り替えます。",
+  "options.stick_look": "右スティックで自由視点",
+  "options.stick_look_hint": "R3を押しながら傾けてズーム。R2で視点を戻します。",
   "saves.create_new_imoq_save_data": "ＩＭＯＱのセーブデータを作成しますか？\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "ＩＭＯＱのセーブデータがありません。\u0000全４巻でセーブデータを共有します。\u0000\u0000\u0000"
 }

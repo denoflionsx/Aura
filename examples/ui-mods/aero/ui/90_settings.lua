@@ -129,6 +129,9 @@ function A.input_settings(enter)
   local changed, layout = ui.combo("Hotbar layout", settings.bar_layout, layouts)
   if changed then settings.bar_layout = layout end
   if settings.hotbar and A.in_world() and ui.button("Edit action bar") then A.edit_hotbar() end
+  if input.targeting then
+    ui.text_wrapped("For D-pad targeting, Cancel to release, free look and bumper targeting, open Aura Settings > Controls.")
+  end
   check("chords", "Controller shortcuts")
   if settings.chords then
     check("wxhb", "Double-tap hotbars")

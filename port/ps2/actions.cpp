@@ -16,7 +16,7 @@ bool g_active;
 std::vector<imoq_action_entry> g_entries;
 std::deque<std::pair<int, int>> g_uses;
 std::string g_said;
-int g_said_serial, g_said_taken;
+int g_notice;
 
 } // namespace
 
@@ -64,21 +64,18 @@ extern "C" int imoq_action_take(int* kind, int* id)
     return 1;
 }
 
-extern "C" void imoq_actions_say(const char* text)
+extern "C" void imoq_actions_say(const char* text, int kind)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_said = text ? text : "";
-    g_said_serial++;
+    g_notice = kind;
 }
 
-// The line, and whether it is new since the last call (1).
 extern "C" int imoq_actions_said(char* text, int size)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (text && size > 0) {
         std::snprintf(text, size, "%s", g_said.c_str());
     }
-    bool fresh = g_said_serial != g_said_taken;
-    g_said_taken = g_said_serial;
-    return fresh ? 1 : 0;
+    return std::exchange(g_notice, 0);
 }

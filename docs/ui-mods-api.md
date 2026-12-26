@@ -568,7 +568,7 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `game.battle.active` | In battle. |
 | `game.place` | `kind` (`"town"`, `"field"`, `"dungeon"`, `"none"`), `area`, `server`, `town`, `field`, `dungeon`, `floor`, `block`, `level`. |
 | `game.player` | Kite: the same table as `game.party[1]`, with `infection` (his infection from Data Drain, 0 to `infection_max`, 100) and `infection_level`: `"safe"`, `"warning"` from 60, `"danger"` from 80, where the game's drain panel warns. |
-| `game.party` | The party members present, Kite first (up to 3). |
+| `game.party` | The party members present, Kite first (up to 3). A member's `heal_target` is true when selected with the D-pad for party actions. |
 | `game.target` | The character Kite targets (as the game's command target has it), or nil. |
 | `game.enemies` | The enemies the game has near Kite (16 at most). |
 | `game.npcs` | The people here Kite can talk to, nearest first (24 at most; the party left out): `{ key, name, kind, type, pos, distance, height, targeted, x, y, on_screen }`. `kind`: what Action on them opens, `"cast"` (one of the cast, not in the party), `"player"` (a player character), `"npc"`, `"merchant"`, `"elf_shop"`, `"save_keeper"`, `"breeder"` or `"spring"` (the Springs of Myst's Monsieur). `x`, `y`: over their head in the window's pixels (as the game raises speech bubbles, 0.9 of `height` above `pos`), `on_screen` when that point is in front of the camera and on the picture. With `hud.hide("npc_names")` a mod draws their names itself. |
@@ -952,6 +952,7 @@ So a mod can be a skill bar or a clickable frame, but it can't play the game by 
 |---|---|
 | `input.press(name [, name...])` → `bool` | Presses those buttons together for the next two game frames (a tap). Returns false (and does nothing) when the mod may not act now. |
 | `input.allowed()` → `bool` | Whether `press` would act now. |
+| `input.targeting()` → `bool, bool, bool` | Whether D-pad targeting is enabled, bumper targeting is enabled, and Cancel can release a selection. Check that the function exists on older builds and the web. |
 | `input.target(key)` → `bool` | Kite's target becomes the character with that `key` (a party member, an enemy, the target), held as the game's targeting lock holds one (Tab). The same click rule as `press`. False when it may not act or the key isn't a live character in `game`; true when asked, though the game may still refuse (out of range, a menu open), and `game.target` shows the result. False for Kite himself. The keyboard's Tab, Shift+Tab and Esc use the same lock. |
 | `input.auto_attack(on)` → `bool` | Start or stop auto-attack on a click or hotkey press. The Auto-attack setting controls the R key and holding the attack button only. Check `game.auto_attack` for the result. |
 | `input.hover_target(key)` | Call each frame the pointer is over a character. Skills and items can use that character without changing the current target. The hover expires after a tenth of a second. |

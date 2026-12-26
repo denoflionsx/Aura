@@ -100,6 +100,10 @@ struct Bindings {
     int touch = touch::AUTO; // the on-screen controls
     float touch_size = 1.0f;
     bool aura_keyboard = false;
+    bool pad_targets = false;
+    bool pad_release = false;
+    bool stick_look = false;
+    bool bumper_targets = false;
     bool pad_cursor = true;
     bool trackpad = true;
 };
@@ -348,6 +352,9 @@ std::string config_path()
 
 void save()
 {
+    if (!g_bind.pad_targets && imoq_target_party_index() >= 0) {
+        imoq_target_request(IMOQ_TARGET_PARTY_CLEAR);
+    }
     std::FILE* f = std::fopen(config_path().c_str(), "w");
     if (!f) {
         return;
@@ -358,11 +365,12 @@ void save()
         "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
         "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n"
         "# On-screen controls: 0 on Android, 1 after any touch, 2 never.\ntouch_controls=%d\ntouch_size=%.2f\n"
-        "aura_keyboard=%d\npad_cursor=%d\ntrackpad=%d\n\n[bindings]\n",
+        "aura_keyboard=%d\npad_cursor=%d\ntrackpad=%d\npad_targets=%d\npad_release=%d\nstick_look=%d\nbumper_targets=%d\n\n[bindings]\n",
         g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
         g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
         g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk,
-        g_bind.touch, g_bind.touch_size, g_bind.aura_keyboard, g_bind.pad_cursor, g_bind.trackpad);
+        g_bind.touch, g_bind.touch_size, g_bind.aura_keyboard, g_bind.pad_cursor, g_bind.trackpad,
+        g_bind.pad_targets, g_bind.pad_release, g_bind.stick_look, g_bind.bumper_targets);
     touch::set(g_bind.touch, g_bind.touch_size);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
@@ -465,6 +473,18 @@ void load()
             }
             else if (k == "pad_cursor") {
                 g_bind.pad_cursor = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "pad_targets") {
+                g_bind.pad_targets = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "pad_release") {
+                g_bind.pad_release = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "stick_look") {
+                g_bind.stick_look = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "bumper_targets") {
+                g_bind.bumper_targets = std::atoi(v.c_str()) != 0;
             }
             else if (k == "trackpad") {
                 g_bind.trackpad = std::atoi(v.c_str()) != 0;
@@ -1248,6 +1268,40 @@ void Cursor_Frame()
     sCursor.right = right;
 }
 
+uint16_t Target_Buttons()
+{
+    uint16_t targets = 0;
+    if (g_bind.pad_targets) {
+        targets |= ps2::PAD_LEFT | ps2::PAD_RIGHT | ps2::PAD_UP | ps2::PAD_DOWN;
+    }
+    if (g_bind.stick_look && g_bind.bumper_targets) {
+        targets |= ps2::PAD_L1 | ps2::PAD_R1;
+    }
+    if (g_bind.pad_release) {
+        targets |= ps2::PAD_CIRCLE | ps2::PAD_CROSS | ps2::PAD_SQUARE | ps2::PAD_TRIANGLE;
+    }
+    return targets;
+}
+
+static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocked)
+{
+    pad.free_camera = g_bind.stick_look;
+    const uint16_t targets = Target_Buttons() & physical;
+    bool gameplay = (targets || pad.free_camera) && !blocked && !aura::Active() && !overlay::screen_up();
+#ifdef IMOQ_UI_MODS
+    gameplay = gameplay && !ui_mods::menu_takes_pad() && !ui_mods::live_navigation() && !ui_mods::hotkey_capturing();
+#endif
+    static bool zoom;
+    zoom = gameplay && pad.free_camera && (pad.buttons & ps2::PAD_R3) && (zoom || std::abs(pad.ry - 128) >= 16);
+    pad.stick_zoom = zoom;
+#ifdef IMOQ_UI_MODS
+    ui_mods::Filter_Pad(pad, physical, blocked);
+#endif
+    if (gameplay && !(physical & (ps2::PAD_L2 | ps2::PAD_R2))) {
+        pad.target_buttons = targets & pad.buttons;
+    }
+}
+
 void update()
 {
     SDL_Gamepad* controller = chosen_pad();
@@ -1510,13 +1564,11 @@ void update()
     }
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
-#ifdef IMOQ_UI_MODS
     static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through host::test_pad instead)
     const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
     if (!scripted) {
-        ui_mods::Filter_Pad(pad1, physical, blocked);
+        Filter_Controller(pad1, physical, blocked);
     }
-#endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {
         ps2::PadState pad2;
@@ -1530,6 +1582,33 @@ void update()
     for (int& h : g_wheel_hold) {
         h = std::max(0, h - 1);
     }
+}
+
+static void Target_Options(aura::Page* page)
+{
+    auto toggle = [page](const char* label, bool& value, const char* hint, const char* blocked = nullptr) {
+        if (page) {
+            page->Toggle(label, value, blocked, hint);
+            return;
+        }
+        ImGui::BeginDisabled(blocked != nullptr);
+        if (ImGui::Checkbox(PC_LocGameToUi(label).c_str(), &value)) {
+            save();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", PC_LocGameToUi(blocked ? blocked : hint).c_str());
+        }
+    };
+    toggle(TRG("options.pad_targets", "D-pad targeting"), g_bind.pad_targets,
+        TRG("options.pad_targets_hint", "Left/right   Enemy    Up/down   Heal target"));
+    toggle(TRG("options.pad_release", "Cancel releases target"), g_bind.pad_release,
+        TRG("options.pad_release_hint", "Cancel clears the enemy lock and D-pad heal target."));
+    toggle(TRG("options.stick_look", "Right stick free look"), g_bind.stick_look,
+        TRG("options.stick_look_hint", "Hold R3 and tilt to zoom. R2 resets the camera."));
+    toggle(TRG("options.bumper_targets", "Bumper targeting"), g_bind.bumper_targets,
+        TRG("options.bumper_targets_hint", "L1 / R1 cycle enemies in fields and dungeons."),
+        g_bind.stick_look ? nullptr : TRG("options.needs_stick_look", "Turn on Right stick free look first."));
 }
 
 void draw_window(bool* open)
@@ -1565,6 +1644,7 @@ void draw_window(bool* open)
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Hold %s to walk.", g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "the walk key (none set)");
     }
+    Target_Options(nullptr);
     if (ImGui::Checkbox("Controller cursor", &g_bind.pad_cursor)) {
         sCursor.stick = false;
         save();
@@ -1767,6 +1847,7 @@ void Controls(Page& page)
         }
         slider(TRG("options.walk_speed", "Walk speed"), g_bind.walk, 1, 45, static_cast<int>(kMaxWalk * 100),
             TRG("options.walk_hint", "Set speed while holding the walk key."));
+        Target_Options(&page);
         if (page.Toggle(TRG("options.pad_cursor", "Controller cursor"), g_bind.pad_cursor, nullptr, TRG("options.cursor_hint", "L3   Toggle cursor    Right stick   Move"))) {
             sCursor.stick = false;
         }

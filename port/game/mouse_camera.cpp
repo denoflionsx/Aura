@@ -1,5 +1,7 @@
 #include "portability.h"
+#include "source/camera.h"
 #include "source/ccSaveData.h"
+#include "system/system.h"
 #include <algorithm>
 
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom);
@@ -29,7 +31,7 @@ void PC_MouseCameraResetFrame()
     if (imoq_mouse_reset_take() > 0 && saveData) {
         sMode = -1;
         sResetPending = 1;
-        PC_PadPress(static_cast<unsigned short>(saveData->assignPADcamReset));
+        PC_PadPress(PC_FreeCamera() && camID != 3 ? 2 : static_cast<unsigned short>(saveData->assignPADcamReset));
     }
 }
 
@@ -47,6 +49,16 @@ bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode)
     static bool sMousePitch;
     float horizontal, vertical, scroll;
     imoq_mouse_take(&horizontal, &vertical, &scroll);
+    if (camID == 1 && PC_FreeCamera()) {
+        const auto& pad = ccSys->pad[0];
+        const float movement = cosf(pad.dircR) * pad.powR * PC_DtScale();
+        if (PC_StickZoom()) {
+            scroll += movement * 0.25f;
+        }
+        else {
+            vertical += movement * 2.0f;
+        }
+    }
     if (sMode != mode) {
         sMode = mode;
         sYawRemainder = sPitchRemainder = 0.0f;

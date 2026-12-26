@@ -136,7 +136,9 @@ local function interact(c, w, h, id)
   end
   local hovered = ui.is_item_hovered()
   if hovered then
-    input.hover_target(c.key)
+    local pad, bumpers
+    if input.targeting and A.controller() then pad, bumpers = input.targeting() end
+    if not (pad or bumpers) then input.hover_target(c.key) end
     unit_tooltip(c)
   end
   if A.is_party(c.key) and ui.begin_drop_target() then
@@ -192,6 +194,9 @@ local function portrait_frame(c, x, y, w, small, highlight)
   local split = x + 96 * unit
   dl:image("tex/namebar.png", x, y, split, cy, tint, 0, 0, 96 / 270, 1)
   dl:image("tex/namebar.png", split, y, x + w, cy, tint, 96 / 270, 0, 1, 1)
+  if c.heal_target then
+    A.skill_icon(dl, "recovery", cx + 16 * unit, cy + 16 * unit, cx + 44 * unit, cy + 44 * unit)
+  end
   local action = small and c.acting
   name_line(dl, c, x + 55 * unit, y + (small and 1 or 3) * s, x + w - 17 * s, small and 14 or 17, action and action.name or c.job_name, action)
   local bx, by = x + 100 * unit, y + (small and 24 or 33) * s

@@ -38,9 +38,9 @@ enum {
     IMOQ_TARGET_ALLY = 10 /* + k (Ctrl+F1-F3): party place k receives heals (0: Kite, the default) */
 };
 
-/* Game: a line about the last use or targeting key (out of reach, no SP, ...; empty once one
-   worked); the runtime: it, and whether it is new since the last call (1). */
-void imoq_actions_say(const char* text);
+/* The latest notice. Reading returns its kind or zero if unchanged. */
+enum { IMOQ_NOTICE_ACTION = 1, IMOQ_NOTICE_TARGET };
+void imoq_actions_say(const char* text, int kind);
 int imoq_actions_said(char* text, int size);
 
 #ifdef __cplusplus

@@ -11,6 +11,7 @@ unsigned char ccPad::actuaterSw = 1;
 // External tools (for example PCSX2's PINE interface) write here to drive the game.
 volatile unsigned int ccPadInject[2];
 unsigned int PC_TestSpringPad(); // port/game/debug_tools.cpp
+unsigned PC_FilterTargets(unsigned buttons);
 static u_long128 dmaBuff0[16] __attribute__((aligned(64)));
 static u_long128 dmaBuff1[16] __attribute__((aligned(64)));
 
@@ -376,6 +377,9 @@ void ccPad::Read()
                     break;
                 }
                 p0 = ((data[2] << 8) | data[3]) ^ 0xFFFF;
+                if (port == 0) {
+                    p0 = PC_FilterTargets(p0);
+                }
 
                 if (data[1] == 0x79) {
                     int i;

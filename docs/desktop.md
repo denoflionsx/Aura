@@ -51,6 +51,17 @@ ground and grey sky.
 Tab cycles enemies, Shift+Tab cycles back and Esc releases the target. Ctrl+F1 through Ctrl+F3
 choose Kite or a party member for heals from a mod's hotbar.
 
+## Controller targeting and camera
+
+All four options are off by default under **Aura Settings → Controls** or **Game → Controller**.
+Targeting applies during play in fields and dungeons. Menus and trigger shortcuts keep their inputs.
+
+- **D-pad targeting** replaces D-pad movement. Left/right cycle enemies. Up/down cycle Kite and
+  party members for hotbar heals and revives without changing the enemy lock. Move with the left stick.
+- **Cancel releases target** clears the lock and D-pad selection, restoring the Ctrl+F1–F3 choice.
+- **Right stick free look** lets you turn and tilt. Hold R3 and tilt to zoom. R2 resets the camera.
+- **Bumper targeting** requires free look. L1/R1 cycle enemies.
+
 ## Controller pointer
 
 When L3 is unassigned, click it to toggle the pointer. Move with the right stick and scroll

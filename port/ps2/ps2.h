@@ -94,6 +94,9 @@ struct PadState {
     uint16_t buttons = 0;
     // Analog sticks, 0x00..0xff with 0x80 centered: right X/Y, left X/Y.
     uint8_t rx = 0x80, ry = 0x80, lx = 0x80, ly = 0x80;
+    bool free_camera = false;
+    bool stick_zoom = false;
+    uint16_t target_buttons = 0;
 };
 
 void pad_set_state(int port, const PadState& state);

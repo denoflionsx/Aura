@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.4.0",
+  "version": "1.4.2",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Edit action bars with a trigger and Select. Navigate menus with WASD or arrows. Adds map legends, inventory counts and Aura Settings under Start. Requires Aura mod level 7."
+  "notes": "Shows controller targeting hints and marks the selected heal target. Enable the shortcuts in Aura Settings > Controls."
 }

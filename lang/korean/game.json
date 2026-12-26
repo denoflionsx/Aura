@@ -4,6 +4,15 @@
   "dataload.import_outbreak_clear_data": "침식오염 클리어 데이터 가져오기",
   "dataload.left_right_to_change_source": "좌우로 데이터를 선택합니다.",
   "dataload.load_imoq": "IMOQ 데이터 로드",
+  "options.bumper_targets": "L1/R1로 대상 전환",
+  "options.bumper_targets_hint": "필드와 던전에서 L1/R1로 적을 바꿉니다.",
+  "options.needs_stick_look": "먼저 오른쪽 스틱 자유 시점을 켜세요.",
+  "options.pad_release": "취소로 대상 해제",
+  "options.pad_release_hint": "취소로 적 고정과 회복 대상 선택을 해제합니다.",
+  "options.pad_targets": "방향키로 대상 전환",
+  "options.pad_targets_hint": "필드에서 좌우로 적을, 상하로 회복 대상을 고릅니다.",
+  "options.stick_look": "오른쪽 스틱 자유 시점",
+  "options.stick_look_hint": "R3 누르고 기울이기   줌    R2   시점 초기화",
   "saves.create_new_imoq_save_data": "ＩＭＯＱ 저장 데이터를 만드시겠습니까?\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "ＩＭＯＱ 저장 데이터가 없습니다.\u0000전 ４편이 저장 데이터를 공유합니다.\u0000\u0000\u0000"
 }

@@ -1132,7 +1132,7 @@ void PC_UiActions()
             }
         }
         if (!a.ok && a.seq == 0 && a.kind == IMOQ_ACT_USE_ITEM && a.reason[0]) {
-            imoq_actions_say(a.reason); // input.use_item has no pending menu action.
+            imoq_actions_say(a.reason, IMOQ_NOTICE_ACTION); // input.use_item has no pending menu action.
         }
         imoq_ui_action_done(&a);
     }

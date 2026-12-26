@@ -156,6 +156,13 @@ on("frame", function()
       else
         A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
         if settings.chords and settings.hotbar then A.hints({ { nil, { "l2", "r2" }, "Hold either for actions" } }, true) end
+        if input.targeting and not trigger and game.place and (game.place.kind == "field" or game.place.kind == "dungeon") then
+          local pad, bumpers, release = input.targeting()
+          if pad or bumpers or release then
+            local enemy = pad and { "left", "right" } or bumpers and { "l1", "r1" }
+            A.hints({ { nil, enemy, "Enemy" }, { nil, pad and { "up", "down" }, "Heal target" }, { nil, release and "cancel", "Release" } }, true)
+          end
+        end
       end
     else
       if settings.hotbar then

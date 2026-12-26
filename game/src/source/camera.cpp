@@ -218,12 +218,7 @@ void cameraMain()
         activeCamPtr->resetFlag = 0;
     }
 
-    if ((camCtrlType == 0 && (ccSys->pad[0].push & 4)) || (camCtrlType == 1 && (ccSys->pad[0].push & 2))) {
-        check = 1;
-    }
-    else {
-        check = 0;
-    }
+    check = ccSys->pad[0].push & (camCtrlType || PC_FreeCamera() ? 2 : 4);
 
     if (check && camID != 3 && camID != 2 && activeCamPtr->type == 3 && !camResetFlag && plw.pw) {
         sceVu0CopyVector(t, plw.pw->dirc);
@@ -320,7 +315,7 @@ void setCameraCtrlType(int n)
 
 int checkCameraCtrlType()
 {
-    return cameraControlType;
+    return PC_FreeCamera() ? 0 : cameraControlType;
 }
 
 void cameraSet()
@@ -480,7 +475,10 @@ void cameraPosCalc(float* target, CAMERA* cam)
             goto end;
         }
 
-        cam->dist += checkCameraDistModValue();
+        const bool free_camera = PC_FreeCamera();
+        if (!free_camera) {
+            cam->dist += checkCameraDistModValue();
+        }
         if (cam->dist < 280.0f) {
             cam->dist = 280.0f;
         }
@@ -494,12 +492,12 @@ void cameraPosCalc(float* target, CAMERA* cam)
         }
         static float s_cam_rem0 = 0.0f, s_cam_rem1 = 0.0f;
 
-        if (camCtrlType) {
+        if (camCtrlType || free_camera) {
             short pow;
 
-            pow = 2.0f * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
+            pow = (free_camera ? 3.0f : 2.0f) * sinf(ccSys->pad[0].dircR) * ccSys->pad[0].powR;
             if (pow) {
-                if (!camRevLR) {
+                if (!free_camera && !camRevLR) {
                     pow *= -1;
                 }
             }
@@ -529,7 +527,9 @@ void cameraPosCalc(float* target, CAMERA* cam)
 
             cam->deg[0] += ccScaleShort(pow, &s_cam_rem0);
 
-            cam->deg[1] = 0x5E8;
+            if (!free_camera) {
+                cam->deg[1] = 0x5E8;
+            }
         }
         else {
             short pow;
@@ -545,7 +545,7 @@ void cameraPosCalc(float* target, CAMERA* cam)
             }
             cam->deg[1] -= ccScaleShort(pow, &s_cam_rem1);
         }
-        mouse_pitch = PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0);
+        mouse_pitch = PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType && !free_camera ? 1 : 0);
 
         cam->rot[2] = DEG2RAD(cam->deg[0]);
         cam->rot[0] = DEG2RAD(cam->deg[1]);
@@ -606,7 +606,6 @@ void cameraSetEyeLevel(float* pos, float* rot)
     float dd;
     float r0;
     float r2;
-    float rateUD;
     short deg[4] = {};
     short pow;
     if (camID == 1) {
@@ -639,9 +638,9 @@ void cameraSetEyeLevel(float* pos, float* rot)
             static float s_fp_rem0 = 0.0f, s_fp_rem1 = 0.0f;
             deg[0] += ccScaleShort(pow, &s_fp_rem0);
 
-            rateUD = 1.0f;
-
-            deg[1] += ccScaleShort(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR, &s_fp_rem1);
+            if (!PC_FreeCamera()) {
+                deg[1] += ccScaleShort(cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR, &s_fp_rem1);
+            }
             PC_MouseCamera(&deg[0], &deg[1], &sEyeZoom, 2);
 
             rot[2] = DEG2RAD(deg[0]);
@@ -942,7 +941,7 @@ float checkCameraDistModValue()
     float value;
     value = 0.0f;
 
-    if (!camCtrlType) {
+    if (!camCtrlType && !PC_FreeCamera()) {
         if (ccSys->pad[0].direct & 8) {
             float pow;
             pow = 30.0f;

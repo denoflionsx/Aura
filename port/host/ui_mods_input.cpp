@@ -480,6 +480,17 @@ int l_auto_attack(lua_State* L)
     return 1;
 }
 
+#ifndef __EMSCRIPTEN__
+int l_targeting(lua_State* L)
+{
+    const auto buttons = input::Target_Buttons();
+    lua_pushboolean(L, buttons & ps2::PAD_UP);
+    lua_pushboolean(L, buttons & ps2::PAD_L1);
+    lua_pushboolean(L, (buttons & ps2::PAD_CIRCLE) && imoq_target_locked());
+    return 3;
+}
+#endif
+
 int l_allowed(lua_State* L)
 {
     lua_pushboolean(L, may_act(mod_of(L)));
@@ -576,6 +587,9 @@ void open_input(lua_State* L)
         { "navigate", l_navigate },
         { "bind_pad", l_bind_pad },
         { "pad_held", l_pad_held },
+#ifndef __EMSCRIPTEN__
+        { "targeting", l_targeting },
+#endif
         { "target", l_target },
         { "hover_target", l_hover_target },
         { "auto_attack", l_auto_attack },
@@ -683,6 +697,9 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
     }
     else {
         swallowed |= Pad_Chords(pressed, pending, menu);
+        if (pad.stick_zoom) {
+            pending &= ~ps2::PAD_R3;
+        }
     }
     if (menu) {
         if (active) {

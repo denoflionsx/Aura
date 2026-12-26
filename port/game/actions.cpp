@@ -50,7 +50,7 @@ namespace {
 
 void say(const char* text)
 {
-    imoq_actions_say(text);
+    imoq_actions_say(text, IMOQ_NOTICE_ACTION);
     if (text && text[0]) {
         ps2_log("[actions] %s", text);
     }
@@ -389,7 +389,7 @@ void use(int kind, int id)
 
 } // namespace
 
-// targeting.cpp: what its keys say (no enemy near, ...).
+// Auto-attack feedback.
 void PC_ActionsSay(const char* text)
 {
     say(text);

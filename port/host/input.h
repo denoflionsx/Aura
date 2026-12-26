@@ -29,6 +29,7 @@ bool capturing();
 SDL_Gamepad* Navigation_Pad();
 void Navigation_Sticks(bool enabled);
 void Wait_For_Release();
+uint16_t Target_Buttons();
 bool Prefer_Aura_Keyboard();
 bool Cursor_Active();
 const char* Cursor_Source();

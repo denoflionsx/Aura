@@ -21,7 +21,7 @@ namespace host::overlay {
 struct PickupToast {
     std::string text;
     double t0;
-    bool pickup = true;
+    int notice = 0;
 };
 std::vector<PickupToast> g_pickup_toasts;
 constexpr double kToastLife = 3.0;
@@ -37,14 +37,16 @@ bool pickup_toasts_update()
         g_pickup_toasts.push_back({ t, -1.0 }); // (its clock starts when first drawn)
     }
     char line[160];
-    if (imoq_actions_said(line, sizeof line) && line[0]) {
-        g_pickup_toasts.push_back({ line, -1.0, false });
+    const int notice = imoq_actions_said(line, sizeof line);
+    g_pickup_toasts.erase(std::remove_if(g_pickup_toasts.begin(), g_pickup_toasts.end(), [&](const PickupToast& toast) {
+        return (notice == IMOQ_NOTICE_TARGET && toast.notice == notice) || (toast.t0 >= 0.0 && now - toast.t0 > kToastLife);
+    }), g_pickup_toasts.end());
+    if (notice && line[0]) {
+        g_pickup_toasts.push_back({ line, -1.0, notice });
     }
     while (g_pickup_toasts.size() > 5) {
         g_pickup_toasts.erase(g_pickup_toasts.begin());
     }
-    g_pickup_toasts.erase(std::remove_if(g_pickup_toasts.begin(), g_pickup_toasts.end(), [&](const PickupToast& t) { return t.t0 >= 0.0 && now - t.t0 > kToastLife; }),
-        g_pickup_toasts.end());
     return !g_pickup_toasts.empty();
 }
 
@@ -62,12 +64,13 @@ void draw_pickup_toasts()
     float y = ry + rh * 0.70f;
     for (int i = static_cast<int>(g_pickup_toasts.size()) - 1; i >= 0; i--) {
         const PickupToast& t = g_pickup_toasts[static_cast<size_t>(i)];
-        if (t.pickup && hide_pickups) {
+        if (!t.notice && hide_pickups) {
             continue;
         }
         float age = static_cast<float>(now - t.t0);
         float a = age < kToastLife - 0.5 ? 1.0f : std::max(0.0f, static_cast<float>((kToastLife - age) / 0.5));
-        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+        const bool target = t.notice == IMOQ_NOTICE_TARGET;
+        ImGui::SetNextWindowPos(ImVec2(rx + rw * 0.5f, target ? ry + rh * 0.21f : y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
         ImGui::SetNextWindowBgAlpha(0.6f * a);
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, a);
         char id[32];
@@ -76,7 +79,9 @@ void draw_pickup_toasts()
             | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin(id, nullptr, f)) {
             ImGui::TextColored(ImVec4(0.55f, 1.0f, 0.55f, 1.0f), "%s", t.text.c_str());
-            y -= ImGui::GetWindowHeight() + px(4);
+            if (!target) {
+                y -= ImGui::GetWindowHeight() + px(4);
+            }
         }
         ImGui::End();
         ImGui::PopStyleVar();

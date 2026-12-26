@@ -10,6 +10,8 @@ namespace {
 
 std::mutex g_mutex;
 std::atomic<bool> g_active { false };
+std::atomic<bool> g_locked { false };
+std::atomic<int> g_party { -1 };
 std::deque<int> g_requests;
 unsigned g_key;       // (input.target: one at a time)
 unsigned g_hover_key; // (input.hover_target) and when it was last asked for
@@ -21,6 +23,7 @@ extern "C" void imoq_target_set_active(int active)
 {
     g_active.store(active != 0, std::memory_order_relaxed);
     if (!active) {
+        imoq_target_publish(0, -1);
         std::lock_guard<std::mutex> lock(g_mutex);
         g_requests.clear();
         g_key = 0;
@@ -30,6 +33,22 @@ extern "C" void imoq_target_set_active(int active)
 extern "C" int imoq_target_active(void)
 {
     return g_active.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+extern "C" void imoq_target_publish(int locked, int party_index)
+{
+    g_locked.store(locked || party_index >= 0, std::memory_order_relaxed);
+    g_party.store(party_index, std::memory_order_relaxed);
+}
+
+extern "C" int imoq_target_locked(void)
+{
+    return g_locked.load(std::memory_order_relaxed);
+}
+
+extern "C" int imoq_target_party_index(void)
+{
+    return g_party.load(std::memory_order_relaxed);
 }
 
 extern "C" void imoq_target_request(int r)
