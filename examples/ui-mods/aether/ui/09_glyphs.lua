@@ -99,19 +99,22 @@ local function keycap(dl, x, y, h, text)
 end
 
 local function pill(dl, x, y, h, text, tall)
-  local tw = ui.text_size(text)
+  -- (smaller text where the icon is smaller than the line)
+  local tw, th = ui.text_size(text)
+  local k = math.min(1, (h - 1) / math.max(1, th))
+  tw, th = tw * k, th * k
   local w = math.max(h * 1.3, tw + h * 0.7)
+  if not dl then return w end   -- (only measured)
   local top = tall and y or y + h * 0.15
   local bot = tall and y + h or y + h * 0.85
   dl:rect_filled(x, top, x + w, bot, SUI.c(0xff2a2d36), tall and h * 0.3 or (bot - top) / 2)
   dl:rect(x, top, x + w, bot, SUI.c(0xffa0a6b4), tall and h * 0.3 or (bot - top) / 2, 1)
-  local _, th = ui.text_size(text)
-  dl:text(x + (w - tw) / 2, top + (bot - top - th) / 2, SUI.c(0xffffffff), text)
+  dl:text(x + (w - tw) / 2, top + (bot - top - th) / 2, SUI.c(0xffffffff), text, ui.font_size() * k)
   return w
 end
 
-local function dpad(dl, x, y, h, which)
-  local c, a = SUI.c(0xff3a3e48), SUI.c(0xffffffff)
+local function dpad(dl, x, y, h, which, base)
+  local c, a = SUI.c(base or 0xff3a3e48), SUI.c(0xffffffff)
   local t = h / 3
   local cx, cy = x + h / 2, y + h / 2
   dl:rect_filled(cx - t / 2, y, cx + t / 2, y + h, c, 2)
@@ -143,8 +146,8 @@ local function face(dl, x, y, h, button, style)
     local bg = style == 2 and XBOX_COL[letter] or 0xff2a2d36
     dl:circle_filled(cx, cy, r, SUI.c(bg), 24)
     if style == 3 then dl:circle(cx, cy, r, SUI.c(0xffa0a6b4), 1, 24) end
-    local tw, th = ui.text_size(letter)
-    dl:text(cx - tw / 2, cy - th / 2, SUI.c(0xffffffff), letter)
+    local size, tw, th = SUI.fit_text(letter, h, h - 1)
+    dl:text(cx - tw / 2, cy - th / 2, SUI.c(0xffffffff), letter, size)
   end
   return h
 end
@@ -174,6 +177,28 @@ local function mouse(dl, x, y, h, which)
     return w + h * 0.12 + s * 2
   end
   return w
+end
+
+-- A pad button's icon at x, y, h tall, in one of the pads' styles (1-3).
+-- Returns its width. (dl nil: only measured)
+local function pad_icon(dl, x, y, h, button, style, base)
+  if button == "cross" or button == "circle" or button == "square" or button == "triangle" then
+    return dl and face(dl, x, y, h, button, style) or h
+  elseif button == "up" or button == "down" or button == "left" or button == "right" then
+    return dl and dpad(dl, x, y, h, button, base) or h
+  end
+  return pill(dl, x, y, h, NAMES[style][button] or button:upper(), button == "l2" or button == "r2")
+end
+
+-- The same in the chosen style, always as a pad's: what's only on a
+-- controller (the crossbar) isn't shown as keyboard keys.
+function SUI.pad_glyph(dl, x, y, h, button)
+  local style = SUI.glyph_style()
+  if style == 4 then
+    local _, family = input.last_device()
+    style = FAMILY[family] or 1
+  end
+  return pad_icon(dl, x, y, h, button, style, 0xff747c8c)   -- (a lighter D-pad: it's small, on dark slots)
 end
 
 -- Draws the icon for a button at the cursor, sized to the text line, and
@@ -229,12 +254,8 @@ function SUI.glyph(name, size)
   if not w then
     if not button then
       w = keycap(dl, x, y, h, tostring(name or "?"))
-    elseif button == "cross" or button == "circle" or button == "square" or button == "triangle" then
-      w = face(dl, x, y, h, button, style)
-    elseif button == "up" or button == "down" or button == "left" or button == "right" then
-      w = dpad(dl, x, y, h, button)
     else
-      w = pill(dl, x, y, h, NAMES[style][button] or button:upper(), button == "l2" or button == "r2")
+      w = pad_icon(dl, x, y, h, button, style)
     end
   end
   ui.dummy(w, h)

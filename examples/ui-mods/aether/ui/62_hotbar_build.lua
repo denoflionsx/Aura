@@ -45,9 +45,8 @@ end
 
 -- What's on slot i now, as an entry (for swapping).
 local function slot_entry(i)
-  local hb = SUI.hotbar_state()
-  local s = hb and hb.slots and hb.slots[i]
-  if not s or s.empty then return nil end
+  local s = SUI.slot_state(i)
+  if s.empty then return nil end
   if s.kind == "skill" then return { kind = "skill", id = s.id, name = s.name } end
   return { kind = "item", category = s.category, id = s.id, name = s.name }
 end
@@ -60,9 +59,18 @@ function SUI.place_on_slot(i, e)
     local a, b = slot_entry(e.slot), slot_entry(i)
     SUI.set_slot(i, a)
     SUI.set_slot(e.slot, b)
+  elseif e.kind == "none" then SUI.set_slot(i, nil)
   else
     SUI.set_slot(i, e)
   end
+end
+
+-- What's being placed, onto slot i (clicked, or its buttons pressed).
+function SUI.place_picked(i)
+  local e = B.picked
+  if not e then return end
+  B.picked = nil
+  SUI.place_on_slot(i, e)
 end
 
 -- The hotbar's side (25_hotbar.lua calls these for each slot, right after its
@@ -81,7 +89,7 @@ function SUI.slot_build(i, s, clicked)
       ui.text(s.name or "?")
       ui.end_drag_source()
     end
-    if clicked and B.picked then SUI.place_on_slot(i, B.picked); B.picked = nil; handled = true end
+    if clicked and B.picked then SUI.place_picked(i); handled = true end
     if ui.is_item_clicked(1) then SUI.set_slot(i, nil); handled = true end
   end
   return handled
@@ -133,7 +141,7 @@ local function tile(e, size, dim, tip, icon, no_place)
     ui.end_drag_source()
   end
   if clicked and not no_place then B.picked = picked and nil or e end
-  if hovered and tip and not SUI.item_menu_open then ui.tooltip(tip) end
+  if hovered and tip and not picked and not SUI.item_menu_open then ui.tooltip(tip) end
   return right
 end
 
@@ -164,10 +172,11 @@ local function footer()
   ui.separator()
   if B.picked then
     ui.text_colored(settings.global.target_color, "Placing " .. (B.picked.name or "?") .. ": click a hotbar slot, or pick one here.")
+    if SUI.crossbar_on() then SUI.glyph_text("Crossbar: hold {l2} or {r2} (or both) and press the slot's button.", settings.global.target_color) end
     -- (the slots as buttons too: a controller can't reach the hotbar)
     for i = 1, SUI.HOTBAR_N or 10 do
       if i > 1 then ui.same_line() end
-      if ui.small_button(tostring(i % 10) .. "##put" .. i) then SUI.place_on_slot(i, B.picked); B.picked = nil; break end
+      if ui.small_button(tostring(i % 10) .. "##put" .. i) then SUI.place_picked(i); break end
     end
     if B.picked then
       ui.same_line()
@@ -185,6 +194,7 @@ local function footer()
       ui.same_line()
       if ui.small_button(tostring(i % 10) .. "##clear" .. i) then SUI.set_slot(i, nil) end
     end
+    if SUI.crossbar_on() and ui.small_button("Clear a crossbar slot...") then B.picked = { kind = "none", name = "nothing (clears the slot)" } end
   end
   if not SUI.can_set_slots() then ui.text_colored(0xffff8060, "The runtime can't set hotbar slots yet: nothing will change.") end
   if B.msg and ui.time() - B.msg_t < 4 then ui.text_colored(0xffff8060, B.msg) end
@@ -293,6 +303,9 @@ local function ctx_body(it, info)
       if ui.small_button(tostring(i % 10) .. "##hb" .. i) then
         SUI.set_slot(i, { kind = "item", category = it.category, id = it.id, name = it.name }); CTX = nil; return
       end
+    end
+    if SUI.crossbar_on() and item_btn("Put on the crossbar...") then
+      B.picked = { kind = "item", category = it.category, id = it.id, name = it.name }; CTX = nil; return
     end
   end
   if info and info.equip_slot then

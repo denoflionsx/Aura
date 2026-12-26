@@ -286,6 +286,10 @@ function SUI.run_mod_action(id)
   elseif id == "config" then SUI.config_open = not SUI.config_open
   elseif id == "players" then settings.players.open = not settings.players.open
   elseif id == "quests" then settings.quests.log_open = not settings.quests.log_open
+  elseif id == "next_enemy" then SUI.next_target(game.enemies, 1)
+  elseif id == "next_ally" then SUI.next_target(game.party, 2)
+  elseif id == "auto_attack" then
+    if game.auto_attack and input.auto_attack then input.auto_attack(not game.auto_attack.on) end
   -- (the game's own question follows: Restart/Quit or Cancel)
   elseif id == "restart" then if game.restart then game.restart() end
   elseif id == "quit" then if game.quit then game.quit() end end
@@ -296,7 +300,8 @@ end
 local DRAW = {
   { "info", info_frame }, { "party", party_frame }, { "enemies", enemy_frame },
   { "player", player_frame }, { "target", target_frame }, { "actionbar", action_bar },
-  { "hotbar", function() SUI.hotbar() end }, { "castbar", function() SUI.castbar() end },
+  { "hotbar", function() SUI.hotbar() end }, { "crossbar", function() SUI.crossbar() end },
+  { "castbar", function() SUI.castbar() end },
   { "buffs", function() SUI.buffs() end }, { "dps", function() SUI.dps() end },
   { "radar", function() SUI.radar() end }, { "chat", function() SUI.chat() end },
   { "log", function() SUI.combatlog() end }, { "warn", function() SUI.warnings() end },
