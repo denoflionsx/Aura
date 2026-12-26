@@ -1,5 +1,6 @@
 #include "source/voltables.h"
 #include "pc_language.h"
+#include "pc_desktop.h"
 #include <string>
 #include <vector>
 #include "source/testhook.h"
@@ -373,9 +374,9 @@ static constexpr int conIconWidth = 32;
 static constexpr int conIconHeight = 32;
 static constexpr int facePanelY = 352 - conIconHeight;
 
-static short defPersonalTownMenu[11] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 9, 11 };
-static short defPersonalFieldMenu[11] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 87, 10 };
-static short defPersonalDungeonMenu[10] = { 7, 9, 7, 4, 5, 6, 7, 8, 63, 87 };
+static short defPersonalTownMenu[] = { 7, 9, 9, 4, 5, 6, 7, 8, 63, 9, 11, kMenuAura };
+static short defPersonalFieldMenu[] = { 7, 9, 9, 4, 5, 6, 7, 8, 63, 87, 10, kMenuAura };
+static short defPersonalDungeonMenu[] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 87, kMenuAura };
 static short defOptionMenu[11] = { 7, 9, 8, 13, 14, 15, 16, 18, 19, 20, 17 };
 static short defPartyMenu[6] = { 7, 9, 3, 68, 69, 70 };
 static short defSkillMenu[11] = { 4, 16, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
@@ -498,6 +499,7 @@ static ccMenuElement menuElementData[] = {
     { 0, 0, defTalkListMenu },
     { "Item List", 0, defNothingMenu },
     { 0, 0, defNothingMenu },
+    { "Aura Settings", 0, defNothingMenu },
 };
 // Side-effect ids per erosion band (erosion / 25); picked at random
 static int dataDrainErosionTbl[5][16] = {
@@ -1182,10 +1184,8 @@ static inline int AreaListIndex(int server)
 
 static inline const char* NextListName(short*& d)
 {
-    ccMenuList* l = &menuList[*d];
-
-    d++;
-    return l->element->str;
+    const int entry = *d++;
+    return entry == kMenuAura ? imoq_dt_title(PC_DT_PAGE_SETTINGS) : menuList[entry].element->str;
 }
 
 static inline ccMenuList* CurList(ccMenuCtrl* m)
@@ -1410,6 +1410,7 @@ ccMenuCtrl::ccMenuCtrl()
 
 ccMenuCtrl::~ccMenuCtrl()
 {
+    PC_Aura_Free(menuLayer);
     ccDamUprStr::ResetAll();
 
     delete ccMsg;
@@ -1462,14 +1463,6 @@ static const unsigned int panelFlashTbl[5] = { 0x2A2A2A, 0x3F3F3F, 0x545454, 0x6
 static inline ulong GetColor(ccSprite* s)
 {
     return (s->color[0][0] & 0xFF) | ((s->color[0][0] & 0xFF00000000) >> 24) | ((s->color[0][1] & 0xFF) << 16) | ((s->color[0][1] & 0xFF00000000) >> 8);
-}
-
-static inline void ScaleXY(ccSprite* s, float x, float y)
-{
-    s->sx *= x;
-    s->sy *= y;
-    s->cx *= x;
-    s->cy *= y;
 }
 
 static inline ccBattleAbility* EnemyAbility(ccChar* c)
@@ -1780,7 +1773,17 @@ void ccMenuCtrl::Disp()
                     SetSpritePosI(menuKanji, n0, n1 + i * 20);
                 }
 
-                menuKanji->MakePacket(i, 1);
+                if (i == 8 && (menu == kMenuPersonalTown || menu == kMenuPersonalField)) {
+                    // The stock list texture holds eight lines.
+                    settingKanji[0]->SetPos(n0, n1 + i * 20);
+                    settingKanji[0]->SetColor(7);
+                    settingKanji[0]->SetAlpha(kanjiAlpha);
+                    settingKanji[0]->Disp(imoq_dt_title(PC_DT_PAGE_SETTINGS), 16);
+                    settingKanjiSend[0] = 0;
+                }
+                else {
+                    menuKanji->MakePacket(i, 1);
+                }
             }
         }
     }
@@ -2841,6 +2844,7 @@ void ccMenuCtrl::Disp()
                 ccEvent* e = eventMng;
                 int st = EvStatusOf(e);
                 if (!st && e->bossEntry < 0) {
+                    const bool japanese = PC_Executable_Assets().JapaneseArtwork;
                     n0 = game->inBattleCnt;
                     if (n0) {
                         if (n0 > 15) {
@@ -2871,30 +2875,29 @@ void ccMenuCtrl::Disp()
                                 }
                             }
 
-                            if (game->inBattle == 1) {
-                                SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
-                                i = 0;
-                            }
-                            else if (game->inBattle == 2) {
-                                SetSpriteColor0(eneLife, ccSpriteColorTable[17]);
-                                i = 1;
-                            }
-
+                            const bool off = game->inBattle == 2;
+                            SetSpriteColor0(eneLife, ccSpriteColorTable[off ? 17 : 2]);
                             eneLife->SetAlpha(n1);
-                            // (BATTLE MODE, then ON or OFF; the Spanish words are of different lengths)
-                            const bool off = i != 0;
-                            eneLife->SetTexPos(0, 0xA0, 1);
-                            eneLife->SetSize(PC_LocPicture(144, 144, 144, 96, off ? 87 : 96), 32);
-                            eneLife->SetCenter(-92.0f, -8.0f);
-                            ScaleXY(eneLife, 1.8f, 2.0f);
-                            SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
-                            eneLife->MakePacket(0, 1);
-                            eneLife->SetTexPos(PC_LocPicture(0x90, 0x90, 0x90, 96, 96), 0xA0, 2);
-                            eneLife->SetSize(PC_LocPicture(48, 48, 48, 80, off ? 80 : 96), 32);
-                            eneLife->SetCenter(PC_LocPicture(52.0f, 52.0f, 52.0f, 15.0f, off ? -7.0f : 4.0f), -8.0f);
-                            ScaleXY(eneLife, 1.8f, 2.0f);
-                            SetSpritePosF(eneLife, 256.0f - xo, 176.0f);
-                            eneLife->MakePacket(i, 1);
+                            auto banner = [&](int u, int v, int width, int height, float left, bool lower = false) {
+                                eneLife->SetTexPos(u, v, 1);
+                                eneLife->SetSize(width, height);
+                                eneLife->SetCenter(left, lower ? -16.0f : -8.0f);
+                                eneLife->Scale(japanese ? 2.0f : 1.8f, 2.0f);
+                                eneLife->SetPos(lower ? 256 + xo : 256 - xo, lower ? 240.0f : 176.0f);
+                                eneLife->MakePacket(0, 1);
+                            };
+                            if (japanese) {
+                                banner(168, 160, 80, 16, -56);
+                                banner(off ? 200 : 168, 176, 32, 16, 24);
+                                banner(0, 160, 56, 32, -56, true);
+                                banner(off ? 112 : 56, 160, 56, 32, 0, true);
+                            }
+                            else {
+                                const int prefix = PC_LocPicture(144, 144, 144, 96, 144);
+                                const int suffix = PC_LocPicture(48, 48, 48, 80, off ? 64 : 48);
+                                banner(0, 160, prefix, 32, -92);
+                                banner(off ? PC_LocPicture(192, 192, 192, 176, 192) : prefix, 160, suffix, 32, PC_LocPicture(52, 52, 52, 15, 52));
+                            }
                             SetSpriteColor0(eneLife, ccSpriteColorTable[7]);
                             eneLife->SetCenter(0.0f, 0.0f);
                         }
@@ -2902,10 +2905,17 @@ void ccMenuCtrl::Disp()
                     else if (game->inBattle == 1) {
                         SetSpriteColor0(eneLife, ccSpriteColorTable[2]);
                         eneLife->SetAlpha(bc);
-                        eneLife->SetTexPos(0, 0xA0, 1);
-                        eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
-                        eneLife->SetCenter(PC_LocPicture(-92.0f, -92.0f, -92.0f, -108.0f, -92.0f), -16.0f);
-                        eneLife->Scale(1.0f);
+                        if (japanese) {
+                            eneLife->SetTexPos(168, 160, 1);
+                            eneLife->SetSize(80, 16);
+                            eneLife->SetCenter(-40, -8);
+                            eneLife->Scale(2.0f);
+                        }
+                        else {
+                            eneLife->SetTexPos(0, 160, 1);
+                            eneLife->SetSize(PC_LocPicture(192, 192, 192, 176, 192), 32);
+                            eneLife->SetCenter(PC_LocPicture(-92, -92, -92, -108, -92), -16);
+                        }
                         SetSpritePosF(SpriteOf(eneLife), 128.0f - 256.0f * battleCnt / 48.0f, 16.0f);
                         eneLife->MakePacket(0, 1);
                         SetSpritePosF(SpriteOf(eneLife), 384.0f - 256.0f * battleCnt / 48.0f, 16.0f);
@@ -3133,6 +3143,9 @@ void ccMenuCtrl::Disp()
         void ccMenuCtrl::ExceptionDisp()
         {
             switch (menu) {
+            case kMenuAura:
+                PC_Aura_Draw(menuWindow, alpha);
+                break;
             case kMenuChat:
                 ChatMenuDisp();
                 break;
@@ -3971,6 +3984,9 @@ void ccMenuCtrl::Disp()
 
         void ccMenuCtrl::CloseMenu()
         {
+            if (menu == kMenuAura) {
+                PC_Aura_Close();
+            }
             // The target may be gone when a sub-menu returns.
             if (merchantCamera) {
                 merchantCamera = false;
@@ -4057,10 +4073,9 @@ void ccMenuCtrl::Disp()
             menuWindowPr->InitCursol(1);
         }
 
-        // 92 means a menu change is pending
         int ccMenuCtrl::CheckMenuType()
         {
-            return menu != menuNext ? 92 : menu;
+            return menu != menuNext ? kMenuIdle : menu;
         }
 
 // lim: bit 1 clamps row, bit 0 page; af restarts the help fade
@@ -5012,7 +5027,10 @@ void ccMenuCtrl::Disp()
                     ccMenu->closeWait = 0;
                 }
                 if (ccMenu->closingRequested && type != kMenuIdle && --ccMenu->closeWait <= 0) {
-                    if (ccMenu->closeTries++ < 12) {
+                    if (type == kMenuAura) {
+                        PC_Aura_Close();
+                    }
+                    else if (ccMenu->closeTries++ < 12) {
                         PC_PadPress(saveData->assignPADcancel);
                         ccMenu->closeWait = 8;
                     }
@@ -5021,7 +5039,9 @@ void ccMenuCtrl::Disp()
                         ccMenu->closingRequested = false;
                     }
                 }
-                PC_UiActions(); // (a UI mod's menu.act: what the open menu does on confirm)
+                if (type != kMenuAura) {
+                    PC_UiActions();
+                }
                 PC_AutosavePoll();
 
                 n = ccMenu->CheckMenuType();
@@ -5052,9 +5072,24 @@ void ccMenuCtrl::Disp()
                 case -1:
                 case kMenuIdle:
                     break;
+                case kMenuAura:
+                    if (!ccMenu->proccess) {
+                        ccMenu->bgStatus = 1;
+                        ccMenu->exceptionDisp = 1;
+                        PC_Aura_Open(ccMenu->menuLayer);
+                        ccMenu->proccess = 1;
+                    }
+                    else if (PC_Aura_Update(ccMenu->menuWindow)) {
+                        if (menuList[kMenuAura].prev < 0) {
+                            ccMenu->CloseMenu();
+                        }
+                        else {
+                            ccMenu->BackMenu();
+                        }
+                    }
+                    break;
                 case kMenuPersonalTown:
                 case kMenuPersonalField:
-
                 case kMenuPersonalDungeon:
                     ccMenu->SystemMenu();
                     break;
@@ -5365,11 +5400,6 @@ void ccMenuCtrl::Disp()
                 ccChangeCmndTarget(0);
                 bgStatus = 1;
                 switch (menu) {
-                case kMenuPersonalDungeon:
-                    if ((worldman->GetDungeonType() == 8 || worldman->GetDungeonType() == 9) && (game->inBattle || !eventMng->CheckOperate(14, 1))) {
-                        reverseHead |= 0x80;
-                    }
-                    break;
                 case kMenuPersonalField:
                     if (game->inBattle || !eventMng->CheckOperate(14, 1)) {
                         reverseHead |= 0x80;
@@ -5457,7 +5487,10 @@ void ccMenuCtrl::Disp()
             if (proccess < 2) {
                 sel = ml->select;
                 str = 0;
-                switch (menu) {
+                if (sel >= 0 && sel < ml->y && ml->data[sel] == kMenuAura) {
+                    str = TRG("options.help", "Change graphics, controls and more.\0\0\0");
+                }
+                else switch (menu) {
                 case kMenuPersonalTown:
                     if (sel >= 7) {
                         sel = 8;

@@ -71,7 +71,7 @@ on("frame", function()
   if settings.global.enabled and f.enabled then hud.hide("speech_bubbles") else hud.show("speech_bubbles") end
   -- (they stand in for the game's, so they show while the HUD hides for a
   -- menu or a cutscene too)
-  if not (game.valid and settings.global.enabled and f.enabled and game.mode == "world") then return end
+  if SUI.aura_open or not (game.valid and settings.global.enabled and f.enabled and game.mode == "world") then return end
   local layout = ui.layout_mode()
   if (not list or #list == 0) and not layout then return end
   if layout and (not list or #list == 0) then list = SAMPLE end

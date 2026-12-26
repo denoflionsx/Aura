@@ -2,6 +2,7 @@
 // so a tree written here is the Python tool's.
 #include "assets/ccs.h"
 
+#include "ps2/gs_internal.h"
 #include "ps2/ps2_log.h"
 
 #include "assets/json.h"
@@ -2848,59 +2849,86 @@ std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data)
 
 // ---- Every texture of a file (--dump-all-textures) ----
 
-std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data)
+std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data, bool variants)
 {
     std::vector<CcsTexture> out;
-    std::vector<CcsChunk> chunks = ccs_chunks(data);
+    const auto chunks = ccs_chunks(data);
     std::vector<std::string> names;
-    std::map<uint32_t, size_t> palettes; // clut index -> chunk offset
-    for (const CcsChunk& c : chunks) {
-        if (c.kind == 0x0002) {
-            uint32_t files = u32(data, c.offset + 8), objects = u32(data, c.offset + 12);
-            size_t base = c.offset + 16 + static_cast<size_t>(files) * 32;
-            for (uint32_t i = 0; i < objects && base + (i + 1) * 32u <= c.end; i++) {
-                Bytes slot = slice(data, base + i * 32u, base + i * 32u + 32);
-                size_t z = std::find(slot.begin(), slot.end(), 0) - slot.begin();
-                names.push_back(latin1(slice(slot, 0, z)));
+    std::map<uint32_t, size_t> palettes;
+    std::set<uint32_t> linked;
+    for (const auto& chunk : chunks) {
+        const size_t start = chunk.offset + 8;
+        if (chunk.kind == 0x0002 && chunk.end >= start + 8) {
+            const auto files = u32(data, start);
+            const auto objects = u32(data, start + 4);
+            size_t offset = start + 8 + static_cast<size_t>(files) * 32;
+            for (uint32_t index = 0; index < objects && offset + 32 <= chunk.end; ++index, offset += 32) {
+                const auto first = data.begin() + offset;
+                names.push_back(latin1(Bytes(first, std::find(first, first + 32, 0))));
             }
         }
-        else if (c.kind == 0x0400) {
-            palettes[u32(data, c.offset + 8)] = c.offset;
+        else if (chunk.kind == 0x0400 && chunk.end >= start + 20) {
+            if (u32(data, start + 16) <= (chunk.end - start - 20) / 4) {
+                palettes[u32(data, start)] = chunk.offset;
+            }
+        }
+        else if (variants && chunk.kind == 0x0300 && chunk.end >= start + 8) {
+            linked.insert(u32(data, start + 4));
         }
     }
-    for (const CcsChunk& c : chunks) {
-        if (c.kind != 0x0300) {
+    for (const auto& chunk : chunks) {
+        const size_t start = chunk.offset + 8;
+        if (chunk.kind != 0x0300 || chunk.end < start + 28) {
             continue;
         }
-        Bytes p = slice(data, c.offset + 8, c.end);
-        uint8_t psm = u8(p, 13), wlog = u8(p, 16), hlog = u8(p, 17);
-        uint32_t texture = u32(p, 0), clut = u32(p, 4), words = u32(p, 24);
-        if ((psm != 0x13 && psm != 0x14) || wlog > 10 || hlog > 10 || !palettes.count(clut)) {
+        const auto psm = data[start + 13];
+        const auto wlog = data[start + 16], hlog = data[start + 17];
+        const auto texture = u32(data, start), clut = u32(data, start + 4);
+        const auto palette = palettes.find(clut);
+        if ((psm != gs::detail::PSMT8 && psm != gs::detail::PSMT4) || wlog > 10 || hlog > 10 || palette == palettes.end()) {
             continue;
         }
         CcsTexture t;
         t.w = 1 << wlog;
         t.h = 1 << hlog;
-        t.bits = psm == 0x13 ? 8 : 4;
-        size_t n = static_cast<size_t>(t.w) * t.h;
-        if (static_cast<size_t>(words) * 4 != (n * t.bits + 7) / 8 || 28 + static_cast<size_t>(words) * 4 > p.size()) {
+        t.bits = gs::detail::Palette_Depth(psm);
+        const size_t bytes = (t.w * t.h * t.bits + 7) / 8;
+        if (bytes > chunk.end - start - 28 || u32(data, start + 24) * 4ull != bytes) {
             continue;
         }
-        // The indices in memory order (the order they're uploaded in: the game's texture cache
-        // decodes them so), not the asset tools' PNGs' (those are turned upright).
-        t.indices.resize(n);
-        for (size_t i = 0; i < n; i++) {
-            t.indices[i] = t.bits == 8 ? p[28 + i] : static_cast<uint8_t>((p[28 + (i >> 1)] >> (4 * (i & 1))) & 0xF);
+        // Preserve GS upload order when matching runtime keys.
+        const auto* pixels = data.data() + start + 28;
+        if (t.bits == 8) {
+            t.indices.assign(pixels, pixels + bytes);
         }
-        // The palette by index, as stored (the game draws most textures with it; recolours and
-        // palette animations change it, not the key).
-        size_t at = palettes[clut];
-        uint32_t count = u32(data, at + 24);
-        t.palette.assign(256, 0);
-        for (uint32_t i = 0; i < count && i < 256 && at + 28 + (i + 1) * 4u <= data.size(); i++) {
-            t.palette[i] = u32(data, at + 28 + i * 4u);
+        else {
+            gs::detail::Unpack_Indices(pixels, t.w, t.h, t.w, t.bits, t.indices);
         }
         t.name = texture < names.size() ? names[texture] : "#" + std::to_string(texture);
+        auto read_palette = [&](uint32_t id, size_t at) {
+            t.palette_name = id < names.size() ? names[id] : "#" + std::to_string(id);
+            const uint32_t count = std::min(u32(data, at + 24), 1u << t.bits);
+            t.palette.assign(1u << t.bits, 0);
+            for (uint32_t index = 0; index < count; ++index) {
+                t.palette[index] = u32(data, at + 28 + index * 4u);
+            }
+        };
+        read_palette(clut, palette->second);
+        if (variants && clut < names.size()) {
+            // The game's alternate CLUTs append c and a decimal number.
+            const std::string prefix = names[clut] + 'c';
+            for (const auto& [id, offset] : palettes) {
+                if (id >= names.size() || linked.count(id)) {
+                    continue;
+                }
+                const std::string& name = names[id];
+                if (name.size() > prefix.size() && name.rfind(prefix, 0) == 0 && name.find_first_not_of("0123456789", prefix.size()) == std::string::npos
+                    && u32(data, offset + 24) == (1u << t.bits)) {
+                    out.push_back(t);
+                    read_palette(id, offset);
+                }
+            }
+        }
         out.push_back(std::move(t));
     }
     return out;

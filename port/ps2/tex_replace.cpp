@@ -1,37 +1,24 @@
-// Texture replacement (docs/modernization.md: texture replacement): higher-resolution textures
-// from texture packs, drawn by the GPU renderer in place of the game's.
-//
-// A pack is PNGs in a mod (folder or zip), textures/<key>.png, named by the key --dump-textures
-// names textures by (tex_dump.h: a hash of the texture's indices, size and depth). A replacement
-// is the original's size times a whole factor (2, 3, 4 ... 8) on both sides, in either form:
-//   - indexed (a palette PNG, 8 bits or fewer a pixel): its indices drawn through the palette the
-//     game draws the texture with, so recolours, other players' looks and palette animations still
-//     work. Its own palette is ignored (keep the dump's to edit in it). A 4-bit texture's indices
-//     are taken modulo 16.
-//   - colour (RGB or RGBA, 8 bits a channel): drawn as it is, whatever palette the game uses (alpha
-//     255 is the GS's full 128).
-// PNGs are decoded in the background when their texture is first drawn (the game's own meanwhile),
-// and the colours a palette makes are kept for reuse, within a memory budget. A PNG that doesn't
-// read, or whose size isn't a whole multiple, is logged and left out. IMOQ_TEX_REPLACE=0 turns
-// packs off.
-//
-// A mod's imported textures bring their own (add_hd): a texture made from a larger image than GS
-// memory holds keeps that image beside it, a colour replacement of the texture the game uploads.
-// Where the game recolours its palette (looks, recolours), each pixel moves by what its texel's
-// palette entry moved by, so the large image keeps the recolour.
+// Packs use textures/<key>.png or <key>-<palette>.png (tex_dump.h). Specific pairs win.
+// RGB(A) supplies the final colours. Indexed PNGs follow the live palette.
+// Decoded PNGs and palette expansions have separate LRU budgets.
 #include "ps2/tex_replace.h"
 
+#include "include/pc_artwork.h"
 #include "ps2/cdvd.h"
+#include "ps2/gs_internal.h"
 #include "ps2/holiday_textures.h"
 #include "ps2/memory.h"
 #include "ps2/ps2_log.h"
 #include "ps2/tex_dump.h"
+#include "ps2/png.h"
+#include "render/toon_palette.h"
 
 #include "ps2/title_logo.inc" // (tools/make_title_logo.py)
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
+#include <charconv>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -40,42 +27,27 @@
 #include <filesystem>
 #include <fstream>
 #include <list>
-#include <map>
-#include <set>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <unordered_map>
 
-#ifdef IMOQ_HAVE_MINIZ
-#include <miniz.h>
-#endif
-
-extern "C" int imoq_title_logo(); // port/host/config_file.cpp: PC Settings' Title logo
+extern "C" int imoq_title_logo(); // port/host/config_file.cpp: Aura Settings' Title logo
 
 namespace gs::texrep {
 
 namespace {
 
-// ---- Aura's logo on the title screen ----
-
-// The four volumes' logos (TITLE1-4.CCS's TEX_xgttit00-03), by texdump::key, the US and European
-// discs' and then the Japanese ones' (add_logo adds the Korean): Aura's is drawn in their place, over
-// a texture pack's too (an HD pack has the game's own logos enlarged); with the setting on Original,
-// the pack's or the game's is.
-constexpr uint32_t kLogoW = 512, kLogoH = 256, kLogoBits = 4;
+// US, European and Japanese title logos. add_logo registers Korean variants.
+constexpr uint32_t kLogoW = 512, kLogoH = 256, kLogoBits = 4, kLogoScale = 4;
 constexpr uint64_t kLogoKeys[] = { 0x2aa0b49f7efb24d8ull, 0x1dd02cc8223afe9dull, 0x23b13e17693c40dbull, 0x1d9743a7d2404417ull,
     0x90a8d5b613825f30ull, 0x0a97774e2b159de1ull, 0xb654cfbfd8b03398ull, 0xab4c672dbb889e4aull };
 std::atomic<uint64_t> g_more_logos[4]; // (added while the game runs: 0 is a free place)
 
-bool logo_on()
-{
-    static const bool on = imoq_title_logo() != 0; // (read when the game starts)
-    return on;
-}
-
 bool logo_size(uint32_t w, uint32_t h, uint32_t bits)
 {
-    return w == kLogoW && h == kLogoH && bits == kLogoBits && logo_on();
+    static const bool enabled = imoq_title_logo() != 0;
+    return enabled && w == kLogoW && h == kLogoH && bits == kLogoBits;
 }
 
 bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
@@ -87,51 +59,79 @@ bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
         || std::any_of(std::begin(g_more_logos), std::end(g_more_logos), [&](const auto& more) { return more.load(std::memory_order_acquire) == key; });
 }
 
-struct Image {
-    uint32_t w = 0, h = 0;
-    bool indexed = false;
-    std::vector<uint8_t> idx;    // indexed: one per pixel
-    std::vector<uint32_t> rgba;  // colour: A8B8G8R8, alpha in the GS's 0-128
-    std::vector<uint32_t> palette; // indexed: its PLTE's colours (A8B8G8R8, alpha 0)
+struct Image : ps2::PngImage {
+    uint32_t Scale = 0;
+    std::shared_ptr<const SurfaceMap> Surface;
 };
 
-enum class St { Unloaded, Loading, Ready, Failed };
+enum class State { Unloaded, Loading, Ready, Failed };
 struct Entry {
     std::string path;
-    St st = St::Unloaded;
+    State state = State::Unloaded;
     std::shared_ptr<const Image> img;
-    size_t bytes = 0; // what img holds (the image budget)
-    std::list<uint64_t>::iterator lru_it; // in g_img_lru, while Ready
-    // add_hd's: path is a file on disk, and the texture it replaces as the game's file holds it
-    // (indices and palette colours), for the recolours.
+    size_t bytes = 0;
+    std::list<uint64_t>::iterator lru_it;
+    // Loose HD imports retain the original pixels for palette changes.
     bool host = false;
+    bool has_surface = false;
     std::vector<uint8_t> base_idx;
-    std::vector<uint32_t> base_rgb;
+    std::vector<uint32_t> base_palette;
 };
+
+struct Request {
+    uint64_t Key;
+    Entry* File; // Entries stay in the index and are immutable while loading.
+    uint32_t Width, Height;
+    bool Toon;
+    std::vector<uint32_t> Palette;
+};
+
+struct Region {
+    uint32_t x, y, w, h;
+    uint64_t key, id;
+};
+
+struct Expansion {
+    uint64_t Id;
+    std::shared_ptr<const std::vector<uint32_t>> Pixels;
+    std::shared_ptr<const std::vector<uint8_t>> Toon;
+    int Scale;
+    size_t Bytes;
+};
+
+struct Variant {
+    uint64_t Palette, Id;
+};
+
+using Variants = std::vector<Variant>;
+
+// Release the renderer only after all in-flight reservations finish.
+std::mutex sReserveMutex;
+ImageReserve sReserve;
 
 std::mutex g_m;
 std::condition_variable g_cv;
-std::unordered_map<uint64_t, Entry> g_index; // by key
-std::list<uint64_t> g_img_lru;               // the Ready ones' keys, most recently used first
-std::deque<uint64_t> g_queue;                // to decode
-bool g_indexed = false, g_worker = false;
-std::atomic<bool> g_index_ready { false };
+std::condition_variable sSurfacesReady;
+uint32_t sPendingSurfaces = 0;
+std::unordered_map<uint64_t, Entry> g_index;
+// Immutable once published. Late HD imports only change g_index.
+std::unordered_map<uint64_t, Variants> sTextures;
+std::unordered_map<uint64_t, std::vector<Region>> g_regions;
+std::unordered_map<uint64_t, std::vector<uint64_t>> g_waits;
+std::deque<Request> g_queue;
+bool g_worker = false;
 std::atomic<uint64_t> g_ready_gen { 0 };
-// Immutable after index_locked(): sorted keys for lock-free fast negative checks.
-std::vector<uint64_t> g_whole_keys;
-std::vector<uint64_t> g_region_size_keys;
-// Colours made from a replacement and a palette: by (key, palette), least recently used dropped
-// past the budget.
-struct Made {
-    uint64_t id;
-    std::shared_ptr<const std::vector<uint32_t>> px;
-    size_t bytes; // what it holds of the budget (a colour replacement's are its image's)
-};
-std::list<Made> g_lru;
-std::unordered_map<uint64_t, std::list<Made>::iterator> g_made;
-size_t g_made_bytes = 0;
+
+std::atomic<int> g_active { -1 };
+std::atomic<bool> g_late_hd { false };
+
+constexpr size_t kImageBudget = 512u << 20;
 constexpr size_t kMadeBudget = 384u << 20;
-size_t g_used = 0;
+size_t g_img_bytes = 0;
+size_t g_made_bytes = 0;
+std::list<uint64_t> g_img_lru;
+std::list<Expansion> g_lru;
+std::unordered_map<uint64_t, std::list<Expansion>::iterator> g_made;
 
 bool turned_off()
 {
@@ -142,212 +142,67 @@ bool turned_off()
     return off;
 }
 
-// ---- PNG (non-interlaced; indexed of 1-8 bits, grey, grey + alpha, RGB, RGBA of 8 bits) ----
-
-uint32_t rbe32(const uint8_t* p)
+// Fully transparent pixels take the mean colour of their opaque neighbours (one pass), so a
+// cutout's mipmaps and filtering don't pull in the PNG's hidden colour as a halo.
+void bleed_transparent_rgb(std::vector<uint32_t>& rgba, uint32_t w, uint32_t h)
 {
-    return static_cast<uint32_t>(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
+    if (w <= 1 || h <= 1 || rgba.size() < static_cast<size_t>(w) * h) {
+        return;
+    }
+    if (!std::any_of(rgba.begin(), rgba.end(), [](uint32_t px) { return (px >> 24) == 0; })) {
+        return;
+    }
+    // Written pixels keep zero alpha and cannot contribute to later taps.
+    for (uint32_t y = 0; y < h; y++) {
+        const uint32_t y0 = y ? y - 1 : 0, y1 = (y + 1 < h) ? y + 1 : h - 1;
+        for (uint32_t x = 0; x < w; x++) {
+            const size_t o = static_cast<size_t>(y) * w + x;
+            if ((rgba[o] >> 24) != 0) {
+                continue;
+            }
+            const uint32_t x0 = x ? x - 1 : 0, x1 = (x + 1 < w) ? x + 1 : w - 1;
+            uint32_t sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (uint32_t ny = y0; ny <= y1; ny++) {
+                const uint32_t* nr = &rgba[static_cast<size_t>(ny) * w];
+                for (uint32_t nx = x0; nx <= x1; nx++) {
+                    uint32_t c = nr[nx];
+                    if (c >> 24) {
+                        sr += c & 0xFFu; sg += (c >> 8) & 0xFFu; sb += (c >> 16) & 0xFFu;
+                        cnt++;
+                    }
+                }
+            }
+            if (cnt) {
+                rgba[o] = (sr / cnt) | ((sg / cnt) << 8) | ((sb / cnt) << 16);
+            }
+        }
+    }
 }
 
-bool decode_png(const std::vector<uint8_t>& d, Image* out, std::string* why)
+bool Decode_Texture(Image& image, const uint8_t* data, size_t size, std::string& error)
 {
-    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-    if (d.size() < 8 || std::memcmp(d.data(), sig, 8) != 0) {
-        *why = "not a PNG";
+    if (!image.Decode(data, size, 8192, Image::Mode::Texture, error)) {
         return false;
     }
-    uint32_t w = 0, h = 0;
-    int depth = 0, type = -1, interlace = 0;
-    std::vector<uint8_t> idat;
-    size_t at = 8;
-    while (at + 12 <= d.size()) {
-        uint32_t n = rbe32(&d[at]);
-        if (n > d.size() - at - 12) {
-            *why = "cut short";
-            return false;
-        }
-        const uint8_t* tag = &d[at + 4];
-        const uint8_t* c = &d[at + 8];
-        if (!std::memcmp(tag, "IHDR", 4) && n >= 13) {
-            w = rbe32(c);
-            h = rbe32(c + 4);
-            depth = c[8];
-            type = c[9];
-            interlace = c[12];
-        }
-        else if (!std::memcmp(tag, "PLTE", 4)) {
-            for (uint32_t i = 0; i + 3 <= n && out->palette.size() < 256; i += 3) {
-                out->palette.push_back(static_cast<uint32_t>(c[i]) | static_cast<uint32_t>(c[i + 1]) << 8 | static_cast<uint32_t>(c[i + 2]) << 16);
-            }
-        }
-        else if (!std::memcmp(tag, "IDAT", 4)) {
-            idat.insert(idat.end(), c, c + n);
-        }
-        else if (!std::memcmp(tag, "IEND", 4)) {
-            break;
-        }
-        at += 12 + n;
-    }
-    if (!w || !h || w > 8192 || h > 8192) {
-        *why = "no size, or larger than 8192";
-        return false;
-    }
-    if (interlace) {
-        *why = "interlaced (save it without)";
-        return false;
-    }
-    int channels = type == 3 ? 1 : type == 0 ? 1 : type == 4 ? 2 : type == 2 ? 3 : type == 6 ? 4 : 0;
-    bool ok_depth = type == 3 ? (depth == 1 || depth == 2 || depth == 4 || depth == 8) : depth == 8;
-    if (!channels || !ok_depth) {
-        *why = "an unsupported colour type or depth (indexed, or 8 bits a channel)";
-        return false;
-    }
-    size_t bpp_bits = static_cast<size_t>(channels) * depth;
-    size_t stride = (w * bpp_bits + 7) / 8;
-    size_t need = (stride + 1) * h;
-    std::vector<uint8_t> raw(need);
-#ifdef IMOQ_HAVE_MINIZ
-    mz_ulong len = static_cast<mz_ulong>(need);
-    if (mz_uncompress(raw.data(), &len, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || len != need) {
-        *why = "its image data doesn't inflate";
-        return false;
-    }
-#else
-    *why = "this build can't inflate PNGs";
-    return false;
-#endif
-    size_t bpp = std::max<size_t>(1, bpp_bits / 8);
-    std::vector<uint8_t> prev(stride, 0), cur(stride);
-    out->w = w;
-    out->h = h;
-    out->indexed = type == 3;
-    if (out->indexed) {
-        out->idx.resize(static_cast<size_t>(w) * h);
-    }
-    else {
-        out->rgba.resize(static_cast<size_t>(w) * h);
-    }
-    for (uint32_t y = 0; y < h; y++) {
-        const uint8_t* row = &raw[y * (stride + 1)];
-        uint8_t f = row[0];
-        const uint8_t* src_row = row + 1;
-        uint8_t* dst_row = cur.data();
-        const uint8_t* prv_row = prev.data();
-        switch (f) {
-        case 0:
-            std::memcpy(dst_row, src_row, stride);
-            break;
-        case 1:
-            for (size_t i = 0; i < bpp; i++) dst_row[i] = src_row[i];
-            for (size_t i = bpp; i < stride; i++) dst_row[i] = static_cast<uint8_t>(src_row[i] + dst_row[i - bpp]);
-            break;
-        case 2:
-            for (size_t i = 0; i < stride; i++) dst_row[i] = static_cast<uint8_t>(src_row[i] + prv_row[i]);
-            break;
-        case 3:
-            for (size_t i = 0; i < bpp; i++) dst_row[i] = static_cast<uint8_t>(src_row[i] + (prv_row[i] >> 1));
-            for (size_t i = bpp; i < stride; i++) dst_row[i] = static_cast<uint8_t>(src_row[i] + ((static_cast<int>(dst_row[i - bpp]) + prv_row[i]) >> 1));
-            break;
-        case 4:
-            for (size_t i = 0; i < bpp; i++) dst_row[i] = static_cast<uint8_t>(src_row[i] + prv_row[i]);
-            for (size_t i = bpp; i < stride; i++) {
-                int a = dst_row[i - bpp], b = prv_row[i], c = prv_row[i - bpp];
-                int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
-                dst_row[i] = static_cast<uint8_t>(src_row[i] + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c));
-            }
-            break;
-        default:
-            *why = "a bad row filter";
-            return false;
-        }
-        if (out->indexed) {
-            uint8_t* dst_idx = &out->idx[static_cast<size_t>(y) * w];
-            if (depth == 8) {
-                std::memcpy(dst_idx, dst_row, w);
-            } else if (depth == 4) {
-                for (uint32_t px = 0; px < w; px++) {
-                    dst_idx[px] = static_cast<uint8_t>((dst_row[px >> 1] >> ((px & 1u) ? 0 : 4)) & 0xFu);
-                }
-            } else {
-                const uint32_t mask = (1u << depth) - 1u;
-                for (uint32_t px = 0; px < w; px++) {
-                    size_t bit = px * static_cast<size_t>(depth);
-                    dst_idx[px] = static_cast<uint8_t>((dst_row[bit >> 3] >> (8 - depth - (bit & 7))) & mask);
-                }
-            }
-        } else {
-            uint32_t* dst_px = &out->rgba[static_cast<size_t>(y) * w];
-            if (channels == 4) {
-                for (uint32_t px = 0; px < w; px++) {
-                    const uint8_t* p = &dst_row[px * 4];
-                    dst_px[px] = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8)
-                        | (static_cast<uint32_t>(p[2]) << 16) | (((static_cast<uint32_t>(p[3]) * 128u + 127u) / 255u) << 24);
-                }
-            } else if (channels == 3) {
-                for (uint32_t px = 0; px < w; px++) {
-                    const uint8_t* p = &dst_row[px * 3];
-                    dst_px[px] = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8)
-                        | (static_cast<uint32_t>(p[2]) << 16) | (128u << 24);
-                }
-            } else {
-                for (uint32_t px = 0; px < w; px++) {
-                    const uint8_t* p = &dst_row[px * channels];
-                    uint32_t g = p[0];
-                    uint32_t al = channels == 2 ? p[1] : 255u;
-                    dst_px[px] = g | (g << 8) | (g << 16) | (((al * 128u + 127u) / 255u) << 24);
-                }
-            }
-        }
-        std::swap(prev, cur);
-    }
-    // Fully transparent pixels take the mean colour of their opaque neighbours (one pass), so a
-    // cutout's mipmaps and filtering don't pull in the PNG's hidden colour as a halo.
-    if (!out->indexed && channels != 3 && w > 1 && h > 1) {
-        if (std::any_of(out->rgba.begin(), out->rgba.end(), [](uint32_t px) { return (px >> 24) == 0; })) {
-            std::vector<uint32_t> bled = out->rgba;
-            for (uint32_t y = 0; y < h; y++) {
-                const uint32_t y0 = y ? y - 1 : 0, y1 = (y + 1 < h) ? y + 1 : h - 1;
-                for (uint32_t x = 0; x < w; x++) {
-                    size_t o = static_cast<size_t>(y) * w + x;
-                    if ((out->rgba[o] >> 24) != 0) continue;
-                    const uint32_t x0 = x ? x - 1 : 0, x1 = (x + 1 < w) ? x + 1 : w - 1;
-                    uint32_t sr = 0, sg = 0, sb = 0, cnt = 0;
-                    for (uint32_t ny = y0; ny <= y1; ny++) {
-                        const uint32_t* nr = &out->rgba[static_cast<size_t>(ny) * w];
-                        for (uint32_t nx = x0; nx <= x1; nx++) {
-                            uint32_t c = nr[nx];
-                            if (c >> 24) {
-                                sr += c & 0xFFu; sg += (c >> 8) & 0xFFu; sb += (c >> 16) & 0xFFu;
-                                cnt++;
-                            }
-                        }
-                    }
-                    if (cnt) {
-                        bled[o] = (sr / cnt) | ((sg / cnt) << 8) | ((sb / cnt) << 16);
-                    }
-                }
-            }
-            out->rgba.swap(bled);
-        }
+    if (image.AlphaChannel) {
+        bleed_transparent_rgb(image.Pixels, image.Width, image.Height);
     }
     return true;
 }
-
-extern size_t g_img_bytes;
-void trim_images_locked();
 
 bool read_host_file(const std::string& path, std::vector<uint8_t>* out)
 {
-    std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
-    if (!f) {
+    std::ifstream file(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || static_cast<uint64_t>(size) > SIZE_MAX) {
         return false;
     }
-    out->assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-    return true;
+    out->resize(static_cast<size_t>(size));
+    file.seekg(0);
+    return file.read(reinterpret_cast<char*>(out->data()), static_cast<std::streamsize>(size)).good();
 }
 
-// An image's rows bottom first (add_hd's PNGs are upright; textures are uploaded as a CCS file
-// holds them, bottom row first).
+// Imported PNGs are upright. CCS stores rows bottom first.
 template <typename T>
 void flip_rows(T* px, uint32_t w, uint32_t h)
 {
@@ -356,88 +211,237 @@ void flip_rows(T* px, uint32_t w, uint32_t h)
     }
 }
 
-std::atomic<bool> g_late_hd { false }; // add_hd after the index was made: not in g_whole_keys
-std::atomic<int> g_active { -1 };
+constexpr uint64_t kImageTag = 0x7e7ull;
+constexpr uint64_t kImportTag = 0x4844ull;
+
+uint64_t Image_Id(uint64_t key)
+{
+    return (key * 0x9e3779b97f4a7c15ull) ^ kImageTag;
+}
+
+std::shared_ptr<std::vector<uint32_t>> Expand(const Image& image, const uint32_t* palette, uint8_t mask)
+{
+    auto pixels = std::make_shared<std::vector<uint32_t>>(image.Indices.size());
+    for (size_t index = 0; index < image.Indices.size(); index++) {
+        (*pixels)[index] = palette[image.Indices[index] & mask];
+    }
+    bleed_transparent_rgb(*pixels, image.Width, image.Height);
+    return pixels;
+}
+
+bool Cached(Replacement& image)
+{
+    auto entry = g_made.find(image.Id);
+    if (entry == g_made.end()) {
+        return false;
+    }
+    auto item = entry->second;
+    g_lru.splice(g_lru.begin(), g_lru, item);
+    image.Pixels = item->Pixels;
+    image.Toon = item->Toon;
+    image.Scale = item->Scale;
+    return true;
+}
+
+void Remember(const Replacement& image, bool owns_pixels = true)
+{
+    const size_t bytes = (owns_pixels ? image.Pixels->size() * 4 : 0) + (image.Toon ? image.Toon->size() : 0);
+    g_lru.push_front({ image.Id, image.Pixels, image.Toon, image.Scale, bytes });
+    g_made[image.Id] = g_lru.begin();
+    g_made_bytes += bytes;
+    while (g_made_bytes > kMadeBudget && g_lru.size() > 1) {
+        const auto& old = g_lru.back();
+        g_made_bytes -= old.Bytes;
+        g_made.erase(old.Id);
+        g_lru.pop_back();
+    }
+}
+
+void Drop_Image(uint64_t key, Entry& entry)
+{
+    if (entry.state != State::Ready) {
+        return;
+    }
+    g_img_bytes -= entry.bytes;
+    g_img_lru.erase(entry.lru_it);
+    // An RGB expansion aliases the decoded image.
+    if (auto item = g_made.find(Image_Id(key)); item != g_made.end()) {
+        g_made_bytes -= item->second->Bytes;
+        g_lru.erase(item->second);
+        g_made.erase(item);
+    }
+    entry.img.reset();
+    entry.state = State::Unloaded;
+}
+
+std::string Surface_Path(const std::string& path)
+{
+    return path.substr(0, path.size() - 4) + ".surface.png";
+}
+
+std::shared_ptr<const SurfaceMap> Read_Surface(const Request& request)
+{
+    const auto path = Surface_Path(request.File->path);
+    ps2::PngImage map;
+    std::vector<uint8_t> bytes;
+    std::string why;
+    if (!ps2::cdvd_read_file(path, &bytes) || !map.Decode(bytes.data(), bytes.size(), 8192, Image::Mode::Surface, why) || !map.Scale_For(request.Width, request.Height)) {
+        ps2_log("[texpack] %s: %s", path.c_str(), why.empty() ? "missing or invalid scale" : why.c_str());
+        return nullptr;
+    }
+    return std::make_shared<SurfaceMap>(SurfaceMap{ map.Width, map.Height, std::move(map.Pixels) });
+}
+
+Replacement Prepare_Image(const Request& request, const std::shared_ptr<Image>& image)
+{
+    Replacement result;
+    if (request.File->has_surface) {
+        image->Surface = Read_Surface(request);
+    }
+    const auto& palette = request.Palette;
+    if (palette.empty()) {
+        return result;
+    }
+    result.Scale = image->Scale;
+    result.Id = Image_Id(request.Key);
+    if (image->Indexed()) {
+        result.Id ^= texdump::Palette_Key(palette.data(), palette.size());
+        result.Pixels = Expand(*image, palette.data(), static_cast<uint8_t>(palette.size() - 1));
+    }
+    else {
+        result.Pixels = { image, &image->Pixels };
+    }
+    const bool flatten = request.Toon && !image->Surface;
+    if (flatten) {
+        auto toon = std::make_shared<std::vector<uint8_t>>();
+        render::Toon_Palette(reinterpret_cast<const uint8_t*>(result.Pixels->data()), result.Pixels->size() * 4, *toon);
+        result.Toon = std::move(toon);
+    }
+    std::lock_guard lock(sReserveMutex);
+    if (sReserve) {
+        std::weak_ptr<const std::vector<uint32_t>> preload;
+        if (!flatten) {
+            preload = result.Pixels;
+        }
+        sReserve(image->Width, image->Height, flatten, Content_Hash(result.Id), preload);
+        if (request.Toon && image->Surface) {
+            sReserve(image->Surface->Width, image->Surface->Height, false, 0, {});
+        }
+    }
+    return result;
+}
+
+bool Load_Image(const Request& request, Image& image)
+{
+    const Entry& entry = *request.File;
+    std::vector<uint8_t> bytes;
+    std::string why;
+    if (!(entry.host ? read_host_file(entry.path, &bytes) : ps2::cdvd_read_file(entry.path, &bytes))) {
+        why = "cannot read file";
+    }
+    else if (Decode_Texture(image, bytes.data(), bytes.size(), why)) {
+        image.Scale = image.Scale_For(request.Width, request.Height);
+        if (!image.Scale) {
+            why = "expected a 1x to 8x integer scale";
+        }
+        else if (entry.host && image.Indexed()) {
+            why = "expected a colour image";
+        }
+        else {
+            if (entry.host) {
+                flip_rows(image.Pixels.data(), image.Width, image.Height);
+            }
+            return true;
+        }
+    }
+    ps2_log("[texpack] %s: %s: left out", entry.path.c_str(), why.c_str());
+    return false;
+}
 
 void worker()
 {
     ps2::HostAllocScope host;
     for (;;) {
-        uint64_t key;
-        std::string path;
-        bool host = false;
+        Request request;
         {
-            std::unique_lock<std::mutex> lock(g_m);
+            std::unique_lock lock(g_m);
             g_cv.wait(lock, [] { return !g_queue.empty(); });
-            key = g_queue.front();
+            request = std::move(g_queue.front());
             g_queue.pop_front();
-            path = g_index[key].path;
-            host = g_index[key].host;
         }
-        auto img = std::make_shared<Image>();
-        std::vector<uint8_t> bytes;
-        std::string why;
-        bool ok = (host ? read_host_file(path, &bytes) : ps2::cdvd_read_file(path, &bytes)) && decode_png(bytes, img.get(), &why);
-        if (ok && host) {
-            flip_rows(img->rgba.data(), img->w, img->h); // (upright, as the texture it replaces is uploaded)
-        }
-        if (!ok && why.empty()) {
-            why = "doesn't read";
-        }
-        std::lock_guard<std::mutex> lock(g_m);
-        Entry& e = g_index[key];
-        if (ok) {
-            e.img = img;
-            e.st = St::Ready;
-            e.bytes = img->idx.size() + img->rgba.size() * 4;
-            g_img_bytes += e.bytes;
-            g_img_lru.push_front(key);
-            e.lru_it = g_img_lru.begin();
-            trim_images_locked();
+
+        auto image = std::make_shared<Image>();
+        const bool loaded = Load_Image(request, *image);
+        auto result = loaded ? Prepare_Image(request, image) : Replacement{};
+
+        std::lock_guard lock(g_m);
+        Entry& entry = *request.File;
+        if (loaded) {
+            if ((image->Indexed() || result.Toon) && result.Pixels && !g_made.count(result.Id)) {
+                Remember(result, image->Indexed());
+            }
+            entry.bytes = image->Indices.size() + image->Pixels.size() * 4;
+            if (image->Surface) {
+                entry.bytes += image->Surface->Pixels.size() * 4;
+            }
+            entry.img = std::move(image);
+            entry.state = State::Ready;
+            g_img_bytes += entry.bytes;
+            g_img_lru.push_front(request.Key);
+            entry.lru_it = g_img_lru.begin();
+            while (g_img_bytes > kImageBudget && g_img_lru.size() > 1) {
+                const auto key = g_img_lru.back();
+                Drop_Image(key, g_index.at(key));
+            }
         }
         else {
-            e.st = St::Failed;
-            ps2_log("[texpack] %s: %s: left out", path.c_str(), why.c_str());
+            entry.state = State::Failed;
         }
         g_ready_gen.fetch_add(1, std::memory_order_release);
+        if (entry.has_surface && --sPendingSurfaces == 0) {
+            sSurfacesReady.notify_all();
+        }
     }
 }
-
-// A region replacement: a rectangle of textures of one size and depth whose indices there hash to
-// `key`, drawn over the rest of the texture enlarged (a page the game writes text into beside a
-// font's glyphs: the glyphs replaced, the text the game's).
-struct Region {
-    uint32_t x, y, w, h;
-    uint64_t key, id;
-};
-std::unordered_map<uint64_t, std::vector<Region>> g_regions; // by texture size and depth (size_key)
-std::unordered_map<uint64_t, std::vector<uint64_t>> g_waits;  // a texture's key -> the files it waits for
-size_t g_img_bytes = 0;
-constexpr size_t kImageBudget = 512u << 20; // decoded PNGs kept (the least recently used dropped, decoded again when needed)
 
 uint64_t size_key(uint32_t w, uint32_t h, uint32_t bits)
 {
     return static_cast<uint64_t>(w) << 32 | static_cast<uint64_t>(h) << 8 | bits;
 }
 
-// The index of the packs' PNGs, made at the first use (the mods are mounted by then):
-// <key>.png, a whole texture; r<W>x<H>b<bits>_<x>_<y>_<w>x<h>_<key>.png, a region of a W x H texture
-// (tools/texture_region.py names them).
+bool Parse_Key(const char* name, uint64_t& value)
+{
+    const auto result = std::from_chars(name, name + 16, value, 16);
+    return result.ec == std::errc() && result.ptr == name + 16;
+}
+
 void index_locked()
 {
-    if (g_indexed) {
+    if (g_active.load(std::memory_order_relaxed) >= 0) {
         return;
     }
-    g_indexed = true;
     size_t regions = 0;
-    for (const std::string& p : ps2::cdvd_mod_paths("textures/")) {
-        size_t slash = p.rfind('/');
-        std::string name = p.substr(slash + 1);
-        if (name.size() == 20 && name.compare(16, 4, ".png") == 0) {
-            char* end = nullptr;
-            uint64_t key = std::strtoull(name.substr(0, 16).c_str(), &end, 16);
-            if (end && *end == 0) {
-                g_index[key].path = p;
+    for (const auto& [key, entry] : g_index) {
+        sTextures.try_emplace(key);
+    }
+    const auto paths = ps2::cdvd_mod_paths("textures/");
+    for (const std::string& p : paths) {
+        const auto name = p.substr(p.rfind('/') + 1);
+        const bool pair = name.size() == 37 && name[16] == '-';
+        if ((name.size() == 20 || pair) && name.compare(name.size() - 4, 4, ".png") == 0) {
+            uint64_t texture, palette;
+            if (Parse_Key(name.data(), texture) && (!pair || Parse_Key(name.data() + 17, palette))) {
+                auto& variants = sTextures[texture];
+                uint64_t id = texture;
+                if (pair) {
+                    id = (Image_Id(texture) ^ palette) * 0xff51afd7ed558ccdull;
+                    variants.push_back({ palette, id });
+                }
+                auto& entry = g_index[id];
+                if (!entry.host) {
+                    entry.path = p;
+                    entry.has_surface = std::binary_search(paths.begin(), paths.end(), Surface_Path(p));
+                }
             }
             continue;
         }
@@ -445,7 +449,7 @@ void index_locked()
         unsigned long long key;
         char tail[8] = {};
         if (std::sscanf(name.c_str(), "r%ux%ub%u_%u_%u_%ux%u_%16llx%7s", &W, &H, &bits, &x, &y, &w, &h, &key, tail) == 9 && std::strcmp(tail, ".png") == 0 &&
-            (bits == 4 || bits == 8) && w && h && x + w <= W && y + h <= H && W <= 1024 && H <= 1024) {
+            (bits == 4 || bits == 8) && w && h && W <= 1024 && H <= 1024 && w <= W && h <= H && x <= W - w && y <= H - h) {
             uint64_t id = (key * 0x9e3779b97f4a7c15ull) ^ (static_cast<uint64_t>(x) << 48 | static_cast<uint64_t>(y) << 32 | w << 16 | h) ^ 0x52454749ull;
             g_index[id].path = p;
             g_regions[size_key(W, H, bits)].push_back({ x, y, w, h, key, id });
@@ -455,185 +459,130 @@ void index_locked()
     if (!g_index.empty()) {
         ps2_log("[texpack] %zu replacement textures in the mods' texture packs (%zu of them regions)", g_index.size(), regions);
     }
-    g_whole_keys.reserve(g_index.size());
-    for (const auto& [k, _] : g_index) {
-        g_whole_keys.push_back(k);
-    }
-    std::sort(g_whole_keys.begin(), g_whole_keys.end());
-    g_region_size_keys.reserve(g_regions.size());
-    for (const auto& [sk, _] : g_regions) {
-        g_region_size_keys.push_back(sk);
-    }
-    std::sort(g_region_size_keys.begin(), g_region_size_keys.end());
-    g_index_ready.store(true, std::memory_order_release);
+    g_active.store(!g_index.empty(), std::memory_order_release);
 }
 
-uint64_t hash_palette(const uint32_t* palette, int n)
+State Request_Image(uint64_t id, Entry& e, uint32_t width, uint32_t height, const uint32_t* palette = nullptr, int count = 0, bool toon = false)
 {
-    uint64_t h = 0x84222325cbf29ce4ull;
-    for (int i = 0; i < n; i++) {
-        h = (h ^ palette[i]) * 0x100000001b3ull;
-    }
-    return h;
-}
-
-
-// Asks for a file's PNG (decoded in the background); its state.
-St request_locked(uint64_t id)
-{
-    Entry& e = g_index[id];
-    if (e.st == St::Unloaded) {
-        e.st = St::Loading;
-        g_queue.push_back(id);
+    if (e.state == State::Unloaded) {
+        e.state = State::Loading;
+        if (e.has_surface) {
+            ++sPendingSurfaces;
+        }
+        g_queue.push_back({ id, &e, width, height, toon, {} });
+        if (palette && !e.host) {
+            g_queue.back().Palette.assign(palette, palette + count);
+        }
         if (!g_worker) {
             g_worker = true;
             unsigned n = std::clamp(std::thread::hardware_concurrency() / 2u, 2u, 4u);
             for (unsigned i = 0; i < n; i++) {
-                std::thread(worker).detach(); // (lives as long as the game)
+                std::thread(worker).detach();
             }
         }
         g_cv.notify_one();
     }
-    return e.st;
+    else if (e.state == State::Ready) {
+        g_img_lru.splice(g_img_lru.begin(), g_img_lru, e.lru_it);
+    }
+    return e.state;
 }
 
-// The made id of a whole colour (RGB/RGBA) replacement: the image's own pixels, whatever palette.
-uint64_t colour_made_id(uint64_t key)
+// Preserve the imported image's edge alpha when the game fades its palette.
+void Recolour(Replacement& image, const Entry& entry, uint32_t width, const uint32_t* palette, int colors)
 {
-    return (key * 0x9e3779b97f4a7c15ull) ^ 0x7e7ull;
-}
-
-// The decoded PNGs within their budget: the least recently used dropped (decoded again when asked).
-void trim_images_locked()
-{
-    while (g_img_bytes > kImageBudget && !g_img_lru.empty()) {
-        uint64_t id = g_img_lru.back();
-        Entry& oldest = g_index[id];
-        g_img_lru.pop_back();
-        if (oldest.st != St::Ready) continue; // (scale_of left it out since)
-        g_img_bytes -= oldest.bytes;
-        if (!oldest.img->indexed) {
-            // A colour image's made entry is the image itself (counted here, not there): it goes
-            // too, or the pixels stayed alive past this budget and were decoded a second time.
-            if (auto m = g_made.find(colour_made_id(id)); m != g_made.end()) {
-                g_made_bytes -= m->second->bytes;
-                g_lru.erase(m->second);
-                g_made.erase(m);
-            }
+    const Image& img = *entry.img;
+    const auto& base = entry.base_palette;
+    const int count = std::min(colors, static_cast<int>(base.size()));
+    if (std::equal(base.begin(), base.begin() + count, palette)) {
+        image.Pixels = { entry.img, &img.Pixels };
+        return;
+    }
+    image.Id ^= texdump::Palette_Key(palette, colors) ^ kImageTag ^ kImportTag;
+    if (Cached(image)) {
+        return;
+    }
+    struct Change {
+        int Color[3] {};
+        float Opacity = 1;
+        uint32_t Reveal = 0;
+    } changes[256];
+    for (int index = 0; index < count; ++index) {
+        auto& change = changes[index];
+        for (int channel = 0; channel < 3; ++channel) {
+            int shift = channel * 8;
+            change.Color[channel] = static_cast<int>((palette[index] >> shift) & 255) - static_cast<int>((base[index] >> shift) & 255);
         }
-        oldest.img.reset();
-        oldest.bytes = 0;
-        oldest.st = St::Unloaded;
-    }
-}
-
-// The image's scale over a w x h original, or 0 (logged, left out) when it isn't a whole factor.
-uint32_t scale_of(Entry& e, uint32_t w, uint32_t h)
-{
-    const Image& img = *e.img;
-    uint32_t s = w ? img.w / w : 0;
-    if (!s || s > 8 || img.w != w * s || img.h != h * s) {
-        ps2_log("[texpack] %s is %ux%u: not %ux%u times a whole factor (up to 8): left out", e.path.c_str(), img.w, img.h, w, h);
-        e.st = St::Failed;
-        e.img.reset();
-        return 0;
-    }
-    return s;
-}
-
-std::shared_ptr<const std::vector<uint32_t>> remember_locked(uint64_t made_id, std::shared_ptr<const std::vector<uint32_t>> px, size_t bytes)
-{
-    g_lru.push_front({ made_id, px, bytes });
-    g_made[made_id] = g_lru.begin();
-    g_made_bytes += bytes;
-    while (g_made_bytes > kMadeBudget && g_lru.size() > 1) {
-        const Made& old = g_lru.back();
-        g_made_bytes -= old.bytes;
-        g_made.erase(old.id);
-        g_lru.pop_back();
-    }
-    return px;
-}
-
-// An imported texture's large image (add_hd), drawn with the palette the game draws the texture
-// with: the image itself while that palette is the file's own, else each pixel moved by what its
-// texel's entry moved by (a recolour keeps the image's detail). Never palette-free for the caller
-// (*ignores_palette stays false), so a later recolour is drawn too.
-std::shared_ptr<const std::vector<uint32_t>> hd_locked(uint64_t key, Entry& e, uint32_t w, uint32_t h, uint32_t s, const uint32_t* palette, int ncol, uint8_t mask,
-    int* scale, uint64_t* id)
-{
-    const Image& img = *e.img;
-    int delta[256][3] = {};
-    bool moved = false;
-    for (int i = 0; i < ncol && i < static_cast<int>(e.base_rgb.size()); i++) {
-        for (int k = 0; k < 3; k++) {
-            delta[i][k] = static_cast<int>((palette[i] >> (8 * k)) & 0xFFu) - static_cast<int>((e.base_rgb[i] >> (8 * k)) & 0xFFu);
-            moved |= delta[i][k] != 0;
+        const uint32_t from = base[index] >> 24;
+        const uint32_t to = palette[index] >> 24;
+        if (from) {
+            change.Opacity = static_cast<float>(to) / from;
+        }
+        else if (to) {
+            change.Reveal = to;
         }
     }
-    *scale = static_cast<int>(s);
-    if (!moved) {
-        *id = colour_made_id(key);
-        if (auto m = g_made.find(*id); m != g_made.end()) {
-            g_lru.splice(g_lru.begin(), g_lru, m->second);
-            return m->second->px;
-        }
-        if (++g_used == 1) {
-            ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux)", w, h, s);
-        }
-        return remember_locked(*id, std::shared_ptr<const std::vector<uint32_t>>(e.img, &e.img->rgba), 0);
-    }
-    *id = (key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol)) ^ 0x4844ull;
-    if (auto m = g_made.find(*id); m != g_made.end()) {
-        g_lru.splice(g_lru.begin(), g_lru, m->second);
-        return m->second->px;
-    }
-    if (++g_used == 1) {
-        ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux, recoloured)", w, h, s);
-    }
-    auto v = std::make_shared<std::vector<uint32_t>>(img.rgba.size());
-    for (uint32_t y = 0; y < img.h; y++) {
-        const uint8_t* texel = &e.base_idx[static_cast<size_t>(y / s) * w];
-        const uint32_t* in = &img.rgba[static_cast<size_t>(y) * img.w];
-        uint32_t* out = &(*v)[static_cast<size_t>(y) * img.w];
-        for (uint32_t x = 0; x < img.w; x++) {
-            const int* d = delta[texel[x / s] & mask];
-            uint32_t c = in[x], r = c & 0xFF000000u;
-            for (int k = 0; k < 3; k++) {
-                r |= static_cast<uint32_t>(std::clamp(static_cast<int>((c >> (8 * k)) & 0xFFu) + d[k], 0, 255)) << (8 * k);
+    auto v = std::make_shared<std::vector<uint32_t>>(img.Pixels.size());
+    for (uint32_t y = 0; y < img.Height; y++) {
+        const uint8_t* texel = &entry.base_idx[static_cast<size_t>(y / img.Scale) * width];
+        const uint32_t* in = &img.Pixels[static_cast<size_t>(y) * img.Width];
+        uint32_t* out = &(*v)[static_cast<size_t>(y) * img.Width];
+        for (uint32_t x = 0; x < img.Width; x++) {
+            const auto& change = changes[texel[x / img.Scale] & (colors - 1)];
+            uint32_t alpha = change.Reveal ? change.Reveal : static_cast<uint32_t>((in[x] >> 24) * change.Opacity + 0.5f);
+            uint32_t r = std::min(alpha, 128u) << 24;
+            for (int channel = 0; channel < 3; ++channel) {
+                const int value = static_cast<int>((in[x] >> (8 * channel)) & 255) + change.Color[channel];
+                r |= static_cast<uint32_t>(std::clamp(value, 0, 255)) << (8 * channel);
             }
             out[x] = r;
         }
     }
-    return remember_locked(*id, v, v->size() * 4);
+    image.Pixels = std::move(v);
+    Remember(image);
 }
 
-// Aura's logo, decoded when the title screen first draws it (one image for the four volumes).
-std::shared_ptr<const std::vector<uint32_t>> logo_locked(int* scale, uint64_t* id)
+Replacement Title_Logo()
 {
-    constexpr uint64_t kId = 0x417572614C6F676Full;
     static bool failed = false;
     if (failed) {
-        return nullptr;
+        return {};
     }
-    *id = kId;
-    *scale = 4;
-    if (auto m = g_made.find(kId); m != g_made.end()) {
-        g_lru.splice(g_lru.begin(), g_lru, m->second);
-        return m->second->px;
+    Replacement logo;
+    logo.Id = 0x417572614C6F676Full;
+    logo.Scale = kLogoScale;
+    logo.IgnoresPalette = true;
+    if (Cached(logo)) {
+        return logo;
     }
     auto img = std::make_shared<Image>();
     std::string why;
-    if (!decode_png(std::vector<uint8_t>(std::begin(kTitleLogoPng), std::end(kTitleLogoPng)), img.get(), &why) || img->indexed || img->w != kLogoW * 4 || img->h != kLogoH * 4) {
+    if (!Decode_Texture(*img, kTitleLogoPng, sizeof kTitleLogoPng, why) || img->Indexed() || img->Scale_For(kLogoW, kLogoH) != kLogoScale) {
         ps2_log("[texpack] the title's Aura logo doesn't decode (%s): the game's is drawn", why.c_str());
         failed = true;
-        return nullptr;
+        return {};
     }
-    ps2_log("[texpack] the title's logo is Aura's (PC Settings, Display, Title logo)");
-    return remember_locked(kId, std::shared_ptr<const std::vector<uint32_t>>(img, &img->rgba), img->rgba.size() * 4);
+    ps2_log("[texpack] the title's logo is Aura's (Aura Settings, System, Title logo)");
+    logo.Pixels = { img, &img->Pixels };
+    Remember(logo);
+    return logo;
 }
 
 } // namespace
+
+bool Load_Atlas(const char* path, uint32_t width, uint32_t height, ps2::PngImage& image)
+{
+    std::vector<uint8_t> bytes;
+    if (turned_off() || !ps2::cdvd_read_file(path, &bytes)) {
+        return false;
+    }
+    std::string error;
+    if (!image.Decode(bytes.data(), bytes.size(), 8 * std::max(width, height), Image::Mode::Texture, error) || image.Indexed() || !image.Scale_For(width, height)) {
+        ps2_log("[texpack] %s: expected a 1x to 8x colour atlas (%ux%u)", path, width, height);
+        return false;
+    }
+    return true;
+}
 
 bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t bits, std::string* why)
 {
@@ -645,48 +594,42 @@ bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t 
     std::vector<uint8_t> bytes;
     Image base;
     std::string err;
-    if (!read_host_file(texture_png, &bytes) || !decode_png(bytes, &base, &err) || !base.indexed) {
+    if (!read_host_file(texture_png, &bytes) || !Decode_Texture(base, bytes.data(), bytes.size(), err) || !base.Indexed()) {
         *why = texture_png + ": " + (err.empty() ? std::string("not an indexed PNG that reads") : err);
         return false;
     }
     if (bits == 4) {
-        for (uint8_t& i : base.idx) i &= 0x0F;
+        for (auto& index : base.Indices) {
+            index &= 15;
+        }
     }
-    flip_rows(base.idx.data(), base.w, base.h); // (a CCS file holds its textures bottom row first)
-    uint64_t key = texdump::key(bits, base.w, base.h, base.idx.data());
+    flip_rows(base.Indices.data(), base.Width, base.Height);
+    uint64_t key = texdump::key(bits, base.Width, base.Height, base.Indices.data());
     if (std::getenv("IMOQ_TEXREP_TRACE")) {
-        ps2_log("[texpack] trace: %s replaces %016llx %ux%u %u-bit", hd_png.c_str(), static_cast<unsigned long long>(key), base.w, base.h, bits);
+        ps2_log("[texpack] trace: %s replaces %016llx %ux%u %u-bit", hd_png.c_str(), static_cast<unsigned long long>(key), base.Width, base.Height, bits);
     }
     std::lock_guard<std::mutex> lock(g_m);
     Entry& e = g_index[key];
-    if (e.host && e.path == hd_png) {
-        return true; // (registered by an earlier pack of the same folder)
+    if ((e.host && e.path == hd_png) || e.state == State::Loading) {
+        return true;
     }
-    if (e.st == St::Ready) { // (another image registered for it before: dropped)
-        g_img_bytes -= e.bytes;
-        g_img_lru.erase(e.lru_it);
-    }
-    if (e.st == St::Loading) {
-        return true; // (being decoded for what was registered first; that stays)
-    }
-    if (auto m = g_made.find(colour_made_id(key)); m != g_made.end()) {
-        g_made_bytes -= m->second->bytes;
-        g_lru.erase(m->second);
-        g_made.erase(m);
-    }
+    Drop_Image(key, e);
     e = Entry {};
     e.path = hd_png;
     e.host = true;
-    e.base_idx = std::move(base.idx);
-    e.base_rgb = std::move(base.palette);
-    if (g_indexed) {
-        g_late_hd.store(true, std::memory_order_release); // (not in the index's sorted keys)
+    e.base_idx = std::move(base.Indices);
+    e.base_palette = std::move(base.Palette);
+    if (g_active.load(std::memory_order_relaxed) >= 0) {
+        g_late_hd.store(true, std::memory_order_release);
         g_active.store(1, std::memory_order_release);
     }
-    else {
-        g_active.store(-1, std::memory_order_release); // (active() makes the index, with this in it)
-    }
     return true;
+}
+
+void Set_Texture_Reserve(ImageReserve reserve)
+{
+    std::lock_guard lock(sReserveMutex);
+    sReserve = std::move(reserve);
 }
 
 bool active()
@@ -701,9 +644,7 @@ bool active()
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(g_m);
     index_locked();
-    v = g_index.empty() ? 0 : 1;
-    g_active.store(v, std::memory_order_release);
-    return v != 0;
+    return !g_index.empty();
 }
 
 void add_logo(const uint8_t* pixels)
@@ -726,10 +667,86 @@ bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)
     return active() || holiday::may_paint_size(w, h, bits) || (!turned_off() && logo_size(w, h, bits));
 }
 
+struct Selection {
+    uint64_t Id;
+    const Variants* Pairs;
+    uint64_t PaletteKey;
+};
+
+static Selection Select_Image(uint64_t key, const uint32_t* palette, int count)
+{
+    const auto found = sTextures.find(key);
+    if (found == sTextures.end() || found->second.empty()) {
+        return { key, nullptr, 0 };
+    }
+    const auto hash = texdump::Palette_Key(palette, count);
+    for (const auto& variant : found->second) {
+        if (variant.Palette == hash) {
+            return { variant.Id, &found->second, hash };
+        }
+    }
+    return { key, &found->second, hash };
+}
+
+bool Preload_Surface(uint32_t width, uint32_t height, uint32_t bits, const uint8_t* pixels, const uint32_t* colors)
+{
+    if (!active() || (bits != 4 && bits != 8) || !pixels || !colors || !width || !height || width > 1024 || height > 1024) {
+        return false;
+    }
+    ps2::HostAllocScope host;
+    std::vector<uint8_t> unpacked;
+    pixels = detail::Unpack_Indices(pixels, width, height, width, bits, unpacked);
+    const auto key = texdump::key(bits, width, height, pixels);
+    if (!sTextures.count(key)) {
+        return false;
+    }
+    uint32_t palette[256];
+    if (bits == 8) {
+        for (uint32_t index = 0; index < 256; ++index) {
+            palette[index] = colors[PC_PaletteSlot(index)];
+        }
+        colors = palette;
+    }
+    const auto selection = Select_Image(key, colors, 1 << bits);
+    const auto selected = selection.Id;
+    std::lock_guard lock(g_m);
+    const auto entry = g_index.find(selected);
+    if (entry == g_index.end()) {
+        return false;
+    }
+    const bool surface = entry->second.has_surface;
+    if (Request_Image(selected, entry->second, width, height, colors, 1 << bits, surface) == State::Failed) {
+        return false;
+    }
+    // Only the active palette needs a GPU upload.
+    if (surface && selection.Pairs && selection.Pairs->size() > 1) {
+        for (const auto& variant : *selection.Pairs) {
+            auto& other = g_index.at(variant.Id);
+            if (variant.Id != selected && other.has_surface) {
+                Request_Image(variant.Id, other, width, height);
+            }
+        }
+        if (auto fallback = g_index.find(key); fallback != g_index.end() && selected != key) {
+            Request_Image(key, fallback->second, width, height);
+        }
+    }
+    return true;
+}
+
+void Wait_For_Surfaces()
+{
+    std::unique_lock lock(g_m);
+    sSurfacesReady.wait_for(lock, std::chrono::milliseconds(500), [] { return sPendingSurfaces == 0; });
+}
+
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
-    if (holiday::paints(key, w, h, bits) || (!turned_off() && is_logo(key, w, h, bits))) return true;
-    if (!g_index_ready.load(std::memory_order_acquire) && !active()) return false;
+    if (holiday::paints(key, w, h, bits) || (!turned_off() && is_logo(key, w, h, bits))) {
+        return true;
+    }
+    if (!active()) {
+        return false;
+    }
     static const bool trace = std::getenv("IMOQ_TEXREP_TRACE") != nullptr;
     if (trace && w >= 256 && h >= 256) {
         static std::mutex m;
@@ -739,11 +756,11 @@ bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
             ps2_log("[texpack] trace: %016llx %ux%u %u-bit", static_cast<unsigned long long>(key), w, h, bits);
         }
     }
-    if (std::binary_search(g_whole_keys.begin(), g_whole_keys.end(), key) || has_regions_for(w, h, bits)) {
+    if (sTextures.count(key) || g_regions.count(size_key(w, h, bits))) {
         return true;
     }
     if (g_late_hd.load(std::memory_order_acquire)) {
-        std::lock_guard<std::mutex> lock(g_m);
+        std::lock_guard lock(g_m);
         return g_index.count(key) != 0;
     }
     return false;
@@ -751,8 +768,7 @@ bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 
 bool has_regions_for(uint32_t w, uint32_t h, uint32_t bits)
 {
-    if (!g_index_ready.load(std::memory_order_acquire) && !active()) return false;
-    return std::binary_search(g_region_size_keys.begin(), g_region_size_keys.end(), size_key(w, h, bits));
+    return active() && g_regions.count(size_key(w, h, bits));
 }
 
 uint64_t ready_generation()
@@ -765,11 +781,12 @@ bool ready(uint64_t key)
     std::lock_guard<std::mutex> lock(g_m);
     auto w = g_waits.find(key);
     if (w == g_waits.end()) {
-        return false;
+        auto entry = g_index.find(key);
+        return entry == g_index.end() || entry->second.state != State::Loading;
     }
     for (uint64_t id : w->second) {
         auto it = g_index.find(id);
-        if (it != g_index.end() && it->second.st == St::Loading) {
+        if (it != g_index.end() && it->second.state == State::Loading) {
             return false;
         }
     }
@@ -777,185 +794,191 @@ bool ready(uint64_t key)
     return true;
 }
 
-static std::shared_ptr<const std::vector<uint32_t>> lookup_locked(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
-    uint64_t* id, bool* pending, bool* ignores_palette)
+static Replacement Whole_Image(const Selection& selection, uint32_t width, uint32_t height, const uint32_t* palette, int colors, bool toon)
 {
-    index_locked();
-    int ncol = bits == 4 ? 16 : 256;
-    uint8_t mask = bits == 4 ? 0x0F : 0xFF;
+    const auto id = selection.Id;
+    auto file = g_index.find(id);
+    if (file == g_index.end()) {
+        return {};
+    }
+    auto& entry = file->second;
+    Replacement image;
+    const auto state = Request_Image(id, entry, width, height, palette, colors, toon);
+    if (state == State::Loading) {
+        image.Id = id;
+        image.Pending = true;
+        return image;
+    }
+    if (state != State::Ready) {
+        return {};
+    }
+    image.Scale = entry.img->Scale;
+    image.Id = Image_Id(id);
+    if (entry.host) {
+        Recolour(image, entry, width, palette, colors);
+        return image;
+    }
+
+    const auto& source = entry.img;
+    image.Surface = source->Surface;
+    if (source->Indexed()) {
+        image.Id ^= selection.Pairs ? selection.PaletteKey : texdump::Palette_Key(palette, colors);
+        if (!Cached(image)) {
+            image.Pixels = Expand(*source, palette, static_cast<uint8_t>(colors - 1));
+            Remember(image);
+        }
+    }
+    else {
+        image.IgnoresPalette = !selection.Pairs;
+        if (!toon || image.Surface || !Cached(image)) {
+            image.Pixels = { source, &source->Pixels };
+        }
+    }
+    return image;
+}
+
+static Replacement Regions(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* indices, const uint32_t* palette)
+{
+    const auto regions = g_regions.find(size_key(w, h, bits));
+    if (!indices || regions == g_regions.end()) {
+        return {};
+    }
+
+    std::vector<uint8_t> part;
+    std::vector<uint64_t> waits;
+    std::vector<std::pair<const Region*, const Image*>> matches;
+    uint32_t scale = 0;
+    const Region* previous = nullptr;
+    uint64_t hash = 0;
+    for (const auto& region : regions->second) {
+        auto& entry = g_index.at(region.id);
+        if (entry.state == State::Failed) {
+            continue;
+        }
+        if (!previous || previous->x != region.x || previous->y != region.y || previous->w != region.w || previous->h != region.h) {
+            part.resize(static_cast<size_t>(region.w) * region.h);
+            for (uint32_t y = 0; y < region.h; ++y) {
+                std::memcpy(part.data() + y * region.w, indices + (region.y + y) * w + region.x, region.w);
+            }
+            hash = texdump::key(bits, region.w, region.h, part.data());
+            previous = &region;
+        }
+        if (hash != region.key) {
+            continue;
+        }
+        if (Request_Image(region.id, entry, region.w, region.h) == State::Loading) {
+            waits.push_back(region.id);
+        }
+        else if (!scale || scale == entry.img->Scale) {
+            scale = entry.img->Scale;
+            matches.emplace_back(&region, entry.img.get());
+        }
+    }
+    Replacement image;
+    if (!waits.empty()) {
+        image.Pending = true;
+        image.Id = key;
+        g_waits[key] = std::move(waits);
+        return image;
+    }
+    if (!scale) {
+        return {};
+    }
+    image.Scale = scale;
+    image.Id = key * 0x9e3779b97f4a7c15ull ^ texdump::Palette_Key(palette, 1 << bits) ^ 0x5245ull;
+    for (const auto& [region, source] : matches) {
+        image.Id = (image.Id ^ region->id) * 0x100000001b3ull;
+    }
+    if (Cached(image)) {
+        return image;
+    }
+    const uint8_t mask = bits == 4 ? 0x0F : 0xFF;
+    uint32_t sw = w * scale, sh = h * scale;
+    auto v = std::make_shared<std::vector<uint32_t>>(static_cast<size_t>(sw) * sh);
+    for (uint32_t y = 0; y < sh; y++) { // the texture, enlarged
+        const uint8_t* row = indices + static_cast<size_t>(y / scale) * w;
+        uint32_t* out = &(*v)[static_cast<size_t>(y) * sw];
+        for (uint32_t x = 0; x < sw; x++) {
+            out[x] = palette[row[x / scale] & mask];
+        }
+    }
+    for (const auto& [r, source] : matches) { // its regions' replacements over it
+        const Image& img = *source;
+        for (uint32_t y = 0; y < img.Height; y++) {
+            uint32_t* out = &(*v)[static_cast<size_t>(r->y * scale + y) * sw + r->x * scale];
+            for (uint32_t x = 0; x < img.Width; x++) {
+                size_t k = static_cast<size_t>(y) * img.Width + x;
+                out[x] = img.Indexed() ? palette[img.Indices[k] & mask] : img.Pixels[k];
+            }
+        }
+    }
+    image.Pixels = std::move(v);
+    Remember(image);
+    return image;
+}
+
+static Replacement Lookup_Pack(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* indices, const uint32_t* palette, bool toon)
+{
     if (is_logo(key, w, h, bits)) {
-        if (auto logo = logo_locked(scale, id)) {
-            if (ignores_palette) *ignores_palette = true;
+        if (auto logo = Title_Logo(); logo.Pixels) {
             return logo;
         }
     }
-    // The whole texture's replacement first.
-    auto it = g_index.find(key);
-    if (it != g_index.end()) {
-        St st = request_locked(key);
-        if (st == St::Loading) {
-            *pending = true;
-            g_waits[key] = { key };
-            return nullptr;
-        }
-        if (st == St::Ready) {
-            Entry& e = it->second;
-            g_img_lru.splice(g_img_lru.begin(), g_img_lru, e.lru_it);
-            uint32_t s = scale_of(e, w, h);
-            if (s) {
-                const Image& img = *e.img;
-                if (!e.base_idx.empty() && !img.indexed) {
-                    return hd_locked(key, e, w, h, s, palette, ncol, mask, scale, id);
-                }
-                if (ignores_palette) *ignores_palette = !img.indexed;
-                uint64_t made_id = img.indexed ? (key * 0x9e3779b97f4a7c15ull ^ hash_palette(palette, ncol)) ^ 0x7e7ull : colour_made_id(key);
-                *scale = static_cast<int>(s);
-                *id = made_id;
-                auto m = g_made.find(made_id);
-                if (m != g_made.end()) {
-                    g_lru.splice(g_lru.begin(), g_lru, m->second);
-                    return m->second->px;
-                }
-                if (++g_used == 1) {
-                    ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux)", w, h, s);
-                }
-                if (!img.indexed) {
-                    return remember_locked(made_id, std::shared_ptr<const std::vector<uint32_t>>(e.img, &e.img->rgba), 0); // (the image's own)
-                }
-                auto v = std::make_shared<std::vector<uint32_t>>(img.idx.size());
-                for (size_t i = 0; i < img.idx.size(); i++) {
-                    (*v)[i] = palette[img.idx[i] & mask];
-                }
-                return remember_locked(made_id, v, v->size() * 4);
-            }
-        }
+    const int colors = 1 << bits;
+    auto selection = Select_Image(key, palette, colors);
+    auto image = Whole_Image(selection, w, h, palette, colors, toon);
+    if (!image.Pixels && !image.Pending && selection.Id != key) {
+        selection.Id = key;
+        image = Whole_Image(selection, w, h, palette, colors, toon);
     }
-    // Regions: those of this size and depth whose indices match, drawn over the texture enlarged.
-    auto rs = g_regions.find(size_key(w, h, bits));
-    if (rs == g_regions.end() || !idx) {
-        return nullptr;
+    if (image.Pixels || image.Pending) {
+        return image;
     }
-    uint64_t pal = hash_palette(palette, ncol);
-    std::vector<const Region*> hit;
-    std::vector<uint8_t> part;
-    for (const Region& r : rs->second) {
-        part.resize(static_cast<size_t>(r.w) * r.h);
-        for (uint32_t y = 0; y < r.h; y++) {
-            std::memcpy(&part[static_cast<size_t>(y) * r.w], idx + static_cast<size_t>(r.y + y) * w + r.x, r.w);
-        }
-        if (texdump::key(bits, r.w, r.h, part.data()) == r.key && g_index[r.id].st != St::Failed) {
-            hit.push_back(&r);
-        }
-    }
-    if (hit.empty()) {
-        return nullptr;
-    }
-    bool loading = false;
-    std::vector<uint64_t> waits;
-    for (const Region* r : hit) {
-        waits.push_back(r->id);
-        loading |= request_locked(r->id) == St::Loading;
-    }
-    if (loading) {
-        *pending = true;
-        g_waits[key] = waits;
-        return nullptr;
-    }
-    uint32_t s = 0;
-    uint64_t made_id = key * 0x9e3779b97f4a7c15ull ^ pal ^ 0x5245ull;
-    std::vector<std::pair<const Region*, Entry*>> use;
-    for (const Region* r : hit) {
-        Entry& e = g_index[r->id];
-        if (e.st != St::Ready) {
-            continue;
-        }
-        g_img_lru.splice(g_img_lru.begin(), g_img_lru, e.lru_it);
-        uint32_t rs_ = scale_of(e, r->w, r->h);
-        if (!rs_ || (s && rs_ != s)) {
-            continue; // (all a texture's regions at one scale: the first's)
-        }
-        s = rs_;
-        use.push_back({ r, &e });
-        made_id = (made_id ^ r->id) * 0x100000001b3ull;
-    }
-    if (!s) {
-        return nullptr;
-    }
-    *scale = static_cast<int>(s);
-    *id = made_id;
-    auto m = g_made.find(made_id);
-    if (m != g_made.end()) {
-        g_lru.splice(g_lru.begin(), g_lru, m->second);
-        return m->second->px;
-    }
-    uint32_t sw = w * s, sh = h * s;
-    auto v = std::make_shared<std::vector<uint32_t>>(static_cast<size_t>(sw) * sh);
-    for (uint32_t y = 0; y < sh; y++) { // the texture, enlarged
-        const uint8_t* row = idx + static_cast<size_t>(y / s) * w;
-        uint32_t* out = &(*v)[static_cast<size_t>(y) * sw];
-        for (uint32_t x = 0; x < sw; x++) {
-            out[x] = palette[row[x / s] & mask];
-        }
-    }
-    for (const auto& [r, e] : use) { // its regions' replacements over it
-        const Image& img = *e->img;
-        for (uint32_t y = 0; y < img.h; y++) {
-            uint32_t* out = &(*v)[static_cast<size_t>(r->y * s + y) * sw + r->x * s];
-            for (uint32_t x = 0; x < img.w; x++) {
-                size_t k = static_cast<size_t>(y) * img.w + x;
-                out[x] = img.indexed ? palette[img.idx[k] & mask] : img.rgba[k];
-            }
-        }
-    }
-    if (++g_used == 1) {
-        ps2_log("[texpack] drawing replacement textures (the first %ux%u at %ux, by region)", w, h, s);
-    }
-    return remember_locked(made_id, v, v->size() * 4);
+    return Regions(key, w, h, bits, indices, palette);
 }
 
-std::shared_ptr<const std::vector<uint32_t>> lookup(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, int* scale,
-    uint64_t* id, bool* pending, bool* ignores_palette)
+Replacement lookup(uint64_t key, uint32_t w, uint32_t h, uint32_t bits, const uint8_t* idx, const uint32_t* palette, bool toon)
 {
-    *pending = false;
-    if (ignores_palette) *ignores_palette = false;
-    if (!may_have_replacement(key, w, h, bits)) {
-        return nullptr;
-    }
     ps2::HostAllocScope host;
-    std::lock_guard<std::mutex> lock(g_m);
-    auto px = turned_off() ? nullptr : lookup_locked(key, w, h, bits, idx, palette, scale, id, pending, ignores_palette);
-    if (*pending || !idx || !holiday::paints(key, w, h, bits)) {
-        return px;
+    std::lock_guard lock(g_m);
+    Replacement image;
+    if (!turned_off()) {
+        index_locked();
+        image = Lookup_Pack(key, w, h, bits, idx, palette, toon);
     }
-    // In season, snow and the like go over whichever it is, the pack's or the game's (null).
-    uint64_t painted = ((px ? *id : key ^ hash_palette(palette, 256)) ^ 0x484F4C49444159ull) * 0x9e3779b97f4a7c15ull;
-    if (auto m = g_made.find(painted); m != g_made.end()) {
-        g_lru.splice(g_lru.begin(), g_lru, m->second);
-        if (!px) *scale = static_cast<int>(std::lround(std::sqrt(static_cast<double>(m->second->px->size()) / (static_cast<double>(w) * h))));
-        *id = painted;
-        return m->second->px;
+    if (image.Pending || !idx || !holiday::paints(key, w, h, bits)) {
+        return image;
     }
-    std::shared_ptr<std::vector<uint32_t>> v;
-    if (std::vector<uint8_t> png; !px && holiday::prop_png(key, &png)) {
-        auto img = std::make_shared<Image>();
+
+    const auto base = image.Pixels ? image.Id : key ^ texdump::Palette_Key(palette, 1 << bits);
+    Replacement painted;
+    painted.Id = (base ^ 0x484F4C49444159ull) * 0x9e3779b97f4a7c15ull;
+    painted.Surface = image.Surface;
+    painted.IgnoresPalette = image.IgnoresPalette;
+    if (Cached(painted)) {
+        return painted;
+    }
+    if (std::vector<uint8_t> png; !image.Pixels && holiday::prop_png(key, &png)) {
+        auto source = std::make_shared<Image>();
         std::string why;
-        if (!decode_png(png, img.get(), &why) || img->indexed || img->w % w || img->w / w != img->h / h || img->h % h) {
+        if (!Decode_Texture(*source, png.data(), png.size(), why) || source->Indexed() || source->Width % w || source->Width / w != source->Height / h || source->Height % h) {
             ps2_log("[holiday] a decoration's texture doesn't decode (%s): its small one is drawn", why.c_str());
-            return nullptr;
+            return {};
         }
-        flip_rows(img->rgba.data(), img->w, img->h);
-        holiday::corrupt(key, img->rgba, img->w, img->h, w, h, idx, palette);
-        *scale = static_cast<int>(img->w / w);
-        v = std::shared_ptr<std::vector<uint32_t>>(img, &img->rgba);
+        flip_rows(source->Pixels.data(), source->Width, source->Height);
+        holiday::corrupt(key, source->Pixels, source->Width, source->Height, w, h, idx, palette);
+        painted.Scale = static_cast<int>(source->Width / w);
+        painted.Pixels = { source, &source->Pixels };
     }
     else {
-        v = holiday::paint(key, w, h, idx, palette, px.get(), scale);
+        painted.Scale = image.Scale;
+        painted.Pixels = holiday::paint(key, w, h, idx, palette, image.Pixels.get(), &painted.Scale);
     }
-    if (!v) {
-        return px;
+    if (!painted.Pixels) {
+        return image;
     }
-    *id = painted;
-    return remember_locked(painted, v, v->size() * 4);
+    Remember(painted);
+    return painted;
 }
 
 } // namespace gs::texrep

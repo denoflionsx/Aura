@@ -1,4 +1,5 @@
 #include "source/fobject.h"
+#include "pc_vk_render.h"
 #include "libvu0.h"
 #include "math.h"
 #include "source/field.h"
@@ -6,75 +7,20 @@
 #include "system/libcc3d.h"
 #include "system/libccs.h"
 #include "system/libccs2.h"
-#include "system/syslayer.h"
-#include "system/system.h"
 
 namespace {
 
-struct FieldObjectDrawScratch {
-    sceVu0FMATRIX local_world;
-    ccDrawModelParam param;
-};
-
-struct FieldCoverDrawScratch {
-    sceVu0FMATRIX local_world;
-    ccDrawModelParam param;
-    float t;
-};
+// Field objects sit on a half-chip grid. Cancel player-relative roundoff before transforming the mesh.
+float Field_Object_Position(float* position, float* local, float* world)
+{
+    ccTransPosW2P(local, world);
+    ccTransPosP2W(position, local);
+    position[0] = roundf(position[0]);
+    position[1] = roundf(position[1]);
+    return sqrt(local[0] * local[0] + local[1] * local[1]);
+}
 
 } // namespace
-
-inline float FadeValue(float l)
-{
-    float t;
-
-    if (l < 6700.0f) {
-        t = 1.0f;
-    }
-    else {
-        t = 7200.0f - l;
-        t /= 500.0f;
-    }
-
-    return t;
-}
-
-inline void SetFade(ccCoord* c, float l)
-{
-    c->localtp = FadeValue(l);
-}
-
-inline float FadeValue2(float l)
-{
-    float t;
-
-    if (l < 8600.0f) {
-        t = 1.0f;
-    }
-    else {
-        t = 9600.0f - l;
-        t /= 1000.0f;
-    }
-
-    return t;
-}
-
-inline void SetFade2(ccCoord* c, float l)
-{
-    c->localtp = FadeValue2(l);
-}
-
-inline void SetDrawParam(ccDrawModelParam* p, float (*lw)[4], float t)
-{
-    p->modifier = 0;
-    p->local_world = (float (*)[4][4])lw;
-    p->layer = ccLayer::active;
-    p->view = p->layer->view;
-    p->env = ccDrawEnv::active;
-    p->transparency = t;
-    p->tex1 = *(ulong*)&p->env->tex1;
-    p->prim = 0x2C;
-}
 
 FOBJECT::FOBJECT()
 {
@@ -124,16 +70,14 @@ void FOBJECT::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs, 
 
 void FOBJECT::Draw(float*)
 {
-    float len;
-    sceVu0FVECTOR lp;
-    ccTransPosW2P(lp, wp);
-    ccTransPosP2W(pos, lp);
-
-    len = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
+    sceVu0FVECTOR local;
+    const float fade = FIELD::Draw_Fade(Field_Object_Position(pos, local, wp));
+    if (fade == 0.0f && PC_FieldRadius() > 8) {
+        return;
+    }
 
     if (clump) {
-        // The clump propagates the fade to its drawable objects.
-        clump->SetTransparency(FadeValue(len));
+        clump->SetTransparency(fade);
         clump->SetMatrix_PosRotZYX(pos, rot);
         clump->SetHitMatrix(clump);
         clump->HitEnable();
@@ -141,7 +85,7 @@ void FOBJECT::Draw(float*)
     }
     else {
         anm->AnimateForward();
-        SetFade(anm, len);
+        anm->localtp = fade;
         anm->SetMatrix_PosRotZYX(pos, rot);
         anm->SetHitMatrix();
         anm->HitEnable();
@@ -183,6 +127,8 @@ void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs,
     int j;
     int i;
     flag = 0;
+    this->w = w * FIELD::kChipUnits;
+    this->h = h * FIELD::kChipUnits;
 
     if (anmname) {
         anm = new ccAnm;
@@ -212,20 +158,11 @@ void FOBJECT2::SetPosition2(int x, int y, int w, int h, FIELD* f, ccStream* ccs,
 
 void FOBJECT2::Draw()
 {
-    float x, y, l;
-    sceVu0FVECTOR tmp;
-    FieldObjectDrawScratch* s;
-    sceVu0CopyVector(tmp, wp);
-    ccTransPosW2P(lp, tmp);
-    ccTransPosP2W(tmp, lp);
-
-    disp = 1;
-
-    x = lp[0] * lp[0];
-    y = lp[1] * lp[1];
-    l = sqrt(x + y);
-
-    if (l > 9600.0f) {
+    sceVu0FVECTOR position;
+    const float distance = Field_Object_Position(position, lp, wp);
+    const bool expanded = PC_FieldRadius() > 8;
+    const float fade = expanded ? FIELD::Draw_Fade(distance) : fminf(1.0f, (9600.0f - distance) / 1000.0f);
+    if (expanded ? fade <= 0.0f : distance > 9600.0f) {
         if (clump) {
             clump->HitDisable();
         }
@@ -233,40 +170,27 @@ void FOBJECT2::Draw()
         return;
     }
 
-    pos[0] = tmp[0];
-    pos[1] = tmp[1];
-    pos[2] = tmp[2];
+    disp = 1;
+    sceVu0CopyVector(pos, position);
     pos[3] = 1.0f;
     rot[3] = 1.0f;
-
-    if (clump || anm) {
-        if (anm) {
-            anm->AnimateForward();
-            SetFade2(anm, l);
-            anm->SetMatrix_PosRotZYX(pos, rot);
-            anm->HitEnable();
-            anm->SetHitMatrix();
-            anm->Draw();
-        }
-        else {
-            clump->SetTransparency(FadeValue2(l));
-            clump->SetMatrix_PosRotZYX(pos, rot);
-            clump->SetHitMatrix(clump);
-            clump->HitEnable();
-            clump->Draw();
-        }
+    if (anm) {
+        anm->AnimateForward();
+        anm->localtp = fade;
+        anm->SetMatrix_PosRotZYX(pos, rot);
+        anm->HitEnable();
+        anm->SetHitMatrix();
+        anm->Draw();
+    }
+    else if (clump) {
+        clump->SetTransparency(fade);
+        clump->SetMatrix_PosRotZYX(pos, rot);
+        clump->SetHitMatrix(clump);
+        clump->HitEnable();
+        clump->Draw();
     }
     else if (model) {
-        s = static_cast<FieldObjectDrawScratch*>(ccSpadAlloc(sizeof(FieldObjectDrawScratch)));
-
-        sceVu0UnitMatrix(s->local_world);
-        sceVu0TransMatrix(s->local_world, s->local_world, pos);
-
-        SetDrawParam(&s->param, s->local_world, 1.0f);
-
-        model->Draw(&s->param);
-
-        ccSpadFree(s);
+        FIELD::Draw_Model(model, pos, expanded ? fade : 1.0f);
     }
 }
 
@@ -329,33 +253,12 @@ void FCOVER::SetPosition(int, int, int t, FIELD*, ccStream* ccs, const char* nam
     pos[2] = z;
 }
 
-void FCOVER::Draw(float* p)
+void FCOVER::Draw(float* position)
 {
-    sceVu0FVECTOR lp;
-    float l;
-    FieldCoverDrawScratch* s;
     if (model) {
-        ccTransPosW2P(lp, p);
-        l = sqrt(lp[0] * lp[0] + lp[1] * lp[1]);
-        if (l <= 7200.0f) {
-            s = static_cast<FieldCoverDrawScratch*>(ccSpadAlloc(sizeof(FieldCoverDrawScratch)));
-
-            sceVu0UnitMatrix(s->local_world);
-            sceVu0TransMatrix(s->local_world, s->local_world, p);
-
-            if (l < 6700.0f) {
-                s->t = 1.0f;
-            }
-            else {
-                s->t = 7200.0f - l;
-                s->t /= 500.0f;
-            }
-
-            SetDrawParam(&s->param, s->local_world, s->t);
-
-            model->Draw(&s->param);
-
-            ccSpadFree(s);
-        }
+        sceVu0FVECTOR local;
+        ccTransPosW2P(local, position);
+        const float distance = sqrt(local[0] * local[0] + local[1] * local[1]);
+        FIELD::Draw_Model(model, position, FIELD::Draw_Fade(distance));
     }
 }

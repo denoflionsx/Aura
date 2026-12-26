@@ -1,8 +1,4 @@
-// Full-res post-processing effects (Slang):
-// - Radial / transform feedback blur (SetReflex / ccBufferSampling type 0)
-// - Raster scanline noise (ccRasterNoize)
-// - Color inversion (ccBufferReverce)
-#include "bindings.slang"
+#include "fullscreen.slang"
 
 struct PostPush {
     float4 color;      // rgba tint / alpha
@@ -13,20 +9,24 @@ struct PostPush {
 PUSH_CONSTANTS ConstantBuffer<PostPush> pc;
 TEXTURE_0(0) Sampler2D uSceneColor;
 
-struct VSOut {
-    float4 pos : SV_Position;
-    float2 uv  : TEXCOORD0;
-};
+#ifdef IMOQ_WGSL
+static const uint kPostHdr = 0u;
+#else
+[[vk::constant_id(0)]] const uint kPostHdr = 0u;
+#endif
 
-[shader("vertex")]
-VSOut vs_main(uint vid : SV_VertexID)
+#ifndef IMOQ_WGSL
+[shader("fragment")]
+float4 fs_restore(VSOut input) : SV_Target0
 {
-    VSOut o;
-    float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
-    o.pos = float4(p, 0.0, 1.0);
-    o.uv  = p * 0.5 + 0.5;
-    FLIP_CLIP_Y(o.pos);
-    return o;
+    return uSceneColor.Sample(input.uv);
+}
+#endif
+
+[shader("fragment")]
+float4 fs_shadow() : SV_Target0
+{
+    return pc.color;
 }
 
 [shader("fragment")]
@@ -38,8 +38,17 @@ float4 fs_reflex(VSOut input) : SV_Target0
     float c = pc.params1.y;
     float2 rot = float2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
     float2 sampleUV = saturate(rot + pc.params0.xy - pc.params1.zw);
-    float3 col = uSceneColor.Sample(sampleUV).rgb * pc.color.rgb * 2.0;
-    return float4(saturate(col), saturate(pc.color.a));
+    float3 tex_col = uSceneColor.Sample(sampleUV).rgb;
+    float3 tint = pc.color.rgb * 2.0;
+#ifndef IMOQ_WGSL
+    if (kPostHdr == 1u) {
+        return float4(Srgb_To_Hdr_Surface(saturate(tex_col * tint)), saturate(pc.color.a));
+    }
+    if (kPostHdr == 2u) {
+        return float4(max(tex_col * Srgb_To_Linear(saturate(tint)), float3(0.0, 0.0, 0.0)), saturate(pc.color.a));
+    }
+#endif
+    return float4(saturate(tex_col * tint), saturate(pc.color.a));
 }
 
 float hash12(float2 p)

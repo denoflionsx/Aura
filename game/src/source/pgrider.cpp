@@ -1201,106 +1201,36 @@ void ccPucciguso::CameraPosSet()
     cameraSet();
 }
 
-void ccPucciguso::PawSmoke(float d, int mask)
+void ccPucciguso::PawSmoke(float angle, int mask)
 {
-    int c;
-    int li;
-    int ha;
-    float sc;
-    ccObj* op;
-    sceVu0FVECTOR p;
-    sceVu0FVECTOR s;
-    sceVu0FVECTOR hp;
-    sceVu0FMATRIX m;
+    static constexpr const char* legs[] = { "OBJ_t0 fl leg2", "OBJ_t0 fr leg2", "OBJ_t0 rl leg2", "OBJ_t0 rr leg2" };
+    sceVu0FVECTOR position;
+    sceVu0FVECTOR velocity;
+    sceVu0FMATRIX rotation;
+    sceVu0UnitMatrix(rotation);
+    sceVu0RotMatrixZ(rotation, rotation, angle);
 
-    sceVu0UnitMatrix(m);
-    sceVu0RotMatrixZ(m, m, d);
-    if (mask & 1) {
-        op = (ccObj*)clumpPG->GetObjAdrsF("OBJ_t0 fl leg2", 0, 0);
-        op->UpdateLWMatrix();
-        sceVu0CopyVector(p, op->lwMatrix[3]);
-        p[3] = 1.0f;
-        ZERO_VECTOR(s);
-        s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-        sceVu0ApplyMatrix(s, m, s);
-        sc = 3.0f;
-        li = 35;
+    // All selected legs advance the random sequence. Only the last emits smoke.
+    int life = 0;
+    for (int index = 0; index < std::ssize(legs); ++index) {
+        if (mask & (1 << index)) {
+            auto* leg = clumpPG->GetObjAdrsF(legs[index], 0, nullptr);
+            leg->UpdateLWMatrix();
+            sceVu0CopyVector(position, leg->lwMatrix[3]);
+            position[3] = 1.0f;
+            ZERO_VECTOR(velocity);
+            velocity[1] = 0.1f * (0.075f * -speed * (10 - rand() % 5));
+            sceVu0ApplyMatrix(velocity, rotation, velocity);
+            life = index < 2 ? 35 : 37;
+        }
     }
-
-    if (mask & 2) {
-        op = (ccObj*)clumpPG->GetObjAdrsF("OBJ_t0 fr leg2", 0, 0);
-        op->UpdateLWMatrix();
-        sceVu0CopyVector(p, op->lwMatrix[3]);
-        p[3] = 1.0f;
-        ZERO_VECTOR(s);
-        s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-        sceVu0ApplyMatrix(s, m, s);
-        sc = 3.0f;
-        li = 35;
+    if (life) {
+        Foot_Smoke(position, angle, speed, velocity, life);
     }
-
-    if (mask & 4) {
-        op = (ccObj*)clumpPG->GetObjAdrsF("OBJ_t0 rl leg2", 0, 0);
-        op->UpdateLWMatrix();
-        sceVu0CopyVector(p, op->lwMatrix[3]);
-        p[3] = 1.0f;
-        ZERO_VECTOR(s);
-        s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-        sceVu0ApplyMatrix(s, m, s);
-        sc = 3.0f;
-        li = 37;
-    }
-
-    if (mask & 8) {
-        op = (ccObj*)clumpPG->GetObjAdrsF("OBJ_t0 rr leg2", 0, 0);
-        op->UpdateLWMatrix();
-        sceVu0CopyVector(p, op->lwMatrix[3]);
-        p[3] = 1.0f;
-        ZERO_VECTOR(s);
-        s[1] = 0.1f * (0.075f * (-1.0f * speed) * (10 - rand() % 5));
-        sceVu0ApplyMatrix(s, m, s);
-        sc = 3.0f;
-        li = 37;
-    }
-
-    sceVu0CopyVector(hp, p);
-    ccLandHitCheck(hp, 0x20000000);
-    ha = checkHitResultAttlibute() & 0xF0F0F0;
-    switch (ha) {
-    case 0x606060:
-    case 0x505050:
-    case 0x404040:
-    case 0xE0E0E0:
-    case 0xD0D0D0:
-    case 0xC0C0C0:
-    case 0x90B0C0:
-    case 0x7090A0:
-    case 0x507080:
-    case 0x405060:
-    case 0x304050:
-        c = 4;
-        break;
-    case 0x8080F0:
-    case 0x70C0E0:
-    case 0x60B0D0:
-    case 0xC0D000:
-    case 0xB0C000:
-        return;
-    default:
-        c = 0x85;
-        break;
-    }
-
-    effSmoke(p, s, sc, li, c, 0x200, 0x20);
 }
 
 void ccPucciguso::DrawPG()
 {
-    float rate;
-    int near;
-    sceVu0FVECTOR amb;
-    sceVu0FVECTOR ambs;
-
     worldman->SetActiveLayer(5);
     if (affectColorRate) {
         affectColorRate += affectColorCnt;
@@ -1312,59 +1242,10 @@ void ccPucciguso::DrawPG()
         ccDrawEnv::active->SetFogBlend(affectColorRate, affectColor);
     }
 
-    near = 0;
     if (activeCamPtr->type == 1) {
         setTransparency = 1.0f;
-        transparency = 1.0f;
     }
-
-    if (transDist != 0) {
-        if (game->area == 0) {
-            rate = ccGetCameraTransparency(pos, base->width, base->height, 4000.0f, 400.0f, near);
-        }
-        else {
-            rate = ccGetCameraTransparency(pos, base->width, base->height, 7000.0f, 600.0f, near);
-        }
-
-        if (activeCamPtr->type == 1) {
-            rate = 1.0f;
-        }
-
-        transparency = setTransparency * rate;
-        if (near) {
-            (ccDrawEnv::active)->SetShadowAlpha(setTransparency);
-        }
-        else {
-            (ccDrawEnv::active)->SetShadowAlpha(transparency);
-        }
-    }
-    else {
-        transparency = setTransparency;
-        (ccDrawEnv::active)->SetShadowAlpha(setTransparency);
-    }
-
-    anmPG->localtp = transparency;
-    if (transparency >= 0.05f || near) {
-        ccDrawEnv::active->shadowLength = base->height + 2.0f * base->height;
-        if (hitAttribute & 0x40000) {
-            ccDrawEnv::active->GetAmbient(amb);
-            ambs[0] = amb[0] / 2.0f;
-            ambs[1] = amb[1] / 2.0f;
-            ambs[2] = amb[2] / 2.0f;
-            ccDrawEnv::active->SetAmbient(ambs);
-            worldman->SleepDistantLight();
-            anmPG->Draw();
-            worldman->AwakeDistantLight();
-            ccDrawEnv::active->SetAmbient(amb);
-        }
-        else {
-            anmPG->Draw();
-        }
-    }
-
-    (ccDrawEnv::active)->ResetShadowAlpha(0x80);
-    ccDrawEnv::active->ResetFogBlend();
-    worldman->SetActiveLayer(0);
+    Draw_Model(anmPG, transDist && activeCamPtr->type != 1, 0.5f);
 }
 
 void ccPucciguso::OpenChatMsg()

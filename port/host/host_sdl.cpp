@@ -269,9 +269,7 @@ bool init(const Options& options)
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
         | (options.fullscreen ? SDL_WINDOW_FULLSCREEN : 0) | (use_vk ? SDL_WINDOW_VULKAN : 0);
 
-    int sc = std::max(1, options.scale);
-    int win_w = (sc > 2) ? ((ps2::widescreen() ? 796 : 640) * sc) : (ps2::widescreen() ? 1280 : 640 * sc);
-    int win_h = (sc > 2) ? (448 * sc) : (ps2::widescreen() ? 720 : 448 * sc);
+    const auto [win_w, win_h] = Window_Size(std::max(1, options.scale), ps2::widescreen());
 
     g_title = g_title_shown = options.title;
     g_fullscreen = options.fullscreen;
@@ -294,6 +292,7 @@ bool init(const Options& options)
         if (g_vk->init(g_window, static_cast<uint32_t>(std::max(1, pw)), static_cast<uint32_t>(std::max(1, ph)))) {
             render::set_vk_active(true);
             overlay::init_vulkan(g_window, g_vk.get());
+            g_vk->ShaderProgress = overlay::shader_progress;
             ps2_log("[host] presenting through Native Vulkan Renderer");
         } else {
             ps2_log("[host] Native Vulkan init failed; falling back to SDL Renderer");
@@ -480,8 +479,9 @@ bool render_vk_frame(const RenderSettings& s, std::chrono::steady_clock::time_po
     overlay::frame();
     long shot_id = 0;
     if (screenshot_due(shot_id)) g_vk->request_screenshot("screenshot" + std::to_string(shot_id) + ".bmp");
-    if (g_vk->render_scene(static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), pair, alpha,
-            ps2::fixed_aspect_now(), 4.0f / 3.0f, [](VkCommandBuffer c) { overlay::render_vulkan(c); })) {
+    const bool hold = render::picture_held() && !overlay::wants_pointer() && !overlay::Controller_Menu();
+    if ((hold && g_vk->Keep_Picture(*pair.curr)) ||
+        g_vk->render_scene(static_cast<uint32_t>(pw), static_cast<uint32_t>(ph), pair, alpha, ps2::fixed_aspect_now(), 4.0f / 3.0f, overlay::render_vulkan)) {
         g_frame++;
     }
     auto dur = std::min<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - now, std::chrono::milliseconds(16));

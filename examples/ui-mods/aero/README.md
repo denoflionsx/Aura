@@ -1,10 +1,10 @@
 # Aero
 
-Requires Aura mod level 5. Add `aero.zip` under **Game → Mods**, enable Aero and restart. To load the source directly, point `IMOQ_UI_MOD` at this folder.
+Requires Aura mod level 6. Add `aero.zip` under **Game → Mods**, enable Aero and restart. To load the source directly, point `IMOQ_UI_MOD` at this folder.
 
 ## Controls
 
-The game's Personal button opens the regular menu. **Live Personal** keeps the world running. Move with the left stick or WASD. The right stick controls the camera when the focused description fits.
+Open **Options → Aura Settings** from either Personal menu. The game's Personal button opens the regular menu. **Live Personal** keeps the world running. Move with the left stick or WASD. The right stick controls the camera when the focused description fits.
 
 | Action | Keyboard and mouse | Controller |
 | --- | --- | --- |

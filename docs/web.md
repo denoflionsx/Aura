@@ -57,7 +57,7 @@ IMOQ_MEMCARD=/path/to/memcard node build/web-node/imoq.js --base /path/to/base.z
 - With a stored or selected `base.zip`, use **Add language discs** on the start
   page and select all four ISOs for each additional region. Start the game to
   import their text and artwork. The browser keeps them in IndexedDB for future
-  launches. Switch languages under **PC Settings → Game → Language**.
+  launches. Switch languages under **Aura Settings → Game → Language**.
 - Saves and `imoq.ini` stay in IndexedDB. Import a memory card folder, a single
   save folder, or a ZIP containing either. Use **Download saves** to export
   the card. You can extract the ZIP into the native client's `memcard` folder.
@@ -84,7 +84,7 @@ IMOQ_MEMCARD=/path/to/memcard node build/web-node/imoq.js --base /path/to/base.z
 
 ## Mods
 
-Select the native game's `mods` folder and enable mods under **PC Settings →
+Select the native game's `mods` folder and enable mods under **Aura Settings →
 Data → Mods**. Supported browsers remember the folder handle and may ask
 again for permission. The original folder remains read-only. Mod order and
 the unpacked ZIP cache stay in browser storage.
@@ -120,5 +120,5 @@ test saves.
 - wasm32 uses 32-bit host pointers. Guest DMA addresses still have a 28-bit
   limit. Emscripten fibers switch with Asyncify and require 16-byte aligned
   stacks. WebAssembly checks callback signatures at runtime.
-- IDBFS saves are flushed periodically. Restarting from PC Settings writes
+- IDBFS saves are flushed periodically. Restarting from Aura Settings writes
   saves, stops the worker, and starts a replacement worker with a new canvas.

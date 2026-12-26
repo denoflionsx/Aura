@@ -1,13 +1,13 @@
 # Aura on Android
 
-An early version: the same game as on a computer, as an app. It needs Android 10, a 64-bit ARM phone with
-Vulkan 1.1. Play with the on-screen controls or a controller (Bluetooth or USB).
+Aura requires Android 10 or newer, a 64-bit ARM device and Vulkan 1.0 or newer.
+Play with the on-screen controls or a controller (Bluetooth or USB).
 
 ## Touch controls
 
 - Left thumb: the stick appears where it lands. The D-pad is beside it, and takes its place in menus.
 - Right thumb: the PS2 buttons. Drag anywhere else to turn the camera, pinch to zoom.
-- With **PC Settings → Game → Auto-attack** on, an **AUTO** button turns the attacking on and off.
+- With **Aura Settings → Game → Auto-attack** on, an **AUTO** button turns the attacking on and off.
 - In menus: tap a row to choose it, drag to scroll.
 - The button at the top centre, or Android's Back, opens Aura's menu. Tap beside it to close it.
 - Using a controller hides the controls; a touch brings them back.
@@ -129,7 +129,7 @@ Choose the four disc images from one region (US, PAL, JP or KR) in Android's fil
 Select them together or one by one from the phone or a USB drive. Allow 7.5 GB of free space
 in addition to the images. Keep Aura open during setup. Afterward you can remove the images.
 
-Under **PC Settings → Game**, choose **Language** to switch languages or
+Under **Aura Settings → Game**, choose **Language** to switch languages or
 **Language discs** to import another region's text and artwork on the next start.
 You can also switch languages from **☰ → Game → Language**.
 
@@ -170,7 +170,9 @@ configure with the NDK's toolchain file, `-DIMOQ_HOST=headless -DIMOQ_FFMPEG=OFF
 - The game's memory has to be below 2 GiB, and the Java runtime has its own blocks there (a Galaxy S21's
   from 32 to 544 MiB). If no room is left, logcat shows what has it.
 - The window's surface goes while the app is in the background, and the game waits.
-- The shaders are SPIR-V 1.3, for Vulkan 1.1. Anti-aliasing needs 1.2.
+- Modern lighting depends on GPU limits and image formats. Devices without FP16 or subgroup
+  operations use FP32 shaders. MSAA needs Vulkan 1.2 or Vulkan 1.1 with `VK_KHR_create_renderpass2`
+  and `VK_KHR_depth_stencil_resolve`.
 - paraLLEl-GS isn't built.
 - Files from the picker have addresses (`content://...`), not paths: `ps2::open_file` opens both, through
   the activity. Android may take the right to read one away later: then it's as if the file was gone.

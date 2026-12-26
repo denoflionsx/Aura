@@ -184,9 +184,7 @@ void Press_Buttons(unsigned bits)
     }
 }
 
-// Only tutorial steps pass a button through to the hidden game menu: the one the step waits for, and
-// OK while it talks (its words go on). A mod's window that takes the pad there (input.navigate) has
-// OK for the row or button it's on instead.
+// Aura handles Back. Tutorial windows own OK except while the lesson is speaking.
 uint16_t Menu_Press(uint16_t down)
 {
     if (!down) {
@@ -199,6 +197,9 @@ uint16_t Menu_Press(uint16_t down)
     }
     const uint16_t cancel = wire_bits(state.pad_assign[6]);
     if ((down & cancel) && !navigation_cancel()) {
+        if (state.menu_type == IMOQ_MENU_AURA) {
+            return down & cancel;
+        }
         menu_close_request();
     }
     if (state.menu_type < 75 || state.menu_type > 85) {
@@ -662,9 +663,11 @@ void navigation_frame()
     ImGuiIO& io = ImGui::GetIO();
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    const bool popup = editor_open() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
     const uint16_t buttons = popup ? sHeld : sNavigationButtons;
-    const uint16_t confirm = wire_bits(g_state_p->pad_assign[5]);
+    const uint16_t confirm = g_state_p->pad_assign[5] ? wire_bits(g_state_p->pad_assign[5]) : ps2::PAD_CROSS;
+    const uint16_t cancel = g_state_p->pad_assign[6] ? wire_bits(g_state_p->pad_assign[6]) : ps2::PAD_CIRCLE;
+    const bool layout = layout_mode();
     // ImGui checks activation before restoring the navigation cursor after a mouse click.
     if (!popup && (buttons & confirm)) {
         ImGui::SetNavCursorVisible(true);
@@ -673,7 +676,11 @@ void navigation_frame()
         uint16_t button = 0;
         switch (key) {
         case ImGuiKey_GamepadFaceDown: button = confirm; break;
-        case ImGuiKey_GamepadFaceRight: button = popup ? wire_bits(g_state_p->pad_assign[6]) : 0; break;
+        case ImGuiKey_GamepadFaceRight: button = popup ? cancel : 0; break;
+        case ImGuiKey_GamepadStart: button = layout ? ps2::PAD_START : 0; break;
+        case ImGuiKey_GamepadFaceUp: button = layout ? ps2::PAD_TRIANGLE : 0; break;
+        case ImGuiKey_GamepadL2: button = layout ? ps2::PAD_L2 : 0; break;
+        case ImGuiKey_GamepadR2: button = layout ? ps2::PAD_R2 : 0; break;
         case ImGuiKey_GamepadL1: button = ps2::PAD_L1; break;
         case ImGuiKey_GamepadR1: button = ps2::PAD_R1; break;
         case ImGuiKey_GamepadR3: button = ps2::PAD_R3; break;

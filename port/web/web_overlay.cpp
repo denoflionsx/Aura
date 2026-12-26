@@ -3,6 +3,7 @@
 // web_overlay.h and docs/web.md.
 #include "web/web_overlay.h"
 
+#include "host/aura.h"
 #include "host/config_file.h"
 #include "host/debug_overlay.h"
 #include "include/pc_loc.h"
@@ -158,6 +159,7 @@ void apply_scale(float pixel_ratio)
     ImFontConfig cfg;
     cfg.SizePixels = std::round(13.0f * total);
     cfg.OversampleH = cfg.OversampleV = 2;
+    ImGui::GetStyle().FontSizeBase = cfg.SizePixels;
     if (cfg.SizePixels >= 15.0f) {
         io.Fonts->AddFontDefaultVector(&cfg);
     }
@@ -187,7 +189,7 @@ void draw_notice()
 }
 
 // The ` window: the UI mods' scripts, as the native overlay's Mods window shows them (the mods
-// themselves are turned on and off in PC Settings).
+// themselves are turned on and off in Aura Settings).
 void draw_menu()
 {
     using host::overlay::px;
@@ -209,7 +211,8 @@ void draw_menu()
     ImGui::SameLine();
     ImGui::TextDisabled("(Ctrl+F6)");
     if (ui.empty()) {
-        ImGui::TextWrapped("%s", TR("overlay.no_mod_thats_on_has_a_2", "No mod that's on has a ui/ folder of .lua files. Choose a mods folder on the start page, and turn mods on in PC Settings (Data, Mods)."));
+        ImGui::TextWrapped("%s", TR("overlay.no_mod_thats_on_has_a_2",
+            "No mod that's on has a ui/ folder of .lua files. Choose a mods folder on the start page, and turn mods on in Aura Settings (Data, Mods)."));
     }
     for (const host::ui_mods::Status& st : ui) {
         ImGui::Text(st.running ? TR("overlay.s_d_files_running", "%s: %d files, running") : TR("overlay.s_d_files_stopped_by_an", "%s: %d files, stopped by an error"), st.mod.c_str(), st.files);
@@ -261,6 +264,7 @@ void init()
     ImGui::StyleColorsDark();
     g_base_style = ImGui::GetStyle();
     g_last = Clock::now();
+    host::aura::Enable();
     g_ready = true;
 }
 
@@ -383,7 +387,7 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     // The popup owns Cancel through release, even after closing.
-    const bool popup = g_ready && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    const bool popup = g_ready && (host::ui_mods::editor_open() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
     static uint16_t captured;
     captured = popup ? pad.buttons : captured & pad.buttons;
     pad.buttons &= ~captured;
@@ -431,7 +435,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     bool mods_on = host::ui_mods::active();
     ImGuiIO& io = ImGui::GetIO();
     g_typing = ps2::text::wanted() && !host::ui_mods::menu_takes_pad();
-    if (!mods_on && !g_menu && !notice && !toasts && !auto_marker) {
+    if (!host::aura::Needs_Frame() && !mods_on && !g_menu && !notice && !toasts && !auto_marker) {
         drop_copy();
         g_want_mouse = false;
         io.ClearInputKeys();
@@ -444,7 +448,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     g_last = now;
     io.DisplaySize = ImVec2(static_cast<float>(canvas_w), static_cast<float>(canvas_h));
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-    if (!g_menu && (host::ui_mods::live_navigation() || host::ui_mods::menu_takes_pad())) {
+    if (!g_menu && (host::ui_mods::live_navigation() || host::ui_mods::menu_takes_pad() || host::ui_mods::editor_open())) {
         host::ui_mods::navigation_frame();
     }
     else {
@@ -452,6 +456,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
     }
     ImGui::NewFrame();
+    host::aura::Pump(host::aura::Interface);
     if (mods_on) {
         host::ui_mods::frame(); // (first: the mods' parts are under the window)
     }
@@ -597,9 +602,9 @@ bool screen_up()
 }
 unsigned fonts_generation() { return g_fonts_gen; }
 
-unsigned long long make_texture(const unsigned int* rgba, int w, int h)
+unsigned long long make_texture(int w, int h, const TextureWriter& write)
 {
-    if (!rgba || w <= 0 || h <= 0) {
+    if (w <= 0 || h <= 0) {
         return 0;
     }
     // (called inside the frame: the lock is the frame's, held by this thread)
@@ -607,7 +612,8 @@ unsigned long long make_texture(const unsigned int* rgba, int w, int h)
     t.id = kTexTag | g_next_texture++;
     t.w = w;
     t.h = h;
-    t.rgba.assign(rgba, rgba + static_cast<size_t>(w) * h);
+    t.rgba.resize(static_cast<size_t>(w) * h);
+    write(t.rgba.data());
     g_new_textures.push_back(std::move(t));
     return g_new_textures.back().id;
 }

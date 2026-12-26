@@ -329,7 +329,7 @@ void run()
             else if (kind == kFrame && !ready) {
                 ready = true;
                 if (!said) {
-                    ps2_log("[discord] showing the player's status (PC Settings, Game, Discord status)");
+                    ps2_log("[discord] showing the player's status (Aura Settings, Game, Discord status)");
                     said = true;
                 }
             }

@@ -49,10 +49,15 @@ local function draw(d)
   local narration, notice = d.kind == "narration", d.kind == "notice"
   local s = math.min(A.k(title) * 1.3, game.screen.w / 752, game.screen.h / 310)
   local header = d.speaker or notice and "Notice"
-  local rows = math.max(#d.full, notice and 1 or 3)
-  local width, height = 664 * s, (49 + rows * 28) * s
-  local x, y = A.at(0.5, notice and 0.44 or 0.955)
-  ui.set_next_window_pos(x, y, "always", 0.5, notice and 0.5 or 1)
+  -- The tutorial puts instructions below the list and confirmations over it.
+  local below = notice and game.tutorial and d.y and d.y > game.screen.y + game.screen.h / 2
+  local centered = notice and not below
+  local rows = math.max(#d.full, centered and 1 or 3)
+  local units = 49 + rows * 28
+  if below then s = math.min(s, d.h / units) end
+  local width, height = 664 * s, units * s
+  local x, y = A.at(0.5, centered and 0.44 or 0.955)
+  ui.set_next_window_pos(x, below and d.y + d.h or y, "always", 0.5, centered and 0.5 or 1)
   ui.set_next_window_size(width, height, "always")
   local opts = { no_title = true, no_saved = true, no_scroll = true, no_resize = true, no_inputs = d.closing }
   if A.begin(title, opts, { scale = s, panel = false, fade = d.opacity }) then
@@ -100,10 +105,10 @@ on("frame", function()
   local covered = m and A.replaced[m.id]
   -- Registration starts with dialogue on the desktop. Leave its menu help in place.
   local desktop = game.mode == "desktop" and (not d or d.kind ~= "notice")
-  local enabled = settings.dialogue and (game.mode == "world" or desktop) and not A.interactions.original and not (m and m.id == "tutorial")
+  local enabled = settings.dialogue and (game.mode == "world" or desktop) and not A.interactions.original
   if enabled and game.mode == "world" then
     hud.hide("speech_bubbles")
-    if game.bubbles and #game.bubbles > 0 then bubbles() end
+    if not A.aura_open and game.bubbles and #game.bubbles > 0 then bubbles() end
   else
     hud.show("speech_bubbles")
   end

@@ -977,6 +977,7 @@ local function own_personal()
       local leave = (kind == "field" or kind == "dungeon") and { "gate_out", "Gate Out" }
         or (kind == "town" and { "log_out", "Log Out" }) or nil
       local m = api()
+      if m and m.can("aura_settings") and ui.selectable("Aura Settings") then act("aura_settings") end
       if leave and not (m and m.can(leave[1])) then leave = nil end
       if leave then
         ui.spacing(); ui.separator()

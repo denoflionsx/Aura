@@ -8,9 +8,13 @@
 namespace vk {
 
 #ifdef __ANDROID__
+constexpr VkFormat kPreferredFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr bool kRemakeSuboptimal = false; // (every frame is, while the system turns the picture)
+constexpr bool kPreferMailbox = false; // Pace to the display to save power.
 #else
+constexpr VkFormat kPreferredFormat = VK_FORMAT_B8G8R8A8_UNORM;
 constexpr bool kRemakeSuboptimal = true;
+constexpr bool kPreferMailbox = true;
 #endif
 
 Swapchain::~Swapchain() { shutdown(); }
@@ -79,33 +83,48 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
                        std::clamp(height, caps.minImageExtent.height, caps.maxImageExtent.height) };
     if (!extent_.width || !extent_.height) return false;
 
-    uint32_t fc = 0, mc = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surf, &fc, nullptr);
-    std::vector<VkSurfaceFormatKHR> fmts(fc);
-    vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surf, &fc, fmts.data());
-    VkSurfaceFormatKHR chosen = fmts[0];
-#ifdef __ANDROID__
-    constexpr VkFormat kWanted = VK_FORMAT_R8G8B8A8_UNORM;
-#else
-    constexpr VkFormat kWanted = VK_FORMAT_B8G8R8A8_UNORM;
-#endif
-    for (const auto& f : fmts) {
-        if (f.format == kWanted && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { chosen = f; break; }
+    const auto enumerate = [](auto query, auto device, auto handle, auto& values) {
+        uint32_t count = 0;
+        if (query(device, handle, &count, nullptr) != VK_SUCCESS || !count) {
+            return false;
+        }
+        values.resize(count);
+        if (query(device, handle, &count, values.data()) != VK_SUCCESS) {
+            return false;
+        }
+        values.resize(count);
+        return count != 0;
+    };
+    std::vector<VkSurfaceFormatKHR> formats;
+    if (!enumerate(vkGetPhysicalDeviceSurfaceFormatsKHR, pd, surf, formats)) {
+        return false;
     }
-    bool format_changed = (!render_pass_ || chosen.format != format_);
-    format_ = chosen.format; color_space_ = chosen.colorSpace;
-
-    vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &mc, nullptr);
-    std::vector<VkPresentModeKHR> modes(mc);
-    vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surf, &mc, modes.data());
-    auto has_mode = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
+    VkSurfaceFormatKHR chosen = formats.front();
+    if (chosen.format == VK_FORMAT_UNDEFINED) {
+        chosen.format = kPreferredFormat;
+    }
+    for (const auto& format : formats) {
+        if (format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && (format.format == VK_FORMAT_B8G8R8A8_UNORM || format.format == VK_FORMAT_R8G8B8A8_UNORM)) {
+            chosen = format;
+            if (format.format == kPreferredFormat) {
+                break;
+            }
+        }
+    }
     vsync_ = vsync;
-    // Prefer MAILBOX for VSync: tear-free without blocking the 60 Hz EE vblank loop.
-    present_mode_ = vsync
-        ? (has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR
-           : has_mode(VK_PRESENT_MODE_FIFO_RELAXED_KHR) ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR)
-        : (has_mode(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR
-           : has_mode(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR);
+    present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
+    std::vector<VkPresentModeKHR> modes;
+    if ((!vsync || kPreferMailbox) && enumerate(vkGetPhysicalDeviceSurfacePresentModesKHR, pd, surf, modes)) {
+        for (auto mode : modes) {
+            if (!vsync && mode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+                present_mode_ = mode;
+                break;
+            }
+            if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+                present_mode_ = mode;
+            }
+        }
+    }
 
     uint32_t img_count = std::max(caps.minImageCount + 1, 3u);
     if (caps.maxImageCount > 0) img_count = std::min(img_count, caps.maxImageCount);
@@ -116,29 +135,37 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
     VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 #ifdef __ANDROID__
     if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    if (!(caps.supportedCompositeAlpha & alpha)) alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
 #endif
+    for (auto mode : { VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+            VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR }) {
+        if (caps.supportedCompositeAlpha & mode) {
+            alpha = mode;
+            break;
+        }
+    }
 
-    VkSwapchainKHR old_sc = swapchain_, new_sc = VK_NULL_HANDLE;
-    VkSwapchainCreateInfoKHR sci { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, nullptr, 0, surf, img_count, format_, color_space_,
+    VkSwapchainKHR new_sc = VK_NULL_HANDLE;
+    VkSwapchainCreateInfoKHR sci { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, nullptr, 0, surf, img_count, chosen.format, chosen.colorSpace,
         extent_, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (supports_transfer_src_ ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u),
-        VK_SHARING_MODE_EXCLUSIVE, 0, nullptr, transform, alpha, present_mode_, VK_TRUE, old_sc };
+        VK_SHARING_MODE_EXCLUSIVE, 0, nullptr, transform, alpha, present_mode_, VK_TRUE, swapchain_ };
     if (VkResult res = vkCreateSwapchainKHR(dev, &sci, nullptr, &new_sc); res != VK_SUCCESS) {
+        destroy_swapchain_resources(); // The old swapchain is retired even on failure.
         ps2_log("[vk] vkCreateSwapchainKHR failed (%d)", static_cast<int>(res));
         return false;
     }
 
     destroy_swapchain_resources();
     swapchain_ = new_sc;
+    dirty_ = true;
 
-    uint32_t n = 0;
-    vkGetSwapchainImagesKHR(dev, swapchain_, &n, nullptr);
-    images_.resize(n);
-    vkGetSwapchainImagesKHR(dev, swapchain_, &n, images_.data());
-
+    if (!enumerate(vkGetSwapchainImagesKHR, dev, swapchain_, images_)) {
+        return false;
+    }
+    const auto n = static_cast<uint32_t>(images_.size());
     ps2_log("[vk] swapchain %ux%u, %u images (asked for %u), present mode %d", extent_.width, extent_.height, n, img_count, static_cast<int>(present_mode_));
 
-    if (format_changed) {
+    if (!render_pass_ || format_ != chosen.format) {
+        format_ = chosen.format;
         if (render_pass_) { vkDestroyRenderPass(dev, render_pass_, nullptr); render_pass_ = VK_NULL_HANDLE; }
         VkAttachmentDescription col { 0, format_, VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE,
             VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR };
@@ -162,6 +189,7 @@ bool Swapchain::create_swapchain_resources(uint32_t width, uint32_t height, bool
             || vkCreateSemaphore(dev, &semci, nullptr, &render_finished_[i]) != VK_SUCCESS) return false;
     }
     dirty_ = false;
+    requested_ = { width, height };
     return true;
 }
 
@@ -188,55 +216,98 @@ void log_fail(const char* what, VkResult res)
 uint64_t g_vk_presents; // (frames presented: IMOQ_PERF_LOG's [vk] line, vk_renderer.cpp)
 
 bool Swapchain::begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
-    uint32_t& out_fi, uint32_t& out_img, VkCommandBuffer& out_cmd)
+    uint32_t& out_fi, VkCommandBuffer& out_cmd)
 {
     if (!ctx_ || !ctx_->valid() || !ctx_->surface() || !window_w || !window_h) return false;
-    if (dirty_ || !swapchain_ || vsync != vsync_ || window_w != extent_.width || window_h != extent_.height) {
+    if (dirty_ || !swapchain_ || vsync != vsync_ || window_w != requested_.width || window_h != requested_.height) {
         if (!recreate(window_w, window_h, vsync)) { log_fail("the swapchain wasn't remade", VK_SUCCESS); return false; }
     }
 
+    out_fi = current_frame_;
+    return Begin_Commands(out_fi, out_cmd);
+}
+
+bool Swapchain::Begin_Commands(uint32_t fi, VkCommandBuffer& out_cmd)
+{
     VkDevice dev = ctx_->device();
-    uint32_t fi = current_frame_;
     FrameSync& f = frames_[fi];
-    vkWaitForFences(dev, 1, &f.in_flight, VK_TRUE, UINT64_MAX);
-
-    uint32_t img_idx = 0;
-    VkResult res = vkAcquireNextImageKHR(dev, swapchain_, UINT64_MAX, f.image_available, VK_NULL_HANDLE, &img_idx);
-    if (res == VK_ERROR_OUT_OF_DATE_KHR) { log_fail("out of date at acquire", res); recreate(window_w, window_h, vsync); return false; }
-    if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR) { log_fail("acquire failed", res); return false; }
-    if (res == VK_SUBOPTIMAL_KHR && kRemakeSuboptimal) dirty_ = true;
-
-    vkResetFences(dev, 1, &f.in_flight);
-    vkResetCommandPool(dev, f.cmd_pool, 0);
+    if (vkWaitForFences(dev, 1, &f.in_flight, VK_TRUE, UINT64_MAX) != VK_SUCCESS || vkResetCommandPool(dev, f.cmd_pool, 0) != VK_SUCCESS) {
+        return false;
+    }
     VkCommandBufferBeginInfo bi { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
-    if (vkBeginCommandBuffer(f.cmd, &bi) != VK_SUCCESS) return false;
+    out_cmd = f.cmd;
+    return vkBeginCommandBuffer(f.cmd, &bi) == VK_SUCCESS;
+}
 
-    out_fi = fi; out_img = img_idx; out_cmd = f.cmd;
+bool Swapchain::Check_Surface(VkResult result, const char* action)
+{
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR || (result == VK_SUBOPTIMAL_KHR && kRemakeSuboptimal)) {
+        dirty_ = true;
+    }
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        log_fail(action, result);
+        return false;
+    }
     return true;
+}
+
+bool Swapchain::Acquire(uint32_t fi, uint32_t& img_idx)
+{
+    if (!swapchain_ || !ctx_->surface()) {
+        return false;
+    }
+    const auto result = vkAcquireNextImageKHR(ctx_->device(), swapchain_, UINT64_MAX, frames_[fi].image_available, VK_NULL_HANDLE, &img_idx);
+    return Check_Surface(result, "acquire failed");
+}
+
+void Swapchain::Progress(void (*draw)(VkCommandBuffer, unsigned, float), unsigned count, float seconds)
+{
+    // The scene command buffer is still recording. Borrow the previous slot.
+    const uint32_t slot = (current_frame_ + kMaxFramesInFlight - 1) % kMaxFramesInFlight;
+    uint32_t image;
+    VkCommandBuffer command;
+    if (dirty_ || !Begin_Commands(slot, command) || !Acquire(slot, image)) {
+        return;
+    }
+    const VkClearValue clear {};
+    const VkRenderPassBeginInfo pass {
+        VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, render_pass(), framebuffer(image), { {}, extent_ }, 1, &clear
+    };
+    vkCmdBeginRenderPass(command, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    draw(command, count, seconds);
+    vkCmdEndRenderPass(command);
+    end_frame(slot, image);
 }
 
 bool Swapchain::end_frame(uint32_t fi, uint32_t img_idx)
 {
     FrameSync& f = frames_[fi];
-    if (vkEndCommandBuffer(f.cmd) != VK_SUCCESS) { log_fail("vkEndCommandBuffer failed", VK_SUCCESS); return false; }
+    if (VkResult result = vkEndCommandBuffer(f.cmd); result != VK_SUCCESS) {
+        log_fail("vkEndCommandBuffer failed", result);
+        return false;
+    }
 
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkSemaphore sig = render_finished_[img_idx];
-    VkSubmitInfo si { VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, 1, &f.image_available, &wait_stage, 1, &f.cmd, 1, &sig };
-    VkPresentInfoKHR pi { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &sig, 1, &swapchain_, &img_idx, nullptr };
-    {
-        std::lock_guard<std::mutex> lock(ctx_->queue_mutex());
-        VkResult sub = vkQueueSubmit(ctx_->graphics_queue(), 1, &si, f.in_flight);
-        if (sub != VK_SUCCESS) { log_fail("vkQueueSubmit failed", sub); return false; }
-        VkResult pres = vkQueuePresentKHR(ctx_->graphics_queue(), &pi);
-        if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_ERROR_SURFACE_LOST_KHR || (pres == VK_SUBOPTIMAL_KHR && kRemakeSuboptimal)) dirty_ = true;
-        if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR) {
-            g_vk_presents++;
-        } else {
-            log_fail("present failed", pres);
-        }
+    // A surface change can cancel presentation after uploads have been recorded.
+    const uint32_t present = img_idx != UINT32_MAX;
+    const auto* signal = present ? &render_finished_[img_idx] : nullptr;
+    VkSubmitInfo submit { VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr, present, &f.image_available, &wait_stage, 1, &f.cmd, present, signal };
+    std::lock_guard lock(ctx_->queue_mutex());
+    if (vkResetFences(ctx_->device(), 1, &f.in_flight) != VK_SUCCESS) {
+        return false;
     }
-    current_frame_ = (current_frame_ + 1) % kMaxFramesInFlight;
+    if (VkResult result = vkQueueSubmit(ctx_->graphics_queue(), 1, &submit, f.in_flight); result != VK_SUCCESS) {
+        log_fail("vkQueueSubmit failed", result);
+        return false;
+    }
+    current_frame_ = (fi + 1) % kMaxFramesInFlight;
+    if (!present) {
+        return false;
+    }
+    VkPresentInfoKHR info { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, signal, 1, &swapchain_, &img_idx, nullptr };
+    if (Check_Surface(vkQueuePresentKHR(ctx_->graphics_queue(), &info), "present failed")) {
+        g_vk_presents++;
+    }
     return true;
 }
 

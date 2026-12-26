@@ -33,10 +33,9 @@ public:
     void mark_dirty() { dirty_ = true; }
     bool is_dirty() const { return dirty_; }
 
-    // Wait for current frame slot's fence and acquire next swapchain image.
-    // Returns false if minimized or swapchain needs resize (recreated internally when possible).
-    bool begin_frame(uint32_t window_w, uint32_t window_h, bool vsync,
-        uint32_t& out_frame_index, uint32_t& out_image_index, VkCommandBuffer& out_cmd);
+    bool begin_frame(uint32_t window_w, uint32_t window_h, bool vsync, uint32_t& frame_index, VkCommandBuffer& command);
+    bool Acquire(uint32_t frame_index, uint32_t& image_index);
+    void Progress(void (*draw)(VkCommandBuffer, unsigned, float), unsigned count, float seconds);
 
     // Submit recorded command buffer and present acquired image.
     bool end_frame(uint32_t frame_index, uint32_t image_index);
@@ -54,14 +53,16 @@ public:
     bool supports_transfer_src() const { return supports_transfer_src_; }
 
 private:
+    bool Check_Surface(VkResult result, const char* action);
+    bool Begin_Commands(uint32_t frame_index, VkCommandBuffer& command);
     bool create_swapchain_resources(uint32_t width, uint32_t height, bool vsync);
     void destroy_swapchain_resources();
 
     Context* ctx_ = nullptr;
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_B8G8R8A8_UNORM;
-    VkColorSpaceKHR color_space_ = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     VkExtent2D extent_ { 0, 0 };
+    VkExtent2D requested_ {};
     VkPresentModeKHR present_mode_ = VK_PRESENT_MODE_FIFO_KHR;
     bool vsync_ = true;
     bool dirty_ = false;

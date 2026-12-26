@@ -228,7 +228,7 @@ void ccScFade::SendPacket()
                     rec->batch.quadsQwc = pn * 9;
                     rec->batch.texChunk = 0;
                     rec->batch.clutChunk = 0;
-                    rec->batch.bltGrp = 0;
+                    rec->batch.Text = nullptr;
                     rec->batch.ctrl = 0;
                     rec->batch.type = -1; // a screen fade: untextured quads, a tag each
                     rec->batch.nreg = 2;

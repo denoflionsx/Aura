@@ -611,10 +611,8 @@ tested.
   game tick whether or not anything samples the previous frame (`port/vk/vk_renderer.cpp:1570`),
   with another copy for each draw that samples the frame. Measured 0.5 to 1 copy a frame in the
   dungeon.
-- **R3. Pipelines are created on first use, mid-frame (measured).** **Fixed** in `2ce9f04` and `6d6f6ed`: the cache file is written five seconds after the last new pipeline, so a crash or forced close keeps it; the mesh and UI pipelines earlier runs used (their keys in `vk_pipeline_keys.txt`) are made with the scene targets, not on first use (9 in town, 25-33 ms on llvmpipe at load). A pipeline no run has used yet is still made on first use. Each takes 0.07 to 3.5 ms on
-  the test GPU (`port/vk/vk_renderer.cpp:673` and `:707`). The pipeline cache is written only on a
-  clean exit (`port/vk/vk_context.cpp:89`), and pipelines are made again when the render targets
-  change.
+- **R3. First-use pipeline stalls.** Vulkan builds pipelines on demand, shows progress after 150 ms
+  and saves the driver cache.
 - **R4. The software path uses 12 threads (measured).** The headless build run without `--server`
   draws with the CPU rasterizer on 12 threads at about 30% of a core each
   (`port/ps2/gs.cpp:1606`). It only matters for tools and tests that run that way.

@@ -581,6 +581,8 @@ void MoveTexture(MOVETEX* tex, ccStream* ccs)
     const char* name = tex->matname;
     mat = (ccMaterial*)ccs->GetSubstAdrsF(name, 0);
 
+    mat->ScrollU = tex->u_step;
+    mat->ScrollV = tex->v_step;
     mat->u = Ftoi12(tex->u) - mat->chunk->cropU;
     mat->v = Ftoi12(tex->v) - mat->chunk->cropV;
 }

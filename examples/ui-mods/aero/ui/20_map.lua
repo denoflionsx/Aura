@@ -18,9 +18,10 @@ on("frame", function()
   local map = settings.minimap and A.in_world() and game.map
   -- Request the live texture. Leave the game's map intact until it arrives.
   local ready = map and ui.draw_list("background"):map_image(0, 0, 1, 1, 0)
-  if ready then
+  if ready or A.aura_open then
     hud.hide("minimap")
     hud.hide("map_arrow")
+    if A.aura_open then return end
   else
     hud.show("minimap")
     hud.show("map_arrow")

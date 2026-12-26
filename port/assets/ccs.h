@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -52,6 +53,7 @@ int patch_voice_with(const std::map<std::string, std::filesystem::path>& lines);
 
 // The executable's text and parameter tables into DIR/TEXT/ (text.cpp), from the disc. The count.
 int unpack_text(const std::filesystem::path& out);
+std::string Decode_CP932(const std::string& raw);
 
 // The disc's pass-through files and its image layout (iso/) into DIR (disc.cpp). The count written.
 int unpack_disc_rest(const std::filesystem::path& out);
@@ -180,14 +182,13 @@ std::vector<std::filesystem::path> unpack_from_game_data(const std::string& what
 // load_order.txt (applied at the next launch).
 struct ModEntry {
     std::string name, kind; // ("folder", "zip (packed files)", "zip (folder layout)")
-    bool zip = false, enabled = true, loaded = false;
-    int members = 0, text = 0, streams = 0, banks = 0, files = 0, textures = 0;
+    bool enabled = true, loaded = false;
 };
 void mods_set_folder(const std::filesystem::path& dir);
 // Whether an archive is a mod, by what's in it, and the one folder its files are all in ("my-mod/", or empty).
 bool mod_archive(const ps2::ZipReader& zip, std::string* prefix);
 std::filesystem::path mods_folder();
-std::vector<ModEntry> mods_list();
+std::vector<ModEntry> mods_list(bool inspect_archives = false);
 std::vector<std::string> mods_loaded();
 std::vector<std::pair<std::string, std::filesystem::path>> mods_loaded_folders(); // (the loaded mods in the folder layout: name in mods/, files)
 std::vector<std::filesystem::path> mods_folders(); // (the mounted mods' folders, in load order: archives' unpacked copies; port/ps2/loc_load.cpp reads their LANG/)
@@ -224,12 +225,14 @@ std::vector<CcsChunk> ccs_chunks(const std::vector<uint8_t>& data);
 // in memory order (as the game's texture cache decodes them: tex_dump.h keys them so), the palette
 // by index (A8B8G8R8, the GS's alpha 0-128), the texture's name in the file.
 struct CcsTexture {
-    std::string name;
+    std::string name, palette_name;
     int w = 0, h = 0, bits = 8;
     std::vector<uint8_t> indices;
     std::vector<uint32_t> palette;
 };
-std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data);
+std::vector<CcsTexture> ccs_textures(const std::vector<uint8_t>& data, bool variants = false);
+using StreamVisitor = std::function<void(const std::string&, const std::vector<uint8_t>&)>;
+void Visit_Stream_Files(const StreamVisitor& visit);
 
 // png.write_indexed: one byte per pixel, top row first; the palette's entries RGBA.
 void write_png_indexed(const std::filesystem::path& path, int w, int h, const std::vector<uint8_t>& indices, const std::vector<std::array<uint8_t, 4>>& palette);

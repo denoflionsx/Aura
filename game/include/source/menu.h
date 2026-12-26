@@ -101,6 +101,7 @@ enum MenuId : int {
     kMenuRegistNpc,
     kMenuRegist,
     kMenuIdle,
+    kMenuAura,
     kMenuCount,
 };
 // openReqNum flag: open the menu without the window animation

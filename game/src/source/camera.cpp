@@ -20,7 +20,7 @@
 #include "system/thread.h"
 #include "system/thread_cleanup.h"
 #include "source/spc.h"
-void PC_MouseCamera(short* yaw, short* pitch, float* dist, int mode); // port/game/mouse_camera.cpp
+bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode); // port/game/mouse_camera.cpp
 
 class camShockForce {
 public:
@@ -32,6 +32,7 @@ public:
 }; /* size 0x8 */
 
 static const float camResetDist = 970.0f;
+static float sEyeZoom;
 
 CAMERA tcam;
 CAMERA bcam;
@@ -366,7 +367,12 @@ void cameraSet()
     }
 
     activeCamPtr->cptr->SetMatrix_PosTarget(cp, vp);
+    const float range = activeCamPtr->cptr->viewRange;
+    if (camID == 1 && activeCamPtr->type == 1 && sEyeZoom != 0.0f && !eventMng->puppetShow) {
+        activeCamPtr->cptr->viewRange += sEyeZoom;
+    }
     SetSysView(&sysLayer, activeCamPtr->cptr);
+    activeCamPtr->cptr->viewRange = range;
     ccLayer::active = &sysLayer;
 }
 
@@ -451,10 +457,11 @@ void cameraPosCalc(float* target, CAMERA* cam)
     float dd;
     float df;
     float dm;
-    float cofst;
     sceVu0FVECTOR temp;
     float deg0;
     float deg1;
+    bool mouse_pitch = false;
+    float lift = 0.0f;
 
     if (!checkPartyAnnihilation() && camResetFlag != 1) {
         if (activeCamPtr->type == 2) {
@@ -538,17 +545,7 @@ void cameraPosCalc(float* target, CAMERA* cam)
             }
             cam->deg[1] -= ccScaleShort(pow, &s_cam_rem1);
         }
-        PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0); // mouse look, as the right stick
-
-        if (cam->deg[1] < 0x7FFF && cam->deg[1] > 0x1FFF) {
-            cam->deg[1] = 0x1FFF;
-        }
-
-        dd = 1950.0f;
-        df = (dd - cam->dist) / (dd - 280.0f);
-        if (cam->deg[1] < (cofst = 896.0f - 896.0f * df)) {
-            cam->deg[1] = cofst;
-        }
+        mouse_pitch = PC_MouseCamera(&cam->deg[0], &cam->deg[1], &cam->dist, camCtrlType ? 1 : 0);
 
         cam->rot[2] = DEG2RAD(cam->deg[0]);
         cam->rot[0] = DEG2RAD(cam->deg[1]);
@@ -561,6 +558,11 @@ void cameraPosCalc(float* target, CAMERA* cam)
     dist[0] = dd * sinf(df);
     dist[1] = -1.0f * dd * cosf(df);
     dist[3] = 0.0f;
+    // Below the orbit floor lift the view as well, keeping pitch and zoom independent.
+    if (mouse_pitch && dist[2] < -115.0f) {
+        lift = -115.0f - dist[2];
+        dist[2] = -115.0f;
+    }
     sceVu0AddVector(cp, target, dist);
     if (game->area == 1) {
         avoidObstacle(cp, target, cp, cam);
@@ -595,6 +597,7 @@ void cameraPosCalc(float* target, CAMERA* cam)
     sceVu0CopyVector(cam->pos, cp);
 end:
     sceVu0CopyVector(cam->view, target);
+    cam->view[2] += lift;
 }
 
 void cameraSetEyeLevel(float* pos, float* rot)
@@ -639,14 +642,7 @@ void cameraSetEyeLevel(float* pos, float* rot)
             rateUD = 1.0f;
 
             deg[1] += ccScaleShort(rateUD * cosf(ccSys->pad[0].dircR) * ccSys->pad[0].powR, &s_fp_rem1);
-            PC_MouseCamera(&deg[0], &deg[1], 0, 2); // mouse look, first person
-
-            if (deg[1] < 0x7FFF && deg[1] > 0x1F00) {
-                deg[1] = 0x1F00;
-            }
-            if (deg[1] > -0x7FFF && deg[1] < -0x1F00) {
-                deg[1] = -0x1F00;
-            }
+            PC_MouseCamera(&deg[0], &deg[1], &sEyeZoom, 2);
 
             rot[2] = DEG2RAD(deg[0]);
             rot[0] = DEG2RAD(deg[1]);

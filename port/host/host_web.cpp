@@ -344,6 +344,7 @@ bool init(const Options&)
     g_shared.coop = ps2::coop() ? 1u : 0u;
     g_shared.pixels_aspect.store(4.0f / 3.0f);
     if (g_gpu.load()) {
+        settings::Set_Graphics_Caps({ false, true, 1 | 4, true, true });
         render::set_vk_active(true); // (the game makes scene records, and no software frames)
         ps2_log("[host] drawing with WebGPU");
 #ifdef IMOQ_UI_MODS
@@ -400,7 +401,7 @@ bool pump_events()
         ps2::pad_set_state(1, page_pad(g_shared.buttons2.load(std::memory_order_relaxed), g_shared.sticks2));
     }
     if (config::restart_requested()) {
-        return false; // (PC Settings' Restart now: main.cpp asks the page to start the game again)
+        return false; // (Aura Settings' Restart now: main.cpp asks the page to start the game again)
     }
     take_input_events();
     return true;

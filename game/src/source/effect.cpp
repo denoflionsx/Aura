@@ -46,6 +46,7 @@ struct EffectMainScratch {
 
 } // namespace
 #include "pc_hud.h"
+#include "pc_vk_render.h"
 
 class THUNDER_T;
 
@@ -4257,37 +4258,40 @@ int effSmokeN(float* pos, float* speed, float scale, int life, int id, unsigned 
     return 0;
 }
 
+void Footstep(ccSpcChar& actor, unsigned int sound)
+{
+    if (actor.dispSW) {
+        ccSeSetParamSPC(sound, &actor);
+    }
+    if (actor.actNum == 5) {
+        ccEffPawSmoke(&actor, actor.speed);
+    }
+    else if (actor.actNum == 6 && actor.dispSW) {
+        PC_VkGrassStep(actor.pos, actor.pos[2], actor.dirc[2], actor.nowSpeed, actor.GetHitAttribute() & 0xF0F0F0);
+    }
+}
+
 int ccEffPawSmoke(ccChar* tp, float speed)
 {
-    int c;
-    int ha;
-    ccObj* op;
-    sceVu0FVECTOR lp;
-    sceVu0FVECTOR rp;
-    sceVu0FVECTOR p;
-    sceVu0FVECTOR s;
-    sceVu0FMATRIX m;
+    auto* left = tp->clump->GetObjAdrsF("OBJ_t0 l foot", 0, nullptr);
+    auto* right = tp->clump->GetObjAdrsF("OBJ_t0 r foot", 0, nullptr);
+    left->UpdateLWMatrix();
+    right->UpdateLWMatrix();
 
-    sceVu0CopyVector(p, tp->dirc);
-    sceVu0UnitMatrix(m);
-    sceVu0RotMatrixZ(m, m, p[2]);
-    op = (ccObj*)tp->clump->GetObjAdrsF("OBJ_t0 l foot", 0, 0);
-    op->UpdateLWMatrix();
-    sceVu0CopyVector(lp, op->lwMatrix[3]);
-    lp[3] = 1.0f;
-    op = (ccObj*)tp->clump->GetObjAdrsF("OBJ_t0 r foot", 0, 0);
-    op->UpdateLWMatrix();
-    sceVu0CopyVector(rp, op->lwMatrix[3]);
-    rp[3] = 1.0f;
-    if (lp[2] < rp[2]) {
-        sceVu0CopyVector(p, lp);
-    }
-    else {
-        sceVu0CopyVector(p, rp);
-    }
+    sceVu0FVECTOR position;
+    auto* foot = left->lwMatrix[3][2] < right->lwMatrix[3][2] ? left : right;
+    sceVu0CopyVector(position, foot->lwMatrix[3]);
+    position[3] = 1.0f;
+    return Foot_Smoke(position, tp->dirc[2], speed, nullptr, 10);
+}
 
-    ccLandHitCheck(p, 0x20000000);
-    switch (ha = checkHitResultAttlibute() & 0xF0F0F0) {
+int Foot_Smoke(float* position, float angle, float speed, float* velocity, int life)
+{
+    const float ground = ccLandHitCheck(position, 0x20000000);
+    const int surface = checkHitResultAttlibute() & 0xF0F0F0;
+    const bool painted = PC_VkGrassStep(position, ground, angle, speed, surface);
+    int sprite;
+    switch (surface) {
     case 0x606060:
     case 0x505050:
     case 0x404040:
@@ -4299,7 +4303,7 @@ int ccEffPawSmoke(ccChar* tp, float speed)
     case 0x507080:
     case 0x405060:
     case 0x304050:
-        c = 4;
+        sprite = 4;
         break;
     case 0x8080F0:
     case 0x70C0E0:
@@ -4308,14 +4312,31 @@ int ccEffPawSmoke(ccChar* tp, float speed)
     case 0xB0C000:
         return 0;
     default:
-        c = 0x85;
+        sprite = 0x85;
         break;
     }
 
+    if (painted) {
+        // Preserve the random sequence for velocity, lifetime and sprite pattern.
+        if (!velocity) {
+            rand();
+        }
+        rand();
+        rand();
+        return 1;
+    }
+    if (velocity) {
+        return effSmoke(position, velocity, 3.0f, life, sprite, 0x200, 0x20);
+    }
+
+    sceVu0FVECTOR s;
+    sceVu0FMATRIX m;
+    sceVu0UnitMatrix(m);
+    sceVu0RotMatrixZ(m, m, angle);
     ClearVector(s);
     s[1] = 0.1f * (0.0375f * (-1.0f * speed) * (10 - rand() % 5));
     sceVu0ApplyMatrix(s, m, s);
-    return PawSmoke(p, s, 1.5f, 10, c, 0x400, 0x40);
+    return PawSmoke(position, s, 1.5f, life, sprite, 0x400, 0x40);
 }
 
 ccEffect* effIceRock(float* p, float* r, float v, float s, int n)

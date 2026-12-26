@@ -27,7 +27,7 @@ int imoq_auto_attack_scene(void);
 int imoq_auto_attack_on(void);
 int imoq_auto_attack_swinging(void);
 
-/* The PC Settings row (port/host/desktop_options.cpp, Game page): whether holding Action down
+/* The Aura Settings row (port/host/desktop_options.cpp, Game page): whether holding Action down
    keeps attacking and the R key and AUTO work. Off by default; a UI mod's input.auto_attack works either way. */
 int imoq_auto_attack_enabled(void);
 

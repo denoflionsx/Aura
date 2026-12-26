@@ -4,6 +4,7 @@
 #include "assets/iso.h"
 #include "assets/json.h"
 #include "assets/language_art.h"
+#include "assets/language_text.h"
 #include "host/config_file.h"
 #include "pc_credits.h"
 #include "pc_exec_assets.h"
@@ -169,6 +170,14 @@ void load_text(Language& language, const std::string& data)
                 ps2_log("[language] Invalid translation %s/%s", table.c_str(), key.c_str());
                 continue;
             }
+            // Older Japanese installations expanded the trade stars into emoticons.
+            if (table == "menumsg.tradeMenuStr" && language.id == "japanese") {
+                constexpr auto stars = "%9%A%9%A%9%A%9%A";
+                const auto old = Decode_Language_Text(stars, "jp");
+                if (text.compare(0, old.size(), old) == 0) {
+                    text.replace(0, old.size(), stars);
+                }
+            }
             // Readers of multi-line messages expect additional terminating NULs.
             text.append(4, '\0');
             if (table == "words") {
@@ -258,6 +267,7 @@ void select_language(size_t index)
     const auto& actual = select_artwork(pictures, source ? source->paths : language.paths, language.paths);
     const auto* layout = find_language(actual);
     game.Pictures = layout ? layout->layout : 0;
+    game.JapaneseArtwork = actual == "japanese";
     if (sRefresh) {
         sRefresh();
     }
@@ -336,7 +346,7 @@ void language_start(const std::string& name, void (*refresh)())
         if (!language) {
             language = &sLanguages.front();
         }
-        ps2_log("[language] Language unavailable, using %s. Import regional discs in PC Settings.", language->id.c_str());
+        ps2_log("[language] Language unavailable, using %s. Import regional discs in Aura Settings.", language->id.c_str());
     }
     select_language(static_cast<size_t>(language - sLanguages.data()));
 }

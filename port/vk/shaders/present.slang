@@ -2,7 +2,7 @@
 // - Sharp Bilinear / Bilinear / Nearest upscaling
 // - Optional Classic PS2 CRTC 1-scanline vertical anti-flicker blend
 // - YouTube-style Ambient Mode backdrop (or Classic black bars) outside fixed-aspect picture rect
-#include "bindings.slang"
+#include "fullscreen.slang"
 
 struct PresentPush {
     float4 dstRect;     // x, y, w, h in normalized swapchain coordinates [0..1]
@@ -17,22 +17,6 @@ struct PresentPush {
 PUSH_CONSTANTS ConstantBuffer<PresentPush> pc;
 TEXTURE_0(0) Sampler2D uSceneTex;
 TEXTURE_1(0) Sampler2D uAmbientTex;
-
-struct VSOut {
-    float4 pos : SV_Position;
-    float2 uv  : TEXCOORD0;
-};
-
-[shader("vertex")]
-VSOut vs_main(uint vid : SV_VertexID)
-{
-    VSOut o;
-    float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? 3.0 : -1.0);
-    o.pos = float4(p, 0.0, 1.0);
-    o.uv  = p * 0.5 + 0.5;
-    FLIP_CLIP_Y(o.pos);
-    return o;
-}
 
 float2 compute_sharp_bilinear_uv(float2 uv, float2 texSize, float2 outSize)
 {

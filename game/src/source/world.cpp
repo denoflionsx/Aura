@@ -3052,7 +3052,8 @@ void WORLD::DrawBG()
         mat = (ccMaterial*)bgccs->GetSubstAdrsF(name, 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
 
-        v += 0.003f * dt;
+        mat->ScrollV = 0.003f;
+        v += mat->ScrollV * dt;
         if (v > 1.0f) {
             v -= 1.0f;
         }
@@ -3083,79 +3084,61 @@ void WORLD::DrawBG()
     ccLayer::active = worldman->bgLayer[0];
 }
 
-void WORLD::DrawObject()
+static void For_Each_Chip(WORLD& world, auto visit)
 {
-    int i;
-    int j;
-    int x;
-    int y;
-    int k;
-    int l;
-    x = ofs_x / FIELD::kChipUnits;
-    y = ofs_y / FIELD::kChipUnits;
-
-    for (i = 0; i < KeyObjNum; i++) {
-        if (fobj2[i]->type != 0 && fobj2[i]->type != 1 && fobj2[i]->type != 6) {
-            fobj2[i]->Draw();
-        }
-    }
-
-    for (i = x - 6; i < x + 6; i++) {
-        for (j = y - 6; j < y + 6; j++) {
-            k = field->WrapChip(i);
-            l = field->WrapChip(j);
-
-            if (fobj[k][l] != 0) {
-                if (fobj[k][l]->clump != 0) {
-                    fobj[k][l]->clump->HitDisable();
-                }
-                else {
-                    fobj[k][l]->anm->HitDisable();
-                }
-            }
-            if (fobj[chip[k][l]->mx][chip[k][l]->my] != 0) {
-                fobj[chip[k][l]->mx][chip[k][l]->my]->Draw(chip[k][l]->wp);
-            }
+    const int x = world.ofs_x / FIELD::kChipUnits;
+    const int y = world.ofs_y / FIELD::kChipUnits;
+    const int radius = PC_FieldRadius();
+    const int first = radius ? -radius : -6;
+    const int last = radius ? radius : 5;
+    for (int column = x + first; column <= x + last; ++column) {
+        const int chip_x = world.field->WrapChip(column);
+        for (int row = y + first; row <= y + last; ++row) {
+            visit(*world.chip[chip_x][world.field->WrapChip(row)]);
         }
     }
 }
 
+void WORLD::DrawObject()
+{
+    for (int index = 0; index < KeyObjNum; ++index) {
+        auto* object = fobj2[index];
+        if (object->type != 0 && object->type != 1 && object->type != 6) {
+            object->Draw();
+        }
+    }
+
+    For_Each_Chip(*this, [this](FIELD_MESH& mesh) {
+        if (auto* object = fobj[mesh.mx][mesh.my]) {
+            if (object->clump) {
+                object->clump->HitDisable();
+            }
+            else {
+                object->anm->HitDisable();
+            }
+            object->Draw(mesh.wp);
+        }
+    });
+}
+
 void WORLD::DrawMesh()
 {
-    int i;
-    int j;
-    int x;
-    int y;
-    int k;
-    int l;
-    sceVu0FVECTOR lp;
-    for (i = 0; i < KeyObjNum; i++) {
-        if (fobj2[i]->type == 6) {
-            fobj2[i]->Draw();
+    for (int index = 0; index < KeyObjNum; ++index) {
+        if (fobj2[index]->type == 6) {
+            fobj2[index]->Draw();
         }
     }
 
-    x = ofs_x / FIELD::kChipUnits;
-    y = ofs_y / FIELD::kChipUnits;
-
-    for (i = x - 6; i < x + 6; i++) {
-        for (j = y - 6; j < y + 6; j++) {
-            chip[field->WrapChip(i)][field->WrapChip(j)]->draw();
+    For_Each_Chip(*this, [](FIELD_MESH& mesh) {
+        mesh.draw();
+    });
+    For_Each_Chip(*this, [this](FIELD_MESH& mesh) {
+        if (auto* cover = fcover[mesh.mx][mesh.my]) {
+            sceVu0FVECTOR position;
+            sceVu0AddVector(position, cover->pos, mesh.wp);
+            cover->Draw(position);
         }
-    }
-
-    for (i = x - 6; i < x + 6; i++) {
-        for (j = y - 6; j < y + 6; j++) {
-            k = field->WrapChip(i);
-            l = field->WrapChip(j);
-
-            if (fcover[chip[k][l]->mx][chip[k][l]->my] != 0) {
-                sceVu0AddVector(lp, fcover[chip[k][l]->mx][chip[k][l]->my]->pos, chip[k][l]->wp);
-
-                fcover[chip[k][l]->mx][chip[k][l]->my]->Draw(lp);
-            }
-        }
-    }
+    });
 }
 
 void WORLD::DrawRain()
@@ -3475,8 +3458,10 @@ void WORLD::Draw()
         DrawMiniMap();
     }
 
-    worldman->dof2->MakePacket(&sysLayer);
-    worldman->dof->MakePacket(&sysLayer);
+    // Modern DoF includes the character layer (birds and airships).
+    ccLayer* dof_layer = PC_VkWorldDof() ? worldman->effLayer : &sysLayer;
+    worldman->dof2->MakePacket(dof_layer);
+    worldman->dof->MakePacket(dof_layer);
 
     worldman->SetActiveLayer(6);
     if (mirageWall) {
@@ -3557,6 +3542,7 @@ void WORLD::Draw()
 
     worldman->SetActiveLayer(1);
 
+    PC_VkBeginField(field->maxx, worldman->GetWeather(), fieldType);
     objTexGrp->LockBlt();
     DrawObject();
     objTexGrp->UnlockBlt();
@@ -3571,6 +3557,7 @@ void WORLD::Draw()
         }
     }
     objTexGrp2->UnlockBlt();
+    PC_VkEndTerrain();
     objTexGrp2->MakePacketLoadData(ccLayer::active);
 
     worldman->SetActiveLayer(4);

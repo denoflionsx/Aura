@@ -130,7 +130,7 @@ def translate(name, base, raw, language):
                 raw = raw[:18].replace(b' ', b'').ljust(18) + raw[18:]
             raw = retail.menu_cells(name, raw, base, language)
         elif name == 'tradeMenuStr':
-            raw = base[:24] + raw[18:34]
+            return base[:24].decode('ascii') + decode(raw[18:34], language)
         elif name == 'statusBeffStr':
             description, label = raw.rsplit(b'\0', 1)
             raw = description + b'\0\0' + label

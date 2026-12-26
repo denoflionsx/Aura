@@ -737,6 +737,7 @@ local function window(replacing)
     elseif H.page == "options" then
       A.details("options", lw + dw)
       A.input_settings(H.enter)
+      if menu.can("aura_settings") and A.button("##aura", "Aura Settings", 180 * s, 32 * s) then menu.act("aura_settings") end
       if not menu.current() and A.button("##options", "Game options", 180 * s, 32 * s) then input.press("option") end
       A.end_details()
     else

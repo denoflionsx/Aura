@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace host {
@@ -14,6 +15,14 @@ struct Options {
     int scale = 2;
     bool fullscreen = false;
 };
+
+inline std::pair<int, int> Window_Size(int scale, bool wide)
+{
+    if (wide && scale == 2) {
+        return { 1280, 720 };
+    }
+    return { (wide ? 796 : 640) * scale, 448 * scale };
+}
 
 bool init(const Options& options);
 void shutdown();
@@ -38,7 +47,7 @@ bool present_deterministic();
 // interpolated frames are drawn for a display faster than 60 Hz (milestone 4); else just waits.
 void present_until(std::chrono::steady_clock::time_point deadline);
 
-// Full screen: Alt+Enter and PC Settings' Display page switch it now, and imoq.ini keeps it
+// Full screen: Alt+Enter and Aura Settings' Display page switch it now, and imoq.ini keeps it
 // (fullscreen) for the next start. The window changes on the main thread's next pump_events.
 // (A browser's page has its own Full screen button: these do nothing there.)
 bool fullscreen();

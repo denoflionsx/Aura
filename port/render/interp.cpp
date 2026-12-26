@@ -8,6 +8,40 @@ namespace render {
 
 namespace {
 
+bool Invert_Mat4(const Mat4& m, Mat4& out)
+{
+    float inv[16];
+    inv[0]  =  m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+    inv[4]  = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+    inv[8]  =  m[4]*m[9]*m[15]  - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+    inv[12] = -m[4]*m[9]*m[14]  + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+
+    inv[1]  = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+    inv[5]  =  m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+    inv[9]  = -m[0]*m[9]*m[15]  + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+    inv[13] =  m[0]*m[9]*m[14]  - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+
+    inv[2]  =  m[1]*m[6]*m[15]  - m[1]*m[7]*m[14]  - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7]  - m[13]*m[3]*m[6];
+    inv[6]  = -m[0]*m[6]*m[15]  + m[0]*m[7]*m[14]  + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7]  + m[12]*m[3]*m[6];
+    inv[10] =  m[0]*m[5]*m[15]  - m[0]*m[7]*m[13]  - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7]  - m[12]*m[3]*m[5];
+    inv[14] = -m[0]*m[5]*m[14]  + m[0]*m[6]*m[13]  + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6]  + m[12]*m[2]*m[5];
+
+    inv[3]  = -m[1]*m[6]*m[11]  + m[1]*m[7]*m[10]  + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7]   + m[9]*m[3]*m[6];
+    inv[7]  =  m[0]*m[6]*m[11]  - m[0]*m[7]*m[10]  - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7]   - m[8]*m[3]*m[6];
+    inv[11] = -m[0]*m[5]*m[11]  + m[0]*m[7]*m[9]   + m[4]*m[1]*m[11] - m[4]*m[3]*m[9]  - m[8]*m[1]*m[7]   + m[8]*m[3]*m[5];
+    inv[15] =  m[0]*m[5]*m[10]  - m[0]*m[6]*m[9]   - m[4]*m[1]*m[10] + m[4]*m[2]*m[9]  + m[8]*m[1]*m[6]   - m[8]*m[2]*m[5];
+
+    float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (!(std::fabs(det) > 1e-12f)) {
+        return false;
+    }
+    const float inv_det = 1.0f / det;
+    for (int index = 0; index < 16; ++index) {
+        out[index] = inv[index] * inv_det;
+    }
+    return true;
+}
+
 struct Quat { float x = 0, y = 0, z = 0, w = 1; };
 struct Trs { float tx = 0, ty = 0, tz = 0, sx = 1, sy = 1, sz = 1; Quat q; bool valid = true; };
 
@@ -162,6 +196,7 @@ void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, floa
     out.enabled = active;
     out.alpha = active ? alpha : 1.0f;
 
+    out.inverse_view_projection = {};
     for (const auto& cc : curr.cameras) {
         Mat4 wv = cc.world_view, vs = cc.view_screen;
         if (active) {
@@ -176,6 +211,10 @@ void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, floa
             }
         }
         out.camera_vp.push_back({ cc.camera_id, build_vk_vp(wv, vs, cc.screen_w, cc.screen_h) });
+        if (cc.camera_id == curr.lighting.Camera) {
+            out.lighting_view = wv;
+            Invert_Mat4(out.camera_vp.back().second, out.inverse_view_projection);
+        }
     }
 
     if (active) {
@@ -183,15 +222,6 @@ void build_interp_context(const RenderFrame* prev, const RenderFrame& curr, floa
         index_prev(prev->skinned_meshes, out.prev_skinned);
         index_prev(prev->shadow_volumes, out.prev_shadow);
     }
-}
-
-Mat4 resolve_object_matrix(const InterpContext& ctx, const void* instance_id, const Mat4& curr_lw, const Mat4* prev_lw, const void* camera_id)
-{
-    if (!ctx.enabled || !instance_id || !prev_lw || (camera_id && ctx.is_camera_cut(camera_id))) {
-        return curr_lw;
-    }
-    float dx = curr_lw[12] - (*prev_lw)[12], dy = curr_lw[13] - (*prev_lw)[13], dz = curr_lw[14] - (*prev_lw)[14];
-    return (dx * dx + dy * dy + dz * dz > 1200.0f * 1200.0f) ? curr_lw : interp_trs(*prev_lw, curr_lw, ctx.alpha);
 }
 
 void resolve_bones(const InterpContext& ctx, const SkinnedMeshCmd& curr, const RenderFrame& curr_frame, std::vector<Mat4>& out_bones)

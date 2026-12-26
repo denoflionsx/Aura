@@ -70,6 +70,8 @@ public:
     /* 0x30 */ ccEntryObj* npcFoot;
 }; /* size 0x34 */
 
+ccEntryList g_entryList = { 0 };
+
 int ccCheckActiveEnemy()
 {
     ccEntryObj* lobj;
@@ -348,14 +350,8 @@ void ccInitRegisterEnemy()
     sRegisteredEnemies.clear();
 }
 
-void ccRegisterEnemyOne(int id)
+static void Request_Enemy_Files(int id)
 {
-    if (id < 0 || id >= ccGetEnemyCount()) {
-        return;
-    }
-
-    // Keep duplicates to preserve spawn weights.
-    sRegisteredEnemies.push_back(id);
     enemyTbl[id].entry.exist = 1;
     int middle_boss = ccCheckMiddleBoss(id);
     if (middle_boss >= 0) {
@@ -369,6 +365,17 @@ void ccRegisterEnemyOne(int id)
     if (drained >= 0 && drained < ccGetEnemyCount()) {
         enemyTbl[drained].entry.exist = 1;
     }
+}
+
+void ccRegisterEnemyOne(int id)
+{
+    if (id < 0 || id >= ccGetEnemyCount()) {
+        return;
+    }
+
+    // Keep duplicates to preserve spawn weights.
+    sRegisteredEnemies.push_back(id);
+    Request_Enemy_Files(id);
 }
 
 static std::span<const int> Enemy_Group(int server, int category, int rank)
@@ -484,6 +491,20 @@ void ccAddRequestFileListEntry()
     int i;
     int bid;
     ccEntry* entB;
+
+    // Room changes and cutscenes can keep actors outside the new spawn list.
+    for (auto* enemy = g_entCtrl ? g_entCtrl->enHead : g_entryList.enHead; enemy; enemy = enemy->next) {
+        Request_Enemy_Files(enemy->entParam.id);
+    }
+    for (auto* object = g_entCtrl ? g_entCtrl->gimHead : g_entryList.gimHead; object; object = object->next) {
+        ccRegisterGimmick(object->entParam.id);
+    }
+    if (g_entCtrl ? g_entCtrl->mcHead : g_entryList.mcHead) {
+        ccRegisterGimmick(15);
+    }
+    for (auto* npc = g_entCtrl ? g_entCtrl->npcHead : g_entryList.npcHead; npc; npc = npc->next) {
+        ccRegisterNpc(npc->entParam.id);
+    }
 
     const int enemyCount = ccGetEnemyCount();
     for (i = 0; i < enemyCount; i++) {
@@ -719,8 +740,6 @@ void ccEntryCtrl::initEntryCCS()
         }
     }
 }
-
-ccEntryList g_entryList = { 0 };
 
 void ccEntryCtrl::deleteEventEntry(ccEntryParam* ep)
 {
@@ -1748,9 +1767,8 @@ void ccThEntryCtrlDelete(void* t)
         ccEntctrlReleaseTables();
     }
 
-    if (entc) {
-        delete entc;
-    }
+    delete entc;
+    g_entCtrl = nullptr;
 }
 
 inline int ccLayerDrawable(ccLayer* layer)

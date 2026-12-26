@@ -210,16 +210,20 @@ void convert(Chunks& pieces, const Source& source)
             if (palette.size() != 1024) {
                 throw std::runtime_error("Invalid credit palette");
             }
-            auto alpha = [&](uint8_t value) {
-                return std::lround(palette[value * 4 + 3] * 15.0 / 128);
+            // Credits use either opaque greys or white with varying alpha.
+            const bool opaque = std::all_of(data.begin(), data.end(), [&](uint8_t value) { return palette[value * 4 + 3] == 128; });
+            auto level = [&](uint8_t value) {
+                const auto* color = palette.data() + value * 4;
+                return opaque ? (color[0] + 2 * color[1] + color[2] + 34) / 68 : (color[3] * 15 + 64) / 128;
             };
             for (size_t index = 0; index < original->size; ++index) {
-                data[index] = static_cast<uint8_t>(alpha(data[index * 2]) | (alpha(data[index * 2 + 1]) << 4));
+                data[index] = static_cast<uint8_t>(level(data[index * 2]) | (level(data[index * 2 + 1]) << 4));
             }
             data.resize(original->size);
-            palette.assign(64, 255);
+            palette.resize(64);
             for (int index = 0; index < 16; ++index) {
-                palette[index * 4 + 3] = static_cast<uint8_t>(std::lround(index * 128.0 / 15));
+                std::fill_n(palette.data() + index * 4, 3, opaque ? index * 17 : 255);
+                palette[index * 4 + 3] = static_cast<uint8_t>(opaque ? 128 : (index * 128 + 7) / 15);
             }
         }
         else if (original->vertex && data.size() == 44) {

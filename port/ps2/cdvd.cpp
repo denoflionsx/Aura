@@ -9,10 +9,6 @@
 #include "ps2/cdvd.h"
 #include "ps2/status.h"
 #include "ps2/zip.h"
-
-#ifdef IMOQ_HAVE_MINIZ
-#include <miniz.h>
-#endif
 #include "ps2/kernel.h"
 #include "ps2/movie.h"
 #include "ps2/ps2.h"
@@ -1461,8 +1457,7 @@ extern "C" int PC_ReadEntry(unsigned int lsn, unsigned int size, int gzip, void*
     if (p >= size) {
         return 0;
     }
-    size_t got = tinfl_decompress_mem_to_mem(out, out_size, raw.data() + p, size - p, 0);
-    return got != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED && got == out_size ? 1 : 0;
+    return ps2::Inflate(raw.data() + p, size - p, out, out_size, false);
 #else
     (void)out;
     (void)out_size;

@@ -8,6 +8,7 @@ struct alignas(16) ExecutableAssets {
     unsigned char Font8x16[0x1C00];
     unsigned char DefaultColors[48];
     bool JapaneseOnly;
+    bool JapaneseArtwork;
     bool PalBase;
     const char* LanguageId;
     int Language;                            // layout, 0 default, 1 French, 2 German, 3 Italian, 4 Spanish

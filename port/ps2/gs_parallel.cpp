@@ -60,7 +60,13 @@ bool init()
     }
     // Widescreen compresses 2D (text) horizontally: 4x super-sampling with its high-resolution
     // scanout keeps it legible, so it is the default there.
-    int ss = std::getenv("IMOQ_PGS_SS") ? std::atoi(std::getenv("IMOQ_PGS_SS")) : ps2::widescreen() ? 4 : 1;
+    const bool wide = ps2::widescreen();
+    const int ss = std::getenv("IMOQ_PGS_SS") ? std::atoi(std::getenv("IMOQ_PGS_SS")) : wide ? 4 : 1;
+#ifdef _WIN32
+    _putenv_s("IMOQ_WIDESCREEN", wide ? "1" : "0");
+#else
+    setenv("IMOQ_WIDESCREEN", wide ? "1" : "0", 1);
+#endif
     std::string cache = ps2::exe_dir() + "pgs_pipelines.bin";
     if (!init_fn(ss, log_line, cache.c_str())) {
         ps2_log("[pgs] using the built-in GS renderer");

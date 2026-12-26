@@ -5,12 +5,39 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
 #include <memory>
+
+struct PcFontRun;
 
 namespace render {
 
+// Shared by scene signatures and the bake cache. Mix whole words, then the remaining bytes.
+constexpr uint64_t kHashSeed = 14695981039346656037ull;
+
+inline uint64_t Hash_Bytes(uint64_t hash, const void* data, size_t size)
+{
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    while (size >= sizeof(uint64_t)) {
+        uint64_t word;
+        std::memcpy(&word, bytes, sizeof(word));
+        hash = (hash ^ word) * 1099511628211ull;
+        bytes += sizeof(word);
+        size -= sizeof(word);
+    }
+    for (size_t index = 0; index < size; ++index) {
+        hash = (hash ^ bytes[index]) * 1099511628211ull;
+    }
+    return hash;
+}
+
+std::filesystem::path Lighting_Cache_Directory();
+void Write_Lighting_Cache(const std::filesystem::path& path, const void* header, size_t header_bytes, const void* data, size_t bytes);
+
 void set_vk_active(bool on);
 bool vk_active();
+void Load_Fonts(bool custom);
 // UI mods' map picture: a mod drew it this frame (the host); whether one did in the last second.
 void want_map();
 bool map_wanted();
@@ -39,13 +66,14 @@ struct FramePair {
 FramePair acquire_frame_pair();
 
 void capture_gs_reg(int addr, uint64_t value);
-void capture_gif_packet(const void* data, size_t qwc);
+void capture_gif_packet(const void* data, size_t qwc, const PcFontRun* text = nullptr);
 void capture_gif_path_end();
 void capture_tex_upload(const void* key, const void* data, uint32_t qwc, uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint32_t upload_epoch = 0);
 
 // Shared PS2 static-mesh strip decoder (used for both dynamic snapshots and GPU VBO cache).
 bool build_static_tris(const int16_t* vertex, const int8_t* normal, const uint8_t* color,
     const uint16_t* st, uint32_t vertex_num, uint32_t model_type, float vertex_scale,
-    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v);
+    std::vector<StaticVertex>& out, bool& uv_unit_u, bool& uv_unit_v,
+    std::vector<int8_t>* out_tri_signs = nullptr);
 
 } // namespace render

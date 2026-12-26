@@ -1,4 +1,4 @@
-// Seamless room changes (pc_room.h): with PC Settings' Room changes on Quick or Instant, a walk
+// Seamless room changes (pc_room.h): with Aura Settings' Room changes on Quick or Instant, a walk
 // through a dungeon door carries on in the next room. Kite keeps the way he was facing and his run's
 // step, and the party comes through behind him where they were, instead of the game's fresh start
 // (Kite turned square to the door, standing a frame, the party placed ahead of him, standing).
@@ -16,7 +16,7 @@
 #include <cmath>
 
 extern "C" void ps2_log(const char* fmt, ...);
-extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
+extern "C" int imoq_room_changes(); // port/host/config_file.cpp: Aura Settings' Room changes
 
 namespace {
 

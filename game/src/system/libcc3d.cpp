@@ -20,6 +20,7 @@
 #include "system/vucode.h"
 #include <iterator>
 #include "pc_render.h"
+#include "pc_vk_render.h"
 #include "pc_exec_assets.h"
 
 namespace {
@@ -218,6 +219,7 @@ void ccTexChunk::SetBltData(ccTexChunkDesc* desc)
     unsigned short h = 1 << desc->th;
     int i;
 
+    surfaceChecked = 0;
     flag = desc->flag & 0x1D;
     this->w = w;
     this->h = h;
@@ -1332,11 +1334,25 @@ out:
     return 0;
 }
 
+static void Preload_Surface(const ccTex& material)
+{
+    auto* texture = material.texChunk;
+    const auto* colors = material.clutChunk;
+    if (texture->surfaceChecked || !texture->bltData || !colors || texture->clutIndex->Pending || texture->clutIndex->ccstag != 0x400) {
+        return;
+    }
+    if (colors->bltData && colors->psm == texture->psm && colors->cpsm == SCE_GS_PSMCT32 && (texture->psm == SCE_GS_PSMT8 || texture->psm == SCE_GS_PSMT4)) {
+        texture->surfaceChecked = 1;
+        PC_VkPreloadSurface(texture->w, texture->h, texture->psm == SCE_GS_PSMT8 ? 8 : 4, texture->bltData->dataAdrs, colors->bltData->dataAdrs);
+    }
+}
+
 inline void ccTex::Set(ccTexChunk* t)
 {
     texChunk = t;
     if (t && t->clutIndex) {
         clutChunk = (ccClutChunk*)t->clutIndex->chunk;
+        Preload_Surface(*this);
     }
     else {
         clutChunk = 0;
@@ -1350,6 +1366,7 @@ inline void ccTex::Change(ccTexChunk* t)
     texChunk = t;
     if (texChunk->clutIndex && !texChunk->clutIndex->Pending) {
         clutChunk = (ccClutChunk*)texChunk->clutIndex->chunk;
+        Preload_Surface(*this);
     }
 }
 
@@ -1496,8 +1513,6 @@ inline ccModelDmaST* ccModelDmaST_Duplicate(ccModelDmaST* src, unsigned int num)
 
     return dst;
 }
-
-#include "pc_vk_render.h"
 
 void ccMmat::Duplicate(unsigned int dup, unsigned short type)
 {
@@ -3689,6 +3704,7 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
     pk->mesh.fogColor = (unsigned int)mx->d0.gtagData[0][0];
     pk->mesh.vertexScale = param->vertexScale;
     pk->mesh.transparency = param->t;
+    pk->mesh.cameraOpacity = param->env->cameraOpacity;
     {
         unsigned int uv = GetMaterialUV(mm->material);
         pk->mesh.uvOffset[0] = (float)((uv >> 4) & 0xFF) / 256.0f;
@@ -3709,7 +3725,7 @@ static _sceDmaTag* PcVkStaticPacket(ccDrawModelParam* param, ccModel_MatrixPacke
         pk->mesh.clamp = *(ulong*)&texChunk->clamp;
     }
     else {
-        prim = param->prim | ((param->t == 1.0f ? (slong)0 : (slong)1) << 6);
+        prim = param->prim | (param->t * param->env->cameraOpacity == 1.0f ? 0 : 0x40);
         pk->mesh.tex0 = pk->mesh.tex1 = pk->mesh.clamp = 0;
     }
     pk->mesh.prim = (unsigned int)(prim & 0x7FF);
@@ -3868,6 +3884,8 @@ static void PC_HitNote(ccBbox* bbox, ccDrawModelParam* param)
 }
 
 void PC_FaceUV(ccModel* m); // port/game/face.cpp: a mod's face materials (blinking, talking)
+void PC_Capture_Surfaces(const ccModel& model, const ccDrawModelParam& parameters);
+float PC_Prop_Depth(const ccDrawModelParam& parameters);
 
 void ccModel::Draw(ccDrawModelParam* param)
 {
@@ -3889,6 +3907,7 @@ void ccModel::Draw(ccDrawModelParam* param)
             param->type = type;
             param->flag = flag;
             param->model = this;
+            PC_Capture_Surfaces(*this, *param);
             sceVu0MulMatrix(param->local_screen, param->view->world_screen, *param->local_world);
             bf = 2;
             if (bbox) {
@@ -3896,7 +3915,7 @@ void ccModel::Draw(ccDrawModelParam* param)
                 if (!bf) {
                     return;
                 }
-                if (pc_hit_open) {
+                if (pc_hit_open && param->env->cameraOpacity > 0.0f) {
                     PC_HitNote(bbox, param);
                 }
 
@@ -3955,74 +3974,55 @@ void ccModel::Draw(ccDrawModelParam* param)
                     param->modifier->Modify(param);
                 }
 
-                if (param->t < 0.9921875f || (param->flag & 0x20) || (nowMat->tex.texChunk ? nowMat->tex.texChunk->flag & 8 : 0)) {
-                    if (!smdl) {
-                        smdl = ccSetMatrixPacket(param);
-                        if (!smdl) {
-                            return;
-                        }
-                    }
-
-                    if ((mdlpk = PcNativeMeshPacket(param, smdl, bf, &full)) != 0) {
-                        Insert_Packets_After(&smdl->d0.nextTag, mdlpk, mdlpk);
-                        continue;
-                    }
-                    if (full) {
+                const auto* texture = nowMat->tex.texChunk;
+                const bool transparent = param->t * param->env->cameraOpacity < 0.9921875f || (param->flag & 0x20) || (texture && (texture->flag & 8));
+                if (!transparent) {
+                    param->t = 1.0f;
+                }
+                auto*& matrix = transparent ? smdl : nmdl;
+                if (!matrix) {
+                    matrix = ccSetMatrixPacket(param);
+                    if (!matrix) {
                         return;
                     }
-                    ccFillMatrixPacketVu1(param, smdl);
-                    mdlpk = ccSetModelPacket(param);
-                    if (!mdlpk) {
-                        return;
-                    }
+                }
 
-                    matpk = ccSetMaterialPacket(param);
-                    if (!matpk) {
-                        return;
-                    }
-
-                    Insert_Packets_After(&smdl->d0.nextTag, mdlpk, mdlpk);
-                    Insert_Packets_After(&smdl->d0.nextTag, matpk, matpk);
+                auto* tag = &matrix->d0.nextTag;
+                mdlpk = PcNativeMeshPacket(param, matrix, bf, &full);
+                if (mdlpk) {
+                    Insert_Packets_After(tag, mdlpk, mdlpk);
                 }
                 else {
-                    param->t = 1.0f;
-                    if (!nmdl) {
-                        nmdl = ccSetMatrixPacket(param);
-                        if (!nmdl) {
-                            return;
-                        }
-                    }
-
-                    if ((mdlpk = PcNativeMeshPacket(param, nmdl, bf, &full)) != 0) {
-                        Insert_Packets_After(&nmdl->d0.nextTag, mdlpk, mdlpk);
-                        continue;
-                    }
                     if (full) {
                         return;
                     }
-                    ccFillMatrixPacketVu1(param, nmdl);
+                    if (transparent) {
+                        param->t *= param->env->cameraOpacity;
+                        if (param->t < 1.0f / 128.0f) {
+                            continue;
+                        }
+                    }
+                    ccFillMatrixPacketVu1(param, matrix);
                     mdlpk = ccSetModelPacket(param);
                     if (!mdlpk) {
                         return;
                     }
-
                     matpk = ccSetMaterialPacket(param);
                     if (!matpk) {
                         return;
                     }
-
-                    Insert_Packets_After(&nmdl->d0.nextTag, mdlpk, mdlpk);
-                    Insert_Packets_After(&nmdl->d0.nextTag, matpk, matpk);
+                    Insert_Packets_After(tag, mdlpk, mdlpk);
+                    Insert_Packets_After(tag, matpk, matpk);
                 }
+                // Different parts can share a VRAM slot. Prepend the upload to its own draw.
+                LoadMaterial(nowMat, param->layer, tag);
             }
 
             if (smdl) {
-                LoadUseMaterials(this, param->layer, &smdl->d0.nextTag);
-                param->layer->sort.Add(param->center[2], &smdl->d0.nextTag, &smdl->d1.nextTag);
+                param->layer->sort.Add(PC_Prop_Depth(*param), &smdl->d0.nextTag, &smdl->d1.nextTag);
             }
 
             if (nmdl) {
-                LoadUseMaterials(this, param->layer, &nmdl->d0.nextTag);
                 AddPacketFront(&param->layer->packetCtrl, &nmdl->d0.nextTag, &nmdl->d1.nextTag);
             }
         }
@@ -4236,6 +4236,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
             }
             pk->mesh.fogColor = fogCol;
             pk->mesh.transparency = tp;
+            pk->mesh.cameraOpacity = param->env->cameraOpacity;
             pk->mesh.uvOffset[0] = (float)(matNow->u & 0xFFF) / 4096.0f;
             pk->mesh.uvOffset[1] = (float)(matNow->v & 0xFFF) / 4096.0f;
             pk->mesh.vertexNum = mmat[i].vertexNum;
@@ -4276,7 +4277,7 @@ void ccModel::DrawBoneType(ccDrawModelParam* param)
                 sceVu0CopyMatrix(pk->mesh.boneMatrices[b], bones[b]);
             }
             LoadMaterial(matNow, param->layer, &pk->head);
-            if (tp < 0.9921875f || (param->flag & 0x20) || (tc && (tc->flag & 8))) {
+            if (tp * param->env->cameraOpacity < 0.9921875f || (param->flag & 0x20) || (tc && (tc->flag & 8))) {
                 param->layer->sort.Add(param->center[2], &pk->head, &pk->tag);
             }
             else {

@@ -22,7 +22,7 @@ static const PcTextField pcTextFields_ccItemList[] = {
 };
 static PcTextTypeRegistrar pcTextType_ccItemList("ccItemList", sizeof(ccItemList), pcTextFields_ccItemList, 3);
 
-static const short pcTextLengths_menuElementData[] = { -1, 9, -1, 9, -1, 9, 5, 5, 7, -1, 6, -1, 10, -1, 13, -1, 7, -1, 6, 6, 9, -1, 8, -1, -1, 7, 11, 11, 8, -1, 14, -1, 6, 6, 13, -1, 11, -1, 10, -1, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 5, -1, 6, -1, -1, -1, 5, -1, 5, -1, 4, -1, 5, -1, 12, -1, 15, -1, 10, 6, 7, -1, 12, -1, 10, -1, 13, -1, 14, 7, -1, -1, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, 4, 6, 7, 6, 8, 6, -1, 5, -1, 5, -1, 5, -1, -1, -1, 9, 6, 6, 4, 6, -1, -1, 12, -1, -1, 9, 7, -1, -1, -1, 5, 5, -1, -1, -1, -1, -1, -1, 17, -1, -1, -1, -1, -1, -1, -1, 10, -1, -1, -1 };
+static const short pcTextLengths_menuElementData[] = { -1, 9, -1, 9, -1, 9, 5, 5, 7, -1, 6, -1, 10, -1, 13, -1, 7, -1, 6, 6, 9, -1, 8, -1, -1, 7, 11, 11, 8, -1, 14, -1, 6, 6, 13, -1, 11, -1, 10, -1, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 5, -1, 6, -1, -1, -1, 5, -1, 5, -1, 4, -1, 5, -1, 12, -1, 15, -1, 10, 6, 7, -1, 12, -1, 10, -1, 13, -1, 14, 7, -1, -1, 10, -1, -1, -1, -1, -1, -1, -1, -1, -1, 4, 6, 7, 6, 8, 6, -1, 5, -1, 5, -1, 5, -1, -1, -1, 9, 6, 6, 4, 6, -1, -1, 12, -1, -1, 9, 7, -1, -1, -1, 5, 5, -1, -1, -1, -1, -1, -1, 17, -1, -1, -1, -1, -1, -1, -1, 10, -1, -1, -1, 14, -1 };
 static const short pcTextLengths_flGtHackMenu[] = { 12 };
 static const short pcTextLengths_flContMenu[] = { 13 };
 static const short pcTextLengths_hackCrystalOn[] = { 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12 };
@@ -31,7 +31,7 @@ static const short pcTextLengths_hackCrystalOff[] = { 13, 13, 13, 13, 13, 13, 13
 static const short pcTextLengths_spcAnmTbl[] = { 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13 };
 static const short pcTextLengths_spcDmyTbl[] = { 13, 13, 13 };
 static const PcTextTable pcTextTables_menu[] = {
-    { "menuElementData", (void*)&menuElementData, sizeof(menuElementData), "T:ccMenuElement", 0, pcTextLengths_menuElementData, 186 },
+    { "menuElementData", (void*)&menuElementData, sizeof(menuElementData), "T:ccMenuElement", 0, pcTextLengths_menuElementData, 188 },
     { "flGtHackMenu", (void*)&flGtHackMenu, sizeof(flGtHackMenu), "T:ccFileList", 0, pcTextLengths_flGtHackMenu, 1 },
     { "flContMenu", (void*)&flContMenu, sizeof(flContMenu), "T:ccFileList", 0, pcTextLengths_flContMenu, 1 },
     { "hackCrystalOn", (void*)&hackCrystalOn, sizeof(hackCrystalOn), "s", 0, pcTextLengths_hackCrystalOn, 16 },

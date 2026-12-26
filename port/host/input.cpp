@@ -1,5 +1,7 @@
 // Controller input: see input.h.
 #include "host/input.h"
+#include "host/settings.h"
+#include "host/aura.h"
 #ifdef IMOQ_UI_MODS
 #include "host/ui_mods.h"
 #include "ps2/ui_state_host.h"
@@ -125,7 +127,6 @@ bool g_look_held = false;  // the right button is held down for the mouse camera
 float g_look_x = 0, g_look_y = 0; // where the pointer was when it was, to put it back
 // ... the same point on the desktop (X11: held there during the hold, issue #9)
 float g_look_gx = 0, g_look_gy = 0;
-uint32_t g_motion_events = 0;
 
 struct ControllerCursor {
     bool stick = false;
@@ -552,15 +553,15 @@ void load()
 
 // ---- reading ----
 
-// The game gets the mouse when the overlay doesn't want it (no window open, ImGui not over it).
-bool mouse_for_game()
+// Wheel zoom works over the game even with the menu bar open.
+bool mouse_for_game(bool zoom = false)
 {
 #ifdef IMOQ_UI_MODS
-    if (ui_mods::menu_takes_pad() || ui_mods::in_layout()) {
+    if (ui_mods::menu_takes_pad() || ui_mods::editor_open()) {
         return false;
     }
 #endif
-    return !overlay::wants_pointer() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
+    return (zoom || !overlay::wants_pointer()) && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
 }
 
 // Strength 0..1 of an input (gamepad ones from `p`; keyboard and mouse ones when `desk`).
@@ -857,6 +858,7 @@ void event(const SDL_Event& e)
             }
             else {
                 captured(key(e.key.scancode));
+                g_key_after_text[e.key.scancode] = true;
             }
         }
         return;
@@ -896,16 +898,19 @@ void event(const SDL_Event& e)
             captured(wheel(dir));
             return;
         }
-        if (!mouse_for_game()) {
+        const bool bound = Is_Bound(wheel(dir));
+        const bool zoom = !bound && !aura::Active() && g_bind.mouse_camera && g_bind.wheel_zoom && !overlay::Controller_Menu();
+        if (!g_relative && !mouse_for_game(zoom)) {
             return;
         }
-        const bool bound = Is_Bound(wheel(dir));
         if (!bound) {
-            ps2::pointer::wheel(-dir); // (the game's own screens scroll with it: up is SDL's positive)
-        }
-        if (g_bind.mouse_camera && g_bind.wheel_zoom && !bound) {
-            float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
-            ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch); // up: nearer
+            if (!overlay::wants_pointer()) {
+                ps2::pointer::wheel(-dir);
+            }
+            if (zoom) {
+                const float notches = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                ps2::mouse_add(0.0f, 0.0f, -notches * kZoomPerNotch);
+            }
             return;
         }
         g_wheel_hold[dir > 0 ? 0 : 1] = 4; // (the game reads the pad once a frame: held a few fields)
@@ -922,7 +927,6 @@ void event(const SDL_Event& e)
             // Straight to the camera's angles (port/game/mouse_camera.cpp), not through the stick.
             float k = kLookPerPixel * g_bind.mouse_sens;
             ps2::mouse_add(-e.motion.xrel * k, (g_bind.mouse_invert_y ? -1.0f : 1.0f) * e.motion.yrel * k, 0.0f);
-            g_motion_events++;
         }
         return;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -1228,9 +1232,9 @@ void Cursor_Frame()
 void update()
 {
     SDL_Gamepad* controller = chosen_pad();
-    bool layout = false;
+    bool layout = aura::Active() && settings::get().hud_edit_mode;
 #ifdef IMOQ_UI_MODS
-    layout = ui_mods::in_layout();
+    layout |= ui_mods::editor_open();
 #endif
     const bool editing = layout || (ImGui::GetCurrentContext() && !GImGui->OpenPopupStack.empty());
     static bool was_editing;
@@ -1302,25 +1306,14 @@ void update()
         // with the right button down after it was let go, so the next press looked like no change
         // and only the click after it turned the camera.
         bool right = (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0;
-        if (right != ((mouse_buttons & SDL_BUTTON_RMASK) != 0)) {
-            static int said;
-            if (said++ < 5) {
-                ps2_log("[input] mouse camera: the right button is %s, though SDL has it %s", right ? "down" : "up", right ? "up" : "down");
-            }
-        }
 #else
         bool right = (mouse_buttons & SDL_BUTTON_RMASK) != 0;
 #endif
         if (g_bind.mouse_camera && g_bind.mouse_hold) {
-            if (right && !right_was) {
-                if (!capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
-                    g_look_held = true;
-                    SDL_GetMouseState(&g_look_x, &g_look_y);
-                    SDL_GetGlobalMouseState(&g_look_gx, &g_look_gy);
-                }
-                else {
-                    ps2_log("[input] mouse camera: the right button went to %s", capturing() ? "the control being bound" : "the overlay (it has the pointer)");
-                }
+            if (right && !right_was && !capturing() && !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse)) {
+                g_look_held = true;
+                SDL_GetMouseState(&g_look_x, &g_look_y);
+                SDL_GetGlobalMouseState(&g_look_gx, &g_look_gy);
             }
             if (!right) {
                 g_look_held = false;
@@ -1340,7 +1333,7 @@ void update()
         middle_was = middle;
         SDL_Window* w = SDL_GetKeyboardFocus();
         bool engaged = g_bind.mouse_hold ? g_look_held : !overlay::wants_pointer() && !navigating;
-        bool want = w && g_bind.mouse_camera && engaged && !capturing() && !Cursor_Active() && !typing;
+        bool want = w && !aura::Active() && g_bind.mouse_camera && engaged && !capturing() && !Cursor_Active() && !typing;
         if (want != g_relative) {
             bool ok = w ? SDL_SetWindowRelativeMouseMode(w, want) : true;
             if (!want) {
@@ -1354,8 +1347,11 @@ void update()
                 }
             }
             g_relative = want && ok;
-            ps2_log("[input] mouse camera: pointer %s%s%s", g_relative ? "captured" : "free",
-                want && !ok ? " (SDL refused: " : "", want && !ok ? SDL_GetError() : "");
+            static bool reported_failure = false;
+            if (want && !ok && !reported_failure) {
+                ps2_log("[input] mouse capture failed: %s", SDL_GetError());
+                reported_failure = true;
+            }
         }
         // X11 (XWayland too: this build has no Wayland backend) confines the pointer only once no
         // button is down: SDL holds the grab back while one is, so the hold's pointer went free and
@@ -1375,20 +1371,13 @@ void update()
                 }
             }
         }
-        static uint32_t last_log = 0;
-        uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
-        if (g_relative && g_motion_events && now - last_log > 1000) {
-            last_log = now;
-            ps2_log("[input] mouse camera: %u motion events in the last second", g_motion_events);
-            g_motion_events = 0;
-        }
     }
     // Targeting (port/game/targeting.cpp), while skills and items work without a menu (a field, no
     // menu: port/ps2/actions.h): Tab locks the next enemy out (Shift: back), Esc lets the game pick
     // again, Ctrl+F1-F3 choose who heals go to (Kite, the members).
     int actions_on = 0;
     imoq_actions_entries(nullptr, 0, &actions_on);
-    bool bar = actions_on && !editing && !controller_menu && !g_text_mode && !capturing() && !typing;
+    bool bar = actions_on && !aura::Active() && !editing && !controller_menu && !g_text_mode && !capturing() && !typing;
     static const SDL_Scancode target_keys[5] = { SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F3 };
     static bool target_was[5];
     for (int i = 0; i < 5; i++) {
@@ -1683,3 +1672,106 @@ void draw_window(bool* open)
 }
 
 } // namespace host::input
+
+namespace host::aura {
+
+void Controls(Page& page)
+{
+    using namespace input;
+    const int step = page.Direction < 0 ? -1 : 1;
+    const auto slider = [&](const char* label, float& value, int increment, int low, int high, const char* hint, const char* blocked = nullptr) {
+        const int percent = static_cast<int>(std::round(value * 100));
+        if (page.Add({ label, std::to_string(percent) + "%", blocked ? PC_DT_DISABLED : PC_DT_CHOICE, blocked ? blocked : hint })) {
+            value = std::clamp(percent + step * increment, low, high) * 0.01f;
+        }
+    };
+    if (page.Id == PC_DT_PAGE_BINDINGS) {
+        static int slots[C_COUNT] {};
+        for (int control = 0; control < C_COUNT; ++control) {
+            auto& sources = g_bind.src[control];
+            const int count = static_cast<int>(sources.size());
+            const int choices = std::min(count + 1, kMaxBindings);
+            int& slot = slots[control];
+            slot = std::min(slot, choices - 1);
+            const bool waiting = control == g_capture;
+            const char* hint = waiting ? TRG("options.bind_cancel", "Esc or L3 + R3   Cancel")
+                                       : TRG("options.bind_hint", "Left / Right   Slot    OK   Set    Square   Clear");
+            std::string value = waiting ? TRG("options.bind_wait", "Press a button...") :
+                slot == count ? TRG("options.bind_add", "+ Add") : source_label(sources[slot]);
+            if (!page.Add({ kControls[control].label, std::to_string(slot + 1) + "  " + value, PC_DT_BINDING, hint })) {
+                continue;
+            }
+            if (page.Direction == 0) {
+                g_capture = control;
+                g_capture_slot = slot < count ? slot : -1;
+                g_capture_armed = false;
+            }
+            else if (page.Direction == 2) {
+                if (slot < count) {
+                    sources.erase(sources.begin() + slot);
+                    save();
+                }
+            }
+            else {
+                slot = (slot + step + choices) % choices;
+            }
+        }
+        page.Busy = capturing();
+        return;
+    }
+    if (page.Id == PC_DT_PAGE_CONTROLS) {
+        page.Link(PC_DT_PAGE_BINDINGS);
+        page.Link(PC_DT_PAGE_POINTER);
+        auto* pad = chosen_pad();
+        const char* name = pad ? SDL_GetGamepadName(pad) : nullptr;
+        if (page.Add({ TRG("options.gamepad", "Gamepad"), name ? name : TRG("options.none", "None"), g_pads.size() > 1 ? PC_DT_CHOICE : PC_DT_INFO,
+                TRG("options.gamepad_hint", "Choose the main controller.") })) {
+            const auto index = std::find(g_pads.begin(), g_pads.end(), pad) - g_pads.begin();
+            g_chosen = SDL_GetGamepadID(g_pads[(index + g_pads.size() + step) % g_pads.size()]);
+        }
+        int& inner = g_bind.inner_deadzone;
+        int& outer = g_bind.outer_deadzone;
+        if (page.Add({ TRG("options.deadzone_in", "Inner deadzone"), std::to_string(inner) + "%", PC_DT_CHOICE,
+                TRG("options.inner_hint", "Ignore small stick movements.") })) {
+            inner = std::clamp(inner + step, 0, outer - 1);
+        }
+        if (page.Add({ TRG("options.deadzone_out", "Outer deadzone"), std::to_string(outer) + "%", PC_DT_CHOICE,
+                TRG("options.outer_hint", "Reach full input at this tilt.") })) {
+            outer = std::clamp(outer + step, inner + 1, 100);
+        }
+        slider(TRG("options.walk_speed", "Walk speed"), g_bind.walk, 1, 45, static_cast<int>(kMaxWalk * 100),
+            TRG("options.walk_hint", "Set speed while holding the walk key."));
+        if (page.Toggle(TRG("options.pad_cursor", "Controller cursor"), g_bind.pad_cursor, nullptr, TRG("options.cursor_hint", "L3   Toggle cursor    Right stick   Move"))) {
+            sCursor.stick = false;
+        }
+        if (page.Toggle(TRG("options.trackpad", "Trackpad"), g_bind.trackpad, nullptr, TRG("options.trackpad_hint", "Slide to move the cursor. Tap to click."))) {
+            sCursor.touch = false;
+        }
+        page.Toggle(TRG("options.aura_keyboard", "Aura keyboard"), g_bind.aura_keyboard, nullptr, TRG("options.keyboard_hint", "F4 switches keyboards while typing."));
+        if (page.Add({ TRG("options.reset_controls", "Reset controls"), "", PC_DT_CONFIRM, TRG("options.reset_controls_hint", "Restore all default controls.") })) {
+            g_bind = defaults();
+            Reset_Cursor();
+        }
+    }
+    else {
+        page.Toggle(TRG("options.mouse_camera", "Mouse camera"), g_bind.mouse_camera, nullptr, TRG("options.camera_hint", "Ctrl + M   Toggle mouse camera"));
+        const char* blocked = g_bind.mouse_camera ? nullptr : TRG("options.needs_camera", "Turn on Mouse camera to change this.");
+        page.Toggle(TRG("options.invert_y", "Invert Y"), g_bind.mouse_invert_y, blocked, TRG("options.invert_hint", "Reverse vertical camera movement."));
+        page.Toggle(TRG("options.hold_right", "Hold right button"), g_bind.mouse_hold, blocked, TRG("options.hold_hint", "Hold right-click to look around."));
+        page.Toggle(TRG("options.wheel_zoom", "Wheel zoom"), g_bind.wheel_zoom, blocked, TRG("options.zoom_hint", "Scroll up to zoom in and down to zoom out."));
+        slider(TRG("options.sensitivity", "Mouse sensitivity"), g_bind.mouse_sens, 5, 10, 500,
+            TRG("options.sensitivity_hint", "Set how fast the camera turns."), blocked);
+        const char* touch_modes[] = { TRG("options.android", "On Android"), TRG("options.after_touch", "After any touch"), TRG("options.never", "Never") };
+        if (page.Add({ TRG("options.touch_controls", "On-screen controls"), touch_modes[g_bind.touch], PC_DT_CHOICE,
+                TRG("options.touch_hint", "Choose when touch buttons appear.") })) {
+            g_bind.touch = (g_bind.touch + step + 3) % 3;
+        }
+        slider(TRG("options.touch_size", "On-screen size"), g_bind.touch_size, 5, 60, 160, TRG("options.touch_size_hint", "Resize the touch buttons."),
+            g_bind.touch == touch::OFF ? TRG("options.needs_touch", "Enable on-screen controls to change this.") : nullptr);
+    }
+    if (page.Applied) {
+        save();
+    }
+}
+
+} // namespace host::aura

@@ -45,6 +45,7 @@
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <string_view>
 #include <thread>
 
 extern "C" {
@@ -529,17 +530,14 @@ int l_hud_effect_kinds(lua_State* L)
     return 1;
 }
 
-bool draws(const Mod& m)
+bool Has_Handler(const Mod& mod, std::string_view event)
 {
-    if (m.frame_stopped) {
-        return false;
-    }
-    for (const auto& h : m.handlers) {
-        if (h.first == "frame") {
-            return true;
-        }
-    }
-    return false;
+    return std::any_of(mod.handlers.begin(), mod.handlers.end(), [event](const auto& handler) { return handler.first == event; });
+}
+
+bool draws(const Mod& mod)
+{
+    return !mod.frame_stopped && Has_Handler(mod, "frame");
 }
 
 // What every mod that still draws hides, for the game.
@@ -892,6 +890,11 @@ bool menu_takes_pad()
     return g_menu_taken || g_name_taken;
 }
 
+bool editor_open()
+{
+    return in_layout() || (aura::Active() && std::any_of(g_mods.begin(), g_mods.end(), [](const auto& mod) { return mod->settings_open; }));
+}
+
 void open_settings(const std::string& mod)
 {
     for (auto& m : g_mods) {
@@ -936,11 +939,7 @@ void draw_menu()
     }
     bool first = true;
     for (auto& m : g_mods) {
-        bool has = false;
-        for (const auto& h : m->handlers) {
-            has |= h.first == "menu_bar";
-        }
-        if (!has) {
+        if (!Has_Handler(*m, "menu_bar")) {
             continue;
         }
         if (first) {
@@ -983,12 +982,12 @@ void reset_layout(const std::string& mod)
 
 bool active()
 {
-    if (g_reload) {
+    if (g_reload || layout_mode()) {
         return true;
     }
     publish_protected(); // (whether they draw or not)
     for (const auto& m : g_mods) {
-        if (draws(*m)) {
+        if (draws(*m) || m->settings_open) {
             return true;
         }
     }
@@ -1116,9 +1115,18 @@ void frame()
             continue;
         }
         std::string title = m->name + " settings##ui-settings:" + m->name;
-        ImGui::SetNextWindowSize(ImVec2(overlay::px(360), overlay::px(260)), ImGuiCond_FirstUseEver);
+        const bool native = aura::Active();
+        if (native) {
+            const auto* view = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(view->GetWorkCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+            const ImVec2 size(std::min(overlay::px(560), view->WorkSize.x * 0.92f), std::min(overlay::px(420), view->WorkSize.y * 0.92f));
+            ImGui::SetNextWindowSize(size, ImGuiCond_Appearing);
+        }
+        else {
+            ImGui::SetNextWindowSize(ImVec2(overlay::px(360), overlay::px(260)), ImGuiCond_FirstUseEver);
+        }
         bool open = true;
-        if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoFocusOnAppearing)) {
+        if (ImGui::Begin(title.c_str(), &open, native ? ImGuiWindowFlags_NoSavedSettings : ImGuiWindowFlags_NoFocusOnAppearing)) {
             for (const auto& [ev, ref] : std::vector<std::pair<std::string, int>>(m->handlers)) {
                 if (ev == "settings") {
                     lua_rawgeti(m->L, LUA_REGISTRYINDEX, ref);
@@ -1126,6 +1134,10 @@ void frame()
                     call(*m, 0, frame_budget(), "on(\"settings\")", &kWindow);
                 }
             }
+        }
+        if (native && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive()
+            && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+            open = false;
         }
         ImGui::End();
         m->settings_open = open;
@@ -1164,9 +1176,7 @@ std::vector<Status> status()
         s.running = !m->frame_stopped;
         s.error = m->error;
         s.hides = draws(*m) ? hides_text(m->hud_hidden) : "";
-        for (const auto& h : m->handlers) {
-            s.has_settings |= h.first == "settings";
-        }
+        s.has_settings = Has_Handler(*m, "settings");
         out.push_back(s);
     }
     return out;
@@ -3068,3 +3078,56 @@ void autosave_event(int file, bool ok, const char* why)
 }
 
 } // namespace host::ui_mods
+
+void host::aura::Interface(Page& page)
+{
+    using namespace ui_mods;
+    if (page.Id == PC_DT_PAGE_INTERFACE) {
+        page.Link(PC_DT_PAGE_MODS);
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+        page.Link(PC_DT_PAGE_PACKS);
+        page.Link(PC_DT_PAGE_UPDATES);
+#endif
+        const auto& mods = mods_loaded();
+        if (std::any_of(mods.begin(), mods.end(), [](const auto& mod) { return !mod->menu_stopped && Has_Handler(*mod, "menu_bar"); })) {
+            page.Link(PC_DT_PAGE_MOD_MENU);
+        }
+        if (std::any_of(mods.begin(), mods.end(), [](const auto& mod) { return !mod->hotkeys.empty(); })) {
+            page.Link(PC_DT_PAGE_SHORTCUTS);
+        }
+        if (page.Add({ TRG("options.reload_mods", "Reload UI mods"), "Ctrl + F5", PC_DT_ACTION, TRG("options.reload_hint", "Run UI scripts again from disk.") })) {
+            request_reload();
+        }
+        if (std::any_of(mods.begin(), mods.end(), [](const auto& mod) { return draws(*mod); })
+            && page.Add({ TRG("options.move_windows", "Move windows"), "Ctrl + F6", PC_DT_ACTION, TRG("options.move_hint", "Drag mod windows into position.") })) {
+            toggle_layout();
+        }
+        for (const auto& mod : mods) {
+            if (Has_Handler(*mod, "settings") && page.Add({ mod->name, TRG("options.mod_settings", "Settings"), PC_DT_ACTION,
+                    TRG("options.mod_settings_hint", "Open this mod's settings.") })) {
+                open_settings(mod->name);
+            }
+            if (draws(*mod) && page.Add({ mod->name, TRG("options.reset_layout", "Reset layout"), PC_DT_CONFIRM,
+                    TRG("options.reset_layout_hint", "Restore this mod's window positions.") })) {
+                reset_layout(mod->name);
+            }
+        }
+    }
+    else if (page.Id == PC_DT_PAGE_SHORTCUTS) {
+        Mod_Hotkeys(page);
+    }
+    else {
+        for (const auto& mod : mods_loaded()) {
+            if (mod->menu_stopped || !Has_Handler(*mod, "menu_bar")) {
+                continue;
+            }
+            if (page.Submenu(mod->name)) {
+                mod->native_menu = &page;
+                menu_handlers(*mod);
+                mod->native_menu = nullptr;
+                break;
+            }
+        }
+    }
+    page.Hidden = editor_open();
+}

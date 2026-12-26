@@ -25,6 +25,7 @@
 
 #include "../ps2/ui_state.h"
 #include "pc_input.h"
+#include "pc_desktop.h"
 #include "source/skilltbl.h"
 #include "source/enemy.h"
 #include "source/enetable.h"
@@ -1356,6 +1357,7 @@ void game_ui_state(imoq_ui_state* s)
             && menu_question(s->menu_type, s->opt_page_name, sizeof s->opt_page_name, s->opt_question, sizeof s->opt_question, s->opt_from, sizeof s->opt_from))) {
         s->opt_page_name[0] = s->opt_question[0] = s->opt_from[0] = 0;
     }
+    PC_Aura_Snapshot(s);
     // An event scene: the story's puppet shows, and any event that has the game's HUD off (MenuBan:
     // dneFlag; or a running event script, status, with the party panels off, as in the tutorial
     // dungeon's scene after the trapped box, whose script hides them itself: request 53), but not

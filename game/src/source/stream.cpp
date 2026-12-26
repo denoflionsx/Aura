@@ -24,6 +24,7 @@
 #include "source/effect.h"
 #include "source/particle.h"
 #include "imoq/text.h"
+#include "pc_vk_render.h"
 extern "C" void ps2_log(const char* fmt, ...);
 
 enum {
@@ -324,6 +325,9 @@ void ccStreamLoadPlay::DecodeThread(ccTscb* tsm)
 
         sceneFlag = ccsTbl[decodeNum].type == 0 || decodeNum + 1 >= ccsTbl.size() ? 0 : 4;
         PC_SceneHat(ccsTbl[decodeNum].adrs);
+        if (!decodeNum) {
+            PC_VkWaitForSurfaces();
+        }
         ccsTbl[decodeNum].adrs->InitScene(&sysLayer, 0);
         ccsTbl[decodeNum].adrs->PlayScene(pri + 1, sceneFlag);
 
@@ -553,13 +557,11 @@ void ccStreamLoadPlay::searchPreLoad()
 static void ccLoadStreamOnMemReadTh(ccTscb* tsm)
 {
     auto* onm = tsm->GetPointer<ccStreamLoadOnmTbl>(0);
-    const auto& entry = *onm->sd;
     tsm->mask |= 4;
     tsm->name = "StreamRead";
 
-    const u32 base = SelectStreamBaseLsn(strPtr->sd->type) + (onm->bankOffset + 0x7FF) / 0x800;
-    ccCd->StStart(base + (entry.ofs + 0x7FF) / 0x800);
-    ccCd->Read_Blocks(entry.gzip ? *onm->rb0 : *onm->rb1, entry.size);
+    ccCd->StStart(onm->Sector);
+    ccCd->Read_Blocks(onm->Unpacked ? *onm->rb0 : *onm->rb1, onm->Size);
     sceCdStStop();
 
     onm->rend = 1;
@@ -603,17 +605,20 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
 {
     constexpr unsigned int buffsize = 0x8000;
     constexpr unsigned int buffnum = 4;
-    unsigned int blnum = (static_cast<unsigned int>(sd->size) + 0x7FFF) >> 15;
-    unsigned int bsize = blnum << 15;
-
-    ccStreamLoadOnmTbl* onm = new ccStreamLoadOnmTbl;
-    onm->bankOffset = binOfs;
-    onm->sd = sd;
+    auto* onm = new ccStreamLoadOnmTbl;
+    // Both voice banks use the same named setup files.
+    int unpacked = 0;
+    if (sd->name && PC_DataOverride("STREAM/setup", sd->name, &onm->Sector, &onm->Size, &unpacked)) {
+        onm->Unpacked = unpacked;
+    }
+    else {
+        onm->Sector = SelectStreamBaseLsn(this->sd->type) + ((binOfs + 0x7FF) >> 11) + (sd->ofs + 0x7FF) / 0x800;
+        onm->Size = sd->size;
+        onm->Unpacked = sd->gzip;
+    }
     if (PC_FastStream()) {
-        unsigned int lsn = SelectStreamBaseLsn(strPtr->sd->type) + (onm->bankOffset + 0x7FF) / 0x800;
-        lsn += (unsigned int)((sd->ofs + 0x7FF) / 0x800);
         unsigned int stream_size = 0;
-        auto* buffer = PC_ReadStreamAlloc(lsn, sd->size, sd->gzip, &stream_size);
+        auto* buffer = PC_ReadStreamAlloc(onm->Sector, onm->Size, onm->Unpacked, &stream_size);
         if (buffer && stream_size > 0) {
             onm->pcHostBuf = buffer;
             onm->rb1 = new ccStreamReader;
@@ -637,10 +642,9 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
     }
     onmTbl.push_back(onm);
 
-    if (sd->gzip) {
+    const u32 bsize = ((onm->Unpacked ? onm->Unpacked : onm->Size) + buffsize - 1) & ~(buffsize - 1);
+    if (onm->Unpacked) {
         if (sd->type == -2) {
-            blnum = (sd->gzip + 0x7FFF) >> 15;
-            bsize = blnum << 15;
             onm->buff = ccMemalignB(0x80, bsize);
             onm->rb0 = new ccRingBufferTh;
             onm->rb1 = new ccStreamReader;
@@ -677,11 +681,11 @@ void ccStreamLoadPlay::ccLoadStreamOnMem(STREAMDATA* sd)
     if (sd->type != -2) {
         onm->rb1->CancelReadBlock();
     }
-    while (!onm->rend || (sd->gzip && !onm->gend)) {
+    while (!onm->rend || (onm->Unpacked && !onm->gend)) {
         ccBreathThread(1);
     }
     ccDeleteThread(loader);
-    if (sd->gzip) {
+    if (onm->Unpacked) {
         ccDeleteThread(onm->ungzipTscb);
         delete onm->ungzip;
         delete onm->rb0;

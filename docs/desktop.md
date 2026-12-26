@@ -1,22 +1,27 @@
 # The desktop
 
-Start `imoq.exe` or `imoq`. On the first run, select the [four disc images](series.md#game-data) from one region (US, PAL, JP or KR) to build `base.zip`. Subsequent launches go to the title and then the desktop. **PC Settings → Game → Start in The World** skips those screens.
+Start `imoq.exe` or `imoq`. On the first run, select the [four disc images](series.md#game-data) from one region (US, PAL, JP or KR) to build `base.zip`. Subsequent launches go to the title and then the desktop. **Aura Settings → Game → Start in The World** skips those screens.
 
 ## Settings
 
-Click the desktop's **Start** button or press Start on the controller to open **Options**. Select **PC Settings**.
+Choose **OPTION → Aura Settings** at the title screen. On the desktop, press Triangle or use **Start → Options → Aura Settings**. In The World, open **Personal → Aura Settings**. The example HUDs also have shortcuts. In Aero use **Personal → Options**, in Aether use the **Personal** window, and in Obsidian use **Character**. With older Aero versions, right-click Personal and choose **Original menu**.
 
 | Page | Settings |
 | --- | --- |
-| Display | Window, widescreen, renderer, title logo, holiday decorations, HUD size and graphics |
-| Game | Language, gameplay, autosave, Discord status and startup options |
-| Data | Game data, saves folder, rebuild and Mods |
-| Mods | Enable, disable and reorder installed mods |
+| Display | Fullscreen, window size, aspect ratio, letterbox and resolution |
+| Graphics | Renderer, filtering, MSAA, super-sampling, depth of field, anti-flicker, shadows, field distance and [modern lighting](lighting.md) |
+| Frame rate | Frame limit, V-sync and motion |
+| HUD | Size, anchoring, position and layout editor |
+| Controls | Bindings, gamepad, mouse camera, keyboard and touch |
+| Game | Language, gameplay, autosave and Discord |
+| System | Startup, title logo and holiday decorations |
+| Data | Game data, rebuild, mods and folders |
+| Mods and interface | Load order, files, updates, UI mod settings, shortcuts and layout |
+| Tools | Performance monitor and party members |
 
-A list longer than the window ends with **More**, which steps through its pages.
+Move up and down or scroll. Use Left/Right to change a value, OK to select and Cancel or right-click to go back. L1/R1 turn pages in long lists and reorder entries in **Mods**. On **Bindings**, use Left/Right to pick a slot, OK to bind it and Square to clear it.
 
-Use the mouse or controller. Select **Restart now** when a change requires it. The desktop saves game
-settings in `imoq.ini`. See [the web build](web.md) for browser storage and controls.
+Changes are saved as you go. Choose **Restart now** for settings marked **on restart**. See [the web build](web.md) for browser storage and controls.
 
 Switch fullscreen with **Alt+Enter** or the **Display** page. These **Game** page settings, among others, apply at once.
 
@@ -28,14 +33,15 @@ Switch fullscreen with **Alt+Enter** or the **Display** page. These **Game** pag
   On a keyboard R also turns it on and off, so you don't have to hold; moving pauses that one.
 
 The title screen shows Aura's logo, contributed by sabrielkytori, in place of each volume's. Set
-**Display → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers
+**System → Title logo** to **Original** for the game's own, or a texture pack's. The paraLLEl-GS and Built-in renderers
 always show the game's own.
 
 From December 1 to January 6 the root towns but Lia Fail are decorated for winter: trees, lights,
 wreaths, snowmen or a snow Grunty, falling snow and snow on the ground, laid over a texture pack's
 pictures too. While the story has a town corrupted, its decorations are corrupted with it. At the
-Springs of Myst, Monsieur wears a red Christmas hat and Grandpa a green one, and Aura, the girl of the story, wears one in her cutscenes. **Display
-→ Holiday decorations** turns it **Off** or keeps it on all year (**Winter**), from the next start.
+Springs of Myst, Monsieur wears a red Christmas hat and Grandpa a green one, and Aura, the girl of the story, wears one in her cutscenes.
+To disable the Christmas reskin, press `~` and choose **Game → Holiday decorations → Off**, then restart.
+The same setting appears under **Aura Settings → System**. **In season** follows the calendar and **Winter** keeps the decorations on all year.
 On December 31 and January 1 they celebrate New Year's as well: confetti falls with the snow, and
 fireworks go off over the roofs, with a finale at midnight by your own clock (or when you first come to a
 town within the hour after it). Not in the corrupted towns. **New Year's** has them on all year.

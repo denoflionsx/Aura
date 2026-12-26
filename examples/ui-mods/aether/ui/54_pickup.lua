@@ -29,7 +29,7 @@ on("pickup", function(ev)
   if quick then add(ev) end
 end)
 
--- The game's autosave (PC Settings' Autosave, on leaving or entering a town)
+-- The game's autosave (Aura Settings' Autosave, on leaving or entering a town)
 -- shows as a toast too: "Autosaved, file 11", or "Autosave skipped" and why.
 on("autosave", function(ev)
   local f = settings.pickups

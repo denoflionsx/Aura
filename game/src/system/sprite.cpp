@@ -229,7 +229,7 @@ static PcSpritePacket* PcSpriteRecord(ccSprite* s, ccLayer* l, ccDma* quads, uns
     pk->batch.quadsQwc = quadsQwc;
     pk->batch.texChunk = s->texChunk;
     pk->batch.clutChunk = s->clutChunk;
-    pk->batch.bltGrp = s->bltGrp;
+    pk->batch.Text = s->Text;
     pk->batch.ctrl = s->ctrl;
     pk->batch.type = s->type;
     pk->batch.nreg = s->nreg;

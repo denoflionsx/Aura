@@ -19,6 +19,7 @@
 #include "system/thread_cleanup.h"
 #include <iterator>
 
+#include "pc_exec_assets.h"
 #include "pc_input.h"
 
 extern "C" float PC_WidescreenScale(void); // port/ps2/display_opts.cpp: the 3D's horizontal scale (3/4 in 16:9)
@@ -231,7 +232,28 @@ void ccThToppageCtrl::_Enter()
 
     prevCnt = m_anmEnter->frameNow;
     anmEnd = m_anmEnter->AnimateForward();
+
+    // Only the international intro draws the year suffix alongside the copyright.
+    const auto& assets = PC_Executable_Assets();
+    ccMmat* suffix = nullptr;
+    if (assets.JapaneseArtwork && !assets.JapaneseOnly) {
+        auto* label = static_cast<ccObj*>(m_anmEnter->GetSubstAdrsF("OBJ_xdtcc0", true));
+        if (label && label->model && label->model->mmatNum == 1 && label->model->mmat->vertexNum == 8) {
+            suffix = label->model->mmat;
+            suffix->vertexNum = 4;
+        }
+    }
     m_anmEnter->Draw();
+    if (suffix) {
+        suffix->vertexNum = 8;
+    }
+    if (assets.JapaneseOnly && !assets.JapaneseArtwork) {
+        auto* label = static_cast<ccObj*>(m_anmNeutral->GetSubstAdrsF("OBJ_xdnihon", true));
+        if (label) {
+            m_anmNeutral->_AnimateFrame(0);
+            label->Draw(1.0f);
+        }
+    }
     cnt = m_anmEnter->frameNow;
     if (cnt == 1 && prevCnt != 1) {
         ccSeOn(9);

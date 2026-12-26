@@ -44,6 +44,7 @@ public:
     /* 0xC0 */ ccBltGrp* bltGrp;
     /* 0xC4 */ ccTexChunk* texChunk;
     /* 0xC8 */ ccClutChunk* clutChunk;
+    const struct PcFontRun* Text = nullptr;
 
     ccSprite();
     ~ccSprite();

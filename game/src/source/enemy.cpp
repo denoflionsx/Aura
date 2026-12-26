@@ -975,7 +975,6 @@ void ccEnemy::dispEnemy()
     sceVu0FVECTOR lofs;
     sceVu0FMATRIX lmat;
     EnemyDispScratch* s;
-    float ltrans;
 
     sceVu0UnitMatrix(lmat);
     sceVu0RotMatrixZ(lmat, lmat, DEG2RAD(-0x4000));
@@ -1006,15 +1005,10 @@ void ccEnemy::dispEnemy()
     ccSpadFree(s);
 
     if (ccs2Flag) {
-        ltrans = ccGetCameraTransparency(pos, bParam->width, bParam->height, 7000.0f, 600.0f);
-
-        ltrans *= setTransparency;
-        anm2->localtp = ltrans;
-    }
-
-    if (ccs2Flag) {
+        int close = 0;
+        const float rate = ccGetCameraTransparency(pos, bParam->width, bParam->height, 7000.0f, 600.0f, close);
         worldman->SetActiveLayer(5);
-        anm2->Draw();
+        Draw_Faded(anm2, rate, close);
         worldman->SetActiveLayer(0);
     }
 

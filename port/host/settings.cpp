@@ -20,7 +20,8 @@ namespace {
 std::mutex g_mutex;
 RenderSettings g_settings;
 std::atomic<uint64_t> g_gen { 1 };
-bool g_loaded = false;
+LightingQuality g_default_quality = LightingQuality::High;
+bool g_gi_set = false, g_shadows_set = false;
 
 std::mutex g_hud_mutex;
 HudMetrics g_hud_metrics;
@@ -38,8 +39,17 @@ void sanitize(RenderSettings& s)
     ce(s.upscale_filter, 2);
     ce(s.texture_filter, 3);
     if (s.msaa_samples != 1 && s.msaa_samples != 2 && s.msaa_samples != 4) s.msaa_samples = 1;
-    ce(s.dof_mode, 2);
-    ce(s.shadow_mode, 3);
+    ce(s.dof_mode, 3);
+    ce(s.field_distance, 1);
+    ce(s.actor_shading, 2);
+    s.grass_distance = std::clamp(s.grass_distance, 16, 128);
+    s.grass_density = std::clamp(s.grass_density, 50, 150);
+    s.grass_width = std::clamp(s.grass_width, 50, 150);
+    s.grass_wind = std::clamp(s.grass_wind, 0, 150);
+    ce(s.lighting_gi, 4);
+    ce(s.lighting_shadows, 4);
+    ce(s.lighting_fog, 1);
+    ce(s.lighting_godrays, 4);
     if (s.fps_cap != kMonitorRefreshFps && (s.fps_cap <= 0 || s.fps_cap > kMaxFps)) {
         s.fps_cap = kMaxFps;
     }
@@ -80,7 +90,25 @@ void visit_fields(RenderSettings& s, Fn&& fn)
     fn("texture_filter", s.texture_filter);
     fn("msaa_samples", s.msaa_samples);
     fn("dof_mode", s.dof_mode);
-    fn("shadow_mode", s.shadow_mode);
+    fn("modern_lighting", s.modern_lighting);
+    fn("lighting_stylized_actors", s.actor_shading);
+    fn("lighting_grass", s.lighting_grass);
+    fn("field_distance", s.field_distance);
+    fn("grass_distance", s.grass_distance);
+    fn("grass_density", s.grass_density);
+    fn("grass_width", s.grass_width);
+    fn("grass_wind", s.grass_wind);
+    fn("lighting_skybox_ambient", s.lighting_skybox_ambient);
+    fn("lighting_gi", s.lighting_gi);
+    fn("lighting_shadows", s.lighting_shadows);
+    fn("lighting_fog", s.lighting_fog);
+    fn("lighting_godrays", s.lighting_godrays);
+    fn("lighting_streaks", s.lighting_streaks);
+    fn("lighting_hatching", s.lighting_hatching);
+    fn("lighting_dust", s.lighting_dust);
+    fn("lighting_bloom", s.lighting_bloom);
+    fn("lighting_delight_vertices", s.lighting_delight_vertices);
+    fn("lighting_prebake_cache", s.lighting_prebake_cache);
     fn("ps2_anti_flicker", s.ps2_anti_flicker);
     fn("dynamic_timestep", s.dynamic_timestep);
     fn("interpolation", s.interpolation);
@@ -99,29 +127,57 @@ void visit_fields(RenderSettings& s, Fn&& fn)
 
 } // namespace
 
-int FPS_Cap_Index(int fps_cap)
+std::pair<uint32_t, uint32_t> Render_Size(const RenderSettings& settings, uint32_t width, uint32_t height, uint32_t max_width, uint32_t max_height)
 {
-    return static_cast<int>(std::find(std::begin(kFpsCaps), std::end(kFpsCaps), fps_cap) - std::begin(kFpsCaps));
+    width = std::max(1u, width);
+    height = std::max(1u, height);
+    uint64_t numerator = 1, denominator = 1;
+    if (settings.resolution_mode == ResolutionMode::ScalePercent) {
+        numerator = settings.resolution_percent;
+        denominator = 100;
+    }
+    else if (settings.resolution_mode == ResolutionMode::Ps2Multiple) {
+        numerator = 448u * settings.ps2_scale;
+        denominator = height;
+    }
+    if (width * numerator > max_width * denominator) {
+        numerator = max_width;
+        denominator = width;
+    }
+    if (height * numerator > max_height * denominator) {
+        numerator = max_height;
+        denominator = height;
+    }
+    auto scaled = [&](uint32_t size) {
+        return std::max(1u, static_cast<uint32_t>((size * numerator + denominator / 2) / denominator));
+    };
+    return { scaled(width), scaled(height) };
 }
 
-RenderSettings make_modern_preset() { return {}; }
-
-RenderSettings make_classic_preset()
+void Set_Graphics_Caps(GraphicsCaps caps)
 {
-    RenderSettings s;
-    s.resolution_mode = ResolutionMode::Ps2Multiple;
-    s.ps2_scale = 1;
-    s.aspect_mode = AspectMode::Ratio4x3;
-    s.fixed_aspect_backdrop = FixedAspectBackdrop::BlackBars;
-    s.texture_filter = TextureFilterMode::ClassicPS2;
-    s.msaa_samples = 1;
-    s.dof_mode = DofMode::Classic;
-    s.shadow_mode = ShadowMode::ClassicLowRes;
-    s.ps2_anti_flicker = true;
-    s.dynamic_timestep = false;
-    s.interpolation = false;
-    s.hud_anchor_edges = false;
-    return s;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_settings.caps = caps;
+    g_gen.fetch_add(1, std::memory_order_release);
+}
+
+void Set_Lighting_Default(LightingQuality quality)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_default_quality = quality;
+    if (!g_gi_set) {
+        g_settings.lighting_gi = quality;
+    }
+    if (!g_shadows_set) {
+        g_settings.lighting_shadows = quality;
+    }
+    g_gen.fetch_add(1, std::memory_order_release);
+}
+
+LightingQuality Default_Lighting_Quality()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_default_quality;
 }
 
 void reset_hud_layout(RenderSettings& s)
@@ -134,8 +190,13 @@ void load()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     RenderSettings s;
+    s.lighting_gi = s.lighting_shadows = g_default_quality;
+    g_gi_set = g_shadows_set = false;
 
     if (std::ifstream f(settings_path()); f.is_open()) {
+        bool shadows_off = false;
+        bool extended = false;
+        bool has_distance = false;
         std::string line;
         while (std::getline(f, line)) {
             line = trim(line);
@@ -143,6 +204,17 @@ void load()
             size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+            if (k == "shadow_mode") {
+                shadows_off = v == "3";
+                continue;
+            }
+            if (k == "extended_fields") {
+                extended = v == "1" || v == "true" || v == "on";
+                continue;
+            }
+            has_distance |= k == "field_distance";
+            g_gi_set |= k == "lighting_gi";
+            g_shadows_set |= k == "lighting_shadows";
             visit_fields(s, [&](const char* name, auto& field) {
                 if (k != name) return;
                 using T = std::decay_t<decltype(field)>;
@@ -150,6 +222,13 @@ void load()
                 else if constexpr (std::is_same_v<T, float>) field = static_cast<float>(std::atof(v.c_str()));
                 else field = static_cast<T>(std::atoi(v.c_str()));
             });
+        }
+        if (extended && !has_distance && s.modern_lighting) {
+            s.field_distance = FieldDistance::Extended;
+        }
+        if (shadows_off) {
+            s.lighting_shadows = LightingQuality::Off;
+            g_shadows_set = true;
         }
     }
 
@@ -177,13 +256,16 @@ void load()
 
     sanitize(s);
     g_settings = s;
-    g_loaded = true;
     g_gen.fetch_add(1, std::memory_order_release);
 }
 
 bool save()
 {
-    RenderSettings s = get();
+    RenderSettings s;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        s = g_settings;
+    }
     std::filesystem::path p = settings_path();
     std::ofstream f(p, std::ios::trunc);
     if (!f.is_open()) {
@@ -200,15 +282,20 @@ bool save()
     return f.good();
 }
 
-RenderSettings get()
+const RenderSettings& get()
 {
     thread_local uint64_t t_gen = 0;
     thread_local RenderSettings t_cached;
     uint64_t gen = g_gen.load(std::memory_order_acquire);
     if (t_gen != gen) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        if (!g_loaded) g_settings = {};
         t_cached = g_settings;
+        const auto& caps = t_cached.caps;
+        t_cached.modern_lighting = caps.ModernLighting && g_settings.modern_lighting;
+        t_cached.dof_mode = caps.DepthOfField ? g_settings.dof_mode : DofMode::Off;
+        t_cached.fixed_aspect_backdrop = caps.Ambient ? g_settings.fixed_aspect_backdrop : FixedAspectBackdrop::BlackBars;
+        t_cached.msaa_samples = caps.Samples(t_cached.msaa_samples);
+        t_cached.texture_filter = caps.Filter(t_cached.texture_filter);
         t_gen = g_gen.load(std::memory_order_acquire);
     }
     return t_cached;
@@ -220,8 +307,20 @@ void set(const RenderSettings& in)
     sanitize(s);
     {
         std::lock_guard<std::mutex> lock(g_mutex);
+        // Preserve saved preferences when the GPU uses a fallback.
+        const auto& caps = g_settings.caps;
+        s.caps = caps;
+        s.modern_lighting = caps.ModernLighting ? s.modern_lighting : g_settings.modern_lighting;
+        s.dof_mode = caps.DepthOfField ? s.dof_mode : g_settings.dof_mode;
+        s.fixed_aspect_backdrop = caps.Ambient ? s.fixed_aspect_backdrop : g_settings.fixed_aspect_backdrop;
+        if (s.msaa_samples == caps.Samples(g_settings.msaa_samples)) {
+            s.msaa_samples = g_settings.msaa_samples;
+        }
+        if (s.texture_filter == caps.Filter(g_settings.texture_filter)) {
+            s.texture_filter = g_settings.texture_filter;
+        }
         g_settings = s;
-        g_loaded = true;
+        g_gi_set = g_shadows_set = true;
     }
     g_gen.fetch_add(1, std::memory_order_release);
 }
@@ -240,7 +339,7 @@ extern "C" {
 
 void imoq_hud_widget_layout(int part, float* out_dx, float* out_dy, float* out_scale, int* out_anchor_edges)
 {
-    host::RenderSettings s = host::settings::get();
+    const auto& s = host::settings::get();
     if (out_anchor_edges) *out_anchor_edges = s.hud_anchor_edges ? 1 : 0;
     float dx = (part == 1) ? s.hud_minimap_dx : s.hud_party_dx;
     float dy = (part == 1) ? s.hud_minimap_dy : s.hud_party_dy;

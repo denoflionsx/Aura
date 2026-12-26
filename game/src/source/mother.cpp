@@ -795,9 +795,9 @@ static void ccSetupNewGame()
     cameraInit(0);
 }
 
-extern "C" int imoq_room_changes(); // port/host/config_file.cpp: PC Settings' Room changes
+extern "C" int imoq_room_changes(); // port/host/config_file.cpp: Aura Settings' Room changes
 
-// The scene change's fades, out and in, in ticks: the game's 10, or with PC Settings' Room changes
+// The scene change's fades, out and in, in ticks: the game's 10, or with Aura Settings' Room changes
 // (issue #14) shorter for a walk from room to room in a dungeon, through a door or down or up the
 // stairs (a floor's rooms are all loaded, and a new floor reads a file or two: the fades only hide
 // the room being set up). Entering and leaving the dungeon, and every other change, keep the game's.

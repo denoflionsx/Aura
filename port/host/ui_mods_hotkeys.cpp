@@ -7,6 +7,7 @@
 // hotkey isn't taken: the hotkey stays unbound, and the Mods window says what has the key.
 #include "host/ui_mods.h"
 #include "host/ui_mods_internal.h"
+#include "host/aura.h"
 
 #include "host/debug_overlay.h"
 #include "host/input.h"
@@ -420,7 +421,8 @@ bool hotkey_key(int sc, int mods, bool repeat, bool typing)
         g_capture_id.clear();
         return true;
     }
-    if (repeat || typing || layout_mode() || overlay::Controller_Menu() || overlay::screen_up() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+    if (repeat || typing || (aura::Active() && !menu_takes_pad()) || layout_mode()
+        || overlay::Controller_Menu() || overlay::screen_up() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         return false;
     }
     const bool panel = live_navigation();
@@ -458,6 +460,14 @@ std::vector<std::pair<std::string, std::string>> hotkeys_pressed()
     return out;
 }
 
+static void Default_Hotkey(Mod& mod, Hotkey& hotkey)
+{
+    load_saved();
+    g_saved.erase(mod.name + "\t" + hotkey.id);
+    save_saved();
+    resolve(mod, hotkey);
+}
+
 void draw_hotkeys(const std::string& mod)
 {
     for (const auto& m : mods_loaded()) {
@@ -484,10 +494,7 @@ void draw_hotkeys(const std::string& mod)
             }
             ImGui::SameLine();
             if (ImGui::SmallButton("Default")) {
-                load_saved();
-                g_saved.erase(m->name + "\t" + h.id);
-                save_saved();
-                resolve(*m, h);
+                Default_Hotkey(*m, h);
             }
             ImGui::PopID();
         }
@@ -508,3 +515,32 @@ void hotkeys_test_dir(const std::string& dir)
 }
 
 } // namespace host::ui_mods
+
+void host::aura::Mod_Hotkeys(Page& page)
+{
+    using namespace ui_mods;
+    for (const auto& mod : mods_loaded()) {
+        if (mod->hotkeys.empty() || !page.Submenu(mod->name)) {
+            continue;
+        }
+        for (auto& key : mod->hotkeys) {
+            if (g_capture_mod.empty()) {
+                resolve(*mod, key);
+            }
+            const bool waiting = g_capture_mod == mod->name && g_capture_id == key.id;
+            const char* hint = waiting ? TRG("options.key_wait", "Esc   Cancel    Backspace   Clear") : TRG("options.key_hint", "OK   Set    Square   Default");
+            std::string value = waiting ? "..." : key.sc ? format(key.sc, key.mods) : TRG("options.none", "None");
+            if (page.Add({ key.name, value, PC_DT_BINDING, hint })) {
+                if (!page.Direction) {
+                    g_capture_mod = mod->name;
+                    g_capture_id = key.id;
+                }
+                else if (page.Direction == 2) {
+                    Default_Hotkey(*mod, key);
+                }
+            }
+        }
+        break;
+    }
+    page.Busy = hotkey_capturing();
+}

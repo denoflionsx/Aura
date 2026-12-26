@@ -310,7 +310,8 @@ void EVENTAREAB0::DrawBG()
 
     if (mat) {
         mat->v = Ftoi12(v) - mat->chunk->cropV;
-        v += 0.0015f * PC_DtScale();
+        mat->ScrollV = 0.0015f;
+        v += mat->ScrollV * PC_DtScale();
         if (v > 1.0f) {
             v -= 1.0f;
         }

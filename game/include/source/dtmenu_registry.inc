@@ -15,10 +15,10 @@ static const PcTextField pcTextFields_ccFileList[] = {
 };
 static PcTextTypeRegistrar pcTextType_ccFileList("ccFileList", sizeof(ccFileList), pcTextFields_ccFileList, 2);
 
-static const short pcTextLengths_dtMenuElementData[] = { 8, 7, 8, -1, 11, -1, 8, -1, 14, -1, 6, -1, 13, -1, 9, -1, 11, -1, 7, -1, 10, -1, 11, -1, -1, -1, 8, 8, 5, 5, 5, 5, 5, 5, 10, 10, 8, 8, 12, 12 };
+static const short pcTextLengths_dtMenuElementData[] = { 8, 7, 8, -1, 11, -1, 8, -1, 14, -1, 6, -1, 13, -1, 9, -1, 11, -1, 7, -1, 10, -1, 11, -1, -1, -1, 14, 14 };
 static const short pcTextLengths_flContMenu[] = { 13 };
 static const PcTextTable pcTextTables_dtmenu[] = {
-    { "dtMenuElementData", (void*)&dtMenuElementData, sizeof(dtMenuElementData), "T:ccMenuElement", 0, pcTextLengths_dtMenuElementData, 40 },
+    { "dtMenuElementData", (void*)&dtMenuElementData, sizeof(dtMenuElementData), "T:ccMenuElement", 0, pcTextLengths_dtMenuElementData, 28 },
     { "flContMenu", (void*)&flContMenu, sizeof(flContMenu), "T:ccFileList", 0, pcTextLengths_flContMenu, 1 },
 };
 static PcTextRegistrar pcTextRegistrar_dtmenu("dtmenu", pcTextTables_dtmenu, 2);

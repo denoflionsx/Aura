@@ -13,7 +13,6 @@
 #include "libvu0.h"
 
 extern "C" float PC_WidescreenScale(void); // port/ps2/display_opts.cpp: 3/4 for 16:9, else 1
-extern "C" void ps2_log(const char* fmt, ...);
 
 namespace {
 
@@ -77,27 +76,7 @@ void PC_WidescreenBoard(ccObj* obj, ccDrawModelParam* param)
     bool board_wide = width > (0.88f * wide) * sw && width < (1.18f * wide) * sw;
     bool tall = miny <= 0.02f * sh && maxy >= 0.98f * sh;
     if (!(flat && centred && board_wide && tall)) {
-        // Near misses (centred and covering most of the screen), to tune the rule.
-        static int logged;
-        if (centred && width > 0.5f * sw && maxy - miny > 0.8f * sh && logged < 12) {
-            logged++;
-            ps2_log("[ws] not widened: %s x %.0f-%.0f y %.0f-%.0f depth %.0f-%.0f (flat %d wide %d tall %d)",
-                obj->index ? obj->index->name : "?", minx, maxx, miny, maxy, mind, maxd, flat, board_wide, tall);
-        }
         return;
-    }
-    // Log each board once (a scene's layers alternate every frame).
-    static ccObj* seen[16];
-    static int seen_count;
-    bool known = false;
-    for (int i = 0; i < seen_count; i++) {
-        known = known || seen[i] == obj;
-    }
-    if (!known) {
-        seen[seen_count] = obj;
-        seen_count = (seen_count + 1) % 16;
-        ps2_log("[ws] widening full-screen board %s (x %.0f-%.0f, y %.0f-%.0f)", obj->index ? obj->index->name : "?", minx,
-            maxx, miny, maxy);
     }
     // local_world' = view^-1 * S * view * local_world, S scaling the view's x by 1/wide.
     float(*m)[4][4] = (float(*)[4][4])ccSpadAlloc(sizeof(sceVu0FMATRIX) * 3);

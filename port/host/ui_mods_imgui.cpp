@@ -19,8 +19,12 @@
 #endif
 #include "include/pc_unifont.h"
 #include "ps2/cdvd.h"
+#include "ps2/png.h"
+#include "ps2/tex_replace.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "include/pc_vk_render.h"
+#include "ps2/tex_dump.h"
 #endif
 
 #include <imgui.h>
@@ -28,8 +32,6 @@
 
 #include <SDL3/SDL.h>
 #include <set>
-
-#include <miniz.h>
 
 #include <algorithm>
 #include <list>
@@ -90,7 +92,7 @@ const char* scope_name(Scope s)
     return "?";
 }
 
-void close_one(Scope s)
+void close_one(Mod& mod, Scope s)
 {
     switch (s) {
     case Scope::Window: ImGui::End(); break;
@@ -107,7 +109,14 @@ void close_one(Scope s)
     case Scope::Id: ImGui::PopID(); break;
     case Scope::ItemWidth: ImGui::PopItemWidth(); break;
     case Scope::TextWrap: ImGui::PopTextWrapPos(); break;
-    case Scope::Menu: ImGui::EndMenu(); break;
+    case Scope::Menu:
+        if (mod.native_menu) {
+            --mod.native_menu->Depth;
+        }
+        else {
+            ImGui::EndMenu();
+        }
+        break;
     case Scope::MenuBar: ImGui::EndMenuBar(); break;
     case Scope::Context: ImGui::EndPopup(); break;
     case Scope::Font: ImGui::PopFont(); break;
@@ -133,13 +142,13 @@ void scope_close(lua_State* L, Scope s, const char* what)
         luaL_error(L, "%s, but %s", what, m.scopes.empty() ? "nothing is open" : (std::string("the newest thing open is ") + scope_name(m.scopes.back())).c_str());
     }
     m.scopes.pop_back();
-    close_one(s);
+    close_one(m, s);
 }
 
 void unwind(Mod& m)
 {
     while (m.scopes.size() > m.base) {
-        close_one(m.scopes.back());
+        close_one(m, m.scopes.back());
         m.scopes.pop_back();
     }
 }
@@ -580,7 +589,9 @@ int l_begin_menu(lua_State* L)
 {
     need_menu(L);
     bool enabled = lua_isnoneornil(L, 2) ? true : lua_toboolean(L, 2) != 0;
-    bool open = ImGui::BeginMenu(label_arg(L, 1), enabled);
+    auto* page = mod_of(L).native_menu;
+    const char* label = label_arg(L, 1);
+    const bool open = page ? page->Submenu(label, enabled) : ImGui::BeginMenu(label, enabled);
     if (open) {
         scope_open(mod_of(L), Scope::Menu);
     }
@@ -601,7 +612,18 @@ int l_menu_item(lua_State* L)
     const char* shortcut = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
     bool selected = lua_toboolean(L, 3) != 0;
     bool enabled = lua_isnoneornil(L, 4) ? true : lua_toboolean(L, 4) != 0;
-    bool clicked = ImGui::MenuItem(label_arg(L, 1), shortcut, &selected, enabled);
+    bool clicked;
+    if (auto* page = mod_of(L).native_menu) {
+        const char* name = label_arg(L, 1);
+        const char* value = lua_isnoneornil(L, 3) ? (shortcut ? shortcut : "") : selected ? TRG("options.on", "On") : TRG("options.off", "Off");
+        clicked = page->Add({ name, value, enabled ? PC_DT_ACTION : PC_DT_DISABLED });
+        if (clicked) {
+            selected = !selected;
+        }
+    }
+    else {
+        clicked = ImGui::MenuItem(label_arg(L, 1), shortcut, &selected, enabled);
+    }
     if (clicked) {
         input_clicked(L);
     }
@@ -1209,7 +1231,14 @@ int l_same_line(lua_State* L)
         call; \
         return 0; \
     }
-SIMPLE(l_separator, ImGui::Separator())
+int l_separator(lua_State* L)
+{
+    need_window(L);
+    if (!mod_of(L).native_menu) {
+        ImGui::Separator();
+    }
+    return 0;
+}
 SIMPLE(l_new_line, ImGui::NewLine())
 SIMPLE(l_spacing, ImGui::Spacing())
 SIMPLE(l_dummy, ImGui::Dummy(ImVec2(num(L, 1), num(L, 2))))
@@ -1722,7 +1751,9 @@ Image* image_of(lua_State* L, int i)
     Image& img = it->second;
     if (!img.tried) {
         img.tried = true;
-        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
+        img.texture = overlay::make_texture(img.w, img.h, [&](uint32_t* output) {
+            std::copy(img.rgba.begin(), img.rgba.end(), output);
+        });
     }
     return &img;
 }
@@ -1776,18 +1807,13 @@ Image* game_image_of(lua_State* L, int fi, int ti)
         heads.texture = overlay::heads_texture();
         return &heads;
     }
-    std::string key = file + "|" + tex;
-    auto it = m.game_images.find(key);
-    if (it != m.game_images.end()) {
-        Image& img = it->second;
-        if (!img.tried && img.w > 0) {
-            img.tried = true;
-            img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
-        }
+    auto [entry, inserted] = m.game_images.try_emplace(file + "|" + tex);
+    auto& img = entry->second;
+    if (!inserted && (!img.Pending || !gs::texrep::ready(img.Pending))) {
         return &img;
     }
-    Image& img = m.game_images[key];
 #ifdef IMOQ_HAVE_ASSETS
+    img.Pending = 0;
     std::string path = file;
     std::replace(path.begin(), path.end(), '\\', '/');
     if (squash(path.substr(0, 5).c_str()) != "data/") {
@@ -1798,25 +1824,48 @@ Image* game_image_of(lua_State* L, int fi, int ti)
             if (squash(t.name.c_str()) != squash(tex.c_str()) || t.w <= 0 || t.h <= 0) {
                 continue;
             }
+            gs::texrep::Replacement image;
+            if (PC_VkActive() && gs::texrep::active()) {
+                const auto key = gs::texdump::key(t.bits, t.w, t.h, t.indices.data());
+                image = gs::texrep::lookup(key, t.w, t.h, t.bits, t.indices.data(), t.palette.data());
+                if (image.Pending) {
+                    img.Pending = image.Id;
+                }
+                if (img.texture && !image.Pixels) {
+                    break;
+                }
+            }
+            // Lua sizes and crop coordinates stay in original pixels.
             img.w = t.w;
             img.h = t.h;
-            img.rgba.resize(static_cast<size_t>(t.w) * static_cast<size_t>(t.h));
-            for (int y = 0; y < t.h; y++) {
-                for (int x = 0; x < t.w; x++) {
-                    unsigned i = t.indices[static_cast<size_t>(t.h - 1 - y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)]; // (stored bottom row first)
-                    uint32_t c = t.palette[i & 0xFFu];
-                    uint32_t a = std::min<uint32_t>(255u, ((c >> 24) & 0xFFu) * 2u); // (the GS's alpha is 0-128)
-                    img.rgba[static_cast<size_t>(y) * static_cast<size_t>(t.w) + static_cast<size_t>(x)] = (c & 0x00FFFFFFu) | a << 24;
+            const int width = t.w * image.Scale;
+            const int height = t.h * image.Scale;
+            auto rgba = [](uint32_t color) {
+                return (color & 0x00ffffffu) | (std::min(255u, (color >> 24) * 2) << 24);
+            };
+            auto write = [&](uint32_t* output) {
+                for (int y = height - 1; y >= 0; --y) {
+                    if (image.Pixels) {
+                        const auto* input = image.Pixels->data() + y * width;
+                        std::transform(input, input + width, output, rgba);
+                    }
+                    else {
+                        const auto* indices = t.indices.data() + y * width;
+                        std::transform(indices, indices + width, output, [&](uint8_t index) {
+                            return rgba(t.palette[index]);
+                        });
+                    }
+                    output += width;
                 }
+            };
+            if (auto texture = overlay::make_texture(width, height, write)) {
+                img.Original = img.texture;
+                img.texture = texture;
             }
             break;
         }
     }
 #endif
-    if (img.w > 0) {
-        img.tried = true;
-        img.texture = overlay::make_texture(img.rgba.data(), img.w, img.h);
-    }
     return &img;
 }
 
@@ -2267,6 +2316,9 @@ void free_images(Mod& m)
         img.tried = false;
     }
     for (auto& [name, img] : m.game_images) {
+        if (img.Original) {
+            ids.push_back(img.Original);
+        }
         if (img.texture) {
             ids.push_back(img.texture);
         }
@@ -2277,120 +2329,15 @@ void free_images(Mod& m)
     }
 }
 
-namespace {
-
-uint32_t be32(const unsigned char* p)
+bool decode_png(const std::string& bytes, int* width, int* height, std::vector<uint32_t>* rgba, std::string* why)
 {
-    return static_cast<uint32_t>(p[0]) << 24 | static_cast<uint32_t>(p[1]) << 16 | static_cast<uint32_t>(p[2]) << 8 | p[3];
-}
-
-int paeth(int a, int b, int c)
-{
-    int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-}
-
-} // namespace
-
-bool decode_png(const std::string& bytes, int* w_out, int* h_out, std::vector<uint32_t>* rgba, std::string* why)
-{
-    const auto* d = reinterpret_cast<const unsigned char*>(bytes.data());
-    static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-    if (bytes.size() < 8 || std::memcmp(d, sig, 8) != 0) {
-        *why = "not a PNG";
+    ps2::PngImage image;
+    if (!image.Decode(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), 4096, ps2::PngImage::Mode::Color, *why)) {
         return false;
     }
-    uint32_t w = 0, h = 0;
-    int depth = 0, type = 0, interlace = 0;
-    std::vector<unsigned char> idat, plte, trns;
-    for (size_t at = 8; at + 12 <= bytes.size();) {
-        uint32_t len = be32(d + at);
-        if (len > bytes.size() - at - 12) {
-            break;
-        }
-        const unsigned char* t = d + at + 4;
-        const unsigned char* c = t + 4;
-        if (std::memcmp(t, "IHDR", 4) == 0 && len >= 13) {
-            w = be32(c);
-            h = be32(c + 4);
-            depth = c[8];
-            type = c[9];
-            interlace = c[12];
-        }
-        else if (std::memcmp(t, "PLTE", 4) == 0) {
-            plte.assign(c, c + len);
-        }
-        else if (std::memcmp(t, "tRNS", 4) == 0) {
-            trns.assign(c, c + len);
-        }
-        else if (std::memcmp(t, "IDAT", 4) == 0) {
-            idat.insert(idat.end(), c, c + len);
-        }
-        else if (std::memcmp(t, "IEND", 4) == 0) {
-            break;
-        }
-        at += 12 + len;
-    }
-    if (!w || !h || w > 4096 || h > 4096) {
-        *why = "no size, or larger than 4096x4096";
-        return false;
-    }
-    if (interlace) {
-        *why = "interlaced (save it without interlacing)";
-        return false;
-    }
-    int channels = type == 0 ? 1 : type == 2 ? 3 : type == 3 ? 1 : type == 4 ? 2 : type == 6 ? 4 : 0;
-    if (!channels || (type != 3 && depth != 8) || (type == 3 && depth != 1 && depth != 2 && depth != 4 && depth != 8)) {
-        *why = "an unsupported colour type or depth (indexed, or 8 bits a channel)";
-        return false;
-    }
-    size_t bpp = static_cast<size_t>((channels * depth + 7) / 8);
-    size_t stride = (static_cast<size_t>(w) * static_cast<size_t>(channels) * static_cast<size_t>(depth) + 7) / 8;
-    std::vector<unsigned char> raw((stride + 1) * h);
-    mz_ulong rawlen = static_cast<mz_ulong>(raw.size());
-    if (mz_uncompress(raw.data(), &rawlen, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || rawlen != raw.size()) {
-        *why = "its image data doesn't unpack";
-        return false;
-    }
-    std::vector<unsigned char> prev(stride, 0), row(stride);
-    rgba->assign(static_cast<size_t>(w) * h, 0);
-    for (uint32_t y = 0; y < h; y++) {
-        const unsigned char* src = raw.data() + y * (stride + 1);
-        int filter = src[0];
-        for (size_t x = 0; x < stride; x++) {
-            int a = x >= bpp ? row[x - bpp] : 0, b = prev[x], c = x >= bpp ? prev[x - bpp] : 0, v = src[x + 1];
-            switch (filter) {
-            case 1: v += a; break;
-            case 2: v += b; break;
-            case 3: v += (a + b) / 2; break;
-            case 4: v += paeth(a, b, c); break;
-            default: break;
-            }
-            row[x] = static_cast<unsigned char>(v);
-        }
-        for (uint32_t x = 0; x < w; x++) {
-            unsigned r, g, b, al = 255;
-            if (type == 3) {
-                int per = 8 / depth;
-                unsigned i = (row[x / static_cast<uint32_t>(per)] >> ((per - 1 - static_cast<int>(x % static_cast<uint32_t>(per))) * depth)) & ((1u << depth) - 1);
-                r = i * 3 + 2 < plte.size() ? plte[i * 3] : 0;
-                g = i * 3 + 2 < plte.size() ? plte[i * 3 + 1] : 0;
-                b = i * 3 + 2 < plte.size() ? plte[i * 3 + 2] : 0;
-                al = i < trns.size() ? trns[i] : 255;
-            }
-            else {
-                const unsigned char* p = row.data() + static_cast<size_t>(x) * static_cast<size_t>(channels);
-                r = p[0];
-                g = channels >= 3 ? p[1] : p[0];
-                b = channels >= 3 ? p[2] : p[0];
-                al = channels == 2 ? p[1] : channels == 4 ? p[3] : 255;
-            }
-            (*rgba)[static_cast<size_t>(y) * w + x] = r | g << 8 | b << 16 | al << 24; // (R, G, B, A bytes in memory order)
-        }
-        prev.swap(row);
-    }
-    *w_out = static_cast<int>(w);
-    *h_out = static_cast<int>(h);
+    *width = static_cast<int>(image.Width);
+    *height = static_cast<int>(image.Height);
+    *rgba = std::move(image.Pixels);
     return true;
 }
 

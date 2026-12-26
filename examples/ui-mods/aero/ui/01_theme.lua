@@ -960,10 +960,15 @@ function A.hp_colors(c)
   return A.C.hp
 end
 
+on("frame", function()
+  local current = menu.current()
+  A.aura_open = current and current.id == "aura_settings" and not ui.layout_mode()
+end)
+
 -- In The World outside event scenes (as the game's HUD); always in layout mode.
 function A.in_world()
   if ui.layout_mode() then return game.valid end
-  return game.mode == "world" and not game.cutscene and game.place and game.place.kind ~= "none"
+  return not A.aura_open and game.mode == "world" and not game.cutscene and game.place and game.place.kind ~= "none"
 end
 
 -- The game's own menu or a message is up: the bottom of the HUD steps back.

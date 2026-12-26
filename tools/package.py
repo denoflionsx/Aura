@@ -33,7 +33,7 @@ Aura is a source port of the four .hack games for Windows and Linux.
 1. Extract this folder somewhere you can write to. Start {game}.
 2. Choose your own INFECTION, MUTATION, OUTBREAK and QUARANTINE disc images
    from one region (US, PAL, JP or KR). Keep base.zip next to the game.
-3. Open Options > PC Settings to change languages, adjust graphics or manage
+3. Open Options > Aura Settings to change languages, adjust graphics or manage
    mods. Choose Game > Language discs and restart to import more languages.
 4. Open the toolbar with the backtick key or press both sticks (L3 + R3).
 

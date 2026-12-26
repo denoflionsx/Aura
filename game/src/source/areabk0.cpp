@@ -380,11 +380,12 @@ void EVENTAREAB8::DrawBG()
 
     // Scroll the cloud texture outside the final field.
     if (game->field != 12) {
-        v -= 0.003f;
+        mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_se1_6clo1", 0);
+        mat->ScrollV = -0.003f;
+        v += mat->ScrollV;
         if (v < 0.0f) {
             v = 1.0f;
         }
-        mat = (ccMaterial*)ccs->GetSubstAdrsF("MAT_se1_6clo1", 0);
         mat->v = Ftoi12(v) - mat->chunk->cropV;
     }
 

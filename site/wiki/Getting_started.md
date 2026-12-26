@@ -26,7 +26,7 @@ mods/
 
 Mods load when the game starts, so a change takes effect at the next start. There are two places to change them.
 
-**On the game's desktop**, open **PC Settings**, then **Data**, then **Mods**. It lists every mod in load order as On or Off. Moving a mod up or down saves the new order at once, and "(on restart)" marks a change that waits for the next start. **Data** also has **Open the mods folder**.
+**On the game's desktop**, open **Aura Settings**, then **Data**, then **Mods**. It lists every mod in load order as On or Off. Moving a mod up or down saves the new order at once, and "(on restart)" marks a change that waits for the next start. **Data** also has **Open the mods folder**.
 
 **In the tools menu**, press `` ` `` (the key left of 1), then **Game**, then **Mods**. The Mods window lists every mod in load order, with:
 

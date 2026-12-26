@@ -822,6 +822,21 @@ void PC_UiActions()
         a.ok = 0;
         a.reason[0] = 0;
         int t = ccMenu ? ccMenu->CheckMenuType() : -1;
+        if (a.kind == IMOQ_ACT_OPEN_AURA) {
+            if (t >= kMenuPersonalTown && t <= kMenuPersonalDungeon) {
+                ccMenu->ChangeMenu(kMenuAura);
+                a.ok = 1;
+            }
+            else if (PC_UiPersonalReady() && ccMenu->openReqNum < 0) {
+                ccMenu->openReqNum = kMenuAura;
+                a.ok = 1;
+            }
+            else {
+                fail(&a, "not now");
+            }
+            imoq_ui_action_done(&a);
+            return;
+        }
         bool shop = a.kind == IMOQ_ACT_BUY || a.kind == IMOQ_ACT_SELL;
         // A locked item (menu.protect) doesn't go, whichever mod asks (the game's menus refuse it too).
         bool parts = a.kind == IMOQ_ACT_SELL || a.kind == IMOQ_ACT_DISCARD || a.kind == IMOQ_ACT_BOX_TAKE || a.kind == IMOQ_ACT_PRESENT;

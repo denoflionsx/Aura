@@ -366,6 +366,8 @@ static void log_to_file_without_parent_console()
     }
     log_keep_last(path);
     if (_wfreopen(path, L"w", stderr)) {
+        // ps2_log and crash reports flush explicitly. Unbuffered UCRT writes one byte at a time.
+        std::setvbuf(stderr, nullptr, _IOFBF, 4096);
         wcscpy(folder_end, L"version.txt");
         log_file_opened(_wfopen(path, L"r"));
         drop_own_console();

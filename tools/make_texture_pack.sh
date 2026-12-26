@@ -8,8 +8,8 @@
 # and its transparency upscaled 4x (M: realesrgan-x4plus, the default, for painted textures;
 # realesrgan-x4plus-anime for flat, drawn ones), then cut back and mapped onto its own palette
 # (imoq_texpack finish: indexed, so the game's recolours, other players' looks and palette
-# animations still work; --rgba keeps the upscaler's colours as they are). OUT.zip holds
-# textures/<key>.png: put it in the game's mods folder. The work folder (default beside OUT.zip)
+# animations still work). --rgba upscales every texture/palette pair separately, in full colour.
+# Put OUT.zip in the game's mods folder. The work folder (default beside OUT.zip)
 # keeps the upscaled images: run again and only the finishing is redone. --gpu N picks the upscaler's
 # GPU (it lists them as it starts; 0, its default, may be a laptop's integrated one).
 #
@@ -64,7 +64,7 @@ if [ ! -x "$texpack" ]; then
 fi
 
 echo "== Preparing $dump"
-"$texpack" prepare "$dump" "$work"
+"$texpack" prepare "$dump" "$work" $rgba
 for part in rgb alpha; do
     mkdir -p "$work/out-$part"
     # Only what isn't upscaled yet (prepare drops an upscaled image whose input changed).

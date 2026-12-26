@@ -3,6 +3,7 @@
 #include "cchalt.h"
 #include "libvu0.h"
 #include "math.h"
+#include "pc_vk_render.h"
 #include "portability.h"
 #include "string.h"
 #include "system/anmctrl.h"
@@ -26,7 +27,10 @@ extern "C" void ps2_log(const char* fmt, ...);
 
 ccStream* ccscRoot;
 ccStream* pcmTransStream;
+const ccStream* gDrawingStream;
 
+void PC_Capture_Lights();
+void PC_Mark_Moving_Props(const ccStream& stream);
 void (*funcDefaultNoteProcess)(ccAnmNote*);
 
 void ccStream::Init(ccStreamReader* _reader)
@@ -1118,6 +1122,10 @@ static bool Resolve_Chunk(ccChunkIndex& entry, const ccStream& source)
         if (std::strncmp(entry.path + 1, candidate.path + 1, 31) == 0) {
             entry.ccstag = candidate.ccstag;
             entry.Set_Chunk(candidate.chunk);
+            if (entry.ccstag == 0x300 && entry.chunk) {
+                // This texture may outlive the scene that first requested it.
+                static_cast<ccTexChunk*>(entry.chunk)->surfaceChecked = 0;
+            }
             return true;
         }
     }
@@ -1754,6 +1762,9 @@ void ccStream::InitScene(ccLayer* layer, ccDrawEnv* drawEnv)
     ctrl &= ~0x10;
     state |= 0x48;
     anmIndex = l_anmIndex;
+    if (frameMax && readBuff->buffType == 2 && PC_VkLighting(1)) {
+        PC_Mark_Moving_Props(*this);
+    }
     InterpInit();
 }
 
@@ -1827,9 +1838,19 @@ inline void ccStream::DrawScene()
     }
     defaultLayer->view->SetView(*cptr, 0);
     sceVu0CopyVector(drawEnv->lightColor[3], ambient);
+    const bool lighting = PC_VkLighting(1);
+    if (lighting) {
+        PC_VkDiscardSurfaces();
+    }
+    gDrawingStream = this;
     if (drawLayerList) {
         drawLayerList->Draw();
     }
+    // The next decode can overwrite the interpolated light poses before DMA.
+    if (lighting) {
+        PC_Capture_Lights();
+    }
+    gDrawingStream = nullptr;
 
     ccLayer::active = layer;
     ccDrawEnv::active = env;

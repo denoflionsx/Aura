@@ -1,191 +1,124 @@
-// VU0 microprograms the game starts with vcallms(r): they run on the VU interpreter
-// (port/ps2/vu.cpp) from the microcode the game uploads through VIF0 at boot.
+// Native VU0 bounds checks with an interpreter fallback.
 #include "ps2/ps2_log.h"
 #include "ps2/vu.h"
+#include "system/vucode.h"
 
 #include <cstdlib>
 #include <cstring>
 
-extern "C" int PC_VU0CheckBoundingBoxInterpreted(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4],
-    float localScreen[][4], int func);
-
 namespace {
 
-void load(ps2::vu::Vec& r, const float v[4])
+using ps2::vu::Float4;
+using ps2::vu::Word4;
+using ps2::vu::vf4;
+
+Float4 Read_Vector(const float* source)
 {
-    std::memcpy(r.f, v, sizeof(r.f));
+    Float4 value;
+    std::memcpy(&value, source, sizeof(value));
+    return vf4(value);
+}
+
+Float4 Read_Limit(const float* source)
+{
+    Float4 limit = Read_Vector(source);
+    limit.w += 0.0f; // VU ADDx.w clears negative zero.
+    return limit;
+}
+
+// mc0_CheckBoundingBox and mc0_CheckBoundingBoxShadow. Clamp each product before accumulating.
+int Check_Bounds(
+    const float bounds[][4], const float* clip_min, const float* clip_max, const float* scissor_min, const float* scissor_max,
+    const float screen[][4], bool shadow, Float4& vf21
+)
+{
+    const Float4 clip_low = Read_Limit(clip_min);
+    const Float4 clip_high = Read_Limit(clip_max);
+    const Float4 scissor_low = Read_Limit(scissor_min);
+    const Float4 scissor_high = Read_Limit(scissor_max);
+    const Float4 x = Read_Vector(screen[0]);
+    const Float4 y = Read_Vector(screen[1]);
+    const Float4 z = Read_Vector(screen[2]);
+    const Float4 offset = Read_Vector(screen[3]);
+    Word4 clip = ~Word4 {};
+    Word4 low {};
+    Word4 high {};
+
+    // The shadow program's ADD.w leaves the previous VF21.xyz as its second maximum.
+    const Float4 previous = vf4(vf21);
+    const int passes = shadow ? 2 : 1;
+    for (int pass = 0; pass < passes; ++pass) {
+        const Float4 minimum = Read_Vector(bounds[pass * 2]);
+        const Float4 maximum = pass ? previous : Read_Vector(bounds[1]);
+        const Float4 left = vf4(x * minimum.x);
+        const Float4 right = vf4(x * maximum.x);
+        const Float4 bottom = vf4(y * minimum.y);
+        const Float4 top = vf4(y * maximum.y);
+        const Float4 depth[] = { vf4(z * minimum.z), vf4(z * maximum.z) };
+        const Float4 plane[] = { vf4(left + bottom), vf4(right + bottom), vf4(left + top), vf4(right + top) };
+        for (int corner = 0; corner < 8; ++corner) {
+            vf21 = vf4(vf4(plane[corner & 3] + depth[corner >> 2]) + offset);
+            const Float4 scale = { vf21.w, vf21.w, 0.0f, 1.0f };
+            clip &= __builtin_bit_cast(Word4, vf4(clip_low * scale) - vf21);
+            clip &= __builtin_bit_cast(Word4, vf21 - vf4(clip_high * scale));
+            low |= __builtin_bit_cast(Word4, vf4(scissor_low * scale) - vf21);
+            high |= __builtin_bit_cast(Word4, vf21 - vf4(scissor_high * scale));
+        }
+    }
+    // Only the sign bits of x, y and w contribute to the VU flags.
+    auto all = [](Word4 flags) {
+        return (flags.x & flags.y & flags.w) >> 31;
+    };
+    return !all(low & high) ? 0 : all(clip) ? 1 : 2;
 }
 
 } // namespace
 
-// _ccCheckBoundingBoxEx (libcc3d.cpp): the box corners against the clip and scissor
-// volumes. Returns VI1: 0 = outside, 1 = crosses the clip volume (draw with clipping),
-// 2 = inside (draw without clipping). Register use follows the original lqc2/vcallmsr.
-// ---- The bounding-box programs in C++ (docs/modernization.md, milestone 1) ----
-//
-// ccInitDL.dsm's mc0_CheckBoundingBox and mc0_CheckBoundingBoxShadow, step for step, with the VU's
-// float rules as the interpreter has them: operands clamp as read (denormals as zero, infinities
-// and NaNs as the largest magnitude), a product clamps before it is accumulated, results clamp
-// (overflow to the largest magnitude, underflow to a signed zero), and a sign flag is the result's
-// sign bit. The box's corners (min/max from vec[0], vec[1]) are transformed by localScreen, and
-// each is tested against the clip volume (VI09) and the scissor volume (VI10), the volumes' x and y
-// scaled by the corner's w. The shadow program's second eight corners come from vec[2] and what
-// VF21 held from the previous call (it means vec[2] added to min and max but adds the w lane
-// only): VF21 is kept here between calls, as the VU keeps it.
-namespace {
-
-uint32_t fbits(float f)
+extern "C" int PC_VU0CheckBoundingBoxInterpreted(
+    float bounds[][4], float clip_min[4], float clip_max[4], float scissor_min[4], float scissor_max[4], float screen[][4], int program
+)
 {
-    uint32_t u;
-    std::memcpy(&u, &f, 4);
-    return u;
-}
-
-float fval(uint32_t u)
-{
-    float f;
-    std::memcpy(&f, &u, 4);
-    return f;
-}
-
-float rd(float f) // an operand as the VU reads it
-{
-    uint32_t u = fbits(f), e = u & 0x7f800000u;
-    return e == 0 ? fval(u & 0x80000000u) : e == 0x7f800000u ? fval((u & 0x80000000u) | 0x7f7fffffu) : f;
-}
-
-float wr(float r) // a result as the VU writes it
-{
-    uint32_t u = fbits(r), e = u & 0x7f800000u;
-    return e == 0x7f800000u ? fval((u & 0x80000000u) | 0x7f7fffffu) : e == 0 ? fval(u & 0x80000000u) : r;
-}
-
-bool neg(float r) // its sign flag
-{
-    return (fbits(r) & 0x80000000u) != 0;
-}
-
-float g_vf21[4]; // VF21 during a call (the last corner transformed): loaded from the VU and stored back
-
-int bbox_native(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4], float localScreen[][4], bool shadow)
-{
-    float corners[16][3];
-    const float* a = vec[0];
-    const float* b = vec[1];
-    int n = 8;
-    for (int pass = 0; pass < (shadow ? 2 : 1); pass++) {
-        if (pass == 1) { // vec[2] and VF21's last value (xyz: the program adds into the w lane only)
-            a = vec[2];
-            b = g_vf21;
-            n = 16;
-        }
-        for (int c = 0; c < 8; c++) { // x from b with bit 0, y bit 1, z bit 2 (ccInitDL.dsm's stores)
-            float* k = corners[pass * 8 + c];
-            k[0] = c & 1 ? b[0] : a[0];
-            k[1] = c & 2 ? b[1] : a[1];
-            k[2] = c & 4 ? b[2] : a[2];
-        }
-    }
-    if (shadow) {
-        g_vf21[3] = wr(rd(vec[1][3]) + rd(vec[2][3])); // ADD.w VF21, VF19, VF20
-    }
-    // ADDx.w: the volumes' w lanes (plus VF00.x, 0)
-    float w28 = wr(rd(clipMin[3]) + 0.0f), w29 = wr(rd(clipMax[3]) + 0.0f), w30 = wr(rd(scissorMin[3]) + 0.0f), w31 = wr(rd(scissorMax[3]) + 0.0f);
-    unsigned vi09 = 0xd0, vi10 = 0;
-    for (int c = 0; c < n; c++) {
-        const float* k = corners[c];
-        float p[4];
-        for (int l = 0; l < 4; l++) {
-            float acc = wr(rd(localScreen[0][l]) * rd(k[0]));               // MULAx
-            acc = wr(rd(acc) + rd(rd(localScreen[1][l]) * rd(k[1])));       // MADDAy
-            acc = wr(rd(acc) + rd(rd(localScreen[2][l]) * rd(k[2])));       // MADDAz
-            p[l] = wr(rd(acc) + rd(rd(localScreen[3][l]) * 1.0f));          // MADDw (VF00.w)
-        }
-        float v28[4] = { wr(rd(clipMin[0]) * rd(p[3])), wr(rd(clipMin[1]) * rd(p[3])), 0, w28 }; // MULw.xy
-        float v29[4] = { wr(rd(clipMax[0]) * rd(p[3])), wr(rd(clipMax[1]) * rd(p[3])), 0, w29 };
-        float v30[4] = { wr(rd(scissorMin[0]) * rd(p[3])), wr(rd(scissorMin[1]) * rd(p[3])), 0, w30 };
-        float v31[4] = { wr(rd(scissorMax[0]) * rd(p[3])), wr(rd(scissorMax[1]) * rd(p[3])), 0, w31 };
-        // SUBA.xyw: sign flags x 0x80, y 0x40, w 0x10, read four cycles on by the FMANDs
-        auto flags = [](const float* s, const float* t) {
-            unsigned f = 0;
-            f |= neg(rd(s[0]) - rd(t[0])) ? 0x80 : 0;
-            f |= neg(rd(s[1]) - rd(t[1])) ? 0x40 : 0;
-            f |= neg(rd(s[3]) - rd(t[3])) ? 0x10 : 0;
-            return f;
-        };
-        vi09 &= flags(v28, p);
-        vi09 &= flags(p, v29);
-        unsigned vi11 = flags(v30, p) & 0xd0, vi12 = flags(p, v31) & 0xd0;
-        vi10 |= vi11 | (vi12 << 4);
-        std::memcpy(g_vf21, p, sizeof p);
-    }
-    return vi10 != 0xdd0 ? 0 : vi09 == 0xd0 ? 1 : 2;
-}
-
-} // namespace
-
-extern "C" int PC_VU0CheckBoundingBox(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4],
-    float localScreen[][4], int func)
-{
-    ps2::vu::Vu& vu = ps2::vu::vu0();
-    // Which program: the shadow one opens with an FMAC (ADD.w), the other with an upper NOP.
-    static int normal_func = -1, shadow_func = -1;
-    uint32_t pc0 = static_cast<uint32_t>(func) * 8;
-    if (func != normal_func && func != shadow_func && pc0 + 8 <= vu.micro_size) {
-        uint32_t upper;
-        std::memcpy(&upper, vu.micro + pc0 + 4, 4);
-        ((upper & 0x7ff) == 0x2ff ? normal_func : shadow_func) = func;
-        ps2_log("[vu0] bounding box program at %d: %s (in C++)", func, (upper & 0x7ff) == 0x2ff ? "the normal one" : "the shadow one");
-    }
-    static int check = -1; // IMOQ_VU0_CHECK=1: the interpreter too, and any difference logged
-    if (check < 0) {
-        const char* e = std::getenv("IMOQ_VU0_CHECK");
-        check = e && *e && *e != '0' ? 1 : 0;
-    }
-    if (func == normal_func || func == shadow_func) {
-        // VF21 as the VU holds it, and back after: the interpreted program (another func, the
-        // check) and any other microcode see what this left there.
-        float vf21_before[4];
-        std::memcpy(vf21_before, vu.vf[21].f, sizeof vf21_before);
-        std::memcpy(g_vf21, vf21_before, sizeof g_vf21);
-        int native = bbox_native(vec, clipMin, clipMax, scissorMin, scissorMax, localScreen, func == shadow_func);
-        std::memcpy(vu.vf[21].f, g_vf21, sizeof g_vf21);
-        if (!check) {
-            return native;
-        }
-        std::memcpy(vu.vf[21].f, vf21_before, sizeof vf21_before); // the interpreter from the same state
-        int interp = PC_VU0CheckBoundingBoxInterpreted(vec, clipMin, clipMax, scissorMin, scissorMax, localScreen, func);
-        static int logged;
-        if ((interp != native || std::memcmp(vu.vf[21].f, g_vf21, sizeof g_vf21) != 0) && logged++ < 20) {
-            ps2_log("[vu0] bounding box (%s): native %d, interpreter %d%s", func == shadow_func ? "shadow" : "normal", native, interp,
-                std::memcmp(vu.vf[21].f, g_vf21, sizeof g_vf21) ? ", VF21 differs" : "");
-        }
-        return interp;
-    }
-    return PC_VU0CheckBoundingBoxInterpreted(vec, clipMin, clipMax, scissorMin, scissorMax, localScreen, func);
-}
-
-// The interpreter's way: the microcode the game uploaded (IMOQ_VU0_CHECK compares with it).
-extern "C" int PC_VU0CheckBoundingBoxInterpreted(float vec[][4], float clipMin[4], float clipMax[4], float scissorMin[4], float scissorMax[4],
-    float localScreen[][4], int func)
-{
-    ps2::vu::Vu& vu = ps2::vu::vu0();
-    uint32_t pc = static_cast<uint32_t>(func) * 8;
-    static const uint8_t zero[16] = {};
-    if (pc + 16 > vu.micro_size || std::memcmp(vu.micro + pc, zero, sizeof(zero)) == 0) {
+    auto& vu = ps2::vu::vu0();
+    static constexpr uint8_t empty[16] {};
+    const uint64_t address = static_cast<uint32_t>(program) * 8ull;
+    if (address > vu.micro_size - sizeof(empty) || std::memcmp(vu.micro + address, empty, sizeof(empty)) == 0) {
         PS2_UNIMPLEMENTED("VU0 bounding box before its microcode was uploaded (box treated as crossing the view)");
         return 1;
     }
-    load(vu.vf[13], clipMin);
-    load(vu.vf[14], clipMax);
-    load(vu.vf[15], scissorMin);
-    load(vu.vf[16], scissorMax);
-    for (int i = 0; i < 4; i++) {
-        load(vu.vf[1 + i], localScreen[i]);
-    }
-    for (int i = 0; i < 3; i++) {
-        load(vu.vf[18 + i], vec[i]);
-    }
-    ps2::vu::run(vu, pc);
+    std::memcpy(vu.vf + 1, screen, 4 * sizeof(*screen));
+    std::memcpy(vu.vf[13].f, clip_min, sizeof(vu.vf[13]));
+    std::memcpy(vu.vf[14].f, clip_max, sizeof(vu.vf[14]));
+    std::memcpy(vu.vf[15].f, scissor_min, sizeof(vu.vf[15]));
+    std::memcpy(vu.vf[16].f, scissor_max, sizeof(vu.vf[16]));
+    std::memcpy(vu.vf + 18, bounds, 3 * sizeof(*bounds));
+    ps2::vu::run(vu, static_cast<uint32_t>(address));
     return static_cast<int16_t>(vu.vi[1]);
+}
+
+extern "C" int PC_VU0CheckBoundingBox(
+    float bounds[][4], float clip_min[4], float clip_max[4], float scissor_min[4], float scissor_max[4], float screen[][4], int program
+)
+{
+    const bool shadow = program == (mc0_CheckBoundingBoxShadow >> 3);
+    if (!shadow && program != (mc0_CheckBoundingBox >> 3)) {
+        return PC_VU0CheckBoundingBoxInterpreted(bounds, clip_min, clip_max, scissor_min, scissor_max, screen, program);
+    }
+    auto& previous = ps2::vu::vu0().vf[21];
+    Float4 vf21 = __builtin_bit_cast(Float4, previous);
+    const int result = Check_Bounds(bounds, clip_min, clip_max, scissor_min, scissor_max, screen, shadow, vf21);
+    static const bool check = [] {
+        const char* value = std::getenv("IMOQ_VU0_CHECK");
+        return value && *value && *value != '0';
+    }();
+    if (!check) {
+        previous = __builtin_bit_cast(ps2::vu::Vec, vf21);
+        return result;
+    }
+    const int reference = PC_VU0CheckBoundingBoxInterpreted(bounds, clip_min, clip_max, scissor_min, scissor_max, screen, program);
+    const bool different = std::memcmp(&previous, &vf21, sizeof(vf21)) != 0;
+    static int logged;
+    if ((reference != result || different) && logged++ < 20) {
+        ps2_log("[vu0] bounding box (%s): native %d, interpreter %d%s", shadow ? "shadow" : "normal", result, reference, different ? ", VF21 differs" : "");
+    }
+    return reference;
 }

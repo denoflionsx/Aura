@@ -1,36 +1,16 @@
-// imoq_texpack: a texture pack from a texture dump and an upscaler (docs/modernization.md: texture
-// replacement; tools/make_texture_pack.sh runs the whole thing).
-//
-//   imoq_texpack prepare DUMP WORK [--pad N]
-//       Each indexed PNG of DUMP (--dump-textures, --dump-all-textures) as WORK/rgb/<name>.png, its
-//       colours through its palette, padded by N pixels (default 16) on each side, so the upscaler
-//       sees past its edges: on an axis where its opposite edges match (it tiles, as a wall or a
-//       floor does) with the texture wrapped round, else with its edge pixels repeated (a panel
-//       drawn beside another, a sprite: wrapping would put the far side at the join). When it has
-//       transparency, its alpha too as WORK/alpha/<name>.png (grey, padded likewise): upscalers
-//       made for photos take colour only. An upscaled image whose input changed is removed, so
-//       only those are upscaled again.
-//   imoq_texpack finish DUMP WORK PACK [--rgba] [--scale S]
-//       Each upscaled WORK/out-rgb/<name>.png (and WORK/out-alpha/<name>.png) back: the padding cut
-//       off, the colours mapped to the nearest of the texture's palette (an indexed PNG, so the game
-//       draws it through the palette it uses: recolours, other players' looks and palette animations
-//       still work) or, with --rgba, kept as they are; written to PACK/textures/<name>.png. The
-//       scale is the upscaled image's over the padded original (S if given, checked).
-#include <miniz.h>
+// prepare pads RGB and alpha separately. finish crops the upscale and reapplies local indices.
+// --rgba on both passes keeps full colour for every texture/palette pair.
+#include "ps2/png.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -38,176 +18,59 @@ using Bytes = std::vector<uint8_t>;
 
 namespace {
 
-struct Image {
-    uint32_t w = 0, h = 0;
-    int channels = 0;             // 1 indexed (idx), 3 RGB or 4 RGBA (px, 8 bits a channel)
-    Bytes idx, px;
-    std::vector<std::array<uint8_t, 4>> palette; // indexed: RGBA (tRNS's alpha, 255 without)
-};
+using Image = ps2::PngImage;
 
-uint32_t rbe32(const uint8_t* p)
+Bytes Read(const fs::path& path)
 {
-    return static_cast<uint32_t>(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
-}
-void be32(Bytes& o, uint32_t v)
-{
-    for (int k = 3; k >= 0; k--) {
-        o.push_back(static_cast<uint8_t>(v >> (8 * k)));
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return {};
     }
+    const auto size = static_cast<std::streamoff>(file.tellg());
+    if (size <= 0) {
+        return {};
+    }
+    Bytes bytes(static_cast<size_t>(size));
+    if (!file.seekg(0).read(reinterpret_cast<char*>(bytes.data()), size)) {
+        return {};
+    }
+    return bytes;
 }
 
-bool read_png(const fs::path& path, Image* im, std::string* why)
+bool Read_Png(const fs::path& path, Image& image, std::string& error, Image::Mode mode = Image::Mode::Color)
 {
-    std::ifstream f(path, std::ios::binary);
-    Bytes d((std::istreambuf_iterator<char>(f)), {});
-    if (d.size() < 8 || std::memcmp(d.data(), "\x89PNG\r\n\x1a\n", 8) != 0) {
-        *why = "not a PNG";
+    const auto data = Read(path);
+    return image.Decode(data.data(), data.size(), 16384, mode, error);
+}
+
+bool Write(const fs::path& path, const Bytes& data)
+{
+    auto staging = path;
+    staging += ".new";
+    std::ofstream file(staging, std::ios::binary);
+    if (!file) {
         return false;
     }
-    int depth = 0, type = -1, interlace = 0;
-    Bytes idat, plte, trns;
-    for (size_t at = 8; at + 12 <= d.size();) {
-        uint32_t n = rbe32(&d[at]);
-        if (n > d.size() - at - 12) {
-            break;
-        }
-        const char* t = reinterpret_cast<const char*>(&d[at + 4]);
-        const uint8_t* c = &d[at + 8];
-        if (!std::memcmp(t, "IHDR", 4)) {
-            im->w = rbe32(c);
-            im->h = rbe32(c + 4);
-            depth = c[8];
-            type = c[9];
-            interlace = c[12];
-        }
-        else if (!std::memcmp(t, "PLTE", 4)) {
-            plte.assign(c, c + n);
-        }
-        else if (!std::memcmp(t, "tRNS", 4)) {
-            trns.assign(c, c + n);
-        }
-        else if (!std::memcmp(t, "IDAT", 4)) {
-            idat.insert(idat.end(), c, c + n);
-        }
-        at += 12 + n;
-    }
-    int ch = type == 3 ? 1 : type == 0 ? 1 : type == 4 ? 2 : type == 2 ? 3 : type == 6 ? 4 : 0;
-    if (!ch || depth != 8 || interlace || !im->w || !im->h || im->w > 16384 || im->h > 16384) {
-        *why = "not an 8-bit non-interlaced indexed, grey, RGB or RGBA PNG";
-        return false;
-    }
-    size_t stride = static_cast<size_t>(im->w) * ch;
-    Bytes raw((stride + 1) * im->h);
-    mz_ulong len = static_cast<mz_ulong>(raw.size());
-    if (mz_uncompress(raw.data(), &len, idat.data(), static_cast<mz_ulong>(idat.size())) != MZ_OK || len != raw.size()) {
-        *why = "its image data doesn't inflate";
-        return false;
-    }
-    Bytes prev(stride, 0), cur(stride);
-    Bytes all(stride * im->h);
-    for (uint32_t y = 0; y < im->h; y++) {
-        const uint8_t* row = &raw[y * (stride + 1)];
-        uint8_t filter = row[0];
-        for (size_t i = 0; i < stride; i++) {
-            int a = i >= static_cast<size_t>(ch) ? cur[i - ch] : 0, b = prev[i], c = i >= static_cast<size_t>(ch) ? prev[i - ch] : 0;
-            int x = row[1 + i];
-            switch (filter) {
-            case 1: x += a; break;
-            case 2: x += b; break;
-            case 3: x += (a + b) / 2; break;
-            case 4: {
-                int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
-                x += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-                break;
-            }
-            default: break;
-            }
-            cur[i] = static_cast<uint8_t>(x);
-        }
-        std::memcpy(&all[y * stride], cur.data(), stride);
-        std::swap(prev, cur);
-    }
-    if (type == 3) {
-        im->channels = 1;
-        im->idx = std::move(all);
-        for (size_t i = 0; i + 2 < plte.size(); i += 3) {
-            size_t k = i / 3;
-            im->palette.push_back({ plte[i], plte[i + 1], plte[i + 2], static_cast<uint8_t>(k < trns.size() ? trns[k] : 255) });
-        }
-        return true;
-    }
-    // Grey, grey + alpha, RGB, RGBA -> RGB or RGBA.
-    im->channels = ch == 2 || ch == 4 ? 4 : 3;
-    im->px.resize(static_cast<size_t>(im->w) * im->h * im->channels);
-    for (size_t i = 0; i < static_cast<size_t>(im->w) * im->h; i++) {
-        const uint8_t* s = &all[i * ch];
-        uint8_t* o = &im->px[i * im->channels];
-        if (ch <= 2) {
-            o[0] = o[1] = o[2] = s[0];
-            if (ch == 2) {
-                o[3] = s[1];
-            }
-        }
-        else {
-            std::memcpy(o, s, im->channels);
+    file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    file.close();
+    std::error_code error;
+    if (file) {
+        fs::rename(staging, path, error);
+        if (!error) {
+            return true;
         }
     }
-    return true;
+    fs::remove(staging, error);
+    return false;
 }
 
-void chunk(Bytes& png, const char* tag, const Bytes& data)
+fs::path Texture_Name(const fs::path& path)
 {
-    be32(png, static_cast<uint32_t>(data.size()));
-    size_t at = png.size();
-    png.insert(png.end(), tag, tag + 4);
-    png.insert(png.end(), data.begin(), data.end());
-    be32(png, static_cast<uint32_t>(mz_crc32(MZ_CRC32_INIT, &png[at], png.size() - at)));
+    auto stem = path.stem().string();
+    return stem.size() == 33 && stem[16] == '-' ? fs::path(stem.substr(0, 16) + ".png") : path.filename();
 }
 
-// rows: w * channels bytes each (channels 1 with a palette, 1 grey without, 3, 4).
-bool write_png(const fs::path& path, uint32_t w, uint32_t h, int channels, const Bytes& data, const std::vector<std::array<uint8_t, 4>>* palette)
-{
-    Bytes png = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' }, ih;
-    be32(ih, w);
-    be32(ih, h);
-    ih.push_back(8);
-    ih.push_back(static_cast<uint8_t>(palette ? 3 : channels == 1 ? 0 : channels == 3 ? 2 : 6));
-    ih.insert(ih.end(), { 0, 0, 0 });
-    chunk(png, "IHDR", ih);
-    if (palette) {
-        Bytes plte, trns;
-        bool any = false;
-        for (const auto& c : *palette) {
-            plte.insert(plte.end(), { c[0], c[1], c[2] });
-            trns.push_back(c[3]);
-            any |= c[3] != 255;
-        }
-        chunk(png, "PLTE", plte);
-        if (any) {
-            chunk(png, "tRNS", trns);
-        }
-    }
-    size_t stride = static_cast<size_t>(w) * channels;
-    Bytes raw;
-    raw.reserve((stride + 1) * h);
-    for (uint32_t y = 0; y < h; y++) {
-        raw.push_back(0);
-        raw.insert(raw.end(), data.begin() + static_cast<long>(y * stride), data.begin() + static_cast<long>((y + 1) * stride));
-    }
-    mz_ulong len = mz_compressBound(static_cast<mz_ulong>(raw.size()));
-    Bytes z(len);
-    if (mz_compress2(z.data(), &len, raw.data(), static_cast<mz_ulong>(raw.size()), 6) != MZ_OK) {
-        return false;
-    }
-    z.resize(len);
-    chunk(png, "IDAT", z);
-    chunk(png, "IEND", {});
-    std::ofstream f(path, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-    return static_cast<bool>(f);
-}
-
-template <class Fn> void each_file(const fs::path& dir, Fn&& fn)
+template <class Fn> void each_file(const fs::path& dir, bool rgba, Fn&& fn)
 {
     std::vector<fs::path> files;
     std::error_code ec;
@@ -217,6 +80,11 @@ template <class Fn> void each_file(const fs::path& dir, Fn&& fn)
         }
     }
     std::sort(files.begin(), files.end());
+    if (!rgba) {
+        files.erase(std::unique(files.begin(), files.end(), [](const auto& left, const auto& right) {
+            return Texture_Name(left) == Texture_Name(right);
+        }), files.end());
+    }
     std::atomic<size_t> next { 0 }, done { 0 };
     std::vector<std::thread> threads;
     unsigned n = std::max(1u, std::thread::hardware_concurrency());
@@ -236,42 +104,42 @@ template <class Fn> void each_file(const fs::path& dir, Fn&& fn)
     }
 }
 
-int prepare(const fs::path& dump, const fs::path& work, int pad)
+int prepare(const fs::path& dump, const fs::path& work, int pad, bool rgba)
 {
     fs::create_directories(work / "rgb");
     fs::create_directories(work / "alpha");
     std::atomic<int> made { 0 }, alpha { 0 }, failed { 0 }, changed { 0 }, clamped { 0 };
-    each_file(dump, [&](const fs::path& p) {
+    each_file(dump, rgba, [&](const fs::path& p) {
         Image im;
         std::string why;
-        if (!read_png(p, &im, &why) || im.channels != 1) {
-            std::fprintf(stderr, "%s: %s: left out\n", p.filename().string().c_str(), why.empty() ? "not indexed" : why.c_str());
+        if (!Read_Png(p, im, why, Image::Mode::Indexed)) {
+            std::fprintf(stderr, "%s: %s: left out\n", p.filename().string().c_str(), why.c_str());
             failed++;
             return;
         }
-        // Whether the texture tiles on each axis: its edge rows (columns) as alike as its rows next
-        // to each other are, on average.
-        auto colour = [&](uint32_t x, uint32_t y) {
-            uint8_t i = im.idx[static_cast<size_t>(y) * im.w + x];
-            return i < im.palette.size() ? im.palette[i] : std::array<uint8_t, 4> { 0, 0, 0, 255 };
+        auto pixel = [&](uint32_t x, uint32_t y) {
+            return reinterpret_cast<const uint8_t*>(&im.Palette[im.Indices[static_cast<size_t>(y) * im.Width + x]]);
         };
+        // Compare the seam to a sample of internal edges on each axis.
         auto diff = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
-            auto a = colour(x0, y0), b = colour(x1, y1);
+            const auto* a = pixel(x0, y0);
+            const auto* b = pixel(x1, y1);
             return std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]) + std::abs(a[2] - b[2]) + std::abs(a[3] - b[3]);
         };
         auto tiles = [&](bool horizontal) {
-            uint32_t n = horizontal ? im.w : im.h, m = horizontal ? im.h : im.w;
+            uint32_t n = horizontal ? im.Width : im.Height, m = horizontal ? im.Height : im.Width;
             if (n < 4) {
                 return false;
             }
+            const auto step = std::max(1u, n / 16);
             double edge = 0, inner = 0;
             for (uint32_t k = 0; k < m; k++) {
                 edge += horizontal ? diff(0, k, n - 1, k) : diff(k, 0, k, n - 1);
-                for (uint32_t j = 1; j < n; j += std::max(1u, n / 16)) {
+                for (uint32_t j = 1; j < n; j += step) {
                     inner += horizontal ? diff(j - 1, k, j, k) : diff(k, j - 1, k, j);
                 }
             }
-            inner /= (n - 1 + std::max(1u, n / 16) - 1) / std::max(1u, n / 16);
+            inner /= (n - 1 + step - 1) / step;
             return edge <= inner * 1.5 + m;
         };
         bool wrap_x = tiles(true), wrap_y = tiles(false);
@@ -281,107 +149,96 @@ int prepare(const fs::path& dump, const fs::path& work, int pad)
             }
             return static_cast<uint32_t>(std::clamp<int64_t>(c, 0, n - 1));
         };
-        uint32_t pw = im.w + 2 * pad, ph = im.h + 2 * pad;
-        Bytes rgb(static_cast<size_t>(pw) * ph * 3), a(static_cast<size_t>(pw) * ph);
-        bool transparent = false;
+        uint32_t pw = im.Width + 2 * pad, ph = im.Height + 2 * pad;
+        const bool transparent = std::any_of(im.Indices.begin(), im.Indices.end(), [&](uint8_t index) { return (im.Palette[index] >> 24) != 255; });
+        Bytes rgb(static_cast<size_t>(pw) * ph * 3), grey(transparent ? rgb.size() : 0);
         for (uint32_t y = 0; y < ph; y++) {
-            uint32_t sy = src(static_cast<int64_t>(y) - pad, im.h, wrap_y);
+            uint32_t sy = src(static_cast<int64_t>(y) - pad, im.Height, wrap_y);
             for (uint32_t x = 0; x < pw; x++) {
-                uint32_t sx = src(static_cast<int64_t>(x) - pad, im.w, wrap_x);
-                uint8_t i = im.idx[static_cast<size_t>(sy) * im.w + sx];
-                std::array<uint8_t, 4> c = i < im.palette.size() ? im.palette[i] : std::array<uint8_t, 4> { 0, 0, 0, 255 };
-                size_t o = static_cast<size_t>(y) * pw + x;
-                rgb[o * 3] = c[0];
-                rgb[o * 3 + 1] = c[1];
-                rgb[o * 3 + 2] = c[2];
-                a[o] = c[3];
-                transparent |= c[3] != 255;
+                uint32_t sx = src(static_cast<int64_t>(x) - pad, im.Width, wrap_x);
+                const auto* c = pixel(sx, sy);
+                const size_t offset = (static_cast<size_t>(y) * pw + x) * 3;
+                std::copy_n(c, 3, rgb.data() + offset);
+                if (transparent) {
+                    std::fill_n(grey.data() + offset, 3, c[3]);
+                }
             }
         }
-        // Written only when it changed, its upscaled image dropped then (to be made again).
-        auto put = [&](const char* part, const Bytes& px) {
-            fs::path to = work / part / p.filename();
-            fs::path tmp = to;
-            tmp += ".new";
-            write_png(tmp, pw, ph, 3, px, nullptr);
-            std::ifstream x(to, std::ios::binary), y(tmp, std::ios::binary);
-            Bytes old((std::istreambuf_iterator<char>(x)), {}), now((std::istreambuf_iterator<char>(y)), {});
-            x.close();
-            y.close();
-            std::error_code ec;
-            if (old == now) {
-                fs::remove(tmp, ec);
-                return;
+        // Invalidate only the upscales whose input changed.
+        auto update = [&](const char* part, const Bytes& pixels) {
+            const auto file = work / part / p.filename();
+            const auto output = work / (std::string("out-") + part) / p.filename();
+            std::error_code error;
+            if (pixels.empty()) {
+                fs::remove(file, error);
             }
-            fs::rename(tmp, to, ec);
-            fs::remove(work / (std::string("out-") + part) / p.filename(), ec);
-            changed++;
+            else {
+                const auto png = ps2::Encode_Png(pw, ph, 3, pixels);
+                if (Read(file) == png) {
+                    return true;
+                }
+                if (!Write(file, png)) {
+                    return false;
+                }
+                ++changed;
+            }
+            if (!error) {
+                fs::remove(output, error);
+            }
+            return !error;
         };
-        put("rgb", rgb);
-        if (transparent) {
-            Bytes grey(a.size() * 3);
-            for (size_t i = 0; i < a.size(); i++) {
-                grey[i * 3] = grey[i * 3 + 1] = grey[i * 3 + 2] = a[i];
-            }
-            put("alpha", grey);
-            alpha++;
+        alpha += transparent;
+        if (!update("rgb", rgb) || !update("alpha", grey)) {
+            std::fprintf(stderr, "%s: failed to update workspace\n", p.filename().string().c_str());
+            ++failed;
+            return;
         }
         if (!wrap_x || !wrap_y) {
             clamped++;
         }
         made++;
     });
-    std::FILE* f = std::fopen((work / "pad.txt").string().c_str(), "w");
-    if (f) {
-        std::fprintf(f, "%d\n", pad);
-        std::fclose(f);
+    if (!(std::ofstream(work / "pad.txt") << pad << std::endl)) {
+        std::fprintf(stderr, "could not write pad.txt\n");
+        return 1;
     }
     std::printf("%d prepared (%d with transparency, %d not tiling on an axis: edges repeated there), %d new or changed, %d left out, padding %d\n", made.load(),
         alpha.load(), clamped.load(), changed.load(), failed.load(), pad);
     return failed ? 1 : 0;
 }
 
-// Nearest palette entry to an RGBA colour: by a perceptual weighting (green most, then red), with
-// alpha weighed as much as all three (a texel's transparency must stay what the game had).
-struct Nearest {
-    const std::vector<std::array<uint8_t, 4>>& pal;
-    std::unordered_map<uint32_t, uint8_t> cache;
-    uint8_t find(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
-    {
-        uint32_t key = static_cast<uint32_t>(r) | g << 8 | b << 16 | static_cast<uint32_t>(a) << 24;
-        auto it = cache.find(key);
-        if (it != cache.end()) {
-            return it->second;
-        }
-        long best = -1;
-        uint8_t bi = 0;
-        for (size_t i = 0; i < pal.size(); i++) {
-            long dr = r - pal[i][0], dg = g - pal[i][1], db = b - pal[i][2], da = a - pal[i][3];
-            long d = 3 * dr * dr + 6 * dg * dg + 1 * db * db + 10 * da * da;
-            if (best < 0 || d < best) {
-                best = d;
-                bi = static_cast<uint8_t>(i);
+// Only choose indices used nearby. Equal colours might animate differently.
+uint8_t Local_Index(const Image& image, uint32_t x, uint32_t y, const uint8_t* rgb, uint8_t alpha)
+{
+    auto distance = [&](uint8_t index) {
+        const auto* color = reinterpret_cast<const uint8_t*>(&image.Palette[index]);
+        int red = rgb[0] - color[0], green = rgb[1] - color[1], blue = rgb[2] - color[2], opacity = alpha - color[3];
+        return 3 * red * red + 6 * green * green + blue * blue + 10 * opacity * opacity;
+    };
+    uint8_t best = image.Indices[y * image.Width + x];
+    int error = distance(best);
+    for (uint32_t row = y ? y - 1 : 0; error && row <= std::min(y + 1, image.Height - 1); ++row) {
+        for (uint32_t column = x ? x - 1 : 0; column <= std::min(x + 1, image.Width - 1); ++column) {
+            const auto index = image.Indices[row * image.Width + column];
+            const int candidate = distance(index);
+            if (candidate < error) {
+                best = index;
+                error = candidate;
             }
         }
-        if (cache.size() < (1u << 20)) {
-            cache[key] = bi;
-        }
-        return bi;
     }
-};
+    return best;
+}
 
 int finish(const fs::path& dump, const fs::path& work, const fs::path& pack, bool rgba, int want_scale)
 {
-    int pad = 16;
-    if (std::FILE* f = std::fopen((work / "pad.txt").string().c_str(), "r")) {
-        if (std::fscanf(f, "%d", &pad) != 1) {
-            pad = 16;
-        }
-        std::fclose(f);
+    int pad;
+    if (!(std::ifstream(work / "pad.txt") >> pad) || pad < 0 || pad > 64) {
+        pad = 16;
     }
     fs::create_directories(pack / "textures");
     std::atomic<int> made { 0 }, failed { 0 }, missing { 0 };
-    each_file(dump, [&](const fs::path& p) {
+    each_file(dump, rgba, [&](const fs::path& p) {
         Image orig, up, upa;
         std::string why;
         fs::path out_rgb = work / "out-rgb" / p.filename();
@@ -389,54 +246,54 @@ int finish(const fs::path& dump, const fs::path& work, const fs::path& pack, boo
             missing++;
             return;
         }
-        if (!read_png(p, &orig, &why) || orig.channels != 1 || !read_png(out_rgb, &up, &why) || up.channels < 3) {
+        if (!Read_Png(p, orig, why, Image::Mode::Indexed) || !Read_Png(out_rgb, up, why)) {
             std::fprintf(stderr, "%s: %s: left out\n", p.filename().string().c_str(), why.c_str());
             failed++;
             return;
         }
-        uint32_t pw = orig.w + 2 * pad;
-        uint32_t s = up.w / pw;
-        if (!s || up.w != pw * s || up.h != (orig.h + 2 * pad) * s || (want_scale && static_cast<int>(s) != want_scale) || s > 8) {
+        const auto width = orig.Width + 2 * pad;
+        const auto height = orig.Height + 2 * pad;
+        const auto scale = up.Scale_For(width, height);
+        if (!scale || (want_scale && static_cast<int>(scale) != want_scale)) {
             std::fprintf(stderr, "%s: the upscaled image is %ux%u, not a whole multiple (up to 8) of the padded %ux%u: left out\n", p.filename().string().c_str(),
-                up.w, up.h, pw, orig.h + 2 * pad);
+                up.Width, up.Height, width, height);
             failed++;
             return;
         }
         fs::path out_a = work / "out-alpha" / p.filename();
-        bool have_alpha = fs::exists(out_a) && read_png(out_a, &upa, &why) && upa.w == up.w && upa.h == up.h;
-        uint32_t w = orig.w * s, h = orig.h * s, off = pad * s;
-        // The original's alpha where no upscaled alpha came (an opaque texture's: 255 throughout).
-        auto alpha_at = [&](uint32_t x, uint32_t y) -> uint8_t {
-            if (have_alpha) {
-                return upa.px[(static_cast<size_t>(y + off) * up.w + x + off) * upa.channels];
-            }
-            uint8_t i = orig.idx[static_cast<size_t>(y / s) * orig.w + x / s];
-            return i < orig.palette.size() ? orig.palette[i][3] : 255;
-        };
-        if (rgba) {
-            Bytes px(static_cast<size_t>(w) * h * 4);
-            for (uint32_t y = 0; y < h; y++) {
-                for (uint32_t x = 0; x < w; x++) {
-                    const uint8_t* c = &up.px[(static_cast<size_t>(y + off) * up.w + x + off) * up.channels];
-                    uint8_t* o = &px[(static_cast<size_t>(y) * w + x) * 4];
-                    o[0] = c[0];
-                    o[1] = c[1];
-                    o[2] = c[2];
-                    o[3] = alpha_at(x, y);
-                }
-            }
-            write_png(pack / "textures" / p.filename(), w, h, 4, px, nullptr);
+        const bool have_alpha = fs::exists(out_a);
+        if (have_alpha && (!Read_Png(out_a, upa, why) || upa.Width != up.Width || upa.Height != up.Height)) {
+            std::fprintf(stderr, "%s: %s: left out\n", out_a.string().c_str(), why.empty() ? "alpha size differs from RGB" : why.c_str());
+            failed++;
+            return;
         }
-        else {
-            Nearest near { orig.palette, {} };
-            Bytes idx(static_cast<size_t>(w) * h);
-            for (uint32_t y = 0; y < h; y++) {
-                for (uint32_t x = 0; x < w; x++) {
-                    const uint8_t* c = &up.px[(static_cast<size_t>(y + off) * up.w + x + off) * up.channels];
-                    idx[static_cast<size_t>(y) * w + x] = near.find(c[0], c[1], c[2], alpha_at(x, y));
+        uint32_t w = orig.Width * scale, h = orig.Height * scale, off = pad * scale;
+        const int channels = rgba ? 4 : 1;
+        Bytes pixels(static_cast<size_t>(w) * h * channels);
+        for (uint32_t y = 0; y < h; ++y) {
+            for (uint32_t x = 0; x < w; ++x) {
+                const size_t source = static_cast<size_t>(y + off) * up.Width + x + off;
+                const size_t target = static_cast<size_t>(y) * w + x;
+                const auto* rgb = reinterpret_cast<const uint8_t*>(&up.Pixels[source]);
+                const auto original = orig.Indices[(y / scale) * orig.Width + x / scale];
+                const auto opacity = static_cast<uint8_t>(have_alpha ? upa.Pixels[source] : orig.Palette[original] >> 24);
+                if (rgba) {
+                    std::copy_n(rgb, 3, pixels.data() + target * 4);
+                    pixels[target * 4 + 3] = opacity;
+                }
+                else {
+                    pixels[target] = Local_Index(orig, x / scale, y / scale, rgb, opacity);
                 }
             }
-            write_png(pack / "textures" / p.filename(), w, h, 1, idx, &orig.palette);
+        }
+        const auto file = pack / "textures" / (rgba ? p.filename() : Texture_Name(p));
+        if (rgba) {
+            orig.Palette.clear();
+        }
+        if (!Write(file, ps2::Encode_Png(w, h, channels, pixels, orig.Palette))) {
+            std::fprintf(stderr, "%s: failed to write replacement\n", p.filename().string().c_str());
+            failed++;
+            return;
         }
         made++;
     });
@@ -469,8 +326,9 @@ int main(int argc, char** argv)
     };
     if (!a.empty() && a[0] == "prepare") {
         int pad = opt("--pad", 16);
+        bool rgba = flag("--rgba");
         if (a.size() == 3) {
-            return prepare(a[1], a[2], std::clamp(pad, 0, 64));
+            return prepare(a[1], a[2], std::clamp(pad, 0, 64), rgba);
         }
     }
     if (!a.empty() && a[0] == "finish") {
@@ -481,7 +339,7 @@ int main(int argc, char** argv)
         }
     }
     std::fprintf(stderr,
-        "usage: imoq_texpack prepare DUMP WORK [--pad N]\n"
+        "usage: imoq_texpack prepare DUMP WORK [--rgba] [--pad N]\n"
         "       imoq_texpack finish DUMP WORK PACK [--rgba] [--scale S]\n"
         "(tools/make_texture_pack.sh runs these with an upscaler between)\n");
     return 2;
