@@ -349,7 +349,7 @@ typedef struct imoq_ui_state {
        dungeon); a world (x, y) to the picture: u = kite_u + (x - kite_x) * scale_u, the same for v
        (it moves with Kite, who is at kite_u, kite_v); his facing; its icons; the dungeon's explored
        rooms (their centres, world x, y). */
-    short map_kind, map_icon_count, map_room_count;
+    short map_kind, map_icon_count, map_room_count, map_top;
     float map_kite_u, map_kite_v, map_kite_pos[2], map_scale_u, map_scale_v, map_facing;
     imoq_ui_map_icon map_icons[IMOQ_UI_MAP_ICONS];
     float map_rooms[15][2];

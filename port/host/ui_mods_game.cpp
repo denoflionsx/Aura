@@ -553,6 +553,9 @@ void push_map(lua_State* L, const imoq_ui_state& s)
 {
     lua_createtable(L, 0, 4);
     set_str(L, "kind", kMapKinds[s.map_kind >= 1 && s.map_kind <= 3 ? s.map_kind : 0]);
+    if (s.map_kind == 1) {
+        set_int(L, "top", s.map_top);
+    }
     lua_createtable(L, 0, 3);
     set_num(L, "u", s.map_kite_u);
     set_num(L, "v", s.map_kite_v);

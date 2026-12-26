@@ -10,7 +10,9 @@
 #include "portability.h" // decomp headers use its macros in inline code
 #include "source/enetable.h"
 #include "source/menu.h"
+#include "source/pgrace.h"
 #include "source/player.h"
+#include "source/roottown.h"
 #include "source/world_man.h"
 #include "system/syslayer.h"
 #include "system/sysview.h"
@@ -22,6 +24,7 @@ namespace {
 
 struct MapRecord {
     short kind;
+    short top;
     float kite[2], kite_pos[2], scale[2], facing;
     int icons;
     imoq_ui_map_icon icon[IMOQ_UI_MAP_ICONS]; // (u, v: map units until filled)
@@ -82,6 +85,20 @@ void PC_UiMapIcon(int kind, float x, float y, int index, const char* name, const
     PC_KanjiText(ic->name, sizeof ic->name, name);
 }
 
+// Town maps scroll over a fixed atlas. Keep the off-screen shops for the full view.
+void PC_UiTownMap(std::span<const ICONPOS> places, int top, float x, float y, float sx, float sy)
+{
+    PC_UiMapBegin(1);
+    PC_UiMapKite(x, y, sx, sy);
+    g_map.top = static_cast<short>(top);
+    if (ccCheckGusoRace()) {
+        return;
+    }
+    for (int index = 0; index < std::ssize(places); index++) {
+        PC_UiMapIcon(IMOQ_MAP_PLACE, places[index].x, places[index].y - top, index, nullptr, nullptr, 0);
+    }
+}
+
 // A dungeon room the map shows (explored), by its centre.
 void PC_UiMapRoom(float x, float y)
 {
@@ -114,6 +131,7 @@ void PC_UiMapFill(imoq_ui_state* s)
     }
     float w = v->w, h = v->h;
     s->map_kind = g_map.kind;
+    s->map_top = g_map.top;
     s->map_kite_u = g_map.kite[0] / w;
     s->map_kite_v = g_map.kite[1] / h;
     s->map_kite_pos[0] = g_map.kite_pos[0];

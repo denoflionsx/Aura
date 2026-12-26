@@ -84,4 +84,6 @@ public:
     /* 0x20 */ int alpha;
 }; /* size 0x24 */
 
+void PC_UiTownMap(std::span<const ICONPOS> places, int top, float x, float y, float sx, float sy);
+
 #endif
