@@ -104,6 +104,7 @@ struct Mod {
     std::vector<PadChord> pad_chords;                   // renewed by the frame handler
     bool in_frame = false;
     bool navigating = false;
+    bool keyboard_navigation = false;
     bool scrollable = false;
     float scroll = 0;
     bool focused = false;
@@ -195,6 +196,7 @@ bool action_usable(int kind, int id); // input.use_skill / use_item (ui_mods_gam
 void open_hotkeys(lua_State* L);
 void queue_hotkey(const Mod& mod, const std::string& id);
 bool navigation_cancel();
+bool Aura_Key(int sc, bool repeat);
 std::vector<std::pair<std::string, std::string>> hotkeys_pressed();
 void hotkeys_test_dir(const std::string& dir);
 void hotkeys_test_capture(const std::string& mod, const std::string& id); // (the Mods window's rebinding, begun)

@@ -477,7 +477,7 @@ int l_begin_window(lua_State* L)
     }
     const bool menu = opt_flag(L, 2, "menu") && (menu_takes_pad() || m.navigating);
     ImGuiWindow* focused = GImGui->NavWindow;
-    const bool restore = menu && input::last_device() != "mouse" && (!focused || id != focused->RootWindow->Name);
+    const bool restore = menu && input::last_device(m.keyboard_navigation) != "mouse" && (!focused || id != focused->RootWindow->Name);
     if ((restore || opt_flag(L, 2, "focus")) && !layout_mode() && !overlay::screen_up() && !overlay::Controller_Menu() && !ImGui::GetIO().WantTextInput &&
         GImGui->OpenPopupStack.empty() && (menu || !overlay::wants_pointer())) {
         f &= ~ImGuiWindowFlags_NoFocusOnAppearing;
@@ -762,12 +762,21 @@ int l_begin_list(lua_State* L)
     int target = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 6, -1), -1, count));
     ImGuiContext& context = *GImGui;
     ImGuiWindow* origin = context.NavWindow;
-    const bool focused = origin && origin->ParentWindow == context.CurrentWindow && origin->ChildId == ImGui::GetID(id);
+    const ImGuiID child = ImGui::GetID(id);
+    const bool focused = origin && origin->ParentWindow == context.CurrentWindow && origin->ChildId == child;
+    auto* positions = mod_of(L).keyboard_navigation ? ImGui::GetStateStorage() : nullptr;
     int page = 0;
     if (target < 0 && size > 1 && focused && context.NavMoveScoringItems && !(context.CurrentItemFlags & ImGuiItemFlags_NoNav)) {
         const ImGuiDir direction = context.NavMoveDir;
         const int row = 1 + static_cast<int>(origin->NavRectRel[context.NavLayer].GetCenter().y / stride);
-        if (size > visible && (direction == ImGuiDir_Left || direction == ImGuiDir_Right)) {
+        if (positions && (context.NavMoveFlags & ImGuiNavMoveFlags_ScrollToEdgeY)) {
+            target = direction == ImGuiDir_Down ? 1 : size;
+        }
+        else if (positions && (context.NavMoveFlags & ImGuiNavMoveFlags_IsPageMove)) {
+            page = context.NavMoveClipDir == ImGuiDir_Down ? visible : -visible;
+            target = std::clamp(row + page, 1, size);
+        }
+        else if (size > visible && (direction == ImGuiDir_Left || direction == ImGuiDir_Right)) {
             page = direction == ImGuiDir_Right ? visible : -visible;
             target = std::clamp(row + page, 1, size);
         }
@@ -784,7 +793,7 @@ int l_begin_list(lua_State* L)
         }
     }
     if (target >= 0) {
-        const int top = focused ? static_cast<int>(std::round(origin->Scroll.y / stride)) : 0;
+        const int top = focused ? static_cast<int>(std::round(origin->Scroll.y / stride)) : positions ? positions->GetInt(child) : 0;
         const int first = target ? std::clamp(top + page, target - visible, target - 1) : 0;
         ImGui::SetNextWindowScroll(ImVec2(0, std::max(first, 0) * stride));
     }
@@ -793,6 +802,9 @@ int l_begin_list(lua_State* L)
     ImGui::BeginChild(id, ImVec2(width, std::ceil(visible * stride)), ImGuiChildFlags_NavFlattened, flags);
     scope_open(mod_of(L), Scope::Child);
     const int first = static_cast<int>(ImGui::GetScrollY() / stride);
+    if (positions) {
+        positions->SetInt(child, static_cast<int>(std::round(ImGui::GetScrollY() / stride)));
+    }
     lua_pushinteger(L, std::max(1, first));
     lua_pushinteger(L, std::min(size, first + visible + 2));
     lua_pushinteger(L, target);
@@ -1625,10 +1637,21 @@ int l_open_url(lua_State* L)
     return 1;
 }
 
+// An old item submitted later in a sibling window would reclaim focus and cancel the move.
+void Release_Previous_Item(lua_State* L)
+{
+    ImGuiContext& context = *GImGui;
+    if (mod_of(L).keyboard_navigation && context.NavWindow && context.NavWindow != context.CurrentWindow &&
+        context.NavWindow->RootWindow == context.CurrentWindow->RootWindow && !context.DragDropActive && !context.MovingWindow) {
+        context.NavId = 0;
+    }
+}
+
 int l_focus_next(lua_State* L)
 {
     need_window(L);
     if (!(GImGui->CurrentItemFlags & ImGuiItemFlags_NoNav)) {
+        Release_Previous_Item(L);
         ImGui::SetKeyboardFocusHere();
     }
     return 0;
@@ -1644,6 +1667,7 @@ int l_default_focus(lua_State* L)
     }
     const bool restore = context.NavWindow == window && !context.NavId && !context.NavMoveScoringItems && !window->Appearing;
     if ((restore || lua_toboolean(L, 1)) && context.LastItemData.ID && !overlay::Controller_Menu() && context.OpenPopupStack.empty() && !layout_mode()) {
+        Release_Previous_Item(L);
         ImGui::FocusItem();
     }
     else {
@@ -1668,18 +1692,64 @@ int l_keyboard_bounds(lua_State* L)
     return 0;
 }
 
+int l_keyboard_navigation(lua_State* L)
+{
+    mod_of(L).keyboard_navigation = lua_toboolean(L, 1);
+    return 0;
+}
+
+bool Navigation_Focused()
+{
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && GImGui->OpenPopupStack.empty();
+}
+
 int l_category_step(lua_State* L)
 {
     need_window(L);
     int step = 0;
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && GImGui->OpenPopupStack.empty()) {
+    if (Navigation_Focused()) {
         step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
+        if (!step && mod_of(L).keyboard_navigation && !ImGui::GetIO().KeyMods) {
+            step = ImGui::IsKeyPressed(ImGuiKey_E, false) - ImGui::IsKeyPressed(ImGuiKey_Q, false);
+        }
         if (step) {
             input_clicked(L);
         }
     }
     lua_pushinteger(L, step);
     return 1;
+}
+
+int l_section_step(lua_State* L)
+{
+    need_window(L);
+    int step = 0;
+    ImGuiContext& context = *GImGui;
+    if (Navigation_Focused() && mod_of(L).keyboard_navigation && !context.ActiveId) {
+        if ((context.IO.KeyMods & ~ImGuiMod_Shift) == 0 && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+            step = context.IO.KeyShift ? -1 : 1;
+        }
+        else if (lua_toboolean(L, 1) && context.NavMoveScoringItems && context.NavWindow && context.NavWindow->ParentWindow == context.CurrentWindow) {
+            step = (context.NavMoveDir == ImGuiDir_Right) - (context.NavMoveDir == ImGuiDir_Left);
+        }
+        if (step) {
+            ImGui::NavMoveRequestCancel();
+        }
+    }
+    lua_pushinteger(L, step);
+    return 1;
+}
+
+int l_secondary_action(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, Navigation_Focused() && mod_of(L).keyboard_navigation && !ImGui::GetIO().KeyMods && ImGui::IsKeyPressed(ImGuiKey_F, false));
+}
+
+int l_is_item_active(lua_State* L)
+{
+    need_window(L);
+    return ret_bool(L, ImGui::IsItemActive());
 }
 
 int l_is_item_focused(lua_State* L)
@@ -2231,9 +2301,13 @@ void open_imgui(lua_State* L)
         { "set_clipboard", l_set_clipboard },
         { "open_url", l_open_url },
         { "is_item_hovered", l_is_item_hovered },
+        { "is_item_active", l_is_item_active },
         { "focus_next", l_focus_next },
         { "default_focus", l_default_focus },
         { "keyboard_bounds", l_keyboard_bounds },
+        { "keyboard_navigation", l_keyboard_navigation },
+        { "section_step", l_section_step },
+        { "secondary_action", l_secondary_action },
         { "category_step", l_category_step },
         { "is_item_focused", l_is_item_focused },
         { "is_item_clicked", l_is_item_clicked },

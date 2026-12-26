@@ -54,6 +54,7 @@ void draw_hotkeys(const std::string& mod);
 bool menu_takes_pad();
 // Live panels keep movement and take the right stick only for scrollable details.
 bool live_navigation();
+bool keyboard_navigation();
 void navigation_frame();
 void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked);
 bool in_layout();

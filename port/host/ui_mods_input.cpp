@@ -4,12 +4,14 @@
 #include "host/debug_overlay.h"
 #include "host/input.h"
 
+#include "include/pc_hud.h"
 #include "include/pc_input.h"
 #include "ps2/auto_attack.h"
 #include "ps2/ps2.h"
 #include "ps2/ui_state_host.h"
 #include "ps2/targeting.h"
 
+#include <SDL3/SDL.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -96,7 +98,7 @@ int l_bind_pad(lua_State* L)
         return luaL_error(L, "input.bind_pad double tap window must be 50 to 1000 ms");
     }
     constexpr auto shoulders = ps2::PAD_L1 | ps2::PAD_R1 | kTriggers;
-    constexpr auto excluded = ps2::PAD_SELECT | ps2::PAD_L3 | ps2::PAD_R3 | kTriggers;
+    constexpr auto excluded = ps2::PAD_L3 | ps2::PAD_R3 | kTriggers;
     const bool valid = button ? (modifier & shoulders) && !(button & excluded) && !(modifier & button)
                               : !both && (modifier & (shoulders | ps2::PAD_L3 | ps2::PAD_R3));
     if (!*id || !valid) {
@@ -532,14 +534,15 @@ int l_bindings(lua_State* L)
 
 int l_last_device(lua_State* L)
 {
-    const auto device = input::last_device();
+    const auto device = input::last_device(mod_of(L).keyboard_navigation);
     const auto family = input::pad_type();
     lua_pushstring(L, device.empty() ? nullptr : device.c_str());
     lua_pushstring(L, family.empty() ? nullptr : family.c_str());
     const char* source = input::Cursor_Source();
     lua_pushboolean(L, source != nullptr);
     lua_pushstring(L, source);
-    return 4;
+    lua_pushstring(L, input::last_key_device());
+    return 5;
 }
 
 int l_buttons(lua_State* L)
@@ -586,6 +589,56 @@ void open_input(lua_State* L)
 bool live_navigation()
 {
     return navigation_mod() != nullptr;
+}
+
+bool keyboard_navigation()
+{
+    const bool native_aura = !menu_takes_pad() && aura::Active() && g_state_p->menu_type == IMOQ_MENU_AURA;
+    if (!menu_takes_pad() && !native_aura) {
+        const auto* mod = navigation_mod();
+        return mod && mod->keyboard_navigation;
+    }
+    const auto page = static_cast<unsigned>(g_state_p->menu_type);
+    for (const auto& mod : mods_loaded()) {
+        if (!mod->keyboard_navigation || mod->frame_stopped) {
+            continue;
+        }
+        if (native_aura) {
+            return !g_state_p->aura.busy;
+        }
+        if (g_state_p->name_open && (mod->hud_hidden & (1u << PC_HUD_NAME_ENTRY))) {
+            return true;
+        }
+        if (page < mod->menus_replaced.size() && mod->menus_replaced.test(page)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Follow the user's confirm and cancel assignments when a panel enters native Aura Settings.
+bool Aura_Key(int sc, bool repeat)
+{
+    const auto state = ps2::ui_state_latest();
+    if (!state || state->menu_type != IMOQ_MENU_AURA || state->aura.busy) {
+        return false;
+    }
+    uint16_t button;
+    switch (sc) {
+    case SDL_SCANCODE_W: case SDL_SCANCODE_UP: button = ps2::PAD_UP; break;
+    case SDL_SCANCODE_D: case SDL_SCANCODE_RIGHT: button = ps2::PAD_RIGHT; break;
+    case SDL_SCANCODE_S: case SDL_SCANCODE_DOWN: button = ps2::PAD_DOWN; break;
+    case SDL_SCANCODE_A: case SDL_SCANCODE_LEFT: button = ps2::PAD_LEFT; break;
+    case SDL_SCANCODE_Q: case SDL_SCANCODE_PAGEUP: button = ps2::PAD_L1; break;
+    case SDL_SCANCODE_E: case SDL_SCANCODE_PAGEDOWN: button = ps2::PAD_R1; break;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: button = wire_bits(state->pad_assign[5]); break;
+    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: button = wire_bits(state->pad_assign[6]); break;
+    default: return false;
+    }
+    if (!repeat || (button & (ps2::PAD_UP | ps2::PAD_RIGHT | ps2::PAD_DOWN | ps2::PAD_LEFT))) {
+        Press_Buttons(wire_bits(button));
+    }
+    return true;
 }
 
 bool navigation_cancel()
@@ -664,7 +717,13 @@ void navigation_frame()
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     const bool popup = editor_open() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
-    const uint16_t buttons = popup ? sHeld : sNavigationButtons;
+    uint16_t buttons = popup ? sHeld : sNavigationButtons;
+    if (keyboard_navigation() && !io.WantTextInput && !io.KeyMods && !hotkey_capturing()) {
+        buttons |= ImGui::IsKeyDown(ImGuiKey_A) ? ps2::PAD_LEFT : 0;
+        buttons |= ImGui::IsKeyDown(ImGuiKey_D) ? ps2::PAD_RIGHT : 0;
+        buttons |= ImGui::IsKeyDown(ImGuiKey_W) ? ps2::PAD_UP : 0;
+        buttons |= ImGui::IsKeyDown(ImGuiKey_S) ? ps2::PAD_DOWN : 0;
+    }
     const uint16_t confirm = g_state_p->pad_assign[5] ? wire_bits(g_state_p->pad_assign[5]) : ps2::PAD_CROSS;
     const uint16_t cancel = g_state_p->pad_assign[6] ? wire_bits(g_state_p->pad_assign[6]) : ps2::PAD_CIRCLE;
     const bool layout = layout_mode();

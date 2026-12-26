@@ -749,6 +749,8 @@ static void Trackpad(const SDL_GamepadTouchpadEvent& event)
 }
 
 const char* g_last_device = ""; // (last_device: the kind of input used last)
+const char* sLastAction = "";
+const char* sLastKeyDevice = nullptr;
 
 void event(const SDL_Event& e)
 {
@@ -760,7 +762,7 @@ void event(const SDL_Event& e)
         return;
     case SDL_EVENT_KEY_DOWN:
         sCursor.stick = sCursor.touch = false;
-        g_last_device = "keyboard";
+        g_last_device = sLastAction = sLastKeyDevice = "keyboard";
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (g_relative || (!e.motion.xrel && !e.motion.yrel)) {
@@ -771,6 +773,9 @@ void event(const SDL_Event& e)
     case SDL_EVENT_MOUSE_WHEEL:
         sCursor.stick = sCursor.touch = false;
         g_last_device = "mouse";
+        if (e.type != SDL_EVENT_MOUSE_MOTION) {
+            sLastAction = "mouse";
+        }
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (Is_Selected_Gamepad(e.gbutton.which)) {
@@ -782,13 +787,13 @@ void event(const SDL_Event& e)
                      && e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
                 sCursor.touch = false;
             }
-            g_last_device = "pad";
+            g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
             sCursor.touch = false;
-            g_last_device = "pad";
+            g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
         break;
     default:
@@ -816,6 +821,15 @@ void event(const SDL_Event& e)
                 }
                 SDL_CloseGamepad(*pad);
                 g_pads.erase(pad);
+                if (g_pads.empty() && sLastKeyDevice && std::strcmp(sLastKeyDevice, "pad") == 0) {
+                    if (std::strcmp(g_last_device, "pad") == 0) {
+                        g_last_device = "";
+                    }
+                    if (std::strcmp(sLastAction, "pad") == 0) {
+                        sLastAction = "";
+                    }
+                    sLastKeyDevice = nullptr;
+                }
                 break;
             }
         }
@@ -1004,7 +1018,12 @@ bool bindings_of(const char* control, ControlBindings* out)
     return false;
 }
 
-std::string last_device()
+const char* last_key_device()
+{
+    return touch::visible() ? "pad" : sLastKeyDevice;
+}
+
+std::string last_device(bool ignore_motion)
 {
     if (Cursor_Source()) {
         return "mouse";
@@ -1012,7 +1031,7 @@ std::string last_device()
     if (touch::visible()) {
         return "pad"; // (the on-screen one)
     }
-    return g_last_device;
+    return ignore_motion ? sLastAction : g_last_device;
 }
 
 std::string pad_type()
@@ -1286,9 +1305,16 @@ void update()
     }
 #ifdef IMOQ_UI_MODS
     const bool navigating = ui_mods::live_navigation();
-    if (navigating) {
+    const bool keyboard = ui_mods::keyboard_navigation();
+    if (navigating || keyboard) {
         for (auto key : { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_SPACE,
                           SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT, SDL_SCANCODE_DOWN, SDL_SCANCODE_UP }) {
+            g_key_after_text[key] = keys[key];
+        }
+    }
+    if (keyboard) {
+        for (auto key : { SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_F,
+                          SDL_SCANCODE_TAB, SDL_SCANCODE_PAGEUP, SDL_SCANCODE_PAGEDOWN, SDL_SCANCODE_HOME, SDL_SCANCODE_END }) {
             g_key_after_text[key] = keys[key];
         }
     }

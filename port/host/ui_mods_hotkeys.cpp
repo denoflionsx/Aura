@@ -421,16 +421,33 @@ bool hotkey_key(int sc, int mods, bool repeat, bool typing)
         g_capture_id.clear();
         return true;
     }
-    if (repeat || typing || (aura::Active() && !menu_takes_pad()) || layout_mode()
+    if (typing || layout_mode()
         || overlay::Controller_Menu() || overlay::screen_up() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
         return false;
     }
-    const bool panel = live_navigation();
+    const bool keyboard = keyboard_navigation();
+    if (aura::Active() && !menu_takes_pad()) {
+        return keyboard && !mods && !overlay::wants_pointer() && Aura_Key(sc, repeat);
+    }
+    if (repeat) {
+        return false;
+    }
+    const bool panel = live_navigation() || keyboard;
     if (panel) {
         if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE) {
-            return navigation_cancel();
+            if (navigation_cancel()) {
+                return true;
+            }
+            if (keyboard && menu_takes_pad()) {
+                menu_close_request();
+                return true;
+            }
         }
-        if (!mods && (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE || (sc >= SDL_SCANCODE_RIGHT && sc <= SDL_SCANCODE_UP))) {
+        const bool confirm = sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER || sc == SDL_SCANCODE_SPACE;
+        if (!mods && (confirm || (sc >= SDL_SCANCODE_RIGHT && sc <= SDL_SCANCODE_UP))) {
+            if (keyboard && confirm) {
+                ImGui::SetNavCursorVisible(true);
+            }
             return false; // ImGui owns these keys.
         }
     }

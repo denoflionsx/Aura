@@ -57,6 +57,8 @@ unsigned g_fonts_gen = 0;
 Clock::time_point g_last;
 bool g_want_mouse = false, g_typing = false;
 const char* g_last_device = "";
+const char* sLastAction = "";
+const char* sLastKeyDevice = nullptr;
 bool g_has_pad = false;
 
 // The last frame, as drawn: copies of its lists (the context's change at the next frame).
@@ -276,7 +278,7 @@ void key(int sc, int mods, bool down, bool repeat)
     }
     ImGuiIO& io = ImGui::GetIO();
     if (down) {
-        g_last_device = "keyboard";
+        g_last_device = sLastAction = sLastKeyDevice = "keyboard";
         // Keep text entry separate from hotkeys.
         const bool typing = io.WantTextInput || ps2::text::wanted();
         // Mods' hotkeys (input.bind), and the window's rebinding of one (it takes the key).
@@ -356,7 +358,7 @@ void mouse_button(int button, bool down)
     if (g_ready && button >= 0 && button < 3) {
         static const int kMap[3] = { 0, 2, 1 }; // (the page's left, middle, right: ImGui's 0, 2, 1)
         if (down) {
-            g_last_device = "mouse";
+            g_last_device = sLastAction = "mouse";
         }
         ImGui::GetIO().AddMouseButtonEvent(kMap[button], down);
     }
@@ -366,7 +368,7 @@ void wheel(float steps)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ready) {
-        g_last_device = "mouse";
+        g_last_device = sLastAction = "mouse";
         ImGui::GetIO().AddMouseWheelEvent(0.0f, -steps);
     }
 }
@@ -376,10 +378,16 @@ void gamepad(bool connected, bool used)
     std::lock_guard<std::mutex> lock(g_mutex);
     g_has_pad = connected;
     if (used) {
-        g_last_device = "pad";
+        g_last_device = sLastAction = sLastKeyDevice = "pad";
     }
-    else if (!connected && std::strcmp(g_last_device, "pad") == 0) {
-        g_last_device = "";
+    else if (!connected && sLastKeyDevice && std::strcmp(sLastKeyDevice, "pad") == 0) {
+        sLastKeyDevice = nullptr;
+        if (std::strcmp(sLastAction, "pad") == 0) {
+            sLastAction = "";
+        }
+        if (std::strcmp(g_last_device, "pad") == 0) {
+            g_last_device = "";
+        }
     }
 }
 
@@ -403,7 +411,7 @@ bool wants_mouse()
 bool typing()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    return g_typing;
+    return g_typing || host::ui_mods::keyboard_navigation();
 }
 
 void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
@@ -721,7 +729,15 @@ const char* Cursor_Source()
     return nullptr;
 }
 
-std::string last_device() { return g_last_device; }
+std::string last_device(bool ignore_motion)
+{
+    return ignore_motion ? sLastAction : g_last_device;
+}
+
+const char* last_key_device()
+{
+    return sLastKeyDevice;
+}
 std::string pad_type() { return g_has_pad ? "other" : ""; }
 
 } // namespace host::input

@@ -48,7 +48,8 @@ bool bindings_of(const char* control, ControlBindings* out);
 
 // The kind of input the player used last ("keyboard", "mouse", "pad"; "" before any), and the
 // chosen gamepad's family ("xbox", "playstation", "nintendo", "other"; "" without one).
-std::string last_device();
+std::string last_device(bool ignore_motion = false);
+const char* last_key_device();
 std::string pad_type();
 
 } // namespace host::input
