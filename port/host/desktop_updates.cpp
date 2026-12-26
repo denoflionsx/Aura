@@ -43,6 +43,9 @@ extern "C" int imoq_dt_updates_rows(void)
 
 extern "C" int imoq_dt_updates_kind(int i)
 {
+    if (i == kInstall) { // (it restarts the game, perhaps from a field)
+        return host::updater::state().phase == Phase::Ready ? PC_DT_CONFIRM : PC_DT_DISABLED;
+    }
     return i == kAtStart ? PC_DT_CHOICE : i >= kCheck ? PC_DT_ACTION : PC_DT_INFO;
 }
 

@@ -800,6 +800,9 @@ extern "C" PC_AuraRow imoq_dt_row(int page, int index)
         else {
             row.Kind = imoq_dt_updates_kind(index);
             imoq_dt_updates_row(index, row.Label, sizeof(row.Label), row.Value, sizeof(row.Value));
+            if (row.Kind == PC_DT_CONFIRM) {
+                row.Hint = TRG("options.unsaved", "Unsaved progress will be lost.");
+            }
         }
         return row;
     }
