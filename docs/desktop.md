@@ -16,7 +16,7 @@ Choose **OPTION → Aura Settings** at the title screen. On the desktop, press T
 | Game | Language, gameplay, autosave and Discord |
 | System | Startup, title logo and holiday decorations |
 | Data | Game data, rebuild, mods and folders |
-| Mods and interface | Load order, files, updates, UI mod settings, shortcuts and layout |
+| Mods and interface | Load order, Aura's own mods, files, updates, UI mod settings, shortcuts and layout |
 | Tools | Performance monitor and party members |
 | Updates | Check, download and install a game update |
 

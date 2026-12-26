@@ -161,7 +161,7 @@ For the mods kept in `examples/ui-mods`: after changing one, raise `version` and
 again. `tools/site_build.py` writes the update files and archives into the site's `mods/` folder, and
 stops if a mod's files changed without a new version.
 
-`mods/index.json` there lists them, for the site and for **Get mods...** in the Mods window. A mod's
+`mods/index.json` there lists them, for the site and for **Get mods** in Aura Settings and the Mods window. A mod's
 line in the list, and its place, come from `examples/ui-mods/listing.json`, which names every mod that
 has a `mod.json`. The game reads the list only when the player opens it, takes zips only from the same
 site, checks their size and checksum, and adds them as **Add a mod...** does.
