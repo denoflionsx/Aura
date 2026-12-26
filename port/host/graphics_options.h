@@ -10,7 +10,7 @@
 namespace host::settings {
 
 struct GraphicsRow {
-    enum Type { Choice, Toggle, Scale, Offset, Percent, Link, Shadows, Aspect };
+    enum Type { Choice, Toggle, Scale, Offset, Percent, Link, Shadows, Aspect, Preset };
     using Condition = const char* (*)(const RenderSettings&);
 
     PC_LocText Label;

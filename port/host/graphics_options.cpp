@@ -19,7 +19,7 @@ std::string GraphicsRow::Text(const RenderSettings& settings) const
         if (value >= 0 && value < static_cast<int>(Names.size())) {
             return PC_LocGameText(Names[value]);
         }
-        return std::to_string(settings.fps_cap); // custom frame limit
+        return Kind == Preset ? TRG("options.custom", "Custom") : std::to_string(settings.fps_cap);
     }
     if (Kind == Percent) {
         return std::to_string(value) + "%";
@@ -100,6 +100,69 @@ const Row kClassicShadows = {
     TRGN("options.shadow_hint", "Enable modern lighting for more levels.")
 };
 
+enum Preset { PS2, Modern, Stylized, Custom };
+
+template <typename Settings, typename Visit>
+void Preset_Fields(Settings& settings, int preset, Visit field)
+{
+    const bool classic = preset == PS2;
+    const bool stylized = preset == Stylized;
+    const auto quality = Default_Lighting_Quality();
+    field(settings.resolution_mode, classic ? ResolutionMode::Ps2Multiple : ResolutionMode::MatchWindow);
+    if (classic) {
+        field(settings.ps2_scale, 1);
+    }
+    field(settings.aspect_mode, classic ? AspectMode::Ratio4x3 : AspectMode::FreeAspect);
+    field(settings.fixed_aspect_backdrop, classic ? FixedAspectBackdrop::BlackBars : FixedAspectBackdrop::AmbientMode);
+    field(settings.upscale_filter, UpscaleFilter::SharpBilinear);
+    field(settings.texture_filter, classic ? TextureFilterMode::ClassicPS2 : TextureFilterMode::Modern16xAF);
+    field(settings.msaa_samples, classic || quality == LightingQuality::Low ? 1 : 4);
+    field(settings.dof_mode, classic ? DofMode::Classic : stylized ? DofMode::Painterly : DofMode::Modern);
+    field(settings.ps2_anti_flicker, classic);
+    field(settings.dynamic_timestep, !classic);
+    field(settings.interpolation, false);
+    field(settings.lighting_shadows, quality);
+#ifdef IMOQ_VULKAN
+    field(settings.field_distance, classic ? FieldDistance::Normal : FieldDistance::Extended);
+    field(settings.modern_lighting, !classic);
+    if (!classic) {
+        field(settings.actor_shading, stylized ? ActorShading::Toon : ActorShading::Standard);
+        field(settings.lighting_gi, quality);
+        field(settings.lighting_fog, LightingQuality::Low);
+        field(settings.lighting_godrays, quality);
+        field(settings.lighting_streaks, stylized);
+        field(settings.lighting_hatching, stylized);
+        field(settings.lighting_bloom, true);
+        field(settings.lighting_grass, true);
+        field(settings.lighting_dust, true);
+        field(settings.lighting_delight_vertices, true);
+    }
+#endif
+}
+
+int Current_Preset(const RenderSettings& settings)
+{
+    const int preset = settings.dof_mode == DofMode::Classic ? PS2 : settings.dof_mode == DofMode::Painterly ? Stylized : Modern;
+    bool matches = true;
+    Preset_Fields(settings, preset, [&](auto current, auto target) {
+        matches &= current == target;
+    });
+    return matches ? preset : Custom;
+}
+
+void Apply_Preset(RenderSettings& settings, int preset)
+{
+    Preset_Fields(settings, preset, [](auto& current, auto target) {
+        current = target;
+    });
+    // Legacy startup options override imoq_settings.ini.
+    for (const char* key : { "widescreen", "gpu-scale", "anti-flicker", "interp" }) {
+        if (!config::get(key).empty()) {
+            config::set(key, "");
+        }
+    }
+}
+
 const Rows kDisplay = {
 #ifndef __EMSCRIPTEN__
     { TRGN("options.fullscreen", "Fullscreen"), Row::Toggle,
@@ -124,6 +187,9 @@ const Rows kDisplay = {
 };
 
 const Rows kGraphics = {
+    { TRGN("options.preset", "Preset"), Row::Preset, Current_Preset, Apply_Preset,
+        { PC_LOC_AS_IS("PS2"), TRGN("options.modern", "Modern"), TRGN("options.stylized", "Stylized") },
+        TRGN("options.preset_hint", "Set display, graphics, lighting and motion.") },
     Choice<&RenderSettings::texture_filter>(TRGN("options.filter", "Texture filtering"),
         { TRGN("options.anisotropic", "16x anisotropic"), TRGN("options.trilinear", "Trilinear"), TRGN("options.bilinear", "Bilinear"), PC_LOC_AS_IS("PS2") },
         TRGN("options.filter_hint", "Sharpen textures viewed at an angle.")),

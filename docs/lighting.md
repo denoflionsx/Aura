@@ -2,6 +2,8 @@
 
 On native Vulkan, open **Aura Settings → Graphics → Modern lighting** and turn it on. Original lighting is the default and the only option on the web.
 
+In **F2** or **Aura Settings**, choose **Graphics → Preset**. **PS2** restores the original 4:3 picture and motion. **Modern** fills the window and enables extended fields and real-time lighting. **Stylized** adds toon shading, painterly depth of field, painted light shafts and shadow hatching. All three keep your frame limit, V-sync and HUD layout.
+
 **Field distance** (PS2 or Extended to 156 m) and **Depth of field** work with either lighting mode. **Painterly** uses the scene's focus settings or fog range and scales strokes with depth and frame height.
 
 With original lighting, set **Shadows** to Off or PS2. Modern lighting adds Low through Ultra. Shadows and **Global illumination** default to Low on Mesa Turnip and High on other Vulkan drivers.
