@@ -254,6 +254,41 @@ void read_latest(const fs::path& file, Entry* e)
 }
 #endif
 
+// The site's list. A mod it doesn't describe whole is left out; false: it isn't a list.
+struct Offer {
+    Listed mod;
+    std::string archive, sha256;
+};
+
+bool read_catalog(const fs::path& file, const std::string& base, std::vector<Offer>* out)
+{
+    assets::Json j;
+    const assets::Json* mods = read_json(file, &j) ? j.find("mods") : nullptr;
+    if (!mods || !mods->is_array()) {
+        return false;
+    }
+    for (const assets::Json& m : mods->items()) {
+        Offer o;
+        o.mod.id = text_of(m, "id");
+        o.mod.title = clean(text_of(m, "name"), 60);
+        o.mod.version = text_of(m, "version");
+        o.mod.about = clean(text_of(m, "about"), 400);
+        o.archive = resolve(base, text_of(m, "url"));
+        o.sha256 = lower(text_of(m, "sha256"));
+        const assets::Json* size = m.is_object() ? m.find("size") : nullptr;
+        o.mod.size = size && size->is_int() && size->as_int() > 0 ? static_cast<uint64_t>(size->as_int()) : 0;
+        const assets::Json* needs = m.is_object() ? m.find("needs") : nullptr;
+        o.mod.too_new = needs && (!needs->is_int() || needs->as_int() > kModLevel);
+        const bool named = !o.mod.id.empty() && o.mod.id.size() <= 40 && o.mod.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") == std::string::npos;
+        // (only the site's own files: its list can't send anyone elsewhere)
+        if (named && !o.mod.title.empty() && valid_version(o.mod.version) && host_of(o.archive) == host_of(base) && o.mod.size && o.mod.size <= kModMax && o.sha256.size() == 64
+            && o.sha256.find_first_not_of("0123456789abcdef") == std::string::npos && out->size() < 200) {
+            out->push_back(std::move(o));
+        }
+    }
+    return true;
+}
+
 // Where a file comes from in a test: IMOQ_MOD_UPDATES_DIR's own, by its last name; nothing is asked of
 // anyone then.
 const char* test_dir()
@@ -272,6 +307,17 @@ std::string get(const std::string& url, const fs::path& out, size_t max_bytes, i
     fs::create_directories(out.parent_path(), ec);
     fs::copy_file(fs::u8path(test_dir()) / fs::u8path(url.substr(url.rfind('/') + 1)), out, fs::copy_options::overwrite_existing, ec);
     return ec ? "no such file in IMOQ_MOD_UPDATES_DIR" : std::string();
+}
+
+// Whether `file` is the download it should be; else why not.
+[[maybe_unused]] std::string check_download(const fs::path& file, uint64_t size, const std::string& sha256)
+{
+    std::error_code ec;
+    Sha256 h;
+    if (fs::file_size(file, ec) != size || ec) {
+        return "the download is the wrong size";
+    }
+    return !sha256_add_file(&h, file) || h.hex() != sha256 ? "the download doesn't match its checksum" : "";
 }
 
 bool busy(const Info& i)
@@ -467,14 +513,8 @@ void update(const std::string& mod)
         fs::remove_all(file.parent_path(), ec);
         std::string why = get(e.archive, file, static_cast<size_t>(e.size), 1800);
         if (why.empty()) {
-            Sha256 h;
-            if (fs::file_size(file, ec) != e.size || ec) {
-                why = "the download is the wrong size";
-            }
-            else if (!sha256_add_file(&h, file) || h.hex() != e.sha256) {
-                why = "the download doesn't match its checksum";
-            }
-            else {
+            why = check_download(file, e.size, e.sha256);
+            if (why.empty()) {
                 why = mod_stage(mods, i.mod, file, i.version, i.latest);
             }
         }
@@ -507,6 +547,70 @@ void dropped(const std::string& mod)
     }
 }
 
+namespace {
+const std::string kCatalogUrl = std::string("https://") + kCatalogSite + "/mods/index.json";
+Catalog g_catalog;           // (g_mutex; its mods are g_offers')
+std::vector<Offer> g_offers; // (g_mutex)
+} // namespace
+
+void catalog_ask()
+{
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_catalog.state == Catalog::kAsking) {
+            return;
+        }
+        g_catalog.state = Catalog::kAsking;
+    }
+    std::thread([] {
+        const fs::path file = fs::u8path(ps2::exe_dir()) / ".mod-list" / "index.json";
+        std::vector<Offer> offers;
+        std::string why = get(kCatalogUrl, file, kFileMax, 20);
+        if (why.empty() && !read_catalog(file, kCatalogUrl, &offers)) {
+            why = "the list doesn't read";
+        }
+        std::error_code ec;
+        fs::remove_all(file.parent_path(), ec);
+        ps2_log("[mods] the mods at %s: %s", kCatalogSite, why.empty() ? (std::to_string(offers.size()) + " listed").c_str() : ("couldn't ask: " + why).c_str());
+        std::lock_guard lock(g_mutex);
+        g_catalog = {};
+        g_catalog.state = why.empty() ? Catalog::kReady : Catalog::kFailed;
+        g_catalog.error = clean(why, 200);
+        for (const Offer& o : offers) {
+            g_catalog.mods.push_back(o.mod);
+        }
+        g_offers = std::move(offers);
+    }).detach();
+#endif
+}
+
+Catalog catalog()
+{
+    std::lock_guard lock(g_mutex);
+    return g_catalog;
+}
+
+std::string catalog_fetch(const std::string& id, const fs::path& out)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    Offer o;
+    {
+        std::lock_guard lock(g_mutex);
+        auto at = std::find_if(g_offers.begin(), g_offers.end(), [&](const Offer& c) { return c.mod.id == id; });
+        if (at == g_offers.end() || at->mod.too_new) {
+            return "it isn't in the list";
+        }
+        o = *at;
+    }
+    std::string why = get(o.archive, out, static_cast<size_t>(o.mod.size), 1800);
+    return why.empty() ? check_download(out, o.mod.size, o.sha256) : clean(why, 200);
+#else
+    (void)id, (void)out;
+    return "not in this version";
+#endif
+}
+
 int selftest()
 {
     int bad = mod_install_selftest() + server_mods::selftest();
@@ -524,6 +628,25 @@ int selftest()
     check_that(resolve("https://a.example/mods/x.json?1", "x.zip") == "https://a.example/mods/x.zip" && resolve("https://a.example/x.json", "https://b.example/x.zip") == "https://b.example/x.zip"
             && resolve("https://a.example/x.json", "http://b.example/x.zip").empty() && resolve("https://a.example/x.json", "file:///x").empty() && resolve("https://a.example/x.json", "//b/x.zip").empty(),
         "an archive's address: the file's own place, or https");
+#endif
+#ifdef IMOQ_HAVE_ASSETS
+    {
+        const fs::path file = fs::temp_directory_path() / "imoq-mod-list-test.json";
+        const std::string sum(64, 'a');
+        auto mod = [&](const char* id, const char* url, const char* more) {
+            return std::string("{\"id\":\"") + id + "\",\"name\":\"A mod\",\"version\":\"1.0\",\"about\":\"What it is\",\"url\":\"" + url + "\",\"size\":9,\"sha256\":\"" + sum + "\"" + more + "}";
+        };
+        std::ofstream(file, std::ios::binary) << "{\"mods\":[" << mod("good", "good.zip", "") << "," << mod("../up", "up.zip", "") << "," << mod("away", "https://other.example/a.zip", "") << ","
+                                              << mod("plain", "http://dothack.online/mods/p.zip", "") << "," << mod("later", "later.zip", ",\"needs\":999") << ",{\"id\":\"bare\"},7]}";
+        std::vector<Offer> got, none;
+        const bool read = read_catalog(file, kCatalogUrl, &got);
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << "{\"mods\":5}";
+        const bool wrong = read_catalog(file, kCatalogUrl, &none);
+        std::error_code ec;
+        fs::remove(file, ec);
+        check_that(read && got.size() == 2 && got[0].mod.id == "good" && got[0].archive == "https://dothack.online/mods/good.zip" && !got[0].mod.too_new && got[1].mod.too_new && !wrong && none.empty(),
+            "the site's list: whole entries, plain names, the site's own files");
+    }
 #endif
     check_that(clean("a\x01\tb\nc", 99) == "abc" && clean("a\nb", 99, true) == "a\nb" && clean("ab\xC3\xA9", 3) == "ab", "text: no control characters, whole characters");
     return bad;

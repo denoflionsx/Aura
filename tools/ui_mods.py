@@ -5,7 +5,8 @@ Without options: check that each mod's files are the ones its version was releas
 (examples/ui-mods/released.json) and that its archive is current.
 --release: after raising "version" (and "notes") in a changed mod's mod.json, record its files
 under that version and make its archive again.
---out DIR: write DIR/NAME.json, what the game's update check reads, and DIR/NAME.zip. Refused
+--out DIR: write DIR/NAME.json, what the game's update check reads, DIR/NAME.zip, and DIR/index.json,
+the mods the site and the game's Get mods list (described in examples/ui-mods/listing.json). Refused
 while the check fails, so that changed files never go out under an old version.
 --digest FOLDER: any mod's files as one SHA-256, for "releases" in its update file."""
 
@@ -21,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODS = ROOT / "examples/ui-mods"
 RECORD = MODS / "released.json"
+LISTING = MODS / "listing.json"  # each mod's line for the site and Get mods, in the order they're shown
 SITE = "https://dothack.online/mods/"
 
 
@@ -106,7 +108,11 @@ def publish(out):
     wrong = check(all_mods, record)
     if wrong:
         raise SystemExit("\n".join(wrong))
+    listing = json.loads(LISTING.read_text(encoding="utf-8"))
+    if set(listing) != set(all_mods):
+        raise SystemExit("examples/ui-mods/listing.json describes each mod that has a mod.json, and no others: " + ", ".join(sorted(set(listing) ^ set(all_mods))))
     out.mkdir(parents=True, exist_ok=True)
+    listed = {}
     for name, info in all_mods.items():
         data = archive(MODS / name)
         (out / f"{name}.zip").write_bytes(data)
@@ -117,6 +123,8 @@ def publish(out):
         if "needs" in info:
             latest["needs"] = info["needs"]
         (out / f"{name}.json").write_text(json.dumps(latest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        listed[name] = {"id": name, "name": info["name"], "about": listing[name], **{k: latest[k] for k in ("version", "url", "size", "sha256", "needs") if k in latest}}
+    (out / "index.json").write_text(json.dumps({"mods": [listed[name] for name in listing]}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return len(all_mods)
 
 
