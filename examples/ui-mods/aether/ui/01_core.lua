@@ -25,6 +25,9 @@ SUI.MOD_ACTIONS = {
   { id = "players", name = "Show / hide the Players window (online)" },
   { id = "quests", name = "Show / hide the quest log" },
   { id = "config", name = "Open the configuration" },
+  { id = "next_enemy", name = "Target the next enemy" },
+  { id = "next_ally", name = "Target the next party member" },
+  { id = "auto_attack", name = "Auto-attack on / off" },
   { id = "restart", name = "Restart the game (asks first)" },
   { id = "quit", name = "Quit the game (asks first)" },
 }
@@ -136,6 +139,11 @@ SUI.DEFAULTS = {
     enabled = true, scale = 1.0, background = true, slot = 40, columns = 10,
     show_names = false, show_counts = true, show_cost = true, show_binding = true,
     dim_unusable = true, clickable = true, tooltips = true,
+  },
+  crossbar = {  -- the hotbar for a controller (26_crossbar.lua)
+    enabled = true, scale = 1.0, background = true, slot = 25, show = 1,   -- 1 with a controller, 2 always
+    names = true, previews = true, buttons = true, show_counts = true, show_cost = false, tooltips = true,
+    double = true, double_ms = 200,
   },
   castbar = {  -- "acting" bars: the game has no cast times, only a skill being acted out
     enabled = true, scale = 1.0, background = true, width = 280, height = 16,
@@ -271,6 +279,7 @@ SUI.WINDOWS = {
   { key = "party",     title = "Aether Party",   name = "Party list",           at = { 0, 0.32, 0, 0, 20, 0 } },
   { key = "enemies",   title = "Aether Enemies", name = "Enemy list",           at = { 1, 0.28, 1, 0, -20, 0 } },
   { key = "hotbar",    title = "Aether Hotbar",  name = "Hotbar",               at = { 0.5, 1, 0.5, 1, 0, -56 } },
+  { key = "crossbar",  title = "Aether Crossbar", name = "Crossbar (controller)", at = { 0.5, 1, 0.5, 1, 0, -56 } },
   { key = "castbar",   title = "Aether Cast",    name = "Acting bar",           at = { 0.5, 0.62, 0.5, 0, 0, 0 } },
   { key = "buffs",     title = "Aether Buffs",   name = "Buff / debuff timers", at = { 0.5, 0.62, 1, 1, -12, 0 } },
   { key = "dps",       title = "Aether DPS",     name = "DPS meter",            at = { 1, 0.65, 1, 0, -20, 0 } },

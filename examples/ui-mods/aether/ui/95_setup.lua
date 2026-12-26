@@ -65,6 +65,9 @@ local function done()
   ui.spacing()
   ui.bullet_text("Ctrl+F6: move windows. Drag them; the mouse wheel over one sizes it.")
   ui.bullet_text("The overlay's menu bar (the ` key): Aether's configuration.")
+  if SUI.crossbar_on() then
+    ui.bullet_text("With a controller, hold L2 or R2 (or both) and press the D-pad or a face button: skills and items.")
+  end
   ui.bullet_text("Profiles: save setups, and switch them by town, field, dungeon or battle.")
   ui.bullet_text("Ctrl+F5: reload Aether after changing its files.")
 end

@@ -30,7 +30,7 @@ SUI.PRESETS = {
     on = "all", menus = "all",
     hide = { party_panels = true, conditions = true, target = true, minimap = true, damage_numbers = true, enemy_bars = true } },
   { name = "Minimal", about = "Your frame, the target, the party and the hotbar; the game's map and numbers stay.",
-    on = { player = true, target = true, party = true, hotbar = true, chat = true, warn = true },
+    on = { player = true, target = true, party = true, hotbar = true, crossbar = true, chat = true, warn = true },
     hide = { party_panels = true, conditions = true, target = true, minimap = false, damage_numbers = false } },
   { name = "Default mix", about = "The defaults.", on = nil, hide = nil },
   { name = "Vanilla only", about = "Every window off; the game's HUD and menus back.",
@@ -366,6 +366,11 @@ do
     chk(f, "show_binding", "Key"); ui.same_line(); chk(f, "tooltips", "Tooltips")
   end)
 
+  section("Crossbar", "crossbar", function(f)
+    frame_common(f)
+    SUI.crossbar_page(f)
+  end)
+
   section("Acting bars", "castbar", function(f)
     frame_common(f)
     sldi(f, "height", "Height", 4, 40); col(f, "color", "Colour")
@@ -470,7 +475,7 @@ SUI.PAGE_GROUPS = {
   { "Setup", { "General", "Windows", "Appearance", "Hotkeys", "Profiles" } },
   { "Layout", { "Layout & scaling", "Grid", "Visibility" } },
   { "Unit frames", { "Player", "Target", "Party", "Enemies", "Conditions", "Targeting" } },
-  { "Combat", { "Hotbar", "Hotbar building", "Acting bars", "Buff / debuff timers", "DPS meter", "Combat log",
+  { "Combat", { "Hotbar", "Crossbar", "Hotbar building", "Acting bars", "Buff / debuff timers", "DPS meter", "Combat log",
                 "Enemy warnings", "Popups", "Data Drain", "Danger alerts" } },
   { "Overlays", { "Minimap", "Overhead", "Radar", "Chat", "Pickups", "Loot rolls", "Dialog box", "Speech bubbles", "Registration", "Session", "Info panel", "Action bar" } },
   { "Game menus", { "Game menus" } },
