@@ -8,6 +8,14 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-26
+- New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.
+- New: optional modern lighting, with shadows, grass and fog (Aura Settings, Graphics). Off by default.
+- New: optional controller targeting and right stick free look (Aura Settings, Controls).
+- New: Get mods in Aura Settings (Mods and interface) lists Obsidian, Aether and Aero, and adds them.
+- Installing an update asks first.
+- Phones: a name or address being typed stays above the keyboard.
+
 ## 2026-12-25
 - Obsidian: a bar for controllers. Hold L2, R2 or both for sets of eight slots. Settings under Controller.
 - Fixed: characters too dark on some Android phones.

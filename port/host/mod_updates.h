@@ -5,6 +5,8 @@
 // Nothing is installed without the player's click, and a mod's scripts have no part in it.
 #pragma once
 
+#include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -52,6 +54,28 @@ bool newer_version(const std::string& a, const std::string& b);
 
 // A mod's download that waited for the next start is given up (the Mods window's Remove).
 void dropped(const std::string& mod);
+
+// ---- Get mods: the mods dothack.online lists (tools/ui_mods.py's index.json) ----
+// Asked for only when the player opens the list. Nothing in it is an address the player sees or picks:
+// a mod is asked for by its id.
+struct Listed {
+    std::string id; // its folder's name in mods/
+    std::string title, version, about;
+    uint64_t size = 0;
+    bool too_new = false; // it needs a newer game
+};
+struct Catalog {
+    enum State { kNone, kAsking, kReady, kFailed };
+    State state = kNone;
+    std::string error; // (kFailed: why, in English)
+    std::vector<Listed> mods;
+};
+constexpr const char* kCatalogSite = "dothack.online";
+void catalog_ask(); // (on a thread of its own; again after a failure)
+Catalog catalog();
+// The listed mod's zip into file `out`, checked against the list's size and checksum. Blocks. Empty
+// when it worked, else why not, in English.
+std::string catalog_fetch(const std::string& id, const std::filesystem::path& out);
 
 int selftest();
 

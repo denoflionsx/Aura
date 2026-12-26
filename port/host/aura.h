@@ -34,10 +34,10 @@ struct Page {
     bool Toggle(const char* label, bool& value, const char* blocked = nullptr, const char* hint = nullptr);
     void Link(int page, const char* blocked = nullptr);
 
-    bool Submenu(const std::string& label, bool enabled = true)
+    bool Submenu(const std::string& label, bool enabled = true, const std::string& value = {}, const char* hint = nullptr)
     {
         if (Depth == Path.size()) {
-            Add({ label, "", enabled ? PC_DT_ACTION : PC_DT_DISABLED, TRG("options.open_group", "View this group of settings."), enabled ? Id : -1 });
+            Add({ label, value, enabled ? PC_DT_ACTION : PC_DT_DISABLED, hint ? hint : TRG("options.open_group", "View this group of settings."), enabled ? Id : -1 });
             return false;
         }
         if (!enabled || Path[Depth] != label) {
