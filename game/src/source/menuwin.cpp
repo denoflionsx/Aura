@@ -282,6 +282,14 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
     float x = dx;
     float y = dy;
 
+    // The sheet ends one texel inside the blank tile: its last column is see-through. The tile
+    // is the same background one texel to the left, whole.
+    const auto blank = [this] {
+        SetTexPos(-1, 32, 28);
+        MakePacket(38, 1);
+        SetTexPos(0, 32, 28);
+    };
+
     switch (cn) {
     case 0:
 
@@ -290,7 +298,7 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
         dx -= 6.0f;
         dy -= 8.0f;
         MakePacket(26, 1);
-        MakePacket(38, 1);
+        blank();
         if (str) {
             for (;;) {
                 if ((w = *str++) == 0) {
@@ -303,12 +311,12 @@ void ccMenuWindow::DispLine(int cn, int len, const char* str)
                     MakePacket((char)w - 'A', 1);
                 }
                 else {
-                    MakePacket(38, 1);
+                    blank();
                 }
             }
         }
 
-        MakePacket(38, 1);
+        blank();
         MakePacket(27, 1);
 
         SetPos(x, y);
