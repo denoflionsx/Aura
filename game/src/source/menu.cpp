@@ -377,7 +377,7 @@ static constexpr int facePanelY = 352 - conIconHeight;
 static short defPersonalTownMenu[] = { 7, 9, 9, 4, 5, 6, 7, 8, 63, 9, 11, kMenuAura };
 static short defPersonalFieldMenu[] = { 7, 9, 9, 4, 5, 6, 7, 8, 63, 87, 10, kMenuAura };
 static short defPersonalDungeonMenu[] = { 7, 9, 8, 4, 5, 6, 7, 8, 63, 87, kMenuAura };
-static short defOptionMenu[11] = { 7, 9, 8, 13, 14, 15, 16, 18, 19, 20, 17 };
+static short defOptionMenu[] = { 7, 9, 9, 13, 14, 15, 16, 18, kMenuAura, 19, 20, 17 };
 static short defPartyMenu[6] = { 7, 9, 3, 68, 69, 70 };
 static short defSkillMenu[11] = { 4, 16, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
 static short defItemMenu[11] = { 4, 16, 8, -1, -1, -1, -1, -1, -1, -1, -1 };
@@ -1182,9 +1182,8 @@ static inline int AreaListIndex(int server)
     return attr + server * 6;
 }
 
-static inline const char* NextListName(short*& d)
+static inline const char* ListName(int entry)
 {
-    const int entry = *d++;
     return entry == kMenuAura ? imoq_dt_title(PC_DT_PAGE_SETTINGS) : menuList[entry].element->str;
 }
 
@@ -1205,7 +1204,7 @@ static inline void ExtractListNames(ccMenuCtrl* m)
     n = CurList(m)->y;
     str[0] = 0;
     for (i = 0; i < n; i++) {
-        ccKanjiStrcat(str, NextListName(data), 16);
+        ccKanjiStrcat(str, ListName(*data++), 16);
     }
 
     m->menuKanji->Extract(str);
@@ -1773,12 +1772,12 @@ void ccMenuCtrl::Disp()
                     SetSpritePosI(menuKanji, n0, n1 + i * 20);
                 }
 
-                if (i == 8 && (menu == kMenuPersonalTown || menu == kMenuPersonalField)) {
+                if (i == 8 && (menu == kMenuPersonalTown || menu == kMenuPersonalField || menu == kMenuOption)) {
                     // The stock list texture holds eight lines.
                     settingKanji[0]->SetPos(n0, n1 + i * 20);
                     settingKanji[0]->SetColor(7);
                     settingKanji[0]->SetAlpha(kanjiAlpha);
-                    settingKanji[0]->Disp(imoq_dt_title(PC_DT_PAGE_SETTINGS), 16);
+                    settingKanji[0]->Disp(ListName(ml->data[i]), 16);
                     settingKanjiSend[0] = 0;
                 }
                 else {
@@ -5516,14 +5515,7 @@ void ccMenuCtrl::Disp()
                     str = personalMenuHelp[sel];
                     break;
                 case kMenuOption:
-                    if (sel < 0) {
-                        sel = 0;
-                    }
-                    else if (sel > 7) {
-                        sel = 7;
-                    }
-
-                    str = optionMenuHelp[sel];
+                    str = optionMenuHelp[std::clamp<int>(sel > 5 ? sel - 1 : sel, 0, 7)];
                     break;
                 }
 
@@ -13975,7 +13967,6 @@ void ccMenuCtrl::Disp()
         {
             ccMenuList* ml;
             char str[353];
-            short* dt;
             ccCharBaseParam* base;
             ccEvMsgData** msg;
             int i;
@@ -13989,8 +13980,7 @@ void ccMenuCtrl::Disp()
                     break;
                 }
                 str[0] = 0;
-                dt = ml->data;
-                ccKanjiStrcat(str, NextListName(dt), 16);
+                ccKanjiStrcat(str, ListName(ml->data[0]), 16);
                 // With the Flag Race open the breeder offers its entry and records
                 if (pgAdultCnt < 3 || saveData->mailList[324] < 3) {
                     ccKanjiStrcat(str, ccKanjiStrSeparate(breederMenuStr, 0), 16);
