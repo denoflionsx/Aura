@@ -61,7 +61,7 @@ end
 -- per window, outside the mod's control). Exact positions (Layout & scaling)
 -- are in it.
 
-local META = { profiles = true, profile_active = true, profile_rules = true, profile_autosave = true, __layout = true }
+local META = { profiles = true, profile_active = true, profile_rules = true, profile_autosave = true, __layout = true, chords_moved = true }
 
 local function snapshot()
   local t = {}
@@ -92,6 +92,7 @@ function SUI.profile_load(name)
     settings.profiles[cur] = snapshot()
   end
   for k, v in pairs(p) do settings[k] = SUI.copy(v) end
+  SUI.carry_chords(settings.pad)   -- (saved before the crossbar)
   SUI.fill(settings, SUI.DEFAULTS)
   settings.profile_active = name
   return true
@@ -177,6 +178,8 @@ function SUI.profile_import(text, name)
   for k, v in pairs(SUI.DEFAULTS) do if not META[k] then p[k] = SUI.copy(v) end end
   for k in pairs(META) do t[k] = nil end
   deep_merge(p, t)
+  -- (exported before the crossbar: its shortcuts come over as it's loaded)
+  if type(t.pad) == "table" and t.pad.chords and not t.pad.cross_chords then p.pad.cross_chords = nil end
   settings.profiles[name] = p
   return true
 end

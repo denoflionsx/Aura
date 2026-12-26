@@ -31,7 +31,45 @@ SUI.DEFAULTS.pad = {
   },
   view_r3 = false,   -- the first-person view on R3 (a trigger's tap otherwise), with the crossbar
 }
-SUI.fill(settings, { pad = SUI.DEFAULTS.pad })
+
+-- Settings (or a profile) from before the crossbar: the shortcuts the player
+-- chose come over to the crossbar's set, wherever it leaves them free. One of
+-- its own shortcuts on the same buttons changes places with the player's, or
+-- goes to free ones.
+-- Those it can't take are kept in settings.chords_moved, for the notice below.
+local function free_chord(set)
+  for _, t in ipairs({ "l2", "r2", "l2+r2", "r2+l2" }) do
+    for _, b in ipairs({ "start", "select", "l1", "r1" }) do
+      local used = false
+      for _, o in pairs(set) do if o[1] == t and o[2] == b then used = true end end
+      if not used then return { t, b } end
+    end
+  end
+  return { "", "start" }
+end
+function SUI.carry_chords(pad)
+  if type(pad) ~= "table" or type(pad.chords) ~= "table" or pad.cross_chords then return end
+  local set, moved = SUI.copy(SUI.DEFAULTS.pad.cross_chords), {}
+  for _, a in ipairs(SUI.MOD_ACTIONS) do
+    local c, d = pad.chords[a.id], SUI.DEFAULTS.pad.chords[a.id] or { "", "start" }
+    if type(c) == "table" and c[1] and (c[1] ~= d[1] or (c[1] ~= "" and c[2] ~= d[2])) then
+      if SUI.crossbar_chord(c[1], c[2]) then moved[#moved + 1] = a.id
+      else
+        for id, o in pairs(set) do
+          if id ~= a.id and c[1] ~= "" and o[1] == c[1] and o[2] == c[2] then
+            local own = set[a.id]
+            set[a.id] = SUI.copy(c)
+            set[id] = own or free_chord(set)
+            break
+          end
+        end
+        set[a.id] = SUI.copy(c)
+      end
+    end
+  end
+  pad.cross_chords = set
+  settings.chords_moved = #moved > 0 and moved or nil
+end
 
 local TRIGGERS = { "", "l2", "r2", "l2+r2", "r2+l2", "l1", "r1" }
 local TRIGGER_NAMES = { "Not bound", "L2", "R2", "L2 then R2", "R2 then L2", "L1", "R1" }
@@ -103,6 +141,38 @@ on("frame", function()
     pcall(input.bind_pad, "view_tap", t)   -- (its tap does nothing)
     pcall(input.bind_pad, "view_r3", "r3")
   end
+end)
+
+-- Once: the player's own shortcuts the crossbar's buttons took.
+local MOVED = "Aether Shortcuts moved"
+SUI.register_window(MOVED, "Moved shortcuts (once, after an update)", { fixed = true, note = "Opens once, when the crossbar takes a shortcut you had chosen." })
+local function chord_text(c)
+  if not c or c[1] == "" then return "none" end
+  return "{" .. c[1]:gsub("%+", "}{") .. "} + {" .. c[2] .. "}"
+end
+on("frame", function()
+  local moved = settings.chords_moved
+  if not moved or not settings.setup_done or not settings.pad.enabled or not SUI.crossbar_on() then return end
+  if not settings.global.enabled or not game.valid or SUI.hidden or ui.layout_mode() or SUI.free_hidden(MOVED) then return end
+  if game.battle and game.battle.active or type(_G.menu) == "table" and menu.current() then return end
+  local function done() settings.chords_moved = nil end
+  local dw, dh = ui.display_size()
+  ui.set_next_window_pos(dw / 2, dh * 0.4, "always", 0.5, 0.5)
+  if SUI.begin_free(MOVED, { auto_resize = true, no_collapse = true, no_saved = true, on_close = done }) then
+    ui.text("The new crossbar uses the buttons of some shortcuts you chose:")
+    ui.spacing()
+    for _, id in ipairs(moved) do
+      local a = SUI.mod_action(id)
+      if a then SUI.glyph_text(("%s: %s is now %s"):format(a.name, chord_text(settings.pad.chords[id]), chord_text(settings.pad.cross_chords[id]))) end
+    end
+    ui.spacing()
+    if ui.button("OK") then done() end
+    ui.same_line()
+    if ui.button("Change them") then done(); SUI.config_select("Controller") end
+    ui.same_line()
+    if ui.button("Turn the crossbar off") then done(); settings.crossbar.enabled = false end
+  end
+  SUI.end_free()
 end)
 
 local function index_of(list, v)

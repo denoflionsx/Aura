@@ -27,6 +27,9 @@ for _, t in ipairs(TRIGGERS) do IS_TRIGGER[t] = true end
 for _, b in ipairs(BUTTONS) do IS_BUTTON[b] = true end
 function SUI.crossbar_chord(trigger, button) return (IS_TRIGGER[trigger] and IS_BUTTON[button]) == true end
 
+SUI.carry_chords(settings.pad)
+SUI.fill(settings, { pad = SUI.DEFAULTS.pad })
+
 function SUI.crossbar_can() return input.bind_pad ~= nil and SUI.can_set_slots() end
 function SUI.crossbar_on() return settings.crossbar.enabled and SUI.crossbar_can() end
 
