@@ -1485,8 +1485,11 @@ void update()
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
 #ifdef IMOQ_UI_MODS
+    static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through host::test_pad instead)
     const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
-    ui_mods::Filter_Pad(pad1, physical, blocked);
+    if (!scripted) {
+        ui_mods::Filter_Pad(pad1, physical, blocked);
+    }
 #endif
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {

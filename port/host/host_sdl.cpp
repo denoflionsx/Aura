@@ -9,6 +9,7 @@
 #include "host/touch.h"
 #include "host/software_keyboard.h"
 #include "host/settings.h"
+#include "host/ui_mods.h"
 #include "ps2/audio.h"
 #ifndef _WIN32
 #include "host/aura_icon.inc" // (tools/make_aura_icon.py: the Aura mark)
@@ -898,13 +899,27 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
     return true;
 }
 
+uint16_t test_pad(uint16_t buttons)
+{
+#ifdef IMOQ_UI_MODS
+    ps2::PadState pad;
+    pad.buttons = buttons;
+    ui_mods::Filter_Pad(pad, buttons, false); // (UI mods' shortcuts, as input.cpp gives them the player's)
+    buttons = pad.buttons;
+#endif
+    return buttons;
+}
+
 void test_key(const char* name, bool down)
 {
+    const bool ctrl = std::strncmp(name, "Ctrl-", 5) == 0; // (Ctrl-K: Ctrl held with it)
+    name += ctrl ? 5 : 0;
     SDL_Scancode sc = SDL_GetScancodeFromName(name);
     if (sc == SDL_SCANCODE_UNKNOWN) {
         return;
     }
     SDL_Event e {};
+    e.key.mod = ctrl ? SDL_KMOD_LCTRL : SDL_KMOD_NONE;
     e.key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     e.key.windowID = SDL_GetWindowID(g_window);
     e.key.scancode = sc;
@@ -912,7 +927,7 @@ void test_key(const char* name, bool down)
     e.key.down = down;
     SDL_PushEvent(&e);
     // A letter or digit also types its character (text boxes take SDL's text input, not the key).
-    if (down && name[0] && !name[1] && std::isalnum(static_cast<unsigned char>(name[0]))) {
+    if (down && !ctrl && name[0] && !name[1] && std::isalnum(static_cast<unsigned char>(name[0]))) {
         static char chars[128][2];
         int c = std::tolower(static_cast<unsigned char>(name[0]));
         chars[c][0] = static_cast<char>(c);
