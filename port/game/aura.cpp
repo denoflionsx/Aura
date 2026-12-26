@@ -411,18 +411,21 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
     }
     const auto& cursor = Current();
     const int selected = cursor.Selected - cursor.First;
-    const bool scroll = sCount > sVisible;
-    const int x = 46, y = 202 - 10 * sVisible;
+    // Under a phone's keyboard, the row being typed in is shown alone, above it.
+    const bool alone = sEditing && imoq_text_covered();
+    const int first = alone ? selected : 0, rows = alone ? 1 : sVisible;
+    const bool scroll = !alone && sCount > sVisible;
+    const int x = 46, y = alone ? 60 : 202 - 10 * rows;
     const int left = x + 20, right = x + (scroll ? 383 : 397);
     window->SetColor(7);
     window->SetAlpha(alpha);
     window->SetPos(x, y);
-    window->DispSquare(28, sVisible + 3, cursor.Page == PC_DT_PAGE_WORLD ? "THE WORLD" : "AURA SETTINGS");
+    window->DispSquare(28, rows + 3, cursor.Page == PC_DT_PAGE_WORLD ? "THE WORLD" : "AURA SETTINGS");
     if (scroll) {
         window->SetPos(x, y + 20);
         window->DispScrollBar(28, sVisible, cursor.First, sCount);
     }
-    const int highlight = y + 36 + selected * 20;
+    const int highlight = y + 36 + (selected - first) * 20;
     window->DispSelectCursol(x, highlight, scroll ? 27 : 28, highlight, alpha, 3);
     char count[24];
     std::snprintf(count, sizeof(count), "%d / %d", cursor.Selected + 1, sCount);
@@ -431,9 +434,9 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
     Text(1, count, right, y + 16, 108, 7, alpha, true);
     float header[4];
     const bool measured = PC_HitBoxEnd(header);
-    for (int slot = 0; slot < sVisible; ++slot) {
+    for (int slot = first; slot < first + rows; ++slot) {
         const auto& row = sRows[slot];
-        const int top = y + 36 + slot * 20;
+        const int top = y + 36 + (slot - first) * 20;
         const bool heading = row.Kind == PC_DT_INFO && !row.Value[0];
         const int opacity = row.Kind == PC_DT_DISABLED ? alpha * 3 / 5 : alpha;
         const bool binding = row.Kind == PC_DT_BINDING;
@@ -484,7 +487,7 @@ void PC_Aura_Draw(ccMenuWindow* window, int alpha)
             box[3] += margin;
         }
     }
-    const int footer = y + 38 + 20 * sVisible;
+    const int footer = y + 38 + 20 * rows;
     Text(2, Hint(sRows[selected]), left, footer, right - left, 6, alpha);
     Text(3, Controls(sRows[selected]), left, footer + 20, right - left, 7, alpha);
 }
