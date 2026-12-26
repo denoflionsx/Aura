@@ -417,6 +417,7 @@ const PageName kPages[] = {
     { "bindings", TRGN("options.bindings", "Bindings"), TRGN("options.binding_summary", "Assign keys and buttons.") },
     { "pointer", TRGN("options.pointer", "Mouse and touch"), TRGN("options.pointer_hint", "Adjust the camera and touch controls.") },
     { "interface", TRGN("options.ui_mods", "Mods and interface"), TRGN("options.mod_summary", "Layout and scripts") },
+    { "get_mods", TRGN("options.get_mods", "Get mods"), TRGN("options.get_mods_hint", "Aura's own mods, from dothack.online.") },
     { "packs", TRGN("options.mod_files", "Mod files"), TRGN("options.packs_hint", "Install or remove mods.") },
     { "updates", TRGN("options.mod_updates", "Mod updates"), TRGN("options.updates_summary", "Check for new mod versions.") },
     { "shortcuts", TRGN("options.mod_keys", "Mod hotkeys"), TRGN("options.keys_hint", "Set keyboard shortcuts for mods.") },

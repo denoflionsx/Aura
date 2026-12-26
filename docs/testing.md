@@ -527,6 +527,6 @@ copy.
 For **Add a mod...**, `IMOQ_TEST_ADD_MOD=FILE` answers the file dialog; the selftest covers names, copies of
 a mod that's there, and zips that aren't mods.
 
-For **Get mods...**, run `python3 tools/ui_mods.py --out DIR` and set `IMOQ_MOD_UPDATES_DIR` to DIR: the
+For **Get mods** (Aura Settings and the Mods window), run `python3 tools/ui_mods.py --out DIR` and set `IMOQ_MOD_UPDATES_DIR` to DIR: the
 list (`index.json`) and the zips are read from it. Check a mod added, one already there, a damaged zip and
 no `index.json`.

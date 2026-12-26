@@ -965,6 +965,7 @@ struct AddMod {
     std::string error;
 };
 AddMod g_add;
+std::string g_getting; // (the listed mod being added, or that last failed: "Get mods...")
 
 std::filesystem::path add_mod_file()
 {
@@ -1055,6 +1056,7 @@ void SDLCALL add_mod_chosen(void*, const char* const* files, int)
 
 void add_mod_choose()
 {
+    g_getting.clear();
     if (const char* e = std::getenv("IMOQ_TEST_ADD_MOD"); e && *e) { // IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one
         add_mod_from(e);
         return;
@@ -1073,7 +1075,26 @@ bool g_get_mods = false; // (the Mods window's "Get mods...")
 
 #ifndef __EMSCRIPTEN__
 // What dothack.online lists, each added by a click as a chosen zip is.
-std::string g_getting; // (the id being downloaded)
+void get_mod(const std::string& id)
+{
+    g_getting = id;
+    add_mod_with([id](std::string* file) {
+        *file = id + ".zip";
+        return mod_updates::catalog_fetch(id, add_mod_file());
+    });
+}
+
+// The listed mod's place among those in mods/ (NAME or NAME.zip), or the end.
+std::vector<assets::ModEntry>::const_iterator find_mod(const std::vector<assets::ModEntry>& rows, const std::string& id)
+{
+    return std::find_if(rows.begin(), rows.end(), [&](const assets::ModEntry& row) {
+        std::string name = row.name;
+        for (char& c : name) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return name == id || name == id + ".zip";
+    });
+}
 
 void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, const std::string& note, bool restart)
 {
@@ -1099,12 +1120,6 @@ void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, cons
             mod_updates::catalog_ask();
         }
     }
-    auto same = [](std::string a, const std::string& id) { // (NAME or NAME.zip in mods/)
-        for (char& c : a) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        return a == id || a == id + ".zip";
-    };
     if (ImGui::BeginChild("list", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * (note.empty() ? 0.2f : 2.4f)))) {
         for (const mod_updates::Listed& m : list.mods) {
             ImGui::PushID(m.id.c_str());
@@ -1117,7 +1132,7 @@ void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, cons
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextUnformatted(m.about.c_str());
             ImGui::PopTextWrapPos();
-            if (std::any_of(rows.begin(), rows.end(), [&](const assets::ModEntry& r) { return same(r.name, m.id); })) {
+            if (find_mod(rows, m.id) != rows.end()) {
                 ImGui::TextColored(ImVec4(0.6f, 1.0f, 0.65f, 1.0f), "%s", TR("overlay.have_mod", "You have it"));
             }
             else if (m.too_new) {
@@ -1129,11 +1144,7 @@ void draw_get_mods(const std::vector<assets::ModEntry>& rows, bool working, cons
             else {
                 ImGui::BeginDisabled(working);
                 if (ImGui::Button(TR("overlay.get_mod", "Add"), ImVec2(px(120), 0))) {
-                    g_getting = m.id;
-                    add_mod_with([id = m.id](std::string* file) {
-                        *file = id + ".zip";
-                        return mod_updates::catalog_fetch(id, add_mod_file());
-                    });
+                    get_mod(m.id);
                 }
                 ImGui::EndDisabled();
             }
@@ -2325,8 +2336,107 @@ static void test_click()
 #endif
 
 #ifdef IMOQ_HAVE_ASSETS
+#ifndef __EMSCRIPTEN__
+// Text as rows of its own, broken between words to fit the page.
+static void Aura_Text(aura::Page& page, const std::string& text)
+{
+    constexpr size_t kWidth = 38;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.size();
+        if (end - at > kWidth) {
+            end = text.rfind(' ', at + kWidth);
+            if (end == std::string::npos || end <= at) {
+                end = std::min(text.find(' ', at), text.size());
+            }
+        }
+        page.Add({ text.substr(at, end - at), " ", PC_DT_INFO });
+        at = end + 1;
+    }
+}
+
+// "Get mods...", as the Mods window has it: a mod's row opens what it is and its Add.
+static void Aura_Get_Mods(aura::Page& page)
+{
+    static std::vector<assets::ModEntry> have;
+    static Clock::time_point asked;
+    static bool was_adding;
+    if (assets::mods_folder().empty()) {
+        return;
+    }
+    const auto list = mod_updates::catalog();
+    if (page.Entered && page.Path.empty() && (list.state != mod_updates::Catalog::kReady || Clock::now() - asked > std::chrono::minutes(5))) {
+        asked = Clock::now();
+        mod_updates::catalog_ask();
+    }
+    AddMod::State adding;
+    std::string why;
+    {
+        std::lock_guard lock(g_add.mutex);
+        adding = g_add.state;
+        why = g_add.error;
+        if (adding == AddMod::kAdded && !g_mods_visible) {
+            g_add.state = AddMod::kIdle;
+        }
+    }
+    const bool busy = adding == AddMod::kWorking || adding == AddMod::kAsk;
+    if (page.Entered || was_adding != busy) {
+        have = assets::mods_list();
+        was_adding = busy;
+    }
+    if (page.Path.empty() && list.state == mod_updates::Catalog::kAsking) {
+        page.Add({ TRG("options.checking", "Checking..."), " ", PC_DT_INFO });
+    }
+    if (page.Path.empty() && list.state == mod_updates::Catalog::kFailed) {
+        if (page.Add({ TRG("options.add_failed", "Try again"), "", PC_DT_ACTION, TRG("options.list_failed", "The list of mods couldn't be read.") })) {
+            mod_updates::catalog_ask();
+        }
+        Aura_Text(page, list.error);
+    }
+    const char* add = TRG("options.get_mod", "Add");
+    for (const auto& mod : list.mods) {
+        const auto own = find_mod(have, mod.id);
+        const bool waits = own != have.end() && own->enabled && !own->loaded;
+        const bool getting = busy && g_getting == mod.id;
+        const char* status = getting ? TRG("options.downloading", "Downloading...")
+            : waits ? TRG("options.ready", "Ready on restart")
+            : own != have.end() ? TRG("options.have_mod", "You have it")
+            : mod.too_new ? TRG("options.needs_newer", "Needs a newer Aura")
+            : "";
+        if (!page.Submenu(mod.title + " " + mod.version, true, status, TRG("options.about_mod", "See what this mod does and add it."))) {
+            continue;
+        }
+        if (waits) {
+            if (page.Add({ TRG("options.restart_now", "Restart now"), status, PC_DT_CONFIRM, TRG("options.unsaved", "Unsaved progress will be lost.") })) {
+                config::request_restart();
+            }
+        }
+        else if (status[0]) {
+            page.Add({ status, " ", PC_DT_INFO });
+        }
+        else {
+            char size[32];
+            std::snprintf(size, sizeof(size), "%.1f MB", static_cast<double>(mod.size) / 1e6);
+            if (page.Add({ add, size, busy ? PC_DT_DISABLED : PC_DT_ACTION, TRG("options.get_mod_hint", "Download this mod. It loads on restart.") })) {
+                get_mod(mod.id);
+            }
+            if (adding == AddMod::kFailed && g_getting == mod.id) {
+                Aura_Text(page, PC_LocFormat(TRG("options.couldnt_add", "Couldn't add it: {0}"), { why }));
+            }
+        }
+        Aura_Text(page, mod.about);
+        break;
+    }
+}
+#endif
+
 static void Aura_Mods(aura::Page& page)
 {
+#ifndef __EMSCRIPTEN__
+    if (page.Id == PC_DT_PAGE_GET_MODS) {
+        Aura_Get_Mods(page);
+        return;
+    }
+#endif
     if (page.Id == PC_DT_PAGE_UPDATES) {
         bool enabled = mod_updates::enabled();
         const char* check = TRG("options.updates_summary", "Check for new mod versions.");
@@ -2492,6 +2602,7 @@ static void Aura_Page(aura::Page& page)
         page.Link(PC_DT_PAGE_MODS);
 #endif
         break;
+    case PC_DT_PAGE_GET_MODS:
     case PC_DT_PAGE_PACKS:
     case PC_DT_PAGE_UPDATES:
 #ifdef IMOQ_HAVE_ASSETS

@@ -226,7 +226,6 @@ p { margin: 0 0 14px; }
 .tiles.mods h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 .tiles.mods .btn { margin-top: auto; align-self: flex-start; }
 .tiles.mods p { margin-bottom: 16px; }
-kbd { font: inherit; font-size: 0.9em; padding: 0 7px; border: 1px solid var(--tertiary); background: rgba(0, 0, 0, 0.35); }
 .hex {
   width: 46px; height: 40px; padding: 8px 11px; margin-bottom: 12px;
   background: var(--primary); fill: none; stroke: var(--comp); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round;

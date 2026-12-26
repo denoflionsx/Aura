@@ -3227,6 +3227,7 @@ void host::aura::Interface(Page& page)
     if (page.Id == PC_DT_PAGE_INTERFACE) {
         page.Link(PC_DT_PAGE_MODS);
 #if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+        page.Link(PC_DT_PAGE_GET_MODS);
         page.Link(PC_DT_PAGE_PACKS);
         page.Link(PC_DT_PAGE_UPDATES);
 #endif
