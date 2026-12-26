@@ -10,5 +10,6 @@ namespace ps2::text {
 bool wanted();     // asked for in the last quarter second
 void push(int c);  // the host: a typed character
 void clear();
+void set_covered(bool covered); // the host: a screen keyboard (a phone's) lies over the lower half
 
 } // namespace ps2::text
