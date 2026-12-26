@@ -137,6 +137,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_KINDS` | `game/src/source/entctrl.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_LOBBY` | `port/main.cpp` | (see web.md) |
+| `IMOQ_TEST_LOOK` | `port/game/body.cpp` | these ten values whatever the save says. (see testing.md) |
 | `IMOQ_TEST_LOOT` | `port/game/net_enemies.cpp` | in a field, as if Kite opened a box (docs/testing.md). (see testing.md) |
 | `IMOQ_TEST_LOOT_WRAP` | `port/game/net_enemies.cpp` | next field or dungeon does (each numbers its own from 1) (see testing.md) |
 | `IMOQ_TEST_MAP_PORTALS` | `port/game/ui_map.cpp` | (see testing.md) |

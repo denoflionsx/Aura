@@ -19,6 +19,7 @@ character's height: 0.04 is 4% of it. The real size doesn't matter, because the 
 | Texture coordinates | Multiples of 1/256, rounded **before** painting |
 | Smallest modelled detail | 0.003. Paint anything finer |
 | Moving face | Optional: materials `FACE_EYES_4` and `FACE_MOUTH_4` |
+| Player's colours | Optional: materials named `LOOK_CLOTHES`, `LOOK_HAIR` and `LOOK_SKIN` follow the player's choices (part 8) |
 
 ## 2. The file
 
@@ -242,7 +243,9 @@ imoq_studio --import-character mymodel.obj CTU1BODY.gltf --triangles 12000 --kit
 - A model within this page's numbers is far below the sharing limits: the example above was 560 KB. Other players then see it without
   installing the mod. A model over the limits still works on your own screen, but others see the stand-in.
 - Bones added by hand in Blender also stop a model from being shared.
-- The game's hair and skin colour settings don't apply to new bodies.
+- The player's clothes, hair and skin colours leave a mod's materials alone, unless their names say what they are. A material whose
+  name starts with **`LOOK_CLOTHES`**, **`LOOK_HAIR`** or **`LOOK_SKIN`** follows that choice, as a whole: keep each kind of thing in an
+  image of its own, and the eyes in a fourth material with any other name. On a new body, other players online see its own colours.
 - The shadow, and the models in the game's filmed cutscenes, stay the original's.
 
 **When something looks wrong**

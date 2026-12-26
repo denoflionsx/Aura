@@ -637,6 +637,12 @@ extern "C" int imoq_char_get(int* look, int* body_id)
     for (int i = 0; i < 10; i++) {
         look[i] = char_data()->look[i];
     }
+    // IMOQ_TEST_LOOK=N,N,... (docs/testing.md): these ten values whatever the save says.
+    static const char* test = getenv("IMOQ_TEST_LOOK");
+    int t[10];
+    if (test && sscanf(test, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5], &t[6], &t[7], &t[8], &t[9]) == 10) {
+        memcpy(look, t, sizeof(t));
+    }
     *body_id = saved_body(false);
     return 1;
 }

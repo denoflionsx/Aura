@@ -10,6 +10,9 @@
 // (imoq_look_set, from the overlay; applied at the next buffer swap). Clothes, hair and skin
 // each have a hue shift, saturation and brightness: listed CLUT entries are hair or skin, the
 // rest clothes. The game's other Kite palette can be the source instead.
+//
+// A mod's palettes keep their own colours, unless its material says which choice they follow:
+// one named LOOK_CLOTHES..., LOOK_HAIR... or LOOK_SKIN... in Blender (look_material).
 #include "pc_memory.h"
 #include "portability.h"
 #include "system/libccs.h"
@@ -194,8 +197,14 @@ void transform(float* r, float* g, float* b, const int* look, bool grey)
     hsv_to_rgb(h, s, v, r, g, b);
 }
 
+// Stands for a list of every entry: the whole palette of a mod's material is one group.
+const unsigned char kEveryEntry[] = { 0xFF };
+
 bool listed(const unsigned char* list, int index)
 {
+    if (list == kEveryEntry) {
+        return true;
+    }
     for (const unsigned char* k = list; k && *k != 0xFF; k++) {
         if (*k == index) {
             return true;
@@ -739,12 +748,33 @@ bool mods_weapon(ccClutChunk* c)
     return false;
 }
 
+// The group a mod's material named its palette c for (LOOK_CLOTHES..., LOOK_HAIR..., LOOK_SKIN...
+// in Blender; the importer makes CLT_<name> of it), or -1: none.
+int look_material(ccClutChunk* c)
+{
+    if (!c || !c->index) {
+        return -1;
+    }
+    const char* n = c->index->name;
+    return strncmp(n, "CLT_LOOK_CLOTHES", 16) == 0 ? GROUP_CLOTHES : strncmp(n, "CLT_LOOK_HAIR", 13) == 0 ? GROUP_HAIR : strncmp(n, "CLT_LOOK_SKIN", 13) == 0 ? GROUP_SKIN : -1;
+}
+
+// The lists of skin and hair entries for a palette whose material named its group.
+void look_lists(int group, const unsigned char** skin, const unsigned char** hair)
+{
+    *skin = group == GROUP_SKIN ? kEveryEntry : 0;
+    *hair = group == GROUP_HAIR ? kEveryEntry : 0;
+}
+
 // Whether palette c is one a mod added to body `body`'s file (a material of its own from Blender,
 // or a whole-model look's): its name comes after the base file's names in a stream of that body.
-// Recolouring is made for the game's palettes; a mod's keep the colours it gave them. So does
-// a mod's weapon.
+// Recolouring is made for the game's palettes; a mod's keep the colours it gave them, but for the
+// materials named to follow a choice. So does a mod's weapon.
 bool mods_palette(ccClutChunk* c, int body)
 {
+    if (look_material(c) >= 0) {
+        return false;
+    }
     if (mods_weapon(c)) {
         return true;
     }
@@ -757,6 +787,9 @@ bool mods_palette(ccClutChunk* c, int body)
 // member's, its textures were recoloured as their clothes: black, for a character in black).
 bool keeps_colours(ccClutChunk* c)
 {
+    if (look_material(c) >= 0) {
+        return false;
+    }
     return PC_BodyIsMod() ? place_in_body(c, PC_BodyIdFull()) >= 0 || mods_weapon(c) : mods_palette(c, PC_BodyId());
 }
 
@@ -921,6 +954,9 @@ void PC_PlayerAppearance(ccAnm* anm, ccStream* ccsc)
         // Another body's palette: its own skin and hair entries, and its texture and palette as
         // edited so that each area uses its own group's entries (body_looks.inc).
         const BodyLook& bl = kBodyLooks[PC_BodyId()];
+        if (int group = look_material(sl.orig); group >= 0) { // a mod's material, all of one group
+            look_lists(group, &sl.skin, &sl.hair);
+        }
         if (!other && PC_BodyActive() && !PC_BodyIsMod() && sl.orig->index && strcmp(sl.orig->index->name, bl.clut) == 0) {
             sl.skin = bl.skin;
             sl.hair = bl.hair;
@@ -967,7 +1003,7 @@ struct AvatarPal {
     const unsigned char* hair;
 };
 const int kAvatars = IMOQ_AVATAR_SLOTS + 3; // net_presence.cpp's avatars (players' and script NPCs'), net_members.cpp's 2 party members, then charcreate.cpp's preview
-const int kAvatarPals = 4;
+const int kAvatarPals = 8; // (a mod's body: up to one for each of its materials, and its weapons')
 struct AvatarLook {
     AvatarPal pal[kAvatarPals];
     int npal;
@@ -1029,6 +1065,7 @@ int PC_AvatarLook(int slot, ccClump* clump, int body, const short* look)
     clump->Duplicate(0x3800); // its own materials: the streams' are shared (with Kite, a party member)
     const BodyLook& bl = kBodyLooks[body];
     AvatarPal* bodyPal = 0;
+    bool named = false; // (a mod's materials that name their group)
     ccTexChunk* tex = 0;
     for (int k = 0; k < clump->objNum; k++) {
         if (clump->objTbl[k]->ccstag != 0x100) {
@@ -1051,6 +1088,11 @@ int PC_AvatarLook(int slot, ccClump* clump, int body, const short* look)
             }
             AvatarPal& p = a.pal[a.npal++];
             avatar_pal(p, c, bytes);
+            if (int group = look_material(c); group >= 0) { // a mod's material, all of one group
+                look_lists(group, &p.skin, &p.hair);
+                named = true;
+                continue;
+            }
             if (!bodyPal && c->index && strcmp(c->index->name, bl.clut) == 0 && bytes == 1024 && c->cpsm == 0) {
                 bodyPal = &p;
                 p.skin = bl.skin;
@@ -1076,14 +1118,14 @@ int PC_AvatarLook(int slot, ccClump* clump, int body, const short* look)
             }
         }
     }
-    else {
+    else if (!named) {
         ps2_log("[look] avatar %d: no %s palette to recolour", slot, bl.clut);
     }
     for (int i = 0; i < a.npal; i++) {
         clump->ChangeClut(a.pal[i].dup, a.pal[i].orig);
     }
     avatar_recolour(a, look);
-    return bodyPal ? 1 : 0;
+    return bodyPal || named ? 1 : 0;
 }
 
 // The last avatar slot, charcreate.cpp's preview's.
