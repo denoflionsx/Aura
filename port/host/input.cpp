@@ -1354,6 +1354,8 @@ void update()
             g_text_mode = want;
             ps2_log("[input] typing into the game's name entry: %s", want ? "on (the keyboard types; Return confirms)" : "off");
         }
+        SDL_Window* window = want ? SDL_GetKeyboardFocus() : nullptr;
+        ps2::text::set_covered(window && SDL_ScreenKeyboardShown(window));
     }
     const bool* keys = SDL_GetKeyboardState(nullptr);
     SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(nullptr, nullptr);

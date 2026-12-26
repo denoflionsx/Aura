@@ -12,6 +12,7 @@ namespace ps2::text {
 
 namespace {
 std::atomic<long long> g_asked { -1000000 }; // when it was last asked for (ms)
+std::atomic<bool> g_covered { false };
 std::mutex g_mutex;
 std::deque<int> g_queue;
 
@@ -40,7 +41,17 @@ void clear()
     g_queue.clear();
 }
 
+void set_covered(bool covered)
+{
+    g_covered.store(covered, std::memory_order_relaxed);
+}
+
 } // namespace ps2::text
+
+extern "C" int imoq_text_covered(void)
+{
+    return ps2::text::g_covered.load(std::memory_order_relaxed);
+}
 
 extern "C" void imoq_text_want(void)
 {

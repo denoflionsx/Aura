@@ -845,8 +845,8 @@ extern "C" void imoq_dt_text(int page, int index, char* text, int size)
         return;
     }
     auto value = config::get(page == PC_DT_PAGE_DATA ? "iso" : "name");
-    if (value.empty()) {
-        value = page == PC_DT_PAGE_DATA ? config::path("iso") : "Player";
+    if (value.empty() && page == PC_DT_PAGE_DATA) {
+        value = config::path("iso");
     }
     std::snprintf(text, size, "%s", value.c_str());
 }
