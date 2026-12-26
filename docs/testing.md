@@ -91,7 +91,7 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `look=yaw/pitch` | The mouse camera turns by that much (the game's angle units, 65536 a turn) each frame of the press, as a right-button drag. |
 | `camzoom=N` | N notches of the wheel to the mouse camera (negative: nearer). `wheelup`/`wheeldown` go to the game's screens instead. |
 | `release` | The left button up (ends a drag `click=` began). |
-| `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it), let go two frames on. SDL builds only. |
+| `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it; `key=Ctrl-K` with Ctrl held), let go two frames on. SDL builds only. |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
 | `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
 
