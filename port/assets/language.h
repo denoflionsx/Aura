@@ -12,6 +12,7 @@ struct PcTextField;
 namespace assets {
 
 std::string language_text(std::string_view id, std::string_view table);
+const std::string& language_disc(); // the region of the mounted game ("english", "pal", "japanese", "korean"), once prepared
 bool language_prepare(const std::vector<std::string>& discs);
 void language_start(const std::string& name, void (*refresh)());
 struct LanguageOption {

@@ -276,6 +276,11 @@ void select_language(size_t index)
 
 } // namespace
 
+const std::string& language_disc()
+{
+    return sBase;
+}
+
 bool language_prepare(const std::vector<std::string>& discs)
 {
     ps2::HostAllocScope host;

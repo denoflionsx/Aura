@@ -84,6 +84,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_SYNC_DMA` | `port/ps2/hwregs.cpp` | DMA chains run at once, not on their own thread |
 | `IMOQ_TEST_ADD_MOD` | `port/host/debug_overlay.cpp` | IMOQ_TEST_ADD_MOD=FILE (testing): the Mods window's "Add a mod..." takes FILE, without asking for one (see testing.md) |
 | `IMOQ_TEST_ALONE` | `port/host/desktop_world.cpp` | (testing: Offline chosen) (see testing.md) |
+| `IMOQ_TEST_ARTWORK_URL` | `port/host/artwork.cpp` | IMOQ_TEST_ARTWORK_URL=URL (testing): the artwork's list from there; http://127.0.0.1:PORT/ works too (see testing.md) |
 | `IMOQ_TEST_ASK_VOLUME` | `game/src/source/evmng.cpp` | (testing: asks in the story runner too; its answers in turn, 1 stay, 2 go on, the last for the rest) (see super-rom.md) |
 | `IMOQ_TEST_AUTOHIT` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_AUTOHIT_WAIT` | `port/game/net_enemies.cpp` | (see mmo-server.md) |

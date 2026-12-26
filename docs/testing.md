@@ -536,3 +536,7 @@ closed and with it running. Put `base`, `lobby` and `frames` in imoq.ini, as the
 For **Get mods** (Aura Settings and the Mods window), run `python3 tools/ui_mods.py --out DIR` and set `IMOQ_MOD_UPDATES_DIR` to DIR: the
 list (`index.json`) and the zips are read from it. Check a mod added, one already there, a damaged zip and
 no `index.json`.
+
+For **[Enhanced artwork](artwork.md)**, make the packs with `tools/artwork_packs.py` (`--only Lighting` gives one of 1 MB), serve the
+folder on 127.0.0.1 with a server that supports `Range`, and set `IMOQ_TEST_ARTWORK_URL=http://127.0.0.1:PORT/index.json`. Cover a
+pause, a dropped connection, closing the game part-way through a pack of several parts, a wrong checksum in the list, and a changed file in `packs/`.

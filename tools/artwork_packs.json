@@ -1,0 +1,30 @@
+{
+  "packs": [
+    {
+      "id": "hd-textures",
+      "name": "HD textures",
+      "about": "Sharper textures for places, characters, items, menus and text. Made by Drahsid.",
+      "sources": [
+        { "zip": "UpscaledTextures.zip", "order": 10, "split": 16 },
+        { "zip": "UpscaledTextures-Base-Japanese.zip", "order": 20, "for": ["disc:japanese"] },
+        { "zip": "UpscaledTextures-Base-Korean.zip", "order": 20, "for": ["disc:korean"] },
+        { "zip": "UpscaledTextures-English-PAL.zip", "order": 30, "for": ["pal"] },
+        { "zip": "UpscaledTextures-French.zip", "order": 30, "for": ["french"] },
+        { "zip": "UpscaledTextures-German.zip", "order": 30, "for": ["german"] },
+        { "zip": "UpscaledTextures-Italian.zip", "order": 30, "for": ["italian"] },
+        { "zip": "UpscaledTextures-Spanish.zip", "order": 30, "for": ["spanish"] },
+        { "zip": "UpscaledTextures-Japanese.zip", "order": 30, "for": ["japanese"], "split": 2 },
+        { "zip": "UpscaledTextures-Korean.zip", "order": 30, "for": ["korean"] }
+      ]
+    },
+    {
+      "id": "illustrated-models",
+      "name": "Illustrated models",
+      "about": "Redrawn characters, monsters and cutscenes, with material maps and brush strokes for modern lighting. Made by Drahsid.",
+      "sources": [
+        { "zip": "EnhancedAssets.zip", "order": 40, "split": 4 },
+        { "zip": "EnhancedAssetsLighting.zip", "order": 50 }
+      ]
+    }
+  ]
+}

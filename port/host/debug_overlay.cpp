@@ -11,6 +11,7 @@
 #include "include/pc_unifont.h"
 #include "ps2/loc.h"
 #include "host/overlay_online.h"
+#include "host/artwork.h"
 #include "host/config_file.h"
 
 #include "host/input.h"
@@ -2593,6 +2594,128 @@ static void Aura_Get_Mods(aura::Page& page)
 }
 #endif
 
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+static std::string Artwork_Size(uint64_t bytes)
+{
+    char text[24];
+    std::snprintf(text, sizeof text, bytes >= 1000000000 ? "%.1f GB" : "%.0f MB", static_cast<double>(bytes) / (bytes >= 1000000000 ? 1e9 : 1e6));
+    return text;
+}
+
+// Enhanced artwork (artwork.h): each pack a group with its state and what can be done with it.
+static void Aura_Artwork(aura::Page& page)
+{
+    using artwork::Pack;
+    if (!artwork::available()) {
+        return;
+    }
+    if (page.Entered) {
+        artwork::ask();
+    }
+    // (asked twice a second: it looks at the files)
+    static artwork::List list;
+    static Clock::time_point asked;
+    static bool again;
+    if (page.Entered || again || Clock::now() - asked > std::chrono::milliseconds(500)) {
+        list = artwork::list();
+        asked = Clock::now();
+        again = false;
+    }
+    if (page.Path.empty() && list.state == artwork::List::kAsking) {
+        page.Add({ TRG("options.checking", "Checking..."), " ", PC_DT_INFO });
+    }
+    if (page.Path.empty() && list.state == artwork::List::kFailed) {
+        if (page.Add({ TRG("options.add_failed", "Try again"), "", PC_DT_ACTION, TRG("options.artwork_list_failed", "The list of artwork couldn't be read.") })) {
+            artwork::ask();
+        }
+        Aura_Text(page, list.error);
+    }
+    const char* restart_hint = TRG("options.unsaved", "Unsaved progress will be lost.");
+    for (const Pack& pack : list.packs) {
+        const bool busy = pack.state == Pack::kWaiting || pack.state == Pack::kDownloading || pack.state == Pack::kChecking;
+        const int percent = pack.size ? static_cast<int>(100 * (pack.size - pack.left) / pack.size) : 0;
+        const std::string progress = std::to_string(percent) + "%";
+        std::string status;
+        if (pack.removed) {
+            status = TRG("options.artwork_removing", "Removed on restart");
+        }
+        else if (pack.state == Pack::kFailed) {
+            status = TRG("options.artwork_failed", "Download failed");
+        }
+        else if (busy) {
+            status = pack.state == Pack::kWaiting ? TRG("options.artwork_waiting", "Waiting") : progress;
+        }
+        else if (pack.state == Pack::kPaused) {
+            status = PC_LocFormat(TRG("options.artwork_paused", "Paused, {0}"), { progress });
+        }
+        else if (pack.too_new && !pack.installed) {
+            status = TRG("options.needs_newer", "Needs a newer Aura");
+        }
+        else if (pack.update) {
+            status = TRG("options.update", "Update");
+        }
+        else if (pack.installed) {
+            status = pack.stale ? TRG("options.ready", "Ready on restart") : pack.on ? TRG("options.on", "On") : TRG("options.off", "Off");
+        }
+        else {
+            status = Artwork_Size(pack.size);
+        }
+        if (!page.Submenu(pack.title, true, status, TRG("options.artwork_open", "View details, download or remove."))) {
+            continue;
+        }
+        if (busy) {
+            if (page.Add({ TRG("options.artwork_pause", "Pause"), pack.state == Pack::kChecking ? TRG("options.checking", "Checking...") : progress, PC_DT_ACTION,
+                    TRG("options.artwork_pause_hint", "Progress is saved, even if you close the game.") })) {
+                artwork::pause(pack.id);
+                again = true;
+            }
+            page.Add({ TRG("options.artwork_left", "Remaining"), Artwork_Size(pack.left), PC_DT_INFO });
+        }
+        else if ((pack.left || pack.update || !pack.installed) && !pack.too_new && !pack.removed) {
+            const bool begun = pack.state == Pack::kPaused || pack.state == Pack::kFailed;
+            const char* label = pack.state == Pack::kFailed ? TRG("options.add_failed", "Try again")
+                : begun ? TRG("options.artwork_continue", "Continue")
+                : pack.installed ? TRG("options.artwork_get_update", "Download update")
+                : TRG("options.artwork_download", "Download");
+            if (page.Add({ label, Artwork_Size(pack.left), PC_DT_ACTION, TRG("options.artwork_download_hint", "Keep playing, then restart to use it.") })) {
+                artwork::download(pack.id);
+                again = true;
+            }
+            page.Add({ TRG("options.artwork_space", "Free disk space"), Artwork_Size(artwork::free_space()), PC_DT_INFO });
+        }
+        if (pack.state == Pack::kFailed) {
+            Aura_Text(page, PC_LocFormat(TRG("options.artwork_why", "Download stopped: {0}"), { pack.error }));
+        }
+        if (pack.installed && !pack.removed) {
+            bool on = pack.on;
+            if (page.Toggle(TRG("options.artwork_use", "Use this artwork"), on, nullptr, TRG("options.artwork_use_hint", "Takes effect after a restart."))) {
+                artwork::enable(pack.id, on);
+                again = true;
+            }
+        }
+        if (pack.stale && !busy && page.Add({ TRG("options.restart_now", "Restart now"), TRG("options.to_apply_the_changes", "to apply the changes"), PC_DT_CONFIRM, restart_hint })) {
+            config::request_restart();
+        }
+        if (pack.removed) {
+            if (page.Add({ TRG("options.keep", "Keep"), "", PC_DT_ACTION, TRG("options.removing", "Will be removed on restart. Select Keep to undo.") })) {
+                artwork::remove(pack.id, false);
+                again = true;
+            }
+        }
+        else if (!busy && (pack.installed || pack.left < pack.size)) {
+            const bool whole = pack.installed;
+            if (page.Add({ whole ? TRG("options.remove", "Remove") : TRG("options.artwork_give_up", "Delete partial download"), Artwork_Size(whole ? pack.size : pack.size - pack.left), PC_DT_CONFIRM,
+                    TRG("options.artwork_remove_hint", "Frees disk space. You can download it again.") })) {
+                artwork::remove(pack.id, true);
+                again = true;
+            }
+        }
+        Aura_Text(page, pack.about);
+        break;
+    }
+}
+#endif
+
 static void Aura_Mods(aura::Page& page)
 {
 #ifndef __EMSCRIPTEN__
@@ -2764,6 +2887,11 @@ static void Aura_Page(aura::Page& page)
         aura::Interface(page);
 #else
         page.Link(PC_DT_PAGE_MODS);
+#endif
+        break;
+    case PC_DT_PAGE_ARTWORK:
+#if defined(IMOQ_HAVE_ASSETS) && !defined(__EMSCRIPTEN__)
+        Aura_Artwork(page);
 #endif
         break;
     case PC_DT_PAGE_GET_MODS:

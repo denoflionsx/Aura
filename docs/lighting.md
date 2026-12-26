@@ -19,11 +19,7 @@ With original lighting, set **Shadows** to Off or PS2. Modern lighting adds Low 
 - **Ambient dust** controls airborne particles and footstep dust independently of **Grass**.
 - **Visibility disk cache** speeds up repeat visits to static scenes. The game trims the oldest entries at 512 MiB or 1,024 files. You can delete `cache/lighting_v1/` with the game closed.
 
-Vulkan shaders are built in. For optional artwork, put these packs in `mods/` and list them in `mods/load_order.txt` in this order, one per line.
-
-1. `UpscaledTextures` contains the `DATA/` and `textures/` folders.
-2. `Illustration.zip` overrides character models, cutscenes, textures and material maps.
-3. `IllustrationLighting.zip` adds brush and costume atlases.
+Vulkan shaders are built in. Optional HD textures and illustrated models are in **Graphics → Enhanced artwork** ([details](artwork.md)).
 
 Online, `textures/` replacements are personal. Packs that change `STREAM/` cutscenes must match the [server's content](online.md).
 

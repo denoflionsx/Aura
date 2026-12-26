@@ -1,5 +1,6 @@
 #include "host/mod_updates.h"
 
+#include "host/artwork.h"
 #include "host/config_file.h"
 #include "host/https_get.h"
 #include "host/mod_install.h"
@@ -614,7 +615,7 @@ std::string catalog_fetch(const std::string& id, const fs::path& out)
 
 int selftest()
 {
-    int bad = mod_install_selftest() + server_mods::selftest();
+    int bad = mod_install_selftest() + server_mods::selftest() + artwork::selftest();
     auto check_that = [&](bool ok, const char* what) {
         ps2_log("[mods-selftest] %s: %s", ok ? "ok" : "FAILED", what);
         bad += ok ? 0 : 1;

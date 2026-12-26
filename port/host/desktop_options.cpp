@@ -423,7 +423,8 @@ const PageName kPages[] = {
     { "shortcuts", TRGN("options.mod_keys", "Mod hotkeys"), TRGN("options.keys_hint", "Set keyboard shortcuts for mods.") },
     { "mod_menu", TRGN("options.mod_menu", "Mod menu"), TRGN("options.mod_menu_hint", "Open commands provided by mods.") },
     { "tools", TRGN("options.tools", "Tools"), TRGN("options.tool_summary", "Performance and party") },
-    { "party", TRGN("options.party", "Party members"), TRGN("options.party_hint", "Change who can join the party.") }
+    { "party", TRGN("options.party", "Party members"), TRGN("options.party_hint", "Change who can join the party.") },
+    { "artwork", TRGN("options.artwork", "Enhanced artwork"), TRGN("options.artwork_hint", "Download HD textures and illustrated models.") }
 };
 static_assert(std::size(kPages) == PC_DT_PAGES);
 
@@ -560,7 +561,7 @@ Option Get_Row(int page, int index)
     const char* blocked = row.Blocked(settings);
     const bool link = !blocked && row.Kind == GraphicsRow::Link;
     return { PC_LocGameText(row.Label), row.Text(settings), blocked ? PC_DT_DISABLED : link ? PC_DT_ACTION : PC_DT_CHOICE,
-        blocked ? blocked : row.Help(settings), link ? PC_DT_PAGE_LIGHTING : -1 };
+        blocked ? blocked : row.Help(settings), link ? row.Opens : -1 };
 }
 
 bool Step(int page, int index, int direction)

@@ -1224,7 +1224,7 @@ bool body_item(int body, Bytes mod, Item* item, std::string* note)
 bool body_offer(int body, Item* item, std::string* note)
 {
     Bytes mod;
-    if (!ps2::cdvd_read_file(body_path(body), &mod)) {
+    if (ps2::cdvd_from_artwork(body_path(body)) || !ps2::cdvd_read_file(body_path(body), &mod)) { // (the enhanced artwork is each player's own)
         return false;
     }
     return body_item(body, std::move(mod), item, note);

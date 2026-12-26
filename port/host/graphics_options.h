@@ -23,6 +23,7 @@ struct GraphicsRow {
     Condition Disabled = nullptr;
     ChoiceTest Available = nullptr;
     int Min = 0, Max = 0, Step = 1;
+    int Opens = PC_DT_PAGE_LIGHTING; // (Link)
 
     const char* Blocked(const RenderSettings& settings) const
     {

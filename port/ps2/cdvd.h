@@ -55,7 +55,10 @@ bool cdvd_overlay_open(const std::string& dir);
 bool cdvd_overlay(const char* rel, uint32_t* lsn, uint32_t* size);
 // A zip archive's files read as the disc's by path, over what's mounted before it (the base archive
 // first, then mods' archives). With one mounted the disc image isn't needed.
-bool cdvd_mount_archive(const std::filesystem::path& path);
+// `artwork`: the official enhanced artwork (port/host/artwork.h), above the base and never the player's own mod.
+bool cdvd_mount_archive(const std::filesystem::path& path, bool artwork = false);
+// Whether the file the game reads at `rel` is the enhanced artwork's.
+bool cdvd_from_artwork(const std::string& rel);
 // Where the file at `path` comes from (a layer's file or archive entry, or "disc") and its size:
 // what indexes made from it are keyed on.
 std::string cdvd_source(const char* path);

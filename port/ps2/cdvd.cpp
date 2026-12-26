@@ -80,6 +80,7 @@ struct Virt {
 // below's as they are.
 struct Layer {
     std::shared_ptr<ps2::ZipReader> zip;
+    bool artwork = false; // (cdvd_mount_archive)
     std::filesystem::path root;
     std::map<std::string, std::filesystem::path> files; // lower-case path from the root -> the file
     std::map<std::string, std::filesystem::path> tree; // "data/town/town01.ccs" -> its folder or .bin
@@ -644,7 +645,7 @@ bool cdvd_open(const std::string& iso_path)
     return true;
 }
 
-bool cdvd_mount_archive(const std::filesystem::path& path)
+bool cdvd_mount_archive(const std::filesystem::path& path, bool artwork)
 {
     ps2::HostAllocScope host_alloc;
     auto zip = std::make_shared<ps2::ZipReader>();
@@ -656,6 +657,7 @@ bool cdvd_mount_archive(const std::filesystem::path& path)
     ps2_log("[cdvd] mounted %s (%zu files)", path.u8string().c_str(), zip->entries().size());
     Layer layer;
     layer.zip = zip;
+    layer.artwork = artwork;
     g_layers.push_back(std::move(layer));
     return true;
 }
@@ -843,6 +845,18 @@ bool cdvd_read_base(const std::string& rel, std::vector<uint8_t>* out)
     return read_whole_locked(lsn, size, out);
 }
 
+bool cdvd_from_artwork(const std::string& rel)
+{
+    ps2::HostAllocScope host_alloc;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const std::string key = lower_path(rel);
+    for (auto l = g_layers.rbegin(); l != g_layers.rend(); ++l) {
+        if (l->zip ? l->zip->find(key) != nullptr : l->files.count(key) || l->tree.count(key)) {
+            return l->artwork;
+        }
+    }
+    return false;
+}
 bool cdvd_read_file(const std::string& rel, std::vector<uint8_t>* out)
 {
     ps2::HostAllocScope host_alloc;

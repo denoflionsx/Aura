@@ -65,6 +65,7 @@ extern "C" void imoq_heap_track_dump(); // port/ps2/heap_track.cpp
 #include "assets/language.h"
 #endif
 #include "ps2/tex_dump.h"
+#include "host/artwork.h"
 #include "host/config_file.h"
 #include "ps2/ps2_log.h"
 
@@ -1445,6 +1446,9 @@ int main(int argc, char** argv)
         }
     }
 #endif
+    if (disc && !args.no_mods && args.unpack.empty() && args.extract_data.empty()) {
+        busy("Loading the enhanced artwork", [&] { return host::artwork::mount(mods_dir); });
+    }
     if (disc && (have_mods || !args.assets.empty())) {
         busy(have_mods ? "Loading mods" : "Loading your edited game files", [&] {
             assets::cache_open(have_mods ? mods_dir : std::filesystem::u8path(args.assets)); // (members packed by an earlier launch, unchanged since, are reused)

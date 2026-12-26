@@ -4,6 +4,7 @@
 #include "android/android.h"
 #endif
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -13,7 +14,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include <csignal>
 #include <fcntl.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -50,7 +55,7 @@ std::string curl_path()
 }
 
 // The exit code, or -1: it couldn't be run. What it prints of errors goes to `err`.
-int run(const std::vector<std::string>& args, const fs::path& err)
+int run(const std::vector<std::string>& args, const fs::path& err, const std::function<bool()>& go_on = {})
 {
     std::wstring cmd;
     for (const std::string& a : args) {
@@ -71,11 +76,27 @@ int run(const std::vector<std::string>& args, const fs::path& err)
     if (!ok) {
         return -1;
     }
-    WaitForSingleObject(pi.hProcess, INFINITE);
+    // (it ends with the game, however that ends)
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
+        AssignProcessToJobObject(job, pi.hProcess);
+    }
+    while (WaitForSingleObject(pi.hProcess, go_on ? 200 : INFINITE) == WAIT_TIMEOUT) {
+        if (!go_on()) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000);
+            break;
+        }
+    }
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    if (job) {
+        CloseHandle(job);
+    }
     return static_cast<int>(code);
 }
 #elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -84,7 +105,7 @@ std::string curl_path()
     return "curl";
 }
 
-int run(const std::vector<std::string>& args, const fs::path& err)
+int run(const std::vector<std::string>& args, const fs::path& err, const std::function<bool()>& go_on = {})
 {
     std::vector<char*> argv; // (made before the fork: the child only opens, duplicates and runs)
     for (const std::string& a : args) {
@@ -97,6 +118,9 @@ int run(const std::vector<std::string>& args, const fs::path& err)
         return -1;
     }
     if (pid == 0) {
+#ifdef __linux__
+        prctl(PR_SET_PDEATHSIG, SIGTERM); // (it ends with the game)
+#endif
         int null = open("/dev/null", O_RDWR);
         int e = open(err_name.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (null < 0 || e < 0 || dup2(null, STDIN_FILENO) < 0 || dup2(null, STDOUT_FILENO) < 0 || dup2(e, STDERR_FILENO) < 0) {
@@ -106,12 +130,68 @@ int run(const std::vector<std::string>& args, const fs::path& err)
         _exit(127);
     }
     int status;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
+    for (pid_t done; (done = waitpid(pid, &status, go_on ? WNOHANG : 0)) != pid;) {
+        if (done < 0 && errno != EINTR) {
             return -1;
+        }
+        if (done == 0) {
+            usleep(200000);
+            if (!go_on()) {
+                kill(pid, SIGTERM);
+            }
         }
     }
     return WIFEXITED(status) && WEXITSTATUS(status) != 127 ? WEXITSTATUS(status) : -1;
+}
+#endif
+
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+// What curl said of a failure, its file deleted.
+std::string said(int code, const fs::path& err)
+{
+    std::string why;
+    if (code != 0) {
+        std::ifstream f(err, std::ios::binary);
+        std::getline(f, why);
+        while (!why.empty() && (why.back() == '\r' || why.back() == ' ')) {
+            why.pop_back();
+        }
+        if (why.rfind("curl: ", 0) == 0) {
+            why = why.substr(6);
+        }
+        if (why.empty()) {
+            why = code < 0 ? "curl couldn't be run" : "curl failed (" + std::to_string(code) + ")";
+        }
+    }
+    std::error_code ec;
+    fs::remove(err, ec);
+    return why;
+}
+
+std::string protocols(const std::string& url)
+{
+    return url[4] == 's' ? "=https" : "=http"; // (allowed)
+}
+#endif
+
+#ifndef __EMSCRIPTEN__
+bool good_url(const std::string& url)
+{
+    return std::none_of(url.begin(), url.end(), [](char c) {
+        const auto u = static_cast<unsigned char>(c);
+        return u <= ' ' || u == '"' || u == '\\' || u >= 0x7F;
+    });
+}
+
+// https; in a testing build this computer's own http too (IMOQ_TEST_ARTWORK_URL).
+bool allowed(const std::string& url)
+{
+#if IMOQ_TEST_SWITCHES
+    if (url.rfind("http://127.0.0.1:", 0) == 0) {
+        return true;
+    }
+#endif
+    return url.rfind("https://", 0) == 0;
 }
 #endif
 
@@ -123,13 +203,11 @@ std::string https_get(const std::string& url, const fs::path& out, size_t max_by
     (void)url, (void)out, (void)max_bytes, (void)max_seconds;
     return "not in this version";
 #else
-    if (url.rfind("https://", 0) != 0) {
+    if (!allowed(url)) {
         return "not an https address";
     }
-    for (unsigned char c : url) {
-        if (c <= ' ' || c == '"' || c == '\\' || c >= 0x7F) {
-            return "not a valid address";
-        }
+    if (!good_url(url)) {
+        return "not a valid address";
     }
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
@@ -146,33 +224,47 @@ std::string https_get(const std::string& url, const fs::path& out, size_t max_by
     }
     fs::path err = out;
     err += ".err";
-    int code = run({ curl, "-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "5", "--globoff", "--proto", "=https",
+    int code = run({ curl, "-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "5", "--globoff", "--proto", protocols(url),
                        "--connect-timeout", "15", "--max-time", std::to_string(max_seconds), "--max-filesize", std::to_string(max_bytes),
                        "--user-agent", "Aura", "--url", url, "-o", out.u8string() },
         err);
-    std::string why;
-    if (code != 0) {
-        std::ifstream f(err, std::ios::binary);
-        std::getline(f, why);
-        while (!why.empty() && (why.back() == '\r' || why.back() == ' ')) {
-            why.pop_back();
-        }
-        if (why.rfind("curl: ", 0) == 0) {
-            why = why.substr(6);
-        }
-        if (why.empty()) {
-            why = code < 0 ? "curl couldn't be run" : "curl failed (" + std::to_string(code) + ")";
-        }
-    }
-    else if (fs::file_size(out, ec) > max_bytes || ec) { // (a size the server didn't say beforehand)
+    std::string why = said(code, err);
+    if (why.empty() && (fs::file_size(out, ec) > max_bytes || ec)) { // (a size the server didn't say beforehand)
         why = "the file is too big";
     }
-    fs::remove(err, ec);
 #endif
     if (!why.empty()) {
         fs::remove(out, ec);
     }
     return why;
+#endif
+}
+
+std::string https_resume(const std::string& url, const fs::path& out, uint64_t size, const std::function<bool()>& go_on)
+{
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    (void)url, (void)out, (void)size, (void)go_on;
+    return "not in this version";
+#else
+    if (!allowed(url) || !good_url(url)) {
+        return "not an https address";
+    }
+    const std::string curl = curl_path();
+    if (curl.empty()) {
+        return "this system has no curl";
+    }
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    fs::path err = out;
+    err += ".err";
+    const int code = run({ curl, "-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "5", "--globoff", "--proto", protocols(url),
+                             "--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "45", "--max-filesize", std::to_string(size),
+                             "--user-agent", "Aura", "--continue-at", "-", "--url", url, "-o", out.u8string() },
+        err, go_on);
+    if (code == 33) { // (a server that can't go on from the middle: from the start, the next time)
+        fs::remove(out, ec);
+    }
+    return said(code, err);
 #endif
 }
 

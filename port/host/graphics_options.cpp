@@ -1,4 +1,6 @@
 #include "host/graphics_options.h"
+
+#include "host/artwork.h"
 #include "host/config_file.h"
 #include "host/host.h"
 
@@ -264,6 +266,12 @@ const Rows kGraphics = {
     { TRGN("options.lighting", "Modern lighting"), Row::Link,
         [](const RenderSettings& settings) { return static_cast<int>(settings.modern_lighting); }, nullptr, kToggle,
         TRGN("options.lighting_link", "Open lighting, grass and dust settings."), Requires<&GraphicsCaps::ModernLighting> },
+#endif
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    { TRGN("options.artwork", "Enhanced artwork"), Row::Link, [](const RenderSettings&) { return 0; }, nullptr, { PC_LOC_AS_IS("") },
+        TRGN("options.artwork_hint", "Download HD textures and illustrated models."),
+        [](const RenderSettings&) { return artwork::available() ? nullptr : TRG("options.artwork_no_mods", "Not available when the game starts without mods."); },
+        nullptr, 0, 0, 1, PC_DT_PAGE_ARTWORK },
 #endif
 };
 
