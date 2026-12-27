@@ -557,8 +557,10 @@ bool ccTestRunBootLoad()
     return true;
 }
 
+void PC_WorldWatch(); // port/game/world_watch.cpp: IMOQ_TEST_WATCH, IMOQ_TEST_PLAYER
 void ccTestTick()
 {
+    PC_WorldWatch();
     ccTestHook.frames = ccTestHook.frames + 1;
     if (ccTestArmed() && ccTestHook.trackAllocs && !ccAllocObserver) {
         ccAllocObserver = ObserveAlloc;

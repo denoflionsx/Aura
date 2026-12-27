@@ -8987,6 +8987,14 @@ void ccMenuCtrl::Disp()
                 float fl;
 
                 game->pauseFlag = 1;
+                // Over the running world (PcMenuLive): a boss's drain is a scene, which needs the
+                // world asleep like any other (Kite would be drawn while it changes the models); woken
+                // below. Anything else stays awake, so its target may go before the fade ends.
+                const bool live = !still;
+                ccChar* const liveTarget = cmndTarget;
+                if (live && ccCheckTarget(liveTarget) && (liveTarget->base->type & 0x80)) {
+                    ccSleepAllThread();
+                }
                 fn = menuFade->EntryFade(25, 0, 0x80000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
                 waitCount = 0;
                 do {
@@ -9010,6 +9018,17 @@ void ccMenuCtrl::Disp()
                 ccSys->SetClearColor(0);
                 ccBreathThread(2);
                 menuFade->DeleteFade(fn);
+                if (live && !ccCheckTarget(liveTarget)) {
+                    ps2_log("[menu] Data Drain: its target went before it began");
+                    menuNoiz->SetNoiz(0, 0, 0);
+                    game->pauseFlag = 0;
+                    ccSys->SetClearColor(bgcol & 0xFFFFFF);
+                    CloseMenu();
+                    break;
+                }
+                if (live && cmndTarget != liveTarget) {
+                    ccChangeCmndTarget(liveTarget);
+                }
                 if (cmndTarget->base->type & 0x80) {
                     cmndTarget->EntryAffect(plw.pw, 21, 0, 0, 0);
                 }

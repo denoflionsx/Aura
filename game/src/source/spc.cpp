@@ -1154,14 +1154,15 @@ ccStream* ccSPC::LoadBodyCcs(int spcID)
         return 0;
     }
 
-    spcTempFileList.category = 9;
+    ccFileList list; // (its own: another member's may load meanwhile)
+    list.category = 9;
     for (int k = 0; const char* extra = PC_BodyExtraFile(spcID, k); k++) { // (its class's moves: issue #16; a mod body's base)
-        spcTempFileList.name = const_cast<char*>(extra);
-        ccLoadFLAddOne(&spcTempFileList);
+        list.name = const_cast<char*>(extra);
+        ccLoadFLAddOne(&list);
     }
-    spcTempFileList.name = PC_BodyName((unsigned short)spcID, const_cast<char*>(ccGetCharParam((unsigned short)spcID)->base.ccsname));
-    ccLoadFLAddOne(&spcTempFileList);
-    return ccStream::GetCCSAdrs(spcTempFileList.name);
+    list.name = PC_BodyName((unsigned short)spcID, const_cast<char*>(ccGetCharParam((unsigned short)spcID)->base.ccsname));
+    ccLoadFLAddOne(&list);
+    return ccStream::GetCCSAdrs(list.name);
 }
 
 void ccSPC::DelBodyCcs(int spcID)

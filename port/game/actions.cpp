@@ -399,8 +399,14 @@ void PC_ActionsSay(const char* text)
 
 // body.cpp (PC_GameCtrlFrame), each frame of the game control thread (it sleeps while a menu is
 // open, so skills and items work this way only in the field's own play).
+#if IMOQ_TEST_SWITCHES
+static void test_drain_menu();
+#endif
 void PC_ActionsFrame()
 {
+#if IMOQ_TEST_SWITCHES
+    test_drain_menu();
+#endif
     if (g_watch > 0 && kite()) {
         static int last_id = -2, last_status = -2;
         ccSpcChar* k = (ccSpcChar*)kite();
@@ -429,6 +435,53 @@ void PC_ActionsFrame()
         }
     }
 }
+
+#if IMOQ_TEST_SWITCHES
+// IMOQ_TEST_DRAIN_MENU=N[:INFECTION] (testing): every N frames Kite is put beside the nearest enemy and
+// Data Drains it from the bar, its menus and notices as a player's; INFECTION: how infected he is by
+// then (0-100). -N: bosses only. With --drain-anything, as the enemy's protection holds.
+static void test_drain_menu()
+{
+    static int every = -1, infection = -1, wait;
+    static bool bosses;
+    if (every < 0) {
+        const char* e = getenv("IMOQ_TEST_DRAIN_MENU");
+        const char* c = e ? strchr(e, ':') : 0;
+        every = e ? abs(atoi(e)) : 0;
+        bosses = e && *e == '-';
+        infection = c ? atoi(c + 1) : -1;
+    }
+    if (every <= 0 || !game || (game->area != 1 && game->area != 2) || game->request[0] || !kite() || !ccMenu || ccMenu->CheckMenuType() != -1
+        || ++wait < every) {
+        return;
+    }
+    ccChar* best = 0;
+    for (ccChar* c = cmndEneRoot; c; c = c->cmndLink) {
+        if (!c->condition.dead && c->base && (c->base->type & (bosses ? 0x80 : 0xE0)) && (!best || c->cmndDist < best->cmndDist)) {
+            best = c;
+        }
+    }
+    if (!best) {
+        return;
+    }
+    if (best->cmndDist > 400.0f) { // (then a moment for the target list and the picture)
+        kite()->pos[0] = best->pos[0] + 250.0f;
+        kite()->pos[1] = best->pos[1];
+        kite()->pos[2] = best->pos[2];
+        wait = every - 40;
+        return;
+    }
+    wait = 0;
+    if (infection >= 0) {
+        saveData->erosion = infection;
+    }
+    kite()->SP = ((ccSpcParam*)kite()->personality)->maxSP;
+    ps2_log("[actions] IMOQ_TEST_DRAIN_MENU: %s, %.0f away", best->base->name ? best->base->name : "?", best->cmndDist);
+    g_drain_target = best;
+    g_drain_skill = 2;
+}
+#endif
+
 
 // gamectrl.cpp, when the game would let Kite open a menu: the Data Drain menu (66) for a drain
 // from the bar, after what the skill menu does before opening it (menu.cpp: the skill menu's

@@ -21,9 +21,17 @@ void ccParty::InitParty()
     }
 }
 
+int PC_FileAdding(); // filelib.cpp
+
 int ccParty::AddMember(int spcID)
 {
     int i;
+
+    // One at a time: a member takes the place only once loaded, so two loading at once (one invited
+    // from the menu over the running world as another player joins) would take the same one.
+    while (PC_FileAdding()) {
+        ccBreathThread(1);
+    }
 
     for (i = 0; i < std::ssize(memberID); i++) {
         if (memberID[i] == -1) {

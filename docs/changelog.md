@@ -14,6 +14,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: online, the screen stayed black after inviting an NPC from the Party menu.
 - Online, disarming or springing a trapped chest no longer stops the game.
 - Fixed: a crash when another player opened or disarmed the chest your Fortune Wire was in use on.
+- Fixed: crashes during a Data Drain, when two members joined the party at once, and some time after a cutscene or Ryu Book.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a copy on the memory card.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 - Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one.

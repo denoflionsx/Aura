@@ -108,6 +108,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_DOWN_MEMBER` | `port/game/oracle.cpp` | (see testing.md) |
 | `IMOQ_TEST_DRAIN` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_DRAIN_AFTER` | `game/src/source/testworld.cpp` | (see testing.md) |
+| `IMOQ_TEST_DRAIN_MENU` | `port/game/actions.cpp` | (see testing.md) |
 | `IMOQ_TEST_DUNGEONTOUR` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_DUNGEON_HOPS` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_DUNGEON_HOPS_S` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -133,7 +134,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_HOST_AT` | `port/game/net_presence.cpp` | IMOQ_TEST_HOST_AT=N (testing): "Host a game" pressed in the F4 window, N frames in. (see testing.md) |
 | `IMOQ_TEST_HP` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_IGNOREHITS` | `port/game/net_enemies.cpp` | (see server.md) |
-| `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp` | (see mmo-server.md, testing.md) |
+| `IMOQ_TEST_INTO_DUNGEON` | `port/game/debug_tools.cpp`, `port/game/world_watch.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_KEEP_UP` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_KEYS` | `port/host/debug_overlay.cpp` | (see testing.md) |
 | `IMOQ_TEST_KINDS` | `game/src/source/entctrl.cpp` | (see mmo-server.md, testing.md) |
@@ -143,7 +144,9 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_LOOT` | `port/game/net_enemies.cpp` | in a field, as if Kite opened a box (docs/testing.md). (see testing.md) |
 | `IMOQ_TEST_LOOT_WRAP` | `port/game/net_enemies.cpp` | next field or dungeon does (each numbers its own from 1) (see testing.md) |
 | `IMOQ_TEST_MAP_PORTALS` | `port/game/ui_map.cpp` | (see testing.md) |
+| `IMOQ_TEST_MEANWHILE` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_OBJECTS` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_ORDER_ADD` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -151,11 +154,13 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_P4_NAME` | `port/net/online.cpp` |  |
 | `IMOQ_TEST_PARTY` | `port/game/debug_tools.cpp`, `port/net/online.cpp` | with IMOQ_TEST_PARTY, the party first: the members follow the gate only once they're in it (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_PARTY_ADD` | `port/game/debug_tools.cpp` | invites them (one at a time, each loaded before the next) (see testing.md) |
+| `IMOQ_TEST_PLAYER` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_PUBLIC_LOBBY` | `port/net/online.cpp` | IMOQ_TEST_PUBLIC_LOBBY=ADDR: takes that one for it (the Discord status's tests). (see testing.md) |
 | `IMOQ_TEST_QUEST_SAVES` | `port/game/quests.cpp` | (see testing.md) |
 | `IMOQ_TEST_ROOMS` | `port/game/debug_tools.cpp` | floor's stair room first (see testing.md) |
 | `IMOQ_TEST_SAY` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_SCENE` | `port/game/net_enemies.cpp` | on a server's field, a scene from frame 300 to 600 (see testing.md) |
+| `IMOQ_TEST_SCENE_CUT` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_SELFHEAL` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
 | `IMOQ_TEST_SERVER_MODS` | `port/host/server_mods.cpp` | (testing: Get them chosen) (see testing.md) |
 | `IMOQ_TEST_SHOP` | `port/game/debug_tools.cpp` | (see testing.md) |
@@ -168,11 +173,13 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_TOUCH` | `port/host/touch.cpp` | at,x,y,frames[,x2,y2];...: scripted fingers (see test_fingers) (see testing.md) |
 | `IMOQ_TEST_TOWN` | `port/game/quickstart.cpp` | IMOQ_TEST_TOWN=N (testing): into that root town (0 Mac Anu, 1 Dun Loireag, ...), not the save's last (see testing.md) |
 | `IMOQ_TEST_TRAP` | `port/game/debug_tools.cpp` | (see testing.md) |
+| `IMOQ_TEST_TWO_JOIN` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_TYPE` | `port/ps2/text_input.cpp` | IMOQ_TEST_TYPE=text: typed into the first name entry ('<': Backspace), testing (see testing.md) |
 | `IMOQ_TEST_UI_CLICKS` | `port/host/ui_mods_input.cpp` | (see testing.md) |
 | `IMOQ_TEST_UNPAID` | `port/game/net_enemies.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_USE` | `port/game/net_enemies.cpp` | ID,PLACE[,N]: Kite uses that item's skill on the party's member in that place, N times if given (see testing.md) |
 | `IMOQ_TEST_WARPS` | `port/game/debug_tools.cpp` | IMOQ_TEST_WARPS=F,F,... visits these floors after --warp-to. (see testing.md) |
+| `IMOQ_TEST_WATCH` | `port/game/world_watch.cpp` | (see testing.md) |
 | `IMOQ_TEST_WEAPON` | `port/game/oracle.cpp` | weapon by its id (weapons.json). (see testing.md) |
 | `IMOQ_TEST_WEAPON_VIEW` | `port/game/heads.cpp`, `port/vk/vk_renderer.cpp` | (see testing.md) |
 | `IMOQ_TEST_WEAR` | `port/game/debug_tools.cpp` | (see testing.md) |

@@ -1105,11 +1105,8 @@ void test_spring_frame()
         }
         else if (wait >= 360) {
             sSpringOpen = true;
+            cmndTargetFix = 1; // (opened with the action button, below, as a player does)
             ccChangeCmndTarget(o);
-            ccMenu->openReqNum = kMenuFountain;
-            ccMenu->mode = 0;
-            ccMenu->firstTime = 1;
-            plw.pw->pauseSW = 1;
             ps2_log("[debug] IMOQ_TEST_SPRING: its menu");
         }
         return;
@@ -1221,6 +1218,11 @@ unsigned int PC_TestSpringPad()
     static int frames, menu = -1, step = -1;
     if (!sSpringOpen || !ccMenu || !saveData) {
         return 0;
+    }
+    static bool seen;
+    seen = seen || ccMenu->CheckMenuType() >= 0;
+    if (!seen) {
+        return ++frames % 30 < 3 ? saveData->assignPADaction : 0;
     }
     if (ccMenu->menu != menu || ccMenu->proccess != step) {
         menu = ccMenu->menu;
@@ -1538,8 +1540,10 @@ void PC_TestStream()
 }
 
 // gamectrl.cpp (ccThGameCtrl), each frame.
+void PC_WorldRan(); // world_watch.cpp
 void PC_GameCtrlFrame()
 {
+    PC_WorldRan();
     test_order_frame();
     test_stand_frame();
     test_rooms_frame();

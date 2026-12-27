@@ -482,6 +482,12 @@ void ccLoadFLAddOne(ccFileList* fl)
     }
 }
 
+// Whether a file is being added to the scene (it takes frames; a scene change forgets it).
+int PC_FileAdding()
+{
+    return g_adding;
+}
+
 static void ccLoadFLStart()
 {
     if (ccSnd) {
