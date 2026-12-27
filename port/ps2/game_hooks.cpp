@@ -155,10 +155,10 @@ int imoq_save_migrate(const void* in, int in_size, void* out, int out_capacity)
     return HOOK(save_migrate) ? g_game->save_migrate(in, in_size, out, out_capacity) : 0;
 }
 
-void imoq_game_heap_dump()
+void imoq_game_heap_dump(const unsigned long long* registers, int count)
 {
     if (HOOK(heap_dump)) {
-        g_game->heap_dump();
+        g_game->heap_dump(registers, count);
     }
 }
 

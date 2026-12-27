@@ -21,7 +21,7 @@ void game_party_request(int n, int on);
 int game_save_snapshot(void* data, int capacity, void* info_out); // debug_save.cpp
 int game_save_info_size();
 int game_save_migrate(const void* in, int in_size, void* out, int out_capacity);
-void game_heap_dump(); // heap_debug.cpp
+void game_heap_dump(const unsigned long long* registers, int count); // heap_debug.cpp
 void game_warp_to(int area, int floor, int room); // debug_tools.cpp
 int game_warp_info(int* here, int* points, int max, int* busy);
 void game_give_item(int category, int id, int count);
