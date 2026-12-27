@@ -339,6 +339,18 @@ inline void SetWordsOffFlag(ccSound* snd, unsigned char flag)
     snd->wordsOffFlag = flag;
 }
 
+// Whether a field object (a box, a pot, a symbol) is still in the field.
+static bool FieldObjectThere(const ccChar* object)
+{
+    const ccEntryObj* at = g_entCtrl->gimHead;
+    for (int i = 0; i < g_entCtrl->gimNum && at; i++, at = at->next) {
+        if (at == object) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
 {
     int category;
@@ -812,6 +824,9 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     }
 
                     ccMsg->Close();
+                }
+                if (!FieldObjectThere(tp)) { // (another player opened or disarmed it meanwhile)
+                    break;
                 }
                 ((ccEntryObj*)tp)->entParam.entRoot = boxent;
                 PC_NetFieldItem(0, tp->pos); // every copy of the box is disarmed

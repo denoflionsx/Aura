@@ -12,6 +12,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
 - Online, menus no longer stop the world: Personal, Party and Start's options in towns, fields and dungeons. Kite stands still while one is open.
 - Online, disarming or springing a trapped chest no longer stops the game.
+- Fixed: a crash when another player opened or disarmed the chest your Fortune Wire was in use on.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 
 ## 2026-12-26
