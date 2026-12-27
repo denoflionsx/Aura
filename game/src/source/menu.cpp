@@ -2,6 +2,7 @@
 #include "pc_language.h"
 #include "pc_desktop.h"
 #include <string>
+#include <algorithm>
 #include <vector>
 #include "source/testhook.h"
 #include "source/menu.h"
@@ -642,11 +643,11 @@ static int PcQuickPickup(void)
 {
     return imoq_quick_pickup() || PcServedField();
 }
-// A Data Drain's infection notice on a field a server runs: a line in the chat window, since a box
-// would hold Kite while the world goes on.
+// A notice on a field a server runs (a Data Drain's infection, a sprung trap, a symbol's effect): a
+// line in the chat window, since a box would hold Kite while the world goes on.
 void PC_UiCopyName(char* dst, const char* src, int size); // port/game/ui_state.cpp: without colour codes
 extern "C" void imoq_party_notice(const char* text);      // port/net/online.cpp
-static void PcDrainNotice(const char* first, const char* second)
+static void PcFieldNotice(const char* first, const char* second)
 {
     char a[96], b[96] = "", line[200];
     PC_UiCopyName(a, first, sizeof a);
@@ -655,6 +656,134 @@ static void PcDrainNotice(const char* first, const char* second)
     }
     snprintf(line, sizeof line, "%s%s%s", a, b[0] ? " " : "", b);
     imoq_party_notice(line);
+}
+// useitem.cpp: true when the notice went to the chat; false: the game's box, as ever.
+int PC_FieldNotice(const char* first, const char* second)
+{
+    if (!PcServedField()) {
+        return 0;
+    }
+    PcFieldNotice(first, second);
+    return 1;
+}
+
+// Online the world is the server's and goes on whatever this game does, so the command menus and
+// Start's Option menu open over the running world, not a still screen. Kite stands still
+// meanwhile (gamectrl.cpp). Trades, shops, save points, races and scenes keep the still
+// screen: they hold on to characters and lists the running world would change.
+extern "C" int imoq_online_active(void); // port/net/online.cpp
+extern "C" void ps2_log(const char* fmt, ...);
+int PC_NetMemberSlot(int i); // port/game/net_members.cpp: party place i is another player's
+ccChar* PC_SortRoot(); // port/game/ui_state.cpp: the sorted target list, or null while out of date
+static bool s_live_menu;                 // the open menu was opened over the running world
+static int s_live_root;                  // ... which one
+static ccChar* s_live_target;            // ... whom it talks to (kMenuSpc)
+static ccChar* s_live_member[3];         // the party then: Kite and the cast (0: another player's place)
+static int s_live_id[3];
+static int PcWorldLive()
+{
+    return game && (game->area == 0 ? imoq_online_active() : PcServedField()) && eventMng && !eventMng->puppetShow;
+}
+static bool PcMenuLive(int t)
+{
+    switch (t) {
+    case kMenuPersonalTown:
+    case kMenuPersonalField:
+    case kMenuPersonalDungeon:
+    case kMenuChat:
+    case kMenuChat1:
+    case kMenuOption:
+    case kMenuDataDrain:
+    case kMenuGetItem:
+    case kMenuPartyIn:
+    case kMenuAura:
+        return PcWorldLive() != 0;
+    case kMenuSpc:
+    case kMenuFountain:
+        return PcServedField() && PcWorldLive();
+    }
+    return false;
+}
+static void PcLiveBegin(int t)
+{
+    s_live_menu = true;
+    s_live_root = t;
+    s_live_target = t == kMenuSpc ? cmndTarget : 0;
+    for (int i = 0; i < 3; i++) {
+        s_live_id[i] = ccPartyManager.memberID[i];
+        s_live_member[i] = PC_NetMemberSlot(i) ? 0 : ccPartyManager.memberChar[i];
+    }
+}
+// Each frame before the open menu runs (ccThMenu). A scene that starts behind it stops the world
+// as it always did: both would read the player's presses. A member or the one talked to who has
+// gone closes it, since its pages would go on with someone who isn't there.
+static void PcLiveCheck(ccMenuCtrl* m)
+{
+    if (!s_live_menu) {
+        return;
+    }
+    const int t = m->CheckMenuType();
+    if (t == -1) {
+        s_live_menu = false;
+        return;
+    }
+    if (m->still || m->menuNext == -1) { // (or closing already: nothing would wake the world again)
+        return;
+    }
+    if (eventMng && eventMng->puppetShow) {
+        ps2_log("[menu] a scene began behind menu %d: the world stops until it closes", t);
+        ccSleepAllThread();
+        m->StillOn();
+        return;
+    }
+    if (t == kMenuIdle || t == kMenuPartyIn || t == kMenuPartyOut || t == kMenuPartyDisband) {
+        return; // (between two pages, or the page that changes the party itself)
+    }
+    bool gone = s_live_target && !ccCheckTarget(s_live_target);
+    for (int i = 0; i < 3; i++) {
+        gone |= s_live_member[i] && s_live_member[i] != ccPartyManager.memberChar[i];
+        gone |= (s_live_root == kMenuChat || s_live_root == kMenuChat1) && s_live_id[i] != ccPartyManager.memberID[i];
+    }
+    if (gone) {
+        ps2_log("[menu] menu %d closed: someone it was open on has gone", t);
+        ccMsg->Close();
+        ccChangeCmndTarget(0);
+        m->CloseMenu();
+        s_live_menu = false;
+    }
+}
+// Kite can't act now: down, or held by a condition that came while the menu was open.
+static bool PcKiteHeld()
+{
+    ccCondition* c = &plw.pw->condition;
+    return c->dead || c->sleep || c->paralysis || c->confusion || c->charm;
+}
+// The targets to choose from, over the running world: the game lists them by distance, afresh each
+// frame, so the rows would change places as enemies move. Each keeps its row; new ones go last; the
+// cursor stays on the one it was on.
+static void PcSteadyTargets(std::vector<ccChar*>& list, int* select, bool first)
+{
+    static std::vector<ccChar*> rows; // (compared, never followed)
+    if (first) {
+        rows.clear();
+    }
+    ccChar* on = *select >= 0 && *select < (int)rows.size() ? rows[*select] : 0;
+    std::vector<ccChar*> next;
+    for (ccChar* c : rows) {
+        if (std::find(list.begin(), list.end(), c) != list.end()) {
+            next.push_back(c);
+        }
+    }
+    for (ccChar* c : list) {
+        if (std::find(next.begin(), next.end(), c) == next.end()) {
+            next.push_back(c);
+        }
+    }
+    auto at = std::find(next.begin(), next.end(), on);
+    if (on && at != next.end()) {
+        *select = (int)(at - next.begin());
+    }
+    list = rows = next;
 }
 static int PcQuickTake(int code, int source)
 {
@@ -689,6 +818,10 @@ int PC_QuickTakeWon(int code)
 // The still screen a quick pickup skipped, for the box after all (the item didn't fit).
 static void PcQuickStill(ccMenuCtrl* m)
 {
+    if (PcServedField()) { // (over the running world there: Kite waits for the answer, it doesn't)
+        m->bgStatus = 1;
+        return;
+    }
     if (PcQuickPickup() && !m->still) {
         m->bgStatus = 1;
         m->mode = 0;
@@ -4098,7 +4231,11 @@ void ccMenuCtrl::Disp()
             waitCount = 0;
             reverseHead = 0;
             exceptionDisp = 0;
-            if (mode == 0 && !still) {
+            s_live_menu = false;
+            if (mode == 0 && !still && PcMenuLive(t)) {
+                PcLiveBegin(t);
+            }
+            else if (mode == 0 && !still) {
                 ccSleepAllThread();
                 StillOn();
             }
@@ -4122,7 +4259,11 @@ void ccMenuCtrl::Disp()
             waitCount = 0;
             reverseHead = 0;
             exceptionDisp = 0;
-            if (mode == 0 && !still) {
+            s_live_menu = false;
+            if (mode == 0 && !still && PcMenuLive(t)) {
+                PcLiveBegin(t);
+            }
+            else if (mode == 0 && !still) {
                 ccSleepAllThread();
                 StillOn();
             }
@@ -5193,6 +5334,7 @@ void ccMenuCtrl::Disp()
                 }
                 PC_AutosavePoll();
                 PC_RandomizerMembers();
+                PcLiveCheck(ccMenu);
 
                 n = ccMenu->CheckMenuType();
                 if (n == kMenuIdle) {
@@ -6757,6 +6899,9 @@ void ccMenuCtrl::Disp()
                 }
             }
             else {
+                if (!still && cmndSortRoot && !PC_SortRoot()) {
+                    return; // (over the running world: the list is out of date this frame)
+                }
                 for (cmndc = cmndSortRoot; cmndc; cmndc = cmndc->cmndSort) {
                     if (cmndc->cmndDist <= 2200.0f) {
                         con = cmndc->GetCondition();
@@ -6770,6 +6915,11 @@ void ccMenuCtrl::Disp()
                 }
             }
 
+            if (!still && proccess <= 1) {
+                int row = ml->select;
+                PcSteadyTargets(menuTargets, &row, proccess == 0);
+                ml->select = row;
+            }
             if (proccess <= 1 && menuTargets.empty()) {
                 ml->my = 0;
                 ml->y = 0;
@@ -7266,6 +7416,11 @@ void ccMenuCtrl::Disp()
                     useful = ccCheckItemUseful(il->category, il->id);
 
                     if (il->category >= 0) {
+                        if (!still && useful && PcKiteHeld()) { // (since the menu opened: the world went on)
+                            ccSeOn(20);
+                            CloseMenu();
+                            break;
+                        }
                         if (!useful) {
                             menuStatus = 3;
                             waitCount = 0;
@@ -8442,6 +8597,7 @@ void ccMenuCtrl::Disp()
 
             ml = &menuList[menu];
             mlPrev = &menuList[ml->prev];
+            const bool firstPass = proccess == 0;
             switch (proccess) {
             case 0:
                 ml->select = 0;
@@ -8450,6 +8606,12 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 [[fallthrough]];
             case 1:
+                if (!still && cmndSortRoot && !PC_SortRoot()) {
+                    if (firstPass) {
+                        proccess = 0;
+                    }
+                    break; // (over the running world: the list is out of date this frame)
+                }
                 tt = 0;
                 tr = 0.0f;
                 spm = 0;
@@ -8564,6 +8726,11 @@ void ccMenuCtrl::Disp()
                 }
             targetsReady:
                 subTarget.clear();
+                if (!still) {
+                    int row = ml->select;
+                    PcSteadyTargets(menuTargets, &row, firstPass);
+                    ml->select = row;
+                }
                 if (tt != -1 && menuTargets.empty()) {
                     ml->disp = 4;
                     if ((sid == 2 || sid == 3 || sid == 4 || sid == 5)) {
@@ -8678,6 +8845,12 @@ void ccMenuCtrl::Disp()
                     }
                     else if (i == saveData->assignPADok) {
                         drainStatus = 3;
+                        if (!still && (!cmndTarget || PcKiteHeld())) { // (since the menu opened: the world went on)
+                            ccSeOn(20);
+                            ccChangeCmndTarget(0);
+                            CloseMenu();
+                            return;
+                        }
                     }
                     else {
                     targetReturn:
@@ -9111,7 +9284,7 @@ void ccMenuCtrl::Disp()
                     ccBreathThread(1);
                     waitCount = 0;
                     if (PcServedField()) {
-                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 0), 0);
+                        PcFieldNotice(ccKanjiStrSeparate(dataDrainWarn, 0), 0);
                         proccess = 20;
                         break;
                     }
@@ -9596,7 +9769,7 @@ void ccMenuCtrl::Disp()
                     // game: its box stays, and goes by itself (case 12).
                     const bool toChat = PcServedField() && ml->index != 30;
                     if (toChat && ml->index != 29) {
-                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
+                        PcFieldNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
                     }
                     else if (ml->index != 29) {
                         OpenInfo2(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
@@ -9605,7 +9778,7 @@ void ccMenuCtrl::Disp()
                         imoq::CopyText(str, ccGetItemName(trapNum >> 16, trapNum & 0xFFFF));
                         imoq::AppendText(str, ccKanjiStrSeparate(dataDrainWarn, ml->index + 2));
                         if (toChat) {
-                            PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), str);
+                            PcFieldNotice(ccKanjiStrSeparate(dataDrainWarn, 1), str);
                         }
                         else {
                             ccMsg->OpenInfo(ccKanjiStrSeparate(dataDrainWarn, 1), str, 0, 0, -1, -1);
@@ -9614,7 +9787,7 @@ void ccMenuCtrl::Disp()
                         menuFade->EntryFlash(6, 0x8000FFFF, 0.0f, 0.0f, SCREEN_W, 448.0f);
                     }
                     else if (toChat) {
-                        PcDrainNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
+                        PcFieldNotice(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
                     }
                     else {
                         OpenInfo2(ccKanjiStrSeparate(dataDrainWarn, 1), ccKanjiStrSeparate(dataDrainWarn, 33));
@@ -9745,15 +9918,23 @@ void ccMenuCtrl::Disp()
 
                 if (dn) {
                     str = dataDrainEvolutionStr[dn - 1][0];
-                    ChangeInfoStr(str, 2);
+                    const bool toChat = PcServedField(); // (its pages as chat lines, as the infection's)
+                    if (!toChat) {
+                        ChangeInfoStr(str, 2);
+                    }
                     ccSeOn(74);
                     for (int i = 1; i < 5; i++) {
-                        int pcPage = 0; // (a server's field: each page goes by itself after two seconds)
+                        if (toChat) {
+                            PcFieldNotice(ccKanjiStrSeparate(str, 0), ccKanjiStrSeparate(str, 1));
+                            if (i < 4) {
+                                str = dataDrainEvolutionStr[dn - 1][i];
+                            }
+                            continue;
+                        }
                         do {
                             Disp();
                             ccBreathThread(1);
-                            pcPage += PC_IsFixedTick();
-                        } while (!ccMsg->Check() && !(PcServedField() && pcPage > 120));
+                        } while (!ccMsg->Check());
                         // The fifth page comes from the next row. The last row reaches the following table.
                         if (i < 4) {
                             str = dataDrainEvolutionStr[dn - 1][i];
@@ -12906,6 +13087,11 @@ void ccMenuCtrl::Disp()
                     if (ml->select == 1) {
                         BackMenu();
                     }
+                    else if (!still && game->inBattle) { // (a fight since the question: the world went on)
+                        ml->disp = 4;
+                        OpenInfoStr(inBattleMenuWarn, 1);
+                        proccess = 10;
+                    }
                     else {
                         menuStatus = 3;
                         fade = menuFade->EntryFade(20, 0, 0x80000000, 0.0f, 0.0f, SCREEN_W, 448.0f);
@@ -15478,6 +15664,10 @@ void ccMenuCtrl::Disp()
                 if (tn == -1) {
                     proccess = 6;
                 }
+                else if (PcServedField()) { // (a line in the chat, and on to the item)
+                    PcFieldNotice(ccKanjiStrSeparate(getTrapMenuStr, 0), ccKanjiStrSeparate(getTrapMenuStr, tn));
+                    proccess = 6;
+                }
                 else {
                     OpenInfo2(ccKanjiStrSeparate(getTrapMenuStr, 0), ccKanjiStrSeparate(getTrapMenuStr, tn));
                     waitCount = 0;
@@ -15490,9 +15680,7 @@ void ccMenuCtrl::Disp()
                 }
                 break;
             case 4:
-                // (on a server's field the notice goes by itself after a second: Kite stands still
-                // while it waits, and the world doesn't)
-                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 60)) {
+                if (ccMsg->Check()) {
                     ccMsg->Close();
                     waitCount = 0;
                     proccess++;
@@ -15509,6 +15697,13 @@ void ccMenuCtrl::Disp()
                 if (PC_NetLootOpened(itemNum)) { // the party rolls for it (the overlay's loot window)
                     CloseMenu();
                     break;
+                }
+                if (PcServedField()) {
+                    if (PcQuickTake(itemNum, 2)) {
+                        CloseMenu();
+                        break;
+                    }
+                    bgStatus = 1;
                 }
                 ChangeMenu(kMenuGetItem);
                 break;
@@ -15533,6 +15728,10 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
+                if (PcServedField()) { // (no wait and no still screen; its effect as a line in the chat)
+                    proccess++;
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 20) {
                     if (!still) {
                         mode = 0;
@@ -15554,6 +15753,11 @@ void ccMenuCtrl::Disp()
                     PC_Fill(str, sentence, sk->name);
                 }
 
+                if (PC_FieldNotice(str, 0)) {
+                    AddSymbolCount(saveData);
+                    CloseMenu();
+                    break;
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 waitCount = 0;
                 proccess++;
@@ -15591,6 +15795,10 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 1:
+                if (PcServedField()) { // (no wait and no still screen: the world goes on)
+                    proccess++;
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 20) {
                     if (!still) {
                         bgStatus = 1;
@@ -15604,6 +15812,13 @@ void ccMenuCtrl::Disp()
             case 2:
                 if (itemNum < 0) {
                     itemNum = 0xF0000;
+                }
+                if (PcServedField()) {
+                    if (PcQuickTake(itemNum, 0)) {
+                        CloseMenu();
+                        break;
+                    }
+                    bgStatus = 1;
                 }
                 ChangeMenu(kMenuGetItem);
                 break;
@@ -15729,6 +15944,16 @@ void ccMenuCtrl::Disp()
                 proccess++;
                 break;
             case 4:
+                if (PcServedField()) { // (no still screen; the trap as a line in the chat, and on to the item)
+                    if (PC_MenuWait(waitCount) > 25) {
+                        tn = trapNum == 1 ? 1 : trapNum == 156 ? 2 : trapNum == 162 ? 3 : -1;
+                        if (tn != -1) {
+                            PcFieldNotice(ccKanjiStrSeparate(getTrapMenuStr, 0), ccKanjiStrSeparate(getTrapMenuStr, tn));
+                        }
+                        proccess = 8;
+                    }
+                    break;
+                }
                 if (PC_MenuWait(waitCount) > 25) {
                     if (!still) {
                         bgStatus = 1;
@@ -15781,6 +16006,14 @@ void ccMenuCtrl::Disp()
                 itemNum = AreaItem(itemNum, 3);
 
                 AddItemObjCount(saveData);
+                if (PcServedField()) {
+                    if (PcQuickTake(itemNum, 3)) {
+                        cmndTargetFix = 0;
+                        CloseMenu();
+                        break;
+                    }
+                    bgStatus = 1;
+                }
                 ChangeMenu(kMenuGetItem);
                 break;
             }
@@ -15807,7 +16040,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 1:
                 if (PC_MenuWait(waitCount) > 20) {
-                    if (!still) {
+                    if (!still && !PcServedField()) { // (a server's field: no still screen)
                         bgStatus = 1;
                         mode = 0;
                         ccSleepAllThread();
@@ -15875,7 +16108,9 @@ void ccMenuCtrl::Disp()
                         ccSleepAllThread();
                         StillOn();
                     }
-                    bgStatus = 1;
+                    if (!PcServedField()) {
+                        bgStatus = 1;
+                    }
                     proccess++;
                 }
                 break;
@@ -15952,6 +16187,10 @@ void ccMenuCtrl::Disp()
                     imoq::CopyText(str[2], ccKanjiStrSeparate(timeIdolMenuHelp[t], 1));
                 }
 
+                if (PC_FieldNotice(str[0], 0)) { // (the time and the rank as lines in the chat; case 3 at once)
+                    PcFieldNotice(str[1], str[2]);
+                    break;
+                }
                 m.emode = 0x100;
                 m.str[0] = 0;
                 m.str[1] = str[0];
@@ -15962,7 +16201,7 @@ void ccMenuCtrl::Disp()
                 break;
             case 3:
 
-                if (ccMsg->Check() || (PcServedField() && PC_MenuWait(waitCount) > 240)) {
+                if (PcServedField() || ccMsg->Check()) {
                     // the prizes go into the bag now (DataDrainSubMenu): a server owner counts
                     // them as they come, so they're told now, not while the times are read
                     int gave[5];
@@ -16411,7 +16650,7 @@ void ccMenuCtrl::Disp()
             }
             case 15:
                 if (PC_MenuWait(waitCount) > 10) {
-                    if (!still) {
+                    if (!still && !PcServedField()) {
                         bgStatus = 1;
                         mode = 0;
                         ccSleepAllThread();

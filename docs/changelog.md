@@ -10,6 +10,9 @@ and leave reasons, instructions and details to the docs and the commit.
 
 ## 2026-12-27
 - Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
+- Online, menus no longer stop the world: Personal, Party and Start's options in towns, fields and dungeons. Kite stands still while one is open.
+- Online, disarming or springing a trapped chest no longer stops the game.
+- Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 
 ## 2026-12-26
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.

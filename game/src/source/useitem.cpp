@@ -27,6 +27,8 @@
 #include "source/evmng.h"
 #include "source/menumsg.h"
 #include "imoq/text.h"
+int PC_FieldNotice(const char* first, const char* second); // menu.cpp: online, a line in the chat instead of a box (1)
+ccChar* PC_SortRoot(); // port/game/ui_state.cpp: the sorted target list, or null while out of date
 void PC_NetFieldItem(int id, float* pos); // port/game/net_enemies.cpp: a field item used, for the rest of the party
 
 // Each page holds up to three NUL-separated lines. Outbreak blanks the "p" pages and translates
@@ -286,7 +288,7 @@ int ccCheckSkillUseful(int sid)
             }
         }
         else {
-            cmnd = cmndSortRoot;
+            cmnd = PC_SortRoot();
             while (cmnd) {
                 if ((sk->targetType & cmnd->GetType()) && cmnd->GetCmndDist() <= sk->triggerRange + cmnd->base->width && cmnd->condition.dead == 0) {
                     sceVu0CopyVector(pos, cmnd->pos);
@@ -766,6 +768,9 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                 if (const char* sentence = PC_Text(raised ? "ccUseItemRequest/0" : "ccUseItemRequest/2")) {
                     PC_Fill(str, sentence, ccKanjiStrSeparate(statusUpStr, sn), strNum);
                 }
+                if (PC_FieldNotice(str, 0)) {
+                    break;
+                }
                 ccMsg->OpenInfo(str, 0, 0, 0, -1, -1);
                 SetPanelStatus(ccMenu, 3);
                 SetBgStatus(ccMenu, 1);
@@ -795,17 +800,19 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     ccBreathThread(1);
                 }
 
-                OpenInfoMsg(trapDischargeStr, 0, 0);
-                SetPanelStatus(ccMenu, 3);
-                SetBgStatus(ccMenu, 1);
-                ccSleepAllThread();
-                ccMenu->StillOn();
-                while (!ccMsg->Check()) {
-                    ccMenu->Disp();
-                    ccBreathThread(1);
-                }
+                if (!PC_FieldNotice(trapDischargeStr, 0)) {
+                    OpenInfoMsg(trapDischargeStr, 0, 0);
+                    SetPanelStatus(ccMenu, 3);
+                    SetBgStatus(ccMenu, 1);
+                    ccSleepAllThread();
+                    ccMenu->StillOn();
+                    while (!ccMsg->Check()) {
+                        ccMenu->Disp();
+                        ccBreathThread(1);
+                    }
 
-                ccMsg->Close();
+                    ccMsg->Close();
+                }
                 ((ccEntryObj*)tp)->entParam.entRoot = boxent;
                 PC_NetFieldItem(0, tp->pos); // every copy of the box is disarmed
                 tp->EntryAffect(cp, 12, 0, 0, 0);
@@ -844,7 +851,10 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     ccBreathThread(1);
                 }
 
-                OpenInfoMsg(showMapInfo, 0, 0);
+                const bool toChat = PC_FieldNotice(showMapInfo, 0);
+                if (!toChat) {
+                    OpenInfoMsg(showMapInfo, 0, 0);
+                }
                 for (cnt = 0; cnt < 7; cnt += PC_IsFixedTick()) {
                     ccMenu->Disp();
                     ccBreathThread(1);
@@ -863,7 +873,9 @@ void ccUseItemRequest(ccChar* cp, ccChar* tp, int itemID, int pn)
                     ccBreathThread(1);
                 }
 
-                ccMsg->Close();
+                if (!toChat) {
+                    ccMsg->Close();
+                }
                 PC_NetFieldItem(2, pos); // everyone there sees the map
                 break;
             }

@@ -865,8 +865,8 @@ What the plan listed, as it turned out:
   where a server runs the field. A box opens with no wait and no still screen, and the server's
   roll runs as before (`PC_NetLootOpened`, ahead of quick pickup). An item won in a roll goes
   straight into Kite's items with the toast; the item menu doesn't open (`PC_QuickTakeWon`). A
-  Risky Treasure's trap box skips its still screen too, and its notice ("Set off trap!") goes by
-  itself after a second instead of waiting for OK.
+  Risky Treasure's trap box skips its still screen too, and its notice ("Set off trap!") is a line
+  in the chat (see [Menus over the running world](#menus-over-the-running-world-2026-12-27)).
 - **Party orders** wait. The mmo server has no NPC party members yet, so there are no orders to
   give. They come with the party instances (milestones 6-7).
 - Field objects (springs, food, symbols) keep the game's own menus, as planned.
@@ -880,6 +880,22 @@ What the plan listed, as it turned out:
   - Kite's hits went on while the trap's notice showed;
   - each won item reached his items with no menu open.
 
+### Menus over the running world (2026-12-27)
+
+The game's own menus no longer stop the player's game online (`menu.cpp` `PcMenuLive`, `PcLiveBegin`):
+
+- **Over the running world:** the Personal and Party menus and Start's Option menu, in towns too, and
+  on a server's field the Spring of Myst's question and talking to a party member. Kite stands still
+  (`gamectrl.cpp`: `pauseSW`).
+- **Target lists** keep their rows while enemies move (`PcSteadyTargets`; the game sorts them by
+  distance each frame). A dead or held Kite can't use what he had chosen.
+- **Closed or stopped:** a menu closes when the party member it was open on goes. A scene that begins
+  behind one stops the world until it closes, since both would read the same presses (`PcLiveCheck`).
+- **Notices in the chat** on a server's field, not boxes (`PC_FieldNotice`): a sprung trap, a disarmed
+  one, a symbol's effect, a Zeit Statue's time, the Fairy's Orb, a raised stat and the bracelet's
+  evolution. Questions (a full bag, the spring) keep their boxes.
+- **Still a still screen:** shops, trades, presents, gruntys, save points, races, books and scenes.
+
 ### 5d: Data Drain without its scene (2026-12-07)
 
 On a field a server runs, the Data Drain menu (`menu.cpp` `DataDrainMenu`) works as the game's
@@ -888,7 +904,7 @@ the drain doesn't stop Kite's game either:
 - the infection's warning and its effect's notice are lines in the chat window, not boxes (since
   2026-12-22). Only the system error, which ends the game, keeps its box: no still screen, and it
   goes by itself after two seconds;
-- the bracelet's evolution pages turn by themselves after two seconds each;
+- the bracelet's evolution pages are lines in the chat window too (since 2026-12-27);
 - the drained items go straight into Kite's items with the toast (`DataDrainSubMenu`, as quick
   pickup), instead of the item menu for each.
 

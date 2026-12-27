@@ -64,9 +64,10 @@ simple, a persona can't also be invited as an AI party member in the same game.
   results). State is sent unreliably as the latest snapshot.
 - **Snapshots:** 20 per second, by the clock (`imoq_net_pace`), whatever the frame rate. Other players are drawn about 100 ms in the past and
   interpolated, so movement looks smooth despite jitter.
-- **Pauses:** each game keeps running when its owner opens a menu. Only the local player's
-  game pauses, which differs from single-player, where menus freeze the world. A party
-  member's menu doesn't pause the leader's field.
+- **Pauses:** the world keeps running when a player opens a menu, which differs from single-player,
+  where menus freeze it. Kite stands still meanwhile. Shops, trades, save points and scenes still
+  stop the player's own game
+  ([Menus over the running world](mmo-server.md#menus-over-the-running-world-2026-12-27)).
 - **Lost connections:** a host sends at least every 100 ms, so a joined game that hears nothing
   for 2 s shows a banner at the top of the picture counting down to the session's timeout (10 s).
   When a joined session ends, a panel gives the reason until OK, Enter, Esc or 30 s, then an

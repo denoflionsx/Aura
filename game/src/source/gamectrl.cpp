@@ -731,6 +731,9 @@ void ccThGameCtrl(ccTscb* tsm)
         case 3:
 
         case 4:
+            if (!ccMenu->still) { // (a menu over the running world: he stands still)
+                pl->pauseSW = 1;
+            }
 
             cmndNum = 5;
             [[fallthrough]];

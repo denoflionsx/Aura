@@ -1278,9 +1278,18 @@ void cond_authority()
     // IMOQ_TEST_SCENE=1: 300 frames into it a scene starts as the story's do (MenuBan: the party's
     // conditions set aside), and 300 later it ends (MenuClr: they're back)
     static const bool test_scene = getenv("IMOQ_TEST_SCENE") && atoi(getenv("IMOQ_TEST_SCENE")) > 0;
-    if (test_scene && eventMng && (tick == 300 || tick == 600)) {
-        ps2_log("[combat] IMOQ_TEST_SCENE: a scene %s", tick == 300 ? "starts" : "ends");
-        tick == 300 ? eventMng->MenuBan() : eventMng->MenuClr();
+    // =2: 900 and 1200 frames in, and only as far as an open menu sees it (it stops the world)
+    static const bool scene_menu = test_scene && atoi(getenv("IMOQ_TEST_SCENE")) == 2;
+    const int scene_at = scene_menu ? 900 : 300;
+    if (test_scene && eventMng && (tick == scene_at || tick == scene_at + 300)) {
+        const bool starts = tick == scene_at;
+        ps2_log("[combat] IMOQ_TEST_SCENE: a scene %s", starts ? "starts" : "ends");
+        if (scene_menu) {
+            eventMng->puppetShow = starts;
+        }
+        else {
+            starts ? eventMng->MenuBan() : eventMng->MenuClr();
+        }
     }
     if (tick % 150 == 0 && !kite->condition.dead) {
         ccSpcParam* sp = (ccSpcParam*)kite->personality;
