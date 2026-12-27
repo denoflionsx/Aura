@@ -20,6 +20,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: on Android, the right stick and triggers could go dead after chat.
 - Fixed: with modern lighting, the holiday towns' snow had the wrong colour in shade, and grass grew through it.
 - The holiday towns' snow has finer detail over the enhanced textures.
+- Fixed: with Illustrated models, Japanese and Korean discs showed English boss attack names and credits. Bosses and cutscenes keep their original models there.
 
 ## 2026-12-26
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.

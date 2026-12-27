@@ -159,6 +159,18 @@ const ZipReader::Entry* ZipReader::find(const std::string& lower_path) const
     return it == m_by_path.end() ? nullptr : &m_entries[it->second];
 }
 
+size_t ZipReader::leave_out(const std::function<bool(const std::string& lower_path)>& out)
+{
+    HostAllocScope host_alloc;
+    const size_t before = m_entries.size();
+    m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), [&](const Entry& e) { return out(lower(e.name)); }), m_entries.end());
+    m_by_path.clear();
+    for (size_t i = 0; i < m_entries.size(); i++) {
+        m_by_path[lower(m_entries[i].name)] = i;
+    }
+    return before - m_entries.size();
+}
+
 bool ZipReader::read(const Entry& e, uint64_t from, size_t n, void* dst)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

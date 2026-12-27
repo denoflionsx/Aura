@@ -117,6 +117,17 @@ bool fits(const Part& p, const std::string& disc, const std::string& language)
     });
 }
 
+// A file (lower case) of a part for every region that would put the US game's words on this disc: the
+// illustrated bosses (their attacks' names) and cutscenes (the credits, title cards) were made from the US
+// files. The game's own are used there, unless the list has a part made for the disc.
+bool other_words(const Part& p, const std::string& disc, const std::string& path)
+{
+    if ((disc != "japanese" && disc != "korean") || std::any_of(p.only.begin(), p.only.end(), is_disc)) {
+        return false;
+    }
+    return path.rfind("data/boss/", 0) == 0 || path.rfind("stream/setup/", 0) == 0;
+}
+
 fs::path local_name(const Part& p)
 {
     return p.file.substr(0, p.file.size() - 4) + "." + p.sha256.substr(0, 8) + ".zip";
@@ -601,7 +612,7 @@ int mount(const fs::path& mods)
             m.part->time = time;
             changed = true;
         }
-        if (ps2::cdvd_mount_archive(file, true)) {
+        if (ps2::cdvd_mount_archive(file, true, [&](const std::string& path) { return other_words(*m.part, g_disc, path); })) {
             const_cast<Installed*>(m.pack)->loaded = true;
             const_cast<Installed*>(m.pack)->mounted.push_back(m.part->sha256);
             count++;
@@ -811,6 +822,12 @@ int selftest()
     check(!fits(p, "english", "korean") && fits(p, "korean", "english") && !fits(p, "english", ""), "a region's part: only with its disc");
     p.only = { "pal", "french" };
     check(fits(p, "english", "french") && !fits(p, "pal", "english") && fits(p, "english", ""), "a language's part: with the language, whatever the disc");
+    p.only = {};
+    check(other_words(p, "japanese", "data/boss/x01.ccs") && other_words(p, "korean", "stream/setup/str2070e"), "the US words of bosses and cutscenes: not on a Japanese or Korean disc");
+    check(!other_words(p, "japanese", "data/spc/cbr1body.ccs") && !other_words(p, "japanese", "textures/0123456789abcdef.png"), "... the rest of the artwork is");
+    check(!other_words(p, "english", "data/boss/x01.ccs") && !other_words(p, "pal", "stream/setup/str2070e"), "... and all of it on US and European discs");
+    p.only = { "disc:japanese" };
+    check(!other_words(p, "japanese", "data/boss/x01.ccs"), "a part made for the disc: whole");
     return bad;
 }
 

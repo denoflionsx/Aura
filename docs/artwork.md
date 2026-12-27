@@ -9,6 +9,8 @@ Two optional downloads made for [modern lighting](lighting.md), in **Aura Settin
 
 Only the files for your disc's region and your language are fetched. If you change the language, the page offers what the new one needs as an update.
 
+The illustrated bosses and cutscenes were made from the US discs and hold its words: attack names, title cards, the credits. On Japanese and Korean discs the game's own are used instead. A part made for the disc (`"for": ["disc:japanese"]`) is used whole.
+
 You can play while a download runs, pause it, or close the game and continue later. It loads after a restart. Each download can be turned off or removed on the same page. Windows and Linux only.
 
 The files are in `packs/`, beside `mods/`. They load before your mods, so any mod can replace them. `--no-mods` leaves them out.

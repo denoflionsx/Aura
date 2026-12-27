@@ -29,6 +29,8 @@ public:
     const std::vector<Entry>& entries() const { return m_entries; }
     // An entry by path, any case ("data/town/x.ccs"); null when none.
     const Entry* find(const std::string& lower_path) const;
+    // The entries `out` says so of (by path, lower case), left out as if they weren't in it. How many.
+    size_t leave_out(const std::function<bool(const std::string& lower_path)>& out);
     // Bytes of a stored entry, in place.
     bool read(const Entry& e, uint64_t from, size_t n, void* dst);
     // A whole entry, decompressed.

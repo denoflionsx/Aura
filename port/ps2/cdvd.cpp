@@ -645,13 +645,16 @@ bool cdvd_open(const std::string& iso_path)
     return true;
 }
 
-bool cdvd_mount_archive(const std::filesystem::path& path, bool artwork)
+bool cdvd_mount_archive(const std::filesystem::path& path, bool artwork, const std::function<bool(const std::string&)>& leave_out)
 {
     ps2::HostAllocScope host_alloc;
     auto zip = std::make_shared<ps2::ZipReader>();
     if (!zip->open(path)) {
         ps2_log("[cdvd] %s isn't a readable zip archive", path.u8string().c_str());
         return false;
+    }
+    if (const size_t n = leave_out ? zip->leave_out(leave_out) : 0) {
+        ps2_log("[cdvd] %s: %zu files left out", path.u8string().c_str(), n);
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     ps2_log("[cdvd] mounted %s (%zu files)", path.u8string().c_str(), zip->entries().size());
