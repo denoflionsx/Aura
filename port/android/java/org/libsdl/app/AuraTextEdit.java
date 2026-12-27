@@ -9,6 +9,9 @@ import android.view.inputmethod.InputConnection;
 public class AuraTextEdit extends SDLDummyEdit {
     public AuraTextEdit(Context context) {
         super(context);
+        // A controller's sticks and triggers go to the view with the focus, and SDL listens on its surface
+        // only. A keyboard that closes by itself (Circle does it in some) leaves the focus here.
+        setOnGenericMotionListener(SDLActivity.getMotionListener());
     }
 
     @Override
