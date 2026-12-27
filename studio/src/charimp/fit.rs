@@ -42,23 +42,26 @@ const LINK_MAP: [Option<&str>; 21] = [
     Some("spine1"),
 ];
 
-/// A guess at a bone's part from its name (Mixamo's, Blender's Rigify-like and the usual ones).
+/// A guess at a bone's part from its name (Mixamo's, Blender's Rigify-like, 3ds Max's Biped and the
+/// usual ones).
 pub fn guess_part(name: &str) -> Option<String> {
     let raw = name.to_ascii_lowercase();
     let raw = raw.rsplit(':').next().unwrap_or(&raw).to_string(); // ("mixamorig:LeftArm")
     let words: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' }).collect();
     let toks: Vec<&str> = words.split_whitespace().collect();
     let joined: String = toks.concat();
-    let side = if joined.starts_with("left") || toks.first() == Some(&"l") || toks.last() == Some(&"l") || joined.contains("left") {
+    // The side's letter may stand anywhere: "L_Thigh", "thigh.L.001", 3ds Max's "Bip001 L Thigh".
+    let side = if joined.starts_with("left") || toks.contains(&"l") || joined.contains("left") {
         Some("l")
     }
-    else if joined.starts_with("right") || toks.first() == Some(&"r") || toks.last() == Some(&"r") || joined.contains("right") {
+    else if joined.starts_with("right") || toks.contains(&"r") || joined.contains("right") {
         Some("r")
     }
     else {
         None
     };
-    let body = joined.replace("left", "").replace("right", "");
+    // (a "string", a "spring" or an "earring" is no ring finger)
+    let body = joined.replace("left", "").replace("right", "").replace("string", "").replace("spring", "").replace("earring", "");
     let has = |k: &str| body.contains(k);
     let sided = |p: &str| side.map(|s| format!("{s} {p}"));
     if has("thumb") || has("index") || has("middle") || has("ring") || has("pinky") || has("finger") {
@@ -109,7 +112,7 @@ pub fn guess_part(name: &str) -> Option<String> {
 /// The first guess at the bone map: for each source bone, the body's joint it goes with.
 pub fn guess(model: &Model, target: &Target) -> Vec<Option<usize>> {
     let by_part = |p: &str| target.names.iter().position(|n| canonical(n) == p);
-    model
+    let mut map: Vec<Option<usize>> = model
         .bones
         .iter()
         .enumerate()
@@ -119,7 +122,41 @@ pub fn guess(model: &Model, target: &Target) -> Vec<Option<usize>> {
             let part = if model.kind == "zobj" && model.bones.len() == 21 { LINK_MAP[i].map(str::to_owned) } else { exact.or_else(|| guess_part(&b.name)) };
             part.and_then(|p| by_part(&p))
         })
-        .collect()
+        .collect();
+    if model.kind != "zobj" {
+        drop_backward(&model.bones, &target.parents, &mut map);
+    }
+    map
+}
+
+/// A helper bone lower down a limb than the part it's named for ("Clavicle_A" on the upper arm, a
+/// shoulder's padding) moves with the bone it's on: matched, it would pull that skin back up.
+fn drop_backward(bones: &[super::Bone], parents: &[Option<usize>], map: &mut [Option<usize>]) {
+    let above = |a: usize, mut j: usize| {
+        for _ in 0..256 {
+            match parents[j] {
+                Some(p) if p == a => return true,
+                Some(p) => j = p,
+                None => return false,
+            }
+        }
+        false
+    };
+    let named = map.to_vec();
+    for b in 0..bones.len() {
+        let Some(t) = named[b] else { continue };
+        let mut up = bones[b].parent;
+        for _ in 0..256 {
+            let Some(p) = up else { break };
+            if let Some(over) = named[p] {
+                if above(t, over) {
+                    map[b] = None;
+                }
+                break;
+            }
+            up = bones[p].parent;
+        }
+    }
 }
 
 pub struct Fit {
@@ -678,4 +715,51 @@ pub fn proportions(model: &Model, target: &Target, map: &[Option<usize>]) -> std
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(n: &str) -> String {
+        guess_part(n).unwrap_or_default()
+    }
+
+    #[test]
+    fn sides_are_found_anywhere_in_a_name() {
+        for (n, p) in [
+            ("Bip001 L Thigh", "l thigh"),
+            ("Bip002 R UpperArm", "r upperarm"),
+            ("Bip01_L_Forearm", "l forearm"),
+            ("Bip002 L Clavicle", "l clavicle"),
+            ("Bip002 R Toe0", "r toe0"),
+            ("Bip002 L Finger01", "l hand"),
+            ("thigh.L.001", "l thigh"),
+            ("mixamorig:LeftArm", "l upperarm"),
+            ("mixamorig:RightHandRing1", "r hand"),
+            ("L_Calf", "l calf"),
+            ("hand.R", "r hand"),
+            ("Bip002 Spine2", "spine1"),
+            ("Bip002 Pelvis", "pelvis"),
+        ] {
+            assert_eq!(part(n), p, "{n}");
+        }
+    }
+
+    #[test]
+    fn strings_are_no_ring_fingers() {
+        for n in ["Ctr_Wis_R_String_C_01", "Ctr_L_CheString_02", "Spring_L", "Earring.R"] {
+            assert_eq!(guess_part(n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn helpers_below_their_part_go_with_their_parent() {
+        let bone = |name: &str, parent| crate::charimp::Bone { name: name.into(), parent, world: math::ident() };
+        let bones = [bone("L Clavicle", None), bone("L UpperArm", Some(0)), bone("L Clavicle_A", Some(1)), bone("L UpperArm_Twist", Some(1))];
+        // the body: clavicle 0, upper arm 1
+        let mut map = vec![Some(0), Some(1), Some(0), Some(1)];
+        drop_backward(&bones, &[None, Some(0)], &mut map);
+        assert_eq!(map, [Some(0), Some(1), None, Some(1)]);
+    }
 }

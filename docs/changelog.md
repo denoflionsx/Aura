@@ -18,6 +18,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Installing an update asks first.
 - Phones: a name or address being typed stays above the keyboard.
 - Fixed: thin gaps in the title tabs of menus.
+- Fixed: Studio imports characters with 3ds Max skeletons.
 - Aether 1.2.0: a bar for controllers, with sets of eight slots on L2, R2 or both. Some window shortcuts move. Settings under Crossbar.
 
 ## 2026-12-25
