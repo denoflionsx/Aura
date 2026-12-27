@@ -17,6 +17,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 - Mods: an added character can have its own portrait.
 - Fixed: on Android, the right stick and triggers could go dead after chat.
+- Fixed: with modern lighting, the holiday towns' snow had the wrong colour in shade, and grass grew through it.
 
 ## 2026-12-26
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.
