@@ -1,6 +1,16 @@
 local buttons = { "left", "up", "right", "down", "square", "triangle", "circle", "cross" }
-local triggers = { "l2", "r2", "l2+r2", "r2+l2" }
-local prompts = { { "l2" }, { "r2" }, { "l2", "then", "r2" }, { "r2", "then", "l2" } }
+-- By settings.pad_hold: L2 and R2, L1 and R1 in their place, or a set on each of the four.
+local holds = {
+  { left = "l2", right = "r2", ally = "l1", enemy = "r1", triggers = { "l2", "r2", "l2+r2", "r2+l2" },
+    prompts = { { "l2" }, { "r2" }, { "l2", "then", "r2" }, { "r2", "then", "l2" } } },
+  { left = "l1", right = "r1", ally = "l2", enemy = "r2", triggers = { "l1", "r1", "l1+r1", "r1+l1" },
+    prompts = { { "l1" }, { "r1" }, { "l1", "then", "r1" }, { "r1", "then", "l1" } } },
+  { left = "l2", right = "r2", ally = "l1", enemy = "r1", triggers = { "l2", "r2", "l1", "r1" },
+    prompts = { { "l2" }, { "r2" }, { "l1" }, { "r1" } }, four = true },
+}
+-- Older games pair only the triggers.
+A.can_hold_bumpers = pcall(input.pad_held, "l1+r1")
+function A.pad_hold() return holds[A.can_hold_bumpers and settings.pad_hold] or holds[1] end
 local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" }
 local modifiers = { "", "Shift+", "Ctrl+", "Alt+" }
 local pending, context_slot, wait_trigger
@@ -43,14 +53,18 @@ local function shortcut(index)
   return input.hotkey("slot" .. key_number(index))
 end
 
-for group = 1, 4 do
-  local prompt = prompts[group]
-  prompts[group + 4] = { prompt[1], "then", table.unpack(prompt) }
+for _, hold in ipairs(holds) do
+  for group = 1, 4 do
+    local prompt = hold.prompts[group]
+    hold.prompts[group + 4] = { prompt[1], "then", table.unpack(prompt) }
+  end
 end
 
 local function held_set()
-  for group = #triggers, 1, -1 do
-    local trigger = triggers[group]
+  local hold = A.pad_hold()
+  for position = 1, 4 do
+    local group = hold.four and position or 5 - position
+    local trigger = hold.triggers[group]
     if input.pad_held(trigger) then
       return settings.wxhb and input.pad_held(trigger, true) and group + 4 or group
     end
@@ -100,7 +114,7 @@ function A.use(action, target)
 end
 
 local function chord(index)
-  local buttons_held = { table.unpack(prompts[(index - 1) // 8 + 1]) }
+  local buttons_held = { table.unpack(A.pad_hold().prompts[(index - 1) // 8 + 1]) }
   buttons_held[#buttons_held + 1] = buttons[(index - 1) % 8 + 1]
   return buttons_held
 end
@@ -307,9 +321,9 @@ local function pad_targets()
     local active = group == held
     if active then A.cursor(dl, left, top, left + 414 * s, top + 180 * s, 0.75)
     else A.well(dl, left, top, left + 414 * s, top + 180 * s) end
-    local label = A.prompt(dl, left + 13 * s, top + 7 * s, 18 * s, prompts[group], true)
+    local label = A.prompt(dl, left + 13 * s, top + 7 * s, 18 * s, A.pad_hold().prompts[group], true)
     A.text(dl, left + label + 21 * s, top + 8 * s, active and A.C.number or A.C.dim,
-      active and "Press a slot" or pending.twice and "Tap, then hold" or panel > 2 and "Hold in order" or "Hold", 14)
+      active and "Press a slot" or pending.twice and "Tap, then hold" or panel > 2 and not A.pad_hold().four and "Hold in order" or "Hold", 14)
     for n = 1, 8 do
       local index = (group - 1) * 8 + n
       local action = entry(index)
@@ -414,7 +428,7 @@ local function targets()
   ui.set_cursor_pos(12 * s, 452 * s)
   if pending.source then ui.text("Pick another slot to move or swap. Pick the same slot again to clear it.")
   elseif pending.editor then ui.text("Select a filled slot to move it, or an empty slot to choose a skill or item.")
-  elseif pending.pad then ui.text("Follow the triggers shown, then press a direction or face button.")
+  elseif pending.pad then ui.text("Hold the buttons shown, then press a direction or face button.")
   else ui.text("Click a slot or press its shortcut.") end
   return choice
 end
@@ -494,7 +508,7 @@ local function editor()
   if pending.pick then return picker() end
   if pending.confirm then return confirm_clear() end
   local choice, s = targets(), A.s
-  A.footer({ { "Esc", "cancel", pending.source and "Back" or "Done" }, { settings.chords and "Q / E", settings.chords and { "l1", "r1" }, "Layout" } }, 552 * s)
+  A.footer({ { "Esc", "cancel", pending.source and "Back" or "Done" }, { settings.chords and "Q / E", settings.chords and A.pad_hold() == holds[1] and { "l1", "r1" }, "Layout" } }, 552 * s)
   if pending.source then
     if A.button("##replace", "Replace", 124 * s, 28 * s) then pending.pick, pending.focus = true, 1 end
   elseif A.button("##suggest", "Suggest", 124 * s, 28 * s, { disabled = next(savedata.slots) ~= nil or #game.actions.list == 0 }) then
@@ -579,7 +593,7 @@ for bar, title in ipairs(A.bar_titles) do
 end
 
 local function camera_available()
-  if input.button("cam_mode") ~= "l2" then return false end
+  if input.button("cam_mode") ~= "l2" or A.pad_hold() == holds[2] then return false end
   for _, action in ipairs(input.actions()) do
     if input.button(action) == "r3" then return false end
   end
@@ -617,7 +631,7 @@ local function diamonds(x, y, group, active, cx, cy, scale)
   local left = x + (cx - 128 * scale) * s
   local top = y + (cy - 60 * scale) * s
   local h = (12 + 7 * scale) * s
-  A.prompt(dl, left + 2 * s, top - h - 4 * s, h, prompts[group], true)
+  A.prompt(dl, left + 2 * s, top - h - 4 * s, h, A.pad_hold().prompts[group], true)
   local size = 40 * scale * s
   for index = 1, 8 do
     local dx, dy = offset(index)
@@ -769,21 +783,22 @@ on("frame", function()
   if settings.chords and not m and not editing and not pending then
     if not A.open.hub then camera() end
     if A.open.camera then return end
-    input.bind_pad("personal", "l2", "start")
+    input.bind_pad("personal", A.pad_hold().left, "start")
   else
     A.open.camera = false
   end
   if not settings.hotbar then pending = nil return end
   ensure_slots()
   if settings.chords and not editing then
+    local hold = A.pad_hold()
     local replacing = personal and A.replaced.personal
     if ui.keyboard_navigation and (not m or replacing) and (not pending or pending.editor) then
       if replacing then input.navigate() end
-      input.bind_pad("edit_bar", "l2", "select")
-      input.bind_pad("edit_bar", "r2", "select")
+      input.bind_pad("edit_bar", hold.left, "select")
+      input.bind_pad("edit_bar", hold.right, "select")
     end
     if not m or pending then
-      for group, trigger in ipairs(triggers) do
+      for group, trigger in ipairs(hold.triggers) do
         for index, button in ipairs(buttons) do
           local slot = (group - 1) * 8 + index
           input.bind_pad("pad" .. slot, trigger, button, settings.wxhb and ("pad" .. (slot + 32)) or nil, settings.double_tap_ms)
@@ -791,9 +806,9 @@ on("frame", function()
       end
     end
     if not m and not pending then
-      input.bind_pad("ally", "r2", "l1")
-      input.bind_pad("enemy", "l2", "r1")
-      input.bind_pad("attack", "r2", "start")
+      input.bind_pad("ally", hold.right, hold.ally)
+      input.bind_pad("enemy", hold.left, hold.enemy)
+      input.bind_pad("attack", hold.right, "start")
     end
   end
   if A.editing_hotbar() then

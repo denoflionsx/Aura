@@ -18,7 +18,7 @@ settings.default{
   hub = true, gate = true, shop = true,
   map_zoom = 1.8, map_size = 180,
   text_size = 20, meter_mode = 1, meter_rows = 5, toast_seconds = 4,
-  chords = true, hotbar_keys = true, low_hp_at = 0.3, meter_always = false, meter_fight = true,
+  chords = true, pad_hold = 1, hotbar_keys = true, low_hp_at = 0.3, meter_always = false, meter_fight = true,
   favorites = {},
 }
 
