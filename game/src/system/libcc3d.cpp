@@ -1464,7 +1464,9 @@ inline ccModelDmaVertex* ccModelDmaVertex_Duplicate(ccModelDmaVertex* src, unsig
     ccModelDmaVertex* dst = (ccModelDmaVertex*)ccMalloc(size);
     int n;
 
-    ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    if (size) {
+        ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    }
     for (n = 0; n < static_cast<int>(num); n++) {
         dst[n] = src[n];
     }
@@ -1478,7 +1480,9 @@ inline ccModelDmaNormal* ccModelDmaNormal_Duplicate(ccModelDmaNormal* src, unsig
     ccModelDmaNormal* dst = (ccModelDmaNormal*)ccMalloc(size);
     int n;
 
-    ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    if (size) {
+        ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    }
     for (n = 0; n < static_cast<int>(num); n++) {
         dst[n] = src[n];
     }
@@ -1492,7 +1496,9 @@ inline ccModelDmaColor* ccModelDmaColor_Duplicate(ccModelDmaColor* src, unsigned
     ccModelDmaColor* dst = (ccModelDmaColor*)ccMalloc(size);
     int n;
 
-    ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    if (size) {
+        ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    }
     for (n = 0; n < static_cast<int>(num); n++) {
         dst[n] = src[n];
     }
@@ -1506,7 +1512,9 @@ inline ccModelDmaST* ccModelDmaST_Duplicate(ccModelDmaST* src, unsigned int num)
     ccModelDmaST* dst = (ccModelDmaST*)ccMalloc(size);
     int n;
 
-    ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    if (size) {
+        ((u_long128*)dst)[(size >> 4) - 1] = 0;
+    }
     for (n = 0; n < static_cast<int>(num); n++) {
         dst[n] = src[n];
     }
@@ -3953,6 +3961,9 @@ void ccModel::Draw(ccDrawModelParam* param)
             l_mmat = mmat;
             smdl = 0;
             for (i = 0; i < l_mmatNum; i++, l_mmat++) {
+                if (!l_mmat->vertexNum) {
+                    continue;
+                }
                 nowMat = l_mmat->material;
                 param->t = nowMat->transparency * param->transparency;
                 if (param->t < 0.0078125f) {

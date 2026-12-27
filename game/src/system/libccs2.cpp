@@ -906,7 +906,7 @@ void ccStream::Decode_Mmat02(ccModelChunk* model, ccMmatChunk* mmat, unsigned sh
 
 void ccStream::Decode_Mmat01(ccModelChunk*, ccMmatChunk* mmat, unsigned short type, ccVertexMinMum& vmm)
 {
-    unsigned int size;
+    unsigned int size; // 0 for a part with no vertices, as a mod can leave one: there's no last quadword to clear
     int i;
 
     if (type & 2) {
@@ -921,21 +921,27 @@ void ccStream::Decode_Mmat01(ccModelChunk*, ccMmatChunk* mmat, unsigned short ty
     if (!(type & 0x400)) {
         size = ccModelDmaST_GetUseSize(mmat->vertexNum);
         mmat->stData = static_cast<ccModelDmaST*>(ccMemalign(128, size));
-        reinterpret_cast<u_long128*>(mmat->stData)[size / 16 - 1] = 0;
+        if (size) {
+            reinterpret_cast<u_long128*>(mmat->stData)[size / 16 - 1] = 0;
+        }
     }
 
     mmat->colorData = 0;
     if (!(type & 0x200)) {
         size = ccModelDmaColor_GetUseSize(mmat->vertexNum);
         mmat->colorData = static_cast<ccModelDmaColor*>(ccMemalign(128, size));
-        reinterpret_cast<u_long128*>(mmat->colorData)[size / 16 - 1] = 0;
+        if (size) {
+            reinterpret_cast<u_long128*>(mmat->colorData)[size / 16 - 1] = 0;
+        }
     }
 
     mmat->normalData = 0;
     if (!(type & 0x40)) {
         size = ccModelDmaNormal_GetUseSize(mmat->vertexNum);
         mmat->normalData = static_cast<ccModelDmaNormal*>(ccMemalign(128, size));
-        reinterpret_cast<u_long128*>(mmat->normalData)[size / 16 - 1] = 0;
+        if (size) {
+            reinterpret_cast<u_long128*>(mmat->normalData)[size / 16 - 1] = 0;
+        }
     }
 
     if (type & 2) {
@@ -946,7 +952,9 @@ void ccStream::Decode_Mmat01(ccModelChunk*, ccMmatChunk* mmat, unsigned short ty
     else {
         size = ccModelDmaVertex_GetUseSize(mmat->vertexNum);
         mmat->vertexData = static_cast<ccModelDmaVertex*>(ccMemalign(128, size));
-        reinterpret_cast<u_long128*>(mmat->vertexData)[size / 16 - 1] = 0;
+        if (size) {
+            reinterpret_cast<u_long128*>(mmat->vertexData)[size / 16 - 1] = 0;
+        }
         size = ccModelDmaTag_GetUseSize(mmat->vertexNum, type);
         mmat->dmaTagSize = size;
         mmat->dmaTagData = static_cast<_sceDmaTag*>(ccMemalign(128, size));
@@ -1107,6 +1115,11 @@ void ccStream::Decode_Model()
         else {
             Decode_Mmat01(chunk, mmat, chunk->type, vmm);
         }
+    }
+
+    if (vmm.minx == 0x10000) { // no vertices at all
+        vmm.minx = vmm.miny = vmm.minz = 0;
+        vmm.maxx = vmm.maxy = vmm.maxz = 0;
     }
 
     if (mtype & 6) {
