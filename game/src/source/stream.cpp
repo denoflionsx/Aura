@@ -461,7 +461,7 @@ void ccStreamLoadPlay::FinishPlayback(ccLayer* layer, ccDrawEnv* drawEnv)
         ccBreathThread(1);
     }
     ccLayer::active = layer;
-    ccDrawEnv::active = drawEnv;
+    ccDrawEnv::active = ccDrawEnv::Alive(drawEnv);
     PC_SceneHat(nullptr);
     for (auto& part : ccsTbl) {
         if (part.type == -1) {
