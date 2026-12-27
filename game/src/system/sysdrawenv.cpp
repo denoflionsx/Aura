@@ -11,6 +11,8 @@ struct alignas(16) LightColorScratch {
 
 } // namespace
 #include "portability.h"
+#include <algorithm>
+#include <vector>
 
 class PriorityTblItem {
 public:
@@ -39,11 +41,29 @@ sceVu0FVECTOR ccDefBlackColor = { 0.0f, 0.0f, 0.0f, 0.0f };
 ccDrawEnv* cc3d;
 ccDrawEnv* ccDrawEnv::active;
 
+static std::vector<ccDrawEnv*> s_envs; // (every one there is, for Alive)
+
 ccDrawEnv::ccDrawEnv()
 {
+    s_envs.push_back(this);
     lightGrp.begin = 0;
     lightGrp.end = 0;
     Reset();
+}
+
+// A scene's part goes with its settings still the ones in use, until the next part's or the scene's end:
+// what the running world drew meanwhile used freed settings, and crashed (as ~ccLayer).
+ccDrawEnv::~ccDrawEnv()
+{
+    std::erase(s_envs, this);
+    if (active == this) {
+        active = cc3d;
+    }
+}
+
+ccDrawEnv* ccDrawEnv::Alive(ccDrawEnv* env)
+{
+    return std::find(s_envs.begin(), s_envs.end(), env) != s_envs.end() ? env : cc3d;
 }
 
 void ccDrawEnv::Reset()

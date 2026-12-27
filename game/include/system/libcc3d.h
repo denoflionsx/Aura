@@ -216,6 +216,10 @@ public:
     float cameraOpacity = 1.0f;
 
     ccDrawEnv();
+    ~ccDrawEnv();
+    ccDrawEnv(const ccDrawEnv&) = delete;
+    ccDrawEnv& operator=(const ccDrawEnv&) = delete;
+    static ccDrawEnv* Alive(ccDrawEnv* env); // env, or the world's own once env is gone
     static ccDrawEnv* active;
     void Reset();
     void SetMipmap(int k, int l);
