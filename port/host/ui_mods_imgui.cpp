@@ -747,6 +747,22 @@ int l_begin_child(lua_State* L)
     return 2;
 }
 
+// ui.follow_end([always]), before end_child: the child stays on its last line as lines are added, until the
+// player scrolls up; back at the end, it follows again. always: wherever they scrolled to.
+int l_follow_end(lua_State* L)
+{
+    need_window(L);
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    float* last = storage->GetFloatRef(ImGui::GetID("##follow_end"), -1.0f); // (where it was; -2: scrolled up)
+    const float at = ImGui::GetScrollY();
+    const bool follow = lua_toboolean(L, 1) || at >= ImGui::GetScrollMaxY() - 1.0f || (*last != -2.0f && at >= *last);
+    *last = follow ? at : -2.0f;
+    if (follow) {
+        ImGui::SetScrollY(1e6f); // (kept to the end, once the new lines are counted)
+    }
+    return 0;
+}
+
 // Only submit the visible rows and a neighbour on either side for directional navigation.
 int l_begin_list(lua_State* L)
 {
@@ -2238,6 +2254,7 @@ void open_imgui(lua_State* L)
         { "begin_child", l_begin_child },
         { "begin_list", l_begin_list },
         { "end_child", l_end_child },
+        { "follow_end", l_follow_end },
         { "begin_group", l_begin_group },
         { "end_group", l_end_group },
         { "text", l_text },

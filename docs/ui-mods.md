@@ -182,6 +182,8 @@ The names follow Dear ImGui's, in snake_case, so ImGui's own documentation expla
   `set_next_window_bg_alpha(a)`. `when` is `"always"`, `"first"`, `"once"` or `"appearing"`.
 - `window_pos()`, `window_size()`, `is_window_hovered()`, `set_window_font_scale(s)`.
 - `begin_child(id, w, h [, border])` and `end_child()`; `begin_group()` and `end_group()`.
+- `follow_end([always])`, before `end_child()`: the child stays on its last line as lines are added, until the
+  player scrolls up; back at the end it follows again. `always`: wherever they scrolled to.
 
 **Text:**
 - `text(...)`, `text_colored(color, ...)`, `text_disabled(...)`, `text_wrapped(...)`,

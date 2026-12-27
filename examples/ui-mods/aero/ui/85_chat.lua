@@ -25,7 +25,7 @@ on("frame", function()
     local s = A.s
     local log = chat.log()
     ui.begin_child("##lines", 0, open and -32 * s or 0)
-    for i = math.max(1, #log - 9), #log do
+    for i = ui.follow_end and 1 or math.max(1, #log - 9), #log do
       local l = log[i]
       ui.text_colored(l.self and A.C.cyan or 0xff9ad8ff, l.name .. ":")
       ui.same_line()
@@ -34,6 +34,7 @@ on("frame", function()
       ui.pop_text_wrap()
     end
     if #log == 0 then ui.text_disabled("No one has said anything yet.") end
+    if ui.follow_end then ui.follow_end(not open) end -- the newest line, until the player scrolls up
     ui.end_child()
     if open then
       ui.set_next_item_width(-1)
