@@ -72,7 +72,8 @@ function I.trade()
         if state.index ~= index then state.index, state.offer = index, {} end
         if input.last_device() ~= "mouse" and not tr.fixed then state.enter = "mine" end
       end
-    end, 288 * s)
+    end, 288 * s, not state.beside)
+    state.beside = false
     ui.same_line(0, 14 * s)
     ui.begin_group(320 * s)
     local item = tr.offers[state.index or 0]
@@ -80,8 +81,10 @@ function I.trade()
       input.navigate()
       local give, lines, enough
       if tr.fixed then give, lines = fixed(item) else give, lines, enough = bargain(item, locked) end
+      state.beside = not tr.fixed and #tr.items > 0
       if not locked and #give > 0 then
         local disabled = enough == false or not menu.can("trade", item, give)
+        state.beside = state.beside or not disabled
         if state.restore and not disabled then ui.focus_next() end
         state.restore = nil
         if A.button("##trade", "Trade", 110 * s, 30 * s, { primary = true, disabled = disabled }) then
