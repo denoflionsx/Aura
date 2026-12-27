@@ -721,6 +721,16 @@ static void Reset_Cursor()
     sCursor.right = right;
 }
 
+// The buttons the pointer has no use for give the controller back to the game: a stray L3 click
+// would otherwise keep the camera stick and the triggers from it until another one.
+static void Leave_Stick_Cursor()
+{
+    if (sCursor.stick) {
+        sCursor.stick = false;
+        ps2_log("[input] controller pointer off");
+    }
+}
+
 bool Cursor_Active()
 {
     return sCursor.stick || sCursor.touch;
@@ -806,6 +816,9 @@ void event(const SDL_Event& e)
             else if (e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_STICK && e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
                      && e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
                 sCursor.touch = false;
+                if (e.gbutton.button < SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button > SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+                    Leave_Stick_Cursor(); // (the D-pad scrolls)
+                }
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
@@ -813,6 +826,9 @@ void event(const SDL_Event& e)
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
             sCursor.touch = false;
+            if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+                Leave_Stick_Cursor();
+            }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
         break;
@@ -828,6 +844,8 @@ void event(const SDL_Event& e)
         }
         if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) {
             g_pads.push_back(p);
+            const char* name = SDL_GetGamepadName(p);
+            ps2_log("[input] controller connected: %s", name ? name : "unnamed");
         }
         return;
     }
@@ -841,6 +859,7 @@ void event(const SDL_Event& e)
                 }
                 SDL_CloseGamepad(*pad);
                 g_pads.erase(pad);
+                ps2_log("[input] controller disconnected");
                 if (g_pads.empty() && sLastKeyDevice && std::strcmp(sLastKeyDevice, "pad") == 0) {
                     if (std::strcmp(g_last_device, "pad") == 0) {
                         g_last_device = "";
@@ -1194,7 +1213,11 @@ static void Update_Cursor(SDL_Gamepad* pad)
 #endif
     if (!left && sCursor.toggle) {
         sCursor.toggle = false;
+        const bool was = sCursor.stick;
         sCursor.stick = g_bind.pad_cursor && !Cursor_Active();
+        if (sCursor.stick != was) {
+            ps2_log("[input] controller pointer %s (L3)", sCursor.stick ? "on" : "off");
+        }
         sCursor.touch = false;
     }
     if (!Cursor_Active()) {

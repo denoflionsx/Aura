@@ -65,7 +65,8 @@ Targeting applies during play in fields and dungeons. Menus and trigger shortcut
 ## Controller pointer
 
 When L3 is unassigned, click it to toggle the pointer. Move with the right stick and scroll
-with the D-pad. The left shoulder clicks and the right shoulder right-clicks. On a trackpad,
+with the D-pad. The left shoulder clicks and the right shoulder right-clicks. A trigger, face button, R3,
+Start or Select returns the controller to the game. On a trackpad,
 swipe to move, tap to click or tap with two fingers to right-click. Configure **Controller
 cursor** and **Trackpad** in Controls.
 
