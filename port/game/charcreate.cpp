@@ -38,6 +38,8 @@ int PC_AvatarLook(int slot, ccClump* clump, int body, const short* look); // app
 void PC_AvatarRecolour(int slot, const short* look);
 int PC_AvatarPreviewSlot(); // the last slot, the preview's
 
+void PC_BodyFaceOf(ccSprite* face, int body_id); // body.cpp
+
 namespace {
 
 const char* const kCast[18] = { "Kite", "Mia", "Orca", "Marlo", "Sanjuro", "Nuke Usagimaru", "Balmung", "Moonstone", "Piros",
@@ -439,8 +441,9 @@ void CharCreate::Change(int dir)
 void CharCreate::Apply()
 {
     char tex[20];
-    sprintf(tex, "TEX_xwin_f%02d", PC_BodyBase(m_body)); // (a mod's body: its base's face)
+    sprintf(tex, "TEX_xwin_f%02d", PC_BodyBase(m_body)); // (a mod's body: its base's face, unless it brings its own)
     m_face->face->SetTex((char*)"xwin_f00", tex, 1);
+    PC_BodyFaceOf(m_face->face, m_body);
     m_face->face->SetTexPos(0, 0, 1);
 }
 

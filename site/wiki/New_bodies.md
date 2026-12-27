@@ -16,6 +16,7 @@ A mod can add player bodies to the game's 18, with a `bodies.json` at its root. 
 | `name` | The name shown in character creation. |
 | `base` | The cast member it stands in for, by number (0-17) or name: its voice, face and portrait, its height for names above it, its place in the story's checks, and what other players see when they can't take the body's shared look. |
 | `class` | The class character creation starts it in, by number (0-5) or name. The base's by default. |
+| `portrait` | Optional. A square PNG in the mod with the face in the middle, 330 pixels or more: `DATA/DATA.BIN/spc/<FILE>.CCS/portrait.png`. It takes the place of the base's portrait on your menus. Other players still see the base's. |
 
 A save keeps a new body by its file. If the mod is gone, the save loads with the base instead.
 

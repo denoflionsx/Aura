@@ -228,7 +228,11 @@ the motions).
 `base` is the cast member the body stands in for (a number 0-17 or a name): its voice, its face
 and portrait, its height for names above it, its place in the story's checks, and what other
 players see when they can't take the body's shared look (it goes as a look of the base: *Shared
-looks* above). `class` (0-5 or a name; the base's by default)
+looks* above). `portrait` (a PNG in the mod, best in the
+body's own folder: `DATA/DATA.BIN/spc/<FILE>.CCS/portrait.png`) takes the place of the base's face on
+the menus and in UI mods, for the player in that body: its middle square is fitted to the game's round
+frame (`port/assets/body_portrait.cpp`), 328 pixels across with the Vulkan renderer. Other players
+still see the base's. `class` (0-5 or a name; the base's by default)
 is the class character creation starts it in. The bodies come after the 18, in load order, in
 character creation and the F7 list; a save keeps a new body by its file (after the character's
 data in the save's spare bytes), and loads as its base when the mod is gone. The body's moves are

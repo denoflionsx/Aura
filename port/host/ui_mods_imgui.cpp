@@ -23,6 +23,7 @@
 #include "ps2/tex_replace.h"
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
+#include "assets/mod_bodies.h"
 #include "include/pc_vk_render.h"
 #include "ps2/tex_dump.h"
 #endif
@@ -1879,6 +1880,23 @@ Image* game_image_of(lua_State* L, int fi, int ti)
     }
     auto [entry, inserted] = m.game_images.try_emplace(file + "|" + tex);
     auto& img = entry->second;
+#ifdef IMOQ_HAVE_ASSETS
+    // A mod body's own portrait (character.portrait: file "@portrait", texture the body's place).
+    if (file == "@portrait") {
+        const assets::BodyPortrait* p = inserted ? assets::mod_body_portrait(std::atoi(tex.c_str())) : nullptr;
+        if (p) {
+            img.w = img.h = assets::BodyPortrait::kSize;
+            const int size = assets::BodyPortrait::kSize * assets::BodyPortrait::kScale;
+            img.texture = overlay::make_texture(size, size, [&](uint32_t* output) {
+                for (int y = size - 1; y >= 0; --y) {
+                    output = std::transform(p->large->data() + y * size, p->large->data() + (y + 1) * size, output,
+                        [](uint32_t c) { return (c & 0x00ffffffu) | (std::min(255u, (c >> 24) * 2) << 24); });
+                }
+            });
+        }
+        return &img;
+    }
+#endif
     if (!inserted && (!img.Pending || !gs::texrep::ready(img.Pending))) {
         return &img;
     }

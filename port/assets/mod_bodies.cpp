@@ -4,11 +4,14 @@
 // takes) and its class. port/game/body.cpp numbers them after the 18 built-in bodies, in the mods'
 // load order.
 //
-//   { "bodies": [ { "file": "cmalbody", "name": "Malon", "base": "Kite", "class": "Twin Blade" } ] }
+//   { "bodies": [ { "file": "cmalbody", "name": "Malon", "base": "Kite", "class": "Twin Blade",
+//                   "portrait": "DATA/DATA.BIN/spc/CMALBODY.CCS/portrait.png" } ] }
 //
 // "base" and "class" take a number (0-17, 0-5) or a name. A body needs no animations of its own:
 // moves it lacks come from its base's file and its class's, made to fit it (body.cpp:
-// PC_RetargetAnim).
+// PC_RetargetAnim). "portrait", a PNG in the mod, takes the place of its base's face on the menus
+// (body_portrait.cpp).
+#include "assets/ccs.h"
 #include "assets/json.h"
 
 #include "ps2/cdvd.h"
@@ -37,6 +40,7 @@ const int kCastClass[18] = { 0, 1, 1, 1, 2, 4, 1, 0, 3, 5, 5, 0, 1, 4, 3, 2, 5, 
 struct Body {
     std::string file, name;
     int base = 0, cls = 0;
+    std::filesystem::path portrait; // (empty: its base's)
 };
 
 std::once_flag g_once;
@@ -122,6 +126,14 @@ void load()
             body.cls = cls >= 0 ? cls : kCastClass[body.base];
             const assets::Json* name = b.find("name");
             body.name = name && name->is_string() && !name->str().empty() ? name->str().substr(0, 23) : body.file;
+            if (const assets::Json* portrait = b.find("portrait"); portrait && portrait->is_string() && !portrait->str().empty()) {
+                try {
+                    body.portrait = dir / assets::safe_relative(portrait->str());
+                }
+                catch (const std::exception& e) {
+                    ps2_log("[bodies] %s: %s's portrait: %s", p.u8string().c_str(), body.name.c_str(), e.what());
+                }
+            }
             auto same = std::find_if(g_bodies.begin(), g_bodies.end(), [&](const Body& o) { return o.file == body.file; });
             if (same != g_bodies.end()) {
                 *same = body; // (a later mod's entry for the same file replaces it)
@@ -152,6 +164,16 @@ void copy(char* dst, int size, const std::string& s)
 }
 
 } // namespace
+
+namespace assets {
+
+// body_portrait.cpp: mod body i's "portrait", or empty.
+std::filesystem::path mod_body_portrait_file(int i)
+{
+    return g_read && i >= 0 && i < static_cast<int>(g_bodies.size()) ? g_bodies[static_cast<size_t>(i)].portrait : std::filesystem::path();
+}
+
+} // namespace assets
 
 // main.cpp, once the mods are mounted: their bodies.json files read.
 extern "C" void imoq_mod_bodies_read(void)

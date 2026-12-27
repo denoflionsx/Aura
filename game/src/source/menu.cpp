@@ -176,6 +176,7 @@ static void ccThStrParty(ccTscb* tscb);
 static void ccThGtHackMenu(ccTscb* tsm);
 static const char* const* ccCheckMenuFaceName(int n);
 static const char* const* ccCheckMenuFaceNameParty(int num);
+void PC_BodyFace(ccSprite* face, int id); // port/game/body.cpp: a mod's body can have a portrait of its own
 static void ccThStrPartyDelete(void* t);
 // Static: the main image has a function of the same name
 static void ccThControllerMenu(ccTscb* tsm);
@@ -1640,6 +1641,7 @@ ccMenuCtrl::ccMenuCtrl()
         str = ccCheckMenuFaceNameParty(i);
         if (str) {
             menuFace[i]->SetTex(str[0], str[1], 1);
+            PC_BodyFace(menuFace[i], ccPartyManager.GetMemberID(i));
         }
 
         menuFace[i]->SetTexPos(0, 0, 1);
@@ -4690,6 +4692,7 @@ void ccMenuCtrl::Disp()
                 strC = ccCheckMenuFaceName(code);
                 if (strC) {
                     menuFace[num]->SetTex(strC[0], strC[1], 1);
+                    PC_BodyFace(menuFace[num], code);
                 }
             }
         }
@@ -12636,6 +12639,7 @@ void ccMenuCtrl::Disp()
 
             if ((strT = ccCheckMenuFaceName(faceNum))) {
                 menuFace[3]->SetTex(strT[0], strT[1], 1);
+                PC_BodyFace(menuFace[3], faceNum);
             }
 
             font->SetType(2);
@@ -28637,11 +28641,13 @@ if (const char* sentence = PC_Text("PresentMenu/0")) {
             return id == -1 ? 0 : ccMenuFace(id);
         }
         // port/game/ui_state.cpp (UI mods' portraits): the number of the face party slot num's panel
-        // shows (its texture TEX_xwin_f<number>), or -1.
+        // shows (its texture TEX_xwin_f<number>; 100 and up: a mod's body's own), or -1.
         int PC_MenuFaceTblRow(const char* const* entry); // menuwin.cpp
+        int PC_BodyFaceRow(int id);                      // port/game/body.cpp
         int PC_MenuFaceRow(int num)
         {
-            return PC_MenuFaceTblRow(ccCheckMenuFaceNameParty(num));
+            int own = PC_BodyFaceRow(ccPartyManager.GetMemberID(num));
+            return own >= 0 ? own : PC_MenuFaceTblRow(ccCheckMenuFaceNameParty(num));
         }
 
         // Colour of a stat against its base

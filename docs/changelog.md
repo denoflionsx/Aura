@@ -15,6 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: a crash when another player opened or disarmed the chest your Fortune Wire was in use on.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a copy on the memory card.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
+- Mods: an added character can have its own portrait.
 
 ## 2026-12-26
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.

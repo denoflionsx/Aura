@@ -33,6 +33,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 // port/ps2/cdvd.cpp), numbered after the 18 built-in ones. The count is -1 before the mods are read.
 extern "C" int imoq_mod_body_count(void);
 extern "C" int imoq_mod_body(int i, char* file, int file_size, char* name, int name_size, int* base, int* cls);
+extern "C" int imoq_mod_body_portrait(int i, const unsigned char** indices, const unsigned int** palette); // body_portrait.cpp
 
 namespace {
 
@@ -765,6 +766,83 @@ int PC_FaceId(int id)
         return PC_CastOf(id);
     }
     return id == 0 && body_peek() ? base_of(body_peek()) : id;
+}
+
+// A mod body's own portrait (bodies.json: "portrait") on a menu's face sprite, which has just been
+// given its base's: a copy of that texture and palette, at the same place in the GS, with the
+// portrait's texels. Faces share that place, so each is sent before it's drawn.
+void PC_BodyFaceOf(ccSprite* face, int body_id)
+{
+    struct Copy {
+        ccTexChunk* tex;
+        ccClutChunk* clut;
+        ccBltData *texBlt, *clutBlt;
+    };
+    static Copy copies[64];
+    const int i = body_id - 18;
+    if (!face || !mod_body(body_id) || i < 0 || i >= 64) {
+        return;
+    }
+    const unsigned char* indices;
+    const unsigned int* palette;
+    ccTexChunk* t = face->texChunk;
+    ccClutChunk* c = face->clutChunk;
+    if (!t || !c || !t->bltData || !c->bltData || t->psm != 0x13 || t->mipmap != 0 || t->bltData->dataSize << 4 != 128 * 128 || c->cpsm != 0 || c->bltData->dataSize << 4 != 1024
+        || !imoq_mod_body_portrait(i, &indices, &palette)) {
+        return;
+    }
+    Copy& k = copies[i];
+    if (!k.tex) {
+        k.tex = (ccTexChunk*)imoq_guest_alloc(sizeof(ccTexChunk));
+        k.clut = (ccClutChunk*)imoq_guest_alloc(sizeof(ccClutChunk));
+        k.texBlt = (ccBltData*)imoq_guest_alloc(sizeof(ccBltData));
+        k.clutBlt = (ccBltData*)imoq_guest_alloc(sizeof(ccBltData));
+        unsigned char* texels = (unsigned char*)imoq_guest_alloc(128 * 128);
+        unsigned int* colours = (unsigned int*)imoq_guest_alloc(1024);
+        memcpy((void*)k.tex, t, sizeof(ccTexChunk)); // the chunks as raw bytes
+        memcpy((void*)k.clut, c, sizeof(ccClutChunk));
+        memcpy((void*)k.texBlt, t->bltData, sizeof(ccBltData));
+        memcpy((void*)k.clutBlt, c->bltData, sizeof(ccBltData));
+        memcpy(texels, indices, 128 * 128);
+        for (int n = 0; n < 256; n++) { // (a palette's stored order: CSM1)
+            colours[(n & 0xE7) | ((n & 8) << 1) | ((n & 16) >> 1)] = palette[n];
+        }
+        k.texBlt->dataAdrs = (u_long128*)texels;
+        k.clutBlt->dataAdrs = (u_long128*)colours;
+        for (ccBltData* b : { k.texBlt, k.clutBlt }) {
+            b->flag &= ~2; // always uploaded before use
+            b->dupFlag = 0;
+            b->next = 0;
+        }
+        k.tex->bltData = k.texBlt;
+        k.clut->bltData = k.clutBlt;
+        k.tex->dupBltData = 0;
+        k.clut->dupBltData = 0;
+        k.tex->dupGrpChunk = k.clut->dupGrpChunk = 0;
+        k.tex->bltGrpChunk = k.clut->bltGrpChunk = 0;
+        k.tex->next = 0;
+        k.clut->next = 0;
+    }
+    face->texChunk = k.tex;
+    face->clutChunk = k.clut;
+}
+
+// menu.cpp, once a face sprite has character id's portrait: Kite in a mod's body.
+void PC_BodyFace(ccSprite* face, int id)
+{
+    if (id == 0) {
+        PC_BodyFaceOf(face, body_peek());
+    }
+}
+
+// menu.cpp (PC_MenuFaceRow), for UI mods: 100 + the mod body whose own portrait character id's
+// face panel shows, or -1.
+int PC_BodyFaceRow(int id)
+{
+    const unsigned char* indices;
+    const unsigned int* palette;
+    const int body_id = id == 0 ? body_peek() : 0;
+    return mod_body(body_id) && imoq_mod_body_portrait(body_id - 18, &indices, &palette) ? 100 + body_id - 18 : -1;
 }
 
 // sndlib.cpp: whose voice and sounds a character id uses. Kite (0) in another body uses its

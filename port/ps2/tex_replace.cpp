@@ -59,6 +59,42 @@ bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
         || std::any_of(std::begin(g_more_logos), std::end(g_more_logos), [&](const auto& more) { return more.load(std::memory_order_acquire) == key; });
 }
 
+// add_picture's, kept for the whole run
+struct Picture {
+    uint32_t width, height, bits;
+    int scale;
+    std::shared_ptr<const std::vector<uint32_t>> pixels;
+};
+std::mutex g_pictures_m;
+std::unordered_map<uint64_t, Picture> g_pictures;
+std::atomic<bool> g_has_pictures { false };
+
+bool picture_size(uint32_t w, uint32_t h, uint32_t bits)
+{
+    if (!g_has_pictures.load(std::memory_order_acquire)) {
+        return false;
+    }
+    std::lock_guard lock(g_pictures_m);
+    return std::any_of(g_pictures.begin(), g_pictures.end(), [&](const auto& p) { return p.second.width == w && p.second.height == h && p.second.bits == bits; });
+}
+
+Replacement picture(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
+{
+    Replacement image;
+    if (!g_has_pictures.load(std::memory_order_acquire)) {
+        return image;
+    }
+    std::lock_guard lock(g_pictures_m);
+    auto p = g_pictures.find(key);
+    if (p != g_pictures.end() && p->second.width == w && p->second.height == h && p->second.bits == bits) {
+        image.Pixels = p->second.pixels;
+        image.Scale = p->second.scale;
+        image.Id = key ^ 0x504943545552ull;
+        image.IgnoresPalette = true;
+    }
+    return image;
+}
+
 struct Image : ps2::PngImage {
     uint32_t Scale = 0;
     std::shared_ptr<const SurfaceMap> Surface;
@@ -662,9 +698,17 @@ void add_logo(const uint8_t* pixels)
     }
 }
 
+void add_picture(uint64_t key, uint32_t width, uint32_t height, uint32_t bits, int scale, std::shared_ptr<const std::vector<uint32_t>> pixels)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard lock(g_pictures_m);
+    g_pictures[key] = { width, height, bits, scale, std::move(pixels) };
+    g_has_pictures.store(true, std::memory_order_release);
+}
+
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)
 {
-    return active() || holiday::may_paint_size(w, h, bits) || (!turned_off() && logo_size(w, h, bits));
+    return active() || holiday::may_paint_size(w, h, bits) || (!turned_off() && (logo_size(w, h, bits) || picture_size(w, h, bits)));
 }
 
 struct Selection {
@@ -741,7 +785,7 @@ void Wait_For_Surfaces()
 
 bool may_have_replacement(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
 {
-    if (holiday::paints(key, w, h, bits) || (!turned_off() && is_logo(key, w, h, bits))) {
+    if (holiday::paints(key, w, h, bits) || (!turned_off() && (is_logo(key, w, h, bits) || picture(key, w, h, bits).Pixels))) {
         return true;
     }
     if (!active()) {
@@ -923,6 +967,9 @@ static Replacement Lookup_Pack(uint64_t key, uint32_t w, uint32_t h, uint32_t bi
         if (auto logo = Title_Logo(); logo.Pixels) {
             return logo;
         }
+    }
+    if (auto own = picture(key, w, h, bits); own.Pixels) {
+        return own;
     }
     const int colors = 1 << bits;
     auto selection = Select_Image(key, palette, colors);

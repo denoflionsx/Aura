@@ -34,6 +34,10 @@ bool Load_Atlas(const char* path, uint32_t width, uint32_t height, ps2::PngImage
 // Register a packed 512x256, 4-bit title logo.
 void add_logo(const uint8_t* pixels);
 
+// A picture made while the game runs, drawn for the texture with this key (tex_dump.h) whether or
+// not there are texture packs: Scale times its size, laid out and with alpha as a texture's.
+void add_picture(uint64_t key, uint32_t width, uint32_t height, uint32_t bits, int scale, std::shared_ptr<const std::vector<uint32_t>> pixels);
+
 // Check size before hashing the index data.
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits);
 

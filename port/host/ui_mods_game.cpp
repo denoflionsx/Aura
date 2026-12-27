@@ -371,8 +371,14 @@ void push_party_menu(lua_State* L, const imoq_ui_char& c)
 void push_face(lua_State* L, int face)
 {
     char tex[16];
-    std::snprintf(tex, sizeof tex, "TEX_xwin_f%02d", face);
-    set_str(L, "file", "menu/XWIN_F00.CCS");
+    if (face >= 100) { // (a mod body's own, laid out the same)
+        std::snprintf(tex, sizeof tex, "%d", face - 100);
+        set_str(L, "file", "@portrait");
+    }
+    else {
+        std::snprintf(tex, sizeof tex, "TEX_xwin_f%02d", face);
+        set_str(L, "file", "menu/XWIN_F00.CCS");
+    }
     set_str(L, "texture", tex);
     set_num(L, "u0", 0.0);
     set_num(L, "v0", 0.0);
@@ -382,7 +388,7 @@ void push_face(lua_State* L, int face)
 
 void push_portrait(lua_State* L, int face, int head)
 {
-    if (face < 0 || face > 21) { // (TEX_xwin_f00 to f21)
+    if (face < 0 || (face > 21 && face < 100)) { // (TEX_xwin_f00 to f21, then mod bodies' own)
         return;
     }
     lua_createtable(L, 0, 8);
