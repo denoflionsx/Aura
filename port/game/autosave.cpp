@@ -29,6 +29,7 @@ int PC_UiPersonalReady();                               // port/game/ui_actions.
 void PC_AutosaveHold(int on);                           // menu.cpp: the world held still (as a save point), or let go
 int PC_FixedTicks();
 bool PC_ServerCharacter();                              // net_saves.cpp
+bool PC_ServerGone();                                   // ... its server gone: the player is told once
 
 namespace {
 
@@ -146,6 +147,11 @@ void PC_AutosavePoll()
         bool calm = ccMenu->CheckMenuType() == -1 && !game->inBattle && eventMng && !eventMng->puppetShow && PC_UiPersonalReady();
         g_quiet = calm ? g_quiet + ticks : 0;
         if (g_quiet < 90) {
+            return;
+        }
+        if (PC_ServerGone()) {
+            ps2_log("[autosave] not saved: disconnected from the server that keeps this character");
+            g_pending = 0;
             return;
         }
         PC_AutosaveHold(1);

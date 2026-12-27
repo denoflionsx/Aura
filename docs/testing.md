@@ -483,7 +483,8 @@ Join a local `imoq_mmo` (`--bind 127.0.0.1`, the game with `IMOQ_NET_LOCAL=1`) w
 and `IMOQ_TEST_MENU=400:53`, and save over file 1 with `IMOQ_INPUT`. The card's `dhdata01` and slot table
 change, and the log says `the save went to the server and the memory card`. Stop the server before saving:
 the card's file changes and the log says `saved on your memory card only`. With `autosave = both` and
-`IMOQ_TEST_AUTOSAVE=300` the save goes to the server and no file on the card changes.
+`IMOQ_TEST_AUTOSAVE=300` the save goes to the server and no file on the card changes. With the server
+stopped first, the log says `[autosave] not saved: disconnected` and the notice says saving in town still works.
 
 What the player's own game changes in the story (key items, gate hacks, Ryu Book rewards: `Story::take_players`)
 must outlast a rejoin: on the server's console `give 1 Virus Core A 3`, wait for the upload (a few seconds), leave,

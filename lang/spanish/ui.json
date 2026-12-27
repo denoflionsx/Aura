@@ -326,6 +326,7 @@
   "safety.why_sexual": "Contenido sexual",
   "safety.why_spam": "Spam o estafas",
   "safety.why_violence": "Violencia o autolesiones",
+  "saves.disconnected_save_in_town": "No guardado: estás desconectado del servidor de este personaje. Guardar en la ciudad sigue dejando una copia en tu tarjeta de memoria.",
   "saves.not_sent_on_your_card_only": "No se pudo enviar la partida al servidor: está solo en tu tarjeta de memoria.",
   "saves.not_with_the_server_that_keeps": "No estás con el servidor que guarda este personaje: no se puede guardar.",
   "saves.saved_on_the_server": "Guardado en el servidor.",

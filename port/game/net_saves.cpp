@@ -633,6 +633,26 @@ bool PC_ServerCharacter()
     return g_active;
 }
 
+static const char* gone_text()
+{
+    return TR("saves.disconnected_save_in_town", "Not saved: you're disconnected from this character's server. Saving in town still keeps a copy on your memory card.");
+}
+
+// autosave.cpp, before a save: whether the server that keeps the character in play is gone. An
+// autosave has nowhere to go then; the player hears so once each time, and that saving by hand works.
+bool PC_ServerGone()
+{
+    if (!g_active || held()) {
+        return false;
+    }
+    static int said = -1;
+    if (said != g_serial) {
+        said = g_serial;
+        notice(gone_text());
+    }
+    return true;
+}
+
 // A save made: a server's character goes to its server. card: 1 it's on the memory card too, 0 the
 // card failed, -1 it isn't for the card. 0 when the character is the player's own, else the result
 // to show when the card isn't in it (0x101C saved, 0x201D failed).
@@ -642,8 +662,9 @@ int PC_ServerSave(int card)
         return 0;
     }
     if (!held()) {
-        notice(card == 1 ? TR("saves.saved_on_your_card_only", "Not with the server that keeps this character: saved on your memory card only.")
-                         : TR("saves.not_with_the_server_that_keeps", "Not with the server that keeps this character: it can't be saved."));
+        notice(card < 0 ? gone_text()
+               : card ? TR("saves.saved_on_your_card_only", "Not with the server that keeps this character: saved on your memory card only.")
+                      : TR("saves.not_with_the_server_that_keeps", "Not with the server that keeps this character: it can't be saved."));
         return 0x201D;
     }
     if (!send_save(false)) {

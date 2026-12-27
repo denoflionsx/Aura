@@ -326,6 +326,7 @@
   "safety.why_sexual": "Contenu sexuel",
   "safety.why_spam": "Spam ou arnaque",
   "safety.why_violence": "Violence ou automutilation",
+  "saves.disconnected_save_in_town": "Non sauvegardé : tu es déconnecté du serveur de ce personnage. Sauvegarder en ville garde quand même une copie sur ta carte mémoire.",
   "saves.not_sent_on_your_card_only": "La sauvegarde n'a pas pu être envoyée au serveur : elle est seulement sur ta carte mémoire.",
   "saves.not_with_the_server_that_keeps": "Pas avec le serveur qui garde ce personnage : impossible de sauvegarder.",
   "saves.saved_on_the_server": "Sauvegardé sur le serveur.",

@@ -326,6 +326,7 @@
   "safety.why_sexual": "Sexual content",
   "safety.why_spam": "Spam or scams",
   "safety.why_violence": "Violence or self-harm",
+  "saves.disconnected_save_in_town": "Not saved: you're disconnected from this character's server. Saving in town still keeps a copy on your memory card.",
   "saves.not_sent_on_your_card_only": "The save couldn't be sent to the server: it's on your memory card only.",
   "saves.not_with_the_server_that_keeps": "Not with the server that keeps this character: it can't be saved.",
   "saves.saved_on_the_server": "Saved on the server.",
