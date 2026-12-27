@@ -1022,6 +1022,9 @@ void draw_online()
                 if (!lv.body.empty()) {
                     ImGui::TextDisabled(TR("windows.look", "    look: %s"), lv.body.c_str());
                 }
+                if (!lv.portrait.empty()) {
+                    ImGui::TextDisabled(TR("windows.portrait", "    portrait: %s"), lv.portrait.c_str());
+                }
                 if (!lv.voice.empty()) {
                     ImGui::TextDisabled(TR("windows.voice", "    voice: %s"), lv.voice.c_str());
                 }

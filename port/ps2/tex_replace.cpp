@@ -59,11 +59,12 @@ bool is_logo(uint64_t key, uint32_t w, uint32_t h, uint32_t bits)
         || std::any_of(std::begin(g_more_logos), std::end(g_more_logos), [&](const auto& more) { return more.load(std::memory_order_acquire) == key; });
 }
 
-// add_picture's, kept for the whole run
+// add_picture's, kept until removed as often as added
 struct Picture {
     uint32_t width, height, bits;
     int scale;
     std::shared_ptr<const std::vector<uint32_t>> pixels;
+    int users;
 };
 std::mutex g_pictures_m;
 std::unordered_map<uint64_t, Picture> g_pictures;
@@ -702,8 +703,20 @@ void add_picture(uint64_t key, uint32_t width, uint32_t height, uint32_t bits, i
 {
     ps2::HostAllocScope host;
     std::lock_guard lock(g_pictures_m);
-    g_pictures[key] = { width, height, bits, scale, std::move(pixels) };
+    const auto known = g_pictures.find(key);
+    const int users = known == g_pictures.end() ? 0 : known->second.users;
+    g_pictures[key] = { width, height, bits, scale, std::move(pixels), users + 1 };
     g_has_pictures.store(true, std::memory_order_release);
+}
+
+void remove_picture(uint64_t key)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard lock(g_pictures_m);
+    const auto p = g_pictures.find(key);
+    if (p != g_pictures.end() && --p->second.users <= 0) {
+        g_pictures.erase(p);
+    }
 }
 
 bool may_replace_size(uint32_t w, uint32_t h, uint32_t bits)

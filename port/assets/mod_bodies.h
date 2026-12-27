@@ -1,6 +1,7 @@
 // What bodies.json gives the rest of the program besides numbers and names: a body's portrait.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -18,5 +19,13 @@ struct BodyPortrait {
 
 // Mod body i's (0: body 18), read on first use; null when it has none or it doesn't read.
 const BodyPortrait* mod_body_portrait(int i);
+
+// Shared looks (looks.h: kPortrait): the square around the round frame, kPortraitShared a side, RGBA rows
+// from the top, and a portrait made from one. Nothing outside the frame is kept, whatever is sent.
+constexpr int kPortraitShared = 328;
+constexpr size_t kPortraitBytes = static_cast<size_t>(kPortraitShared) * kPortraitShared * 4;
+std::vector<uint8_t> portrait_pixels(const BodyPortrait& p);
+std::unique_ptr<BodyPortrait> portrait_from(const uint8_t* rgba); // (kPortraitBytes of it)
+void portrait_drop(const BodyPortrait& p);                        // one from portrait_from is let go
 
 } // namespace assets

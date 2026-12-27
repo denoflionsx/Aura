@@ -4594,6 +4594,13 @@ bool report(const std::string& name, const std::string& why)
     return true;
 }
 
+bool blocked_name(const std::string& name)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return is_blocked(name);
+}
+
 std::vector<std::string> blocked()
 {
     ps2::HostAllocScope host;

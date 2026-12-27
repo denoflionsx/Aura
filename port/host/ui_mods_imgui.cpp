@@ -24,6 +24,7 @@
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/ccs.h"
 #include "assets/mod_bodies.h"
+#include "net/looks.h"
 #include "include/pc_vk_render.h"
 #include "ps2/tex_dump.h"
 #endif
@@ -1883,7 +1884,15 @@ Image* game_image_of(lua_State* L, int fi, int ti)
 #ifdef IMOQ_HAVE_ASSETS
     // A mod body's own portrait (character.portrait: file "@portrait", texture the body's place).
     if (file == "@portrait") {
-        const assets::BodyPortrait* p = inserted ? assets::mod_body_portrait(std::atoi(tex.c_str())) : nullptr;
+        std::shared_ptr<const assets::BodyPortrait> theirs; // ("p7": another player's)
+        const assets::BodyPortrait* p = nullptr;
+        if (inserted && tex[0] == 'p') {
+            theirs = online::looks::portrait(std::atoi(tex.c_str() + 1));
+            p = theirs.get();
+        }
+        else if (inserted) {
+            p = assets::mod_body_portrait(std::atoi(tex.c_str()));
+        }
         if (p) {
             img.w = img.h = assets::BodyPortrait::kSize;
             const int size = assets::BodyPortrait::kSize * assets::BodyPortrait::kScale;

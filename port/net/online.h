@@ -200,6 +200,7 @@ bool unblock(const std::string& name);
 bool report(const std::string& name, const std::string& why);
 size_t report_room(const std::string& name);    // how long `why` may be
 std::vector<std::string> blocked();             // by the names they were blocked by
+bool blocked_name(const std::string& name);     // whether a player of this name is one of them
 // The terms of use for chat, mail and the board: accepted once on this device (imoq_terms.txt).
 bool terms_accepted();
 void accept_terms();

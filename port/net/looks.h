@@ -13,8 +13,13 @@
 
 #include "net/net.h"
 
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace assets {
+struct BodyPortrait; // assets/mod_bodies.h
+}
 
 namespace online::looks {
 
@@ -40,6 +45,11 @@ std::string body_name(int peer, int body);
 std::string voice_file(int peer, int bank);
 bool own_colours(const std::string& stream); // a body look's stream (body_name): a mod's new body, not recoloured
 
+// The portrait a player's mod gives their body (bodies.json): its number in this run, 0 while there
+// is none, and the picture (null once it's let go: no player has used it for a while).
+int portrait_id(int peer, int body);
+std::shared_ptr<const assets::BodyPortrait> portrait(int id);
+
 // A server's script NPCs' looks (docs/server-scripting.md, milestone 6). A server: offers a body
 // look (assets::looks::body_look's blob, on body) as its NPC look `key` (0-23), or takes them all
 // back (a reload). A player: the stream name of server `peer`'s NPC look `key`, fetched and built
@@ -51,7 +61,7 @@ std::string npc_look_name(int peer, int key);
 // For the overlay.
 struct PeerView {
     int peer;
-    std::string body, voice; // "", or what it is and its state ("a swap to cbu1: in use", "fetching 40%")
+    std::string body, portrait, voice; // "", or what it is and its state ("a swap to cbu1: in use", "fetching 40%")
 };
 struct View {
     bool send = true, receive = true;

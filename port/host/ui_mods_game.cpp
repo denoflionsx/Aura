@@ -372,7 +372,7 @@ void push_face(lua_State* L, int face)
 {
     char tex[16];
     if (face >= 100) { // (a mod body's own, laid out the same)
-        std::snprintf(tex, sizeof tex, "%d", face - 100);
+        std::snprintf(tex, sizeof tex, face >= 1000 ? "p%d" : "%d", face >= 1000 ? face - 1000 : face - 100); // (p: another player's)
         set_str(L, "file", "@portrait");
     }
     else {

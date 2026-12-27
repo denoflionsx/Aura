@@ -476,6 +476,8 @@ body, the mod's `bodies.json` body and `IMOQ_TEST_BODY=18` on the host. The host
 `[looks] we offer our body look: ...` (or why it can't), the guest's `[looks] player 0's body look in
 use (...)` and `[presence] ... appears in the town as n1<body>`. Seeing it takes the Windows build
 (the guest's own Kite stands in front of the camera: walk the host aside).
+With a `portrait` in the `bodies.json`, the guest's log also says `[looks] player N's portrait in use`, and once the
+two are in a party (`IMOQ_TEST_PARTY`) the guest's party panel shows it.
 
 ### Saving with a server that keeps the characters
 

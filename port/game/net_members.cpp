@@ -54,6 +54,7 @@
 extern "C" void ps2_log(const char* fmt, ...);
 extern "C" int imoq_look_body(int peer, int body, char* out, int size); // port/net/looks.cpp
 int PC_AvatarLook(int slot, ccClump* clump, int body, const short* look); // port/game/appearance.cpp
+extern "C" int imoq_look_portrait(int peer, int body, const char* name);
 extern "C" int imoq_look_own_colours(const char* stream); // port/net/looks.cpp
 void PC_AvatarRecolour(int slot, const short* look);
 ccClutChunk* PC_MemberFace(int k, int row, const short* look, ccClutChunk** orig);
@@ -1207,6 +1208,14 @@ int PC_CastOf(int id)
         return g_alias_cast[id - kAliasFirst];
     }
     return id;
+}
+
+// body.cpp: the number of the portrait a member's player shares for their body, or 0 (a cast member,
+// a player's or the leader's, has the game's).
+int PC_NetMemberPortrait(int id)
+{
+    Member* m = by_id(id);
+    return m && !m->npc && m->peer >= 0 ? imoq_look_portrait(m->peer, m->cast, m->name) : 0;
 }
 
 // evmng.cpp (stand-ins): the party place of another player whose body is cast member code's, who

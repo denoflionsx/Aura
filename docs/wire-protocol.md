@@ -626,6 +626,10 @@ players (`looks.h:9-11`, `looks.cpp:35`, `looks.cpp:612-630`). Each game offers 
 peer that joins (`looks.cpp:488-496`). Nothing waits for the host's offer; a server may stay silent
 on channel 2 but must relay it, or players won't see each other's modded bodies.
 
+Kinds: 1 a body, 2 and 3 its Japanese and English voice, 4 a server's NPC look, 5 a body's portrait
+(`ILP1`, the inflated size, then deflated: the body, three zeros, 328 x 328 RGBA pixels, rows from the top,
+alpha 0-128). A kind a game doesn't know is left out of the offer it reads.
+
 ### 2.3 What every peer does on `Joined` and `Left`
 
 On `Joined(peer, name)` (`online.cpp:2225-2257`), every game, in this order:

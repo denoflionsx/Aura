@@ -9,6 +9,7 @@
 #ifdef IMOQ_HAVE_ASSETS
 #include "assets/elf.h"
 #include "assets/looks.h"
+#include "assets/mod_bodies.h"
 #include "ps2/cdvd.h"
 #endif
 
@@ -37,7 +38,8 @@ enum : uint8_t { kOffer = 1, kRequest = 2, kData = 3 };
 constexpr size_t kChunk = 1000;          // a DATA message's bytes (net::kMaxMessage holds 1024)
 constexpr uint8_t kNpcLook = 4;          // a server's script NPC's body look (key: its number; blob: the body, then a body look's)
 constexpr size_t kNpcLooks = 24;         // a server's NPC looks, at most
-constexpr size_t kMaxItems = 3 + kNpcLooks; // in an offer (2 + 27 * 26 bytes: within a message)
+constexpr uint8_t kPortrait = 5;         // assets::looks::kPortrait: a mod body's own portrait
+constexpr size_t kMaxItems = 4 + kNpcLooks; // in an offer (2 + 28 * 26 bytes: within a message)
 constexpr size_t kWindow = 32;           // chunks asked for and not yet come, per transfer
 constexpr int kReaskMs = 1000;           // a chunk asked for this long ago is asked for again (chunks go unreliably)
 constexpr size_t kServePerTick = 48;     // chunks we send each pump tick (50 ms), at most
@@ -71,7 +73,7 @@ using Kind = uint8_t;
 
 bool kind_ok(uint8_t k)
 {
-    return k >= 1 && k <= 4;
+    return k >= 1 && k <= 5;
 }
 
 struct OfferItem {
@@ -131,6 +133,10 @@ struct Built {
     std::string path; // the session file (cdvd_session_put)
     std::string use, what;
     bool own_colours = false; // a mod's new body: not recoloured (assets::looks::keeps_colours)
+    int portrait_id = 0;      // a portrait: its number here, never used again, and the picture
+#ifdef IMOQ_HAVE_ASSETS
+    std::shared_ptr<const assets::BodyPortrait> portrait;
+#endif
     size_t bytes = 0;
     int users = 0;
     int64_t unused_since = 0;
@@ -175,7 +181,12 @@ void release_all(Peer& p)
 void drop(std::map<BuiltKey, Built>::iterator b)
 {
 #ifdef IMOQ_HAVE_ASSETS
-    ps2::cdvd_session_drop(b->second.path);
+    if (b->second.portrait) {
+        assets::portrait_drop(*b->second.portrait);
+    }
+    else {
+        ps2::cdvd_session_drop(b->second.path);
+    }
 #endif
     g_held -= std::min(g_held, b->second.bytes);
     g_built.erase(b);
@@ -303,6 +314,8 @@ PC_LocText kind_word(uint8_t k) // (.text in the log; PC_LocUiText where it's sh
         return TRN("looks.japanese_voice", "Japanese voice");
     case 3:
         return TRN("looks.english_voice", "English voice");
+    case kPortrait:
+        return TRN("looks.portrait", "portrait");
     default:
         return TRN("looks.npc", "NPC");
     }
@@ -396,11 +409,29 @@ void build_later(uint8_t peer, int slot, Fetch& f)
                 use_blob = &body_blob;
             }
         }
-        if (ok) {
+        // A portrait: a picture, not a file the game loads (dropped again below when it isn't kept).
+        std::shared_ptr<const assets::BodyPortrait> portrait;
+        struct Unkept {
+            std::shared_ptr<const assets::BodyPortrait>& p;
+            ~Unkept()
+            {
+                if (p) {
+                    assets::portrait_drop(*p);
+                }
+            }
+        } unkept { portrait };
+        size_t size = 0;
+        if (ok && item.kind == kPortrait) {
+            portrait = assets::looks::build_portrait(key, *use_blob, &why);
+            ok = portrait != nullptr;
+            size = ok ? portrait->large->size() * 4 + portrait->indices.size() : 0;
+        }
+        else if (ok) {
             built = assets::looks::build(kind, key, serial, *use_blob, &why);
             ok = !built.empty();
             what = assets::looks::describe(kind, *use_blob);
             own_colours = assets::looks::keeps_colours(kind, *use_blob);
+            size = built.size();
         }
         std::lock_guard<std::mutex> lock(g_m);
         if (epoch != g_epoch) {
@@ -420,10 +451,10 @@ void build_later(uint8_t peer, int slot, Fetch& f)
             hold(g, same->second);
             return;
         }
-        if (ok && g_held + built.size() > kHeldBytes) {
-            sweep(built.size());
+        if (ok && g_held + size > kHeldBytes) {
+            sweep(size);
         }
-        if (ok && g_held + built.size() > kHeldBytes) {
+        if (ok && g_held + size > kHeldBytes) {
             ok = false;
             why = TR("looks.this_game_holds_as_many_looks", "this game holds as many looks as it keeps for now");
         }
@@ -436,8 +467,16 @@ void build_later(uint8_t peer, int slot, Fetch& f)
         // Kept while a player uses it and a while after (g_built): a scene may hold (and later load
         // again) the file by its name.
         Built b;
+        b.bytes = size;
+        if (portrait) {
+            b.portrait_id = serial;
+            b.portrait = std::move(portrait);
+            g_held += size;
+            hold(g, g_built.emplace(built_key(item), b).first->second);
+            ps2_log("[looks] player %d's portrait in use (%d)", peer, serial);
+            return;
+        }
         b.path = assets::looks::session_path(serial, kind, key);
-        b.bytes = built.size();
         b.use = kind == assets::looks::kBody ? assets::looks::body_stream_name(serial, key) : assets::looks::voice_disc_path(serial, kind, key);
         b.what = what;
         b.own_colours = own_colours;
@@ -662,8 +701,8 @@ void tick(net::Session* s)
         // What this game wants of theirs: their body's look and its voice (a player), the looks
         // our avatars of their script NPCs wear (a server).
         std::vector<std::pair<int, const OfferItem*>> wants;
-        for (uint8_t kind : { uint8_t(1), uint8_t(g_english == 1 ? 3 : 2) }) {
-            if (kind != 1 && (p.body <= 0 || g_english < 0)) {
+        for (uint8_t kind : { uint8_t(1), uint8_t(kPortrait), uint8_t(g_english == 1 ? 3 : 2) }) {
+            if (kind != 1 && kind != kPortrait && (p.body <= 0 || g_english < 0)) {
                 continue; // (Kite's own body has no party voice; nor is there one before a save says which)
             }
             if (const OfferItem* it = wanted(p, kind)) {
@@ -791,6 +830,37 @@ bool own_colours(const std::string& stream)
     return false;
 }
 
+int portrait_id(int peer, int body)
+{
+    std::lock_guard<std::mutex> lock(g_m);
+    auto p = g_peers.find(static_cast<uint8_t>(peer));
+    if (!g_receive || p == g_peers.end() || peer < 0 || p->second.body != body) {
+        return 0;
+    }
+    const OfferItem* it = wanted(p->second, kPortrait);
+    auto f = p->second.fetch.find(kPortrait * 32 + body);
+    if (!it || f == p->second.fetch.end() || f->second.state != Fetch::Ready || f->second.item.sha != it->sha) {
+        return 0; // (none, not here yet, or one they've changed since)
+    }
+    auto b = g_built.find(built_key(*it));
+    return b != g_built.end() ? b->second.portrait_id : 0;
+}
+
+std::shared_ptr<const assets::BodyPortrait> portrait(int id)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    std::lock_guard<std::mutex> lock(g_m);
+    for (const auto& [key, b] : g_built) {
+        if (b.portrait && b.portrait_id == id) {
+            return b.portrait;
+        }
+    }
+#else
+    (void)id;
+#endif
+    return nullptr;
+}
+
 std::string voice_file(int peer, int bank)
 {
     std::lock_guard<std::mutex> lock(g_m);
@@ -879,11 +949,14 @@ View view()
             if (slot / 32 == 1 && slot % 32 == p.body) {
                 pv.body = s;
             }
+            else if (slot / 32 == kPortrait && slot % 32 == p.body) {
+                pv.portrait = s;
+            }
             else if (slot / 32 != 1 && slot % 32 == p.body) {
                 pv.voice = s;
             }
         }
-        if (!pv.body.empty() || !pv.voice.empty()) {
+        if (!pv.body.empty() || !pv.portrait.empty() || !pv.voice.empty()) {
             v.peers.push_back(pv);
         }
     }
@@ -919,6 +992,32 @@ extern "C" int imoq_look_own_colours(const char* stream)
 {
     ps2::HostAllocScope host;
     return stream && *stream && online::looks::own_colours(stream) ? 1 : 0;
+}
+
+// The number of the portrait player `peer` (name) gives body, theirs now, or 0: none, or they're
+// blocked. And a portrait as the game's textures hold theirs, copied out; 0 if it's gone.
+extern "C" int imoq_look_portrait(int peer, int body, const char* name)
+{
+    ps2::HostAllocScope host;
+    const int id = online::looks::portrait_id(peer, body);
+    return id && !online::blocked_name(name) ? id : 0;
+}
+
+extern "C" int imoq_look_portrait_copy(int id, unsigned char* indices, unsigned int* palette)
+{
+#ifdef IMOQ_HAVE_ASSETS
+    ps2::HostAllocScope host;
+    if (const auto p = online::looks::portrait(id)) {
+        std::memcpy(indices, p->indices.data(), p->indices.size());
+        std::memcpy(palette, p->palette.data(), p->palette.size() * 4);
+        return 1;
+    }
+#else
+    (void)id;
+    (void)indices;
+    (void)palette;
+#endif
+    return 0;
 }
 
 extern "C" int imoq_look_voice(int peer, int bank, char* out, int size)

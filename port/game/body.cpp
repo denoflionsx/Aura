@@ -33,6 +33,7 @@ extern "C" void ps2_log(const char* fmt, ...);
 // port/ps2/cdvd.cpp), numbered after the 18 built-in ones. The count is -1 before the mods are read.
 extern "C" int imoq_mod_body_count(void);
 extern "C" int imoq_mod_body(int i, char* file, int file_size, char* name, int name_size, int* base, int* cls);
+extern "C" int imoq_look_portrait_copy(int id, unsigned char* indices, unsigned int* palette); // port/net/looks.cpp
 extern "C" int imoq_mod_body_portrait(int i, const unsigned char** indices, const unsigned int** palette); // body_portrait.cpp
 
 namespace {
@@ -768,79 +769,173 @@ int PC_FaceId(int id)
     return id == 0 && body_peek() ? base_of(body_peek()) : id;
 }
 
-// A mod body's own portrait (bodies.json: "portrait") on a menu's face sprite, which has just been
-// given its base's: a copy of that texture and palette, at the same place in the GS, with the
-// portrait's texels. Faces share that place, so each is sent before it's drawn.
-void PC_BodyFaceOf(ccSprite* face, int body_id)
+namespace {
+// A face's texture and palette with other pixels, at the same place in the GS. Faces share that
+// place, so each is sent before it's drawn.
+struct FaceCopy {
+    ccTexChunk* tex;
+    ccClutChunk* clut;
+    ccBltData *texBlt, *clutBlt;
+};
+
+bool face_layout(const ccSprite* face)
 {
-    struct Copy {
-        ccTexChunk* tex;
-        ccClutChunk* clut;
-        ccBltData *texBlt, *clutBlt;
-    };
-    static Copy copies[64];
-    const int i = body_id - 18;
-    if (!face || !mod_body(body_id) || i < 0 || i >= 64) {
-        return;
-    }
-    const unsigned char* indices;
-    const unsigned int* palette;
-    ccTexChunk* t = face->texChunk;
-    ccClutChunk* c = face->clutChunk;
-    if (!t || !c || !t->bltData || !c->bltData || t->psm != 0x13 || t->mipmap != 0 || t->bltData->dataSize << 4 != 128 * 128 || c->cpsm != 0 || c->bltData->dataSize << 4 != 1024
-        || !imoq_mod_body_portrait(i, &indices, &palette)) {
-        return;
-    }
-    Copy& k = copies[i];
+    const ccTexChunk* t = face ? face->texChunk : 0;
+    const ccClutChunk* c = face ? face->clutChunk : 0;
+    return t && c && t->bltData && c->bltData && t->psm == 0x13 && t->mipmap == 0 && t->bltData->dataSize << 4 == 128 * 128 && c->cpsm == 0 && c->bltData->dataSize << 4 == 1024;
+}
+
+void face_copy(FaceCopy& k, const ccSprite* face, const unsigned char* indices, const unsigned int* palette)
+{
+    const ccTexChunk* t = face->texChunk;
+    const ccClutChunk* c = face->clutChunk;
+    unsigned char* texels;
+    unsigned int* colours;
     if (!k.tex) {
         k.tex = (ccTexChunk*)imoq_guest_alloc(sizeof(ccTexChunk));
         k.clut = (ccClutChunk*)imoq_guest_alloc(sizeof(ccClutChunk));
         k.texBlt = (ccBltData*)imoq_guest_alloc(sizeof(ccBltData));
         k.clutBlt = (ccBltData*)imoq_guest_alloc(sizeof(ccBltData));
-        unsigned char* texels = (unsigned char*)imoq_guest_alloc(128 * 128);
-        unsigned int* colours = (unsigned int*)imoq_guest_alloc(1024);
-        memcpy((void*)k.tex, t, sizeof(ccTexChunk)); // the chunks as raw bytes
-        memcpy((void*)k.clut, c, sizeof(ccClutChunk));
-        memcpy((void*)k.texBlt, t->bltData, sizeof(ccBltData));
-        memcpy((void*)k.clutBlt, c->bltData, sizeof(ccBltData));
-        memcpy(texels, indices, 128 * 128);
-        for (int n = 0; n < 256; n++) { // (a palette's stored order: CSM1)
-            colours[(n & 0xE7) | ((n & 8) << 1) | ((n & 16) >> 1)] = palette[n];
-        }
-        k.texBlt->dataAdrs = (u_long128*)texels;
-        k.clutBlt->dataAdrs = (u_long128*)colours;
-        for (ccBltData* b : { k.texBlt, k.clutBlt }) {
-            b->flag &= ~2; // always uploaded before use
-            b->dupFlag = 0;
-            b->next = 0;
-        }
-        k.tex->bltData = k.texBlt;
-        k.clut->bltData = k.clutBlt;
-        k.tex->dupBltData = 0;
-        k.clut->dupBltData = 0;
-        k.tex->dupGrpChunk = k.clut->dupGrpChunk = 0;
-        k.tex->bltGrpChunk = k.clut->bltGrpChunk = 0;
-        k.tex->next = 0;
-        k.clut->next = 0;
+        texels = (unsigned char*)imoq_guest_alloc(128 * 128);
+        colours = (unsigned int*)imoq_guest_alloc(1024);
     }
-    face->texChunk = k.tex;
-    face->clutChunk = k.clut;
+    else {
+        texels = (unsigned char*)k.texBlt->dataAdrs;
+        colours = (unsigned int*)k.clutBlt->dataAdrs;
+    }
+    memcpy((void*)k.tex, t, sizeof(ccTexChunk)); // the chunks as raw bytes
+    memcpy((void*)k.clut, c, sizeof(ccClutChunk));
+    memcpy((void*)k.texBlt, t->bltData, sizeof(ccBltData));
+    memcpy((void*)k.clutBlt, c->bltData, sizeof(ccBltData));
+    memcpy(texels, indices, 128 * 128);
+    for (int n = 0; n < 256; n++) { // (a palette's stored order: CSM1)
+        colours[(n & 0xE7) | ((n & 8) << 1) | ((n & 16) >> 1)] = palette[n];
+    }
+    k.texBlt->dataAdrs = (u_long128*)texels;
+    k.clutBlt->dataAdrs = (u_long128*)colours;
+    for (ccBltData* b : { k.texBlt, k.clutBlt }) {
+        b->flag &= ~2; // always uploaded before use
+        b->dupFlag = 0;
+        b->next = 0;
+    }
+    k.tex->bltData = k.texBlt;
+    k.clut->bltData = k.clutBlt;
+    k.tex->dupBltData = 0;
+    k.clut->dupBltData = 0;
+    k.tex->dupGrpChunk = k.clut->dupGrpChunk = 0;
+    k.tex->bltGrpChunk = k.clut->bltGrpChunk = 0;
+    k.tex->next = 0;
+    k.clut->next = 0;
 }
 
-// menu.cpp, once a face sprite has character id's portrait: Kite in a mod's body.
+// Other players' portraits (net/looks.h) on the menus' four face sprites: more places than sprites,
+// the one longest unseen used again.
+struct PeerFace {
+    FaceCopy copy;
+    int portrait; // its number
+    unsigned seen;
+};
+PeerFace g_peer_faces[8];
+unsigned g_peer_seen;
+
+PeerFace* peer_face_on(const ccSprite* face)
+{
+    for (PeerFace& p : g_peer_faces) {
+        if (p.portrait && face->texChunk == p.copy.tex) {
+            return &p;
+        }
+    }
+    return 0;
+}
+
+void peer_face(ccSprite* face, int portrait)
+{
+    PeerFace* to = &g_peer_faces[0];
+    for (PeerFace& p : g_peer_faces) {
+        if (p.portrait == portrait) {
+            to = &p;
+            break;
+        }
+        if (p.seen < to->seen) {
+            to = &p;
+        }
+    }
+    if (to->portrait != portrait) {
+        static unsigned char indices[128 * 128];
+        static unsigned int palette[256];
+        if (!face_layout(face) || !imoq_look_portrait_copy(portrait, indices, palette)) {
+            return;
+        }
+        face_copy(to->copy, face, indices, palette);
+        to->portrait = portrait;
+    }
+    to->seen = ++g_peer_seen;
+    face->texChunk = to->copy.tex;
+    face->clutChunk = to->copy.clut;
+}
+} // namespace
+
+// A mod body's own portrait (bodies.json: "portrait") on a menu's face sprite, which has just been
+// given its base's.
+void PC_BodyFaceOf(ccSprite* face, int body_id)
+{
+    static FaceCopy copies[64];
+    const int i = body_id - 18;
+    const unsigned char* indices;
+    const unsigned int* palette;
+    if (!face || !mod_body(body_id) || i < 0 || i >= 64 || !face_layout(face) || !imoq_mod_body_portrait(i, &indices, &palette)) {
+        return;
+    }
+    if (!copies[i].tex) {
+        face_copy(copies[i], face, indices, palette);
+    }
+    face->texChunk = copies[i].tex;
+    face->clutChunk = copies[i].clut;
+}
+
+int PC_NetPortrait(int id);       // port/game/net_party.cpp: another player's (ids from 100), or 0
+int PC_NetMemberPortrait(int id); // port/game/net_members.cpp: a party member's who is a player, or 0
+
+static int portrait_of(int id)
+{
+    return id >= 100 ? PC_NetPortrait(id) : id >= imoq::kTotalCharacterCount ? PC_NetMemberPortrait(id) : 0;
+}
+
+// menu.cpp, once a face sprite has character id's portrait: Kite in a mod's body, or another player
+// whose game shares the portrait of theirs.
 void PC_BodyFace(ccSprite* face, int id)
 {
     if (id == 0) {
         PC_BodyFaceOf(face, body_peek());
     }
+    else if (const int portrait = face ? portrait_of(id) : 0) {
+        peer_face(face, portrait);
+    }
+}
+
+// menu.cpp, as a panel is drawn: whether character id's face has to be put on its sprite again (a
+// shared portrait came in, changed or went).
+int PC_BodyFaceChanged(ccSprite* face, int id)
+{
+    if (!face || !face_layout(face)) {
+        return 0;
+    }
+    PeerFace* on = peer_face_on(face);
+    if (on) {
+        on->seen = ++g_peer_seen;
+    }
+    return portrait_of(id) != (on ? on->portrait : 0);
 }
 
 // menu.cpp (PC_MenuFaceRow), for UI mods: 100 + the mod body whose own portrait character id's
-// face panel shows, or -1.
+// face panel shows, 1000 + another player's portrait, or -1.
 int PC_BodyFaceRow(int id)
 {
     const unsigned char* indices;
     const unsigned int* palette;
+    if (const int portrait = portrait_of(id)) {
+        return 1000 + portrait;
+    }
     const int body_id = id == 0 ? body_peek() : 0;
     return mod_body(body_id) && imoq_mod_body_portrait(body_id - 18, &indices, &palette) ? 100 + body_id - 18 : -1;
 }

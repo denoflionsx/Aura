@@ -13,13 +13,19 @@
 // textures and palettes, each checked against what the loader trusts (looks.cpp: full_check); the
 // skeleton and the motions stay the receiver's. A voice look is replaced stretches of one of
 // the game's voice banks, the same size as the game's (16-bit PCM read where the game's own tables
-// say: nothing in it is a pointer or a count). Size limits apply on both sides.
+// say: nothing in it is a pointer or a count). A portrait is plain pixels, always the same number,
+// cut to the game's round frame again here. Size limits apply on both sides.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace assets {
+struct BodyPortrait; // mod_bodies.h
+}
 
 namespace assets::looks {
 
@@ -27,10 +33,12 @@ enum Kind : uint8_t {
     kBody = 1,   // key: the body (0-17, port/game/body.cpp kBodies)
     kVoice = 2,  // key: the voice bank (the cast member, 0-20): VOICE2/SPCnn.BIN
     kVoiceE = 3, // ... the English one: VOICE2_E/SPCnn_E.BIN
+    // (4: a server's NPC look, net/looks.cpp)
+    kPortrait = 5, // key: the body it goes with; a mod body's own portrait (bodies.json)
 };
 constexpr int kBodies = 18;
-constexpr size_t kMaxBlob[4] = { 0, 2u << 20, 24u << 20, 24u << 20 }; // a blob's size (compressed), by kind
-constexpr size_t kMaxRaw[4] = { 0, 4u << 20, 40u << 20, 40u << 20 };  // ... once inflated
+constexpr size_t kMaxBlob[6] = { 0, 2u << 20, 24u << 20, 24u << 20, 0, 512u << 10 }; // a blob's size (compressed), by kind
+constexpr size_t kMaxRaw[6] = { 0, 4u << 20, 40u << 20, 40u << 20, 0, 512u << 10 };  // ... once inflated
 
 struct Item {
     Kind kind;
@@ -53,6 +61,9 @@ bool body_look(int body, const std::vector<uint8_t>& file, Item* item, std::stri
 // The file a blob makes from this game's own base data for player `peer` (a body: its stream
 // named body_stream_name), or empty with *why when the blob is refused.
 std::vector<uint8_t> build(Kind kind, int key, int peer, const std::vector<uint8_t>& blob, std::string* why);
+
+// The portrait a kPortrait blob holds, for body `key`; null with *why when it's refused.
+std::shared_ptr<const BodyPortrait> build_portrait(int key, const std::vector<uint8_t>& blob, std::string* why);
 
 // Whether a body look is a mod's new body, whose colours the game doesn't change (appearance.cpp:
 // no recolouring for it, as on the sender's game).

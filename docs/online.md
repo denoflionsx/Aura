@@ -196,12 +196,17 @@ Sandboxed, and nothing that runs:
   sender's game doesn't recolour a new body, so the others don't either.
 - **Voices** are stretches of a voice bank replaced, the bank the same size as the game's: 16-bit
   PCM the sound driver reads where the game's own tables say. Nothing in it is a count or a pointer.
+- **Portraits.** A new body's own portrait (`bodies.json`: `portrait`) goes beside its look, for that
+  player's face in the party panel, the menus and UI mods. The picture is sent as plain pixels, always
+  328 x 328 (at most 512 KB packed), never as the mod's PNG, and the receiver cuts it to the game's round
+  frame again. It changes as it comes, without waiting for a town. A blocked player's isn't shown.
+  A portrait changed any other way (`menu/XWIN_F00.CCS`, a texture pack) isn't shared.
 - **Kept apart.** A built look is a session file (`ps2::cdvd_session_put`) in memory, under a name
   of its own (a body's stream `n7cwm4body`, a voice `NET/N8/SPC16.BIN`), loaded only where the game
   asks for that player's: never over the receiver's files or mods, never written to disk. Names
   are never reused in a run (a scene may still hold an older one); everything goes when the game
   closes.
-- **Limits.** An offer of one body look and the voice's two banks (Japanese, English) at most, plus a
+- **Limits.** An offer of one body look, its portrait and the voice's two banks (Japanese, English) at most, plus a
   server's NPC looks (24); a body look 2 MB, a voice look 24 MB (compressed; 4 MB
   and 40 MB inflated), a body's skinned part 65,536 vertices (as triangle strips; a part is a
   material's faces); 64 MB per player, 128 MB on the way at once, 256 MB kept. A transfer asks
@@ -231,8 +236,8 @@ players see when they can't take the body's shared look (it goes as a look of th
 looks* above). `portrait` (a PNG in the mod, best in the
 body's own folder: `DATA/DATA.BIN/spc/<FILE>.CCS/portrait.png`) takes the place of the base's face on
 the menus and in UI mods, for the player in that body: its middle square is fitted to the game's round
-frame (`port/assets/body_portrait.cpp`), 328 pixels across with the Vulkan renderer. Other players
-still see the base's. `class` (0-5 or a name; the base's by default)
+frame (`port/assets/body_portrait.cpp`), 328 pixels across with the Vulkan renderer. Other players see
+it too, with the body's shared look. `class` (0-5 or a name; the base's by default)
 is the class character creation starts it in. The bodies come after the 18, in load order, in
 character creation and the F7 list; a save keeps a new body by its file (after the character's
 data in the save's spare bytes), and loads as its base when the mod is gone. The body's moves are
@@ -256,8 +261,8 @@ copy of the save already holds, so nobody is locked out (mmo/server/src/saves.rs
 A weapon a mod gave its own colours (a new material, or a repainted picture) keeps them; the game's
 weapons take the character's clothes colour (`imoq_mods_weapon`).
 
-Not shared yet: weapons' looks (`equip`), effects, battle cries (sound banks), and the party
-panel's and mail's portraits (menus). A look that comes in while a player is a party member shows
+Not shared yet: weapons' looks (`equip`), effects, battle cries (sound banks), and mods'
+changes to the game's own portraits (menus). A look that comes in while a player is a party member shows
 once they're back in a town (they join again), as a change of body does.
 
 ## Milestones

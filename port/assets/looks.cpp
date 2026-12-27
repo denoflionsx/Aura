@@ -1,5 +1,6 @@
 // See looks.h.
 #include "assets/looks.h"
+#include "assets/mod_bodies.h"
 #include "assets/mod_weapons.h"
 #include "assets/ccs.h"
 #include "include/pc_loc.h"
@@ -1371,6 +1372,33 @@ bool voice_offer(int bank, Kind kind, Item* item, std::string* note)
     return true;
 }
 
+// ---- Portraits: [body, 0, 0, 0], then portrait_pixels ----
+
+Bytes portrait_raw(int body, const BodyPortrait& p)
+{
+    Bytes raw { static_cast<uint8_t>(body), 0, 0, 0 };
+    const Bytes pixels = portrait_pixels(p);
+    raw.insert(raw.end(), pixels.begin(), pixels.end());
+    return raw;
+}
+
+// Mod body `id`'s own portrait, to go with its look as `body`'s.
+bool portrait_offer(int id, int body, Item* item)
+{
+    const BodyPortrait* p = id >= kBodies ? mod_body_portrait(id - kBodies) : nullptr;
+    if (!p) {
+        return false;
+    }
+    char file[32] = {}, name[32] = {};
+    int base = 0, cls = 0;
+    imoq_mod_body(id - kBodies, file, sizeof file, name, sizeof name, &base, &cls);
+    item->kind = kPortrait;
+    item->key = static_cast<uint8_t>(body);
+    item->blob = pack_blob("ILP1", portrait_raw(body, *p));
+    item->what = name;
+    return fits(item->blob, kPortrait);
+}
+
 } // namespace
 
 std::vector<Item> offer(int body, std::vector<std::string>* notes)
@@ -1384,6 +1412,7 @@ std::vector<Item> offer(int body, std::vector<std::string>* notes)
         Item item;
         std::string note;
         bool have = false;
+        const int id = body;
         if (body >= kBodies) { // a mod's new body: shared as its base's look
             have = new_body_offer(body, &body, &item, &note);
             if (body < 0) {
@@ -1395,6 +1424,9 @@ std::vector<Item> offer(int body, std::vector<std::string>* notes)
         }
         if (have) {
             out.push_back(std::move(item));
+            if (portrait_offer(id, body, &item)) { // (only beside the model it belongs to)
+                out.push_back(std::move(item));
+            }
         }
         else if (!note.empty()) {
             notes->push_back(note);
@@ -1480,6 +1512,25 @@ std::vector<uint8_t> build(Kind kind, int key, int peer, const std::vector<uint8
     catch (const std::exception& e) {
         *why = e.what();
         return {};
+    }
+}
+
+std::shared_ptr<const BodyPortrait> build_portrait(int key, const std::vector<uint8_t>& blob, std::string* why)
+{
+    ps2::HostAllocScope host_alloc;
+    try {
+        const Bytes raw = unpack_blob("ILP1", kPortrait, blob);
+        if (raw.size() != 4 + kPortraitBytes) {
+            throw std::runtime_error("not a portrait's size");
+        }
+        if (key < 0 || key >= kBodies || raw[0] != key) {
+            throw std::runtime_error("not this body's portrait");
+        }
+        return portrait_from(raw.data() + 4);
+    }
+    catch (const std::exception& e) {
+        *why = e.what();
+        return nullptr;
     }
 }
 
@@ -1589,6 +1640,51 @@ int selftest()
     }
     if (failures) {
         return failures;
+    }
+    { // Portraits: rebuilt the same, cut to the frame, and refused ones
+        Bytes raw { 15, 0, 0, 0 };
+        for (int y = 0; y < kPortraitShared; y++) {
+            for (int x = 0; x < kPortraitShared; x++) {
+                raw.insert(raw.end(), { static_cast<uint8_t>(x), static_cast<uint8_t>(y), static_cast<uint8_t>(x ^ y), 255 });
+            }
+        }
+        std::string why;
+        auto first = build_portrait(15, pack_blob("ILP1", raw), &why);
+        check(first != nullptr, "a portrait is taken");
+        if (first) {
+            const Bytes cut = portrait_raw(15, *first);
+            check(cut[4 + 3] == 0 && cut[cut.size() - 1] == 0, "a portrait's corners are cut");
+            const size_t middle = 4 + (static_cast<size_t>(kPortraitShared) / 2 * kPortraitShared + kPortraitShared / 2) * 4;
+            check(cut[middle] == raw[middle] && cut[middle + 3] == 128, "its middle is kept");
+            auto again = build_portrait(15, pack_blob("ILP1", cut), &why);
+            check(again && again->indices == first->indices && again->palette == first->palette && *again->large == *first->large, "a portrait is rebuilt the same");
+            if (again) {
+                portrait_drop(*again);
+            }
+            portrait_drop(*first);
+        }
+        std::shared_ptr<const BodyPortrait> plain[2];
+        for (int k = 0; k < 2; k++) {
+            for (size_t i = 4; i < raw.size(); i++) {
+                raw[i] = i % 4 == static_cast<size_t>(k) || i % 4 == 3 ? 255 : 0;
+            }
+            plain[k] = build_portrait(15, pack_blob("ILP1", raw), &why);
+        }
+        check(plain[0] && plain[1] && plain[0]->indices != plain[1]->indices, "two plain portraits are told apart");
+        for (const auto& p : plain) {
+            if (p) {
+                portrait_drop(*p);
+            }
+        }
+        check(!build_portrait(14, pack_blob("ILP1", raw), &why), "another body's portrait is refused");
+        check(!build_portrait(15, pack_blob("ILB1", raw), &why), "a look of another kind is refused as a portrait");
+        Bytes longer = raw, shorter(raw.begin(), raw.end() - 1), broken = pack_blob("ILP1", raw);
+        longer.push_back(0);
+        check(!build_portrait(15, pack_blob("ILP1", longer), &why), "a portrait too long is refused");
+        check(!build_portrait(15, pack_blob("ILP1", shorter), &why), "a portrait cut short is refused");
+        check(!build_portrait(15, Bytes(broken.begin(), broken.begin() + broken.size() / 2), &why), "half a portrait is refused");
+        check(!build_portrait(15, pack_blob("ILP1", Bytes(kMaxRaw[kPortrait] + 1)), &why), "an oversized portrait is refused");
+        check(!build_portrait(15, {}, &why), "an empty portrait is refused");
     }
     for (int b = 0; b < kBodies; b++) {
         std::string name = kBodyNames[b];

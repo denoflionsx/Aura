@@ -168,6 +168,14 @@ int PC_NetPartyBody(int id)
     return find(id, &r) && r.body >= 0 && r.body < 18 ? r.body : 0;
 }
 
+// body.cpp: the number of the portrait their game shares for that body, or 0.
+extern "C" int imoq_look_portrait(int peer, int body, const char* name); // port/net/looks.cpp
+int PC_NetPortrait(int id)
+{
+    imoq_remote r;
+    return find(id, &r) ? imoq_look_portrait(r.peer, r.body, r.name) : 0;
+}
+
 // menu.cpp (PartyInMenu): send the invitation; then its answer, 0 while waiting, 1 joined,
 // 2 declined.
 void PC_NetInvite(int id)

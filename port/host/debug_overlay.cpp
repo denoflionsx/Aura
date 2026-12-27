@@ -312,7 +312,7 @@ std::string report_context()
         out += "\n";
         online::looks::View lv = online::looks::view();
         for (const online::looks::PeerView& p : lv.peers) {
-            out += "  player " + std::to_string(p.peer) + "'s look: " + (p.body.empty() ? "-" : p.body) + "; voice: " + (p.voice.empty() ? "-" : p.voice) + "\n";
+            out += "  player " + std::to_string(p.peer) + "'s look: " + (p.body.empty() ? "-" : p.body) + "; portrait: " + (p.portrait.empty() ? "-" : p.portrait) + "; voice: " + (p.voice.empty() ? "-" : p.voice) + "\n";
         }
     }
     else {

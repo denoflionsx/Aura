@@ -98,6 +98,32 @@ std::vector<Color> framed(const ps2::PngImage& image)
     return out;
 }
 
+// The palette's places dealt out by the picture itself: the renderer knows a picture by its indices
+// alone, and two plain ones in different colours would have the same.
+void shuffle(BodyPortrait& p, const std::vector<uint32_t>& picture)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint32_t c : picture) {
+        h = (h ^ c) * 0x100000001b3ull;
+    }
+    std::array<uint8_t, 256> to;
+    for (int i = 0; i < 256; i++) {
+        to[i] = static_cast<uint8_t>(i);
+    }
+    for (int i = 255; i > 1; i--) { // (0 stays the see-through one)
+        h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9ull + 1;
+        std::swap(to[i], to[1 + (h >> 32) % i]);
+    }
+    std::vector<uint32_t> palette(256);
+    for (int i = 0; i < 256; i++) {
+        palette[to[i]] = p.palette[i];
+    }
+    p.palette = std::move(palette);
+    for (uint8_t& i : p.indices) {
+        i = to[i];
+    }
+}
+
 // At most 256 colours for these texels (median cut), 0 the see-through one.
 void quantize(const std::vector<uint32_t>& texels, BodyPortrait& p)
 {
@@ -167,6 +193,30 @@ void quantize(const std::vector<uint32_t>& texels, BodyPortrait& p)
     }
 }
 
+// The game's small copy of a large picture, and both in place.
+std::unique_ptr<BodyPortrait> finish(std::shared_ptr<std::vector<uint32_t>> large)
+{
+    const int size = kSize * kScale;
+    std::vector<uint32_t> small(static_cast<size_t>(kSize) * kSize);
+    for (int y = 0; y < kSize; y++) {
+        for (int x = 0; x < kSize; x++) {
+            Color sum;
+            for (int k = 0; k < kScale * kScale; k++) {
+                const uint32_t c = (*large)[static_cast<size_t>(y * kScale + k / kScale) * size + x * kScale + k % kScale];
+                const float a = static_cast<float>(c >> 24) * 255.0f / 128.0f;
+                add(sum, { (c & 0xFF) * a / 255.0f, ((c >> 8) & 0xFF) * a / 255.0f, ((c >> 16) & 0xFF) * a / 255.0f, a }, 1.0f / (kScale * kScale));
+            }
+            small[static_cast<size_t>(y) * kSize + x] = to_gs(sum);
+        }
+    }
+    auto p = std::make_unique<BodyPortrait>();
+    quantize(small, *p);
+    shuffle(*p, *large);
+    p->large = std::move(large);
+    gs::texrep::add_picture(gs::texdump::key(8, kSize, kSize, p->indices.data()), kSize, kSize, 8, kScale, p->large);
+    return p;
+}
+
 std::unique_ptr<BodyPortrait> read(const std::filesystem::path& file)
 {
     std::ifstream f(file, std::ios::binary);
@@ -180,28 +230,18 @@ std::unique_ptr<BodyPortrait> read(const std::filesystem::path& file)
     const std::vector<Color> picture = framed(image);
     const int size = kSize * kScale;
     auto large = std::make_shared<std::vector<uint32_t>>(picture.size());
-    std::vector<uint32_t> small(static_cast<size_t>(kSize) * kSize);
     for (int y = 0; y < size; y++) {
         for (int x = 0; x < size; x++) {
             (*large)[static_cast<size_t>(size - 1 - y) * size + x] = to_gs(picture[static_cast<size_t>(y) * size + x]);
         }
     }
-    for (int y = 0; y < kSize; y++) {
-        for (int x = 0; x < kSize; x++) {
-            Color sum;
-            for (int k = 0; k < kScale * kScale; k++) {
-                add(sum, picture[static_cast<size_t>(y * kScale + k / kScale) * size + x * kScale + k % kScale], 1.0f / (kScale * kScale));
-            }
-            small[static_cast<size_t>(kSize - 1 - y) * kSize + x] = to_gs(sum);
-        }
-    }
-    auto p = std::make_unique<BodyPortrait>();
-    quantize(small, *p);
-    p->large = std::move(large);
-    gs::texrep::add_picture(gs::texdump::key(8, kSize, kSize, p->indices.data()), kSize, kSize, 8, kScale, p->large);
     ps2_log("[bodies] portrait %s (%ux%u)", file.u8string().c_str(), image.Width, image.Height);
-    return p;
+    return finish(std::move(large));
 }
+
+// Where the frame's square is in the large picture (rows from the top).
+constexpr int kLeft = static_cast<int>((kCentreX - kRadius) * kScale), kUpper = static_cast<int>((kCentreY - kRadius) * kScale);
+static_assert(kPortraitShared == static_cast<int>(2 * kRadius * kScale));
 
 } // namespace
 
@@ -216,6 +256,45 @@ const BodyPortrait* mod_body_portrait(int i)
     }
     const auto file = mod_body_portrait_file(i);
     return (portraits[i] = file.empty() ? nullptr : read(file)).get();
+}
+
+std::vector<uint8_t> portrait_pixels(const BodyPortrait& p)
+{
+    const int size = kSize * kScale;
+    std::vector<uint8_t> out;
+    out.reserve(kPortraitBytes);
+    for (int y = 0; y < kPortraitShared; y++) {
+        for (int x = 0; x < kPortraitShared; x++) {
+            const uint32_t c = (*p.large)[static_cast<size_t>(size - 1 - kUpper - y) * size + kLeft + x];
+            for (int k = 0; k < 4; k++) {
+                out.push_back(static_cast<uint8_t>(c >> (8 * k)));
+            }
+        }
+    }
+    return out;
+}
+
+std::unique_ptr<BodyPortrait> portrait_from(const uint8_t* rgba)
+{
+    const int size = kSize * kScale;
+    auto large = std::make_shared<std::vector<uint32_t>>(static_cast<size_t>(size) * size);
+    const float middle = kPortraitShared / 2.0f, reach = middle + 1; // (a pixel more: the edge is soft)
+    for (int y = 0; y < kPortraitShared; y++) {
+        for (int x = 0; x < kPortraitShared; x++, rgba += 4) {
+            const float dx = x + 0.5f - middle, dy = y + 0.5f - middle;
+            if (dx * dx + dy * dy > reach * reach || kUpper + y < static_cast<int>(kTop * kScale) || !rgba[3]) {
+                continue;
+            }
+            (*large)[static_cast<size_t>(size - 1 - kUpper - y) * size + kLeft + x] =
+                rgba[0] | rgba[1] << 8 | rgba[2] << 16 | static_cast<uint32_t>(std::min<uint8_t>(rgba[3], 128)) << 24;
+        }
+    }
+    return finish(std::move(large));
+}
+
+void portrait_drop(const BodyPortrait& p)
+{
+    gs::texrep::remove_picture(gs::texdump::key(8, kSize, kSize, p.indices.data()));
 }
 
 } // namespace assets

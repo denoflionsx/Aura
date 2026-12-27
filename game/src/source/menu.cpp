@@ -177,6 +177,7 @@ static void ccThGtHackMenu(ccTscb* tsm);
 static const char* const* ccCheckMenuFaceName(int n);
 static const char* const* ccCheckMenuFaceNameParty(int num);
 void PC_BodyFace(ccSprite* face, int id); // port/game/body.cpp: a mod's body can have a portrait of its own
+int PC_BodyFaceChanged(ccSprite* face, int id); // ... another player's came in, changed or went
 static void ccThStrPartyDelete(void* t);
 // Static: the main image has a function of the same name
 static void ccThControllerMenu(ccTscb* tsm);
@@ -3710,6 +3711,14 @@ void ccMenuCtrl::Disp()
             font->MakeNum(0, n0, sp);
             font->MakePacketStr((char*)menuSlashStr, 0);
             font->MakeNum(0, n0, msp);
+            // (a party place's own id: for a player, id is the cast member whose body they have)
+            const int faceId = cnum < std::ssize(ccPartyManager.memberID) ? ccPartyManager.GetMemberID(cnum) : id;
+            if (PC_BodyFaceChanged(menuFace[cnum], faceId)) {
+                if (const char* const* tex = ccCheckMenuFaceName(faceId)) {
+                    menuFace[cnum]->SetTex(tex[0], tex[1], 1);
+                    PC_BodyFace(menuFace[cnum], faceId);
+                }
+            }
             menuFace[cnum]->SetColor((ulong)(fcol + fcol2));
             menuFace[cnum]->SetAlpha(a);
             menuFace[cnum]->SetPos(x, y);
