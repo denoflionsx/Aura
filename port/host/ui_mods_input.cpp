@@ -88,6 +88,7 @@ bool is_pair(uint16_t buttons)
     return buttons == kTriggers || buttons == kBumpers;
 }
 uint16_t sNavigationButtons;
+uint16_t sTabTaps; // (bumpers tapped for a live panel, for one poll)
 
 struct TriggerTap {
     uint16_t waiting, held;
@@ -351,6 +352,11 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
     if (menu) {
         pending &= kShoulders;
         return used | (sHeld & sets & kBumpers); // (they'd turn the window's tabs too)
+    }
+    // A live panel's tabs turn on a bumper's tap (Filter_Pad), as they do without shortcuts on it.
+    if (live_navigation()) {
+        sTabTaps = taps & kBumpers;
+        taps &= ~kBumpers;
     }
     if (taps) {
         Press_Buttons(wire_bits(taps));
@@ -710,6 +716,7 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
     }
     swallowed &= buttons;
     sNavigationButtons &= buttons;
+    sTabTaps = 0;
     const bool menu = menu_takes_pad();
     const bool active = !blocked && (menu || live_input());
     for (const auto& mod : mods_loaded()) {
@@ -749,7 +756,7 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
         if (down & cancel & ~swallowed & (physical | ~ps2::PAD_SELECT)) {
             queue_hotkey(*mod, "nav_cancel");
         }
-        sNavigationButtons |= down & controls & ~swallowed;
+        sNavigationButtons |= (down & controls & ~swallowed) | sTabTaps;
         swallowed |= buttons & (controls | ps2::PAD_START);
     }
     else {

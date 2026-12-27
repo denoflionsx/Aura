@@ -2305,6 +2305,33 @@ end)
         poll(0);
         check(presses == std::vector<unsigned>{ 4 }, "an unused bumper reaches the game after the double-tap interval");
         presses.clear();
+        sources = { { "tabs", { { "ui/tabs.lua", R"lua(
+local first = true
+on("hotkey", function(id) log(id) end)
+on("frame", function()
+  input.bind_pad("slot", "l1", "cross", "twice")
+  input.bind_pad("slot right", "r1", "cross", "twice right")
+  input.navigate()
+  if ui.begin_window("Tabs", { focus = first, auto_resize = true, no_saved = true }) then
+    local step = ui.category_step()
+    if step ~= 0 then log("step", step) end
+    ui.button("one")
+  end
+  ui.end_window()
+  first = false
+end)
+)lua" } } } };
+        request_reload();
+        run_frames(3);
+        poll(0);
+        poll(PAD_R1);
+        poll(0);
+        run_frames(25);
+        poll(0);
+        poll(0);
+        poll(0);
+        check(count_logged("tabs: step\t1") == 1 && presses.empty(), "a bumper of the shortcuts' still turns a live panel's tabs, tapped");
+        check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && logged("tabs: slot") && !logged("tabs: step\t-1"), "held, it's the shortcuts'");
         io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
         sources = {};
