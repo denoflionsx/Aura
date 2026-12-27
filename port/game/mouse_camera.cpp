@@ -3,6 +3,7 @@
 #include "source/ccSaveData.h"
 #include "system/system.h"
 #include <algorithm>
+#include <cmath>
 
 extern "C" void imoq_mouse_take(float* yaw, float* pitch, float* zoom);
 extern "C" int imoq_mouse_reset_take();
