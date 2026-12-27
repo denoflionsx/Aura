@@ -1077,13 +1077,16 @@ reach the game.
 ### Controller chords and live panels
 
 In `on("frame")`, call `input.bind_pad(id, modifier, button)` each frame the binding applies.
-Use `l2`, `r2`, `l2+r2`, `r2+l2`, `l1` or `r1` with a different button from `cross`, `circle`, `square`, `triangle`,
+Use `l2`, `r2`, `l2+r2`, `r2+l2`, `l1`, `r1`, `l1+r1` or `r1+l1` with a different button from `cross`, `circle`, `square`, `triangle`,
 `left`, `right`, `up`, `down`, `l1`, `r1`, `select` or `start`. Pressing that button with the modifier down
 fires `on("hotkey")` once and allows one action. `input.pad_held(button)` reports the controller
 state for highlighting. On-screen pad buttons also support chords and use PlayStation prompts.
 Browsers report standard gamepads as `other`.
 
-Both triggers take priority over single triggers. Bind both orders for the same button to distinguish
+With `l1`, `r1` or both held, the button can also be `l2` or `r2`. An Aura without the `l1+r1` pairs
+raises an error for them: check with `pcall(input.pad_held, "l1+r1")`.
+
+`l1` and `r1` work as the triggers do in what follows. Both triggers take priority over single triggers. Bind both orders for the same button to distinguish
 which trigger came first. A lone `l2+r2` binding accepts either order. Simultaneous presses start on
 the left. `input.pad_held("r2+l2")` and `input.pad_held("l2+r2")` always check order. Releasing
 one trigger makes the other the new first trigger. The HUD editor suspends chords and held states.

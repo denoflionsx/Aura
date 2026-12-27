@@ -4,6 +4,8 @@
 -- held, picks another four sets (bind_pad's double_id). The two large sets are L2's and R2's, the two
 -- small ones over them those both triggers pick; the set held comes to the front on its first
 -- trigger's side, lit, with its slots' names over the bar.
+-- settings.pad_hold: 1 as above, 2 with L1 and R1 held in L2's and R2's place, 3 with a set on each of
+-- L2, R2, L1 and R1 (the small sets are L1's and R1's).
 -- The slots are the character's: savedata.pad[1..64], eight a set. The first time they're filled with
 -- the ten slots of the other bar and what else Kite can use.
 -- Also with a trigger: L2+Start the Character window, R2+L1 the next ally, L2+R1 the next enemy,
@@ -15,22 +17,39 @@
 -- input.navigate, input.target, input.auto_attack, savedata, on("hotkey").
 
 local BUTTONS = { "left", "up", "right", "down", "square", "triangle", "circle", "cross" }
-local TRIGGERS = { "l2", "r2", "l2+r2", "r2+l2" }
-local PROMPTS = { { "l2" }, { "r2" }, { "l2", "then", "r2" }, { "r2", "then", "l2" } }
-for g = 1, 4 do PROMPTS[g + 4] = { PROMPTS[g][1], "then", table.unpack(PROMPTS[g]) } end
+local HOLD = {} -- by settings.pad_hold: what's held for each set, its pictures, and what else they do
+for i, h in ipairs({ { "l2", "r2", "l1", "r1" }, { "l1", "r1", "l2", "r2" }, { "l2", "r2", "l1", "r1" } }) do
+  local l, r, l3, r3 = table.unpack(h)
+  local t = { l = l, r = r, four = i == 3, character = { l, "start" }, attack = { r, "start" } }
+  if t.four then
+    t.sets, t.prompts = h, { { l }, { r }, { l3 }, { r3 } }
+    t.enemy, t.ally = { r3, "start" }, { l3, "start" }
+  else
+    t.sets, t.prompts = { l, r, l .. "+" .. r, r .. "+" .. l }, { { l }, { r }, { l, "then", r }, { r, "then", l } }
+    t.enemy, t.ally = { l, r3 }, { r, l3 }
+  end
+  for g = 1, 4 do t.prompts[g + 4] = { t.prompts[g][1], "then", table.unpack(t.prompts[g]) } end
+  HOLD[i] = t
+end
 local PLACES = { { 0, 1 }, { 1, 0 }, { 2, 1 }, { 1, 2 } } -- a diamond's left, up, right, down
 local TITLE = "Obsidian: controller bar"
 
 local assigning -- what the picker is putting on a slot: { kind, id, category, name, icon, clear, twice }
 
 O.pad_can = input.bind_pad ~= nil and input.use_skill ~= nil
+O.pad_hold_can = O.pad_can and pcall(input.pad_held, "l1+r1") -- (an older Aura has only the triggers' pair)
+
+function O.pad_hold() return HOLD[O.pad_hold_can and settings.pad_hold] or HOLD[1] end
 
 -- The set the triggers held pick (1-8), or nil.
 local function held_set()
   if not O.pad_can then return nil end
-  for g = 4, 1, -1 do
-    if input.pad_held(TRIGGERS[g]) then
-      return settings.pad_double and input.pad_held(TRIGGERS[g], true) and g + 4 or g
+  local h = O.pad_hold()
+  local sets = h.sets
+  for k = 1, 4 do
+    local g = h.four and k or 5 - k -- (both triggers before one; else as they're bound below)
+    if input.pad_held(sets[g]) then
+      return settings.pad_double and input.pad_held(sets[g], true) and g + 4 or g
     end
   end
 end
@@ -158,7 +177,7 @@ function O.assign_page(w)
       local px, py = ui.cursor_screen_pos()
       dl:rect_filled(px, py, px + cw, py + ch, held == g and O.alpha(settings.accent, 0.14) or 0x50000000)
       if held == g then dl:rect(px, py, px + cw, py + ch, settings.accent, 0, 1) end
-      local gw = O.pad_glyphs(dl, px + 8 * s, py + 7 * s, 16 * s, PROMPTS[g])
+      local gw = O.pad_glyphs(dl, px + 8 * s, py + 7 * s, 16 * s, O.pad_hold().prompts[g])
       O.text(dl, px + 14 * s + gw, py + 7 * s, O.C.dim, held == g and "now its button" or "and a button", 13)
       local size, step = 38 * s, 41 * s
       local dw = 6 * step + GAP * s
@@ -169,7 +188,7 @@ function O.assign_page(w)
       end)
     end
     ui.set_cursor_pos(x, y + 2 * ch + 18 * s)
-    ui.text_colored(O.C.dim, a.there and "On this one now: " .. a.there or "Hold the triggers shown and press the button it should be on, or pick a slot.")
+    ui.text_colored(O.C.dim, a.there and "On this one now: " .. a.there or "Hold the buttons shown and press the button it should be on, or pick a slot.")
   else
     local size = math.min(56 * s, (w - 9 * 5 * s) / 10)
     for i = 1, 10 do
@@ -231,8 +250,8 @@ local function pad_window()
       end
       -- Its triggers, between its two upper buttons (a small one's over it).
       local h = 13 * s
-      local gw = O.pad_glyphs(dl, 0, -99, h, PROMPTS[g], 0)
-      O.pad_glyphs(dl, wx + sx + (sw - gw) / 2, wy + sy + (strength and -14 or 3) * s, h, PROMPTS[g], fade)
+      local gw = O.pad_glyphs(dl, 0, -99, h, O.pad_hold().prompts[g], 0)
+      O.pad_glyphs(dl, wx + sx + (sw - gw) / 2, wy + sy + (strength and -14 or 3) * s, h, O.pad_hold().prompts[g], fade)
       diamonds(g, sx, sy, size, step, function(i, sz, n)
         local gx, gy = ui.cursor_screen_pos()
         O.slots.live_slot(i, sz, active, fade, g == held and input.pad_held(BUTTONS[n]))
@@ -312,20 +331,21 @@ on("frame", function()
   if assigning and not (O.open.character or m and m.id == "personal") then assigning = nil end
   if not settings.hotbar or settings.pad_bar == 3 or ui.layout_mode() and not O.pad_bar_up() then return end
   if not ui.layout_mode() and (not m or assigning) then
+    local h = O.pad_hold()
     if assigning or game.actions and game.actions.active then
       for g = 1, 4 do
         for n = 1, 8 do
           local i = (g - 1) * 8 + n
-          input.bind_pad("pad" .. i, TRIGGERS[g], BUTTONS[n], settings.pad_double and "pad" .. (i + 32) or nil, settings.pad_double_ms)
+          input.bind_pad("pad" .. i, h.sets[g], BUTTONS[n], settings.pad_double and "pad" .. (i + 32) or nil, settings.pad_double_ms)
         end
       end
     end
     if not assigning then
-      input.bind_pad("pad_character", "l2", "start")
-      input.bind_pad("pad_ally", "r2", "l1")
-      input.bind_pad("pad_enemy", "l2", "r1")
-      if game.auto_attack then input.bind_pad("pad_attack", "r2", "start") end
-      local trigger = settings.pad_view == 2 and O.pad_view_free()
+      input.bind_pad("pad_character", table.unpack(h.character))
+      input.bind_pad("pad_ally", table.unpack(h.ally))
+      input.bind_pad("pad_enemy", table.unpack(h.enemy))
+      if game.auto_attack then input.bind_pad("pad_attack", table.unpack(h.attack)) end
+      local trigger = settings.pad_view == 2 and h.l == "l2" and O.pad_view_free()
       if trigger then
         input.bind_pad("pad_nothing", trigger)
         input.bind_pad("pad_view", "r3")

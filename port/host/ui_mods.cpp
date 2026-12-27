@@ -2323,6 +2323,38 @@ end)
         poll(PAD_L2 | PAD_CROSS);
         poll(0);
         check(count_logged("double: left") == 2 && count_logged("double: camera") == 1, "input capture cancels a pending tap");
+        sources = { { "bumpers", { { "ui/bumpers.lua", R"lua(
+on("hotkey", function(id) log(id) end)
+on("frame", function()
+  input.bind_pad("left", "l1", "cross", "twice left")
+  input.bind_pad("right", "r1", "cross", "twice right")
+  input.bind_pad("both", "l1+r1", "cross", "twice both")
+  input.bind_pad("reverse", "r1+l1", "cross", "twice reverse")
+  input.bind_pad("ally", "r1", "l2")
+  if input.pad_held("r1+l1") then log("right first") end
+  if input.pad_held("l1", true) then log("held twice") end
+  log("refused", not pcall(input.bind_pad, "x", "l2", "r2"))
+end)
+)lua" } } } };
+        request_reload();
+        run_frames(2);
+        presses.clear();
+        check(logged("bumpers: refused\ttrue"), "a trigger can't be another trigger's button");
+        check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && count_logged("bumpers: left") == 1 && presses.empty(), "a held bumper picks a set");
+        check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_R1) && !poll(PAD_L1 | PAD_R1 | PAD_CROSS) && !poll(0) && count_logged("bumpers: both") == 1
+            && !logged("bumpers: right first") && presses.empty(), "both bumpers pick another set");
+        check(!poll(PAD_R1) && !poll(PAD_R1 | PAD_L1) && !poll(PAD_R1 | PAD_L1 | PAD_CROSS) && !poll(0) && logged("bumpers: right first")
+            && count_logged("bumpers: reverse") == 1 && count_logged("bumpers: both") == 1 && presses.empty(), "the bumpers' order matters");
+        check(!poll(PAD_L1) && !poll(0) && !poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && logged("bumpers: held twice")
+            && count_logged("bumpers: twice left") == 1 && presses.empty(), "a bumper tapped, then held picks its second set");
+        check(poll(PAD_L2) == PAD_L2 && poll(PAD_L2 | PAD_CROSS) == (PAD_L2 | PAD_CROSS) && !poll(0), "the triggers stay the game's");
+        check(!poll(PAD_R1) && !poll(PAD_R1 | PAD_L2) && !poll(0) && logged("bumpers: ally") && presses.empty(), "a trigger is a held bumper's button");
+        poll(PAD_L1);
+        poll(0);
+        run_frames(25);
+        poll(0);
+        check(presses == std::vector<unsigned>{ 4 }, "an unused bumper reaches the game after the double-tap interval");
+        presses.clear();
         io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
         sources = {};

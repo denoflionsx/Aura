@@ -1,7 +1,7 @@
 {
   "name": "Obsidian",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "needs": 6,
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "Open Aura Settings from the Character window. Hold L2, R2 or both for the controller bar. Requires Aura mod level 6 on the online branch."
+  "notes": "Open Aura Settings from the Character window. Hold L2, R2 or both for the controller bar, or L1 and R1, or all four (Settings, Controller). Requires Aura mod level 6 on the online branch."
 }
