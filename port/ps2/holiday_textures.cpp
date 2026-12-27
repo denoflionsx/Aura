@@ -212,8 +212,84 @@ public:
         return sum;
     }
 
+    // One size of it alone, n cells across (a power of two): what a larger texture has room for.
+    static float cells(float x, float y, int n)
+    {
+        const float gx = x * static_cast<float>(n) / 256.0f, gy = y * static_cast<float>(n) / 256.0f;
+        const float fx = std::floor(gx), fy = std::floor(gy);
+        const int x0 = static_cast<int>(fx) & (n - 1), y0 = static_cast<int>(fy) & (n - 1), x1 = (x0 + 1) & (n - 1), y1 = (y0 + 1) & (n - 1);
+        float u = gx - fx, v = gy - fy;
+        u *= u * (3 - 2 * u);
+        v *= v * (3 - 2 * v);
+        const float a = cell(x0, y0) + (cell(x1, y0) - cell(x0, y0)) * u, b = cell(x0, y1) + (cell(x1, y1) - cell(x0, y1)) * u;
+        return a + (b - a) * v;
+    }
+
 private:
+    static float cell(int x, int y)
+    {
+        uint32_t v = static_cast<uint32_t>(x) * 0x8da6b343u ^ static_cast<uint32_t>(y) * 0xd8163841u;
+        v = (v ^ v >> 15) * 0x2c1b3c6du;
+        v = (v ^ v >> 12) * 0x297a2d39u;
+        return static_cast<float>((v ^ v >> 15) >> 8) / 16777216.0f;
+    }
+
     std::array<std::vector<float>, 5> m_grid;
+};
+
+// Snow close to, for a texture pack's larger textures: where its soft edges break into clumps and
+// specks, and its drifts, grain and crystals. One picture, kSize across for 256 texels, that every
+// texture's snow takes; its edges meet, as Noise's do.
+class FineSnow {
+public:
+    FineSnow()
+        : m_texels(static_cast<size_t>(kSize) * kSize)
+    {
+        const Noise noise;
+        // (half of it slantwise, or its cells would show as a weave)
+        auto turned = [](float x, float y, int n) { return 0.5f + 0.7f * (Noise::cells(x, y, n) + Noise::cells(x + y + 9.0f, y - x, n) - 1.0f); };
+        // Low drifts across the wind, which blows a little down the picture.
+        std::vector<float> height(m_texels.size());
+        for (int y = 0; y < kSize; y++) {
+            for (int x = 0; x < kSize; x++) {
+                const float tx = static_cast<float>(x) * kTexel, ty = static_cast<float>(y) * kTexel;
+                height[static_cast<size_t>(y) * kSize + x] = noise.at(tx + ty, ty * 3.0f - tx) * 2.6f + turned(tx, ty, 64) * 0.22f;
+            }
+        }
+        for (int y = 0; y < kSize; y++) {
+            for (int x = 0; x < kSize; x++) {
+                const float tx = static_cast<float>(x) * kTexel, ty = static_cast<float>(y) * kTexel;
+                auto at = [&](int dx, int dy) { return height[static_cast<size_t>((y + dy) & (kSize - 1)) * kSize + ((x + dx) & (kSize - 1))]; };
+                const float crumb = turned(tx, ty, 256), grain = Noise::cells(tx, ty, 1024);
+                // Lit from the upper left.
+                float light = std::clamp((at(5, 5) - at(-5, -5)) * 42.0f, -15.0f, 9.0f) + 9.0f * (crumb - 0.5f) + 8.0f * (grain - 0.5f);
+                if (grain > 0.985f) { // a crystal catching the light
+                    light += 16.0f;
+                }
+                const float edge = 0.7f * (turned(tx, ty, 32) - 0.5f) + 0.5f * (turned(tx, ty, 128) - 0.5f) + 0.3f * (crumb - 0.5f);
+                m_texels[static_cast<size_t>(y) * kSize + x] = { static_cast<int8_t>(std::clamp(edge * 120.0f, -127.0f, 127.0f)), static_cast<int8_t>(std::clamp(light * 3.0f, -127.0f, 127.0f)) };
+            }
+        }
+    }
+    // `amount` of snow at (x, y) of 256 x 256 texels, over ground as light as `under` (0 to 1), and
+    // how much lighter or darker, in colour steps, it is there.
+    float at(float x, float y, float amount, float under, float& light) const
+    {
+        const int px = static_cast<int>(std::lround(x / kTexel)) & (kSize - 1), py = static_cast<int>(std::lround(y / kTexel)) & (kSize - 1);
+        const Texel& t = m_texels[static_cast<size_t>(py) * kSize + px];
+        light = static_cast<float>(t.light) / 3.0f;
+        // (it stays longest between what stands out)
+        const float level = 0.5f + static_cast<float>(t.edge) / 120.0f + 0.25f * (under - 0.5f);
+        return 0.3f * amount + 0.7f * clamp01((amount - level) * 5.0f + 0.5f) * std::min(1.0f, 0.75f + 0.5f * amount);
+    }
+
+private:
+    static constexpr int kSize = 1024;
+    static constexpr float kTexel = 256.0f / kSize;
+    struct Texel {
+        int8_t edge, light;
+    };
+    std::vector<Texel> m_texels;
 };
 
 float channel(uint32_t c, int k)
@@ -486,6 +562,12 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
             default:
                 snow = near.of(ledge);
                 break;
+            }
+            if (s > 2 && snow > 0.02f && p->surface != Surface::Junk) {
+                static const FineSnow fine;
+                float shade;
+                snow = fine.at(x * 256.0f / static_cast<float>(w), y * 256.0f / static_cast<float>(h), snow, l / 255.0f, shade);
+                tint += shade - 4.0f; // (room for its lights)
             }
             if (crisis) { // the same snow, turned as the town is, burnt through where the town is
                 snow *= 1.0f - near.of(burn);
