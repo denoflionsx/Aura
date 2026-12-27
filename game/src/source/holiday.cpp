@@ -25,6 +25,9 @@ bool PC_HolidaySet(void* out, unsigned int* size, bool crisis); // port/ps2/holi
 bool PC_HolidayHat(void* out, unsigned int* size, int hat); // a hat's (HOLIDAY_HAT::Wearer)
 bool PC_HolidayPaints(); // port/ps2/holiday_textures.cpp: the town's textures are in season too
 
+void PC_Capture_Surfaces(const ccModel& model, const ccDrawModelParam& parameters); // port/game/lighting.cpp
+extern bool PC_CaptureSurfaces;
+
 namespace {
 
 struct Place {
@@ -273,7 +276,7 @@ struct DecorDrawScratch {
     ccDrawModelParam param;
 };
 
-void DrawAt(ccModel* model, DecorDrawScratch* s, float transparency = 1.0f)
+void SetParam(DecorDrawScratch* s, float transparency = 1.0f)
 {
     s->param.modifier = 0;
     s->param.local_world = (float (*)[4][4])s->local_world;
@@ -283,6 +286,11 @@ void DrawAt(ccModel* model, DecorDrawScratch* s, float transparency = 1.0f)
     s->param.transparency = transparency;
     s->param.tex1 = *(ulong*)&s->param.env->tex1;
     s->param.prim = 0x2C;
+}
+
+void DrawAt(ccModel* model, DecorDrawScratch* s, float transparency = 1.0f)
+{
+    SetParam(s, transparency);
     model->Draw(&s->param);
 }
 
@@ -465,20 +473,31 @@ void HOLIDAY::Draw()
     }
 
     for (Decor& d : impl->decor) {
-        float x = cam[0] - d.matrix[3][0], y = cam[1] - d.matrix[3][1];
-        if (x * x + y * y > kDrawDistance * kDrawDistance) {
-            continue;
-        }
+        const float x = cam[0] - d.matrix[3][0], y = cam[1] - d.matrix[3][1];
+        const bool far = x * x + y * y > kDrawDistance * kDrawDistance;
+        const bool torn = impl->tear > 0.0f && &d == &impl->decor[impl->torn];
         DecorDrawScratch* s = static_cast<DecorDrawScratch*>(ccSpadAlloc(sizeof(DecorDrawScratch)));
         sceVu0CopyMatrix(s->local_world, d.matrix);
-        if (impl->tear > 0.0f && &d == &impl->decor[impl->torn]) { // sheared aside
+        if (far || torn) {
+            // The town's light is worked out again whenever what stands in it changes: one too far
+            // to draw, or out of its place for a moment, counts as standing there.
+            SetParam(s);
+            PC_Capture_Surfaces(*d.model, s->param);
+        }
+        if (far) {
+            ccSpadFree(s);
+            continue;
+        }
+        if (torn) { // sheared aside
             for (int k = 0; k < 3; k++) {
                 s->local_world[3][k] += impl->off[k] * 0.5f;
             }
             s->local_world[2][0] += impl->off[0] / 90.0f;
             s->local_world[2][1] += impl->off[1] / 90.0f;
         }
+        PC_CaptureSurfaces = !torn;
         DrawAt(d.model, s);
+        PC_CaptureSurfaces = true;
         ccSpadFree(s);
     }
 

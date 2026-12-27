@@ -17,6 +17,10 @@ bool paints(uint64_t key, uint32_t w, uint32_t h, uint32_t bits);
 // at *scale) or, null, over the texture itself (idx, palette), enlarged (*scale is set).
 std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* palette, const std::vector<uint32_t>* over, int* scale);
 
+// The mean colour of the season's version of a game texture in memory (idx, and its palette as the
+// GS has it stored), for lighting that goes by a texture's colours; 0 if the season leaves it as it is.
+uint32_t painted_mean(uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* stored_palette);
+
 // A decoration's own full-size texture, a PNG (upright; the decorations' file holds a small one of
 // this key). False for any other texture.
 bool prop_png(uint64_t key, std::vector<uint8_t>* png);

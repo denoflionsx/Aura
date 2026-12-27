@@ -1,4 +1,5 @@
 #include "../ps2/cdvd.h"
+#include "../ps2/holiday_textures.h"
 #include "../ps2/memory.h"
 #include "../render/color.h"
 #include "../render/draw_flags.h"
@@ -522,10 +523,47 @@ static bool Tag_Actor(const ccModel& model)
     return true;
 }
 
-static const auto* Palette_Data(const ccModel& model, const ccMmat& part)
+// A town texture's mean colour as the holidays' season paints it, or 0: it isn't painted.
+static unsigned int Season_Color(const ccMmat& part)
 {
-    const auto* palette = (model.type & 0x400) ? nullptr : part.material->tex.clutChunk;
-    return palette && palette->cpsm == SCE_GS_PSMCT32 ? palette->bltData : nullptr;
+    const auto* texture = part.material ? part.material->tex.texChunk : nullptr;
+    const auto* palette = part.material ? part.material->tex.clutChunk : nullptr;
+    if (!texture || !texture->index || std::strncmp(texture->index->name, "TEX_sr", 6) != 0 || texture->psm != SCE_GS_PSMT8 || !texture->bltData ||
+        !palette || palette->cpsm != SCE_GS_PSMCT32 || !palette->bltData || palette->bltData->dataSize < 64) {
+        return 0;
+    }
+    const unsigned int width = texture->w;
+    const unsigned int height = texture->h;
+    if (!width || !height || width * height > texture->bltData->dataSize * 16u) {
+        return 0;
+    }
+    return gs::holiday::painted_mean(width, height, reinterpret_cast<const unsigned char*>(texture->bltData->dataAdrs),
+        reinterpret_cast<const unsigned int*>(palette->bltData->dataAdrs));
+}
+
+struct SurfacePalette {
+    const unsigned int* Colors = nullptr;
+    unsigned int Count = 0;
+    unsigned int Season = 0;
+};
+
+// The colours a surface's light goes by: its palette's or, painted for the season, that one colour.
+static void Read_Palette(SurfacePalette& palette, const ccModel& model, const ccMmat& part)
+{
+    if (model.type & 0x400) {
+        return;
+    }
+    palette.Season = Season_Color(part);
+    if (palette.Season) {
+        palette.Colors = &palette.Season;
+        palette.Count = 1;
+        return;
+    }
+    const auto* chunk = part.material->tex.clutChunk;
+    if (chunk && chunk->cpsm == SCE_GS_PSMCT32 && chunk->bltData) {
+        palette.Colors = reinterpret_cast<const unsigned int*>(chunk->bltData->dataAdrs);
+        palette.Count = chunk->bltData->dataSize * 4;
+    }
 }
 
 static void Sample_Sky_Model(const ccModel& model, const sceVu0FMATRIX world)
@@ -537,15 +575,16 @@ static void Sample_Sky_Model(const ccModel& model, const sceVu0FMATRIX world)
         }
         PC_VkLightMeshTag(&part, MeshFlag::Sky, -1);
         PC_VkLightBackdrop(&part);
-        const auto* data = Palette_Data(model, part);
+        SurfacePalette palette;
+        Read_Palette(palette, model, part);
         PC_VkLightSkySample(
             world,
             model.vertexScale,
             reinterpret_cast<const short*>(part.vertexData),
             reinterpret_cast<const unsigned char*>(part.colorData),
             part.vertexNum,
-            data ? reinterpret_cast<const unsigned int*>(data->dataAdrs) : nullptr,
-            data ? data->dataSize * 4 : 0
+            palette.Colors,
+            palette.Count
         );
     }
 }
@@ -683,9 +722,10 @@ static void Capture_Model(const ccModel& model, const sceVu0FMATRIX world, float
         if (!baked_field && part.material->transparency * transparency < 0.95f) {
             continue;
         }
-        const auto* data = Palette_Data(model, part);
+        SurfacePalette palette;
+        Read_Palette(palette, model, part);
         PcVkGround ground[2] {};
-        if (grass) {
+        if (grass && !palette.Season) { // (nothing grows through a holiday's snow)
             ground[0] = Grass_Texture(part, -1, tree, spring);
             if (plants && plants != &part && ground[0].Pixels) {
                 ground[0].PlantVertices = reinterpret_cast<const short*>(plants->vertexData);
@@ -706,8 +746,8 @@ static void Capture_Model(const ccModel& model, const sceVu0FMATRIX world, float
             reinterpret_cast<const signed char*>(part.normalData),
             reinterpret_cast<const unsigned char*>(part.colorData),
             part.vertexNum,
-            data ? reinterpret_cast<const unsigned int*>(data->dataAdrs) : nullptr,
-            data ? data->dataSize * 4 : 0,
+            palette.Colors,
+            palette.Count,
             ground[0].Pixels ? ground : nullptr
         );
     }
@@ -875,8 +915,14 @@ static bool Unlit_Prop(const ccModel& model)
         || ChunkLabel(texture->name).Contains({ "xddhib", "smork", "smok", "kemuri" }));
 }
 
+// holiday.cpp: off while it draws a decoration out of its place, whose surfaces are captured in it.
+bool PC_CaptureSurfaces = true;
+
 void PC_Capture_Surfaces(const ccModel& model, const ccDrawModelParam& parameters)
 {
+    if (!PC_CaptureSurfaces) {
+        return;
+    }
     const bool modern = PC_VkLighting(parameters.env != cc3d);
     if (parameters.transparency > 0.0f && parameters.transparency < 1.0f && Field_Prop(parameters)) {
         Tag_Model_Parts(model, MeshFlag::FadingProp);

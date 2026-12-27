@@ -11,11 +11,15 @@
 #include "ps2/holiday_textures.h"
 
 #include "include/pc_holiday.h"
+#include "ps2/memory.h"
+#include "ps2/tex_dump.h"
 #include "render/scene_capture.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <unordered_map>
 
 #include "ps2/holiday_props.inc" // (tools/make_holiday_set.py)
 
@@ -495,6 +499,64 @@ std::shared_ptr<std::vector<uint32_t>> paint(uint64_t key, uint32_t w, uint32_t 
     }
     *scale = s;
     return out;
+}
+
+uint32_t painted_mean(uint32_t w, uint32_t h, const uint8_t* idx, const uint32_t* stored_palette)
+{
+    if (!idx || !stored_palette || !may_paint_size(w, h, 8)) {
+        return 0;
+    }
+    ps2::HostAllocScope host;
+    // Asked for every surface, every frame: known by its address, as long as a few of its texels and
+    // its colours are the same (another town's can take its place).
+    struct Known {
+        uint64_t check;
+        uint32_t mean;
+    };
+    static std::unordered_map<const uint8_t*, Known> known;
+    const size_t texels = static_cast<size_t>(w) * h;
+    uint64_t check = static_cast<uint64_t>(w) << 32 | h;
+    auto mix = [&check](const void* at) {
+        uint64_t v;
+        std::memcpy(&v, at, sizeof v);
+        check = (check ^ v) * 0x100000001b3ull;
+        check ^= check >> 29;
+    };
+    for (size_t i = 0; i < 64; i++) {
+        mix(idx + texels / 64 * i);
+        mix(stored_palette + i * 4);
+    }
+    auto [entry, first] = known.try_emplace(idx);
+    if (!first && entry->second.check == check) {
+        return entry->second.mean;
+    }
+    entry->second = { check, 0 };
+    const uint64_t key = texdump::key(8, w, h, idx);
+    if (!find(key, w, h)) {
+        return 0;
+    }
+    uint32_t palette[256];
+    for (uint32_t i = 0; i < 256; i++) { // (stored in CSM1's order)
+        palette[i] = stored_palette[(i & 0xE7) | (i & 8) << 1 | (i & 16) >> 1];
+    }
+    std::vector<uint32_t> own(texels);
+    for (size_t i = 0; i < texels; i++) {
+        own[i] = palette[idx[i]];
+    }
+    int scale = 1;
+    const auto painted = paint(key, w, h, idx, palette, &own, &scale);
+    uint64_t sum[3] {}, weight = 0;
+    for (const uint32_t c : *painted) {
+        const uint32_t alpha = c >> 24;
+        weight += alpha;
+        for (int k = 0; k < 3; k++) {
+            sum[k] += static_cast<uint64_t>(alpha) * (c >> (8 * k) & 0xFFu);
+        }
+    }
+    if (weight) {
+        entry->second.mean = static_cast<uint32_t>(sum[0] / weight) | static_cast<uint32_t>(sum[1] / weight) << 8 | static_cast<uint32_t>(sum[2] / weight) << 16 | 0x80000000u;
+    }
+    return entry->second.mean;
 }
 
 } // namespace gs::holiday
