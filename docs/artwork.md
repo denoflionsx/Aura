@@ -30,6 +30,6 @@ python3 tools/artwork_packs.py SOURCES OUT --base BASE.ZIP
 - The build stops if a file would change anything but looks, such as a movement or a hit box.
 - `--url URL` is for parts hosted somewhere other than beside `index.json`.
 
-The game reads `https://dothack.online/packs/index.json`. Host the parts before the list, and keep the old parts until the new list is up. The server has to support continuing a download (HTTP `Range`). Artwork and game data stay out of this repository.
+The game reads `https://dothack.online/packs/index.json`. Put everything from `OUT` in the website's `packs` folder: the zips first, `index.json` last. Every zip has its checksum in its name, so an update's files sit beside the old ones; delete the old ones a few days later. `tools/deploy.py` leaves the folder alone. The server has to support continuing a download (HTTP `Range`), as nginx does. Artwork and game data stay out of this repository.
 
 `"for"` in the list names languages (`french`) or disc regions (`disc:korean`). Without it, a part is for everyone. A pack with a `format` above the game's asks for a newer Aura.

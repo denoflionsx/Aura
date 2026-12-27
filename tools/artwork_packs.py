@@ -108,7 +108,10 @@ def write_part(job):
     with open(out, "rb") as f:
         while block := f.read(1 << 22):
             h.update(block)
-    return out.name, out.stat().st_size, h.hexdigest()
+    # (the checksum in the name: an update's never replaces one that's still being downloaded)
+    size, digest = out.stat().st_size, h.hexdigest()
+    out.rename(out.with_name(f"{out.stem}.{digest[:8]}.zip"))
+    return out.name, size, digest
 
 
 def main():
@@ -166,8 +169,6 @@ def main():
                 part = {"file": name, "order": s["order"]}
                 if "for" in s:
                     part["for"] = s["for"]
-                if a.url:
-                    part["url"] = a.url.rstrip("/") + "/" + name
                 entry["parts"].append(part)
         if entry["parts"]:
             index.append(entry)
@@ -180,6 +181,7 @@ def main():
         total = 0
         for part in entry["parts"]:
             part["size"], part["sha256"] = made[part["file"]]
+            part["url"] = (a.url.rstrip("/") + "/" if a.url else "") + f"{part['file'][:-4]}.{part['sha256'][:8]}.zip"
             total += part["size"]
             if part["size"] > MOST:
                 sys.exit(f"{part['file']} is too big ({part['size'] / 1e6:.0f} MB): raise its source's \"split\" in {PLAN.name}")

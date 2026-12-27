@@ -183,8 +183,8 @@ std::string read_text(const fs::path& file)
 // A part's address: beside the list, or https of its own.
 std::string address(const std::string& list_url, const std::string& url, const std::string& file)
 {
-    if (url.empty()) {
-        return list_url.substr(0, list_url.rfind('/') + 1) + file;
+    if (url.empty() || plain_name(url, 100)) {
+        return list_url.substr(0, list_url.rfind('/') + 1) + (url.empty() ? file : url);
     }
     return url.rfind("https://", 0) == 0 ? url : std::string();
 }
@@ -800,10 +800,10 @@ int selftest()
         return std::string("{\"id\":\"") + id + "\",\"name\":\"A pack\",\"about\":\"What it is\"" + more + ",\"parts\":[" + parts + "]}";
     };
     std::vector<Entry> got;
-    const std::string text = "{\"packs\":[" + pack("good", part("a.zip", "") + "," + part("b.zip", ",\"url\":\"https://other.example/b.zip\",\"for\":[\"disc:korean\"]")) + "," + pack("../up", part("a.zip", "")) + ","
+    const std::string text = "{\"packs\":[" + pack("good", part("a.zip", ",\"url\":\"a.12345678.zip\"") + "," + part("b.zip", ",\"url\":\"https://other.example/b.zip\",\"for\":[\"disc:korean\"]")) + "," + pack("../up", part("a.zip", "")) + ","
         + pack("away", part("../a.zip", "")) + "," + pack("plain", part("a.zip", ",\"url\":\"http://other.example/a.zip\"")) + "," + pack("later", "", ",\"format\":99") + "]}";
     check(read_list(text, "https://site.example/packs/index.json", &got) && got.size() == 2 && got[0].id == "good" && got[1].too_new, "the list: only whole packs with plain names and https");
-    check(got.size() == 2 && got[0].parts[0].url == "https://site.example/packs/a.zip" && got[0].parts[1].url == "https://other.example/b.zip", "a part's address: beside the list, or its own");
+    check(got.size() == 2 && got[0].parts[0].url == "https://site.example/packs/a.12345678.zip" && got[0].parts[1].url == "https://other.example/b.zip", "a part's address: beside the list, or its own");
     check(!read_list("{", "https://x/", &got) && !read_list("{}", "https://x/", &got), "a list that isn't one");
     Part p;
     check(fits(p, "english", "english"), "parts for every game");
