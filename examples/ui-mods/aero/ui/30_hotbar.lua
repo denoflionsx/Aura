@@ -712,9 +712,29 @@ local function bar_size(bar)
   return count, width, height, bar_scale(A.bar_titles[bar], width, height)
 end
 
-local bar_space = 0
+local function bar_layout(compact)
+  local pad = A.bar_pad()
+  local keyboard = not pad or settings.bar_layout == 4
+  local height = compact and compact_height or 256
+  local size = pad and bar_scale(pad_title, 594, height) or 0
+  local stack = height * size
+  if keyboard then
+    for bar in ipairs(A.bar_titles) do
+      if settings.bar_visible[bar] then
+        local count, _, bar_height, s = bar_size(bar)
+        if count > 3 then stack = stack + bar_height * s end
+      end
+    end
+  end
+  local scale = math.min(1, game.screen.h * (compact and 1 / 3 or 0.98) / math.max(stack, 1))
+  return pad, keyboard, height, size, scale, stack * scale
+end
+
+-- The height the bars take below the Personal menu, the same on the frame it opens.
 function A.bar_space()
-  return math.min(bar_space, game.screen.h / 3)
+  if pending then return 0 end
+  local _, _, _, _, _, space = bar_layout(true)
+  return math.min(space, game.screen.h / 3)
 end
 
 local function keyboard_bars(x, bottom, scale)
@@ -740,7 +760,6 @@ end
 
 on("frame", function()
   A.action_top, A.action_right = nil, nil
-  bar_space = 0
   local editing = ui.layout_mode()
   local m = menu.current()
   local personal = m and m.id == "personal" and (m.page == "main" or m.page == "key_items") and settings.hub
@@ -784,26 +803,8 @@ on("frame", function()
     return
   end
   if pending or m and (not personal or not A.replaced.personal) then return end
-  local pad = A.bar_pad()
-  local keyboard = not pad or settings.bar_layout == 4
   local x, bottom = A.at(0.5, 0.988)
-  local compact = m or A.open.hub
-  local height = compact and compact_height or 256
-  local size = pad and bar_scale(pad_title, 594, height) or 0
-  local stack = height * size
-  if keyboard then
-    for bar in ipairs(A.bar_titles) do
-      if settings.bar_visible[bar] then
-        local count, _, bar_height, s = bar_size(bar)
-        if count > 3 then stack = stack + bar_height * s end
-      end
-    end
-  end
-  local scale = math.min(1, game.screen.h * (compact and 1 / 3 or 0.98) / math.max(stack, 1))
+  local pad, keyboard, height, size, scale = bar_layout(m or A.open.hub)
   local y = keyboard and keyboard_bars(x, bottom, scale) or bottom
-  bar_space = bottom - y
-  if pad then
-    bar_space = bar_space + height * size * scale
-    bar_window(pad_title, x, y, 594, height, size * scale)
-  end
+  if pad then bar_window(pad_title, x, y, 594, height, size * scale) end
 end)
