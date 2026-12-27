@@ -344,6 +344,22 @@ const OfferItem* wanted(const Peer& p, uint8_t kind)
     return nullptr;
 }
 
+// p's finished look of this kind for this body, while they still offer it, or null. (A mod's body
+// and the game's own that it stands in for are the same body here: only the offer tells them apart.)
+const Fetch* in_use(const Peer& p, uint8_t kind, int key)
+{
+    auto f = p.fetch.find(kind * 32 + key);
+    if (f == p.fetch.end() || f->second.state != Fetch::Ready) {
+        return nullptr;
+    }
+    for (const OfferItem& it : p.offer) {
+        if (it.kind == kind && it.key == key && it.sha == f->second.item.sha) {
+            return &f->second;
+        }
+    }
+    return nullptr;
+}
+
 void ask(net::Session* s, uint8_t peer, Fetch& f, int64_t t)
 {
     size_t chunks = (f.item.size + kChunk - 1) / kChunk;
@@ -815,8 +831,8 @@ std::string body_name(int peer, int body)
     if (!g_receive || p == g_peers.end() || body < 0 || body >= 18) {
         return "";
     }
-    auto f = p->second.fetch.find(1 * 32 + body);
-    return f != p->second.fetch.end() && f->second.state == Fetch::Ready ? f->second.use : "";
+    const Fetch* f = in_use(p->second, 1, body);
+    return f ? f->use : "";
 }
 
 bool own_colours(const std::string& stream)
@@ -837,12 +853,8 @@ int portrait_id(int peer, int body)
     if (!g_receive || p == g_peers.end() || peer < 0 || p->second.body != body) {
         return 0;
     }
-    const OfferItem* it = wanted(p->second, kPortrait);
-    auto f = p->second.fetch.find(kPortrait * 32 + body);
-    if (!it || f == p->second.fetch.end() || f->second.state != Fetch::Ready || f->second.item.sha != it->sha) {
-        return 0; // (none, not here yet, or one they've changed since)
-    }
-    auto b = g_built.find(built_key(*it));
+    const Fetch* f = in_use(p->second, kPortrait, body);
+    auto b = f ? g_built.find(built_key(f->item)) : g_built.end();
     return b != g_built.end() ? b->second.portrait_id : 0;
 }
 
@@ -868,8 +880,8 @@ std::string voice_file(int peer, int bank)
     if (!g_receive || p == g_peers.end() || bank <= 0 || bank >= 18) {
         return "";
     }
-    auto f = p->second.fetch.find((g_english == 1 ? 3 : 2) * 32 + bank);
-    return f != p->second.fetch.end() && f->second.state == Fetch::Ready ? f->second.use : "";
+    const Fetch* f = in_use(p->second, g_english == 1 ? 3 : 2, bank);
+    return f ? f->use : "";
 }
 
 std::string npc_look_name(int peer, int key)
@@ -931,6 +943,9 @@ View view()
         PeerView pv;
         pv.peer = peer;
         for (const auto& [slot, f] : p.fetch) {
+            if (f.state == Fetch::Ready && !in_use(p, static_cast<uint8_t>(slot / 32), slot % 32)) {
+                continue; // (they've changed since)
+            }
             std::string s;
             switch (f.state) {
             case Fetch::Fetching:

@@ -772,15 +772,15 @@ void PC_NetMembersFrame()
                 shared[0] = 0;
             }
             if (strcmp(shared, m.shared) != 0) {
-                // Their shared look came in (or changed): joins again with it, in town, as for a body.
+                // Their shared look came in, changed or went: joins again with it, in town, as for a body.
                 if (game->area == 0 && free_to_change()) {
-                    ps2_log("[party] %s's shared look came in: joining again", m.name);
+                    ps2_log("[party] %s's shared look %s: joining again", m.name, shared[0] ? "came in" : "is the game's again");
                     leave(m);
                     continue;
                 }
                 if (!m.look_waits) {
                     m.look_waits = true;
-                    ps2_log("[party] %s's shared look came in: shown once in a town", m.name);
+                    ps2_log("[party] %s's shared look %s: shown once in a town", m.name, shared[0] ? "came in" : "is the game's again");
                 }
             }
         }

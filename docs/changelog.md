@@ -15,7 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: a crash when another player opened or disarmed the chest your Fortune Wire was in use on.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a copy on the memory card.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
-- Mods: an added character can have its own portrait, and other players see it.
+- Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one.
 - Fixed: on Android, the right stick and triggers could go dead after chat.
 - Fixed: with modern lighting, the holiday towns' snow had the wrong colour in shade, and grass grew through it.
 - The holiday towns' snow has finer detail over the enhanced textures.

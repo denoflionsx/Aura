@@ -92,7 +92,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_AUTOSAVE` | `port/game/autosave.cpp` | into the first town or field, with the setting as it is (or both ways when it's off) (see testing.md) |
 | `IMOQ_TEST_AUTO_ATTACK` | `port/game/auto_attack.cpp`, `port/game/oracle.cpp` | `1`: on at each fight's start; `2`: only logs, for the attack button held (see testing.md) |
 | `IMOQ_TEST_BBS_READ` | `port/game/net_bbs.cpp` | the top page's BOARD shows no NEW, and the log says so (see testing.md) |
-| `IMOQ_TEST_BODY` | `port/game/body.cpp` | IMOQ_TEST_BODY=N (docs/testing.md): body N whatever the save says, for tests of a body. (see testing.md) |
+| `IMOQ_TEST_BODY` | `port/game/body.cpp` | N,M,S: M from S seconds into The World on, by the change F7 asks for (test_body_change) (see testing.md) |
 | `IMOQ_TEST_BORROW_LEAVE` | `port/game/net_story.cpp` | must come back (see testing.md) |
 | `IMOQ_TEST_CAST` | `port/game/oracle.cpp` | (see mmo-server.md, testing.md) |
 | `IMOQ_TEST_CIRCLE_USED` | `port/game/net_enemies.cpp` | (see testing.md) |
@@ -144,7 +144,7 @@ debug options work only in builds with the testing switches, which packages leav
 | `IMOQ_TEST_LOOT_WRAP` | `port/game/net_enemies.cpp` | next field or dungeon does (each numbers its own from 1) (see testing.md) |
 | `IMOQ_TEST_MAP_PORTALS` | `port/game/ui_map.cpp` | (see testing.md) |
 | `IMOQ_TEST_MENU` | `port/game/debug_tools.cpp` | (see testing.md) |
-| `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md) |
+| `IMOQ_TEST_OPENBOX` | `port/game/net_enemies.cpp` | (see mmo-server.md, server.md, testing.md) |
 | `IMOQ_TEST_ORDER` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_ORDER_ADD` | `port/game/debug_tools.cpp` | (see testing.md) |
 | `IMOQ_TEST_P4` | `port/net/online.cpp` |  |

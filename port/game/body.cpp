@@ -148,12 +148,15 @@ CharDataMod* char_mod()
     return saveData ? (CharDataMod*)(saveData->reserved + 0x28) : 0;
 }
 
+bool g_test_changed; // IMOQ_TEST_BODY=N,M,S: M's turn
+
 // The save's body id (or the overlay's choice without the character's data).
 int saved_body(bool log)
 {
     // IMOQ_TEST_BODY=N (docs/testing.md): body N whatever the save says, for tests of a body.
+    // N,M,S: M from S seconds into The World on, by the change F7 asks for (test_body_change)
     static const char* test = getenv("IMOQ_TEST_BODY");
-    if (test && body_valid(atoi(test))) {
+    if (test && !g_test_changed && body_valid(atoi(test))) {
         return atoi(test);
     }
     if (!char_valid()) {
@@ -507,6 +510,30 @@ static void class_apply()
     g_class_made = true;
 }
 
+static void test_body_change()
+{
+    static const char* test = getenv("IMOQ_TEST_BODY");
+    static unsigned since;
+    int from, to, seconds;
+    if (!test || g_test_changed || sscanf(test, "%d,%d,%d", &from, &to, &seconds) != 3) {
+        return;
+    }
+    if (!since) {
+        since = imoq_clock_ms();
+    }
+    if (imoq_clock_ms() - since >= (unsigned)seconds * 1000) {
+        g_test_changed = true;
+        ps2_log("[body] IMOQ_TEST_BODY: body %d now", to);
+        if (!char_valid()) {
+            g_pending = from;
+        }
+        else {
+            store_body(from);
+        }
+        game_body_change(to);
+    }
+}
+
 // Each frame of the game control thread (PC_GameCtrlFrame; a scene change must be asked for
 // from a game thread: it sleeps the caller's event handling): once Kite is free to move (a scene
 // running, no change of scene waiting, not in battle), asks for the current scene again.
@@ -539,6 +566,7 @@ void PC_BodyFrame()
         class_answer(IMOQ_CLASS_DONE, 0);
         return;
     }
+    test_body_change();
     bool change = __atomic_load_n(&g_change, __ATOMIC_ACQUIRE) >= 0;
     if (!change && !g_class.on) {
         return;
