@@ -60,8 +60,33 @@ unsigned bits_of(lua_State* L, int i, bool buttons_only = false)
 }
 
 constexpr uint16_t kTriggers = ps2::PAD_L2 | ps2::PAD_R2;
+constexpr uint16_t kBumpers = ps2::PAD_L1 | ps2::PAD_R1;
+constexpr uint16_t kShoulders = kTriggers | kBumpers;
 uint16_t sHeld;
-uint16_t sFirstTrigger;
+uint16_t sFirst; // (which of each held pair came first)
+
+// Two held together, in the order they were pressed.
+struct Pair {
+    const char* name;
+    uint16_t buttons, first;
+};
+const Pair kPairs[] = { { "l2+r2", kTriggers, ps2::PAD_L2 }, { "r2+l2", kTriggers, ps2::PAD_R2 }, { "l1+r1", kBumpers, ps2::PAD_L1 },
+    { "r1+l1", kBumpers, ps2::PAD_R1 } };
+
+const Pair* pair_of(const char* name)
+{
+    for (const Pair& pair : kPairs) {
+        if (std::strcmp(name, pair.name) == 0) {
+            return &pair;
+        }
+    }
+    return nullptr;
+}
+
+bool is_pair(uint16_t buttons)
+{
+    return buttons == kTriggers || buttons == kBumpers;
+}
 uint16_t sNavigationButtons;
 
 struct TriggerTap {
@@ -85,22 +110,22 @@ int l_bind_pad(lua_State* L)
 {
     const char* id = luaL_checkstring(L, 1);
     const char* name = luaL_checkstring(L, 2);
-    const bool reverse = std::strcmp(name, "r2+l2") == 0;
-    const bool both = reverse || std::strcmp(name, "l2+r2") == 0;
-    const uint16_t modifier = both ? kTriggers : pad_button(L, 2);
+    const Pair* both = pair_of(name);
+    const bool reverse = both && (both->first & (ps2::PAD_R1 | ps2::PAD_R2));
+    const uint16_t modifier = both ? both->buttons : pad_button(L, 2);
     const uint16_t button = lua_isnoneornil(L, 3) ? 0 : pad_button(L, 3);
     const char* double_id = luaL_optstring(L, 4, "");
     const int double_ms = static_cast<int>(luaL_optinteger(L, 5, 200));
-    if (*double_id && (!button || !(modifier & kTriggers))) {
-        return luaL_error(L, "input.bind_pad needs a trigger chord for a double tap");
+    if (*double_id && (!button || !(modifier & kShoulders))) {
+        return luaL_error(L, "input.bind_pad needs a shoulder chord for a double tap");
     }
     if (*double_id && (double_ms < 50 || double_ms > 1000)) {
         return luaL_error(L, "input.bind_pad double tap window must be 50 to 1000 ms");
     }
-    constexpr auto shoulders = ps2::PAD_L1 | ps2::PAD_R1 | kTriggers;
-    constexpr auto excluded = ps2::PAD_L3 | ps2::PAD_R3 | kTriggers;
-    const bool valid = button ? (modifier & shoulders) && !(button & excluded) && !(modifier & button)
-                              : !both && (modifier & (shoulders | ps2::PAD_L3 | ps2::PAD_R3));
+    // (a trigger can be the button of a held L1 or R1, as those are of a trigger)
+    const uint16_t excluded = ps2::PAD_L3 | ps2::PAD_R3 | (modifier & kTriggers ? kTriggers : 0);
+    const bool valid = button ? (modifier & kShoulders) && !(button & excluded) && !(modifier & button)
+                              : !both && (modifier & (kShoulders | ps2::PAD_L3 | ps2::PAD_R3));
     if (!*id || !valid) {
         return luaL_error(L, "input.bind_pad needs an id and a shoulder chord or a shoulder/stick tap");
     }
@@ -134,10 +159,9 @@ int l_bind_pad(lua_State* L)
 int l_pad_held(lua_State* L)
 {
     const char* name = luaL_checkstring(L, 1);
-    const bool left = std::strcmp(name, "l2+r2") == 0;
-    const bool right = std::strcmp(name, "r2+l2") == 0;
-    const uint16_t button = left ? ps2::PAD_L2 : right ? ps2::PAD_R2 : pad_button(L, 1);
-    const bool held = left || right ? (sHeld & kTriggers) == kTriggers && sFirstTrigger == button : (sHeld & button) != 0;
+    const Pair* both = pair_of(name);
+    const uint16_t button = both ? both->first : pad_button(L, 1);
+    const bool held = both ? (sHeld & both->buttons) == both->buttons && (sFirst & button) : (sHeld & button) != 0;
     lua_pushboolean(L, held && !layout_mode() && (!lua_toboolean(L, 2) || sTap.held == button));
     return 1;
 }
@@ -272,7 +296,7 @@ uint16_t Trigger_Taps(uint16_t pressed, uint16_t& pending, bool menu)
     sTap.held &= sHeld & enabled;
     sTap.waiting &= enabled;
     if (sTap.waiting && (pressed || now >= sTap.deadline)) {
-        if (now < sTap.deadline && (pressed & kTriggers) == sTap.waiting) {
+        if (now < sTap.deadline && (pressed & (kTriggers | enabled)) == sTap.waiting) {
             sTap.held = sTap.waiting;
         }
         else {
@@ -294,17 +318,21 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
 {
     uint16_t taps = Trigger_Taps(pressed, pending, menu);
     uint16_t modifiers = 0;
+    uint16_t sets = 0; // (what picks between sets of shortcuts: a pair's, or tapped first)
     uint16_t used = sTap.held;
     for (const auto& mod : mods_loaded()) {
         if (mod->frame_stopped || (menu && !(mod->navigating && mod->focused))) {
             continue;
         }
         for (const auto& chord : mod->pad_chords) {
-            if (chord.reverse && sFirstTrigger != ps2::PAD_R2) {
+            if (chord.reverse && !(sFirst & chord.modifier & (ps2::PAD_R1 | ps2::PAD_R2))) {
                 continue;
             }
             modifiers |= chord.modifier;
-            if (chord.modifier == kTriggers && (sHeld & kTriggers) == kTriggers) {
+            if (is_pair(chord.modifier) || !chord.double_id.empty()) {
+                sets |= chord.modifier;
+            }
+            if (is_pair(chord.modifier) && (sHeld & chord.modifier) == chord.modifier) {
                 used |= chord.modifier;
             }
             if (!chord.button && !menu && (taps & chord.modifier)) {
@@ -321,8 +349,8 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
     // Defer modifier taps until release so a chord never also moves the camera.
     pending = (pending | pressed) & modifiers & ~used;
     if (menu) {
-        pending &= kTriggers;
-        return used;
+        pending &= kShoulders;
+        return used | (sHeld & sets & kBumpers); // (they'd turn the window's tabs too)
     }
     if (taps) {
         Press_Buttons(wire_bits(taps));
@@ -674,8 +702,11 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
     const uint16_t pressed = physical & ~sHeld;
     previous = buttons;
     sHeld = physical;
-    if (!(sFirstTrigger & physical)) {
-        sFirstTrigger = physical & ps2::PAD_L2 ? ps2::PAD_L2 : physical & ps2::PAD_R2;
+    for (const uint16_t pair : { kTriggers, kBumpers }) {
+        if (!(sFirst & physical & pair)) {
+            const uint16_t left = physical & pair & (ps2::PAD_L1 | ps2::PAD_L2);
+            sFirst = static_cast<uint16_t>((sFirst & ~pair) | (left ? left : physical & pair));
+        }
     }
     swallowed &= buttons;
     sNavigationButtons &= buttons;

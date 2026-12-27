@@ -22,7 +22,7 @@ settings.default{
   text_size = 18, text_crits = 1.6,
   meter_mode = 1, meter_rows = 5,
   bag_sort = 1, bag_view = 1,
-  pad_bar = 1, pad_double = true, pad_double_ms = 200, pad_more = true, pad_names = true, pad_view = 1, pad_glyphs = 1,
+  pad_bar = 1, pad_hold = 1, pad_double = true, pad_double_ms = 200, pad_more = true, pad_names = true, pad_view = 1, pad_glyphs = 1,
   toast_seconds = 4,
 }
 

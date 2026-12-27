@@ -145,23 +145,29 @@ function O.settings_ui()
   if O.pad_can and ui.collapsing_header("Controller") then
     local _
     ui.push_item_width(220 * s)
-    _, settings.pad_bar = ui.combo("Controller bar", settings.pad_bar, { "While a controller plays", "Always", "Off: the triggers are the game's" })
+    _, settings.pad_bar = ui.combo("Controller bar", settings.pad_bar, { "While a controller plays", "Always", "Off: L1, R1, L2 and R2 are the game's" })
     if settings.pad_bar < 3 then
-      check("pad_more", "Show the sets for both triggers")
-      check("pad_names", "Name the slots while a trigger is held")
-      check("pad_double", "Four more sets: tap a trigger, then hold it")
+      if O.pad_hold_can then
+        _, settings.pad_hold = ui.combo("Hold for shortcuts", settings.pad_hold, { "L2 and R2", "L1 and R1", "L1, R1, L2 and R2" })
+      end
+      local h = O.pad_hold()
+      check("pad_more", h.four and "Show the sets of L1 and R1" or "Show the sets for both buttons held")
+      check("pad_names", "Name the slots while a set is held")
+      check("pad_double", "Four more sets: tap a button, then hold it")
       if settings.pad_double then
         _, settings.pad_double_ms = ui.slider_int("Time for the tap", settings.pad_double_ms, 50, 500, "%d ms")
         settings.pad_double_ms = math.max(50, math.min(500, settings.pad_double_ms))
       end
-      _, settings.pad_view = ui.combo("First person view", settings.pad_view, { "Where the game has it", "A click of the right stick" })
-      if settings.pad_view == 2 and not O.pad_view_free() then
-        ui.text_disabled("(Only while that click is free, and the view is on a trigger.)")
+      if h.l == "l2" then -- (else the triggers are the game's)
+        _, settings.pad_view = ui.combo("First person view", settings.pad_view, { "Where the game has it", "A click of the right stick" })
+        if settings.pad_view == 2 and not O.pad_view_free() then
+          ui.text_disabled("(Only while that click is free, and the view is on a trigger.)")
+        end
       end
       _, settings.pad_glyphs = ui.combo("Button pictures", settings.pad_glyphs, O.PAD_FAMILIES)
-      -- What the triggers do besides the slots.
+      -- What they do besides the slots.
       ui.dummy(1, 2 * s)
-      for _, h in ipairs({ { { "l2", "start" }, "Character" }, { { "l2", "r1" }, "Next enemy" }, { { "r2", "l1" }, "Next ally" }, { { "r2", "start" }, "Auto-attack" } }) do
+      for _, h in ipairs({ { h.character, "Character" }, { h.enemy, "Next enemy" }, { h.ally, "Next ally" }, { h.attack, "Auto-attack" } }) do
         local x, y = ui.cursor_screen_pos()
         O.pad_glyphs(ui.draw_list(), x, y, 16 * s, h[1])
         ui.dummy(90 * s, 17 * s)
