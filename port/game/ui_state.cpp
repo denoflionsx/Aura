@@ -5,6 +5,7 @@
 #include "pc_language.h"
 #include "pc_frames.h"
 #include "portability.h" // decomp headers use its macros in inline code
+#include "source/entctrl.h"
 #include "source/constants.h"
 #include "source/itemtbl.h"
 #include "source/ccSaveData.h"
@@ -337,12 +338,14 @@ void fill_gate_cached(imoq_ui_state* s)
 } // namespace
 
 // The Fortune Wire's targets (tool 13:0), nearest first, as the item menu lists them (menu.cpp:
-// the sorted command list, within 7000, a treasure's type, on the screen): how many.
+// the sorted command list, within 7000, a treasure's type, on the screen): how many. Not one a wire
+// was just used on: it stays, trapped, until its next update, and the world stands still until the
+// last queued action is done, so a second wire would go on it too.
 int PC_UiToolTargets(ccChar** out, int max)
 {
     int n = 0;
     for (ccChar* c = PC_SortRoot(); c && n < max; c = c->GetCmndSort()) {
-        if (c->base && c->cmndDist <= 7000.0f && (c->base->type & 0x28000)) {
+        if (c->base && c->cmndDist <= 7000.0f && (c->base->type & 0x28000) && !(static_cast<ccEntryObj*>(c)->affectFlag && c->affectType == 12)) {
             sceVu0FVECTOR pos;
             sceVu0CopyVector(pos, c->pos);
             if (ccCheckCameraDeg(pos, 0x1400)) {

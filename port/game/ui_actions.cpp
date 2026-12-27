@@ -55,6 +55,7 @@ void PC_UiPartyPoll();
 const char* PC_UiGateOutCheck(int log_out); // menu.cpp: the Personal menu's Gate Out and Log Out, confirmed
 void PC_UiGateOutGo(int log_out);
 
+extern "C" void ps2_log(const char* fmt, ...);
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
 ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
@@ -237,6 +238,7 @@ void use_item(imoq_ui_action* a)
             fail(a, "no treasure near");
             return;
         }
+        ps2_log("[actions] a Fortune Wire on %s at %.0f %.0f", tp->base->name, tp->pos[0], tp->pos[1]);
         saveData->DelItem(0, ca, id, 1);
         request_on(tp, 0, code, true);
         a->ok = 1;

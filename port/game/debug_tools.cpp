@@ -41,6 +41,7 @@
 #include "source/camera.h"
 #include "source/calc.h"
 #include "pc_room.h"
+#include "../ps2/actions.h"
 #include "../ps2/ui_state.h"
 
 extern "C" void ps2_log(const char* fmt, ...);
@@ -784,7 +785,8 @@ void test_spring_frame()
 }
 
 // IMOQ_TEST_TRAP=1 opens a Risky Treasure. Use 2 to place an exploding box first, 3 to use a Fortune Wire on that box
-// without the menu, with the action button pressed again and again from then on.
+// without the menu, with the action button pressed again and again from then on. 4: five wires, the bar's
+// slot pressed again and again. 5: the same, each press a mod's menu.act.
 void test_trap_frame()
 {
     static int wait, after = -1, hp = -1;
@@ -793,6 +795,30 @@ void test_trap_frame()
         return;
     }
     if (after >= 0) {
+        if (mode >= 4) {
+            static int had = saveData->GetItemNum(0, 13, 0);
+            static unsigned from = (unsigned)PC_FixedTickCount(), last;
+            const unsigned tick = (unsigned)PC_FixedTickCount();
+            const int left = saveData->GetItemNum(0, 13, 0);
+            if (left != had) {
+                ps2_log("[debug] IMOQ_TEST_TRAP: tick %u, Fortune Wires %d -> %d", tick - from, had, left);
+                had = left;
+            }
+            if (tick - from < 240 && tick - last >= 4) {
+                last = tick;
+                if (mode == 4) {
+                    imoq_action_use(IMOQ_ACTION_ITEM, 13 << 16);
+                }
+                else {
+                    imoq_ui_action a;
+                    memset(&a, 0, sizeof a);
+                    a.kind = IMOQ_ACT_USE_ITEM;
+                    a.category = 13;
+                    a.count = 1;
+                    ps2::menu_act_queue(a);
+                }
+            }
+        }
         if (mode == 3 && after < 600) {
             // (from when the wire is in use, a press every 4 ticks at any frame rate)
             static unsigned used, last;
@@ -842,8 +868,17 @@ void test_trap_frame()
         if (!o->base || !(o->base->type & 0x8000)) {
             continue;
         }
-        if (mode == 3 && (fabsf(o->pos[0] - plw.pw->pos[0]) > 500.0f || fabsf(o->pos[1] - plw.pw->pos[1]) > 500.0f)) {
+        if (mode >= 3 && (fabsf(o->pos[0] - plw.pw->pos[0]) > 500.0f || fabsf(o->pos[1] - plw.pw->pos[1]) > 500.0f)) {
             continue; // (one of the floor's own: the one left for Kite is still to come)
+        }
+        if (mode >= 4) {
+            hp = plw.pw->HP;
+            after = 0;
+            if (saveData->GetItemNum(0, 13, 0) < 2) { // (on a server from its console, or it takes them back: `give 1 fortune wire 5`)
+                saveData->AddItem(0, 13, 0, 5);
+            }
+            ps2_log("[debug] IMOQ_TEST_TRAP: %d Fortune Wires, the bar's slot pressed over and over", saveData->GetItemNum(0, 13, 0));
+            return;
         }
         if (mode == 3) {
             hp = plw.pw->HP;
