@@ -8726,18 +8726,18 @@ int DUNGEON::ShowMap()
 
     sceVu0CopyVector(p, plw.pw->pos);
     here = realmap[level][(int)(p[0] / kCellUnits)][(int)(p[1] / kCellUnits)].here;
+    // All in one call: each room takes the place of Kite's until it is mapped, and one room a call
+    // left the dungeon out of the picture when no menu hid it (an item used from a UI mod).
     DeleteRoom(level, here);
     for (now = 0; now < animIdx.Height(); now++) {
         if (animIdx[level][now].info && !minimap[level][now].flag) {
             SetRoom(level, now);
             MakeMiniMap(now);
-            BlitMiniMap(false);
-
             DeleteRoom(level, now);
-            return 0;
         }
     }
 
+    BlitMiniMap(false);
     SetRoom(level, here);
     return 1;
 }

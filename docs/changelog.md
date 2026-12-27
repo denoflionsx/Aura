@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-27
+- Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
+
 ## 2026-12-26
 - New: Aura Settings replaces PC Settings. It opens from OPTION at the title, the desktop, Personal and Start.
 - New: optional modern lighting, with shadows, grass and fog (Aura Settings, Graphics). Off by default.
