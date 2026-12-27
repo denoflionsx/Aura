@@ -13,6 +13,7 @@
 #include "source/ccSaveData.h"
 #include "source/constants.h"
 #include "source/enetable.h"
+#include "source/entctrl.h"
 #include "source/event.h"
 #include "source/evtbl.h"
 #include "source/gamectrl.h"
@@ -366,6 +367,10 @@ void read_scripts()
 // The game's own answer to one condition.
 bool met(int grp, const Cond& c)
 {
+    // (who and what is there: nothing yet while the area loads, and the game would read its null list)
+    if (c.tag >= 28 && c.tag <= 31 && !g_entCtrl) {
+        return false;
+    }
     signed short buf[16] = {};
     buf[0] = c.tag;
     std::copy_n(c.arg, std::min<int>(c.len, 14), buf + 1);

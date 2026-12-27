@@ -14,7 +14,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: online, the screen stayed black after inviting an NPC from the Party menu.
 - Online, disarming or springing a trapped chest no longer stops the game.
 - Fixed: a crash when another player opened or disarmed the chest your Fortune Wire was in use on.
-- Fixed: crashes in Data Drain, when two members joined at once, and after a cutscene or Ryu Book.
+- Fixed: crashes in Data Drain, as two members joined, after a cutscene or Ryu Book, and entering a goblin hunt.
 - Obsidian's controller shortcuts can be on L1 and R1, or on all four shoulder buttons.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a copy on the memory card.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
