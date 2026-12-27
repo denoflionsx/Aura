@@ -40,6 +40,7 @@ ccChar* PC_TargetAlly();
 ccChar* PC_SortRoot(); // port/game/ui_state.cpp: the sorted target list, or null while out of date
 void PC_TargetFrame();
 void PC_AutoAttackFrame(); // port/game/auto_attack.cpp
+int PC_UiUsingItem(); // port/game/ui_actions.cpp: a hotbar's or a mod's item is in use
 int PC_UiToolTargets(ccChar** out, int max); // port/game/ui_state.cpp: treasures in reach (the Fortune Wire's)
 const char* PC_UiOcarinaRefusal();          // ... why the Sprite Ocarina can't be used now, or null
 int PC_UiPersonalReady();                   // port/game/ui_actions.cpp: the Personal menu could open now
@@ -329,6 +330,9 @@ void use(int kind, int id)
         return;
     }
     if (kind == IMOQ_ACTION_ITEM && (id >> 16) == 13) {
+        if (PC_UiUsingItem()) { // (its slot pressed again while one is in use: it would use another up after it)
+            return;
+        }
         // A tool: the menu's use (tool_usable), from the menu thread. Seq 0: no mod waits on its
         // result; one that fails says why as these do (ui_actions.cpp).
         imoq_ui_action a;
