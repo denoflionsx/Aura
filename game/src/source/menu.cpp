@@ -1198,13 +1198,7 @@ void PC_UiPartyPoll()
     if (g_pcPartyAdd && !g_pcPartyAdd->param[0]) {
         ccDeleteThread(g_pcPartyAdd);
         g_pcPartyAdd = 0;
-        // What PartyInMenu does after the call: the face panel's portrait; and with no menu open,
-        // what its closing does: the call put the other threads to sleep (ccThPartyAdd:
-        // ccSleepNoSleepThread), so wake them, or the field stays frozen and black.
-        ccMenu->SetMenuFace(g_pcPartyAddId);
-        if (ccMenu->CheckMenuType() == -1) {
-            ccWakeAllThread();
-        }
+        ccMenu->SetMenuFace(g_pcPartyAddId); // as PartyInMenu after the call: the face panel's portrait
     }
 }
 
@@ -12680,7 +12674,12 @@ void ccMenuCtrl::Disp()
 
             id = tscb->param[1];
             ccPartyManager.AddMember(id);
-            ccSleepNoSleepThread(3, 0);
+            // The new member's threads sleep with the rest while a menu holds the world still; its
+            // closing wakes them all. Over the running world (PcMenuLive, or a mod's Invite) nothing
+            // would: the picture stayed black for good.
+            if (ccMenu->still) {
+                ccSleepNoSleepThread(3, 0);
+            }
 
             tscb->param[0] = 0;
             for (;;) {
