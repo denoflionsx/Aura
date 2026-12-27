@@ -8,8 +8,51 @@
 #include <execinfo.h>
 #endif
 
-// Read-only crash report.
-void game_heap_dump()
+// Eight bytes that could be text: at least four in use, none a control character. A crash log is
+// posted in public, so names and chat stay out of it. (A pointer into the game heap never matches:
+// its top byte is below 0x10.)
+static bool could_be_text(const unsigned char* word)
+{
+    int used = 0;
+    for (int i = 0; i < 8; i++) {
+        if (word[i] && word[i] < 0x20) {
+            return false;
+        }
+        used += word[i] != 0;
+    }
+    return used >= 4;
+}
+
+// The game heap block `address` is in and the memory around it, for the crash report.
+static void dump_block(int number, upointer address, const ccHeap* block)
+{
+    constexpr usize kBefore = 64, kAfter = 128;
+    const upointer start = reinterpret_cast<upointer>(block + 1);
+    const upointer used = reinterpret_cast<upointer>(block) + block->size;
+    fprintf(stderr, "[heap] register %d: %p, %zd into a block of %zu%s\n", number, reinterpret_cast<void*>(address),
+        static_cast<ssize_t>(address - start), used - start, address >= used ? " (past its end: free memory)" : "");
+    upointer at = address & ~upointer(15);
+    const upointer end = at + kAfter < reinterpret_cast<upointer>(block->next) ? at + kAfter : reinterpret_cast<upointer>(block->next);
+    at = at >= start + kBefore ? at - kBefore : start;
+    for (; at + 16 <= end; at += 16) {
+        fprintf(stderr, "[heap]   %+5zd:", static_cast<ssize_t>(at - address));
+        for (int i = 0; i < 2; i++) {
+            const auto* word = reinterpret_cast<const unsigned char*>(at + 8 * i);
+            unsigned long long value;
+            memcpy(&value, word, sizeof value);
+            if (could_be_text(word)) {
+                fprintf(stderr, " (text or so)    ");
+            }
+            else {
+                fprintf(stderr, " %016llx", value);
+            }
+        }
+        fprintf(stderr, "\n");
+    }
+}
+
+// Read-only crash report. `registers`: the crash's, numbered as port/crash.cpp lists them.
+void game_heap_dump(const unsigned long long* registers, int register_count)
 {
     ccHeap* top = ccHeap::heapTop;
     ccHeap* end = ccHeap::heapEnd;
@@ -29,6 +72,17 @@ void game_heap_dump()
             break;
         }
         usize span = reinterpret_cast<char*>(next) - reinterpret_cast<char*>(h);
+        for (int i = 0; i < register_count; i++) {
+            if (registers[i] >= reinterpret_cast<upointer>(h + 1) && registers[i] < reinterpret_cast<upointer>(next)) {
+                bool again = false;
+                for (int j = 0; j < i; j++) {
+                    again = again || registers[j] == registers[i];
+                }
+                if (!again) {
+                    dump_block(i, static_cast<upointer>(registers[i]), h);
+                }
+            }
+        }
         used += span;
         count++;
         for (int i = 0; i < 16; i++) {

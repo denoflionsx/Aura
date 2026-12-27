@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <initializer_list>
 
 static bool g_log_file = false; // stderr is the log file
 
@@ -226,6 +227,17 @@ static void note_division_fixup(const void* at)
 
 #endif
 
+#ifndef __EMSCRIPTEN__
+// The registers, numbered, four a line: what the code was working on (game_heap_dump shows the
+// game's memory they point to). ARM64: x0 to x30 and sp. x64: rax rbx rcx rdx rsi rdi rbp rsp r8 to r15.
+static void print_registers(const unsigned long long* registers, int count)
+{
+    for (int i = 0; i < count; i++) {
+        std::fprintf(stderr, "%s %2d=%016llx%s", i % 4 ? "" : "[crash] registers", i, registers[i], i % 4 == 3 || i == count - 1 ? "\n" : "");
+    }
+}
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -269,6 +281,18 @@ static LONG WINAPI report(EXCEPTION_POINTERS* info)
     std::fprintf(stderr, "[crash] imoq.exe loaded at %p\n", static_cast<void*>(GetModuleHandleW(nullptr)));
     CONTEXT ctx = *info->ContextRecord;
 #if defined(__aarch64__)
+    constexpr int count = 32;
+    unsigned long long registers[count];
+    for (int i = 0; i < 31; i++) {
+        registers[i] = ctx.X[i];
+    }
+    registers[31] = ctx.Sp;
+#else
+    const unsigned long long registers[] = { ctx.Rax, ctx.Rbx, ctx.Rcx, ctx.Rdx, ctx.Rsi, ctx.Rdi, ctx.Rbp, ctx.Rsp, ctx.R8, ctx.R9, ctx.R10,
+        ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15 };
+    constexpr int count = 16;
+#endif
+#if defined(__aarch64__)
     auto& pc = ctx.Pc;
     std::fprintf(stderr, "[crash] pc=%llx lr=%llx fp=%llx sp=%llx\n", pc, ctx.Lr, ctx.Fp, ctx.Sp);
 #else
@@ -297,6 +321,9 @@ static LONG WINAPI report(EXCEPTION_POINTERS* info)
         DWORD64 frame = 0;
         RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, pc, fn, &ctx, &handler_data, &frame, nullptr);
     }
+    print_registers(registers, count);
+    std::fflush(stderr);
+    imoq_game_heap_dump(registers, count);
     std::fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -474,7 +501,24 @@ static void report(int sig, siginfo_t* info, void* context)
     }
 #endif
     print_backtrace();
-    imoq_game_heap_dump(); // the game's (port/ps2/game_hooks.h), if it has one
+    unsigned long long registers[32] = {};
+    int count = 0;
+#if defined(__x86_64__)
+    if (context) {
+        for (int r : { REG_RAX, REG_RBX, REG_RCX, REG_RDX, REG_RSI, REG_RDI, REG_RBP, REG_RSP, REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15 }) {
+            registers[count++] = static_cast<unsigned long long>(static_cast<ucontext_t*>(context)->uc_mcontext.gregs[r]);
+        }
+    }
+#elif defined(__aarch64__)
+    if (context) {
+        for (; count < 31; count++) {
+            registers[count] = static_cast<ucontext_t*>(context)->uc_mcontext.regs[count];
+        }
+        registers[count++] = static_cast<ucontext_t*>(context)->uc_mcontext.sp;
+    }
+#endif
+    print_registers(registers, count);
+    imoq_game_heap_dump(registers, count); // the game's (port/ps2/game_hooks.h), if it has one
     if (sig == SIGABRT) {
         // An external abort (e.g. `timeout -s ABRT` on a hang): dump every thread's stack.
         long self = syscall(SYS_gettid);
