@@ -4136,6 +4136,7 @@ struct NewTexture {
     int tw = 0, th = 0;
     bool direct = false; // 32-bit colour, no palette
     std::pair<long long, long long> at { 0, 0 }, clut_at { 0, 0 };
+    fs::path surface; // its surface map beside the glTF, if there is one
 };
 
 // Each texture's name in the CCS, no two alike: chunk_label cuts names short, so
@@ -4317,6 +4318,7 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
             }
             NewTexture t;
             t.name = name;
+            t.surface = gltf_path.parent_path() / fs::u8path(name + ".surface.png");
             std::string why;
             if (!png_rgba(png, &t.w, &t.h, &t.rgba, &why)) {
                 throw std::runtime_error("material '" + name + "': its image isn't a PNG this reads (" + why + "); save textures as PNG");
@@ -4461,6 +4463,15 @@ std::map<std::string, long long> new_materials(const fs::path& directory, const 
                 }
                 else {
                     fs::remove(hd_path, ec);
+                }
+                // Its surface map for toon shading (skin, hair, polish, relief), drawn with the
+                // full-size image only.
+                const fs::path surface_path = directory / "textures" / fs::u8path("TEX_" + label + ".surface.png");
+                if (!hd_rel.empty() && fs::is_regular_file(t.surface, ec)) {
+                    fs::copy_file(t.surface, surface_path, fs::copy_options::overwrite_existing, ec);
+                }
+                else {
+                    fs::remove(surface_path, ec);
                 }
             }
             // Its three chunks, after the file's other textures, palettes and materials.

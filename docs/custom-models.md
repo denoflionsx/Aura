@@ -137,6 +137,21 @@ which decide the lighting.
   Model the shape of hair and lace instead of cutting it out.
 - Paint light gently and from above, because the game adds its own. Blacks turn out darker than you see them, so keep folds visible.
 
+**Surface maps (optional).** Players who choose Toon character shading see an image with its folds flattened and a general shine on
+the hair, because the game has to guess what each part is. A second PNG tells it, and your paint is then kept. Name it after the
+material and put it beside the model file: `LOOK_HAIR.surface.png` for the material `LOOK_HAIR`. It has the same layout as the image,
+at the same size or half of it, saved as RGBA. Its channels aren't colours:
+
+| Channel | Meaning | Values |
+| --- | --- | --- |
+| Red | Skin | 255 on skin, 0 elsewhere |
+| Green | Hair | 255 on hair, about 50 on fur and feathers, 0 elsewhere |
+| Blue | Shine | Cloth 4, leather 50 to 85, steel 180, bright plate 230; about 120 on hair |
+| Alpha | Relief | 128 is level, higher is raised |
+
+- Red and green together must not pass 255: more than that makes the part glow.
+- The map only counts for images drawn larger than the game's copy (see below). Without a map a model looks as it did before.
+
 **How much fits.** All of a body's textures share 512 KB in the game's original texture memory, partly taken by the body you
 import onto. If yours don't fit, the game makes smaller copies and draws your full image in place of the copy, up to 8 times its
 size. This set was drawn at full size:
