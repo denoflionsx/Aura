@@ -489,7 +489,7 @@ const char* precheck(const imoq_ui_action& a)
         }
         return s.party[1].present || s.party[2].present ? nullptr : "no one to leave";
     case IMOQ_ACT_USE_KEY_ITEM:
-        if (s.menu_type != 6) {
+        if (s.menu_type != 6 && !(s.menu_type >= 0 && s.menu_type <= 2)) { // (the Personal menu's first page: the game opens Key Items itself)
             return "open the Key Items page";
         }
         for (int i = 0; i < s.key_item_count && i < 96; i++) {

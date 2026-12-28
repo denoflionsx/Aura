@@ -720,7 +720,7 @@ relock()
 - **while the menu that does it is open**: `buy` and `sell` in a shop (`menu.current().id ==
   "shop"`), `gate` and `gate_town` on the Chaos Gate's first page (`"gate"`, page `"main"`),
   `option` in the Options menu (`"options"`, any screen), `use_key_item` on the Key Items page
-  (`"personal"`, page `"key_items"`), the rest in the Personal menu (`"personal"`, any page), **or
+  or the Personal menu's first (`"personal"`, page `"key_items"` or `"main"`), the rest in the Personal menu (`"personal"`, any page), **or
   with no menu open when `game.personal_ready` is true**: the game runs them as its menu would,
   without opening it, so a mod can have a Personal menu of its own (otherwise `"not now"`).
 
@@ -739,7 +739,7 @@ relock()
 | `menu.act("party_disband")` | Party > Disband, confirmed: everyone but Kite leaves. Town only. |
 | `menu.act("gate_out")` | Gate Out, confirmed: the screen fades and Kite goes back to the root town (members not in the party leave), as the menu does. Only where the game's menu has it and doesn't grey it: a field's menu (not the story fields', not a dungeon's but the special ones), out of battle, when the story allows it (`"not here"`, `"not in battle"`). The scene ends with it: `on("menu_act")` comes first. |
 | `menu.act("log_out")` | Log Out, confirmed: the screen fades and the game goes back to the log-in screen. In a town (`"only in a town"`). |
-| `menu.act("use_key_item", key_item)` | Key Items: its Use. `key_item` is an entry of `game.key_items` (or its id). The Key Items page must be open (`"open the Key Items page"` otherwise): the page moves to the item and presses OK, and goes on with its own checks, notices and questions, as the player's press would. |
+| `menu.act("use_key_item", key_item)` | Key Items: its Use. `key_item` is an entry of `game.key_items` (or its id). The Key Items page must be open, or the Personal menu's first page, from where the game opens Key Items itself (`"open the Key Items page"` otherwise): the page moves to the item and presses OK, and goes on with its own checks, notices and questions, as the player's press would. |
 | `menu.act("deposit", item [, count])` | Storage: puts `count` (1 by default) of Kite's `item` into it, as its Deposit page does once the count is confirmed. While the storage keeper's menu is open (`"storage"`, any page). Up to 99 of an item there, a free slot for a new one (`"storage full"`, `"too many"`); key items stay Kite's (`"can't store that"`). |
 | `menu.act("withdraw", item [, count])` | Storage: takes `count` of a kept `item` (`game.storage.items`' entries) into Kite's items, as its Withdraw page does (`"none there"`, `"Kite's items full"`, `"too many"`). |
 | `menu.act("save_card", slot)` | The save screen's card choice: slot 1 or 2 (or a `game.save_cards` entry), as the cursor there and OK; the screen goes on to read it (`game.saves` once it lists the files). `"no card"`, `"not now"` (not at the card choice). |

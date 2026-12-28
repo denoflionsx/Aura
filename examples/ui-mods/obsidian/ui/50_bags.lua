@@ -169,7 +169,7 @@ end
 
 -- The key items, as the game's Key Items page lists them (game.key_items: its pages in order), with
 -- what the game says of each and Use (menu.act "use_key_item": the page moves to it and presses
--- OK, so that page must be open).
+-- OK; from the Personal menu's first page the game opens that page itself).
 local function key_items()
   local s = O.s
   local list = game.key_items or {}
@@ -189,7 +189,7 @@ local function key_items()
       ui.text_disabled(k.usable and "Usable now" or "Can't be used now")
       ui.end_tooltip()
     end
-    if k.usable and page_open then
+    if k.usable and (page_open or menu.can("use_key_item", k)) then
       ui.same_line()
       if ui.small_button("Use") then
         local ok, why = menu.act("use_key_item", k)
@@ -199,7 +199,7 @@ local function key_items()
     ui.pop_id()
   end
   ui.end_child()
-  if not page_open then ui.text_disabled("Use them on the Personal menu's Key Items page.") end
+  if not page_open and not (m and m.id == "personal") then ui.text_disabled("Use them on the Personal menu's Key Items page.") end
 end
 
 local function bags_window()

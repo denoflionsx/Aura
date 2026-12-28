@@ -295,7 +295,8 @@ local function key_items(w, h)
   local m = menu.current()
   if not at.usable then
     ui.text_colored(O.C.dim, "Can't be used now.")
-  elseif m and m.page == "key_items" then
+  elseif m and (m.page == "key_items" or menu.can("use_key_item", at)) then
+    -- (from the Personal menu's first page the game opens Key Items itself; older games can't)
     if by_keys then ui.focus_next() end
     if O.button("##usekey", "Use", dw, 28 * s, true) then O.act(at.name, "use_key_item", at) end
   elseif m and m.id == "personal" then
