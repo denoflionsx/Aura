@@ -1409,9 +1409,7 @@ end)
         check(logged("badimage: ui/broken.png: not a PNG") && logged("no image \"missing.png\""), "a broken PNG is reported at load, a missing image when drawn");
         ImDrawData* dd2 = ImGui::GetDrawData();
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
-        sources = saved_sources;
-    }
-    {
+
         sources = { { "follow", { { "ui/log.lua", R"lua(
 local frame = 0
 on("frame", function()
@@ -1428,7 +1426,7 @@ on("frame", function()
   ui.end_child()
   ui.end_window()
 end)
-)lua" } } } };
+)lua" } }, {}, {} } };
         request_reload();
         run_frames(6);
         check(logged("follow: 3\tbottom"), "follow_end keeps the last line visible as the log grows");
