@@ -1,6 +1,12 @@
 local buttons = { "left", "up", "right", "down", "square", "triangle", "circle", "cross" }
-local triggers = { "l2", "r2", "l2+r2", "r2+l2" }
-local prompts = { { "l2" }, { "r2" }, { "l2", "then", "r2" }, { "r2", "then", "l2" } }
+local holds = {
+  { triggers = { "l2", "r2", "l2+r2", "r2+l2" }, ally = "l1", enemy = "r1" },
+  { triggers = { "l1", "r1", "l1+r1", "r1+l1" }, ally = "l2", enemy = "r2" },
+  { triggers = { "l2", "r2", "l1", "r1" }, ally = "l1", enemy = "r1", four = true },
+}
+-- Older games pair only the triggers.
+A.can_hold_bumpers = pcall(input.pad_held, "l1+r1")
+function A.pad_hold() return holds[A.can_hold_bumpers and settings.pad_hold] or holds[1] end
 local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" }
 local modifiers = { "", "Shift+", "Ctrl+", "Alt+" }
 local pending, context_slot, wait_trigger
@@ -43,16 +49,24 @@ local function shortcut(index)
   return input.hotkey("slot" .. key_number(index))
 end
 
-for group = 1, 4 do
-  local prompt = prompts[group]
-  prompts[group + 4] = { prompt[1], "then", table.unpack(prompt) }
+for _, hold in ipairs(holds) do
+  hold.left, hold.right = hold.triggers[1], hold.triggers[2]
+  hold.order = hold.four and { 1, 2, 3, 4 } or { 4, 3, 2, 1 }
+  hold.prompts = {}
+  for group, trigger in ipairs(hold.triggers) do
+    local first, second = trigger:match("(.+)%+(.+)")
+    local prompt = first and { first, "then", second } or { trigger }
+    hold.prompts[group] = prompt
+    hold.prompts[group + 4] = { prompt[1], "then", table.unpack(prompt) }
+  end
 end
 
-local function held_set()
-  for group = #triggers, 1, -1 do
-    local trigger = triggers[group]
+function A.held_set()
+  local hold = A.pad_hold()
+  for _, group in ipairs(hold.order) do
+    local trigger = hold.triggers[group]
     if input.pad_held(trigger) then
-      return settings.wxhb and input.pad_held(trigger, true) and group + 4 or group
+      return settings.wxhb and input.pad_held(trigger, true) and group + 4 or group, trigger
     end
   end
 end
@@ -100,7 +114,7 @@ function A.use(action, target)
 end
 
 local function chord(index)
-  local buttons_held = { table.unpack(prompts[(index - 1) // 8 + 1]) }
+  local buttons_held = { table.unpack(A.pad_hold().prompts[(index - 1) // 8 + 1]) }
   buttons_held[#buttons_held + 1] = buttons[(index - 1) % 8 + 1]
   return buttons_held
 end
@@ -112,7 +126,7 @@ end
 
 local function finish_edit()
   pending.closing = true
-  wait_trigger = held_set()
+  wait_trigger = A.held_set()
 end
 
 local function remember()
@@ -133,6 +147,7 @@ end
 local function activate(index, pad)
   if A.editing_hotbar() then
     if pending.confirm or pending.pick then return end
+    pending.pad, pending.twice = pad, pad and index > 32
     if pending.source == index then
       pending.confirm, pending.focus = "slot", 1
     elseif pending.source then
@@ -294,22 +309,22 @@ local function edit_target(index, action, x, y, w, h)
   drag(index, action, 36 * A.s)
 end
 
-local function pad_targets()
+local function pad_targets(held, twice)
   local s, dl = A.s, ui.draw_list()
-  local held = held_set()
+  local hold = A.pad_hold()
   local x, y = ui.cursor_screen_pos()
   local wx, wy = ui.window_pos()
   local choice
   for panel = 1, 4 do
-    local group = pending.twice and panel + 4 or panel
+    local group = twice and panel + 4 or panel
     local left = x + (panel - 1) % 2 * 422 * s
     local top = y + (panel - 1) // 2 * 188 * s
     local active = group == held
     if active then A.cursor(dl, left, top, left + 414 * s, top + 180 * s, 0.75)
     else A.well(dl, left, top, left + 414 * s, top + 180 * s) end
-    local label = A.prompt(dl, left + 13 * s, top + 7 * s, 18 * s, prompts[group], true)
+    local label = A.prompt(dl, left + 13 * s, top + 7 * s, 18 * s, hold.prompts[group], true)
     A.text(dl, left + label + 21 * s, top + 8 * s, active and A.C.number or A.C.dim,
-      active and "Press a slot" or pending.twice and "Tap, then hold" or panel > 2 and "Hold in order" or "Hold", 14)
+      active and "Press a slot" or twice and "Tap, then hold" or panel > 2 and not hold.four and "Hold in order" or "Hold", 14)
     for n = 1, 8 do
       local index = (group - 1) * 8 + n
       local action = entry(index)
@@ -387,11 +402,13 @@ local single_tabs = { "Controller", "Keyboard" }
 local double_tabs = { "Controller", "Double tap", "Keyboard" }
 local function targets()
   local s = A.s
+  local held = settings.chords and A.held_set()
+  local twice = pending.twice
   if settings.chords then
     local tabs = settings.wxhb and double_tabs or single_tabs
-    local held = held_set()
-    if pending.pad and held and not ui.drag_payload() then pending.twice = held > 4 end
-    local current = not pending.pad and #tabs or pending.twice and 2 or 1
+    -- Preview the held set without changing the tab a bumper tap will step from.
+    if pending.pad and held and not ui.drag_payload() then twice = held > 4 end
+    local current = not pending.pad and #tabs or twice and 2 or 1
     local chosen = (current - 1 + ui.category_step()) % #tabs + 1
     for index, label in ipairs(tabs) do
       if A.button(label, label, 112 * s, 26 * s, { selected = current == index }) then chosen = index end
@@ -400,6 +417,7 @@ local function targets()
     if current ~= chosen then
       pending.pad, pending.twice = chosen ~= #tabs, chosen == 2 and settings.wxhb
       pending.focus = pending.twice and 33 or 1
+      twice = pending.twice
     end
   end
   if pending.source then source_label()
@@ -408,13 +426,13 @@ local function targets()
   else ui.text_colored(A.C.cyan, A.fit("Assign  /  " .. pending.action.name, ui.content_region_avail(), 15)) end
   ui.set_cursor_pos(12 * s, 72 * s)
   local choice
-  if pending.pad then choice = pad_targets()
+  if pending.pad then choice = pad_targets(held, twice)
   else choice = keyboard_targets() end
   pending.focus = nil
   ui.set_cursor_pos(12 * s, 452 * s)
   if pending.source then ui.text("Pick another slot to move or swap. Pick the same slot again to clear it.")
   elseif pending.editor then ui.text("Select a filled slot to move it, or an empty slot to choose a skill or item.")
-  elseif pending.pad then ui.text("Follow the triggers shown, then press a direction or face button.")
+  elseif pending.pad then ui.text("Hold the buttons shown, then press a direction or face button.")
   else ui.text("Click a slot or press its shortcut.") end
   return choice
 end
@@ -579,7 +597,7 @@ for bar, title in ipairs(A.bar_titles) do
 end
 
 local function camera_available()
-  if input.button("cam_mode") ~= "l2" then return false end
+  if input.button("cam_mode") ~= "l2" or A.pad_hold().left ~= "l2" then return false end
   for _, action in ipairs(input.actions()) do
     if input.button(action) == "r3" then return false end
   end
@@ -617,7 +635,7 @@ local function diamonds(x, y, group, active, cx, cy, scale)
   local left = x + (cx - 128 * scale) * s
   local top = y + (cy - 60 * scale) * s
   local h = (12 + 7 * scale) * s
-  A.prompt(dl, left + 2 * s, top - h - 4 * s, h, prompts[group], true)
+  A.prompt(dl, left + 2 * s, top - h - 4 * s, h, A.pad_hold().prompts[group], true)
   local size = 40 * scale * s
   for index = 1, 8 do
     local dx, dy = offset(index)
@@ -630,7 +648,7 @@ end
 -- Float the selected pair of diamonds forward from its preview.
 local lift, held = {}
 local function cross_bar(x, y, compact)
-  if ui.drag_payload() ~= "slot" then held = held_set() end
+  if ui.drag_payload() ~= "slot" then held = A.held_set() end
   if compact then
     for side = 1, 2 do
       local group = held and held % 2 == side % 2 and held or side
@@ -684,6 +702,7 @@ local function bar_scale(title, width, height)
 end
 
 local function bar_window(title, x, bottom, width, height, s, count, first)
+  ui.push_style_var("window_min_size", 1, 1)
   ui.set_next_window_pos(x, bottom, "always", 0.5, 1)
   ui.set_next_window_size(width * s, height * s)
   if A.begin(title, { no_title = true, no_resize = true, no_scroll = true, no_saved = true }, { scale = s, panel = false }) then
@@ -704,6 +723,7 @@ local function bar_window(title, x, bottom, width, height, s, count, first)
     end
   end
   A.finish()
+  ui.pop_style_var()
 end
 
 local function bar_size(bar)
@@ -712,20 +732,16 @@ local function bar_size(bar)
   return count, width, height, bar_scale(A.bar_titles[bar], width, height)
 end
 
-local bar_space = 0
-function A.bar_space()
-  return math.min(bar_space, game.screen.h / 3)
-end
-
-local function keyboard_bars(x, bottom, scale)
+local function keyboard_bars(x, bottom, scale, side_scale, reserved)
   local left, y = game.screen.x + 4, bottom
-  local side = bottom - (settings.player and math.min(144 * A.k("Aero: player"), game.screen.h / 3) or 0)
+  local player = settings.player and math.min(144 * A.k("Aero: player"), game.screen.h / 3) or 0
+  local side = bottom - math.max(player, reserved)
   for bar, title in ipairs(A.bar_titles) do
     if settings.bar_visible[bar] then
       local count, width, height, s = bar_size(bar)
       local first = (bar - 1) * 12 + 1
       if count <= 3 then
-        s = math.min(s, (side - game.screen.y - 4) / height)
+        s = math.min(s * side_scale, (side - game.screen.y - 4) / height)
         bar_window(title, left + width * s / 2, side, width, height, s, count, first)
         left = left + width * s
       else
@@ -740,31 +756,31 @@ end
 
 on("frame", function()
   A.action_top, A.action_right = nil, nil
-  bar_space = 0
   local editing = ui.layout_mode()
   local m = menu.current()
-  local personal = m and m.id == "personal" and (m.page == "main" or m.page == "key_items") and settings.hub
-  if wait_trigger and not held_set() then wait_trigger = nil end
-  if not A.in_world() or not game.player or chat and chat.is_open() or game.dialog and (not personal or game.dialog.waiting) then pending = nil return end
+  local personal = A.personal_page(m)
+  if wait_trigger and not A.held_set() then wait_trigger = nil end
+  if not A.in_world() or not game.player or chat and chat.is_open() or game.dialog and not personal then pending = nil return end
   if pending and (pending.closing or editing or (m and not personal) or not (pending.editor or A.open.hub or personal)) then pending = nil end
-  if settings.chords and not m and not editing and not pending then
+  local hold = settings.chords and not editing and A.pad_hold()
+  if hold and not m and not pending then
     if not A.open.hub then camera() end
     if A.open.camera then return end
-    input.bind_pad("personal", "l2", "start")
+    input.bind_pad("personal", hold.left, "start")
   else
     A.open.camera = false
   end
   if not settings.hotbar then pending = nil return end
   ensure_slots()
-  if settings.chords and not editing then
+  if hold then
     local replacing = personal and A.replaced.personal
     if ui.keyboard_navigation and (not m or replacing) and (not pending or pending.editor) then
       if replacing then input.navigate() end
-      input.bind_pad("edit_bar", "l2", "select")
-      input.bind_pad("edit_bar", "r2", "select")
+      input.bind_pad("edit_bar", hold.left, "select")
+      input.bind_pad("edit_bar", hold.right, "select")
     end
     if not m or pending then
-      for group, trigger in ipairs(triggers) do
+      for group, trigger in ipairs(hold.triggers) do
         for index, button in ipairs(buttons) do
           local slot = (group - 1) * 8 + index
           input.bind_pad("pad" .. slot, trigger, button, settings.wxhb and ("pad" .. (slot + 32)) or nil, settings.double_tap_ms)
@@ -772,9 +788,9 @@ on("frame", function()
       end
     end
     if not m and not pending then
-      input.bind_pad("ally", "r2", "l1")
-      input.bind_pad("enemy", "l2", "r1")
-      input.bind_pad("attack", "r2", "start")
+      input.bind_pad("ally", hold.right, hold.ally)
+      input.bind_pad("enemy", hold.left, hold.enemy)
+      input.bind_pad("attack", hold.right, "start")
     end
   end
   if A.editing_hotbar() then
@@ -783,27 +799,31 @@ on("frame", function()
     A.finish()
     return
   end
-  if pending or m and (not personal or not A.replaced.personal) then return end
+  if m and (not personal or not A.replaced.personal) then return end
+  A.layout_bars(m or A.open.hub, true)
+end)
+
+-- Personal needs the compact dimensions even before the first draw.
+function A.layout_bars(compact, draw)
+  if pending then return 0, 0 end
   local pad = A.bar_pad()
   local keyboard = not pad or settings.bar_layout == 4
-  local x, bottom = A.at(0.5, 0.988)
-  local compact = m or A.open.hub
   local height = compact and compact_height or 256
   local size = pad and bar_scale(pad_title, 594, height) or 0
-  local stack = height * size
+  local stack, side = height * size, 0
   if keyboard then
     for bar in ipairs(A.bar_titles) do
       if settings.bar_visible[bar] then
-        local count, _, bar_height, s = bar_size(bar)
-        if count > 3 then stack = stack + bar_height * s end
+        local count, width, bar_height, s = bar_size(bar)
+        if count > 3 then stack = stack + bar_height * s
+        else side = side + width * s end
       end
     end
   end
   local scale = math.min(1, game.screen.h * (compact and 1 / 3 or 0.98) / math.max(stack, 1))
-  local y = keyboard and keyboard_bars(x, bottom, scale) or bottom
-  bar_space = bottom - y
-  if pad then
-    bar_space = bar_space + height * size * scale
-    bar_window(pad_title, x, y, 594, height, size * scale)
-  end
-end)
+  local side_scale = compact and math.min(1, game.screen.w / 3 / math.max(side, 1)) or 1
+  if not draw then return stack * scale, side * side_scale end
+  local x, bottom = A.at(0.5, 0.988)
+  local y = keyboard and keyboard_bars(x, bottom, scale, side_scale, compact and stack * scale or 0) or bottom
+  if pad then bar_window(pad_title, x, y, 594, height, size * scale) end
+end

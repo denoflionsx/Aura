@@ -6,7 +6,7 @@ Requires Aura mod level 7. Add `aero.zip` under **Game → Mods**, enable Aero a
 
 Press **Start** and choose **Aura Settings** below **Data Drain**, or open **Options → Aura Settings** in either Personal menu. On server fields, the Personal button opens **Live Personal** even during combat. Choose **Original menu** from the window menu for the game's own controls. The left stick moves Kite and the right stick controls the camera when the focused description fits.
 
-| Action | Keyboard and mouse | Controller |
+| Action | Keyboard and mouse | Controller (default layout) |
 | --- | --- | --- |
 | Live Personal | P | L2 + Start |
 | Navigate menus | Arrows or WASD | D-pad |
@@ -34,10 +34,11 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 - **Edit action bar** — Pick a filled slot, then another to move or swap. Pick the same slot twice to confirm removal. Pick an empty slot to assign an action. **Clear set** and **Clear all** ask first. **Undo** reverses the last edit. **Suggest** fills empty bars only when no assignments exist.
 - **Hotbar layout** — Choose Automatic, Controller, Keyboard or Both in Options. Automatic follows the last keyboard or controller input. Using a mouse or touch keeps the layout. Keyboard and controller slots share assignments.
 - **Controller** — Hold **L2**, **R2**, **L2 → R2** or **R2 → L2** for four sets of eight slots. For another four sets, tap and release the first trigger, then hold it and finish the same sequence. The active set moves forward. Release either trigger to use the remaining one. Simultaneous presses start on the left.
+- **Hold for shortcuts** — In Options, choose **L1 and R1** to swap shoulder pairs. **L1 + Start** opens Live Personal and **L1 + R2** targets the next enemy. Choose **L1, R1, L2 and R2** for one set per button. Tap **L1** or **R1** to switch menu tabs or cycle enemies with bumper targeting enabled.
 - **Keyboard** — From the bottom up, the four bars use **1 through =**, **Shift**, **Ctrl** and **Alt**. The first two are visible by default. Under **Personal → Options → Keyboard hotbars**, show or hide each bar and choose its rows and columns. Hidden shortcuts still work. Move each bar separately in the HUD editor.
 - **Assign** — Choose a skill or item, select **Assign to action bar**, then press a shortcut or pick a slot. Select **Clear a slot** to remove an assignment. With a mouse, drag actions onto the bar, drag slots to swap them or right-click to clear a slot. Hover a unit to cast on it without changing targets.
 
-**Personal → Options** sets the double-tap window from 50 to 500 ms (default **200 ms** between presses). Disable double-tap hotbars for immediate single taps. The first unused L2 tap offers to move first person to R3 if free. Disable controller shortcuts to restore the game’s held trigger actions.
+**Personal → Options** sets the double-tap window from 50 to 500 ms (default **200 ms** between presses). Disable double-tap hotbars for immediate single taps. When L2 holds shortcuts, its first unused tap offers to move first person to R3 if free. Disable controller shortcuts to restore the game’s held shoulder actions.
 
 ## Customization
 
@@ -45,7 +46,7 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 - **Personal → Options** and **Mods → Aero → Settings** offer automatic, Sony, Xbox, Nintendo and generic glyphs. Choose live or stock portraits. Rebind keyboard shortcuts under **Mods**.
 - Drag a window by its header, or anywhere if it has none. Open its menu to change scale or reset position and scale. **Original menu** returns supported interactions to the game.
 - Press **Ctrl+F6** or hold **L3** and press **Triangle / Y** in the world to edit the HUD. Drag and scroll, or select a window with the shoulders, move with the left stick or D-pad and scale with the triggers. The top face button resets that window. Cancel or Start finishes.
-- On desktop, tap **L3** when unassigned to toggle a pointer. Move with the right stick, click with L1 / LB, right-click with R1 / RB and scroll with the D-pad. A supported trackpad also moves the pointer. Tap with one finger to click or two to right-click.
+- On desktop, tap **L3** when unassigned to toggle a pointer. Move with the right stick, click with L1 / LB, right-click with R1 / RB and scroll with the D-pad. Press a trigger, face button, R3, Start or Select to resume play. A supported trackpad also moves the pointer. Tap with one finger to click or two to right-click.
 - Select a text box with the controller or press **Start** while editing. Aura uses the system keyboard when available. **F4** switches keyboards. Choose **Use Aura keyboard** in Controls to prefer the built-in one. Use the D-pad or left stick to select a key, L1/R1 to move the caret, L3 for Shift and Start to finish. The bottom row includes accented letters, kana and Hangul. Use the system IME for kanji.
 
 ## Lists and saves

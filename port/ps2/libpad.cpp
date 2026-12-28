@@ -131,7 +131,9 @@ void pad_set_state(int port, const PadState& state)
         return;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
+    const uint16_t taps = g_pads[port].target_taps | state.target_taps;
     g_pads[port] = state;
+    g_pads[port].target_taps = port == 0 && state.connected && !g_swapped ? taps : 0;
 }
 
 } // namespace ps2
@@ -145,6 +147,7 @@ extern "C" void imoq_pad_swap(int on)
         return;
     }
     g_swapped = on != 0;
+    g_pads[0].target_taps = 0;
     for (int port = 0; port < 2; port++) {
         const ps2::PadState& pad = g_pads[g_swapped ? 1 - port : port];
         g_held[port] = pad.connected ? pad.buttons : 0;
@@ -253,6 +256,9 @@ int scePadRead(int port, int slot, unsigned char* rdata)
     const int src = g_swapped ? 1 - port : port;
     ps2::PadState pad = src == 0 ? pad1(g_pads[0]) : g_pads[src];
     if (port == 0) {
+        pad.buttons |= pad.target_taps;
+        pad.target_buttons |= pad.target_taps;
+        g_pads[0].target_taps = 0;
         g_player_input = g_swapped ? ps2::PadState{} : pad;
         g_player_input.target_buttons &= pad.buttons & ~g_held[0];
     }

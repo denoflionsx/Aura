@@ -490,7 +490,9 @@ int l_begin_window(lua_State* L)
     if (restore && GImGui->NavWindow == ImGui::GetCurrentWindow() && !GImGui->NavId && !GImGui->NavInitRequest) {
         ImGui::NavInitWindow(GImGui->NavWindow, false);
     }
-    m.focused |= ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        m.focused = ImGui::GetCurrentWindow()->RootWindow->ID;
+    }
     scope_open(m, Scope::Window);
     keep_on_screen();
     layout_after(m, title, sized, dragging);
@@ -747,6 +749,17 @@ int l_begin_child(lua_State* L)
     lua_pushboolean(L, open);
     lua_pushboolean(L, overflow);
     return 2;
+}
+
+int l_follow_end(lua_State* L)
+{
+    need_window(L);
+    const ImGuiWindow* window = ImGui::GetCurrentWindow();
+    // Respect an upward scroll queued by the right stick in begin_child.
+    if (lua_toboolean(L, 1) || (window->Scroll.y >= window->ScrollMax.y - 1 && window->ScrollTarget.y >= window->Scroll.y)) {
+        ImGui::SetScrollHereY(1.0f);
+    }
+    return 0;
 }
 
 // Only submit the visible rows and a neighbour on either side for directional navigation.
@@ -2265,6 +2278,7 @@ void open_imgui(lua_State* L)
         { "begin_child", l_begin_child },
         { "begin_list", l_begin_list },
         { "end_child", l_end_child },
+        { "follow_end", l_follow_end },
         { "begin_group", l_begin_group },
         { "end_group", l_end_group },
         { "text", l_text },

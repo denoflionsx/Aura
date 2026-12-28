@@ -1142,7 +1142,7 @@ void frame()
         m->pad_chords.clear();
         m->navigating = false;
         m->scrollable = false;
-        m->focused = false;
+        m->focused = 0;
         if (!m->frame_stopped) {
             m->in_frame = true;
             emit(*m, "frame");
@@ -1459,6 +1459,29 @@ end)
         check(logged("badimage: ui/broken.png: not a PNG") && logged("no image \"missing.png\""), "a broken PNG is reported at load, a missing image when drawn");
         ImDrawData* dd2 = ImGui::GetDrawData();
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
+
+        sources = { { "follow", { { "ui/log.lua", R"lua(
+local frame = 0
+on("frame", function()
+  frame = frame + 1
+  ui.set_next_window_size(200, 150)
+  ui.begin_window("Log")
+  ui.begin_child("lines", 160, 80, false, false, frame == 4)
+  local _, top = ui.window_pos()
+  local _, y = ui.cursor_screen_pos()
+  local previous_height = (frame - 1) * 100
+  log(frame, y >= top and "top" or y + previous_height <= top + 80 and "bottom" or "middle")
+  ui.dummy(100, frame * 100)
+  ui.follow_end(frame == 5)
+  ui.end_child()
+  ui.end_window()
+end)
+)lua" } }, {}, {} } };
+        request_reload();
+        run_frames(6);
+        check(logged("follow: 3\tbottom"), "follow_end keeps the last line visible as the log grows");
+        check(logged("follow: 5\ttop"), "scrolling up stops following new lines");
+        check(logged("follow: 6\tbottom"), "follow_end(true) returns to the bottom");
         sources = saved_sources;
     }
     // Issue #2, section 20: drag and drop, a drop being the player's action.
@@ -2161,10 +2184,11 @@ end)
         request_reload();
         run_frames(2);
         ps2::PadState pad;
-        auto poll = [&](uint16_t buttons, bool blocked = false) {
+        auto poll = [&](uint16_t buttons, bool blocked = false, uint16_t targets = 0) {
             pad.buttons = buttons;
+            pad.target_buttons = targets;
             Filter_Pad(pad, buttons, blocked);
-            if (live_navigation()) {
+            if (live_navigation() || menu_takes_pad()) {
                 navigation_frame();
             }
             run_frames(1);
@@ -2355,14 +2379,27 @@ end)
         poll(0);
         check(presses == std::vector<unsigned>{ 4 }, "an unused bumper reaches the game after the double-tap interval");
         presses.clear();
+        poll(PAD_R1, false, PAD_R1);
+        poll(0, false, PAD_R1);
+        run_frames(25);
+        check(!poll(0, false, PAD_R1) && pad.target_taps == PAD_R1 && !poll(0, false, PAD_R1) && !pad.target_taps && presses.empty(),
+            "an unused bumper tap reaches targeting once");
         sources = { { "tabs", { { "ui/tabs.lua", R"lua(
-local first = true
-on("hotkey", function(id) log(id) end)
+local open, first, title = true, true, "Tabs"
+menu.replace("personal")
+input.bind("panel", "Toggle panel", "P")
+input.bind("other", "Switch panel", "O")
+on("hotkey", function(id)
+  if id == "panel" then open, first = not open, true
+  elseif id == "other" then title, first = "Other tabs", true end
+  log(id)
+end)
 on("frame", function()
   input.bind_pad("slot", "l1", "cross", "twice")
   input.bind_pad("slot right", "r1", "cross", "twice right")
+  if not open then return end
   input.navigate()
-  if ui.begin_window("Tabs", { focus = first, auto_resize = true, no_saved = true }) then
+  if ui.begin_window(title, { focus = first, auto_resize = true, no_saved = true }) then
     local step = ui.category_step()
     if step ~= 0 then log("step", step) end
     ui.button("one")
@@ -2380,8 +2417,33 @@ end)
         poll(0);
         poll(0);
         poll(0);
-        check(count_logged("tabs: step\t1") == 1 && presses.empty(), "a bumper of the shortcuts' still turns a live panel's tabs, tapped");
-        check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && logged("tabs: slot") && !logged("tabs: step\t-1"), "held, it's the shortcuts'");
+        check(count_logged("tabs: step\t1") == 1 && presses.empty(), "a bumper tap changes the live panel's tab once");
+        check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && logged("tabs: slot") && !logged("tabs: step\t-1"), "a bumper chord fires the shortcut without changing tabs");
+        auto tap_cancelled = [&](SDL_Scancode key) {
+            log.clear();
+            poll(PAD_L1, false, PAD_L1);
+            poll(0, false, PAD_L1);
+            const bool was_open = live_navigation();
+            const bool consumed = hotkey_key(key, 0, false, false);
+            poll(0);
+            run_frames(25);
+            const bool idle = !poll(0, false, PAD_L1) && !pad.target_taps;
+            poll(0);
+            return consumed == was_open && idle && !logged("tabs: step\t-1") && presses.empty();
+        };
+        check(tap_cancelled(SDL_SCANCODE_P) && !live_navigation(), "closing a panel cancels its deferred tab switch");
+        check(tap_cancelled(SDL_SCANCODE_P) && live_navigation(), "opening a panel cancels a deferred target change");
+        check(tap_cancelled(SDL_SCANCODE_O) && live_navigation() && logged("tabs: other"), "switching panels cancels a deferred tab switch");
+        log.clear();
+        state.menu_type = 1;
+        run_frames(2);
+        poll(PAD_L1);
+        poll(0);
+        run_frames(25);
+        poll(0);
+        poll(0);
+        check(menu_takes_pad() && count_logged("tabs: step\t-1") == 1 && presses.empty(), "a bumper tap also turns a replaced menu's tabs");
+        state.menu_type = -1;
         io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
         sources = {};

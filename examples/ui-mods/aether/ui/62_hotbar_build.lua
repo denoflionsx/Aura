@@ -172,7 +172,7 @@ local function footer()
   ui.separator()
   if B.picked then
     ui.text_colored(settings.global.target_color, "Placing " .. (B.picked.name or "?") .. ": click a hotbar slot, or pick one here.")
-    if SUI.crossbar_on() then SUI.glyph_text("Crossbar: hold {l2} or {r2} (or both) and press the slot's button.", settings.global.target_color) end
+    if SUI.crossbar_on() then SUI.glyph_text("Crossbar: hold " .. SUI.crossbar_hint() .. " and press the slot's button.", settings.global.target_color) end
     -- (the slots as buttons too: a controller can't reach the hotbar)
     for i = 1, SUI.HOTBAR_N or 10 do
       if i > 1 then ui.same_line() end

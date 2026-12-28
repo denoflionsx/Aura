@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Open Live Personal during combat on server fields. Shows controller targeting hints and marks the selected heal target. Enable the shortcuts in Aura Settings > Controls."
+  "notes": "Choose L1 and R1 or all four shoulder buttons for shortcuts in Options. One-click key items. Fixed Personal menu sizing, trade navigation, chat scrolling and obscured Epitaph text. Update Aura for all of it."
 }

@@ -109,7 +109,7 @@ struct Mod {
     bool keyboard_navigation = false;
     bool scrollable = false;
     float scroll = 0;
-    bool focused = false;
+    ImGuiID focused = 0;
     bool gesture_next = false;                          // the next call is the player's action (a hotkey)
 };
 

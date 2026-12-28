@@ -15,7 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Online, disarming or springing a trapped chest no longer stops the game.
 - Fixed: a Fortune Wire pressed fast used two on one chest, and crashed if another player got to the chest first.
 - Fixed: crashes in Data Drain, as two members joined, after a cutscene or Ryu Book, and entering a goblin hunt.
-- Obsidian: key items take one click, and shortcuts can be on L1 and R1 or all four.
+- UI mods: shortcuts can be on L1 and R1, or all four. Key items take one click in Obsidian and Aero.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a card copy.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 - Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one.

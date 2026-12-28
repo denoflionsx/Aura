@@ -144,6 +144,7 @@ SUI.DEFAULTS = {
     enabled = false, scale = 1.0, background = true, slot = 25, show = 1,   -- 1 with a controller, 2 always
     names = true, previews = true, buttons = true, show_counts = true, show_cost = false, tooltips = true,
     double = true, double_ms = 200,
+    hold = 1,   -- what picks a set: 1 L2 and R2, 2 L1 and R1, 3 each of the four (26_crossbar.lua)
   },
   castbar = {  -- "acting" bars: the game has no cast times, only a skill being acted out
     enabled = true, scale = 1.0, background = true, width = 280, height = 16,

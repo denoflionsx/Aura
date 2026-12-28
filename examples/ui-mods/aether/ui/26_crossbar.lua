@@ -1,7 +1,9 @@
 -- The crossbar: the hotbar for a controller, in the hotbar's place while one
 -- is played with. A trigger held picks a set of eight slots, the D-pad's four
 -- and the face buttons' four: L2, R2, L2 then R2, R2 then L2. A trigger tapped
--- first, then held, picks another four sets: 64 slots in all.
+-- first, then held, picks another four sets: 64 slots in all. L1 and R1 can be
+-- held in the triggers' place, or each of the four have a set of its own
+-- (settings.crossbar.hold).
 --
 -- The slots are numbered 101-164 (eight a set) and used, dragged, swapped and
 -- cleared as the hotbar's own (25_hotbar.lua, 62_hotbar_build.lua); they're
@@ -15,17 +17,42 @@ local BASE, PER = 100, 8   -- (eight sets of eight)
 SUI.CROSS_BASE = BASE
 
 local BUTTONS = { "left", "up", "right", "down", "square", "triangle", "circle", "cross" }
-local TRIGGERS = { "l2", "r2", "l2+r2", "r2+l2" }
--- Each set's triggers, as its label draws them (">": then).
-local LABELS = { { "l2" }, { "r2" }, { "l2", ">", "r2" }, { "r2", ">", "l2" } }
-for g = 1, 4 do LABELS[g + 4] = { LABELS[g][1], table.unpack(LABELS[g]) } end
+-- By settings.crossbar.hold: what's held for each set, and its label as drawn
+-- (">": then).
+local HOLD = {
+  { sets = { "l2", "r2", "l2+r2", "r2+l2" }, labels = { { "l2" }, { "r2" }, { "l2", ">", "r2" }, { "r2", ">", "l2" } } },
+  { sets = { "l1", "r1", "l1+r1", "r1+l1" }, labels = { { "l1" }, { "r1" }, { "l1", ">", "r1" }, { "r1", ">", "l1" } } },
+  { sets = { "l2", "r2", "l1", "r1" }, labels = { { "l2" }, { "r2" }, { "l1" }, { "r1" } }, four = true },
+}
+for _, h in ipairs(HOLD) do
+  for g = 1, 4 do h.labels[g + 4] = { h.labels[g][1], table.unpack(h.labels[g]) } end
+end
+-- (an older Aura knows only the triggers' pair)
+SUI.can_hold_bumpers = input.bind_pad ~= nil and input.pad_held ~= nil and (pcall(input.pad_held, "l1+r1"))
+local function hold() return HOLD[SUI.can_hold_bumpers and settings.crossbar.hold] or HOLD[1] end
 local PLACES = { { 0, 1 }, { 1, 0 }, { 2, 1 }, { 1, 2 } }   -- a diamond's left, up, right, down
 
 -- A chord the crossbar needs for itself (21_controller.lua keeps off these).
-local IS_TRIGGER, IS_BUTTON = {}, {}
-for _, t in ipairs(TRIGGERS) do IS_TRIGGER[t] = true end
+local IS_BUTTON = {}
 for _, b in ipairs(BUTTONS) do IS_BUTTON[b] = true end
-function SUI.crossbar_chord(trigger, button) return (IS_TRIGGER[trigger] and IS_BUTTON[button]) == true end
+function SUI.crossbar_chord(trigger, button)
+  if not IS_BUTTON[button] then return false end
+  for _, t in ipairs(hold().sets) do if t == trigger then return true end end
+  return false
+end
+
+-- Aether's shortcuts beside the crossbar are kept as its triggers have them:
+-- with L1 and R1 held in their place, the two pairs change places. (Both ways:
+-- it's its own inverse.)
+local OTHER = { l1 = "l2", l2 = "l1", r1 = "r2", r2 = "r1", ["l1+r1"] = "l2+r2", ["l2+r2"] = "l1+r1", ["r1+l1"] = "r2+l2", ["r2+l2"] = "r1+l1" }
+function SUI.crossbar_swap(b) return hold() == HOLD[2] and OTHER[b] or b end
+
+-- "{l2} or {r2} (or both)", as it's set, for SUI.glyph_text.
+function SUI.crossbar_hint()
+  local h = hold()
+  if h.four then return "{l1}, {r1}, {l2} or {r2}" end
+  return ("{%s} or {%s} (or both)"):format(h.sets[1], h.sets[2])
+end
 
 SUI.carry_chords(settings.pad)
 SUI.fill(settings, { pad = SUI.DEFAULTS.pad })
@@ -52,9 +79,11 @@ end
 
 -- The set the triggers held pick (1-8), or nil.
 local function held_set()
-  for g = 4, 1, -1 do
-    if input.pad_held(TRIGGERS[g]) then
-      return settings.crossbar.double and input.pad_held(TRIGGERS[g], true) and g + 4 or g
+  local h = hold()
+  for k = 1, 4 do
+    local g = h.four and k or 5 - k   -- (both before one; four in the order they're bound)
+    if input.pad_held(h.sets[g]) then
+      return settings.crossbar.double and input.pad_held(h.sets[g], true) and g + 4 or g
     end
   end
 end
@@ -80,7 +109,7 @@ on("frame", function()
   if not (settings.global.enabled and SUI.crossbar_on()) or ui.layout_mode() or not game.valid then return end
   -- (only while there's something for them to do: the triggers are the game's otherwise)
   if not (game.actions and game.actions.active) and not SUI.building() then return end
-  for g, t in ipairs(TRIGGERS) do
+  for g, t in ipairs(hold().sets) do
     for n, b in ipairs(BUTTONS) do
       local i = (g - 1) * PER + n
       pcall(input.bind_pad, "cross" .. i, t, b, f.double and "cross" .. (i + 4 * PER) or nil, f.double_ms)
@@ -114,7 +143,7 @@ end
 local function trigger_label(dl, cx, y, h, g)
   local sep = h * 0.45
   local function run(draw, x)
-    for _, p in ipairs(LABELS[g]) do
+    for _, p in ipairs(hold().labels[g]) do
       if p == ">" then
         if draw then dl:triangle_filled(x + 1, y + h * 0.3, x + 1, y + h * 0.7, x + sep - 1, y + h * 0.5, SUI.c(settings.global.subtext_color)) end
         x = x + sep
@@ -227,16 +256,18 @@ function SUI.crossbar_page(f)
   if not SUI.crossbar_can() then ui.text_disabled("This runtime has no controller shortcuts yet (it needs a newer Aura).") end
   E.cmb(f, "show", "Shows", { "While playing with a controller", "Always" })
   ui.text_disabled("It takes the hotbar's place while it's up.")
+  if SUI.can_hold_bumpers then E.cmb(f, "hold", "Hold for shortcuts", { "L2 and R2", "L1 and R1", "L1, R1, L2 and R2" }) end
+  local four = hold().four
   E.sldi(f, "slot", "Slot size", 16, 64)
-  E.chk(f, "names", "The held set's names"); ui.same_line(); E.chk(f, "previews", "The two-trigger sets, small")
+  E.chk(f, "names", "The held set's names"); ui.same_line(); E.chk(f, "previews", four and "The sets of L1 and R1, small" or "The sets for both held, small")
   E.chk(f, "buttons", "Buttons on the slots"); ui.same_line(); E.chk(f, "tooltips", "Tooltips")
   E.chk(f, "show_counts", "Counts"); ui.same_line(); E.chk(f, "show_cost", "SP cost")
-  E.chk(f, "double", "Four more sets: tap a trigger, then hold it")
+  E.chk(f, "double", "Four more sets: tap a button, then hold it")
   if f.double then
     E.sldi(f, "double_ms", "Time between presses (ms)", 100, 500)
-    ui.text_disabled("The game's own use of a trigger's tap waits this long.")
+    ui.text_disabled("The game's own use of a tap waits this long.")
   end
   ui.spacing()
-  SUI.glyph_text("Use a slot: hold {l2} or {r2} (or both), then the D-pad or a face button.", settings.global.subtext_color)
+  SUI.glyph_text("Use a slot: hold " .. SUI.crossbar_hint() .. ", then the D-pad or a face button.", settings.global.subtext_color)
   ui.text_wrapped("Fill one: choose a skill or an item in the Skills window or the Inventory, then press the slot's buttons, or drag it on.")
 end

@@ -97,7 +97,7 @@ local function crossbar_example()
   local dl = ui.draw_list("window")
   local dw = 3 * p - (p - s)          -- one diamond's width
   local side_w = 2 * dw + gap
-  for side, trig in ipairs({ "l2", "r2" }) do
+  for side, trig in ipairs({ SUI.crossbar_swap("l2"), SUI.crossbar_swap("r2") }) do
     local sx = ox + (side - 1) * (side_w + 3 * gap)
     -- (the trigger held, over the middle of its side)
     SUI.pad_glyph(dl, sx + side_w / 2 - label / 2, oy, label, trig)
@@ -111,7 +111,7 @@ local function crossbar_example()
     end
   end
   ui.dummy(2 * side_w + 3 * gap, label + 4 * u + 3 * p - (p - s))
-  SUI.glyph_text("Hold {l2} or {r2} (or both), then the D-pad or a face button: up to 64 slots.", settings.global.subtext_color)
+  SUI.glyph_text("Hold " .. SUI.crossbar_hint() .. ", then the D-pad or a face button: up to 64 slots.", settings.global.subtext_color)
 end
 
 local function hotbar()
@@ -139,7 +139,7 @@ local function done()
   ui.bullet_text("Ctrl+F6: move windows. Drag them; the mouse wheel over one sizes it.")
   ui.bullet_text("The overlay's menu bar (the ` key): Aether's configuration.")
   if SUI.crossbar_on() then
-    ui.bullet_text("With a controller, hold L2 or R2 (or both) and press the D-pad or a face button: skills and items.")
+    ui.bullet_text("With a controller, hold " .. SUI.crossbar_hint():gsub("[{}]", ""):upper():gsub("OR", "or"):gsub("BOTH", "both") .. " and press the D-pad or a face button: skills and items.")
   end
   ui.bullet_text("Profiles: save setups, and switch them by town, field, dungeon or battle.")
   ui.bullet_text("Ctrl+F5: reload Aether after changing its files.")

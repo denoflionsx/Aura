@@ -5,16 +5,23 @@ local function label(item, n)
   return n .. " x " .. (item.name or (A.item_info(item.category, item.id) or {}).name or "Unknown")
 end
 
+local function selection(tr, selected)
+  local item = tr.offers[selected or 0]
+  if not item or not tr.fixed then return item end
+  local give = {}
+  for index, want in ipairs(item.wants) do give[index] = { want, want.count } end
+  return item, give, menu.can("trade", item, give)
+end
+
 local function fixed(offer)
-  local give, lines = {}, {}
+  local lines = {}
   for _, want in ipairs(offer.wants) do
-    give[#give + 1] = { want, want.count }
     lines[#lines + 1] = label(want, want.count)
     local count = I.owned(game.trade.items, want)
     local ok = count >= want.count and not menu.protected(want)
     I.line(lines[#lines], "Own " .. count, ok and A.C.text or A.C.bad)
   end
-  return give, lines
+  return lines
 end
 
 local function item_key(item)
@@ -57,7 +64,7 @@ local function bargain(offer, locked)
   end, 245 * s + controls)
   I.shoulders = "Quantity"
   I.line("Offer value", worth .. " / " .. offer.worth, worth >= offer.worth and A.C.good or A.C.number)
-  return give, lines, worth >= offer.worth
+  return give, lines, worth >= offer.worth and menu.can("trade", offer, give)
 end
 
 function I.trade()
@@ -65,26 +72,29 @@ function I.trade()
   return I.panel("Trade", 656, 498, function(locked)
     local s = A.s
     local bag, color = A.bag_capacity()
+    local item, give, ready = selection(tr, state.index)
+    local beside = item and (ready or not tr.fixed and #tr.items > 0)
     I.line(tr.partner.name .. (tr.fixed and "    Requested items" or "    Quantity   /   Unit value"), bag, nil, color)
     I.list("offers", tr.offers, 7, function(it, index, width)
       local note = "x" .. it.count .. (it.worth and "    " .. it.worth or "")
       if I.row(width, it.name, note, state.index == index, false, it) then
-        if state.index ~= index then state.index, state.offer = index, {} end
+        if state.index ~= index then
+          state.index, state.offer = index, {}
+          item, give, ready = selection(tr, index)
+        end
         if input.last_device() ~= "mouse" and not tr.fixed then state.enter = "mine" end
       end
-    end, 288 * s)
+    end, 288 * s, not beside)
     ui.same_line(0, 14 * s)
     ui.begin_group(320 * s)
-    local item = tr.offers[state.index or 0]
     if item then
       input.navigate()
-      local give, lines, enough
-      if tr.fixed then give, lines = fixed(item) else give, lines, enough = bargain(item, locked) end
+      local lines
+      if tr.fixed then lines = fixed(item) else give, lines, ready = bargain(item, locked) end
       if not locked and #give > 0 then
-        local disabled = enough == false or not menu.can("trade", item, give)
-        if state.restore and not disabled then ui.focus_next() end
+        if state.restore and ready then ui.focus_next() end
         state.restore = nil
-        if A.button("##trade", "Trade", 110 * s, 30 * s, { primary = true, disabled = disabled }) then
+        if A.button("##trade", "Trade", 110 * s, 30 * s, { primary = true, disabled = not ready }) then
           I.ask("Receive " .. label(item, item.count) .. "?", "Give " .. table.concat(lines, ", "), "trade", item, give)
         end
         if not tr.fixed then

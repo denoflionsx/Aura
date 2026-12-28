@@ -320,7 +320,8 @@ local function item_actions(it, dw)
   local s = A.s
   if it.category == 15 then
     local m = menu.current()
-    if m and m.page == "key_items" then
+    -- Older builds require the Key Items page.
+    if m and (m.page == "key_items" or it.usable and menu.can("use_key_item", it)) then
       if it.usable and A.button("##use", "Use", dw, 32 * s) then A.act("use_key_item", it) end
     elseif A.button("##keys", "Open Key Items", dw, 32 * s) then
       if not m then open_personal()
@@ -835,7 +836,7 @@ on("frame", function()
     H.claimed = settings.hub
   end
   if not world or m or d then A.open.hub = false end
-  local replace = world and settings.hub and personal and not H.released and not (d and d.waiting) and (m.page == "main" or m.page == "key_items")
+  local replace = world and A.personal_page(m) and not H.released
   A.menu("personal", not not replace)
   if A.editing_hotbar() then return end
   if not replace and not A.open.hub then

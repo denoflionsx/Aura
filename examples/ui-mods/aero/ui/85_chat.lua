@@ -24,21 +24,24 @@ on("frame", function()
       { header = "Chat", fade = open and 1 or 0.85 * fade }) then
     local s = A.s
     local log = chat.log()
+    local opening = open and chat.just_opened()
     ui.begin_child("##lines", 0, open and -32 * s or 0)
-    for i = math.max(1, #log - 9), #log do
-      local l = log[i]
-      ui.text_colored(l.self and A.C.cyan or 0xff9ad8ff, l.name .. ":")
+    local first = ui.follow_end and 1 or math.max(1, #log - 9)
+    for index = first, #log do
+      local line = log[index]
+      ui.text_colored(line.self and A.C.cyan or 0xff9ad8ff, line.name .. ":")
       ui.same_line()
       ui.push_text_wrap(0)
-      ui.text(l.text)
+      ui.text(line.text)
       ui.pop_text_wrap()
     end
     if #log == 0 then ui.text_disabled("No one has said anything yet.") end
+    if ui.follow_end then ui.follow_end(not open or opening) end
     ui.end_child()
     if open then
       ui.set_next_item_width(-1)
       local _, entered
-      _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = chat.just_opened(), hint = "Say something (Enter sends, Esc closes)" })
+      _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = opening, hint = "Say something (Enter sends, Esc closes)" })
       if entered then
         if text ~= "" and not chat.say(text) then A.toast("Only plain text, up to 70 characters", A.C.bad) end
         text = ""
