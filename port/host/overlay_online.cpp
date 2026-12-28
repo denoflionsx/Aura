@@ -14,6 +14,7 @@
 #include "host/touch.h"
 #endif
 #include "include/pc_hud.h"
+#include "include/pc_language.h"
 #include "include/pc_loc.h"
 #include "net/looks.h"
 #include "net/online.h"
@@ -356,6 +357,12 @@ void draw_chat(float top)
     ImGui::End();
 }
 
+// The mail and board boxes take only what the game's font can show.
+int shown_letters(ImGuiInputTextCallbackData* d)
+{
+    return d->EventChar == '\n' || PC_FontShows(d->EventChar) ? 0 : 1;
+}
+
 // Mail (F6): to another player in the session; it lands in their desktop mailbox (the game has
 // no keyboard of its own for writing, so it is written here). The keyboard goes to this window
 // while it is open.
@@ -413,8 +420,8 @@ void draw_mail()
         }
         ImGui::EndCombo();
     }
-    ImGui::InputText(TR("windows.subject", "Subject"), g_mail_title, sizeof g_mail_title);
-    ImGui::InputTextMultiline("##body", g_mail_body, sizeof g_mail_body, ImVec2(-1.0f, 160.0f));
+    ImGui::InputText(TR("windows.subject", "Subject"), g_mail_title, sizeof g_mail_title, ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
+    ImGui::InputTextMultiline("##body", g_mail_body, sizeof g_mail_body, ImVec2(-1.0f, 160.0f), ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
     ImGui::TextDisabled("%s", TR("windows.lines_wrap_at_about_32_characters", "Lines wrap at about 32 characters in the mailbox."));
     bool ready = (g_mail_to >= 0 || g_mail_to == -2) && g_mail_title[0] && g_mail_body[0];
     ImGui::BeginDisabled(!ready);
@@ -484,10 +491,10 @@ void draw_bbs()
         ImGui::EndCombo();
     }
     if (g_bbs_thread < 0) {
-        ImGui::InputText(TR("windows.new_thread_title", "New thread"), g_bbs_new_thread, sizeof g_bbs_new_thread);
+        ImGui::InputText(TR("windows.new_thread_title", "New thread"), g_bbs_new_thread, sizeof g_bbs_new_thread, ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
     }
-    ImGui::InputText(TR("windows.title", "Title"), g_bbs_title, sizeof g_bbs_title);
-    ImGui::InputTextMultiline("##bbsbody", g_bbs_body, sizeof g_bbs_body, ImVec2(-1.0f, 160.0f));
+    ImGui::InputText(TR("windows.title", "Title"), g_bbs_title, sizeof g_bbs_title, ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
+    ImGui::InputTextMultiline("##bbsbody", g_bbs_body, sizeof g_bbs_body, ImVec2(-1.0f, 160.0f), ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
     ImGui::TextDisabled("%s", TR("windows.lines_wrap_at_about_38_characters", "Lines wrap at about 38 characters on the board."));
     std::string thread = g_bbs_thread < 0 ? std::string(g_bbs_new_thread) : threads[g_bbs_thread];
     bool ready = !thread.empty() && g_bbs_title[0] && g_bbs_body[0];

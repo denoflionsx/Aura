@@ -18,6 +18,7 @@
 #include "stdio.h"
 #include "stdlib.h"
 #include "pc_loc.h"
+#include "pc_language.h"
 #include "../net/presence.h"
 #include "../ps2/changelog.h"
 
@@ -29,7 +30,7 @@ const int kFirstThread = 0x40000000; // the game's threads come first (bbs.cpp n
 const int kThreads = 64;      // players' threads shown (the board lists 128)
 const int kPostsPerThread = 64;
 const int kPosts = 256;       // the newest shown
-const int kWidth = 38;        // characters a board line holds
+const int kWidth = 38;        // characters a board line holds (a Japanese one counts as two)
 const int kLines = 24;
 
 const PC_LocText kChangelogThread = TRGN("bbs.imoq_online_changelog", "IMOQ Online changelog");
@@ -38,7 +39,7 @@ struct Post {
     bool news;                // the changelog's (index: its post), else a player's
     int index;                // in imoq_bbs.txt's order (its read mark)
     char title[32], author[32];
-    char text[kLines * (kWidth + 1) + 1];
+    char text[1024 + kLines + 1]; // (the body, each line ended)
 };
 Post g_post[kPosts];
 ccBBSMsgList g_msg[kThreads][kPostsPerThread];
@@ -59,16 +60,7 @@ int lay_out(const char* body, char* out)
         const char* end = strchr(p, '\n');
         int len = end ? (int)(end - p) : (int)strlen(p);
         do {
-            int take = len;
-            if (take > kWidth) {
-                take = kWidth;
-                for (int k = kWidth; k > kWidth / 2; k--) {
-                    if (p[k] == ' ') {
-                        take = k;
-                        break;
-                    }
-                }
-            }
+            int take = PC_LineBytes(p, len, kWidth);
             for (int k = 0; k < take; k++) {
                 *o++ = p[k] == '#' ? '-' : p[k]; // # starts the game's colour codes
             }

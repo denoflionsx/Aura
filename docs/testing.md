@@ -156,6 +156,7 @@ held for 6 frames). For example `1900:start,2000:cross,2200:l1+r1`.
 | `camzoom=N` | N notches of the wheel to the mouse camera (negative: nearer). `wheelup`/`wheeldown` go to the game's screens instead. |
 | `release` | The left button up (ends a drag `click=` began). |
 | `key=NAME` | A key of the keyboard (`key=P`, `key=F7`, as SDL names it; `key=Ctrl-K` with Ctrl held), let go two frames on. SDL builds only. |
+| `uitype=4F.68.2665` | Letters (hex code points) typed into the overlay's window that has the keyboard. SDL builds only. |
 | `uiclick=x/y` | A click of the window's mouse, for the overlay's and UI mods' windows (ImGui). |
 | `uidrag=x0/y0/x1/y1` | A drag of the window's mouse from x0/y0 to x1/y1 over 20 frames. |
 

@@ -2,6 +2,9 @@
 
 #include "pc_exec_assets.h"
 
+#include <cstddef>
+#include <string>
+
 // Literal keys fall back to their English text.
 inline const char* PC_Tr(const char* english)
 {
@@ -130,3 +133,31 @@ struct PcFontGlyph {
 };
 
 const PcFontGlyph& PC_FontGlyph(unsigned codepoint, bool large);
+
+// Whether the game's font has a letter.
+bool PC_FontShows(unsigned codepoint);
+
+// What a player wrote (UTF-8), as the game can show it: '?' for a letter its font hasn't, '\n' kept
+// for text of several lines. At most `most` bytes, never part of a letter.
+std::string PC_ShownText(const std::string& text, size_t most, bool lines);
+
+// How many bytes of text (length of them) go on a line this many cells wide: up to a space where
+// there is one in the line's second half.
+inline int PC_LineBytes(const char* text, int length, int width)
+{
+    int cells = 0;
+    int space = 0;
+    for (int at = 0; at < length;) {
+        int bytes = PC_Utf8Length(text + at);
+        const int wide = bytes ? PC_GlyphCells(PC_Codepoint(text + at, bytes)) : 1;
+        if (text[at] == ' ' && cells > width / 2) {
+            space = at;
+        }
+        if (cells + wide > width) {
+            return space ? space : at;
+        }
+        cells += wide;
+        at += bytes ? bytes : 1;
+    }
+    return length;
+}

@@ -79,6 +79,8 @@ bool picture_window_rect(float* x, float* y, float* w, float* h);
 // Automated runs (IMOQ_INPUT's uiclick=): the window's left button down (or up) at a point of the
 // picture (fractions), as SDL events, so the overlay's ImGui sees a click. Headless: nothing.
 void test_mouse(float x, float y, bool down);
+// ... and uitype=: letters typed (UTF-8), as an SDL event. Headless: nothing.
+void test_text(const std::string& text);
 // ... and key=NAME: a key (as SDL names it: "P", "F7") down or up, as an SDL event. Headless: nothing.
 uint16_t test_pad(uint16_t buttons); // IMOQ_INPUT's pad buttons past the overlay: what's left for the game
 void test_key(const char* name, bool down);

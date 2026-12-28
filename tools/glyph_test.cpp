@@ -26,6 +26,18 @@ int main()
     assert(std::strcmp(rendered, u8"日123") == 0);
     PC_Fill(rendered, u8"한%s", u8"日한");
     assert(std::strcmp(rendered, u8"한日") == 0);
+    // What a player writes, as the board and mail show it.
+    assert(PC_ShownText(u8"So cute \u2665 \u00e9t\u00e9", 99, false) == u8"So cute \u2665 \u00e9t\u00e9");
+    assert(PC_ShownText(u8"\u2764\uFE0F!", 99, false) == u8"\u2764!");
+    assert(PC_ShownText(u8"x\u200Fy", 99, false) == "x?y");
+    assert(PC_ShownText("a\nb\tc\x80", 99, true) == "a\nb?c?");
+    assert(PC_ShownText("a\nb", 99, false) == "a?b");
+    assert(PC_ShownText(u8"ab\u2665", 4, false) == "ab");
+    assert(PC_FontShows(0x2665) && PC_FontShows('~') && !PC_FontShows('\n') && !PC_FontShows(0xFFFD) && !PC_FontShows(0xE000));
+    assert(PC_LineBytes("one two three", 13, 8) == 7);
+    assert(PC_LineBytes("one two", 7, 7) == 7);
+    assert(PC_LineBytes("abcdefghij", 10, 4) == 4);
+    assert(PC_LineBytes(u8"\u65e5\u65e5\u65e5", 9, 5) == 6);
     for (bool large : {false, true}) {
         const auto& blank = PC_FontGlyph(0x3000, large);
         const auto& missing = PC_FontGlyph(0xFFFD, large);

@@ -978,6 +978,17 @@ void test_key(const char* name, bool down)
     }
 }
 
+void test_text(const std::string& text)
+{
+    static std::string kept; // (the event only points at it)
+    kept = text;
+    SDL_Event e {};
+    e.text.type = SDL_EVENT_TEXT_INPUT;
+    e.text.windowID = SDL_GetWindowID(g_window);
+    e.text.text = kept.c_str();
+    SDL_PushEvent(&e);
+}
+
 void test_mouse(float x, float y, bool down)
 {
     float rx = 0, ry = 0, rw = 0, rh = 0;

@@ -4,6 +4,7 @@
 #include "net/looks.h"
 #include "net/presence.h"
 #include "host/own_server.h"
+#include "include/pc_language.h"
 #include "include/pc_loc.h"
 
 #include "ps2/memory.h"
@@ -1999,15 +2000,10 @@ void on_message(const net::Event& e)
             };
             BbsPost p;
             p.id = field(1);
-            p.thread = clean(field(1)).substr(0, kBbsThreadMax);
-            p.title = clean(field(1)).substr(0, kBbsTitleMax);
+            p.thread = PC_ShownText(field(1), kBbsThreadMax, false);
+            p.title = PC_ShownText(field(1), kBbsTitleMax, false);
             p.author = clean(field(1));
-            std::string body = field(2);
-            for (char c : body) {
-                if (p.body.size() < kBbsBodyMax) {
-                    p.body += c == '\n' || (c >= 32 && c < 127) ? c : '?';
-                }
-            }
+            p.body = PC_ShownText(field(2), kBbsBodyMax, true);
             load_bbs();
             bool known = p.id.empty() || p.thread.empty();
             for (const BbsPost& q : g_bbs) {
@@ -2036,15 +2032,9 @@ void on_message(const net::Event& e)
             };
             Mail m;
             m.face = e.data[1];
-            m.title = clean(field(1)).substr(0, kMailTitleMax);
+            m.title = PC_ShownText(field(1), kMailTitleMax, false);
             m.from = clean(field(1));
-            std::string body = field(2);
-            m.body.clear();
-            for (char c : body) { // the game's font: printable ASCII, and line breaks
-                if (m.body.size() < kMailBodyMax) {
-                    m.body += c == '\n' || (c >= 32 && c < 127) ? c : '?';
-                }
-            }
+            m.body = PC_ShownText(field(2), kMailBodyMax, true);
             load_mail();
             g_mail.push_back(m);
             save_mail();
@@ -4355,8 +4345,8 @@ bool send_mail_known(const std::string& name, const std::string& title, const st
         return false;
     }
     // [kMailTo, player u32, face u8, title str8, body_len u16, body] (docs/wire-protocol.md 7.7)
-    std::string t = clean(title).substr(0, kMailTitleMax);
-    std::string b = body.substr(0, kMailBodyMax);
+    std::string t = PC_ShownText(title, kMailTitleMax, false);
+    std::string b = PC_ShownText(body, kMailBodyMax, true);
     std::vector<uint8_t> m = { kMailTo };
     m.insert(m.end(), (const uint8_t*)&id, (const uint8_t*)&id + 4);
     m.push_back((uint8_t)(g_have_info ? g_info.body : 0));
@@ -4426,8 +4416,8 @@ bool send_mail(int peer, const std::string& title, const std::string& body)
     if (!g_session || g_remotes.find((uint8_t)peer) == g_remotes.end()) {
         return false;
     }
-    std::string t = clean(title).substr(0, kMailTitleMax), from = shown_self("Player");
-    std::string b = body.substr(0, kMailBodyMax);
+    std::string t = PC_ShownText(title, kMailTitleMax, false), from = shown_self("Player");
+    std::string b = PC_ShownText(body, kMailBodyMax, true);
     std::vector<uint8_t> m = { kMail, (uint8_t)(g_have_info ? g_info.body : 0) };
     m.push_back((uint8_t)t.size());
     m.insert(m.end(), t.begin(), t.end());
@@ -4468,13 +4458,9 @@ void post_bbs(const std::string& thread, const std::string& title, const std::st
     BbsPost p;
     p.author = shown_self("Player");
     p.id = p.author + "@" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-    p.thread = clean(thread).substr(0, kBbsThreadMax);
-    p.title = clean(title).substr(0, kBbsTitleMax);
-    for (char c : body) {
-        if (p.body.size() < kBbsBodyMax) {
-            p.body += c == '\n' || (c >= 32 && c < 127) ? c : '?';
-        }
-    }
+    p.thread = PC_ShownText(thread, kBbsThreadMax, false);
+    p.title = PC_ShownText(title, kBbsTitleMax, false);
+    p.body = PC_ShownText(body, kBbsBodyMax, true);
     p.read = true; // our own
     g_bbs.push_back(p);
     save_bbs();

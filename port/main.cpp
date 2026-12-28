@@ -1746,6 +1746,7 @@ int main(int argc, char** argv)
         float px = 0.0f, py = 0.0f;
         float qx = 0.0f, qy = 0.0f; // (uidrag: where the drag ends)
         std::string language;
+        std::string text; // uitype=HEX.HEX...: letters (code points) typed into the overlay's windows
         std::string key; // key=NAME: a key (as SDL names it), down now and up two frames on (host::test_key)
     };
     std::vector<ScriptPress> script;
@@ -1805,6 +1806,18 @@ int main(int argc, char** argv)
                 if (name.rfind("key=", 0) == 0) { // (key=P, key=F7: the keyboard, through SDL's events as the player's)
                     sp.key = name.substr(4);
                 }
+                if (name.rfind("uitype=", 0) == 0) { // (uitype=4F.68.2665: letters by code point, as typed into the overlay's windows)
+                    for (const char* at = name.c_str() + 7; *at;) {
+                        char* end;
+                        const unsigned long code = std::strtoul(at, &end, 16);
+                        const int more = code < 0x80 ? 0 : code < 0x800 ? 1 : code < 0x10000 ? 2 : 3;
+                        sp.text += static_cast<char>(more ? (0xFF00 >> (more + 1) & 0xFF) | code >> 6 * more : code);
+                        for (int k = more - 1; k >= 0; k--) {
+                            sp.text += static_cast<char>(0x80 | (code >> 6 * k & 0x3F));
+                        }
+                        at = *end == '.' ? end + 1 : "";
+                    }
+                }
                 if (name.rfind("uiclick=", 0) == 0 && std::sscanf(name.c_str() + 8, "%f/%f", &sp.px, &sp.py) == 2) {
                     sp.pointer = 7; // (uiclick=x/y: a click of the window's mouse there, for UI mods' windows; fractions of the picture)
                 }
@@ -1859,6 +1872,9 @@ int main(int argc, char** argv)
 #endif
                 if (!sp.key.empty() && (clock == sp.frame || clock == sp.frame + 2)) {
                     host::test_key(sp.key.c_str(), clock == sp.frame);
+                }
+                if (!sp.text.empty() && clock == sp.frame) {
+                    host::test_text(sp.text);
                 }
                 if (sp.pointer == 7) { // (uiclick: the window's mouse, for the overlay's ImGui: down now, up two frames on)
                     if (clock == sp.frame) {

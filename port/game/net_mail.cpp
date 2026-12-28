@@ -12,6 +12,7 @@
 #include "source/mailtbl.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_language.h"
 #include "../net/presence.h"
 
 namespace {
@@ -25,7 +26,7 @@ struct PlayerMail {
     ccMailData data;
     char title[32];
     char from[32];
-    char text[kLines * (kWidth + 1) + 1];
+    char text[512 + kLines + 2]; // (the body, each line ended, after an empty one)
 };
 PlayerMail g_mail[kMax];
 
@@ -41,16 +42,7 @@ int lay_out(const char* body, char* out)
         const char* end = strchr(p, '\n');
         int len = end ? (int)(end - p) : (int)strlen(p);
         while (len >= 0 && lines < kLines) {
-            int take = len;
-            if (take > kWidth) {
-                take = kWidth;
-                for (int k = kWidth; k > kWidth / 2; k--) {
-                    if (p[k] == ' ') {
-                        take = k;
-                        break;
-                    }
-                }
-            }
+            int take = PC_LineBytes(p, len, kWidth);
             for (int k = 0; k < take; k++) {
                 *o++ = p[k] == '#' ? '-' : p[k]; // # starts the game's colour codes
             }

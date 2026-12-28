@@ -11,17 +11,17 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-27
 - Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
 - Online, menus no longer stop the world: Personal, Party and Start's options in towns, fields and dungeons. Kite stands still while one is open.
-- Fixed: online, the screen stayed black after inviting an NPC from the Party menu.
+- Fixed: online, the screen stayed black after inviting an NPC, and Ryu Books flickered and hid their scene.
 - Online, disarming or springing a trapped chest no longer stops the game.
 - Fixed: a Fortune Wire pressed fast used two on one chest, and crashed if another player got to the chest first.
 - Fixed: crashes in Data Drain, as two members joined, after a cutscene or Ryu Book, and entering a goblin hunt.
-- Obsidian's controller shortcuts can be on L1 and R1, or on all four shoulder buttons.
-- Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a copy on the memory card.
+- Obsidian: key items take one click, and shortcuts can be on L1 and R1 or all four.
+- Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a card copy.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
 - Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one.
 - Fixed: on Android, the right stick and triggers could go dead after chat.
-- Fixed: with modern lighting, the holiday towns' snow had the wrong colour in shade, and grass grew through it.
-- The holiday towns' snow has finer detail over the enhanced textures.
+- The holiday towns' snow has finer detail over the enhanced textures. Fixed: wrong colour in shade with modern lighting, and grass through it.
+- Board posts and mail can have accents and symbols such as hearts.
 - Fixed: with Illustrated models, Japanese and Korean discs showed English boss attack names and credits. Bosses and cutscenes keep their original models there.
 
 ## 2026-12-26
