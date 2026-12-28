@@ -93,6 +93,7 @@ struct TriggerTap {
     uint16_t waiting, held;
     double deadline;
     bool menu;
+    ImGuiID window;
 };
 TriggerTap sTap;
 
@@ -279,11 +280,6 @@ uint16_t Trigger_Taps(uint16_t pressed, uint16_t& pending, bool menu)
                 }
             }
         }
-    }
-    if (sTap.menu != menu) {
-        pending = 0;
-        sTap = {};
-        sTap.menu = menu;
     }
     uint16_t taps = pending & ~sHeld;
     pending &= sHeld;
@@ -714,9 +710,16 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t ta
             pad.rx = pad.ry = 128;
         }
     }
-    if (!active) {
+    const auto* panel = active ? navigation_mod(menu) : nullptr;
+    const ImGuiID window = panel ? panel->focused : 0;
+    // A deferred tap belongs to the window that received it.
+    if (!active || sTap.menu != menu || sTap.window != window) {
         pending = sNavigationButtons = 0;
         sTap = {};
+        sTap.menu = menu;
+        sTap.window = window;
+    }
+    if (!active) {
         if (blocked && live_navigation()) {
             swallowed |= buttons;
         }
@@ -737,12 +740,12 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t ta
         return;
     }
     passing = 0;
-    if (const auto* mod = active ? navigation_mod() : nullptr) {
+    if (panel) {
         const auto ok = wire_bits(g_state_p->pad_assign[5]);
         const auto cancel = wire_bits(g_state_p->pad_assign[6]) | ps2::PAD_SELECT;
         const auto controls = ok | cancel | ps2::PAD_UP | ps2::PAD_DOWN | ps2::PAD_LEFT | ps2::PAD_RIGHT | ps2::PAD_L1 | ps2::PAD_R1 | ps2::PAD_R3;
         if (down & cancel & ~swallowed & (physical | ~ps2::PAD_SELECT)) {
-            queue_hotkey(*mod, "nav_cancel");
+            queue_hotkey(*panel, "nav_cancel");
         }
         sNavigationButtons |= (down & controls & ~swallowed) | (taps & kBumpers);
         taps &= ~kBumpers;

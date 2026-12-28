@@ -141,6 +141,7 @@ struct ControllerCursor {
     bool right = false;
     bool toggle = false;
     bool cancel_toggle = false;
+    bool consumed[SDL_GAMEPAD_BUTTON_COUNT] = {};
     ImVec2 position = { -1, -1 };
     ImVec2 finger;
     float distance = 0;
@@ -610,8 +611,18 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
         return desk && mouse_for_game() && (mouse_buttons & SDL_BUTTON_MASK(s.index)) ? 1.0f : 0.0f;
     case Source::WHEEL:
         return desk && g_wheel_hold[s.sign > 0 ? 0 : 1] > 0 ? 1.0f : 0.0f;
-    case Source::PAD_BUTTON:
-        return p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index)) ? 1.0f : 0.0f;
+    case Source::PAD_BUTTON: {
+        const bool down = p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index));
+        if (desk && s.index >= 0 && s.index < SDL_GAMEPAD_BUTTON_COUNT) {
+            // A pointer click or scroll belongs to the cursor until release.
+            bool& consumed = sCursor.consumed[s.index];
+            consumed = down && (consumed || Cursor_Active());
+            if (consumed) {
+                return 0.0f;
+            }
+        }
+        return down ? 1.0f : 0.0f;
+    }
     case Source::PAD_AXIS: {
         if (!p) {
             return 0.0f;
@@ -836,6 +847,10 @@ void event(const SDL_Event& e)
             }
             else if (key != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && key != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
                 sCursor.touch = false;
+            }
+            // Another event can dismiss the cursor before the next poll.
+            if (key < SDL_GAMEPAD_BUTTON_COUNT) {
+                sCursor.consumed[key] = Cursor_Active();
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
@@ -1600,7 +1615,11 @@ void update()
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
     static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through host::test_pad instead)
-    const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
+    static SDL_JoystickID previous_pad;
+    const SDL_JoystickID current_pad = p ? SDL_GetGamepadID(p) : 0;
+    const bool changed_pad = previous_pad && previous_pad != current_pad;
+    previous_pad = current_pad;
+    const bool blocked = changed_pad || editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
     if (!scripted) {
         Filter_Controller(pad1, physical, blocked);
     }

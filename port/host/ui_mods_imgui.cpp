@@ -488,7 +488,9 @@ int l_begin_window(lua_State* L)
     if (restore && GImGui->NavWindow == ImGui::GetCurrentWindow() && !GImGui->NavId && !GImGui->NavInitRequest) {
         ImGui::NavInitWindow(GImGui->NavWindow, false);
     }
-    m.focused |= ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        m.focused = ImGui::GetCurrentWindow()->RootWindow->ID;
+    }
     scope_open(m, Scope::Window);
     keep_on_screen();
     layout_after(m, title, sized, dragging);
