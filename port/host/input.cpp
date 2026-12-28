@@ -612,14 +612,12 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
     case Source::WHEEL:
         return desk && g_wheel_hold[s.sign > 0 ? 0 : 1] > 0 ? 1.0f : 0.0f;
     case Source::PAD_BUTTON: {
-        const bool down = p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index));
+        bool down = p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index));
         if (desk && s.index >= 0 && s.index < SDL_GAMEPAD_BUTTON_COUNT) {
             // A pointer click or scroll belongs to the cursor until release.
             bool& consumed = sCursor.consumed[s.index];
             consumed = down && (consumed || Cursor_Active());
-            if (consumed) {
-                return 0.0f;
-            }
+            down = down && !consumed;
         }
         return down ? 1.0f : 0.0f;
     }
@@ -857,11 +855,9 @@ void event(const SDL_Event& e)
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
+            sCursor.touch = false;
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
                 Leave_Cursor();
-            }
-            else {
-                sCursor.touch = false;
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
@@ -1335,7 +1331,7 @@ uint16_t Target_Buttons()
 static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocked)
 {
     pad.free_camera = g_bind.stick_look;
-    uint16_t targets = Target_Buttons();
+    const uint16_t targets = Target_Buttons();
     bool gameplay = (targets || pad.free_camera) && !blocked && !aura::Active() && !overlay::screen_up();
 #ifdef IMOQ_UI_MODS
     gameplay = gameplay && !ui_mods::menu_takes_pad() && !ui_mods::live_navigation() && !ui_mods::hotkey_capturing();
@@ -1343,13 +1339,11 @@ static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocke
     static bool zoom;
     zoom = gameplay && pad.free_camera && (pad.buttons & ps2::PAD_R3) && (zoom || std::abs(pad.ry - 128) >= 16);
     pad.stick_zoom = zoom;
-    if (!gameplay || (physical & (ps2::PAD_L2 | ps2::PAD_R2))) {
-        targets = 0;
-    }
+    pad.target_buttons = gameplay && !(physical & (ps2::PAD_L2 | ps2::PAD_R2)) ? targets : 0;
 #ifdef IMOQ_UI_MODS
-    ui_mods::Filter_Pad(pad, physical, blocked, targets);
+    ui_mods::Filter_Pad(pad, physical, blocked);
 #endif
-    pad.target_buttons = targets & physical & pad.buttons;
+    pad.target_buttons &= physical & pad.buttons;
 }
 
 void update()

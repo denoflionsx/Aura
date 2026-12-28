@@ -182,8 +182,7 @@ The names follow Dear ImGui's, in snake_case, so ImGui's own documentation expla
   `set_next_window_bg_alpha(a)`. `when` is `"always"`, `"first"`, `"once"` or `"appearing"`.
 - `window_pos()`, `window_size()`, `is_window_hovered()`, `set_window_font_scale(s)`.
 - `begin_child(id, w, h [, border])` and `end_child()`; `begin_group()` and `end_group()`.
-- Call `follow_end()` after the last line and before `end_child()` to follow new lines. Scrolling up
-  pauses this until the player scrolls back to the bottom. Use `follow_end(true)` to jump to the end.
+- Call `follow_end()` before `end_child()` to follow new lines at the bottom, or `follow_end(true)` to jump there.
 
 **Text:**
 - `text(...)`, `text_colored(color, ...)`, `text_disabled(...)`, `text_wrapped(...)`,

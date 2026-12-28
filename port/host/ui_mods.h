@@ -56,7 +56,7 @@ bool menu_takes_pad();
 bool live_navigation();
 bool keyboard_navigation();
 void navigation_frame();
-void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t targets = 0);
+void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked);
 bool in_layout();
 void reset_layout(const std::string& mod);
 

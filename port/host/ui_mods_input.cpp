@@ -683,7 +683,7 @@ bool navigation_cancel()
 
 // Physical edges only. A consumed button stays hidden from the game until released,
 // even if its chord or panel goes away before the next poll.
-void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t targets)
+void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
 {
     static uint16_t previous, swallowed, pending, passing;
     uint16_t taps = 0;
@@ -719,16 +719,14 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t ta
         sTap.menu = menu;
         sTap.window = window;
     }
-    if (!active) {
-        if (blocked && live_navigation()) {
-            swallowed |= buttons;
-        }
-    }
-    else {
+    if (active) {
         swallowed |= Pad_Chords(pressed, pending, menu, taps);
         if (pad.stick_zoom) {
             pending &= ~ps2::PAD_R3;
         }
+    }
+    else if (blocked && live_navigation()) {
+        swallowed |= buttons;
     }
     if (menu) {
         if (active) {
@@ -755,8 +753,8 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t ta
         sNavigationButtons = 0;
     }
     buttons &= ~swallowed;
-    pad.target_taps = taps & targets;
-    taps &= ~targets;
+    pad.target_taps = taps & pad.target_buttons;
+    taps &= ~pad.target_buttons;
     if (taps) {
         Press_Buttons(wire_bits(taps));
     }

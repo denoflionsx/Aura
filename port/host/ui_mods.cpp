@@ -2138,7 +2138,8 @@ end)
         ps2::PadState pad;
         auto poll = [&](uint16_t buttons, bool blocked = false, uint16_t targets = 0) {
             pad.buttons = buttons;
-            Filter_Pad(pad, buttons, blocked, targets);
+            pad.target_buttons = targets;
+            Filter_Pad(pad, buttons, blocked);
             if (live_navigation() || menu_takes_pad()) {
                 navigation_frame();
             }

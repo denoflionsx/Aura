@@ -252,7 +252,7 @@ The `ui` functions follow Dear ImGui's, with snake_case names (`ImGui::BeginTabl
 | `is_window_hovered()` | `bool` | |
 | `set_window_font_scale(s)` | | |
 | `begin_child(id [, w, h, border, flattened, reset])` | `open, overflow` | A scrolling region. Zero fills the available space. `reset` starts at the top. `overflow` reports vertical scrolling. With `flattened`, focus crosses the boundary directly and the right stick scrolls the pane in live panels and replaced menus. Always call `end_child()`. |
-| `follow_end([always])` | | Call after the last line, before `end_child()`. Follows new lines while at the bottom. Pass `true` to scroll to the end even if the player scrolled up. Check for `ui.follow_end` on older builds. |
+| `follow_end([always])` | | Call after the last line, before `end_child()`. Scrolling up pauses following. Pass `true` to jump to the end. Check for `ui.follow_end` on older builds. |
 | `begin_list(id, width, rows, count, stride [, target, wrap])` | `first, last, focus` | Fixed-height scrolling list. Submit the inclusive 1-based range at y = `(index - 1) * stride` pixels, including a margin for navigation. Call `focus_next()` before row `focus` and finish with `end_child()`. Pass a row to reveal and focus it, 0 to reset the scroll, or omit for normal scrolling. Left and Right page a focused list. Set `wrap` to `true` to cycle between the first and last rows with Up and Down. |
 | `end_child()` | | |
 | `begin_group([width, navigation])`, `end_group()` | | Give a column's width in pixels to keep vertical navigation in that column. Pass `false` for navigation to skip the group and its children. |
@@ -1003,8 +1003,8 @@ with `input.pad_held(trigger, true)`. The interval between presses defaults to 2
 (50–1000). Use the same interval for every binding on a trigger. A single unused tap
 waits for the interval to end. A chord consumes the tap.
 
-An unused modifier sends a tap to the game on release. With bumper targeting enabled, tapping
-`l1` or `r1` cycles enemies. In a live panel or a focused replacement menu, those taps turn
+An unused modifier sends a tap on release. With bumper targeting enabled, `l1` and `r1`
+cycle enemies. In live panels and focused replacement menus, they switch
 tabs instead (`ui.category_step`). Bind `input.bind_pad(id, button)` with
 a single shoulder, trigger, `l3` or `r3` to handle its tap instead. A bound button loses its native hold action.
 
