@@ -140,6 +140,7 @@ struct ControllerCursor {
     bool left = false;
     bool right = false;
     bool toggle = false;
+    bool cancel_toggle = false;
     ImVec2 position = { -1, -1 };
     ImVec2 finger;
     float distance = 0;
@@ -662,15 +663,22 @@ bool Is_Bound(const Source& source, Control except = C_COUNT)
 
 } // namespace
 
+static void Open_Gamepad(SDL_JoystickID id)
+{
+    if (SDL_Gamepad* pad = SDL_OpenGamepad(id)) {
+        g_pads.push_back(pad);
+        const char* name = SDL_GetGamepadName(pad);
+        ps2_log("[input] controller connected: %s", name ? name : "unnamed");
+    }
+}
+
 void init()
 {
     load();
     int n = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&n);
     for (int i = 0; ids && i < n; i++) {
-        if (SDL_Gamepad* p = SDL_OpenGamepad(ids[i])) {
-            g_pads.push_back(p);
-        }
+        Open_Gamepad(ids[i]);
     }
     SDL_free(ids);
 }
@@ -712,23 +720,29 @@ void captured(const Source& s)
 
 } // namespace
 
+static void Set_Stick_Cursor(bool active)
+{
+    if (sCursor.stick != active) {
+        sCursor.stick = active;
+        ps2_log("[input] controller pointer %s", active ? "on" : "off");
+    }
+}
+
+static void Leave_Cursor()
+{
+    Set_Stick_Cursor(false);
+    sCursor.touch = false;
+    sCursor.cancel_toggle = true; // Releasing L3 must not turn it back on.
+}
+
 static void Reset_Cursor()
 {
     const bool left = sCursor.left, right = sCursor.right;
+    Set_Stick_Cursor(false);
     sCursor = {};
     // Cursor_Frame sends the releases through the same queue as the presses.
     sCursor.left = left;
     sCursor.right = right;
-}
-
-// The buttons the pointer has no use for give the controller back to the game: a stray L3 click
-// would otherwise keep the camera stick and the triggers from it until another one.
-static void Leave_Stick_Cursor()
-{
-    if (sCursor.stick) {
-        sCursor.stick = false;
-        ps2_log("[input] controller pointer off");
-    }
 }
 
 bool Cursor_Active()
@@ -791,7 +805,7 @@ void event(const SDL_Event& e)
         Trackpad(e.gtouchpad);
         return;
     case SDL_EVENT_KEY_DOWN:
-        sCursor.stick = sCursor.touch = false;
+        Leave_Cursor();
         g_last_device = sLastAction = sLastKeyDevice = "keyboard";
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -801,7 +815,7 @@ void event(const SDL_Event& e)
         [[fallthrough]];
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
-        sCursor.stick = sCursor.touch = false;
+        Leave_Cursor();
         g_last_device = "mouse";
         if (e.type != SDL_EVENT_MOUSE_MOTION) {
             sLastAction = "mouse";
@@ -809,25 +823,30 @@ void event(const SDL_Event& e)
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (Is_Selected_Gamepad(e.gbutton.which)) {
-            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_TOUCHPAD && g_bind.trackpad) {
+            const auto key = e.gbutton.button;
+            if (key == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+                sCursor.cancel_toggle = false;
+            }
+            else if (key == SDL_GAMEPAD_BUTTON_TOUCHPAD && g_bind.trackpad) {
                 sCursor.touch = true;
                 sCursor.touched = 0;
             }
-            else if (e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_STICK && e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
-                     && e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            else if (key <= SDL_GAMEPAD_BUTTON_NORTH || key == SDL_GAMEPAD_BUTTON_BACK || key == SDL_GAMEPAD_BUTTON_START || key == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+                Leave_Cursor();
+            }
+            else if (key != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && key != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
                 sCursor.touch = false;
-                if (e.gbutton.button < SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button > SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
-                    Leave_Stick_Cursor(); // (the D-pad scrolls)
-                }
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
-            sCursor.touch = false;
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
-                Leave_Stick_Cursor();
+                Leave_Cursor();
+            }
+            else {
+                sCursor.touch = false;
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
@@ -842,11 +861,7 @@ void event(const SDL_Event& e)
                 return;
             }
         }
-        if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) {
-            g_pads.push_back(p);
-            const char* name = SDL_GetGamepadName(p);
-            ps2_log("[input] controller connected: %s", name ? name : "unnamed");
-        }
+        Open_Gamepad(e.gdevice.which);
         return;
     }
     case SDL_EVENT_GAMEPAD_REMOVED:
@@ -1213,11 +1228,7 @@ static void Update_Cursor(SDL_Gamepad* pad)
 #endif
     if (!left && sCursor.toggle) {
         sCursor.toggle = false;
-        const bool was = sCursor.stick;
-        sCursor.stick = g_bind.pad_cursor && !Cursor_Active();
-        if (sCursor.stick != was) {
-            ps2_log("[input] controller pointer %s (L3)", sCursor.stick ? "on" : "off");
-        }
+        Set_Stick_Cursor(g_bind.pad_cursor && !sCursor.cancel_toggle && !Cursor_Active());
         sCursor.touch = false;
     }
     if (!Cursor_Active()) {
@@ -1669,7 +1680,7 @@ void draw_window(bool* open)
     }
     Target_Options(nullptr);
     if (ImGui::Checkbox("Controller cursor", &g_bind.pad_cursor)) {
-        sCursor.stick = false;
+        Set_Stick_Cursor(false);
         save();
     }
     if (ImGui::IsItemHovered()) {
@@ -1872,7 +1883,7 @@ void Controls(Page& page)
             TRG("options.walk_hint", "Set speed while holding the walk key."));
         Target_Options(&page);
         if (page.Toggle(TRG("options.pad_cursor", "Controller cursor"), g_bind.pad_cursor, nullptr, TRG("options.cursor_hint", "L3   Toggle cursor    Right stick   Move"))) {
-            sCursor.stick = false;
+            Set_Stick_Cursor(false);
         }
         if (page.Toggle(TRG("options.trackpad", "Trackpad"), g_bind.trackpad, nullptr, TRG("options.trackpad_hint", "Slide to move the cursor. Tap to click."))) {
             sCursor.touch = false;
