@@ -18,7 +18,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - UI mods: shortcuts can be on L1 and R1, or all four. Key items take one click in Obsidian and Aero.
 - Fixed: after a disconnect, autosave said the character can't be saved. Saving in town still keeps a card copy.
 - Online, more messages are in the chat instead of a box: traps, symbols, Zeit Statue times, the Fairy's Orb, stat gains and the bracelet's evolution.
-- Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one.
+- Mods: an added character can have its own portrait, and other players see it. They also see a change from an added character to the normal one. Pictures can have surface maps for Toon shading.
 - Fixed: on Android, the right stick and triggers could go dead after chat.
 - The holiday towns' snow has finer detail over the enhanced textures. Fixed: wrong colour in shade with modern lighting, and grass through it.
 - Board posts and mail can have accents and symbols such as hearts.

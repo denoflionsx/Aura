@@ -311,9 +311,11 @@ void Drop_Image(uint64_t key, Entry& entry)
     entry.state = State::Unloaded;
 }
 
+// NAME.png and an import's NAME.hd.png both have NAME.surface.png.
 std::string Surface_Path(const std::string& path)
 {
-    return path.substr(0, path.size() - 4) + ".surface.png";
+    const bool large = path.size() > 7 && path.compare(path.size() - 7, 7, ".hd.png") == 0;
+    return path.substr(0, path.size() - (large ? 7 : 4)) + ".surface.png";
 }
 
 std::shared_ptr<const SurfaceMap> Read_Surface(const Request& request)
@@ -322,9 +324,13 @@ std::shared_ptr<const SurfaceMap> Read_Surface(const Request& request)
     ps2::PngImage map;
     std::vector<uint8_t> bytes;
     std::string why;
-    if (!ps2::cdvd_read_file(path, &bytes) || !map.Decode(bytes.data(), bytes.size(), 8192, Image::Mode::Surface, why) || !map.Scale_For(request.Width, request.Height)) {
+    const bool host = request.File->host;
+    if (!(host ? read_host_file(path, &bytes) : ps2::cdvd_read_file(path, &bytes)) || !map.Decode(bytes.data(), bytes.size(), 8192, Image::Mode::Surface, why) || !map.Scale_For(request.Width, request.Height)) {
         ps2_log("[texpack] %s: %s", path.c_str(), why.empty() ? "missing or invalid scale" : why.c_str());
         return nullptr;
+    }
+    if (host) {
+        flip_rows(map.Pixels.data(), map.Width, map.Height); // (as its picture)
     }
     return std::make_shared<SurfaceMap>(SurfaceMap{ map.Width, map.Height, std::move(map.Pixels) });
 }
@@ -654,6 +660,8 @@ bool add_hd(const std::string& texture_png, const std::string& hd_png, uint32_t 
     e = Entry {};
     e.path = hd_png;
     e.host = true;
+    std::error_code ec;
+    e.has_surface = std::filesystem::is_regular_file(std::filesystem::u8path(Surface_Path(hd_png)), ec);
     e.base_idx = std::move(base.Indices);
     e.base_palette = std::move(base.Palette);
     if (g_active.load(std::memory_order_relaxed) >= 0) {
@@ -871,13 +879,13 @@ static Replacement Whole_Image(const Selection& selection, uint32_t width, uint3
     }
     image.Scale = entry.img->Scale;
     image.Id = Image_Id(id);
+    image.Surface = entry.img->Surface;
     if (entry.host) {
         Recolour(image, entry, width, palette, colors);
         return image;
     }
 
     const auto& source = entry.img;
-    image.Surface = source->Surface;
     if (source->Indexed()) {
         image.Id ^= selection.Pairs ? selection.PaletteKey : texdump::Palette_Key(palette, colors);
         if (!Cached(image)) {

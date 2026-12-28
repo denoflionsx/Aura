@@ -1060,7 +1060,8 @@ before going on with the whole conversion.
    bottom first as the CCS holds them). Where the game draws that texture with another palette
    (looks, recolours), each pixel moves by what its texel's palette entry moved by, so recolours
    keep the image's detail. Only the Vulkan renderer draws them; others, and other players (looks
-   carry the CCS, not the image), see the game's copy. `IMOQ_TEXREP_TRACE=1` logs each registered
+   carry the CCS, not the image), see the game's copy. `NAME.surface.png` beside the glTF is kept
+   as `TEX_<name>.surface.png` and used as the image's surface map in toon shading. `IMOQ_TEXREP_TRACE=1` logs each registered
    image's key and each key of 256x256 or larger the renderer asks for.
    *Mipmaps:* the GS's aren't modelled (every texture is drawn from its first level, the game's
    own included), but a replacement shrunk on screen would shimmer, so each gets levels halved
