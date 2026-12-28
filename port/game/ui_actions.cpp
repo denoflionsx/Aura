@@ -850,12 +850,26 @@ void PC_UiActions()
     imoq_ui_action a;
     g_pressed = g_pressed && PC_PadPressing();
     static imoq_ui_action key_act; // a key item's use, waiting for its page
+    static int key_asked;          // ... passes since the page was asked for
     static bool key_waits;
     while (!g_pressed && (key_waits || imoq_ui_action_take(&a))) {
         if (key_waits) {
             a = key_act;
         }
+        else {
+            key_asked = 0;
+        }
+        const int at = ccMenu ? ccMenu->CheckMenuType() : -1;
         key_waits = a.kind == IMOQ_ACT_USE_KEY_ITEM && key_items_opening();
+        if (a.kind == IMOQ_ACT_USE_KEY_ITEM && at >= kMenuPersonalTown && at <= kMenuPersonalDungeon) {
+            // From the Personal menu's first page: its Key Items chosen first, as the player would.
+            const int row = PC_UiOptionRow(at, 2);
+            if (!key_asked && saveData && row >= 0) {
+                PC_MenuListOf(at)->select = (short)row;
+                press(saveData->assignPADok);
+            }
+            key_waits = row >= 0 && ++key_asked < 60; // (60: it never opened)
+        }
         if (key_waits) {
             key_act = a;
             break;
