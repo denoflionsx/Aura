@@ -140,6 +140,8 @@ struct ControllerCursor {
     bool left = false;
     bool right = false;
     bool toggle = false;
+    bool cancel_toggle = false;
+    bool consumed[SDL_GAMEPAD_BUTTON_COUNT] = {};
     ImVec2 position = { -1, -1 };
     ImVec2 finger;
     float distance = 0;
@@ -609,8 +611,16 @@ float source_level(const Source& s, SDL_Gamepad* p, bool desk, const bool* keys,
         return desk && mouse_for_game() && (mouse_buttons & SDL_BUTTON_MASK(s.index)) ? 1.0f : 0.0f;
     case Source::WHEEL:
         return desk && g_wheel_hold[s.sign > 0 ? 0 : 1] > 0 ? 1.0f : 0.0f;
-    case Source::PAD_BUTTON:
-        return p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index)) ? 1.0f : 0.0f;
+    case Source::PAD_BUTTON: {
+        bool down = p && SDL_GetGamepadButton(p, static_cast<SDL_GamepadButton>(s.index));
+        if (desk && s.index >= 0 && s.index < SDL_GAMEPAD_BUTTON_COUNT) {
+            // A pointer click or scroll belongs to the cursor until release.
+            bool& consumed = sCursor.consumed[s.index];
+            consumed = down && (consumed || Cursor_Active());
+            down = down && !consumed;
+        }
+        return down ? 1.0f : 0.0f;
+    }
     case Source::PAD_AXIS: {
         if (!p) {
             return 0.0f;
@@ -662,15 +672,22 @@ bool Is_Bound(const Source& source, Control except = C_COUNT)
 
 } // namespace
 
+static void Open_Gamepad(SDL_JoystickID id)
+{
+    if (SDL_Gamepad* pad = SDL_OpenGamepad(id)) {
+        g_pads.push_back(pad);
+        const char* name = SDL_GetGamepadName(pad);
+        ps2_log("[input] controller connected: %s", name ? name : "unnamed");
+    }
+}
+
 void init()
 {
     load();
     int n = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&n);
     for (int i = 0; ids && i < n; i++) {
-        if (SDL_Gamepad* p = SDL_OpenGamepad(ids[i])) {
-            g_pads.push_back(p);
-        }
+        Open_Gamepad(ids[i]);
     }
     SDL_free(ids);
 }
@@ -712,9 +729,25 @@ void captured(const Source& s)
 
 } // namespace
 
+static void Set_Stick_Cursor(bool active)
+{
+    if (sCursor.stick != active) {
+        sCursor.stick = active;
+        ps2_log("[input] controller pointer %s", active ? "on" : "off");
+    }
+}
+
+static void Leave_Cursor()
+{
+    Set_Stick_Cursor(false);
+    sCursor.touch = false;
+    sCursor.cancel_toggle = true; // Releasing L3 must not turn it back on.
+}
+
 static void Reset_Cursor()
 {
     const bool left = sCursor.left, right = sCursor.right;
+    Set_Stick_Cursor(false);
     sCursor = {};
     // Cursor_Frame sends the releases through the same queue as the presses.
     sCursor.left = left;
@@ -781,7 +814,7 @@ void event(const SDL_Event& e)
         Trackpad(e.gtouchpad);
         return;
     case SDL_EVENT_KEY_DOWN:
-        sCursor.stick = sCursor.touch = false;
+        Leave_Cursor();
         g_last_device = sLastAction = sLastKeyDevice = "keyboard";
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -791,7 +824,7 @@ void event(const SDL_Event& e)
         [[fallthrough]];
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
-        sCursor.stick = sCursor.touch = false;
+        Leave_Cursor();
         g_last_device = "mouse";
         if (e.type != SDL_EVENT_MOUSE_MOTION) {
             sLastAction = "mouse";
@@ -799,13 +832,23 @@ void event(const SDL_Event& e)
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (Is_Selected_Gamepad(e.gbutton.which)) {
-            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_TOUCHPAD && g_bind.trackpad) {
+            const auto key = e.gbutton.button;
+            if (key == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+                sCursor.cancel_toggle = false;
+            }
+            else if (key == SDL_GAMEPAD_BUTTON_TOUCHPAD && g_bind.trackpad) {
                 sCursor.touch = true;
                 sCursor.touched = 0;
             }
-            else if (e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_STICK && e.gbutton.button != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
-                     && e.gbutton.button != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
+            else if (key <= SDL_GAMEPAD_BUTTON_NORTH || key == SDL_GAMEPAD_BUTTON_BACK || key == SDL_GAMEPAD_BUTTON_START || key == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+                Leave_Cursor();
+            }
+            else if (key != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && key != SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) {
                 sCursor.touch = false;
+            }
+            // Another event can dismiss the cursor before the next poll.
+            if (key < SDL_GAMEPAD_BUTTON_COUNT) {
+                sCursor.consumed[key] = Cursor_Active();
             }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
@@ -813,6 +856,9 @@ void event(const SDL_Event& e)
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
         if (std::abs(e.gaxis.value) > 16000 && Is_Selected_Gamepad(e.gaxis.which)) {
             sCursor.touch = false;
+            if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+                Leave_Cursor();
+            }
             g_last_device = sLastAction = sLastKeyDevice = "pad";
         }
         break;
@@ -826,9 +872,7 @@ void event(const SDL_Event& e)
                 return;
             }
         }
-        if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) {
-            g_pads.push_back(p);
-        }
+        Open_Gamepad(e.gdevice.which);
         return;
     }
     case SDL_EVENT_GAMEPAD_REMOVED:
@@ -841,6 +885,7 @@ void event(const SDL_Event& e)
                 }
                 SDL_CloseGamepad(*pad);
                 g_pads.erase(pad);
+                ps2_log("[input] controller disconnected");
                 if (g_pads.empty() && sLastKeyDevice && std::strcmp(sLastKeyDevice, "pad") == 0) {
                     if (std::strcmp(g_last_device, "pad") == 0) {
                         g_last_device = "";
@@ -1194,7 +1239,7 @@ static void Update_Cursor(SDL_Gamepad* pad)
 #endif
     if (!left && sCursor.toggle) {
         sCursor.toggle = false;
-        sCursor.stick = g_bind.pad_cursor && !Cursor_Active();
+        Set_Stick_Cursor(g_bind.pad_cursor && !sCursor.cancel_toggle && !Cursor_Active());
         sCursor.touch = false;
     }
     if (!Cursor_Active()) {
@@ -1286,7 +1331,7 @@ uint16_t Target_Buttons()
 static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocked)
 {
     pad.free_camera = g_bind.stick_look;
-    const uint16_t targets = Target_Buttons() & physical;
+    const uint16_t targets = Target_Buttons();
     bool gameplay = (targets || pad.free_camera) && !blocked && !aura::Active() && !overlay::screen_up();
 #ifdef IMOQ_UI_MODS
     gameplay = gameplay && !ui_mods::menu_takes_pad() && !ui_mods::live_navigation() && !ui_mods::hotkey_capturing();
@@ -1294,12 +1339,11 @@ static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocke
     static bool zoom;
     zoom = gameplay && pad.free_camera && (pad.buttons & ps2::PAD_R3) && (zoom || std::abs(pad.ry - 128) >= 16);
     pad.stick_zoom = zoom;
+    pad.target_buttons = gameplay && !(physical & (ps2::PAD_L2 | ps2::PAD_R2)) ? targets : 0;
 #ifdef IMOQ_UI_MODS
     ui_mods::Filter_Pad(pad, physical, blocked);
 #endif
-    if (gameplay && !(physical & (ps2::PAD_L2 | ps2::PAD_R2))) {
-        pad.target_buttons = targets & pad.buttons;
-    }
+    pad.target_buttons &= physical & pad.buttons;
 }
 
 void update()
@@ -1565,7 +1609,11 @@ void update()
     const bool walking = keys && g_bind.walk_key && keys[g_bind.walk_key];
     ps2::PadState pad1 = pad_state(g_level, p, walking ? g_bind.walk : 1.0f);
     static const bool scripted = std::getenv("IMOQ_INPUT") != nullptr; // (its presses go through host::test_pad instead)
-    const bool blocked = editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
+    static SDL_JoystickID previous_pad;
+    const SDL_JoystickID current_pad = p ? SDL_GetGamepadID(p) : 0;
+    const bool changed_pad = previous_pad && previous_pad != current_pad;
+    previous_pad = current_pad;
+    const bool blocked = changed_pad || editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
     if (!scripted) {
         Filter_Controller(pad1, physical, blocked);
     }
@@ -1646,7 +1694,7 @@ void draw_window(bool* open)
     }
     Target_Options(nullptr);
     if (ImGui::Checkbox("Controller cursor", &g_bind.pad_cursor)) {
-        sCursor.stick = false;
+        Set_Stick_Cursor(false);
         save();
     }
     if (ImGui::IsItemHovered()) {
@@ -1849,7 +1897,7 @@ void Controls(Page& page)
             TRG("options.walk_hint", "Set speed while holding the walk key."));
         Target_Options(&page);
         if (page.Toggle(TRG("options.pad_cursor", "Controller cursor"), g_bind.pad_cursor, nullptr, TRG("options.cursor_hint", "L3   Toggle cursor    Right stick   Move"))) {
-            sCursor.stick = false;
+            Set_Stick_Cursor(false);
         }
         if (page.Toggle(TRG("options.trackpad", "Trackpad"), g_bind.trackpad, nullptr, TRG("options.trackpad_hint", "Slide to move the cursor. Tap to click."))) {
             sCursor.touch = false;

@@ -74,10 +74,11 @@ function I.row(w, label, note, selected, disabled, item, color)
   return clicked and not disabled
 end
 
-function I.list(id, items, rows, draw, width)
+-- alone: nothing beside the list to select, so Up from the footer's far side reaches it too.
+function I.list(id, items, rows, draw, width, alone)
   local state = I.state
   width = width or ui.content_region_avail()
-  ui.begin_group(width, not state.ask)
+  ui.begin_group(alone and 0 or width, not state.ask)
   if #items == 0 then
     ui.text_disabled("Nothing here")
     ui.dummy(width, 1)

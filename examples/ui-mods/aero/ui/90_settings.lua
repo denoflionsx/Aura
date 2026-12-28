@@ -134,15 +134,23 @@ function A.input_settings(enter)
   end
   check("chords", "Controller shortcuts")
   if settings.chords then
+    if A.can_hold_bumpers then
+      local _, choice = ui.combo("Hold for shortcuts", settings.pad_hold, { "L2 and R2", "L1 and R1", "L1, R1, L2 and R2" })
+      settings.pad_hold = choice
+    end
+    local hold = A.pad_hold()
     check("wxhb", "Double-tap hotbars")
     if settings.wxhb then
       local _, interval = ui.slider_int("Double-tap window", settings.double_tap_ms, 50, 500, "%d ms")
       settings.double_tap_ms = math.max(50, math.min(interval, 500))
     end
-    local _, mode = ui.combo("First person", settings.camera + 1, { "Ask on first tap", "Right stick click", "Original trigger" })
-    settings.camera = mode - 1
-    ui.text_wrapped("A stick click is used only when the game leaves it free.")
-    A.hints({ { input.hotkey("personal"), { "l2", "start" }, "Live menu" }, { nil, { "l2", "then", "r2" }, "Extra left" }, { nil, { "r2", "then", "l2" }, "Extra right" } })
+    if hold.left == "l2" then
+      local _, mode = ui.combo("First person", settings.camera + 1, { "Ask on first tap", "Right stick click", "Original trigger" })
+      settings.camera = mode - 1
+      ui.text_wrapped("A stick click is used only when the game leaves it free.")
+    end
+    A.hints({ { input.hotkey("personal"), { hold.left, "start" }, "Live menu" },
+      { nil, hold.prompts[3], hold.four and "L1 set" or "Extra left" }, { nil, hold.prompts[4], hold.four and "R1 set" or "Extra right" } })
   end
   A.hints({ { "Ctrl+F6", { "l3", "triangle" }, "Edit HUD", physical = true }, { nil, "l3", "Cursor", physical = true }, { "Right click", "r3", "Menu" } })
   if ui.collapsing_header("Keyboard hotbars") then
