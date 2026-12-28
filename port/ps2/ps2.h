@@ -97,6 +97,7 @@ struct PadState {
     bool free_camera = false;
     bool stick_zoom = false;
     uint16_t target_buttons = 0;
+    uint16_t target_taps = 0; // Released shortcuts, kept until the next pad read.
 };
 
 void pad_set_state(int port, const PadState& state);

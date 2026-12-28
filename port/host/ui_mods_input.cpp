@@ -88,7 +88,6 @@ bool is_pair(uint16_t buttons)
     return buttons == kTriggers || buttons == kBumpers;
 }
 uint16_t sNavigationButtons;
-uint16_t sTabTaps; // (bumpers tapped for a live panel, for one poll)
 
 struct TriggerTap {
     uint16_t waiting, held;
@@ -315,11 +314,10 @@ uint16_t Trigger_Taps(uint16_t pressed, uint16_t& pending, bool menu)
     return taps;
 }
 
-uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
+uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu, uint16_t& taps)
 {
-    uint16_t taps = Trigger_Taps(pressed, pending, menu);
+    taps = Trigger_Taps(pressed, pending, menu);
     uint16_t modifiers = 0;
-    uint16_t sets = 0; // (what picks between sets of shortcuts: a pair's, or tapped first)
     uint16_t used = sTap.held;
     for (const auto& mod : mods_loaded()) {
         if (mod->frame_stopped || (menu && !(mod->navigating && mod->focused))) {
@@ -330,9 +328,6 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
                 continue;
             }
             modifiers |= chord.modifier;
-            if (is_pair(chord.modifier) || !chord.double_id.empty()) {
-                sets |= chord.modifier;
-            }
             if (is_pair(chord.modifier) && (sHeld & chord.modifier) == chord.modifier) {
                 used |= chord.modifier;
             }
@@ -351,15 +346,7 @@ uint16_t Pad_Chords(uint16_t pressed, uint16_t& pending, bool menu)
     pending = (pending | pressed) & modifiers & ~used;
     if (menu) {
         pending &= kShoulders;
-        return used | (sHeld & sets & kBumpers); // (they'd turn the window's tabs too)
-    }
-    // A live panel's tabs turn on a bumper's tap (Filter_Pad), as they do without shortcuts on it.
-    if (live_navigation()) {
-        sTabTaps = taps & kBumpers;
-        taps &= ~kBumpers;
-    }
-    if (taps) {
-        Press_Buttons(wire_bits(taps));
+        return used | (pending & kBumpers);
     }
     return used | pending;
 }
@@ -700,9 +687,11 @@ bool navigation_cancel()
 
 // Physical edges only. A consumed button stays hidden from the game until released,
 // even if its chord or panel goes away before the next poll.
-void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
+void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked, uint16_t targets)
 {
     static uint16_t previous, swallowed, pending, passing;
+    uint16_t taps = 0;
+    pad.target_taps = 0;
     uint16_t& buttons = pad.buttons;
     const uint16_t down = buttons & ~previous;
     const uint16_t pressed = physical & ~sHeld;
@@ -716,7 +705,6 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
     }
     swallowed &= buttons;
     sNavigationButtons &= buttons;
-    sTabTaps = 0;
     const bool menu = menu_takes_pad();
     const bool active = !blocked && (menu || live_input());
     for (const auto& mod : mods_loaded()) {
@@ -734,14 +722,14 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
         }
     }
     else {
-        swallowed |= Pad_Chords(pressed, pending, menu);
+        swallowed |= Pad_Chords(pressed, pending, menu, taps);
         if (pad.stick_zoom) {
             pending &= ~ps2::PAD_R3;
         }
     }
     if (menu) {
         if (active) {
-            sNavigationButtons = physical & ~swallowed;
+            sNavigationButtons = (physical & ~swallowed) | (taps & kBumpers);
         }
         passing = (passing | Menu_Press(down & ~swallowed)) & buttons;
         buttons = passing;
@@ -756,13 +744,19 @@ void Filter_Pad(ps2::PadState& pad, uint16_t physical, bool blocked)
         if (down & cancel & ~swallowed & (physical | ~ps2::PAD_SELECT)) {
             queue_hotkey(*mod, "nav_cancel");
         }
-        sNavigationButtons |= (down & controls & ~swallowed) | sTabTaps;
+        sNavigationButtons |= (down & controls & ~swallowed) | (taps & kBumpers);
+        taps &= ~kBumpers;
         swallowed |= buttons & (controls | ps2::PAD_START);
     }
     else {
         sNavigationButtons = 0;
     }
     buttons &= ~swallowed;
+    pad.target_taps = taps & targets;
+    taps &= ~targets;
+    if (taps) {
+        Press_Buttons(wire_bits(taps));
+    }
 }
 
 // Use the same bindings for live panels, replaced menus and their popups.

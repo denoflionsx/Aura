@@ -1320,7 +1320,7 @@ uint16_t Target_Buttons()
 static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocked)
 {
     pad.free_camera = g_bind.stick_look;
-    const uint16_t targets = Target_Buttons() & physical;
+    uint16_t targets = Target_Buttons();
     bool gameplay = (targets || pad.free_camera) && !blocked && !aura::Active() && !overlay::screen_up();
 #ifdef IMOQ_UI_MODS
     gameplay = gameplay && !ui_mods::menu_takes_pad() && !ui_mods::live_navigation() && !ui_mods::hotkey_capturing();
@@ -1328,12 +1328,13 @@ static void Filter_Controller(ps2::PadState& pad, uint16_t physical, bool blocke
     static bool zoom;
     zoom = gameplay && pad.free_camera && (pad.buttons & ps2::PAD_R3) && (zoom || std::abs(pad.ry - 128) >= 16);
     pad.stick_zoom = zoom;
-#ifdef IMOQ_UI_MODS
-    ui_mods::Filter_Pad(pad, physical, blocked);
-#endif
-    if (gameplay && !(physical & (ps2::PAD_L2 | ps2::PAD_R2))) {
-        pad.target_buttons = targets & pad.buttons;
+    if (!gameplay || (physical & (ps2::PAD_L2 | ps2::PAD_R2))) {
+        targets = 0;
     }
+#ifdef IMOQ_UI_MODS
+    ui_mods::Filter_Pad(pad, physical, blocked, targets);
+#endif
+    pad.target_buttons = targets & physical & pad.buttons;
 }
 
 void update()

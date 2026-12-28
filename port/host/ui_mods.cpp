@@ -2111,10 +2111,10 @@ end)
         request_reload();
         run_frames(2);
         ps2::PadState pad;
-        auto poll = [&](uint16_t buttons, bool blocked = false) {
+        auto poll = [&](uint16_t buttons, bool blocked = false, uint16_t targets = 0) {
             pad.buttons = buttons;
-            Filter_Pad(pad, buttons, blocked);
-            if (live_navigation()) {
+            Filter_Pad(pad, buttons, blocked, targets);
+            if (live_navigation() || menu_takes_pad()) {
                 navigation_frame();
             }
             run_frames(1);
@@ -2305,8 +2305,14 @@ end)
         poll(0);
         check(presses == std::vector<unsigned>{ 4 }, "an unused bumper reaches the game after the double-tap interval");
         presses.clear();
+        poll(PAD_R1, false, PAD_R1);
+        poll(0, false, PAD_R1);
+        run_frames(25);
+        check(!poll(0, false, PAD_R1) && pad.target_taps == PAD_R1 && !poll(0, false, PAD_R1) && !pad.target_taps && presses.empty(),
+            "an unused bumper tap reaches targeting once");
         sources = { { "tabs", { { "ui/tabs.lua", R"lua(
 local first = true
+menu.replace("personal")
 on("hotkey", function(id) log(id) end)
 on("frame", function()
   input.bind_pad("slot", "l1", "cross", "twice")
@@ -2332,6 +2338,15 @@ end)
         poll(0);
         check(count_logged("tabs: step\t1") == 1 && presses.empty(), "a bumper of the shortcuts' still turns a live panel's tabs, tapped");
         check(!poll(PAD_L1) && !poll(PAD_L1 | PAD_CROSS) && !poll(0) && logged("tabs: slot") && !logged("tabs: step\t-1"), "held, it's the shortcuts'");
+        state.menu_type = 1;
+        run_frames(2);
+        poll(PAD_L1);
+        poll(0);
+        run_frames(25);
+        poll(0);
+        poll(0);
+        check(menu_takes_pad() && count_logged("tabs: step\t-1") == 1 && presses.empty(), "a bumper tap also turns a replaced menu's tabs");
+        state.menu_type = -1;
         io.ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
         io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
         sources = {};

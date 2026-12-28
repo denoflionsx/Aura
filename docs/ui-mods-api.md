@@ -1002,7 +1002,8 @@ with `input.pad_held(trigger, true)`. The interval between presses defaults to 2
 (50–1000). Use the same interval for every binding on a trigger. A single unused tap
 waits for the interval to end. A chord consumes the tap.
 
-An unused modifier sends a tap to the game on release. With a live panel open, a tap of `l1` or `r1` turns its
+An unused modifier sends a tap to the game on release. With bumper targeting enabled, tapping
+`l1` or `r1` cycles enemies. In a live panel or a focused replacement menu, those taps turn
 tabs instead (`ui.category_step`). Bind `input.bind_pad(id, button)` with
 a single shoulder, trigger, `l3` or `r3` to handle its tap instead. A bound button loses its native hold action.
 
