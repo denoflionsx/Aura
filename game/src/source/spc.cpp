@@ -40,8 +40,8 @@ void PC_KiteClass(); // ... and his class follows that body
 #include "source/vector.h"
 #include "source/personal.h"
 #include "source/menumsg.h"
-int PC_CastOf(int id); // port/game/net_members.cpp: the cast member an id stands for (online, a second of one's body)
-#define PC_CAST_OF(id) PC_CastOf(id)
+int PC_RecordCastOf(int id); // port/game/net_members.cpp: the cast member whose record an id has (online, a second of one's body)
+#define PC_CAST_OF(id) PC_RecordCastOf(id)
 #include <iterator>
 #include "imoq/text.h"
 

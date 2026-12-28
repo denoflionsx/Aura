@@ -55,6 +55,7 @@ inline ccNoteFunc& NoteFunc(ccAnm* a)
 }
 
 ccAnmChunk* PC_FellowAnim(ccChar* c, ccStream* ccsc, const char* name, int act); // port/game/body.cpp (issue #16)
+int PC_FellowKite(int listNum); // port/game/net_members.cpp: online, another player with Kite's own body
 
 inline void CopyVec(float* d, float* s)
 {
@@ -1460,11 +1461,15 @@ struct FellowNames {
 
 FellowNames fellowNames[std::size(fellowDefs)];
 
-FellowNames& GetFellowNames(int index)
+// Online: another player with Kite's own body, made from a cast member's record (port/game/net_members.cpp).
+constexpr FellowDef kiteDef = { "ctu1", meleeMotions };
+FellowNames kiteNames;
+
+FellowNames& GetFellowNames(int index, bool kite)
 {
-    FellowNames& names = fellowNames[index];
+    FellowNames& names = kite ? kiteNames : fellowNames[index];
     if (!names.thread[0]) {
-        const FellowDef& def = fellowDefs[index];
+        const FellowDef& def = kite ? kiteDef : fellowDefs[index];
         imoq::FormatText(names.thread, "SPC_%02d", index + 1);
         for (int i = 0; i < motionCount; i++) {
             imoq::FormatText(names.motion[i], "ANM_%s%s", def.model, def.motions[i]);
@@ -1521,7 +1526,7 @@ ccSpcChar* ccFellowStart(int id, int listNum, int cmd)
         return 0;
     }
 
-    FellowNames& names = GetFellowNames(index);
+    FellowNames& names = GetFellowNames(index, PC_FellowKite(listNum));
     ccFellow* fellow = new ccFellow;
     fellow->SetBaseParam(ccGetCharParam(PC_FellowRecordId(listNum, id))); // a second one's own record
     fellow->SpcListNum = listNum;

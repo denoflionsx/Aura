@@ -40,6 +40,7 @@ int PC_SkillVoiceId(int id); // ... his skill lines, or -1 when that voice has n
 // Another player's party member's skill lines (port/game/net_members.cpp, port/net/looks.cpp): who
 // says each queued line, and their shared voice's bank file in place of the game's, if they have one.
 int PC_NetMemberPeerOf(ccChar* c);
+int PC_NetMemberKite(ccChar* c); // ... a player with Kite's own body: his sounds and lines, not their record's
 extern "C" int imoq_look_voice(int peer, int bank, char* out, int size);
 static int pcWordsPeer[4] = { -1, -1, -1, -1 };
 
@@ -693,7 +694,7 @@ void ccSeSetParamSPC(unsigned int param, ccChar* ch)
     SE_NT* setbl;
     sceVu0FVECTOR pos;
     sceVu0CopyVector(pos, ch->pos);
-    setbl = spcSeTbl[PC_VoiceId(bp->id)];
+    setbl = spcSeTbl[PC_NetMemberKite(ch) ? 0 : PC_VoiceId(bp->id)];
     if (setbl) {
         setbl += param;
 
@@ -1390,11 +1391,13 @@ int ccWordsPlay(int code, ccChar* cp)
         return -1;
     }
 
-    if (PC_SkillVoiceId(bp->id) < 0) {
+    // (Kite's lines are Twin Blade's: a player of another class in his body says none)
+    int voice = !PC_NetMemberKite(cp) ? PC_SkillVoiceId(bp->id) : reinterpret_cast<ccSpcParam*>(bp)->job == 0 ? 0 : -1;
+    if (voice < 0) {
         return -1;
     }
 
-    ccSnd->selWordsBuf[ccSnd->skillVoiceNum].charType = PC_SkillVoiceId(bp->id);
+    ccSnd->selWordsBuf[ccSnd->skillVoiceNum].charType = voice;
     pcWordsPeer[ccSnd->skillVoiceNum & 3] = PC_NetMemberPeerOf(cp);
     ccSnd->selWordsBuf[ccSnd->skillVoiceNum].skillID = code;
     ccSnd->skillVoiceNum++;

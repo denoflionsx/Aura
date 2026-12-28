@@ -53,6 +53,7 @@ int PC_MouseCameraLesson(int zoom, int reset); // port/game/mouse_camera.cpp: th
 bool PC_MouseCamera(short* yaw, short* pitch, float* zoom, int mode); // ... and turns the lesson's camera
 int PC_MouseCameraReset(int reset); // ... and the middle button's reset counts in its reset step
 int PC_NetMemberSlot(int i); // port/game/net_members.cpp: party place i is another player's
+int PC_NetMemberKite(ccChar* c); // port/game/net_members.cpp: c is a player with Kite's own body
 int PC_NetMemberIs(ccChar* c); // ... c is another player's party member
 int PC_CastOf(int id); // ... the cast member an id stands for (another player's: an alias)
 int PC_StandInPlace(int code); // ... the party place of another player standing in for cast member code, or -1
@@ -1033,10 +1034,25 @@ static int EvMemberPlace(int code)
     return PC_StandInPlace(code);
 }
 
-// The id a character has to the story: a stand-in's is the cast member's.
+// The id a character has to the story: a stand-in's is the cast member's; a player with Kite's own
+// body is nobody's.
 static int EvCharId(ccChar* ch, int id)
 {
-    return PC_NetMemberIs(ch) ? PC_CastOf(id) : id;
+    return PC_NetMemberKite(ch) ? -1 : PC_NetMemberIs(ch) ? PC_CastOf(id) : id;
+}
+
+// Whom a scene's type and code name. A player with Kite's own body has another cast member's number
+// in their record, and is passed over.
+static ccChar* EvTarget(int type, int id)
+{
+    ccChar* ch = ccCheckTargetTypeId(type, id);
+
+    while (ch && PC_NetMemberKite(ch)) {
+        do {
+            ch = ch->cmndLink;
+        } while (ch && !((type & ch->GetBaseParam()->type) && ch->GetBaseParam()->id == id));
+    }
+    return ch;
 }
 #define EV_MEMBER_PLACE(code) EvMemberPlace(code)
 #define EV_CHAR_ID(ch, id) EvCharId(ch, id)
@@ -2959,7 +2975,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ch = GetEnemy(eos->code);
                 }
                 else {
-                    ch = ccCheckTargetTypeId(t, eos->code);
+                    ch = EvTarget(t, eos->code);
                 }
 
                 if (!ch) {
@@ -2996,7 +3012,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ch = GetEnemy(eos->code);
                 }
                 else {
-                    ch = ccCheckTargetTypeId(t, eos->code);
+                    ch = EvTarget(t, eos->code);
                 }
 
                 if (!ch) {
@@ -3088,7 +3104,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ch = GetEnemy(eos->code);
                 }
                 else {
-                    ch = ccCheckTargetTypeId(t, eos->code);
+                    ch = EvTarget(t, eos->code);
                 }
 
                 if (!ch) {
@@ -3185,7 +3201,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ch = GetEnemy(eos->code);
                 }
                 else {
-                    ch = ccCheckTargetTypeId(t, eos->code);
+                    ch = EvTarget(t, eos->code);
                 }
 
                 if (!ch) {
@@ -3492,7 +3508,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                 ch = GetEnemy(eos->code);
             }
             else {
-                ch = ccCheckTargetTypeId(t, eos->code);
+                ch = EvTarget(t, eos->code);
             }
 
             if (!ch) {
@@ -3681,7 +3697,7 @@ int ccEvent::Execute(signed short*& eot, int grp, int ev, int lv)
                     ch = GetEnemy(eos->code);
                 }
                 else {
-                    ch = ccCheckTargetTypeId(t, eos->code);
+                    ch = EvTarget(t, eos->code);
                 }
             }
             else {
@@ -6446,7 +6462,7 @@ ccEntryObj* ccEvent::GetNpc(int code)
     }
 
     for (i = 0; i < g_entCtrl->npcNum; i++) {
-        if ((t & ch->base->type) && code == ch->base->id) {
+        if ((t & ch->base->type) && code == EV_CHAR_ID(ch, ch->base->id)) {
             ret = ch;
             break;
         }
@@ -6821,7 +6837,7 @@ void ccEvent::CamCtrl()
             ch = GetEnemy(cam.charID);
         }
         else {
-            ch = ccCheckTargetTypeId(t, cam.charID);
+            ch = EvTarget(t, cam.charID);
         }
         if (!ch) {
             ch = ccPartyManager.GetMemberChar(0);
@@ -7432,7 +7448,7 @@ static void ccThEvHold(ccTscb* tscb)
             ccTscb* bossTscb = eventMng->bossTscb;
             if (id == eventMng->GetBossEntry() && bossTscb) {
                 if (bossTscb->param[0]) {
-                    ccChar* ch = ccCheckTargetTypeId(1 << cate, id);
+                    ccChar* ch = EvTarget(1 << cate, id);
                     ch->EntryAffect(0, 5, 0, 0, 0);
                 }
             }

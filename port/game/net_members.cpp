@@ -16,8 +16,10 @@
 //
 // Members join in town, as the game's own invitations do (the body's file loads at once), and
 // leave anywhere. A player keeps their town avatar instead (port/game/net_presence.cpp) when they
-// can't be one: Kite's own body (spc id 0 is the player), or no free place. The body Kite himself
-// uses is fine: its file is shared, and the member gets its own colours as avatars do.
+// can't be one: no free place. The body Kite himself uses is fine: its file is shared, and the
+// member gets its own colours as avatars do. Kite's own body is not a cast member's (id 0 is this
+// game's player everywhere), so its member is made from another Twin Blade's record (kKiteStandIn)
+// with Kite's file, moves, face and voice, and never stands in for that cast member in the story.
 //
 // The member holds the player's class and weapon (pick_job), changed with theirs.
 //
@@ -71,11 +73,13 @@ const int kNpcPeer = 100;     // an NPC copy's peer: this plus its cast id (no p
 const int kAliasFirst = imoq::kTotalCharacterCount; // alias ids: past the cast's (0-20 with Vol. 2-4's), below the menus' players (100 on)
 const int kAliases = 8;
 int g_alias_cast[kAliases];   // the cast id each alias stands for (0: free)
+bool g_alias_kite[kAliases];  // ... which only lends its record to a player with Kite's own body
+const int kKiteStandIn = 7;   // Moonstone, a Twin Blade as Kite is: cast id 0 is this game's own Kite everywhere
 
 struct Member {
     int peer;           // -1 free, -2 leaving (the record stays until the game lets the cast id go)
     int id;             // the id it is in the party as (an alias for a player: see the top)
-    int cast;           // the cast member whose body, face and record it has
+    int cast;           // the cast member whose body, face and record it has (0: Kite's own body, on kKiteStandIn's record)
     ccSpcParam param;   // its character record
     char name[32];
     imoq_remote r;      // the player, this frame
@@ -233,13 +237,20 @@ int pick_job(int id, const imoq_remote& r, int* weapon)
     return job;
 }
 
-// A free alias for cast member cast (0 if none).
+// The cast member whose record a player with body `cast` is made from.
+int record_of(int cast)
+{
+    return cast ? cast : kKiteStandIn;
+}
+
+// A free alias for cast member cast (0: Kite's own body), or 0 if none.
 int new_alias(int cast)
 {
     for (int k = 0; k < kAliases; k++) {
         int id = kAliasFirst + k;
         if (!g_alias_cast[k] && ccPartyManager.CheckMemberID(id) == -1 && ccSpcManager.CheckSpc(id) == -1) {
-            g_alias_cast[k] = cast;
+            g_alias_cast[k] = record_of(cast);
+            g_alias_kite[k] = !cast;
             return id;
         }
     }
@@ -250,13 +261,14 @@ void free_alias(int id)
 {
     if (id >= kAliasFirst && id < kAliasFirst + kAliases) {
         g_alias_cast[id - kAliasFirst] = 0;
+        g_alias_kite[id - kAliasFirst] = false;
     }
 }
 
 bool join(Member& m, const imoq_remote& r, bool npc = false)
 {
     int cast = r.body;
-    if (cast <= 0 || cast >= 18 || ccPartyManager.num >= 3) {
+    if (cast < (npc ? 1 : 0) || cast >= 18 || ccPartyManager.num >= 3) {
         return false;
     }
     // A player's: an alias always; an NPC copy: its own id while free.
@@ -268,7 +280,13 @@ bool join(Member& m, const imoq_remote& r, bool npc = false)
     m.r = r;
     m.id = id;
     m.cast = cast;
-    m.param = saveData->spcParam[cast]; // the cast member's skills, equipment and moves (base.id: the cast's)
+    m.param = saveData->spcParam[record_of(cast)]; // the cast member's skills, equipment and moves (base.id: the cast's)
+    if (!cast) { // Kite's own body: his file (always loaded: mother.cpp's common list) and size
+        const ccCharBaseParam& kite = saveData->spcParam[0].base;
+        m.param.base.ccsname = "ctu1body";
+        m.param.base.width = kite.width;
+        m.param.base.height = kite.height;
+    }
     // The player's shared look of the body, if one is in: its file, made by this game from its own
     // data, under a name of its own, is the one loaded, found and freed for this member (spc.cpp
     // names a member's body file by its record's ccsname), for as long as it is in the party.
@@ -284,7 +302,7 @@ bool join(Member& m, const imoq_remote& r, bool npc = false)
         m.param.velocity = saveData->spcParam[0].velocity;
     }
     int weapon;
-    m.param.job = (short)pick_job(cast, r, &weapon); // read as the body is made (spc.cpp: LoadSpcEquipment)
+    m.param.job = (short)pick_job(record_of(cast), r, &weapon); // read as the body is made (spc.cpp: LoadSpcEquipment)
     m.param.equipment.weapon = (short)weapon;
     m.rearm = false;
     m.body_waits = false;
@@ -327,7 +345,7 @@ bool join(Member& m, const imoq_remote& r, bool npc = false)
         ps2_log("[party] the leader's %s joins Kite's party", m.name);
     }
     else {
-        ps2_log("[party] %s joins Kite's party as a party member (%s's body, id %d)", m.name, saveData->spcParam[cast].base.name, id);
+        ps2_log("[party] %s joins Kite's party as a party member (%s's body, id %d)", m.name, cast ? saveData->spcParam[cast].base.name : "Kite", id);
     }
     return true;
 }
@@ -784,7 +802,7 @@ void PC_NetMembersFrame()
                 }
             }
         }
-        int weapon, job = pick_job(m.cast, *rp, &weapon);
+        int weapon, job = pick_job(record_of(m.cast), *rp, &weapon);
         if (job != m.param.job) {
             // Another class: the old weapon's file is named by the old class (spc.cpp: DelWeaponCcs),
             // so the member is made again, in town, as the game's own members join.
@@ -1200,14 +1218,50 @@ int PC_NetLeaderNpcs(ccChar** chars, int* ids)
     return g_init && imoq_party_in() && imoq_party_leading() ? leader_npcs(chars, ids) : 0;
 }
 
-// spc.cpp (ccSpcStart), body.cpp (PC_FaceId): the cast member an id stands for (an alias's; any
+// Whether id is the alias of a player with Kite's own body.
+static bool kite_alias(int id)
+{
+    return id >= kAliasFirst && id < kAliasFirst + kAliases && g_alias_cast[id - kAliasFirst] && g_alias_kite[id - kAliasFirst];
+}
+
+// spc.cpp (ccSpcStart, ccAI): the cast member whose record and behaviour an id has (an alias's; any
 // other id is its own).
-int PC_CastOf(int id)
+int PC_RecordCastOf(int id)
 {
     if (id >= kAliasFirst && id < kAliasFirst + kAliases && g_alias_cast[id - kAliasFirst]) {
         return g_alias_cast[id - kAliasFirst];
     }
     return id;
+}
+
+// The story (evmng.cpp, net_story.cpp): the cast member an id stands for. A player with Kite's own
+// body stands for nobody: their id stays the alias, which no event names.
+int PC_CastOf(int id)
+{
+    return kite_alias(id) ? id : PC_RecordCastOf(id);
+}
+
+// body.cpp (PC_FaceId): the cast member whose face an id shows, 0 Kite's.
+int PC_FaceCastOf(int id)
+{
+    return kite_alias(id) ? 0 : PC_RecordCastOf(id);
+}
+
+// Whether c is the party member of a player with Kite's own body (its record is a stand-in's).
+int PC_NetMemberKite(ccChar* c)
+{
+    for (int i = 0; c && g_init && i < kMembers; i++) {
+        if (!g_m[i].npc && g_m[i].cast == 0 && ((g_m[i].peer >= 0 && char_of(g_m[i]) == (ccSpcChar*)c) || (g_m[i].peer == -2 && g_m[i].leaving == (ccSpcChar*)c))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// fellow.cpp (ccFellowStart): whether the body made for registry place listNum is Kite's own.
+int PC_FellowKite(int listNum)
+{
+    return listNum >= 0 && listNum < std::ssize(ccSpcManager.registry) && kite_alias(ccSpcManager.registry[listNum].id);
 }
 
 // body.cpp: the number of the portrait a member's player shares for their body, or 0 (a cast member,
@@ -1248,5 +1302,5 @@ int PC_FellowRecordId(int listNum, int id)
         return id;
     }
     int reg = ccSpcManager.registry[listNum].id;
-    return reg >= 0 && PC_CastOf(reg) == id ? reg : id;
+    return reg >= 0 && PC_RecordCastOf(reg) == id ? reg : id;
 }

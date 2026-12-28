@@ -306,8 +306,9 @@ once they're back in a town (they join again), as a change of body does.
    player's name, level, HP, SP, class, weapon, base stats and armour (the save's own record is
    untouched), the AI skipped and the body steered to the player, on the party panel with
    their colours, out of the game's party menus, chat orders, party time and friendship. A
-   player with Kite's own body (cast id 0) keeps a town avatar. The F4 controls stay as a
-   debugging aid.
+   player with Kite's own body (cast id 0, which is each game's own player) joins on another Twin
+   Blade's record (Moonstone's) with Kite's file, size, moves, face and voice, and stands in for no
+   cast member in the story. The F4 controls stay as a debugging aid.
 5. **Field combat.** Enemies are owned by the leader. Members' attacks, skills and items go
    through the leader, and HP, deaths, drops, experience and Data Drain come back.
    In `port/game/net_enemies.cpp`: the leader sends its 29 enemies nearest any player 20 times a second; a member in the

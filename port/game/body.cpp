@@ -784,7 +784,7 @@ int PC_BodyIsMod()
 // menu.cpp: the menu portrait row for character id (Kite in another body shows its owner's face).
 int PC_NetPartyBody(int id); // port/game/net_party.cpp
 
-int PC_CastOf(int id); // port/game/net_members.cpp
+int PC_FaceCastOf(int id); // port/game/net_members.cpp
 
 int PC_FaceId(int id)
 {
@@ -792,7 +792,7 @@ int PC_FaceId(int id)
         return PC_NetPartyBody(id);
     }
     if (id >= imoq::kTotalCharacterCount) { // another player's party member (an alias, net_members.cpp): its body's
-        return PC_CastOf(id);
+        return PC_FaceCastOf(id);
     }
     return id == 0 && body_peek() ? base_of(body_peek()) : id;
 }

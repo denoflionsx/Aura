@@ -64,6 +64,7 @@ void PC_NetLeadFloors();     // net_presence.cpp
 void PC_NetLootBeforeStory(); // net_enemies.cpp: items the server gave, into the bag now
 void PC_NetStoryPump();     // net_actions.cpp: the party's story notes, read now
 int PC_NetMemberIs(ccChar* c); // net_members.cpp
+int PC_NetMemberKite(ccChar* c); // ... with Kite's own body
 int PC_CastOf(int id);
 void PC_KeepSoon();                                                      // net_saves.cpp: our save to the server soon
 bool PC_StoryStateNote(int peer, int kind, const void* data, int size); // below: a borrowed story's notes
@@ -1746,7 +1747,7 @@ void PC_StoryOperate(int num, int flag)
     if (num == 9 && cmndTarget) {
         ccCharBaseParam* bp = cmndTarget->GetBaseParam();
         type = bp->type;
-        code = PC_NetMemberIs(cmndTarget) ? PC_CastOf(bp->id) : bp->id;
+        code = PC_NetMemberKite(cmndTarget) ? -1 : PC_NetMemberIs(cmndTarget) ? PC_CastOf(bp->id) : bp->id;
         pos[0] = cmndTarget->pos[0];
         pos[1] = cmndTarget->pos[1];
         pos[2] = cmndTarget->pos[2];

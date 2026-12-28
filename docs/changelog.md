@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-28
+- Fixed: a player with Kite's own body never showed in the party: no HP or SP, and no healing or trading with them.
+
 ## 2026-12-27
 - Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
 - Online, menus no longer stop the world: Personal, Party and Start's options in towns, fields and dungeons. Kite stands still while one is open.
