@@ -1411,6 +1411,31 @@ end)
         check(dd2 && dd2->CmdListsCount > 0, "the frame drew (every Begin and Push matched)");
         sources = saved_sources;
     }
+    {
+        sources = { { "follow", { { "ui/log.lua", R"lua(
+local frame = 0
+on("frame", function()
+  frame = frame + 1
+  ui.set_next_window_size(200, 150)
+  ui.begin_window("Log")
+  ui.begin_child("lines", 160, 80, false, false, frame == 4)
+  local _, top = ui.window_pos()
+  local _, y = ui.cursor_screen_pos()
+  local previous_height = (frame - 1) * 100
+  log(frame, y >= top and "top" or y + previous_height <= top + 80 and "bottom" or "middle")
+  ui.dummy(100, frame * 100)
+  ui.follow_end(frame == 5)
+  ui.end_child()
+  ui.end_window()
+end)
+)lua" } } } };
+        request_reload();
+        run_frames(6);
+        check(logged("follow: 3\tbottom"), "follow_end keeps the last line visible as the log grows");
+        check(logged("follow: 5\ttop"), "scrolling up stops following new lines");
+        check(logged("follow: 6\tbottom"), "follow_end(true) returns to the bottom");
+        sources = saved_sources;
+    }
     // Issue #2, section 20: drag and drop, a drop being the player's action.
     {
         static imoq_ui_state dst;
