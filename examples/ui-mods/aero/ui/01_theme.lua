@@ -665,8 +665,10 @@ function A.sheet(title, width, height)
   last[id] = frame
   local x, y = A.at(0.5, title == "Personal" and settings.hotbar and 0.425 or 0.5)
   if title == "Personal" and settings.hotbar and ui.layout_scale(id) == 1 then
-    local bottom = sc.y + sc.h * 0.988 - A.bar_space()
-    s = math.min(s, (bottom - sc.y - 8) / height)
+    local stack, side = A.layout_bars(true)
+    local bottom = sc.y + sc.h * 0.988 - stack
+    s = math.min(s, (sc.w - side - 12) / width, (bottom - sc.y - 8) / height)
+    x = math.max(x, sc.x + side + 6 + width * s / 2)
     y = math.min(y, bottom - height * s / 2)
   end
   ui.set_next_window_pos(x - width * s / 2, math.max(sc.y + 2, y - height * s / 2), "always")
@@ -999,6 +1001,12 @@ end
 function A.busy()
   local m = menu.current()
   return (m and not A.replaced[m.id]) or game.dialog ~= nil
+end
+
+function A.personal_page(m)
+  local d = game.dialog
+  return settings.hub and m and m.id == "personal" and (m.page == "main" or m.page == "key_items")
+    and not (d and (d.waiting or d.kind == "narration"))
 end
 
 A.replaced = {}

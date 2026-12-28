@@ -148,16 +148,27 @@ on("frame", function()
   if A.begin("Aero: controls", { avoid = settings.minimap and "Aero: map", no_title = true, no_saved = true, no_scroll = true, auto_resize = true }) then
     if A.pad() then
       local hold = A.pad_hold()
-      local trigger = input.pad_held(hold.left) and hold.left or input.pad_held(hold.right) and hold.right
+      local group, trigger = A.held_set()
       if settings.chords and settings.hotbar and trigger then
-        local left = trigger == hold.left
-        A.hints({ { nil, left and hold.enemy or hold.ally, left and "Enemy" or "Party" }, { nil, "start", left and "Live menu" or "Auto-attack" },
-          { nil, ui.keyboard_navigation and "select", "Edit bar" } }, true)
-        A.hints({ { nil, not hold.four and (left and hold.right or hold.left), "Extra slots" }, { nil, settings.wxhb and { trigger, "then", trigger }, "Double tap" } }, true)
+        local extra
+        if trigger == hold.left or trigger == hold.right then
+          local left = trigger == hold.left
+          extra = not hold.four and (left and hold.right or hold.left)
+          A.hints({ { nil, left and hold.enemy or hold.ally, left and "Enemy" or "Party" }, { nil, "start", left and "Live menu" or "Auto-attack" },
+            { nil, ui.keyboard_navigation and "select", "Edit bar" } }, true)
+        else
+          A.hints({ { nil, { "dpad", "square", "triangle", "circle", "cross" }, "Use a slot" } }, true)
+        end
+        local twice = settings.wxhb and hold.prompts[group + 4]
+        if extra or twice then
+          A.hints({ { nil, extra, "Extra slots" }, { nil, twice, "Double tap" } }, true)
+        end
       else
         A.hints({ { nil, "personal", "Personal" }, { nil, "l3", "Cursor", physical = true }, { nil, { "l3", "triangle" }, "Edit HUD", physical = true } }, true)
-        if settings.chords and settings.hotbar then A.hints({ { nil, hold.four and { "l1", "r1", "l2", "r2" } or { hold.left, hold.right }, hold.four and "Hold one for actions" or "Hold either for actions" } }, true) end
-        if input.targeting and not trigger and game.place and (game.place.kind == "field" or game.place.kind == "dungeon") then
+        if settings.chords and settings.hotbar then
+          A.hints({ { nil, hold.four and hold.triggers or { hold.left, hold.right }, "Hold one for actions" } }, true)
+        end
+        if input.targeting and not input.pad_held("l2") and not input.pad_held("r2") and game.place and (game.place.kind == "field" or game.place.kind == "dungeon") then
           local pad, bumpers, release = input.targeting()
           if pad or bumpers or release then
             local enemy = pad and { "left", "right" } or bumpers and { "l1", "r1" }
