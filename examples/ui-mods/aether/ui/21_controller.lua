@@ -74,9 +74,22 @@ end
 local TRIGGERS = { "", "l2", "r2", "l2+r2", "r2+l2", "l1", "r1" }
 local TRIGGER_NAMES = { "Not bound", "L2", "R2", "L2 then R2", "R2 then L2", "L1", "R1" }
 local BUTTONS = { "cross", "circle", "square", "triangle", "up", "down", "left", "right", "start", "select", "l1", "r1" }
+if input.bind_pad and pcall(input.pad_held, "l1+r1") then   -- (as 26_crossbar.lua's can_hold_bumpers)
+  for _, t in ipairs({ { "l1+r1", "L1 then R1" }, { "r1+l1", "R1 then L1" } }) do
+    TRIGGERS[#TRIGGERS + 1], TRIGGER_NAMES[#TRIGGER_NAMES + 1] = t[1], t[2]
+  end
+  BUTTONS[#BUTTONS + 1], BUTTONS[#BUTTONS + 2] = "l2", "r2"
+end
 
 -- The shortcuts in use, and whether the crossbar keeps one from working.
 local function chords(f) return SUI.crossbar_on() and f.cross_chords or f.chords end
+-- A shortcut's buttons as they're pressed (the crossbar's can change places).
+local function pressed(c)
+  if not SUI.crossbar_on() then return c end
+  return { SUI.crossbar_swap(c[1]), SUI.crossbar_swap(c[2]) }
+end
+-- (a trigger is only L1's and R1's button, and nothing is its own)
+local function fits(c) return not (c[2]:match("2$") and c[1]:find("2")) and not c[1]:find(c[2], 1, true) end
 local function taken(c) return SUI.crossbar_on() and SUI.crossbar_chord(c[1], c[2]) end
 
 -- The game's first-person view is a trigger's tap as the game comes, easily
@@ -85,7 +98,7 @@ local function taken(c) return SUI.crossbar_on() and SUI.crossbar_chord(c[1], c[
 local function view_trigger()
   if not (SUI.crossbar_on() and input.actions) then return nil end
   local b = input.button("cam_mode")
-  if b ~= "l2" and b ~= "r2" then return nil end
+  if b ~= "l2" and b ~= "r2" or not SUI.crossbar_chord(b, "cross") then return nil end
   for _, a in ipairs(input.actions()) do if input.button(a) == "r3" then return nil end end
   return b
 end
@@ -129,8 +142,9 @@ end)
 on("frame", function()
   local f = settings.pad
   if not (f.enabled and input.bind_pad and settings.global.enabled) then return end
-  for action, c in pairs(chords(f)) do
-    if c[1] and c[1] ~= "" and c[2] and c[1] ~= c[2] and not taken(c) and SUI.mod_action(action) then
+  for action, kept in pairs(chords(f)) do
+    local c = kept[1] and kept[2] and pressed(kept) or {}
+    if c[1] and c[1] ~= "" and fits(c) and not taken(c) and SUI.mod_action(action) then
       pcall(input.bind_pad, "pad_" .. action, c[1], c[2])
     end
   end
@@ -163,7 +177,7 @@ on("frame", function()
     ui.spacing()
     for _, id in ipairs(moved) do
       local a = SUI.mod_action(id)
-      if a then SUI.glyph_text(("%s: %s is now %s"):format(a.name, chord_text(settings.pad.chords[id]), chord_text(settings.pad.cross_chords[id]))) end
+      if a then SUI.glyph_text(("%s: %s is now %s"):format(a.name, chord_text(settings.pad.chords[id]), chord_text(pressed(settings.pad.cross_chords[id])))) end
     end
     ui.spacing()
     if ui.button("OK") then done() end
@@ -187,25 +201,28 @@ function SUI.controller_page(f)
   local u = ui.scale()
   local set = chords(f)
   if SUI.crossbar_on() then
-    ui.text_wrapped("The crossbar has the triggers with the D-pad and the face buttons, so these are the shortcuts used with it. Switch it off (Crossbar page) for the others.")
+    ui.text_wrapped("The crossbar has the buttons it holds with the D-pad and the face buttons, so these are the shortcuts used with it. Switch it off (Crossbar page) for the others.")
   end
   for _, a in ipairs(SUI.MOD_ACTIONS) do
     ui.push_id(a.id)
-    local c = set[a.id] or { "", "start" }
+    local kept = set[a.id] or { "", "start" }
+    local c = { table.unpack(pressed(kept)) }
+    local function keep() set[a.id] = pressed(c) end   -- (as the triggers have it)
     ui.set_next_item_width(130 * u)
     local ct, vt = ui.combo("##trigger", index_of(TRIGGERS, c[1]), TRIGGER_NAMES)
-    if ct then c[1] = TRIGGERS[vt]; set[a.id] = c end
+    if ct then c[1] = TRIGGERS[vt]; keep() end
     ui.same_line()
     if c[1] ~= "" then
       ui.set_next_item_width(110 * u)
       local names = {}
       for i, b in ipairs(BUTTONS) do names[i] = SUI.glyph_name(b) end
       local cb, vb = ui.combo("##button", index_of(BUTTONS, c[2]), names)
-      if cb then c[2] = BUTTONS[vb]; set[a.id] = c end
+      if cb then c[2] = BUTTONS[vb]; keep() end
       ui.same_line()
     end
     ui.text(a.name)
-    if c[1] ~= "" and taken(c) then ui.same_line(); ui.text_colored(0xffff8060, "(the crossbar's: pick another)") end
+    if c[1] ~= "" and not fits(c) then ui.same_line(); ui.text_colored(0xffff8060, "(these don't go together)")
+    elseif c[1] ~= "" and taken(c) then ui.same_line(); ui.text_colored(0xffff8060, "(the crossbar's: pick another)") end
     ui.pop_id()
   end
   if view_trigger() then
