@@ -8014,6 +8014,13 @@ void ccMenuCtrl::Disp()
                     SetImportantItemList(ml->page, true);
                     il = &importantItems[ml->select];
                     in = (il->category << 16) | (il->id & 0xFFFF);
+                    if (IsRyuBook(il) && !still) {
+                        // Over the running world (PcMenuLive) nothing is held still yet, and a book
+                        // lets go of the still screen first: the town drew over its scene, and its
+                        // pages flickered. The world stops for the book, until the menu closes.
+                        ccSleepAllThread();
+                        StillOn();
+                    }
                     UseItemSelf(in);
                     if (il->category == 15 && il->id == 49) {
                         CloseMenu();
