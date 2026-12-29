@@ -417,6 +417,8 @@
   "options.super_sampling": "Super-sampling",
   "options.system": "System",
   "options.system_summary": "Startup and themes",
+  "options.target_messages": "Targeting messages",
+  "options.target_messages_hint": "Show who you target or heal on the screen.",
   "options.tester_report": "Tester report",
   "options.tester_report_hint": "Log Vulkan compatibility details.",
   "options.the_world": "The World",

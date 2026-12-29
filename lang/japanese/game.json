@@ -13,6 +13,8 @@
   "options.pad_targets_hint": "フィールドでは左右で敵、上下で回復対象を切り替えます。",
   "options.stick_look": "右スティックで自由視点",
   "options.stick_look_hint": "R3を押しながら傾けてズーム。R2で視点を戻します。",
+  "options.target_messages": "ターゲットの表示",
+  "options.target_messages_hint": "ターゲットや回復対象を画面に表示します。",
   "saves.create_new_imoq_save_data": "ＩＭＯＱのセーブデータを作成しますか？\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "ＩＭＯＱのセーブデータがありません。\u0000全４巻でセーブデータを共有します。\u0000\u0000\u0000"
 }

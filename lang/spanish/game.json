@@ -417,6 +417,8 @@
   "options.super_sampling": "Supermuestreo",
   "options.system": "Sistema",
   "options.system_summary": "Inicio y temas",
+  "options.target_messages": "Mensajes de objetivo",
+  "options.target_messages_hint": "Muestra en pantalla a quién apuntas o curas.",
   "options.tester_report": "Informe de prueba",
   "options.tester_report_hint": "Registra datos de compatibilidad con Vulkan.",
   "options.the_world": "The World",

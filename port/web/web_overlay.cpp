@@ -875,6 +875,11 @@ std::string key_use(int scancode)
     return "";
 }
 
+bool Target_Messages()
+{
+    return true;
+}
+
 const char* Cursor_Source()
 {
     return nullptr;

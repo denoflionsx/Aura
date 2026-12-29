@@ -105,6 +105,7 @@ struct Bindings {
     bool pad_release = false;
     bool stick_look = false;
     bool bumper_targets = false;
+    bool target_messages = true;
     bool pad_cursor = true;
     bool trackpad = true;
 };
@@ -369,12 +370,13 @@ void save()
         "inner_deadzone=%.2f\nouter_deadzone=%.2f\nmouse_camera=%d\nmouse_sensitivity=%.2f\nmouse_invert_y=%d\nmouse_hold_right=%d\nwheel_zoom=%d\n"
         "# Maximum left stick input while walking.\nwalk_key=%s\nwalk=%.2f\n"
         "# On-screen controls: 0 on Android, 1 after any touch, 2 never.\ntouch_controls=%d\ntouch_size=%.2f\n"
-        "aura_keyboard=%d\npad_cursor=%d\ntrackpad=%d\npad_targets=%d\npad_release=%d\nstick_look=%d\nbumper_targets=%d\n\n[bindings]\n",
+        "aura_keyboard=%d\npad_cursor=%d\ntrackpad=%d\npad_targets=%d\npad_release=%d\nstick_look=%d\nbumper_targets=%d\ntarget_messages=%d\n\n[bindings]\n",
         g_bind.inner_deadzone / 100.0, g_bind.outer_deadzone / 100.0,
         g_bind.mouse_camera ? 1 : 0, g_bind.mouse_sens, g_bind.mouse_invert_y ? 1 : 0, g_bind.mouse_hold ? 1 : 0,
         g_bind.wheel_zoom ? 1 : 0, g_bind.walk_key ? SDL_GetScancodeName(g_bind.walk_key) : "none", g_bind.walk,
         g_bind.touch, g_bind.touch_size, g_bind.aura_keyboard, g_bind.pad_cursor, g_bind.trackpad,
-        g_bind.pad_targets, g_bind.pad_release, g_bind.stick_look, g_bind.bumper_targets);
+        g_bind.pad_targets, g_bind.pad_release, g_bind.stick_look, g_bind.bumper_targets,
+        g_bind.target_messages);
     touch::set(g_bind.touch, g_bind.touch_size);
     for (int c = 0; c < C_COUNT; c++) {
         std::string line;
@@ -489,6 +491,9 @@ void load()
             }
             else if (k == "bumper_targets") {
                 g_bind.bumper_targets = std::atoi(v.c_str()) != 0;
+            }
+            else if (k == "target_messages") {
+                g_bind.target_messages = std::atoi(v.c_str()) != 0;
             }
             else if (k == "trackpad") {
                 g_bind.trackpad = std::atoi(v.c_str()) != 0;
@@ -1145,6 +1150,11 @@ std::string key_use(int scancode)
     return "";
 }
 
+bool Target_Messages()
+{
+    return g_bind.target_messages;
+}
+
 bool Prefer_Aura_Keyboard()
 {
     return g_bind.aura_keyboard;
@@ -1680,6 +1690,8 @@ static void Target_Options(aura::Page* page)
     toggle(TRG("options.bumper_targets", "Bumper targeting"), g_bind.bumper_targets,
         TRG("options.bumper_targets_hint", "L1 / R1 cycle enemies in fields and dungeons."),
         g_bind.stick_look ? nullptr : TRG("options.needs_stick_look", "Turn on Right stick free look first."));
+    toggle(TRG("options.target_messages", "Targeting messages"), g_bind.target_messages,
+        TRG("options.target_messages_hint", "Show who you target or heal on the screen."));
 }
 
 void draw_window(bool* open)

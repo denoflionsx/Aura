@@ -417,6 +417,8 @@
   "options.super_sampling": "Supersampling",
   "options.system": "System",
   "options.system_summary": "Start und Designs",
+  "options.target_messages": "Zielmeldungen",
+  "options.target_messages_hint": "Zeigt an, wen du anvisierst oder heilst.",
   "options.tester_report": "Testbericht",
   "options.tester_report_hint": "Vulkan-Kompatibilität protokollieren.",
   "options.the_world": "The World",
