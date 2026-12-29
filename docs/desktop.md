@@ -53,7 +53,7 @@ choose Kite or a party member for heals from a mod's hotbar.
 
 ## Controller targeting and camera
 
-All four options are off by default under **Aura Settings → Controls** or **Game → Controller**.
+The four options below are off by default under **Aura Settings → Controls** or **Game → Controller**.
 Targeting applies during play in fields and dungeons. Menus and trigger shortcuts keep their inputs.
 
 - **D-pad targeting** replaces D-pad movement. Left/right cycle enemies. Up/down cycle Kite and
@@ -61,6 +61,9 @@ Targeting applies during play in fields and dungeons. Menus and trigger shortcut
 - **Cancel releases target** clears the lock and D-pad selection, restoring the Ctrl+F1–F3 choice.
 - **Right stick free look** lets you turn and tilt. Hold R3 and tilt to zoom. R2 resets the camera.
 - **Bumper targeting** requires free look. L1/R1 cycle enemies.
+
+**Targeting messages** is on by default. Turn it off to hide "Target: ...", "Heals go to ..." and
+"No enemy near.", for the keyboard's targeting too.
 
 ## Controller pointer
 

@@ -13,6 +13,8 @@
   "options.pad_targets_hint": "필드에서 좌우로 적을, 상하로 회복 대상을 고릅니다.",
   "options.stick_look": "오른쪽 스틱 자유 시점",
   "options.stick_look_hint": "R3 누르고 기울이기   줌    R2   시점 초기화",
+  "options.target_messages": "대상 메시지",
+  "options.target_messages_hint": "선택한 적이나 회복 대상을 화면에 표시합니다.",
   "saves.create_new_imoq_save_data": "ＩＭＯＱ 저장 데이터를 만드시겠습니까?\u0000\u0000\u0000\u0000",
   "saves.no_imoq_save_data": "ＩＭＯＱ 저장 데이터가 없습니다.\u0000전 ４편이 저장 데이터를 공유합니다.\u0000\u0000\u0000"
 }

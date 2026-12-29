@@ -1,5 +1,6 @@
 #include "host/debug_overlay.h"
 #include "host/host.h"
+#include "host/input.h"
 #include "include/pc_hud.h"
 #include "include/pc_loc.h"
 #include "ps2/actions.h"
@@ -41,7 +42,7 @@ bool pickup_toasts_update()
     g_pickup_toasts.erase(std::remove_if(g_pickup_toasts.begin(), g_pickup_toasts.end(), [&](const PickupToast& toast) {
         return (notice == IMOQ_NOTICE_TARGET && toast.notice == notice) || (toast.t0 >= 0.0 && now - toast.t0 > kToastLife);
     }), g_pickup_toasts.end());
-    if (notice && line[0]) {
+    if (notice && line[0] && (notice != IMOQ_NOTICE_TARGET || input::Target_Messages())) {
         g_pickup_toasts.push_back({ line, -1.0, notice });
     }
     while (g_pickup_toasts.size() > 5) {

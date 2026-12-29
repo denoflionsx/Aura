@@ -310,6 +310,8 @@
   "options.super_sampling": "Suréchantillon.",
   "options.system": "Système",
   "options.system_summary": "Démarrage et thèmes",
+  "options.target_messages": "Messages de ciblage",
+  "options.target_messages_hint": "Affiche à l'écran qui vous ciblez ou soignez.",
   "options.tester_report": "Rapport testeur",
   "options.tester_report_hint": "Consigner les détails de compatibilité Vulkan.",
   "options.title_logo": "Logo du titre",
