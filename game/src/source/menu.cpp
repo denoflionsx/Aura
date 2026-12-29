@@ -605,6 +605,7 @@ void PC_UiEquipShow(int ca, int ln, int id)
     ccDeleteThread(t);
 }
 void PC_UiActions(); // port/game/ui_actions.cpp: UI mods' menu.act, run here
+extern "C" void imoq_actions_menu_open(void); // port/ps2/actions.h: a mod's skills and items without a menu are off
 void PC_AutosavePoll(); // port/game/autosave.cpp: autosave on leaving or entering a town (issue #7)
 void PC_UiPickup(int code, int source, int quick); // port/game/ui_state.cpp: UI mods' on("pickup"); quick: no box shown (a toast instead)
 
@@ -5334,6 +5335,9 @@ void ccMenuCtrl::Disp()
                         ccMenu->CloseMenu();
                         ccMenu->closingRequested = false;
                     }
+                }
+                if (type != -1) {
+                    imoq_actions_menu_open();
                 }
                 if (type != kMenuAura) {
                     PC_UiActions();

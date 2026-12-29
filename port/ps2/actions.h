@@ -26,6 +26,9 @@ typedef struct imoq_action_entry {
 /* Game (each frame): whether skills and items work now (in a field, no menu), and what Kite can
    use. */
 void imoq_actions_publish(int active, const imoq_action_entry* entries, int n);
+/* Game (each frame a menu is open): nothing works without a menu now. The one that publishes sleeps
+   under a still screen's menu, and would leave them active for all of it. */
+void imoq_actions_menu_open(void);
 /* The runtime: the same, as last published. */
 int imoq_actions_entries(imoq_action_entry* out, int max, int* active);
 

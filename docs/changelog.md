@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-28
 - Fixed: a player with Kite's own body never showed in the party: no HP or SP, and no healing or trading with them.
 - Fixed: on servers, a story Data Bug fight you lost or left counted as won when you came back, with no fight and no Virus Core. It now plays again.
+- Fixed: in single player, using an item or skill from Aero's Personal menu did nothing.
 
 ## 2026-12-27
 - Fixed: the dungeon vanished for a moment while a Fairy's Orb, used without a menu, mapped it.
