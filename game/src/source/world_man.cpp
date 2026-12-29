@@ -2717,6 +2717,13 @@ unsigned char* WORLD_MAN::Get2DMapPtr()
     return dungeon[game->dungeon]->smallmap[dungeon[game->dungeon]->level][0];
 }
 
+// The minimap cell at x, y; 0 outside the map
+int WORLD_MAN::Get2DMapCell(int x, int y)
+{
+    const DUNGEON* d = dungeon[game->dungeon];
+    return d->smallmap[d->level].Contains(x, y) ? d->smallmap[d->level][x][y] : 0;
+}
+
 void WORLD_MAN::Get2DMapInfo(int* data)
 {
     // The minimap uses the corner and side length of the current room in map cells.

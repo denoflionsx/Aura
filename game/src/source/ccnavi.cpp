@@ -770,6 +770,9 @@ void ccNavi::SetDungeonMapInfo()
 
 int ccNavi::PathFindingInDungeon(float* s, float* g)
 {
+    // As the room is now: what was read on entering it may be of before the room was in place
+    SetDungeonMapInfo();
+    SetPathFindingMap();
     sceVu0FVECTOR s2;
     sceVu0FVECTOR g2;
 
@@ -1229,48 +1232,11 @@ void ccNavi::CheckBeaconPos2D(float* p, int n)
     p[1] = beacon.pos[route[n]].y;
 }
 
-static inline int NaviBit0(unsigned char* t, int x, int y)
+// Whether a room cell can be walked on: 0 is a wall, 4 a drop
+static inline bool NaviOpen(int x, int y)
 {
-    if (y - 1 < 0) {
-        return 0;
-    }
-
-    unsigned char* p = (t + y) + (x << 8);
-    if (p[-1] != 0 && p[-1] != 4) {
-        return 1;
-    }
-
-    return 0;
-}
-
-static inline int NaviBit1(unsigned char* t, int x, int y)
-{
-    if (x + 1 > 255) {
-        return 0;
-    }
-
-    unsigned char v = t[((x + 1) << 8) + y];
-    return (v != 0 && v != 4) ? 2 : 0;
-}
-
-static inline int NaviBit2(unsigned char* t, int x, int y)
-{
-    if (y + 1 > 255) {
-        return 0;
-    }
-
-    unsigned char v = t[(x << 8) + (y + 1)];
-    return (v != 0 && v != 4) ? 4 : 0;
-}
-
-static inline int NaviBit3(unsigned char* t, int x, int y)
-{
-    if (x - 1 < 0) {
-        return 0;
-    }
-
-    unsigned char v = t[((x - 1) << 8) + y];
-    return (v != 0 && v != 4) ? 8 : 0;
+    const int v = worldman->Get2DMapCell(x, y);
+    return v != 0 && v != 4;
 }
 
 static inline int NaviBitSum(int b8, int b4, int b2, int b1)
@@ -1280,16 +1246,13 @@ static inline int NaviBitSum(int b8, int b4, int b2, int b1)
 
 void SetPathFindingMap()
 {
-    int a;
     int x;
     int y;
-    unsigned char* t;
     sceVu0IVECTOR mm;
 
     if (game->GetArea() == 2) {
         worldman->Get2DMapInfo(mm);
-        t = worldman->Get2DMapPtr();
-        if (t) {
+        if (worldman->Get2DMapPtr()) {
             for (x = mm[0]; x < mm[0] + mm[2]; x++) {
                 for (y = mm[1]; y < mm[1] + mm[2]; y++) {
                     buf[y + (x << 8)] = 0;
@@ -1298,10 +1261,8 @@ void SetPathFindingMap()
 
             for (x = mm[0]; x < mm[0] + mm[2]; x++) {
                 for (y = mm[1]; y < mm[1] + mm[2]; y++) {
-                    if ((a = t[y + x * 256]) != 0) {
-                        if (a != 4) {
-                            buf[y + (x << 8)] = NaviBitSum(NaviBit3(t, x, y), NaviBit2(t, x, y), NaviBit1(t, x, y), NaviBit0(t, x, y));
-                        }
+                    if (NaviOpen(x, y)) {
+                        buf[y + (x << 8)] = NaviBitSum(NaviOpen(x - 1, y) ? 8 : 0, NaviOpen(x, y + 1) ? 4 : 0, NaviOpen(x + 1, y) ? 2 : 0, NaviOpen(x, y - 1) ? 1 : 0);
                     }
                 }
             }

@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-29
 - Fixed: on some phones, a UI mod's map was scrambled with MSAA on.
 - Fixed: targeting and hotbar messages showed twice with some UI mods.
+- Fixed: party members sometimes stood still in dungeons.
 - New: Targeting messages on or off (Aura Settings, Controls).
 
 ## 2026-12-28

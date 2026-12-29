@@ -154,6 +154,7 @@ public:
     void SetDungeonTexClut();
     void Get2DMapInfo(int* mm);
     unsigned char* Get2DMapPtr();
+    int Get2DMapCell(int x, int y);
     void Get2DPos(float* p, float* m);
     void Get3DPos(float* p, float* m);
     void SetPrevRoom(float* pos);

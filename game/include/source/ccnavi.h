@@ -55,7 +55,7 @@ public:
     /* 0x28 */ signed short mapX;
     /* 0x2A */ signed short mapY;
     /* 0x2C */ signed short mapS;
-    /* 0x2E */ unsigned char route[48];
+    /* 0x2E */ unsigned char route[128]; // retail: 48, but a path in a big room has more cells
     /* 0x60 */ ccNaviBeacon beacon;
 
     ccNavi();
