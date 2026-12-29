@@ -259,6 +259,27 @@ bool tool_usable(int id)
     return true;
 }
 
+// The skill an item's target is picked by: its own, or for a recovery item without one (the Souls and
+// drinks: useitem.cpp gives the SP itself) the Health Drink's, a living party member. 0: none.
+int item_target_skill(int code)
+{
+    ccItemParam* ip = ccGetItemParam(code);
+    if (!ip) {
+        return 0;
+    }
+    if (ip->skillID > 0 && ip->skillID < 304) {
+        return ip->skillID;
+    }
+    return (code >> 16) == 10 ? 150 : 0;
+}
+
+// Items used through the item menu's own code (ui_actions.cpp), which draws the menu while they
+// run: the tools, and the books that raise Kite's stats.
+bool menu_use(int category)
+{
+    return category == 12 || category == 13;
+}
+
 // What the slot's skill or item is now, as published (0 if Kite has no such thing any more).
 const imoq_action_entry* find(const imoq_action_entry* e, int n, int kind, int id)
 {
@@ -312,7 +333,12 @@ void collect(bool active)
             e.usable = free && tool_usable(il[i].id);
             continue;
         }
-        e.usable = free && ip && ip->skillID > 0 && ip->skillID < 304 && target_for(ip->skillID, &why) != 0;
+        if (il[i].category == 12) {
+            e.usable = free && PC_UiPersonalReady() && ccCheckItemUseful(12, il[i].id);
+            continue;
+        }
+        const int skill = item_target_skill(code);
+        e.usable = free && skill && target_for(skill, &why) != 0;
     }
 }
 
@@ -327,16 +353,16 @@ void use(int kind, int id)
         say(TR("actions.not_now", "Not now."));
         return;
     }
-    if (kind == IMOQ_ACTION_ITEM && (id >> 16) == 13) {
+    if (kind == IMOQ_ACTION_ITEM && menu_use(id >> 16)) {
         if (PC_UiUsingItem()) { // (its slot pressed again while one is in use: it would use another up after it)
             return;
         }
-        // A tool: the menu's use (tool_usable), from the menu thread. Seq 0: no mod waits on its
+        // The menu's use (menu_use), from the menu thread. Seq 0: no mod waits on its
         // result; one that fails says why as these do (ui_actions.cpp).
         imoq_ui_action a;
         memset(&a, 0, sizeof a);
         a.kind = IMOQ_ACT_USE_ITEM;
-        a.category = 13;
+        a.category = id >> 16;
         a.id = id & 0xFFFF;
         a.count = 1;
         if (!ps2::menu_act_queue(a)) {
@@ -379,8 +405,8 @@ void use(int kind, int id)
         say("");
         return;
     }
-    ccItemParam* ip = ccGetItemParam(id);
-    ccChar* tp = ip && ip->skillID > 0 && ip->skillID < 304 ? target_for(ip->skillID, &why) : 0;
+    const int skill = item_target_skill(id);
+    ccChar* tp = skill ? target_for(skill, &why) : 0;
     if (!tp) {
         say(why);
         return;
