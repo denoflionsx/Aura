@@ -335,6 +335,8 @@ pub struct Field {
     pub hp: std::collections::BTreeMap<Peer, HpWatch>,
     /// The boss's going told (its last state, 7f).
     boss_gone_sent: bool,
+    /// The enemies the story's steps brought (group, step), a drained one's new self in its place.
+    event_made: Vec<((i32, usize), EnemyId)>,
     /// Per player: their items (mmo-server 5e).
     pub bags: std::collections::BTreeMap<Peer, Bag>,
     population: usize,
@@ -452,6 +454,19 @@ impl Field {
         self.zone.enemies.iter().filter(|e| e.alive()).map(|e| (e.table.param.base.ty, e.table.param.base.id)).collect()
     }
 
+    /// Whether an enemy a story's step brought still lives here (`Facts::served_active`).
+    pub fn event_fight(&self) -> bool {
+        self.zone.enemies.iter().any(|e| e.alive() && self.event_made.iter().any(|m| m.1 == e.id))
+    }
+
+    /// The enemies a step brought, taken away: it plays again and brings them anew (the floor stays
+    /// open a minute, and the next visit found two of them).
+    pub fn drop_event(&mut self, step: (i32, usize)) {
+        let made = std::mem::take(&mut self.event_made);
+        self.zone.enemies.retain(|e| !made.contains(&(step, e.id)));
+        self.event_made = made.into_iter().filter(|m| m.0 != step).collect();
+    }
+
     /// Whether a story's boss fights here (the metrics).
     pub fn has_boss(&self) -> bool {
         self.zone.boss.is_some()
@@ -507,6 +522,7 @@ impl Field {
             tally_frames: 0,
             hp: std::collections::BTreeMap::new(),
             boss_gone_sent: false,
+            event_made: Vec::new(),
             bags: std::collections::BTreeMap::new(),
             population,
             respawn_frames: respawn_s as u64 * FRAMES_PER_SECOND as u64,
@@ -918,8 +934,9 @@ impl Field {
     }
 
     /// An event's enemies (0xb types 5, 6): n of kind `code` at pos, now.
-    pub fn event_enemies(&mut self, code: i32, n: i32, pos: [f32; 3], yaw: f32) -> Vec<Out> {
+    pub fn event_enemies(&mut self, step: (i32, usize), code: i32, n: i32, pos: [f32; 3], yaw: f32) -> Vec<Out> {
         let got = self.spawn_ring(code, n.max(1), pos, yaw);
+        self.event_made.extend(got.iter().map(|&id| (step, id)));
         vec![Out::Log(format!("{}: the event's enemies: kind {code} x{} at {:.0},{:.0}", self.name(), got.len(), pos[0], pos[1]))]
     }
 
@@ -1897,7 +1914,10 @@ impl Field {
                 }
                 Event::Dropped { gimmick, pos, dir, .. } => self.add_drop(gimmick as i16, 1, pos, dir, None, &mut out),
                 Event::Drained { player, from, to, kind } => {
-                    // it stands in the spawner's place of the one drained
+                    // it stands in the spawner's place of the one drained, and the story's
+                    for m in self.event_made.iter_mut().filter(|m| m.1 == from) {
+                        m.1 = to;
+                    }
                     for s in &mut self.spawners {
                         for m in &mut s.members {
                             if *m == from {

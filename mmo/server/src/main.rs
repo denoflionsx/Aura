@@ -751,6 +751,12 @@ fn ownable(p: &Place, world: &imoq_data::world::WorldTables) -> bool {
     event_field || event_dungeon || stage || (p.area == 1 && p.zone >= 0 || p.area == 2 && p.zone > 0 && p.floor >= 0) && p.story == -1
 }
 
+/// The base type bits an enemy a story's 0xb entry of type `ty` makes can have. An entry's 5 is
+/// any enemy: a Data Bug it brings is of type 6 (0x40), as the drain's table has it.
+fn entry_types(ty: i32) -> i32 {
+    if matches!(ty, 5 | 6) { 0x60 } else { 1 << ty }
+}
+
 /// Whether two floor keys are of one dungeon copy: the party, the field and which of its dungeons.
 fn same_dungeon(a: &Key, b: &Key) -> bool {
     a.party == b.party && a.area == b.area && a.zone == b.zone && a.dungeon == b.dungeon
@@ -2664,10 +2670,12 @@ impl Server {
             // its events' enemies: the server's, and those held for the field opening (the game
             // shows them a moment after the step that makes them: not gone before they came)
             facts.served_enemies = served.map(|f| f.story_enemies()).unwrap_or_default();
+            facts.served_active = served.is_some_and(|f| f.event_fight());
             if let Some(o) = self.stories.get(&p) {
                 for (_, _, e) in &o.held_entries {
                     if let imoq_world::story::Effect::Entry { ty: ty @ (5 | 6), code, .. } = *e {
-                        facts.served_enemies.push((1 << ty, code));
+                        facts.served_enemies.push((entry_types(ty), code));
+                        facts.served_active = true;
                     }
                 }
             }
@@ -2851,7 +2859,6 @@ impl Server {
         (area == 1 || area == 2) && (area != here.area as i32 || event > 0 && here.zone < 0 && event != -(here.zone as i32))
     }
 
-    /// An event's portal or enemies, made in the field the server runs for the story's owner.
     /// A player who leaves that field mid-fight (dropped out: a crash, a closed window; or gone
     /// from it: the party's wipe gates them out to town, a warp) leaves each step here whose enemy
     /// or boss still lives unplayed, so it plays again next time. Their game would never have
@@ -2860,19 +2867,21 @@ impl Server {
     /// wipe, 2026-12-18).
     fn fights_left(&mut self, peer: Peer) {
         let Some(key) = self.conns.get(&peer).and_then(|c| c.field) else { return };
-        let (Some(f), Some(o)) = (self.fields.get(&key), self.stories.get_mut(&peer)) else { return };
+        let (Some(f), Some(o)) = (self.fields.get_mut(&key), self.stories.get_mut(&peer)) else { return };
         let alive = f.story_enemies();
         let boss = f.zone.boss.as_ref().filter(|b| !b.down()).map(|b| b.code);
         for &(grp, ev, ty, code) in &o.fights {
-            let lives = if ty == 7 { boss == Some(code) } else { alive.iter().any(|&(t, id)| t & (1 << ty) != 0 && id == code) };
+            let lives = if ty == 7 { boss == Some(code) } else { alive.iter().any(|&(t, id)| t & entry_types(ty) != 0 && id == code) };
             if lives && o.runner.story.event_bit(grp, imoq_world::story::step_bit(ev)) {
                 o.runner.story.set_event_bit(grp, imoq_world::story::step_bit(ev), false);
+                f.drop_event((grp, ev));
                 log(&format!("story: player {peer} left with {grp}.{ev}'s enemy {code} alive: it plays again next time"));
             }
         }
         o.fights.clear();
     }
 
+    /// An event's portal or enemies, made in the field the server runs for the story's owner.
     fn make_entry(&mut self, peer: Peer, grp: i32, ev: usize, e: &imoq_world::story::Effect) {
         use imoq_world::story::Effect;
         if let (Effect::Entry { ty, code, .. }, Some(o)) = (e, self.stories.get_mut(&peer)) {
@@ -2905,7 +2914,7 @@ impl Server {
                 log(&format!("story: player {peer}'s {grp}.{ev} brings boss {code} in"));
                 self.deliver(outs);
             }
-            Effect::Entry { code, marker, param, .. } => self.event_entry(peer, grp, ev, marker, |f, pos, yaw| f.event_enemies(code, param, pos, yaw)),
+            Effect::Entry { code, marker, param, .. } => self.event_entry(peer, grp, ev, marker, |f, pos, yaw| f.event_enemies((grp, ev), code, param, pos, yaw)),
             _ => {}
         }
     }

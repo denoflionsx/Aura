@@ -473,6 +473,9 @@ pub struct Facts {
     /// game's. (The game reports an event's enemy only once the server's has reached it: a step's
     /// "is it gone" came first and the event ended at once, the Gob Kings' tag.)
     pub served_enemies: Vec<(i32, i32)>,
+    /// An event's enemy among those lives (or waits for its field): condition 30 isn't met, though
+    /// the game hasn't shown it yet. (A fight played again, its opening scene already seen, ended at once.)
+    pub served_active: bool,
     pub gimmicks: Vec<(i32, i32, i32, i32)>,
     /// Magic circles (`mcNum`).
     pub circles: i32,
@@ -671,7 +674,7 @@ pub fn condition(story: &Story, ctx: &Ctx, facts: &Facts, grp: i32, c: &Command)
             present == (c.tag == 28)
         }
         // (as written: `ccCheckActiveObject() == 0` fails it)
-        30 => facts.active != 0 && !facts.gimmicks.iter().any(|&(t, _, obj, cmnd)| obj != 0 && t & 0x100000 != 0 && cmnd != 1),
+        30 => facts.active != 0 && !facts.served_active && !facts.gimmicks.iter().any(|&(t, _, obj, cmnd)| obj != 0 && t & 0x100000 != 0 && cmnd != 1),
         31 => facts.enemies.is_empty() && facts.circles == 0,
         32 => facts.menu == -1,
         33 => item_condition(story, facts, c),
@@ -899,6 +902,20 @@ mod tests {
         assert!(!condition(&s, &ctx, &f, 50, &gone), "the game's: there");
         f.enemies = vec![(0x20, 130)];
         assert!(condition(&s, &ctx, &f, 50, &gone), "another kind: gone");
+    }
+
+    /// Condition 30 (the scene after a story's fight): the server's enemy counts while the game
+    /// hasn't shown it yet.
+    #[test]
+    fn a_story_fight_the_server_runs_is_not_over() {
+        let world = WorldTables::default();
+        let ctx = Ctx { world: &world, parody: false };
+        let s = Story::from_file(&vec![0u8; SLOT_SIZE]).unwrap();
+        let over = Command { kind: Kind::Condition, tag: 30, args: Vec::new() };
+        let mut f = Facts { active: 1, ..Facts::default() };
+        assert!(condition(&s, &ctx, &f, 14, &over));
+        f.served_active = true;
+        assert!(!condition(&s, &ctx, &f, 14, &over));
     }
 
     /// The game's own `ccEventFlagSet` (IMOQ_STORY_FLAGSET=DIR writes base.save and <group>.save

@@ -1292,13 +1292,31 @@ fn a_given_key_item_is_in_the_story() {
 /// they drop out; the scene's change seen first doesn't forget the fight.
 #[test]
 fn a_story_fight_lost_plays_again() {
-    let (mut s, mut g, mut heard) = story_server("fight_lost");
+    lost_fight("fight_lost", 0x20);
+}
+
+/// ... and a Data Bug's (event 14.8's 0xb is of type 5 as any enemy's, the bug itself of type 6):
+/// it was taken as gone, so back in its room the scene after the fight played, with no drain.
+#[test]
+fn a_data_bugs_fight_lost_plays_again() {
+    lost_fight("bug_fight_lost", 0x40);
+}
+
+/// A story's fight with an enemy of base type `t`, brought by an entry of type 5, left by a wipe.
+fn lost_fight(name: &str, t: i32) {
+    let (mut s, mut g, mut heard) = story_server(name);
+    let mut tables = (*s.tables).clone();
+    tables.enemies[0].param.base.ty = t;
+    s.tables = Arc::new(tables);
+    let ty = 5;
     let peer = *s.conns.keys().next().unwrap();
     let key = crate::Key::new(Place { area: 1, zone: -17, floor: -1, block: -1, story: -1 }, 0, peer);
     let mut f = Field::new(s.tables.clone(), key.place(), 0, 16, 3, 30, 1);
-    f.zone.spawn(0, [0.0; 3], 0.0).unwrap();
-    let (t, code) = f.story_enemies()[0];
-    let ty = t.trailing_zeros() as i32;
+    let kind = s.tables.enemies[0].param.base.id;
+    f.event_enemies((50, 2), kind, 1, [0.0; 3], 0.0);
+    let (bits, code) = f.story_enemies()[0];
+    assert_eq!(bits, t);
+    assert!(f.event_fight(), "the scene after the fight waits for it");
     s.fields.insert(key, f);
     s.conns.get_mut(&peer).unwrap().field = Some(key);
     let o = s.stories.get_mut(&peer).unwrap();
@@ -1314,6 +1332,8 @@ fn a_story_fight_lost_plays_again() {
     assert!(!o.runner.story.event_bit(50, imoq_world::story::step_bit(2)), "the fight plays again");
     assert!(o.runner.story.event_bit(50, imoq_world::story::step_bit(1)), "its enemy gone: kept");
     assert!(o.fights.is_empty());
+    let f = &s.fields[&key];
+    assert!(!f.event_fight() && f.story_enemies().is_empty(), "the one left there is taken away: the step brings another");
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
