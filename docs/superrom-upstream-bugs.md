@@ -1,6 +1,6 @@
 # Super-ROM issues
 
-[Issue #4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) covers items 1–11 and [#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) covers 12–13. Upstream fixed these by `3b0b02aa` and kept the `ccSaveDataEx` layout. Neither issue covers items 14 and 15. At `c543df0a`, item 14 is still there; for item 15, upstream has put back each volume's trades (`0281c44e`) and shops (`a215e9bf`), but not its item boxes or the fountain's ranks.
+[Issue #4159](https://github.com/denoflionsx/IMOQ_Decomp/issues/4159) covers items 1–11 and [#4160](https://github.com/denoflionsx/IMOQ_Decomp/issues/4160) covers 12–13. Upstream fixed these by `3b0b02aa` and kept the `ccSaveDataEx` layout. [#4162](https://github.com/denoflionsx/IMOQ_Decomp/issues/4162) covers 14-16, all still there at `7f30b0d2`; for item 15, upstream has put back each volume's trades and shops, but not Vol. 1's statue items or the fountain's ranks.
 
 Found while moving the port onto the Super-ROM tree (origin/IMOQ 3aa8f0d6). Each entry: where,
 what is wrong, how the port handles it. Only problems in IMOQ's own code are listed here, not
@@ -103,7 +103,7 @@ merge mistakes of ours.
     NPCs offer level 50-70 equipment from the first town (the average level of an NPC's equipment
     offer is 9.5 in Vol. 1's tables, 64.4 in Vol. 4's), its party members trade Vol. 4 items, and
     some of its shops and treasure lists are Vol. 4's. Every NPC and party member trade list
-    differs; shops differ in 5, 3 and 1 lists (Vol. 1, 2, 3), item boxes and idols in 13 (Vol. 1),
+    differs; shops differ in 5, 3 and 1 lists (Vol. 1, 2, 3), Gott Statue lists in 13 (Vol. 1),
     the fountain's ranks in 2 (Vol. 1). Fix (Aura): `tools/gen_volume_tables.py` puts back each
     volume's tables from the matched decompilations, the game reads the current volume's, and a
     save made with Vol. 4's offers gets its volume's on load (`ccSaveData::RepairTradeItemVolume`).
