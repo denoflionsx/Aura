@@ -31,6 +31,16 @@ extern "C" void imoq_actions_publish(int active, const imoq_action_entry* entrie
     imoq_target_set_active(active); // (targeting works while actions do)
 }
 
+extern "C" void imoq_actions_menu_open(void)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_active) {
+        g_active = false;
+        g_uses.clear();
+        imoq_target_set_active(0);
+    }
+}
+
 extern "C" int imoq_actions_entries(imoq_action_entry* out, int max, int* active)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
