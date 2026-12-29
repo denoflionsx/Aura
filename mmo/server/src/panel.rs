@@ -635,6 +635,7 @@ fn character(s: &Store, t: &Tables, data: &Path, id: &str, slot: u8) -> Result<V
         "items": sheet.items.iter().map(|&(c, i, n)| named(c, i, n)).collect::<Vec<_>>(),
         "key_items": sheet.key_items.iter().map(|&(i, n)| named(15, i, n)).collect::<Vec<_>>(),
         "story": story.map(|s| { let d = s.completed(); json!({ "volume": s.game_volume(), "events": d.len(), "last": d.last() }) }),
+        "gifts": s.held_gifts(Some(&key)).iter().map(|g| named(g.item.0 as i32, g.item.1 as i32, g.count as i32)).collect::<Vec<_>>(),
         "backups": backups(data).into_iter().rev().collect::<Vec<_>>(),
     }))
 }
@@ -816,7 +817,7 @@ impl Server {
         let peer = self.peers_of(&account).first().copied();
         let on = peer.and_then(|p| self.conns.get(&p)).filter(|c| c.key.is_some()).map(|c| Self::shown(c).to_string());
         let name = on.or_else(|| self.store.slots(&account).into_iter().flatten().next().map(|s| self.store.name_of(&s.key).unwrap_or(s.name)));
-        Target { name: name.unwrap_or_else(|| format!("account {}", short(&account))), peer, account: Some(account) }
+        Target { name: name.unwrap_or_else(|| format!("account {}", short(&account))), peer, account: Some(account), key: None }
     }
 
     /// Does what the panel asked, and puts it in the staff's record.
@@ -882,7 +883,7 @@ impl Server {
             "kick" if v["id"].is_null() => {
                 let peer = v["peer"].as_u64().and_then(|p| Peer::try_from(p).ok()).ok_or("who?")?;
                 let name = self.conns.get(&peer).map(|c| Self::shown(c).to_string()).ok_or("they aren't on any more")?;
-                self.kick(&Target { name: name.clone(), peer: Some(peer), account: None }, text("why"), &by)?;
+                self.kick(&Target { name: name.clone(), peer: Some(peer), account: None, key: None }, text("why"), &by)?;
                 self.panel_did(&by, format!("kick {name} {}", text("why")).trim());
                 return Ok(Value::Null);
             }
@@ -943,15 +944,21 @@ impl Server {
             }
             "give" => {
                 let s = character(self)?;
-                let peer = self.conns.iter().find(|(_, c)| c.key.as_deref() == Some(&s.key)).map(|(&p, _)| p).ok_or(format!("{} isn't being played: give works while they're on", s.name))?;
                 let n = v["count"].as_u64().filter(|n| (1..=99).contains(n)).ok_or("how many? (1 to 99)")? as u8;
                 let (c, i) = (v["category"].as_u64().and_then(|c| u8::try_from(c).ok()), v["item"].as_u64().and_then(|i| u16::try_from(i).ok()));
                 let (c, i) = c.zip(i).filter(|&(c, i)| item_in_tables(&self.tables, c, i)).ok_or("no such item")?;
                 let (name, code) = item_name(&self.tables, c as i32, i as i32).ok_or("no such item")?;
-                let to = self.conns.get(&peer).map(|c| Self::shown(c).to_string()).unwrap_or_default();
+                let peer = self.playing(&s.key);
+                let to = peer.and_then(|p| self.conns.get(&p)).map(|c| Self::shown(c).to_string()).or_else(|| self.store.name_of(&s.key)).unwrap_or(s.name);
                 let line = format!("give {to} {name} x{n}");
-                self.give(peer, &to, (c, i, code, name), n, &by);
-                (line, Ok(Value::Null))
+                let done = match peer {
+                    Some(p) => {
+                        self.give(p, &to, (c, i, code, name), n, &by);
+                        Ok(Value::Null)
+                    }
+                    None => self.hold_gift(&s.key, &to, (c, i), &name, n, &by).map(|said| json!({ "said": said })),
+                };
+                (line, done)
             }
             _ => return Err(format!("{op}? (not something the panel does)")),
         };

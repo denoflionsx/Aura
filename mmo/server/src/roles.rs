@@ -81,7 +81,7 @@ impl Role {
 /// otherwise, and its use. What opens accounts, loses characters or runs code (code, forget, delete,
 /// rollback, lua ...) is the console's alone, whatever the options say. (`update` only ever installs
 /// the release at the address the server's owner set.)
-const COMMANDS: [(&str, Role, &str); 28] = [
+const COMMANDS: [(&str, Role, &str); 29] = [
     ("players", Role::Moderator, "who is on, and where"),
     ("warn", Role::Moderator, "WHO TEXT"),
     ("kick", Role::Moderator, "WHO [WHY]"),
@@ -95,7 +95,8 @@ const COMMANDS: [(&str, Role, &str); 28] = [
     ("unban", Role::GameMaster, "WHO"),
     ("bans", Role::GameMaster, "who is banned"),
     ("item", Role::GameMaster, "TEXT (finds items)"),
-    ("give", Role::GameMaster, "WHO ITEM [COUNT]"),
+    ("give", Role::GameMaster, "WHO ITEM [COUNT] (kept for them if they aren't on)"),
+    ("gifts", Role::GameMaster, "[NUMBER cancel] (gifts waiting for players who weren't on)"),
     ("chest", Role::GameMaster, "WHO [explosion|1|2|any|treasure] (a Risky Treasure with that trap in front of them; treasure: a plain one)"),
     ("teleport", Role::GameMaster, "WHO (you go to them)"),
     ("summon", Role::GameMaster, "WHO (they come to you)"),
@@ -173,6 +174,8 @@ pub(super) struct Target {
     pub name: String,
     pub peer: Option<Peer>,
     pub account: Option<String>,
+    /// The character named, if one was.
+    pub key: Option<String>,
 }
 
 /// A mute or a ban.
@@ -350,7 +353,7 @@ impl Store {
     /// The account a character's name is of, and the name as it's written.
     fn account_named(&self, name: &str) -> Option<(String, String)> {
         let (key, name): (String, String) = self.db.query_row("SELECT key, name FROM names WHERE lower = ?1", [name.to_lowercase()], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
-        (!key.starts_with("trash-")).then(|| (split_key(&key).0.to_string(), name))
+        (!key.starts_with("trash-")).then_some((key, name))
     }
 
     /// Whether a character kept here, or deleted lately, has the name.
@@ -563,14 +566,15 @@ impl Server {
                 v
             }
         };
-        let on = |p: Peer, c: &Conn| Target { name: Self::shown(c).to_string(), peer: Some(p), account: c.account.clone() };
+        let on = |p: Peer, c: &Conn| Target { name: Self::shown(c).to_string(), peer: Some(p), account: c.account.clone(), key: c.key.clone() };
         for &(n, more) in &splits {
             if let Some((&p, c)) = self.conns.iter().find(|(_, c)| c.key.is_some() && Self::shown(c).eq_ignore_ascii_case(n)) {
                 return Ok((on(p, c), more.into()));
             }
-            if let Some((account, name)) = self.store.account_named(n) {
+            if let Some((key, name)) = self.store.account_named(n) {
+                let account = split_key(&key).0.to_string();
                 let peer = self.conns.iter().find(|(_, c)| c.account.as_ref() == Some(&account)).map(|(&p, _)| p);
-                return Ok((Target { name, peer, account: Some(account) }, more.into()));
+                return Ok((Target { name, peer, account: Some(account), key: Some(key) }, more.into()));
             }
         }
         let &(first, more) = splits.last().unwrap();
@@ -582,7 +586,7 @@ impl Server {
             if let ([s], false) = (&found[..], a.is_empty()) {
                 let account = split_key(&s.key).0.to_string();
                 let peer = self.conns.iter().find(|(_, c)| c.account.as_ref() == Some(&account)).map(|(&p, _)| p);
-                return Ok((Target { name: s.name.clone(), peer, account: Some(account) }, more.into()));
+                return Ok((Target { name: s.name.clone(), peer, account: Some(account), key: Some(s.key.clone()) }, more.into()));
             }
         }
         for &(n, more) in &splits {
@@ -655,6 +659,7 @@ impl Server {
                 Ok(())
             }
             "give" => self.do_give(rest, by),
+            "gifts" => self.do_gifts(rest),
             "chest" => self.do_chest(rest),
             "teleport" | "summon" => self.do_move(cmd == "summon", rest, by),
             _ => return false,
@@ -770,7 +775,7 @@ impl Server {
         // be gone)
         let kept = self.store.penalties(table, None).into_iter().find(|p| p.name.eq_ignore_ascii_case(rest) || short(&p.account).eq_ignore_ascii_case(rest));
         let t = match kept {
-            Some(p) => Target { name: p.name, peer: None, account: Some(p.account) },
+            Some(p) => Target { name: p.name, peer: None, account: Some(p.account), key: None },
             None => self.whom(rest)?.0,
         };
         self.lift_from(&t, by, table)
@@ -855,7 +860,8 @@ impl Server {
 
     fn do_give(&mut self, rest: &str, by: &By) -> Result<(), String> {
         let (t, more) = self.whom(rest)?;
-        let peer = t.peer.ok_or(format!("{} isn't on", t.name))?;
+        // (the character named: another of the account's may be the one being played)
+        let peer = t.key.as_deref().map_or(t.peer, |k| self.playing(k));
         if more.is_empty() {
             return Err("WHO ITEM [COUNT] (item TEXT finds them)".into());
         }
@@ -870,7 +876,11 @@ impl Server {
             (Err(_), Some((i, n))) => (one(i).map_err(|k| (k, i.to_string())).map_err(|(k, i)| no_item(k, &i))?, n),
             (Err(k), None) => return Err(no_item(k, &more)),
         };
-        self.give(peer, &t.name, item, n, by);
+        match (peer, t.key) {
+            (Some(p), _) => self.give(p, &t.name, item, n, by),
+            (None, Some(key)) => log(&self.hold_gift(&key, &t.name, (item.0, item.1), &item.3, n, by)?),
+            (None, None) => return Err(format!("{} isn't on", t.name)),
+        }
         Ok(())
     }
 

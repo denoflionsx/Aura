@@ -1287,6 +1287,138 @@ fn a_given_key_item_is_in_the_story() {
     let _ = std::fs::remove_dir_all(&s.args.data);
 }
 
+/// Items for a character nobody is playing wait, and are handed over in The World: kept until a
+/// save that has them is, however the first tries end; never to another character of the account.
+#[test]
+fn an_item_waits_for_who_isnt_on() {
+    let (mut s, g, _) = story_server("held_gifts");
+    s.args.keep = true;
+    let row = |name: &str, code: &str| imoq_data::Item { name: Some(name.into()), code: Some(code.into()), ..Default::default() };
+    let mut t = (*s.tables).clone();
+    t.items[0] = vec![Default::default(); 4];
+    t.items[0][3] = row("Test Drink", "R003");
+    t.items[5] = vec![Default::default(); 288];
+    t.items[5][287] = row("Test Key", "E287");
+    s.tables = Arc::new(t);
+    let item = "Test Drink";
+    let addr = s.host.local_addr().unwrap();
+    let key = s.conns.values().next().unwrap().key.clone().unwrap();
+    let account = accounts::split_key(&key).0.to_string();
+    let gone = |s: &mut Server, g: Guest| {
+        let p = *s.conns.keys().next().unwrap();
+        s.host.kick(p, "");
+        drop(g);
+        for _ in 0..20_000 {
+            s.frame();
+            s.ops_frame();
+            if s.conns.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("they never left");
+    };
+    // back in, with the character in `slot`
+    let join = |s: &mut Server, slot: u8| {
+        let mut g = Guest::connect(addr, if slot == 1 { "Kite" } else { "Elk" }, ONLINE_BUILD, "c").unwrap();
+        let mut heard = Vec::new();
+        assert!(run(s, &mut g, &mut heard, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_ACCOUNT][..], &[8u8; 16]].concat(), true);
+        g.send(HOST, APP_CHANNEL, &[proto::K_SLOT_DO, proto::SLOT_PICK, slot], true);
+        assert!(run(s, &mut g, &mut heard, 900, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_CHARACTER)));
+        g
+    };
+    // `frames` in town: the exchanges asked of their game
+    let town = |s: &mut Server, g: &mut Guest, from: u32, frames: u32| -> Vec<Vec<u8>> {
+        let mut heard = Vec::new();
+        for i in 0..frames {
+            if i % 10 == 0 {
+                let mut d = state(0, 0, [0.0; 3], (from + i + 1) * 50);
+                d[3] = 1;
+                g.send(BROADCAST, APP_CHANNEL, &d, true);
+            }
+            s.ops_frame();
+            run(s, g, &mut heard, 1, |_, _| {}, |_| false);
+        }
+        heard.into_iter().map(|(_, d)| d).filter(|d| d[0] == proto::K_EXCHANGE).collect()
+    };
+    let answer = |g: &mut Guest, result: u8| g.send(HOST, APP_CHANNEL, &[proto::K_EXCHANGE, 0, 0, result, 0], true);
+    let waiting = |s: &Server| s.store.held_gifts(None).len();
+    let mut g = g;
+    // on: given as ever, nothing held
+    assert!(s.console_line("give Kite R003 2") && waiting(&s) == 0);
+    g.poll();
+    gone(&mut s, g);
+
+    // off: held, listed, one taken back
+    for l in [format!("give Kite {item} 2"), "give Kite E287".into(), format!("give Kite {item} 5")] {
+        assert!(s.console_line(&l));
+    }
+    assert_eq!(s.store.held_gifts(Some(&key)).iter().map(|h| (h.item, h.count)).collect::<Vec<_>>(), [((10, 3), 2), ((15, 287), 1), ((10, 3), 5)]);
+    assert!(s.console_line("give Kite no such thing") && s.console_line("give Nobody E287") && waiting(&s) == 3);
+    assert!(s.console_line("gifts") && s.console_line("gifts 3") && s.console_line("gifts 9 cancel") && waiting(&s) == 3);
+    assert!(s.console_line("gifts 3 cancel") && waiting(&s) == 2);
+
+    // another character of the account's gets none of it, and naming Kite still means Kite
+    let mut g = join(&mut s, 2);
+    assert!(town(&mut s, &mut g, 0, 800).is_empty());
+    assert!(s.console_line(&format!("give Kite {item}")) && waiting(&s) == 3);
+    let mut heard = Vec::new();
+    run(&mut s, &mut g, &mut heard, 60, |_, _| {}, |_| false);
+    assert!(!heard.iter().any(|(_, d)| d[0] == proto::K_GIVE_ITEM));
+    assert!(s.console_line("gifts 4 cancel") && waiting(&s) == 2);
+    gone(&mut s, g);
+
+    // Kite: nothing before The World; then the first, once, until their game answers
+    let one = vec![proto::K_EXCHANGE, 0, 0, 0, 1, 10, 3, 0, 2];
+    let two = vec![proto::K_EXCHANGE, 0, 0, 0, 1, 15, 31, 1, 1];
+    let mut g = join(&mut s, 1);
+    let mut heard = Vec::new();
+    run(&mut s, &mut g, &mut heard, 600, |_, _| {}, |_| false);
+    assert!(!heard.iter().any(|(_, d)| d[0] == proto::K_EXCHANGE));
+    assert_eq!(town(&mut s, &mut g, 0, 2500), [one.clone()]);
+    // no room: the one behind it goes, and both again later, not at once
+    answer(&mut g, 2);
+    assert_eq!(town(&mut s, &mut g, 2500, 50), [two.clone()]);
+    answer(&mut g, 2);
+    assert!(town(&mut s, &mut g, 2550, 50).is_empty() && waiting(&s) == 2);
+    s.conns.values_mut().next().unwrap().giving = Default::default(); // (the half minute over)
+    assert_eq!(town(&mut s, &mut g, 2600, 600), [one.clone()]);
+    // in the bag, but they're gone before a save: still held
+    answer(&mut g, 0);
+    let next = town(&mut s, &mut g, 3200, 100);
+    assert_eq!((next, waiting(&s)), (vec![two.clone()], 2));
+    gone(&mut s, g);
+    assert_eq!(waiting(&s), 2);
+
+    // again, and saved this time; the key item is the story's at once, and off the list with it
+    let mut g = join(&mut s, 1);
+    assert_eq!(town(&mut s, &mut g, 0, 600), [one]);
+    answer(&mut g, 0);
+    assert_eq!(town(&mut s, &mut g, 600, 100), [two]);
+    let file = saves::valid_save("Kite");
+    let parts = file.len().div_ceil(proto::CHAR_PART) as u8;
+    for (i, c) in file.chunks(proto::CHAR_PART).enumerate() {
+        g.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_AUTO, i as u8, parts][..], c].concat(), true);
+    }
+    town(&mut s, &mut g, 700, 200);
+    assert_eq!(s.store.held_gifts(None).iter().map(|h| h.item).collect::<Vec<_>>(), [(15, 287)]);
+    let was = s.stories.values().next().unwrap().runner.story.key_item(287);
+    answer(&mut g, 0);
+    assert!(town(&mut s, &mut g, 900, 300).is_empty() && waiting(&s) == 0);
+    assert_eq!(s.stories.values().next().unwrap().runner.story.key_item(287), was + 1);
+    let kept = s.store.load(&key).unwrap();
+    assert_eq!(Story::from_capture(&unhex(&kept.story).unwrap()).unwrap().key_item(287), was + 1, "in the story kept for them");
+    gone(&mut s, g);
+
+    // they go with the character: deleted, restored, and gone with the account
+    assert!(s.console_line("give Kite E287") && s.console_line("delete Kite") && waiting(&s) == 0);
+    assert!(s.console_line("restore 1") && s.store.held_gifts(Some(&key)).len() == 1);
+    s.store.delete_account(&account).unwrap();
+    assert_eq!(waiting(&s), 0);
+    let _ = std::fs::remove_dir_all(&s.args.data);
+}
+
 /// Everyone down in a story fight: the game gates them out to town (net_presence.cpp), which
 /// leaves the field. The step whose enemy still lives plays again when they come back, as when
 /// they drop out; the scene's change seen first doesn't forget the fight.
@@ -3282,6 +3414,11 @@ fn the_panel_shows_and_manages_accounts_and_places() {
     // rolled back, deleted, restored, its devices forgotten
     assert!(act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": "../.." })).is_err());
     act(&mut s, &mut g, json!({ "op": "rollback", "id": id, "slot": 1, "backup": stamp })).unwrap();
+    // an item for the one who's off waits for them, and shows on their page
+    let said = act(&mut s, &mut g, json!({ "op": "give", "id": id, "slot": 1, "category": item["category"], "item": item["id"], "count": 2 })).unwrap();
+    assert!(said["said"].as_str().unwrap().contains("waits for them"), "{said}");
+    let c = get(&mut s, &mut g, &format!("/api/character?id={id}&slot=1"));
+    assert_eq!((&c["gifts"][0]["name"], &c["gifts"][0]["count"]), (&item["name"], &json!(2)));
     act(&mut s, &mut g, json!({ "op": "delete", "id": id, "slot": 1 })).unwrap();
     assert_eq!(s.store.slots(&account).iter().flatten().count(), 0);
     let d = get(&mut s, &mut g, "/api/deleted");

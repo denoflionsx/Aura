@@ -284,7 +284,7 @@ role Orca player        (takes it away)
 | Role | Its commands (each also has those above it here) |
 |---|---|
 | `moderator` | `players`, `warn WHO TEXT`, `kick WHO [WHY]`, `mute WHO [TIME] [WHY]`, `unmute WHO`, `mutes`, `reports [NUMBER [done]]` ([below](#blocked-players-and-reports)), `unlink WHO` (from their [Discord account](#linked-accounts)) |
-| `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
+| `gm` (game master) | `say TEXT`, `ban WHO [TIME] [WHY]`, `unban WHO`, `bans`, `item TEXT` (finds items), `give WHO ITEM [COUNT]`, `gifts [NUMBER cancel]` (what waits for players who weren't on), `chest WHO [explosion\|1\|2\|any\|treasure]` (a box in front of them), `teleport WHO` (go to them), `summon WHO` (bring them) |
 | `admin` | `role WHO ROLE`, `staff` (who has a role), `stafflog [COUNT]`, `characters`, `status`, `save`, `backup`, `stop [SECONDS]`, `restart [SECONDS]`, `update check`, `update [SECONDS]`, `update auto`, `cancel` |
 
 - `/help` lists a player's own commands; `/help mute` says how one is used. Every player has
@@ -293,6 +293,10 @@ role Orca player        (takes it away)
 - TIME is `30m`, `2h`, `7d` or `forever`. Left out, a mute lasts 30 minutes and a ban until it's
   lifted.
 - ITEM is an item's name or its code: `/give Elk Wrist Band 2`.
+- **`give`** works whether or not the character is being played. If not, the server holds the item and
+  hands it over a few seconds after they next enter The World. If their bag is full then, it waits
+  until there's room. `gifts` lists what is waiting, up to 40 for each character, and
+  `gifts NUMBER cancel` takes one back. To someone who is on, an item that doesn't fit is lost.
 - Nobody can act on someone of their own rank or above, or give a role as high as their own: only
   the console and the [admin panel](#the-admin-panel) make admins.
 - **`chest`** puts a box 300 in front of a player in a field or dungeon the server runs, as an
@@ -322,7 +326,7 @@ that role's usual one, and a command in no list is the console's:
 
 ```
 moderator-commands = players, warn, kick, mute, unmute, mutes, reports, unlink, ban, unban, bans
-gm-commands = say, item, give, chest, teleport, summon
+gm-commands = say, item, give, gifts, chest, teleport, summon
 ```
 
 Roles need the server to keep characters (not `no-keep`). The role goes with the account's key:
@@ -377,7 +381,7 @@ on the server's machine only, or through an SSH tunnel to it. Everyone else sign
 | Players | who is online, where, in whose party, ping | kick |
 | Fields and dungeons | every open place: players, enemies, boxes, boss; a map of each; towns and channels | |
 | Accounts | accounts by character name or account, staff, banned, muted | change role, warn, kick, mute, ban, unlink from Discord, make a link code, forget devices, delete for good (offline) |
-| A character | level, class, GP, equipment, bag, key items, story | give an item (online); rename, roll back to a backup, delete (offline) |
+| A character | level, class, GP, equipment, bag, key items, story | give an item; rename, roll back to a backup, delete (offline) |
 | Deleted characters | the last 30 days' | restore |
 | Reports | what players [reported](#blocked-players-and-reports) | close |
 | Staff record | what staff did, in chat and here | |

@@ -5,6 +5,7 @@ mod admin;
 mod build_base;
 mod content;
 mod field;
+mod gifts;
 mod guard;
 mod logins;
 mod looks;
@@ -604,6 +605,8 @@ struct Conn {
     randomizer: randomizer::Player,
     /// Whose copy of which dungeon staff moved them to (moves.rs).
     visit: Option<(Peer, i32)>,
+    /// Items held for them, on their way (gifts.rs).
+    giving: gifts::Giving,
 }
 
 struct Server {
@@ -1432,7 +1435,9 @@ impl Server {
                 }
             }
             proto::K_EXCHANGE if data.len() == 5 => {
-                if let Some(h) = &mut self.scripts {
+                if self.gift_answered(peer, u16::from_le_bytes([data[1], data[2]]), data[3]) {
+                    // (a held gift's)
+                } else if let Some(h) = &mut self.scripts {
                     let changes = h.exchange_answer(peer, u16::from_le_bytes([data[1], data[2]]), data[3], data[4]);
                     self.credit_changes(peer, changes);
                 }
@@ -1638,6 +1643,7 @@ impl Server {
             h.player_account(peer, &key);
         }
         c.key = Some(key.clone());
+        c.giving = Default::default();
         c.story = story.clone();
         // the name: the account's claim from now on
         if let Some(wanted) = c.info.as_ref().map(|_| c.wanted_name.clone()) {
@@ -1787,6 +1793,7 @@ impl Server {
                 if what != proto::UP_AUTO {
                     log(&format!("characters: {name}'s {} kept", if what == proto::UP_FIRST { "character (first time here)" } else { "save" }));
                 }
+                self.gifts_kept(peer);
                 self.send(peer, &proto::character_reply(proto::CHAR_SAVED, ""), true);
             }
         }

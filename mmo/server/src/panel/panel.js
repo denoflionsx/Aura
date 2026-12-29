@@ -109,10 +109,10 @@ async function warn(name, id) {
   const a = await ask({ title: `Warn ${name}`, fields: [{ name: 'text', label: 'Message', required: true, most: 45 }], ok: 'Send' });
   if (a) act({ op: 'warn', id, ...a });
 }
-async function give(name, id, slot) {
+async function give(name, id, slot, on) {
   const all = await items().catch((e) => { toast(e.message); return null; });
   if (!all) return;
-  const a = await ask({ title: `Give ${name} an item`, text: 'Their bag needs room: an item that doesn’t fit is lost.', fields: [
+  const a = await ask({ title: `Give ${name} an item`, text: on ? 'Their bag needs room: an item that doesn’t fit is lost.' : 'They aren’t playing. The item waits, and they get it the next time they enter The World.', fields: [
     { name: 'item', label: 'Item', list: 'item-list', required: true }, { name: 'count', label: 'How many', type: 'number', min: 1, max: 99, value: 1, required: true }], ok: 'Give' });
   if (!a) return;
   const want = a.item.toLowerCase();
@@ -342,7 +342,7 @@ async function character(id, slot) {
     h('h2', {}, c.name, onTag(on)),
     h('p', { class: 'soft' }, `Level ${c.level} ${c.class} · slot ${c.slot} · as last saved, ${when(c.saved)}`),
     h('div', { class: 'bar' },
-      h('button', { disabled: !on, onclick: () => give(c.name, id, c.slot) }, 'Give an item'),
+      h('button', { onclick: () => give(c.name, id, c.slot, on) }, 'Give an item'),
       h('button', { disabled: on, onclick: async () => {
         const a = await ask({ title: `Rename ${c.name}`, text: 'The player sees the new name the next time they join.', fields: [{ name: 'name', label: 'New name', value: v.save_name, required: true, most: 14 }], ok: 'Rename' });
         if (a && (a.name !== v.save_name || a.name !== c.name)) act({ op: 'rename', ...me, ...a });
@@ -354,7 +354,7 @@ async function character(id, slot) {
       h('button', { class: 'danger', disabled: on, onclick: async () => {
         if (await ask({ title: `Delete ${c.name}?`, text: 'You can restore the character for 30 days.', ok: 'Delete', danger: true })) act({ op: 'delete', ...me }, 'account', id);
       } }, 'Delete')),
-    h('p', { class: 'soft' }, on ? 'Renaming, rolling back and deleting need the player to be offline.' : 'Giving items needs the player to be online.'),
+    on && h('p', { class: 'soft' }, 'Renaming, rolling back and deleting need the player to be offline.'),
     h('div', { class: 'columns' },
       h('div', {},
         h('h3', {}, 'Character'),
@@ -363,7 +363,7 @@ async function character(id, slot) {
         h('h3', {}, 'Equipment'),
         h('dl', { class: 'facts' }, v.gear.map((g) => [h('dt', {}, g.part), h('dd', {}, g.name || h('span', { class: 'soft' }, 'None'))]))),
       h('div', {}, h('h3', {}, `Bag (${v.items.length} of 40)`), list(v.items)),
-      h('div', {}, h('h3', {}, 'Key items'), list(v.key_items))),
+      h('div', {}, h('h3', {}, 'Key items'), list(v.key_items), v.gifts.length > 0 && [h('h3', {}, 'Gifts waiting'), list(v.gifts)])),
   ];
 }
 

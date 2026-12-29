@@ -442,7 +442,7 @@ impl Server {
 
     /// Whether a report is theirs to read: not one about themselves, their rank or above.
     fn may_read(&self, r: &Report, by: &By) -> bool {
-        self.shielded(&Target { name: r.name.clone(), peer: None, account: Some(r.account.clone()) }, by).is_none()
+        self.shielded(&Target { name: r.name.clone(), peer: None, account: Some(r.account.clone()), key: None }, by).is_none()
     }
 
     /// `/reports`, `/reports 12`, `/reports 12 done`, from the game. Its answer is told, never logged.

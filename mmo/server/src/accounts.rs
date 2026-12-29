@@ -3,7 +3,7 @@
 //! A device (a game's folder, a browser) has a key of its own for this server (`server-keys.txt`);
 //! the server says which account it opens (`devices`). An account's id is its first device's key.
 //! It has SLOTS characters, completely separate: each has a key of its own that everything kept of
-//! it hangs off (its save, story, name, mail, lasting player id, the scripts' data): slot 1's is
+//! it hangs off (its save, story, name, mail, held gifts, lasting player id, the scripts' data): slot 1's is
 //! the account's id (an account from before slots is its slot 1), slot N's `<account>-N`.
 //!
 //! A second device joins an account with a one-time code shown by the first. A deleted character's
@@ -91,7 +91,7 @@ pub struct Deleted {
 /// Moves all that's kept under one character key to another (what that one held goes first).
 fn move_key(tx: &rusqlite::Connection, from: &str, to: &str) -> rusqlite::Result<()> {
     drop_key(tx, to)?;
-    for t in ["parts", "players", "mail", "names"] {
+    for t in ["parts", "players", "mail", "gifts", "names"] {
         tx.execute(&format!("UPDATE {t} SET key = ?2 WHERE key = ?1"), [from, to])?;
     }
     tx.execute("UPDATE script_data SET id = 'account_' || ?2 WHERE id = 'account_' || ?1", [from, to])?;
@@ -99,7 +99,7 @@ fn move_key(tx: &rusqlite::Connection, from: &str, to: &str) -> rusqlite::Result
 }
 
 fn drop_key(tx: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
-    for t in ["parts", "players", "mail", "names"] {
+    for t in ["parts", "players", "mail", "gifts", "names"] {
         tx.execute(&format!("DELETE FROM {t} WHERE key = ?1"), [key])?;
     }
     tx.execute("DELETE FROM script_data WHERE id = 'account_' || ?1", [key])?;

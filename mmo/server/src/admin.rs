@@ -507,6 +507,7 @@ impl Server {
         self.updates_frame();
         self.staff_frame();
         self.moves_frame();
+        self.gifts_frame();
         self.hooks_frame();
         self.bridge_frame();
         let due: Vec<(Peer, String)> = self.ops.kicks.iter().filter(|k| k.1 <= self.frame).map(|k| (k.0, k.2.clone())).collect();
