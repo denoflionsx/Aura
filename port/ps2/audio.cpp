@@ -1217,16 +1217,28 @@ void stop_sequence(int midi_port)
     sequence_stop(midi_port);
 }
 
-void start_idle_sequences()
+void switch_sequences(int play_type)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    for (int i = 0; i < kMidiPorts; i++) {
-        Sequence& s = g_seq[i];
-        if (s.loaded && !s.playing) {
-            reset_port_channels(i + 1);
-            sequence_rewind(s);
-            s.playing = true;
+    const bool field = g_seq[0].playing, battle = g_seq[1].playing;
+    int start;
+    if (play_type == 0 || play_type == 1) {
+        if (field == battle) {
+            return;
         }
+        start = field ? 1 : 0;
+    }
+    else if (play_type == 2 && !battle) {
+        start = 1;
+    }
+    else {
+        return;
+    }
+    Sequence& s = g_seq[start];
+    if (s.loaded) {
+        reset_port_channels(start + 1);
+        sequence_rewind(s);
+        s.playing = true;
     }
 }
 

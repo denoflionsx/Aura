@@ -12,6 +12,8 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: on some phones, a UI mod's map was scrambled with MSAA on.
 - Fixed: targeting and hotbar messages showed twice with some UI mods.
 - Fixed: party members sometimes stood still in dungeons.
+- Fixed: battle music kept playing and stacked in some fields.
+- Fixed: Mage's Souls and stat books couldn't be used with some UI mods.
 - New: Targeting messages on or off (Aura Settings, Controls).
 
 ## 2026-12-28

@@ -9,6 +9,7 @@
 #include "sifrpc.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdlib>
@@ -137,6 +138,8 @@ template <class T> bool structure(const void* send, int ssize, T* out)
     return true;
 }
 
+std::atomic<int> g_play_type { 0 };
+
 // SNDBASE: both of its services share one command space.
 void sndbase(unsigned int fno, const void* send, int ssize, void* receive, int rsize)
 {
@@ -178,8 +181,11 @@ void sndbase(unsigned int fno, const void* send, int ssize, void* receive, int r
         case 0x100: // output mode: 1 stereo, 0 mono
             audio::set_stereo(arg != 0);
             break;
-        case 0x130: // start the other loaded sequences (field/battle music switch)
-            audio::start_idle_sequences();
+        case 0x130: // the field/battle music switch
+            audio::switch_sequences(g_play_type);
+            break;
+        case 0x300: // the area's play type (ccSnd->playtype), sent before its music loads
+            g_play_type = static_cast<int>(arg);
             break;
         case 0x140:
             audio::all_sound_off();
@@ -192,13 +198,16 @@ void sndbase(unsigned int fno, const void* send, int ssize, void* receive, int r
         case 0xA2:
         case 0xA3:
         case 0x200: // stage type before a load
-        case 0x300: // before the church's two sequences start
         case 0x80C0: // channel and voice status (unused by the game)
             break;
         default:
             note(0x12346, fno, "not implemented");
             break;
         }
+    }
+    if (trace()) {
+        unsigned playing = audio::sequence_status();
+        ps2_log("[snd] playing: field %d battle %d ambience %d", playing & 1, playing >> 1 & 1, playing >> 2 & 1);
     }
     reply_word(receive, rsize, reply);
 }

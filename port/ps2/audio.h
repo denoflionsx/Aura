@@ -50,8 +50,11 @@ void set_stereo(bool stereo);
 void set_sequence(int midi_port, uint32_t addr);
 void play_sequence(int midi_port);
 void stop_sequence(int midi_port);
-// Starts every loaded sequence that is not playing (the field/battle music switch).
-void start_idle_sequences();
+// The field/battle music switch, as SNDBASE.IRX's bgmChange: starts the one that is due. Play
+// types 0 and 1 have field music (port 0) and battle music (port 1): the one not playing starts
+// while the other plays. Type 2 has only battle music, and its port 0 holds the same sequence
+// (the bank has no field music), so port 0 never starts. Other types have neither.
+void switch_sequences(int play_type);
 // Bit n set while MIDI port n plays.
 unsigned sequence_status();
 
