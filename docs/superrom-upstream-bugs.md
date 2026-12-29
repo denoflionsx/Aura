@@ -107,3 +107,11 @@ merge mistakes of ours.
     the fountain's ranks in 2 (Vol. 1). Fix (Aura): `tools/gen_volume_tables.py` puts back each
     volume's tables from the matched decompilations, the game reads the current volume's, and a
     save made with Vol. 4's offers gets its volume's on load (`ccSaveData::RepairTradeItemVolume`).
+
+16. **Party members in dungeons read a scrambled map, find no way round a wall and stand still**
+    (ccnavi.cpp `SetPathFindingMap`: `t[y + x * 256]`). `DUNGEON::smallmap` became an `imoq::Grid`
+    of 200 x 200 cells (80 layout cells of 750 units, 300 a map cell); the original's was 256 x 256,
+    and the route finder still steps 256 a column, past the grid's end for the higher ones. Its copy
+    of the room is also empty in the first room of a dungeon (taken before the room is scanned), and
+    a route longer than 48 cells writes past `ccNavi::route`. Fix: read the grid by column and row
+    (`WORLD_MAN::Get2DMapCell`), copy the room again for each route, and a longer `route`.
