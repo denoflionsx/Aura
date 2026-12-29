@@ -248,7 +248,7 @@ private:
     bool Ensure_Scene_Targets(uint32_t w, uint32_t h, host::RenderSettings& settings);
     bool Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBits samples);
     void destroy_scene_targets();
-    void Destroy_Picture_Targets(bool keep_color = false);
+    void Destroy_Picture_Targets();
     bool Create_Depth_Pyramid(uint32_t width, uint32_t height);
     void Destroy_Lighting_Targets();
     void destroy_target(RenderTarget& rt);
@@ -408,7 +408,7 @@ private:
     RenderTarget post_scratch_, dof_bokeh_rt_;
 
     struct Picture {
-        RenderTarget Color, Depth, Multisample, Resolve;
+        RenderTarget Color, Depth;
     };
     Picture map_, heads_;
     bool map_drawn_ = false;

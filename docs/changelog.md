@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-29
+- Fixed: on some phones, a UI mod's map was scrambled with MSAA on.
+
 ## 2026-12-28
 - Fixed: a player with Kite's own body never showed in the party: no HP or SP, and no healing or trading with them.
 - Fixed: on servers, a story Data Bug fight you lost or left counted as won when you came back, with no fight and no Virus Core. It now plays again.

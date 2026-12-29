@@ -1583,14 +1583,14 @@ struct Renderer::Scene {
 
     void Begin_Picture(const Picture& picture, bool keep = false, VkClearValue background = {})
     {
-        const auto& pass = renderer.passes_[renderer.scene_ldr_];
+        const auto& pass = renderer.passes_[Ldr1x];
         const VkClearValue clears[2] { background, {} };
         const VkRenderPassBeginInfo info {
             VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, keep ? pass.Load : pass.Clear, picture.Color.framebuffer,
             { {}, { picture.Color.width, picture.Color.height } }, 2u, clears
         };
         vkCmdBeginRenderPass(command, &info, VK_SUBPASS_CONTENTS_INLINE);
-        active_pass = renderer.scene_ldr_;
+        active_pass = Ldr1x;
     }
 
     VkViewport Picture_Viewport(const render::ScissorRect& rect, int size, int slot = 0) const

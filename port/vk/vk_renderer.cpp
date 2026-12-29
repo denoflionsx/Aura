@@ -541,16 +541,12 @@ void Renderer::destroy_scene_targets()
     prev_scene_valid_ = tick_scene_kept_ = false;
 }
 
-void Renderer::Destroy_Picture_Targets(bool keep_color)
+void Renderer::Destroy_Picture_Targets()
 {
     for (auto* picture : { &map_, &heads_ }) {
         Destroy_Framebuffer(picture->Color.framebuffer);
         destroy_target(picture->Depth);
-        destroy_target(picture->Multisample);
-        destroy_target(picture->Resolve);
-        if (!keep_color) {
-            destroy_target(picture->Color);
-        }
+        destroy_target(picture->Color);
     }
     heads_kept_ = false;
 }
@@ -583,9 +579,6 @@ bool Renderer::Ensure_Scene_Targets(uint32_t w, uint32_t h, host::RenderSettings
 
     destroy_scene_targets();
     requested_scene_ = { w, h };
-    if (scene_samples_ != samples) {
-        Destroy_Picture_Targets(true);
-    }
     scene_modern_ = modern;
     scene_dof_ = dof;
     scene_samples_ = samples;
@@ -699,28 +692,23 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         return false;
     }
 
-    // ImGui retains the sampled color views across resolution and MSAA changes.
-    const bool first = !map_.Color.image;
-    const bool rebuild_pictures = !map_.Color.framebuffer;
+    // ImGui retains the sampled color views, so the pictures are made once. Always without MSAA: Adreno 740
+    // garbles the map's at 4x (Android, 2026-12-29), and at their size on the screen neither needs it.
+    const bool first = !map_.Color.framebuffer;
     const auto create_picture = [&](Picture& picture, uint32_t width, uint32_t height) {
         constexpr auto usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        const VkImageCreateFlags flags = ctx_.has_msrtss() ? VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT : 0u;
         auto color_usage = copy_usage;
 #if IMOQ_TEST_SWITCHES
         if (&picture == &heads_) {
             color_usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         }
 #endif
-        if (!create_target(picture.Depth, width, height, ds_fmt, explicit_msaa ? samples : single, usage, depth, 1, msrtss_flags)
-            || (first && !create_target(picture.Color, width, height, rgba, single, color_usage, color, 1, flags))) {
+        if (!create_target(picture.Depth, width, height, ds_fmt, single, usage, depth)
+            || !create_target(picture.Color, width, height, rgba, single, color_usage, color)) {
             return false;
         }
-        if (explicit_msaa && (!create_target(picture.Multisample, width, height, rgba, samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, color)
-            || !create_target(picture.Resolve, width, height, ds_fmt, single, usage, depth))) {
-            return false;
-        }
-        VkImageView views[] = { explicit_msaa ? picture.Multisample.view : picture.Color.view, picture.Depth.view, picture.Color.view, picture.Resolve.view };
-        return create_fb(passes_[scene_ldr_].Clear, views, explicit_msaa ? 4u : 2u, width, height, picture.Color.framebuffer);
+        VkImageView views[] = { picture.Color.view, picture.Depth.view };
+        return create_fb(passes_[Ldr1x].Clear, views, 2u, width, height, picture.Color.framebuffer);
     };
     uint32_t size = kHeadSize;
 #if IMOQ_TEST_SWITCHES
@@ -728,7 +716,7 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
         size = 1024;
     }
 #endif
-    const bool ready = !rebuild_pictures || (create_picture(map_, kMapSize, kMapSize) && create_picture(heads_, size * kHeadSlots, size));
+    const bool ready = !first || (create_picture(map_, kMapSize, kMapSize) && create_picture(heads_, size * kHeadSlots, size));
     if (!ready || !ctx_.submit_immediate([&](VkCommandBuffer command) {
         auto clear = [&](VkImage image, float alpha) {
             VkClearColorValue black {{ 0, 0, 0, alpha }};
@@ -754,14 +742,12 @@ bool Renderer::Create_Scene_Targets(uint32_t w, uint32_t h, VkSampleCountFlagBit
                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, stages, 0, writes);
             };
             prepare_depth(depth_1x.image);
-            if (rebuild_pictures) {
-                prepare_depth(map_.Resolve.image);
-                prepare_depth(heads_.Resolve.image);
-            }
             transition_color(command, scene_color_msaa_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         }
     })) {
-        Destroy_Picture_Targets(!first);
+        if (first) {
+            Destroy_Picture_Targets();
+        }
         return false;
     }
     return true;
