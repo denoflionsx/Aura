@@ -397,7 +397,7 @@ impl Store {
 
 impl Server {
     pub(super) fn shown(c: &Conn) -> &str {
-        c.info.as_ref().map_or(&c.name, |i| &i.name)
+        c.info.as_ref().map(|i| &i.name).or(c.named.as_ref()).unwrap_or(&c.name)
     }
 
     /// A line only this player sees.

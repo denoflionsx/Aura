@@ -1629,6 +1629,17 @@ impl Server {
         }
     }
 
+    /// The name a character went by here before, told to their game as they sign in: its kInfo comes
+    /// only in The World, and what they write on the desktop (board posts, mail) needs a name.
+    fn name_at_sign_in(&mut self, peer: Peer, key: &str) {
+        let known = self.store.name_of(key);
+        let Some(c) = self.conns.get_mut(&peer).filter(|c| c.info.is_none()) else { return };
+        c.named = known;
+        if let Some(n) = c.named.clone() {
+            self.send(peer, &[&[proto::K_NAMED, n.len() as u8][..], n.as_bytes()].concat(), true);
+        }
+    }
+
     /// The character chosen (the key of its slot): theirs from now on, sent to their game.
     fn character(&mut self, peer: Peer, key: &str) {
         let key = key.to_string();
@@ -1668,6 +1679,7 @@ impl Server {
             self.send(peer, &[proto::K_STORY_ON, 1], true);
         }
         self.greet_staff(peer);
+        self.name_at_sign_in(peer, &key);
         let Some(c) = self.conns.get_mut(&peer) else { return };
         let name = c.name.clone();
         match account.and_then(|a| unhex(&a.save)).filter(|s| !s.is_empty()) {
@@ -2109,7 +2121,7 @@ impl Server {
     /// it (bridge.rs).
     fn said(&mut self, peer: Peer, data: &[u8]) {
         let (Some(text), Some(c)) = (proto::chat_text(data), self.conns.get(&peer)) else { return };
-        let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
+        let name = Self::shown(c).to_string();
         let m = proto::said_by(proto::K_SAID, c.player, &name, &text, c.role.wire());
         self.said_to(&m, |s, p| p != peer && s.host.local_id(p, peer).is_none() && !s.blocks.stops(peer, p));
         self.heard_from(peer, "all", None, &text);
@@ -2131,7 +2143,7 @@ impl Server {
     /// A tell by lasting player id (kTellTo): to them wherever they are, or "not here".
     fn tell_to(&mut self, peer: Peer, data: &[u8]) {
         let (Some((player, text)), Some(c)) = (proto::parse_tell_to(data), self.conns.get(&peer)) else { return };
-        let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
+        let name = Self::shown(c).to_string();
         let (from, role) = (c.player, c.role.wire());
         match self.by_player(player) {
             Some(p) => {
@@ -2150,7 +2162,7 @@ impl Server {
     /// login.
     fn mail_to(&mut self, peer: Peer, data: &[u8]) {
         let Some(c) = self.conns.get(&peer) else { return };
-        let name = c.info.as_ref().map_or(c.name.clone(), |i| i.name.clone());
+        let name = Self::shown(c).to_string();
         let Some((player, m)) = proto::mail_to_mail(data, &name) else { return };
         if let Some(p) = self.by_player(player) {
             if !self.blocks.stops(peer, p) {

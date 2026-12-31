@@ -8,6 +8,9 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2026-12-31
+- Fixed: board posts written before entering The World were signed Player.
+
 ## 2026-12-29
 - Fixed: on some phones, a UI mod's map was scrambled with MSAA on.
 - Fixed: targeting and hotbar messages showed twice with some UI mods.

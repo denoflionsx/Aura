@@ -266,8 +266,12 @@ fn characters_and_posts_are_kept() {
     }
     assert_eq!(s.bbs.len(), 1);
 
+    // (the name they went by in The World)
+    let played = s.conns.values().find_map(|c| c.key.clone()).unwrap();
+    assert_eq!(s.store.claim_name(&played, "Kite").as_deref(), Some("Kite"));
+
     // coming back: the kept character in parts, and the post
-    let mut g2 = Guest::connect(addr, "Kite", ONLINE_BUILD, "c").unwrap();
+    let mut g2 = Guest::connect(addr, "den", ONLINE_BUILD, "c").unwrap();
     let mut heard2 = Vec::new();
     assert!(run(&mut s, &mut g2, &mut heard2, 600, |_, _| {}, |h| h.iter().any(|(_, d)| d[0] == proto::K_SERVER)));
     g2.send(HOST, APP_CHANNEL, &acc, true);
@@ -276,6 +280,9 @@ fn characters_and_posts_are_kept() {
     let back: Vec<u8> = heard2.iter().filter(|(_, d)| d[0] == proto::K_CHARACTER && d[1] == proto::CHAR_KEPT).flat_map(|(_, d)| d[4..].to_vec()).collect();
     assert_eq!(back, file);
     assert!(heard2.iter().any(|(_, d)| *d == post));
+    // on the desktop still (no kInfo yet): told their character's name, and known by it
+    assert!(heard2.iter().any(|(_, d)| *d == [&[proto::K_NAMED, 4][..], b"Kite"].concat()));
+    assert!(s.conns.values().any(|c| c.info.is_none() && c.name == "den" && Server::shown(c) == "Kite"));
     // a second "first" upload is refused
     for (i, c) in file.chunks(proto::CHAR_PART).enumerate() {
         g2.send(HOST, APP_CHANNEL, &[&[proto::K_CHARACTER_UP, proto::UP_FIRST, i as u8, parts as u8][..], c].concat(), true);
