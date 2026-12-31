@@ -15,6 +15,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - New: the board and the mailbox each have a Story tab and a Players tab. This changelog is under Players.
 - New: write posts and mail on the board and in the mailbox themselves, with New thread, New mail or Reply. F8 and F6 still work anywhere.
 - New: a screen keyboard there for controllers and phones.
+- Changed: a trade request now says the other player is still choosing items.
 
 ## 2026-12-29
 - Fixed: on some phones, a UI mod's map was scrambled with MSAA on.

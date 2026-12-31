@@ -12283,7 +12283,17 @@ void ccMenuCtrl::Disp()
                 panelStatus = 1;
                 ml->disp = 4;
                 PC_NetTradeReady(qstr);
-                OpenInfo2(qstr, (char*)TRG("menu.cancel_turns_it_down", "Cancel turns it down."));
+                {
+                    char* second = strchr(qstr, '\n');
+                    char* third = second ? strchr(second + 1, '\n') : 0;
+                    if (second) {
+                        *second++ = 0;
+                    }
+                    if (third) {
+                        *third++ = 0;
+                    }
+                    OpenInfo3(qstr, second, third, -1, -1);
+                }
                 proccess++;
                 break;
             case 71:

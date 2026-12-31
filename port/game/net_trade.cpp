@@ -395,12 +395,12 @@ int PC_NetTradeLocked()
     return g_lock_pending && !g_locked ? 1 : 0;
 }
 
-// ... it is up: our list goes to them now; str: the window's line.
+// ... it is up: our list goes to them now; str: the window's lines, split at '\n'.
 void PC_NetTradeReady(char* str)
 {
     char name[32];
     player_name(g_lock_from, name, sizeof name);
-    snprintf(str, 192, TRG("trade.wants_to_trade_with_you", "%s wants to trade with you."), name);
+    snprintf(str, 192, TRG("trade.wants_to_trade_wait", "%s wants to trade with you.\nThey're choosing items. Please wait.\nPress Cancel to decline."), name);
     g_locked = true;
     g_lock_wait = 0;
     send_list(g_lock_from);
