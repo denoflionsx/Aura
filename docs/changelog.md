@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.
 - Fixed: on servers, a party member at another point of the story couldn't move back in town after some story scenes.
+- Fixed: on servers, chests from portals on raised dungeon floors were under the floor.
 - Fixed: on servers, condition tarots such as The Hanged Man sometimes did nothing to an enemy.
 - Fixed: a player who joined a party in a field or dungeon wasn't on the party list until the next town.
 - Fixed: the loot window didn't get R3 with Aero's First Person on it, and stayed at 0s after leaving mid-roll.

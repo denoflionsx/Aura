@@ -98,6 +98,8 @@ fn in_reach(gim: [f32; 3], room: usize, me: [f32; 3], here: Option<i8>) -> bool 
 }
 /// Most unopened boxes a field keeps (the oldest go: their copies stay shut).
 pub const MOST_DROPS: usize = 64;
+/// The faces a thing left in the field stands on (`ccLandHitCheck`'s mask in entctrl.cpp).
+const FLOORS: u32 = 0x2000_0002;
 /// How long a skill's payment covers its hits (a spell's cast and its hits after).
 pub const PAID_FRAMES: u64 = 600;
 /// `--log-rolls` (and the console's `rolls on|off`): every player hit's roll in the log.
@@ -684,7 +686,7 @@ impl Field {
         let bonus = if d.ty == 8 || d.ty == 9 { 0 } else { f as i32 + 1 };
         let terrain = d.floor_terrain(&tables.world, f);
         let tris: usize = terrain.models.iter().map(|m| m.mesh.polys.len()).sum();
-        let circles: Vec<([f32; 3], usize)> = d.gims.iter().filter(|g| g.floor == f && g.kind == GimKind::Circle).map(|g| ([g.pos[0], g.pos[1], 0.0], g.room)).collect();
+        let circles: Vec<([f32; 3], usize)> = d.gims.iter().filter(|g| g.floor == f && g.kind == GimKind::Circle).map(|g| (g.pos, g.room)).collect();
         out.push(Out::Log(format!("{}: {} wall and floor meshes ({tris} triangles)", self.name(), terrain.models.len())));
         self.zone.terrain = Some(Arc::new(terrain));
         if let Some(fl) = d.floors.get(f) {
@@ -2042,6 +2044,9 @@ impl Field {
     }
 
     fn add_drop_trapped(&mut self, gimmick: i16, root: i16, pos: [f32; 3], dir: f32, spawner: Option<usize>, trap_is: Option<i32>, out: &mut Vec<Out>) {
+        // on the floor under it, as the game's (`entryObject`, land -1): a portal or an enemy can be
+        // above it or, on a platform, just below
+        let pos = [pos[0], pos[1], self.zone.terrain.as_ref().map_or(pos[2], |t| t.land(pos, FLOORS))];
         let num = self.next_drop;
         self.next_drop = self.next_drop.wrapping_add(1).max(1);
         if self.drops.len() >= MOST_DROPS {

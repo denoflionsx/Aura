@@ -820,6 +820,25 @@ fn item_claims_need_the_item_used() {
 }
 
 #[test]
+fn a_box_is_left_on_the_floor_under_it() {
+    // a platform 100 high round 3000,3000, as in the dungeons' raised portal rooms
+    let t = tables();
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    let top = |x: f32, y: f32| [3000.0 + x, 3000.0 + y, 100.0];
+    let tris = [[top(-900.0, -900.0), top(900.0, -900.0), top(900.0, 900.0)], [top(-900.0, -900.0), top(900.0, 900.0), top(-900.0, 900.0)]];
+    let mesh = imoq_data::world::HitMesh { name: "HIT_test".into(), tris: tris.into_iter().map(|v| (v, 0xE0_0FEF)).collect() };
+    let model = imoq_world::collide::Model { mesh: Arc::new(imoq_world::collide::Mesh::new(&mesh)), pos: [0.0; 3] };
+    f.zone.terrain = Some(Arc::new(imoq_world::collide::Terrain::floor(vec![model])));
+    f.enter(Player::new(&t, 1, [3000.0, 3000.0, 0.0], 5, 500, 50, Element::default(), Gear::default()));
+    f.staff_box(1, false, None).unwrap();
+    assert!((f.drops[0].pos[2] - 100.0).abs() < 0.1, "{:?}", f.drops[0].pos);
+    // no floor there: where it was
+    f.zone.players[0].pos = [9000.0, 9000.0, 40.0];
+    f.staff_box(1, false, None).unwrap();
+    assert_eq!(f.drops[1].pos[2], 40.0);
+}
+
+#[test]
 fn a_tarots_condition_waits_for_the_tarot_used() {
     // The Hanged Man (11:37) casts skill 157, paralysis: it lands before the bag shows it gone
     let mut t = (*tables()).clone();
