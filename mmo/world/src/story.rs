@@ -88,6 +88,17 @@ pub fn begins_banned(actions: &[imoq_data::events::Command]) -> bool {
     actions.iter().find(|c| matches!(c.tag, 0x12 | 0x13 | 0x42)).is_some_and(|c| c.tag == 0x12)
 }
 
+/// Whether a step ends with Kite held (MenuBan, 0x12) or let go (MenuClr, 0x13); None: neither.
+pub fn leaves_held(actions: &[Command]) -> Option<bool> {
+    actions.iter().rev().find(|c| matches!(c.tag, 0x12 | 0x13)).map(|c| c.tag == 0x12)
+}
+
+/// Whether a step's scene goes on in a town: Kite is taken there (0x64) still held, and a step
+/// there lets him go (11.25 to 11.27: the cathedral, then Mac Anu).
+pub fn goes_on_in_town(actions: &[Command]) -> bool {
+    leaves_held(actions) == Some(true) && actions.iter().any(|c| c.tag == 0x64 && arg(c, "area") == 0)
+}
+
 /// Whether a step brings the story's boss in (0xb, an entry of type 7: ccBossEntryStart).
 pub fn brings_boss(actions: &[Command]) -> bool {
     actions.iter().any(|c| c.tag == 0xb && arg(c, "type") == 7)

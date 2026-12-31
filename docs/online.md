@@ -528,6 +528,10 @@ would have marked your later story undone, or with someone ahead, given you chap
   the volume (the save's clear flag), who has joined the party and their addresses, and the towns
   open. Everything else is the player's own and stays: Kite's level, items, money, equipment, the
   party members' growth, play time.
+- **A scene that goes on in town.** Some scenes end in a field or dungeon with Kite held and go on in a
+  town, where a later step lets him go (11.25 to 11.27). The server sends a borrower those town steps
+  too, until that one (`Owner::carried`); a game still held in town with none coming lets him go itself
+  (`lead_scene_over`).
 - **Saves never hold a borrowed story.** Saving while borrowing (by hand or the autosave) writes the
   stashed story with everything else as it is now. Quitting, or a crash, loses nothing.
 - **Giving it back** happens in a town (the next one after the party ends, or at once if there),

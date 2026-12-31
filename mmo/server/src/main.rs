@@ -2578,6 +2578,16 @@ impl Server {
         self.stories.keys().copied().filter(|&p| self.story_owner(p) == owner).collect()
     }
 
+    /// Who gets a note of an owner's story: those following it, and for a step, the party's members
+    /// whose scene from it goes on in this town (`Owner::carried`).
+    fn step_goes_to(&self, owner: Peer, followers: &[Peer], note: &imoq_world::story_runner::Note) -> Vec<Peer> {
+        let mut to = followers.to_vec();
+        if let imoq_world::story_runner::Note::Step { grp, .. } = note {
+            to.extend(self.stories.iter().filter(|(&q, o)| o.carried == Some(*grp) && !followers.contains(&q) && self.leader_of(q) == owner).map(|(&q, _)| q));
+        }
+        to
+    }
+
     /// The steps of their leader's chapter a member sharing the story hasn't played go into theirs.
     fn story_fill(&mut self, peer: Peer, leader: Peer, theirs: &Story, events: &imoq_data::events::Events) {
         let Some(o) = self.stories.get_mut(&peer) else { return };
@@ -2654,6 +2664,7 @@ impl Server {
                 if let (Some((grp, ev)), Some(f)) = (step, self.stories.get_mut(&q)) {
                     f.sent(grp, ev, place);
                     if let Some(st) = events.scripts.get(&(grp as usize)).and_then(|s| s.steps.get(ev)) {
+                        f.carry(grp, &st.actions);
                         let gains = imoq_world::story::gains(&st.actions);
                         self.credit_gains(q, grp, ev, &gains);
                     }
@@ -2755,6 +2766,7 @@ impl Server {
                 if let imoq_world::story_runner::Note::Phase(ph) = n {
                     log(&format!("story: player {p}'s load passes phase {}", ph - 1));
                 }
+                let to = self.step_goes_to(p, &to, n);
                 if let imoq_world::story_runner::Note::Step { grp, ev, waits, effects } = n {
                     let label = events.scripts.get(&(*grp as usize)).map_or("", |s| s.label.as_str());
                     log(&format!("story: player {p}'s {grp}.{ev} ({label}) plays{} for {to:?}", if *waits { ", waiting for it" } else { "" }));
@@ -2780,6 +2792,7 @@ impl Server {
                         }
                         // its gifts come while its scene plays: credited now, not once it has played
                         if let Some(step) = events.scripts.get(&(*grp as usize)).and_then(|s| s.steps.get(*ev)) {
+                            f.carry(*grp, &step.actions);
                             let gains = imoq_world::story::gains(&step.actions);
                             self.credit_gains(q, *grp, *ev, &gains);
                         }

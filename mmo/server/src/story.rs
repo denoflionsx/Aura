@@ -76,6 +76,10 @@ pub struct Owner {
     /// story they shared: theirs too once their game says so. The leader may be out first at a
     /// chapter's last step, their own scene still on.
     pub late: VecDeque<(i32, usize)>,
+    /// Borrowing their leader's story: the group whose scene, sent to them, goes on in a town
+    /// (`goes_on_in_town`). Its steps there are theirs too, until one lets Kite go: nothing of
+    /// their own opens there, and he stayed held.
+    pub carried: Option<i32>,
     /// The notes their runner sent since they came to `ev_place` (a step's (grp, ev), the
     /// message): a party member who starts following them there gets these first. Members trail
     /// their leader through gates, stairs and event points; before, the steps that open as the
@@ -85,7 +89,7 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(story: Story) -> Owner {
-        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), words: None, follows: None, agreed: None, expected: VecDeque::new(), late: VecDeque::new(), banned: None, settling: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
+        Owner { runner: Runner::new(story), facts: Facts::default(), core: false, operates: VecDeque::new(), words: None, follows: None, agreed: None, expected: VecDeque::new(), late: VecDeque::new(), banned: None, settling: None, carried: None, ev_pos: Vec::new(), ev_place: [i32::MIN; 4], held_entries: Vec::new(), held_boss: None, fights: Vec::new(), boss_party_since: None, game_boss: None, place_notes: Vec::new() }
     }
 
     /// Following `leader` (whose story is `theirs`) from now, or no one: shares when in its chapter,
@@ -140,10 +144,20 @@ impl Owner {
         }
         self.runner.quiet = on;
         self.late.clear();
+        self.carried = None;
         if let (true, Some(f)) = (on, &mut self.follows) {
             f.1 = false;
         }
         true
+    }
+
+    /// A step sent to them (`carried`).
+    pub fn carry(&mut self, grp: i32, actions: &[imoq_data::events::Command]) {
+        if self.runner.quiet && imoq_world::story::goes_on_in_town(actions) {
+            self.carried = Some(grp);
+        } else if self.carried.is_some_and(|c| c != grp || imoq_world::story::leaves_held(actions) == Some(false)) {
+            self.carried = None;
+        }
     }
 
     /// A step sent to them, for `place` (`note_place`).
@@ -474,5 +488,32 @@ mod tests {
         let m = note_message(&Note::Step { grp: 14, ev: 3, waits: true, effects: vec![] }, &f);
         assert_eq!(m.len(), 2 + 12, "StoryNote: six shorts");
         assert_eq!(note_message(&Note::Phase(1), &f).len(), 2 + 10, "PhaseNote: five shorts");
+    }
+
+    /// 11.25 ends in the cathedral with Kite held and takes him to Mac Anu, where 11.27 lets him go: a
+    /// member borrowing the story gets the steps between ("unable to move on return", 2026-12-31).
+    #[test]
+    fn a_scene_that_goes_on_in_town_goes_on_for_a_borrower() {
+        use imoq_data::events::{Command, Kind};
+        let c = |tag: u16, args: &[i16]| Command { kind: Kind::Action, tag: tag as _, args: args.to_vec() };
+        let cathedral = [c(0x12, &[]), c(0x64, &[0, 0, -1, -1, -1, -1])];
+        let (enter, thanks) = ([c(0xb, &[2, 15, 6, 4])], [c(0x12, &[]), c(0x13, &[])]);
+        let mut m = Owner::new(Story::default());
+        m.carry(11, &cathedral);
+        assert_eq!(m.carried, None, "their own story plays it");
+        m.borrows(true);
+        m.carry(11, &thanks);
+        assert_eq!(m.carried, None, "it let him go");
+        m.carry(11, &[c(0x12, &[]), c(0x64, &[1, 0, 14, -1, -1, -1])]);
+        assert_eq!(m.carried, None, "on to a field: its steps are theirs there");
+        m.carry(11, &cathedral);
+        assert_eq!(m.carried, Some(11));
+        m.carry(11, &enter);
+        assert_eq!(m.carried, Some(11), "still held");
+        m.carry(11, &thanks);
+        assert_eq!(m.carried, None);
+        m.carry(11, &cathedral);
+        m.borrows(false);
+        assert_eq!(m.carried, None, "their own story again");
     }
 }

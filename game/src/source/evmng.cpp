@@ -62,6 +62,7 @@ class ccMessage;
 void PC_StoryEventStart(int grp, int ev, int once); // an event plays in full (eventSub); once: per scene load
 void PC_StoryEventEnd(int grp, int ev, int done); // ... and has ended; done: it set its flag
 void PC_StoryScene(); // a scene starts (MenuBan)
+void PC_StorySceneHolds(int on); // ... it holds Kite (MenuBan), or lets him go (MenuClr)
 int PC_StoryFollowing(); // a member following its leader: the leader's events, not its own
 int PC_StoryServerRuns(); // ... the mmo server's story: none of this game's groups run (400-499 too)
 void PC_StoryNextVolume(int clears); // net_story.cpp
@@ -6279,6 +6280,7 @@ void ccEvent::MenuBan()
     int i;
 
     PC_StoryScene();
+    PC_StorySceneHolds(1);
 
     puppetShow = 1;
 
@@ -6324,6 +6326,7 @@ void ccEvent::MenuBan()
 void ccEvent::MenuClr()
 {
     int i;
+    PC_StorySceneHolds(0);
     puppetShow = 0;
 
     dneFlag = 0;

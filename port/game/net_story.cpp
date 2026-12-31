@@ -358,6 +358,33 @@ void PC_StoryScene()
     }
 }
 
+// A scene of the leader's holds Kite here (evmng.cpp: MenuBan), until it lets him go (MenuClr). That
+// may be a later step, after a scene change: G11.25 ends in the cathedral with him held, and G11.27
+// lets him go in Mac Anu (the mmo server sends a borrower that one too: Owner::carried).
+static bool g_lead_holds;
+
+void PC_StorySceneHolds(int on)
+{
+    g_lead_holds = on && g_replaying && imoq_party_in() && !imoq_party_leading();
+}
+
+// The event thread, each frame between events: a member still held where the leader's steps don't
+// come (a town, or out of the party) is let go. Two seconds on: this save's own story may have the step.
+static void lead_scene_over()
+{
+    static int frames;
+    bool member = imoq_party_in() && !imoq_party_leading();
+    bool over = g_lead_holds && !g_queued && game && !game->request[0] && eventMng->GetEnablePhase() > 4 && (game->area == 0 || !member);
+    if (!over) {
+        frames = 0;
+    }
+    else if (++frames >= 60) {
+        frames = 0;
+        ps2_log("[story] the leader's scene goes on without us: Kite is let go");
+        eventMng->MenuClr();
+    }
+}
+
 // evmng.cpp (the event thread, each frame): 1 when this game follows its leader's story here, not
 // its own.
 int PC_StoryFollowing()
@@ -1083,6 +1110,7 @@ void PC_StoryCatchUpTo(int grp, unsigned long long mask)
 // then, once in a town, a catch-up to a leader's.
 void PC_NetStoryJump()
 {
+    lead_scene_over();
     borrow_frame();
     if (saveData && imoq_online_active()) {
         unsigned long long mask;
