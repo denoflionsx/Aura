@@ -51,7 +51,9 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 
 ## Playing with others
 
-**Personal → Party** lists the other players online above the member addresses. Choose one to invite them, ask a party member nearby to trade, or remove a player from a party you lead. Their answer shows as a message.
+**Personal → Party** lists online players above member addresses. Select a player, then choose **Invite**. Party leaders can also choose **Remove from party** and confirm within four seconds.
+
+To trade with a nearby party member outside combat, open **Live Personal** (**P** or **L2 + Start** by default) and choose **Party → Ask to trade**.
 
 ## Lists and saves
 
