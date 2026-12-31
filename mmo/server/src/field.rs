@@ -371,6 +371,17 @@ pub struct Bag {
     pub used: Vec<((u8, u16), u64)>,
     /// Claims for an item's use waiting for it (`USE_FRAMES`).
     pub claims: Vec<(ItemClaim, u64)>,
+    /// Hits and conditions of a skill whose claim is still waiting: taken once it's settled.
+    pub held: Vec<Affect>,
+}
+/// Most of them held for a player.
+pub const MOST_HELD: usize = 64;
+
+impl Bag {
+    /// Whether a claim for an item that cast `skill` is waiting.
+    fn claimed(&self, skill: i32) -> bool {
+        self.claims.iter().any(|&(c, _)| c == ItemClaim::Skill(skill))
+    }
 }
 
 /// What their game said an item did, which needs that item gone from their bag.
@@ -1195,6 +1206,14 @@ impl Field {
                 }
             }
         }
+        // what waited with them: taken now, or refused with its claim
+        if let Some(bag) = self.bags.get_mut(&peer) {
+            let (wait, now): (Vec<_>, Vec<_>) = std::mem::take(&mut bag.held).into_iter().partition(|a| bag.claimed(a.p[1]));
+            bag.held = wait;
+            for a in now {
+                out.extend(self.take_affect(peer, &a));
+            }
+        }
         out
     }
 
@@ -1385,6 +1404,14 @@ impl Field {
     pub fn take_affect(&mut self, peer: Peer, a: &Affect) -> Vec<Out> {
         if !self.has(peer) {
             return Vec::new();
+        }
+        // An item cast its skill and their bag, reported every 10 frames, hasn't shown the item
+        // gone yet (a tarot's condition lands at once): it waits with the claim.
+        if matches!(a.t, proto::T_HIT | 0x11 | 0x12) && a.p[2] & AI_MEMBER == 0 && !self.paid(peer, a.p[1]) {
+            if let Some(bag) = self.bags.get_mut(&peer).filter(|b| b.claimed(a.p[1]) && b.held.len() < MOST_HELD) {
+                bag.held.push(*a);
+                return Vec::new();
+            }
         }
         if a.id as u32 == imoq_world::boss::WIRE_ID && self.zone.boss.is_some() {
             return self.affect_boss(peer, a);

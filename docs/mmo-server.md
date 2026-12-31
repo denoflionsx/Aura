@@ -993,7 +993,9 @@ Once a field has their bag (5e1), each of these waits for a matching use: one it
 bag. For a skill, that is an item of category 10 or 11 whose table skill it is. For SP, it is one
 of 10:18-22. A use may come before its claim or up to 2 s after (`USE_FRAMES`), and each use backs
 one claim. When the use comes, the skill counts as paid for (its hits are taken) or the SP is taken
-under the old cap (the most SP in 45 frames). A claim with no use is refused and logged. The skill's
+under the old cap (the most SP in 45 frames). A hit or condition of the skill that lands while its
+claim still waits (a tarot's can, between two bag checks) is held (`Bag::held`) and taken with it.
+A claim with no use is refused and logged. The skill's
 hits then aren't taken, and the next `kSp` puts the SP back.
 
 The client changed in two ways:

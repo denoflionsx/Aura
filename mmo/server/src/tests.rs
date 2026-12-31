@@ -820,6 +820,43 @@ fn item_claims_need_the_item_used() {
 }
 
 #[test]
+fn a_tarots_condition_waits_for_the_tarot_used() {
+    // The Hanged Man (11:37) casts skill 157, paralysis: it lands before the bag shows it gone
+    let mut t = (*tables()).clone();
+    t.skills.resize(158, imoq_data::Skill::default());
+    t.skills[157] = skill("Paralysis", 0x20000, 600.0);
+    t.skills[157].cost = 10;
+    t.items[1] = (0..38).map(|i| imoq_data::Item { name: Some(format!("T{i}")), skill_id: if i == 37 { 157 } else { -1 }, price: 1, code: None }).collect();
+    let t = Arc::new(t);
+    let mut f = Field::new(t.clone(), Place { area: 1, zone: 1, floor: -1, block: -1, story: -1 }, 0, 16, 3, 30, 1);
+    f.enter(Player::new(&t, 1, [0.0; 3], 5, 500, 50, Element::default(), Gear::default()));
+    for _ in 0..field::ENTRY_FRAMES {
+        f.step();
+    }
+    let id = f.zone.spawn(0, [200.0, 0.0, 0.0], 0.0).unwrap();
+    let logged = |out: &[Out], s: &str| out.iter().any(|o| matches!(o, Out::Log(l) if l.contains(s)));
+    let lands = Affect { id: field::wire_id(id), t: 0x12, p: [0, 157, 0] };
+    let tarot = (11u8, 37u16);
+    f.take_inventory(1, &[(tarot, 3)]);
+    f.take_sp_delta(1, 0, proto::SP_SCROLL, 157);
+    assert!(f.take_affect(1, &lands).is_empty(), "it waits");
+    assert_eq!(f.zone.enemies[0].cond_bits() & 1, 0);
+    let out = f.take_inventory(1, &[(tarot, 2)]);
+    assert!(logged(&out, "condition skill 157") && logged(&out, "Ailment"), "{out:?}");
+    // no tarot used: refused with its claim
+    f.hp.get_mut(&1).unwrap().paid.clear();
+    f.take_sp_delta(1, 0, proto::SP_SCROLL, 157);
+    f.take_affect(1, &lands);
+    let mut refused = false;
+    for _ in 0..=field::USE_FRAMES + 30 {
+        refused |= logged(&f.step(), "skill 157 on enemy");
+    }
+    assert!(refused && f.bags[&1].held.is_empty());
+    // and with nothing claimed, at once
+    assert!(logged(&f.take_affect(1, &lands), "not paid for"));
+}
+
+#[test]
 fn items_gained_in_a_field_need_a_source() {
     let mut t = (*tables()).clone();
     t.skills.push(skill("Data Drain", 2, 2000.0));
