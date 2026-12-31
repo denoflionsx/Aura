@@ -234,14 +234,19 @@ void imoq_trade_request_answer(int peer, int accepted, const char* reason);
 int imoq_mail_count(void);
 int imoq_mail_get(int i, char* title, int tsize, char* from, int fsize, char* body, int bsize, int* face, int* read);
 void imoq_mail_read(int i);
+/* Writing one (port/game/write_page.cpp): the players it can go to, sorted (the count), sending it to
+   one by name (0: they can't be reached), and this player's own body, for the photo. */
+int imoq_mail_people(char (*names)[40], int most);
+int imoq_mail_send(const char* to, const char* title, const char* body);
+int imoq_mail_face(void);
 /* Board posts (milestone 6): the board's posts, oldest first (imoq_bbs.txt); one's thread title,
    title, author, body (lines split at '\n') and whether read. */
 int imoq_bbs_count(void);
 int imoq_bbs_get(int i, char* thread, int thsize, char* title, int tsize, char* author, int asize, char* body, int bsize, int* read);
 void imoq_bbs_read(int i);
 void imoq_bbs_post(const char* thread, const char* title, const char* body);
-/* The board's page for writing: asked for (thread: "" a new one, 0 takes it back), then 1 once it may open. */
-void imoq_board_ask(const char* thread);
+/* The page for writing: asked for (thread: "" a new one, 0 takes it back; mail: the mailbox's), then 1 once it may open. */
+void imoq_board_ask(const char* thread, int mail);
 int imoq_board_answer(void);
 int imoq_board_online(void); /* connected: a post would reach the others */
 int imoq_self_id(void);

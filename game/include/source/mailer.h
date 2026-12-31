@@ -4,6 +4,7 @@
 #include <vector>
 #include "source/rect.h"
 #include "system/syslayer.h"
+#include "pc_write.h"
 
 class ccAnm;
 class ccClump;
@@ -12,6 +13,7 @@ class ccMask;
 class ccKanji;
 class ccMailData;
 class ccReMailData;
+class ccSprite;
 
 class MailList_control {
 public:
@@ -75,6 +77,18 @@ public:
     /* 0x18C */ const char** tmp_ResSentence;
     /* 0x190 */ ccKanji* InfoKanji;
     /* 0x194 */ ccKanji* MailnumKanji;
+    // The list's tabs: 0 the game's mail, 1 other players'. maillist is the open one's; the other's is
+    // kept with its place.
+    int m_tab;
+    std::vector<ccMailData*> m_otherList;
+    int m_otherNO;
+    int m_otherMin;
+    ccLayer* m_tabLayer;
+    ccSprite* m_tabFill;
+    ccKanji* m_tabName[2];
+    PcWriter m_writer; // writing to a player
+    int m_writeFrom;   // the mode it was opened from
+    int m_mailState;   // PC_PlayerMailState when the tab was listed
 
     int MainMailer();
     MailList_control();
@@ -87,6 +101,15 @@ public:
     void SetResPhot();
     void Resetmail();
     int AddMailList();
+    void ListPlayerMail();
+    bool HasTabs() const;
+    int TabNew(int tab) const;
+    void SetTab(int tab);
+    void DrawTabs();
+    void SelectTab();
+    void AskToWrite();
+    void OpenWriter();
+    void WriteReplyRow(ccMailData* mail);
     ccMailData* MailList();
     void SetMailData(ccMailData* mail);
     void SetMailData(ccReMailData* mail);

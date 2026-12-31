@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.RelativeLayout;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -186,6 +187,20 @@ public class AuraActivity extends SDLActivity {
                 connection.disconnect();
             }
         }
+    }
+
+    // Called by the game's thread: the text cursor went elsewhere, so the keyboard starts on an empty text
+    // (a new AuraInputConnection).
+    public void newText() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (mTextEdit != null && keyboard != null) {
+                    keyboard.restartInput(mTextEdit);
+                }
+            }
+        });
     }
 
     // Called by the game's thread, which ends the process after.

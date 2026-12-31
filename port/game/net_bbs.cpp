@@ -53,7 +53,7 @@ bool g_read[kPosts];
 int lay_out(const char* body, char* out)
 {
     int start[kLines], length[kLines];
-    const int lines = PC_BoardLines(body, start, length, kLines);
+    const int lines = PC_TextLines(body, kPcBoardWidth, start, length, kLines);
     char* o = out;
     for (int i = 0; i < lines; i++) {
         for (int k = 0; k < length[i]; k++) {
@@ -143,7 +143,7 @@ void build()
 } // namespace
 
 // (a Japanese letter counts as two; a line is broken at a space where there is one)
-int PC_BoardLines(const char* text, int* start, int* length, int most, bool* more)
+int PC_TextLines(const char* text, int width, int* start, int* length, int most, bool* more)
 {
     int lines = 0;
     const char* p = text;
@@ -151,7 +151,7 @@ int PC_BoardLines(const char* text, int* start, int* length, int most, bool* mor
         const char* end = strchr(p, '\n');
         int len = end ? (int)(end - p) : (int)strlen(p);
         do {
-            const int take = PC_LineBytes(p, len, kPcBoardWidth);
+            const int take = PC_LineBytes(p, len, width);
             start[lines] = (int)(p - text);
             length[lines++] = take;
             p += take;

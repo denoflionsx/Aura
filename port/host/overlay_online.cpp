@@ -1067,6 +1067,7 @@ enum class After { Nothing, Chat, Mail, Board, Write };
 bool g_terms_open = false;
 After g_terms_after = After::Nothing; // what opens once they're accepted
 std::string g_write_thread;           // After::Write: the thread ("" a new one)
+bool g_write_mail;                     // ... or a mail
 std::string g_report_name;            // whom the report window is about ("" closed)
 int g_report_why = 0;
 bool g_report_block = true;
@@ -1115,34 +1116,42 @@ void question_title(const char* s)
 }
 } // namespace
 
-// The board's own page is typed with a keyboard; a controller's or a phone's player gets the window,
-// which has a screen keyboard.
+// The game's own page opens, with our screen keyboard for a controller (software_keyboard.cpp). The
+// browser has none: a controller's player gets the window there.
 static void start_writing()
 {
-    if (input::last_device() != "pad") {
-        online::board_answer();
+#ifdef __EMSCRIPTEN__
+    if (input::last_device() == "pad") {
+        if (g_write_mail) {
+            open_mail();
+            return;
+        }
+        open_bbs();
+        g_bbs_thread = -1;
+        std::vector<std::string> threads; // (as draw_bbs lists them)
+        for (const online::BbsPost& p : online::bbs_posts()) {
+            if (std::find(threads.begin(), threads.end(), p.thread) == threads.end()) {
+                if (p.thread == g_write_thread) {
+                    g_bbs_thread = (int)threads.size();
+                }
+                threads.push_back(p.thread);
+            }
+        }
         return;
     }
-    open_bbs();
-    g_bbs_thread = -1;
-    std::vector<std::string> threads; // (as draw_bbs lists them)
-    for (const online::BbsPost& p : online::bbs_posts()) {
-        if (std::find(threads.begin(), threads.end(), p.thread) == threads.end()) {
-            if (p.thread == g_write_thread) {
-                g_bbs_thread = (int)threads.size();
-            }
-            threads.push_back(p.thread);
-        }
-    }
+#endif
+    online::board_answer();
 }
 
 void board_request_update()
 {
     std::string thread;
-    if (!online::board_asked(&thread) || !online::started()) {
+    bool mail = false;
+    if (!online::board_asked(&thread, &mail) || !online::started()) {
         return;
     }
     g_write_thread = thread;
+    g_write_mail = mail;
     if (!ask_terms(After::Write)) {
         start_writing();
     }

@@ -18,10 +18,11 @@ int PC_BbsFlag(int th, int msg);            // ... a post's mark (players' kept 
 void PC_SetBbsFlag(int th, int msg, int v);
 int PC_BbsNew();                            // ... a player's post is new
 extern "C" int imoq_board_online(void);      // port/net/presence.h
-extern "C" void imoq_board_ask(const char* thread);
+extern "C" void imoq_board_ask(const char* thread, int mail);
 extern "C" int imoq_board_answer(void);
 static const int kPcFirstPlayerThread = 0x40000000; // players' threads are numbered from here (net_bbs.cpp)
 
+#include "pc_board.h"
 #include "pc_input.h"
 #include "pc_loc.h"
 
@@ -193,7 +194,7 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
     m_tabIndex[1] = m_tabStart[1] = m_storyNum;
     m_ThreadPage.index = m_ThreadPage.startLine = TabFirst();
     m_writeFast = 0;
-    imoq_board_ask(0);
+    imoq_board_ask(0, 0);
 
     InitWritingMsgPage();
 
@@ -224,7 +225,7 @@ void ccThBBSCtrl::Release()
         m_storyNum = 0;
 
         m_writer.Close();
-        imoq_board_ask(0);
+        imoq_board_ask(0, 0);
         delete m_tabFill;
         m_tabFill = 0;
         delete m_tabLayer;
@@ -319,7 +320,7 @@ void ccThBBSCtrl::DrawBBS()
     }
     if (m_iDrawState < 2 && imoq_board_answer()) {
         const int thread = m_writeFrom && m_iDrawState == 1;
-        m_writer.Open(m_lpLayer, m_tabLayer, thread ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "");
+        m_writer.Open(PcWriter::Board, m_lpLayer, m_tabLayer, thread ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "");
         m_iDrawState = 4;
     }
     switch (m_iDrawState) {
@@ -517,7 +518,7 @@ void ccThBBSCtrl::DrawWritingMsgPage()
         lineIndex = pmsg->m_msgList->maxLines + 3;
     }
 
-    if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
+    if ((ccSys->pad[0].push & (saveData->assignPADok | (m_writeFast ? saveData->assignPADcancel : 0))) && dtMenu->CheckMenuType() == -1) {
         if (bDrawEnd) {
             ExitWritingMsgPage();
         }
@@ -675,26 +676,28 @@ void ccThBBSCtrl::AskToWrite(int from)
 {
     ccSeOn(4);
     m_writeFrom = from;
-    imoq_board_ask(from ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "");
+    imoq_board_ask(from ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "", 0);
 }
 
 void ccThBBSCtrl::DrawComposePage()
 {
     m_MsgPage.m_Anm.Draw();
-    const PcBoardWriter::Result result = m_writer.Update(dtMenu->CheckMenuType() == -1);
-    m_writer.Draw();
-    m_MsgPage.m_sbLow.SetRange(0, std::max(m_writer.Lines(), PcBoardWriter::kRows));
+    const PcWriter::Result result = m_writer.Update(dtMenu->CheckMenuType() == -1);
+    if (result == PcWriter::Writing) {
+        m_writer.Draw();
+    }
+    m_MsgPage.m_sbLow.SetRange(0, std::max(m_writer.Lines(), m_writer.Rows()));
     m_MsgPage.m_sbLow.SetPos(m_writer.First());
     m_maskBbs->SetTexPos(16, 16, 1);
     m_maskBbs->SetTexelSize(8, 5);
     SetScaleI(m_maskBbs, 5.0f, m_MsgPage.m_sbLow.m_bLength);
     m_maskBbs->SetDrawPos(472.0f, m_MsgPage.m_sbLow.m_bPos + 225);
     m_maskBbs->MakePacket(0, 1);
-    if (result == PcBoardWriter::Left) {
+    if (result == PcWriter::Left) {
         m_writer.Close();
         m_iDrawState = m_writeFrom;
     }
-    else if (result == PcBoardWriter::Posted) {
+    else if (result == PcWriter::Sent) {
         ShowPosted();
     }
 }

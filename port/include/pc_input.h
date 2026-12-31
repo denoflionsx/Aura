@@ -9,11 +9,18 @@
 // one at a time (imoq_text_take: 0 when there are none; 8 is Backspace).
 extern "C" void imoq_text_want(void);
 extern "C" int imoq_text_take(void);
-// A page of text (the board's: board_write.cpp): asked for instead of imoq_text_want, it also takes
+// A page of text (write_page.cpp): asked for instead of imoq_text_want, it also takes
 // spaces, letters past ASCII (code points) and these keys; 13 is Return, 10 a pasted line end.
 extern "C" void imoq_text_want_page(void);
-enum { PC_KEY_LEFT = -10, PC_KEY_RIGHT, PC_KEY_UP, PC_KEY_DOWN, PC_KEY_HOME, PC_KEY_END, PC_KEY_DELETE, PC_KEY_SEND }; // (SEND: Ctrl+Return)
-// 1 while a screen keyboard (a phone's) covers the lower half of the picture.
+enum { PC_KEY_LEFT = -10, PC_KEY_RIGHT, PC_KEY_UP, PC_KEY_DOWN, PC_KEY_HOME, PC_KEY_END, PC_KEY_DELETE, PC_KEY_SEND, PC_KEY_DONE }; // (SEND: Ctrl+Return, DONE: a screen keyboard's)
+// The page asks for a screen keyboard (1) or puts it away (0); the host shows one only to a player on
+// a controller or a phone (imoq_text_pad: 1 a controller, 2 a touch screen, 0 a keyboard or mouse).
+extern "C" void imoq_text_keyboard(int show);
+extern "C" int imoq_text_pad(void);
+// The cursor went elsewhere: a phone's keyboard starts anew there, or it would go on correcting the
+// word it typed before.
+extern "C" void imoq_text_moved(void);
+// 1 while a screen keyboard (a phone's, or ours) covers the lower half of the picture.
 extern "C" int imoq_text_covered(void);
 
 // The mouse over the picture, in fractions of it (0..1 across, 0..1 down). Read once a frame by a

@@ -356,11 +356,13 @@ once they're back in a town (they join again), as a change of body does.
    closes their window; cancel in their window turns it down, closing the trader's menus (an
    offer already on its way is declined). Kite's action on another player does nothing: as a
    trade, it set off by accident in fights. Dungeons and magic circles came with milestones 4 and 5.
-   *Mail built and tested with two players* (`port/game/net_mail.cpp`): written in the overlay
-   (F6: a player in the session, a subject and text; the game has no keyboard for it), kept by
-   the receiving game in imoq_mail.txt, and listed in the desktop's own mailbox after the game's
-   mail, as the mail table's entries are: the sender's photo (their body's), new-mail count, the
-   game's viewer (lines wrapped at 32 characters); no replies, and its own read marks.
+   *Mail built and tested with two players* (`port/game/net_mail.cpp`): written in the
+   mailbox or the overlay (F6), kept by the receiving game in imoq_mail.txt, and listed in the
+   desktop's own mailbox, as the mail table's entries are: the sender's photo (their body's),
+   new-mail count, the game's viewer (lines wrapped at 32 characters), and its own read marks.
+   *The mailbox's tabs* (`game/src/source/mailer.cpp`): Story lists the game's mail, Players the
+   players', under a New mail row while connected. They change as the board's do. Offline, with no
+   mail from players, there are none and the mailbox is the game's.
    *BBS posts built and tested with two players* (`port/game/net_bbs.cpp`): written in the
    overlay (F8: a thread, new or existing, a title and text), sent to everyone in the session (a
    newcomer gets the latest 100), kept by each game in imoq_bbs.txt, and listed in the desktop's
@@ -371,13 +373,17 @@ once they're back in a town (they join again), as a change of body does.
    *The board's tabs* (`game/src/source/bbs.cpp`): Story lists the game's threads, Players the
    players' ones and the changelog. Left/Right, L1/R1 or a click change tabs, each keeps its
    place, and NEW on a tab says it has an unread post. A post the story writes opens on Story.
-   *Writing on the board* (`port/game/board_write.cpp`, `port/include/pc_board.h`): New thread, the
+   *Writing on the board and in the mailbox* (`port/game/write_page.cpp`, `port/include/pc_write.h`): New thread, the
    Players tab's first row, and Reply, a thread's last, open a page with a title and the text,
-   wrapped as the board shows it (`PC_BoardLines`, which lays the posts out too). A new thread is
-   named by its first post's title. Tab, the arrows, the pad and the mouse move between the fields;
+   wrapped as the board shows it (`PC_TextLines`, which lays the posts and mail out too). A new thread
+   is named by its first post's title. New mail and Reply in the mailbox open the same page with a
+   To field, whose names (`imoq_mail_people`: everyone this game has seen or heard of) are listed
+   under it and narrowed by typing. Tab, the arrows, the pad and the mouse move between the fields;
    Ctrl+Enter posts; what's left unposted stays until the game closes, a draft a thread. The post
    is typed out as the story's are, faster. The terms of use come first (`board_request_update`),
-   and a player on a controller or a phone gets the F8 window, which has a screen keyboard.
+   and then the game's page opens. A controller types there with Aura's screen keyboard
+   (`software_keyboard.cpp`, whose keys go to `ps2/text_input.h`'s queue), a phone with its own; the
+   page moves its fields above either. In a browser a controller gets the F8 or F6 window instead.
    *The changelog on the board* (`port/ps2/changelog.cpp`): `docs/changelog.md` is built in and
    shown first among the players' threads, online or not, as "Aura changelog": a post per
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with

@@ -3012,7 +3012,7 @@ void frame()
     SoftwareKeyboard::Update(g_window, input::Navigation_Pad());
     // Run a final frame to release the software cursor and text focus.
     if (!aura::Needs_Frame() && !wants_pointer() && !pointer && !io.MouseDrawCursor && !io.WantTextInput && !coop.text && g_busy.empty() && !ui_mods_on &&
-        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !server_mods && !link && !safety && !update_notice && !auto_marker && !touch::visible()) {
+        !g_modal && !notice && !mod_notice && !chat && !loot && !toasts && !connection && !friend_join && !server_mods && !link && !safety && !update_notice && !auto_marker && !touch::visible() && !SoftwareKeyboard::Active()) {
         g_showing = g_drawn = false;
         return;
     }

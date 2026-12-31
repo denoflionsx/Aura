@@ -155,7 +155,7 @@ void android_open_url(const std::string& url, void (*failed)())
     }
 }
 
-void android_restart()
+static void call(const char* name)
 {
     auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
@@ -163,12 +163,24 @@ void android_restart()
         return;
     }
     jclass type = env->GetObjectClass(activity);
-    if (jmethodID restart = env->GetMethodID(type, "restart", "()V")) {
-        env->CallVoidMethod(activity, restart);
+    if (jmethodID method = env->GetMethodID(type, name, "()V")) {
+        env->CallVoidMethod(activity, method);
     }
+    env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
     }
+}
+
+void android_restart()
+{
+    call("restart");
+}
+
+void android_new_text()
+{
+    call("newText");
 }
 
 std::string android_download(const std::string& url, const std::string& out, size_t max_bytes, int max_seconds)

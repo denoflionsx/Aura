@@ -14,6 +14,9 @@ namespace {
 std::atomic<long long> g_asked { -1000000 }; // when it was last asked for (ms)
 std::atomic<long long> g_page_asked { -1000000 }; // ... for a page of text
 std::atomic<bool> g_covered { false };
+std::atomic<int> g_pad { 0 };
+std::atomic<int> g_keyboard { -1 };
+std::atomic<bool> g_moved { false };
 std::mutex g_mutex;
 std::deque<int> g_queue;
 
@@ -52,7 +55,37 @@ void set_covered(bool covered)
     g_covered.store(covered, std::memory_order_relaxed);
 }
 
+void set_pad(int kind)
+{
+    g_pad.store(kind, std::memory_order_relaxed);
+}
+
+int take_keyboard()
+{
+    return g_keyboard.exchange(-1);
+}
+
+bool take_moved()
+{
+    return g_moved.exchange(false);
+}
+
 } // namespace ps2::text
+
+extern "C" void imoq_text_moved(void)
+{
+    ps2::text::g_moved.store(true);
+}
+
+extern "C" void imoq_text_keyboard(int show)
+{
+    ps2::text::g_keyboard.store(show);
+}
+
+extern "C" int imoq_text_pad(void)
+{
+    return ps2::text::g_pad.load(std::memory_order_relaxed);
+}
 
 extern "C" int imoq_text_covered(void)
 {

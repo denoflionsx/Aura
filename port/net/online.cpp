@@ -4474,10 +4474,11 @@ void post_bbs(const std::string& thread, const std::string& title, const std::st
 
 namespace {
 std::string g_board_thread;
+bool g_board_mail;
 int g_board_state = 0; // 0 nothing, 1 asked, 2 taken by the overlay, 3 the board's page may open
 } // namespace
 
-bool board_asked(std::string* thread)
+bool board_asked(std::string* thread, bool* mail)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_board_state != 1) {
@@ -4485,6 +4486,7 @@ bool board_asked(std::string* thread)
     }
     g_board_state = 2;
     *thread = g_board_thread;
+    *mail = g_board_mail;
     return true;
 }
 
@@ -5333,6 +5335,46 @@ extern "C" int imoq_mail_get(int i, char* title, int tsize, char* from, int fsiz
     return 1;
 }
 
+// Who a mail can go to: those in view, and with a server everyone this game has heard of; by name.
+extern "C" int imoq_mail_people(char (*names)[40], int most)
+{
+    ps2::HostAllocScope host;
+    std::vector<std::string> all = online::known_players();
+    static online::RemotePlayer seen[net::kMaxPeers]; // (the desktop's thread only)
+    const int n = online::remote_players(seen, net::kMaxPeers);
+    for (int i = 0; i < n; i++) {
+        all.push_back(seen[i].name);
+    }
+    std::sort(all.begin(), all.end());
+    all.erase(std::unique(all.begin(), all.end()), all.end());
+    int count = 0;
+    for (const std::string& name : all) {
+        if (count < most && !name.empty() && name.size() < sizeof names[0]) {
+            std::snprintf(names[count++], sizeof names[0], "%s", name.c_str());
+        }
+    }
+    return count;
+}
+
+extern "C" int imoq_mail_send(const char* to, const char* title, const char* body)
+{
+    ps2::HostAllocScope host;
+    static online::RemotePlayer seen[net::kMaxPeers];
+    const int n = online::remote_players(seen, net::kMaxPeers);
+    for (int i = 0; i < n; i++) {
+        if (!std::strcmp(seen[i].name, to)) {
+            return online::send_mail(seen[i].peer, title, body);
+        }
+    }
+    return online::send_mail_known(to, title, body);
+}
+
+extern "C" int imoq_mail_face(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    return online::g_have_info ? online::g_info.body : 0;
+}
+
 extern "C" void imoq_mail_read(int i)
 {
     online::mark_mail_read(i);
@@ -5367,11 +5409,12 @@ extern "C" void imoq_bbs_post(const char* thread, const char* title, const char*
     online::post_bbs(thread, title, body);
 }
 
-extern "C" void imoq_board_ask(const char* thread)
+extern "C" void imoq_board_ask(const char* thread, int mail)
 {
     ps2::HostAllocScope host;
     std::lock_guard<std::mutex> lock(online::g_mutex);
     online::g_board_thread = thread ? thread : "";
+    online::g_board_mail = mail != 0;
     online::g_board_state = thread ? 1 : 0;
 }
 

@@ -19,6 +19,9 @@ bool android_from_store();
 // Starts the app again, for a restart asked for in the game; this process ends after it.
 void android_restart();
 
+// The text cursor went elsewhere: the on-screen keyboard forgets what it typed before.
+void android_new_text();
+
 // https_get's work (host/https_get.h), by Android's own HTTPS: the address is checked already.
 std::string android_download(const std::string& url, const std::string& out, size_t max_bytes, int max_seconds);
 

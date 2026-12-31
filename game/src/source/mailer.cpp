@@ -20,10 +20,25 @@
 #include "source/namemsg.h"
 #include "imoq/text.h"
 #include <iterator>
-ccMailData* PC_PlayerMail(int k); // port/game/net_mail.cpp: mail from other players, in the mailbox
-int PC_PlayerMailRead(int no);    // ... one read (1: it was such mail)
-
+#include <algorithm>
 #include "pc_input.h"
+#include "pc_loc.h"
+#include "pc_mail.h"
+extern "C" int imoq_online_active(void); // port/net/presence.h
+extern "C" int imoq_board_online(void);
+extern "C" void imoq_board_ask(const char* thread, int mail);
+extern "C" int imoq_board_answer(void);
+
+// The tabs, in the bar over the list, whose cells are empty there
+static const PC_LocText kPcTabName[2] = { TRGN("bbs.tab_story", "Story"), TRGN("bbs.tab_players", "Players") };
+static const PC_LocText kPcNoMail = TRGN("mail.none", "No mail yet.");
+static const PC_LocText kPcReply = TRGN("bbs.reply", "Reply");
+static const PC_LocText kPcMailSent = TRGN("mail.sent", "Mail sent.");
+static const int kPcTabLeft[2] = { 17, 137 };
+static const int kPcTabRight[2] = { 133, 253 };
+enum { kPcWriting = 5, kPcSent = 6 }; // MailMode
+static PcHitItems<2> pc_mail_tabs;
+static PcHitItems<1> pc_mail_reply;
 
 // The mail list with the mouse: the mail under the pointer is the cursor, a click opens it (MoveLine).
 static PcHitItems<16> pc_mail_rows;
@@ -48,6 +63,10 @@ int MailList_control::MainMailer()
     int m;
     switch (MailMode) {
     case 0:
+        ListPlayerMail();
+        if (maillist.empty() && !m_otherList.empty()) {
+            SetTab(m_tab ^ 1); // (a new game has none of its own yet)
+        }
         if (maillist.size() == 0) {
             if ((ccSys->pad[0].push & saveData->assignPADcancel) && dtMenu->CheckMenuType() == -1) {
                 MailMode = 4;
@@ -77,12 +96,44 @@ int MailList_control::MainMailer()
             mail = tempmail;
             FlgCheck(mail); // selects the reply mode for this mail
         }
+        OpenWriter();
 
         break;
 
     case 2:
         PreviewMail(mail);
+        OpenWriter();
         break;
+
+    case kPcWriting: {
+        const PcWriter::Result result = m_writer.Update(dtMenu->CheckMenuType() == -1);
+        if (result == PcWriter::Writing) {
+            m_writer.Draw();
+        }
+        else {
+            m_writer.Close();
+            MailMode = result == PcWriter::Sent ? kPcSent : m_writeFrom;
+            alpha = 0;
+        }
+        break;
+    }
+
+    case kPcSent: { // (the game's own notice, as after a reply)
+        if (PC_IsFixedTick()) {
+            if (alpha == 0) {
+                ccSeOn(15);
+            }
+            alpha = std::min(alpha + 5, 128);
+        }
+        SetA(InfoKanji, alpha);
+        InfoWindowEnd();
+        float x, y;
+        if (((ccSys->pad[0].push & (saveData->assignPADok | saveData->assignPADcancel)) || PC_PointerClicked(&x, &y)) && dtMenu->CheckMenuType() == -1) {
+            ccSeOn(4);
+            MailMode = m_writeFrom;
+        }
+        break;
+    }
 
     case 3:
         ReplyMail(mail);
@@ -128,6 +179,8 @@ MailList_control::MailList_control()
     RepeatCount = 30;
     tmp_ResSen = 0;
     tmp_ResSentence = 0;
+    m_tab = m_otherNO = m_otherMin = 0;
+    m_writeFrom = 1;
     Resetmail();
 
     laysize.x = 167.0f;
@@ -168,6 +221,14 @@ MailList_control::MailList_control()
     }
 
     MailnumKanji = new ccKanji;
+
+    m_tabLayer = new ccLayer(126, 0); // (under the names)
+    m_tabFill = new ccSprite;
+    m_tabFill->SetPrim(8, 4); // (one plain colour)
+    m_tabFill->SetDrawLayer(m_tabLayer);
+    for (n = 0; n < 2; n++) {
+        m_tabName[n] = new ccKanji;
+    }
 
     PhotName[0] = "CMP_xddphot01";
     PhotName[1] = "CMP_xddphot02";
@@ -242,6 +303,12 @@ MailList_control::~MailList_control()
 
     delete[] InfoKanji;
     delete MailnumKanji;
+    imoq_board_ask(0, 0);
+    m_writer.Close();
+    delete m_tabFill;
+    delete m_tabLayer;
+    delete m_tabName[0];
+    delete m_tabName[1];
     delete resLayer;
     delete reskLayer;
     delete resmask;
@@ -252,6 +319,10 @@ void MailList_control::SetBack(ccStream* ccsc, ccLayer* layer, ccMask* mask1)
     mask = mask1;
     kanjiLayer = layer;
     SetViewFrameAx(kanjiLayer, laysize.x, laysize.y, laysize.wid, laysize.hi, 1.0f, 0.85714287f);
+
+    SetViewFrameAx(m_tabLayer, laysize.x, laysize.y, laysize.wid, laysize.hi, 1.0f, 0.85714287f);
+    m_tabName[0]->SetDrawLayer(kanjiLayer);
+    m_tabName[1]->SetDrawLayer(kanjiLayer);
 
     MailnumKanji->SetDrawLayer(kanjiLayer);
     MailnumKanji->SetColor(7);
@@ -364,6 +435,9 @@ void MailList_control::SetPhot()
 {
     sceVu0FVECTOR pos;
     ccMailData* tempmail;
+    if (maillist.empty()) {
+        return; // (an empty tab keeps the last photo)
+    }
     tempmail = maillist.at(mailNO);
 
     if (OldPhot) {
@@ -443,10 +517,11 @@ void MailList_control::Resetmail()
     Predel = 0;
     MinMax = 0;
     alpha = 0;
-    if (mailnumber) {
-        delete[] kanji;
-        kanji = 0;
-    }
+    m_otherNO = m_otherMin = 0;
+    imoq_board_ask(0, 0);
+    m_writer.Close();
+    delete[] kanji;
+    kanji = 0;
 
     delete Mailview;
     Mailview = 0;
@@ -554,26 +629,180 @@ int MailList_control::AddMailList()
         }
     }
 
-    {
-        ccMailData* pm;
-
-        for (int k = 0; (pm = PC_PlayerMail(k)) != 0; k++) { // after the game's own: the newest on top
-            if (!pm->mailFlg) {
-                NewFlg = 1;
-                NewMailNum++;
-            }
-
-            maillist.insert(maillist.begin(), pm);
-            mailnumber = maillist.size();
-        }
+    ListPlayerMail();
+    if (TabNew(1)) {
+        NewFlg = 1;
     }
     return NewFlg;
+}
+
+// The players' tab, anew: their mail, the newest on top, under the row that writes one.
+void MailList_control::ListPlayerMail()
+{
+    std::vector<ccMailData*>& list = m_tab ? maillist : m_otherList;
+    const int at = m_tab && mailNO < mailnumber ? maillist[mailNO]->NO : 0;
+    NewMailNum -= TabNew(1);
+    list.clear();
+    ccMailData* pm;
+    for (int k = 0; (pm = PC_PlayerMail(k)) != 0; k++) {
+        list.insert(list.begin(), pm);
+    }
+    if ((pm = PC_NewMailRow()) != 0) {
+        list.insert(list.begin(), pm);
+    }
+    NewMailNum += TabNew(1);
+    mailnumber = maillist.size();
+    m_mailState = PC_PlayerMailState();
+    if (m_tab) {
+        ChangePhotFlg = 1;
+        for (int i = 0; i < mailnumber; i++) { // (newer mail moves the picked one down)
+            if (maillist[i]->NO == at) {
+                MinMax += i - mailNO;
+                mailNO = i;
+                break;
+            }
+        }
+        mailNO = std::max(0, std::min(mailNO, mailnumber - 1));
+        MinMax = std::max(0, std::min(MinMax, mailnumber - Numremit));
+    }
+}
+
+// The new mail on a tab.
+int MailList_control::TabNew(int tab) const
+{
+    int count = 0;
+    for (const ccMailData* p : tab == m_tab ? maillist : m_otherList) {
+        count += p->mailFlg == 0;
+    }
+    return count;
+}
+
+// Offline there's no players' mail: the mailbox as the game has it.
+bool MailList_control::HasTabs() const
+{
+    return m_tab || imoq_online_active() || !m_otherList.empty();
+}
+
+void MailList_control::SetTab(int tab)
+{
+    if (tab == m_tab) {
+        return;
+    }
+    m_tab = tab;
+    maillist.swap(m_otherList);
+    std::swap(mailNO, m_otherNO);
+    std::swap(MinMax, m_otherMin);
+    mailnumber = maillist.size();
+    ChangePhotFlg = 1;
+}
+
+// The open tab is the list's colour, the other the bar's.
+void MailList_control::DrawTabs()
+{
+    if (!HasTabs()) {
+        return;
+    }
+    for (int i = 0; i < 2; i++) {
+        const int open = i == m_tab;
+        m_tabFill->SetColor(static_cast<ulong>(open ? 0x192024 : 0x104070));
+        m_tabFill->SetAlpha(0x80);
+        m_tabFill->SetDrawPos(kPcTabLeft[i], 23);
+        m_tabFill->SetDrawSize(kPcTabRight[i] - kPcTabLeft[i], open ? 21 : 17);
+        pc_mail_tabs.Begin();
+        m_tabFill->MakePacket(0, 1);
+        pc_mail_tabs.End(i);
+    }
+    m_tabFill->SendPacket();
+    for (int i = 0; i < 2; i++) {
+        int x = kPcTabLeft[i] + 6;
+        if (TabNew(i)) {
+            mask->SetTexPos(0, 13, 1);
+            mask->SetSize(13, 10);
+            mask->SetPos(x, 27.0f);
+            mask->MakePacket(0, 1);
+            x += 17;
+        }
+        m_tabName[i]->SetColor(i == m_tab ? 4 : 7);
+        m_tabName[i]->SetPos(x, 24.0f);
+        m_tabName[i]->Disp(PC_LocGameText(kPcTabName[i]));
+    }
+}
+
+// Left and right, L1 and R1, or a click on a tab.
+void MailList_control::SelectTab()
+{
+    if (!HasTabs() || dtMenu->CheckMenuType() != -1) {
+        return;
+    }
+    int tab = -1;
+    const auto push = ccSys->pad[0].push;
+    if (PC_ListPointer(pc_mail_tabs, &tab) != 2) {
+        tab = push & (0x8000 | 0x2000) ? m_tab ^ 1 : push & 0x0004 ? 0 : push & 0x0008 ? 1 : m_tab;
+    }
+    if (tab != m_tab) {
+        ccSeOn(6);
+        SetTab(tab);
+        SetPhot();
+    }
+}
+
+// The overlay has the terms of use accepted first; OpenWriter opens the page when it answers.
+void MailList_control::AskToWrite()
+{
+    ccSeOn(4);
+    imoq_board_ask("", 1);
+}
+
+void MailList_control::OpenWriter()
+{
+    if ((MailMode != 1 && MailMode != 2) || !imoq_board_answer()) {
+        return;
+    }
+    m_writeFrom = MailMode;
+    const bool reply = MailMode == 2;
+    m_writer.Open(PcWriter::Mail, kanjiLayer, m_tabLayer, reply ? mail->from : "", reply ? mail->title : "");
+    MailMode = kPcWriting;
+}
+
+// Under a player's mail, in the bar that holds the count over the list: OK or a click answers it.
+void MailList_control::WriteReplyRow(ccMailData* mail)
+{
+    if (!PC_IsPlayerMail(mail->NO) || !imoq_board_online()) {
+        return;
+    }
+    MailnumKanji->SetColor(4);
+    MailnumKanji->SetPos(20.0f, 3.0f);
+    pc_mail_reply.Begin();
+    MailnumKanji->Disp(PC_LocGameText(kPcReply));
+    pc_mail_reply.End(0);
+    MailnumKanji->SetColor(7);
+    TimeAlphaCurDraw(4, 7, 1, 0);
+    if (dtMenu->CheckMenuType() != -1) {
+        return;
+    }
+    int row = -1;
+    if (PC_ListPointer(pc_mail_reply, &row) == 2 || (ccSys->pad[0].push & saveData->assignPADok)) {
+        AskToWrite();
+    }
 }
 
 ccMailData* MailList_control::MailList()
 {
     ccMailData* mail;
 
+    if (m_mailState != PC_PlayerMailState()) { // (one came, or the session ended)
+        ListPlayerMail();
+    }
+    SelectTab();
+    if (maillist.empty()) { // (nobody has written, and there's no session to write in)
+        kanji[0].SetPos(20.0f, 48.0f);
+        kanji[0].Disp(PC_LocGameText(kPcNoMail));
+        DrawTabs();
+        if ((ccSys->pad[0].push & saveData->assignPADcancel) && dtMenu->CheckMenuType() == -1) {
+            MailMode = 4;
+        }
+        return 0;
+    }
     MoveLine();
 
     if (ChangePhotFlg) {
@@ -581,13 +810,17 @@ ccMailData* MailList_control::MailList()
     }
 
     SetLength(MinMax);
+    DrawTabs();
 
     WriteTitle(MinMax);
 
     if (reflg == 1 && (ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
-        ccSeOn(4);
-
         mail = maillist.at(mailNO);
+        if (mail->NO == kPcNewMail) {
+            AskToWrite();
+            return 0;
+        }
+        ccSeOn(4);
 
         pushflg = 0;
         pushcnt = 0;
@@ -763,7 +996,9 @@ void MailList_control::WriteTitle(int breakRemit)
             }
             pc_mail_rows.End(counter);
 
-            if (mail->mailFlg == 0) {
+            if (mail->NO == kPcNewMail) { // (no envelope)
+            }
+            else if (mail->mailFlg == 0) {
                 mask->SetTexPos(0, 13, 1);
                 mask->SetSize(13, 10);
 
@@ -830,6 +1065,7 @@ void MailList_control::PreviewMail(ccMailData* mail)
         SetLength(PrePos, breakRemit, mail);
 
         WriteMail(PrePos, mail);
+        WriteReplyRow(mail);
 
         if ((ccSys->pad[0].push & saveData->assignPADcancel) && dtMenu->CheckMenuType() == -1) {
             preMode = 7;
@@ -868,6 +1104,9 @@ void MailList_control::PreviewMail(ccMailData* mail)
 
                 preMode = 5;
                 MailMode = 1;
+                if (PC_IsPlayerMail(mail->NO)) {
+                    ListPlayerMail(); // (with what came meanwhile)
+                }
             }
         }
         break;
@@ -1482,7 +1721,7 @@ void MailList_control::SetLength(int breakRemit)
 
     x = laysize.wid - scrsize.wid - 3.0f;
     h = scrsize.hi - Temp;
-    Len = h / static_cast<float>(mailnumber - Numremit);
+    Len = mailnumber != Numremit ? h / static_cast<float>(mailnumber - Numremit) : 0.0f;
     if (mailNO == mailnumber - 1) {
         y = 52.0f + (scrsize.hi - Temp);
     }
@@ -1726,7 +1965,15 @@ void MailList_control::InfoWindowEnd()
 
     InfoKanji->SetPos(PC_Loc(72.0f, 52.0f, 52.0f, 55.0f, 46.0f), 30.0f);
 
-    InfoKanji->Disp(STR_SEND_COMP, -1, 1.0f, 1.0f);
+    if (MailMode == kPcSent && m_writeFrom == 1) { // (a new mail, no reply: centred like the game's)
+        const char* text = PC_LocGameText(kPcMailSent);
+        const int letters = std::count_if(text, text + strlen(text), [](char c) { return (c & 0xc0) != 0x80; });
+        InfoKanji->SetPos(111 - letters * 36 / 10, 30);
+        InfoKanji->Disp(text);
+    }
+    else {
+        InfoKanji->Disp(STR_SEND_COMP, -1, 1.0f, 1.0f);
+    }
     ResWindow(0, 0);
 }
 

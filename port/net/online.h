@@ -350,9 +350,9 @@ const size_t kBbsThreadMax = 30, kBbsTitleMax = 30, kBbsBodyMax = 600;
 void post_bbs(const std::string& thread, const std::string& title, const std::string& body);
 std::vector<BbsPost> bbs_posts();
 void mark_bbs_read(int index);
-// The board asks to write in a thread ("" a new one: imoq_board_ask): once, the overlay takes it; it
-// answers when the board's own page may open (the terms accepted, a keyboard to type with).
-bool board_asked(std::string* thread);
+// The board asks to write in a thread ("" a new one), or the mailbox a mail (imoq_board_ask): once,
+// the overlay takes it; it answers when their own page may open (the terms accepted).
+bool board_asked(std::string* thread, bool* mail);
 void board_answer();
 std::vector<Mail> mailbox();
 void mark_mail_read(int index);

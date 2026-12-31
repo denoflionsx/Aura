@@ -1,7 +1,11 @@
-// Keep the real InputText active so its edits, limits, validation and IME still apply.
+// Keep the real InputText active so its edits, limits, validation and IME still apply. The game's own
+// writing page (port/game/write_page.cpp) has no InputText: its keys go to the queue the page types
+// from (ps2/text_input.h), and it shows the text itself, above the keyboard.
 #include "host/software_keyboard.h"
 
 #include "host/input.h"
+#include "include/pc_input.h"
+#include "ps2/text_input.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -48,6 +52,44 @@ struct Keyboard {
 
 Keyboard sKeyboard;
 bool sToggle;
+constexpr ImGuiID kGamePage = 0x50414745; // (Keyboard::field: the game's page)
+
+bool On_Page()
+{
+    return sKeyboard.field == kGamePage;
+}
+
+bool Page_Waits()
+{
+    return ps2::text::wanted() && ps2::text::page();
+}
+
+bool Multiline()
+{
+    return On_Page() || (GImGui->InputTextState.Flags & ImGuiInputTextFlags_Multiline);
+}
+
+void Add_Letter(char32_t letter)
+{
+    if (On_Page()) {
+        ps2::text::push(static_cast<int>(letter));
+    }
+    else {
+        ImGui::GetIO().AddInputCharacter(letter);
+    }
+}
+
+void Put_Away()
+{
+    if (sKeyboard.visible) {
+        input::Wait_For_Release();
+    }
+    const Uint32 held = sKeyboard.buttons;
+    const ImGuiID field = sKeyboard.field;
+    sKeyboard = {};
+    sKeyboard.field = field;
+    sKeyboard.buttons = held;
+}
 
 int Controls_Row()
 {
@@ -67,6 +109,12 @@ int Key_At(int row, int column)
 
 void Key_Press(ImGuiKey key)
 {
+    if (On_Page()) {
+        const int code = key == ImGuiKey_Backspace ? 8 : key == ImGuiKey_Delete ? PC_KEY_DELETE : key == ImGuiKey_LeftArrow ? PC_KEY_LEFT :
+            key == ImGuiKey_RightArrow ? PC_KEY_RIGHT : 13;
+        ps2::text::push(code);
+        return;
+    }
     ImGuiIO& input = ImGui::GetIO();
     input.AddKeyEvent(key, true);
     input.AddKeyEvent(key, false);
@@ -102,7 +150,7 @@ void Commit_Syllable()
 {
     auto& board = sKeyboard;
     if (board.initial >= 0) {
-        ImGui::GetIO().AddInputCharacter(Pending_Syllable());
+        Add_Letter(Pending_Syllable());
         board.initial = -1;
         board.syllable = 0;
     }
@@ -123,6 +171,10 @@ void Erase()
 
 void Submit()
 {
+    if (On_Page()) {
+        ps2::text::push(PC_KEY_DONE);
+        return;
+    }
     const auto& field = GImGui->InputTextState;
     const bool control = (field.Flags & ImGuiInputTextFlags_Multiline) && !(field.Flags & ImGuiInputTextFlags_CtrlEnterForNewLine);
     if (control) {
@@ -141,9 +193,16 @@ void Press_Control(Control key)
     }
     switch (key) {
     case MoveLeft: Key_Press(ImGuiKey_LeftArrow); break;
-    case Space: ImGui::GetIO().AddInputCharacter(' '); break;
+    case Space: Add_Letter(' '); break;
     case MoveRight: Key_Press(ImGuiKey_RightArrow); break;
-    case Cancel: Key_Press(ImGuiKey_Escape); break;
+    case Cancel:
+        if (On_Page()) {
+            Put_Away(); // (the page stays, for its buttons)
+        }
+        else {
+            Key_Press(ImGuiKey_Escape);
+        }
+        break;
     case Done: Submit(); break;
     default:
         constexpr Page pages[] = { Symbols, Accents, Kana, Hangul };
@@ -174,7 +233,7 @@ void Activate(int row, int index)
             }
             break;
         case 3:
-            if (GImGui->InputTextState.Flags & ImGuiInputTextFlags_Multiline) {
+            if (Multiline()) {
                 Commit_Syllable();
                 Key_Press(ImGuiKey_Enter);
             }
@@ -210,7 +269,7 @@ void Activate(int row, int index)
             return;
         }
     }
-    ImGui::GetIO().AddInputCharacter(letter);
+    Add_Letter(letter);
     board.shift = false;
 }
 
@@ -261,7 +320,7 @@ bool Bounds(float& x, float& y, float& width, float& height)
 bool Event(const SDL_Event& event)
 {
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F4 && !event.key.repeat && !(event.key.mod & SDL_KMOD_ALT) &&
-        ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) {
+        ((ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || Page_Waits())) {
         sToggle = true;
         return true;
     }
@@ -298,7 +357,9 @@ void Update(SDL_Window* window, SDL_Gamepad* controller)
     ImGuiInputTextState* field = ImGui::GetInputTextState(GImGui->ActiveId);
     const bool toggle = sToggle;
     sToggle = false;
-    if (!field || (field->Flags & ImGuiInputTextFlags_ReadOnly)) {
+    const int asked = ps2::text::take_keyboard();
+    const bool page = !field && Page_Waits();
+    if (!page && (!field || (field->Flags & ImGuiInputTextFlags_ReadOnly))) {
         if (board.visible) {
             input::Wait_For_Release();
         }
@@ -310,15 +371,24 @@ void Update(SDL_Window* window, SDL_Gamepad* controller)
     }
     const Uint32 held = Buttons(controller);
     const Uint32 pressed = held & ~board.buttons;
-    const bool fresh = field->ID != board.field;
+    const ImGuiID id = page ? kGamePage : field->ID;
+    const ImGuiInputTextFlags flags = page ? ImGuiInputTextFlags_Multiline : field->Flags;
+    const bool fresh = id != board.field;
     if (fresh) {
         board = {};
-        board.field = field->ID;
+        board.field = id;
+    }
+    if (page && asked == 0) {
+        Put_Away();
+        if (SDL_ScreenKeyboardShown(window)) {
+            SDL_StopTextInput(window);
+        }
+        return;
     }
     board.buttons = held;
     const bool summon = !board.visible && (pressed & (1u << SDL_GAMEPAD_BUTTON_START));
     const ImGuiIO& io = ImGui::GetIO();
-    const bool automatic = fresh && (input::last_device() == "pad" || io.MouseDrawCursor || io.MouseSource == ImGuiMouseSource_TouchScreen || !SDL_HasKeyboard()
+    const bool automatic = (page ? asked == 1 && !board.visible && !SDL_ScreenKeyboardShown(window) : fresh) && (input::last_device() == "pad" || io.MouseDrawCursor || io.MouseSource == ImGuiMouseSource_TouchScreen || !SDL_HasKeyboard()
         || SDL_GetHintBoolean(SDL_HINT_ENABLE_STEAM_SCREEN_KEYBOARD, false) || SDL_ScreenKeyboardShown(window));
     if (toggle || summon || automatic) {
         const bool showing = SDL_ScreenKeyboardShown(window);
@@ -331,8 +401,8 @@ void Update(SDL_Window* window, SDL_Gamepad* controller)
         }
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, board.host ? "1" : "0");
         SDL_PropertiesID properties = SDL_CreateProperties();
-        SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, (field->Flags & ImGuiInputTextFlags_Multiline) != 0);
-        if (field->Flags & ImGuiInputTextFlags_Password) {
+        SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, (flags & ImGuiInputTextFlags_Multiline) != 0);
+        if (flags & ImGuiInputTextFlags_Password) {
             SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER, SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN);
         }
         const bool started = SDL_StartTextInputWithProperties(window, properties);
@@ -397,7 +467,8 @@ void Draw()
     if (field && board.field != field->ID && !(field->Flags & ImGuiInputTextFlags_ReadOnly)) {
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
     }
-    if (!board.visible || !field || board.field != field->ID) {
+    const bool page = !field && On_Page() && Page_Waits();
+    if (!board.visible || (!page && (!field || board.field != field->ID))) {
         return;
     }
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
@@ -407,7 +478,8 @@ void Draw()
     const float height = unit * 0.73f;
     const float left = (screen.x - unit * kColumns) * 0.5f;
     const float top = screen.y - height * (controls_row + 1.45f);
-    board.panel = { left - unit * 0.18f, top - height * 1.26f, screen.x - left + unit * 0.18f, top + height * (controls_row + 1.18f) };
+    // (over the page, which shows the text itself, a line only for a syllable being put together)
+    board.panel = { left - unit * 0.18f, top - height * (page && board.page != Hangul ? 0.18f : 1.26f), screen.x - left + unit * 0.18f, top + height * (controls_row + 1.18f) };
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const float corner = unit * 0.11f;
     const auto outline = IM_COL32(113, 220, 242, 213);
@@ -416,7 +488,14 @@ void Draw()
     ImFont* font = ImGui::GetFont();
     const float size = unit * 0.38f;
     const float line = top - height * 0.87f;
-    if (!(field->Flags & ImGuiInputTextFlags_Password) && field->TextA.Data) {
+    if (page) {
+        if (board.initial >= 0) {
+            char pending[5] = {};
+            ImTextCharToUtf8(pending, Pending_Syllable());
+            draw->AddText(font, size, { left + corner, line }, outline, pending);
+        }
+    }
+    else if (!(field->Flags & ImGuiInputTextFlags_Password) && field->TextA.Data) {
         const char* cursor = field->TextA.Data + field->GetCursorPos();
         const char* text = cursor;
         const char* end = field->TextA.Data + field->TextLen;
@@ -453,7 +532,7 @@ void Draw()
         board.page == Symbols ? "ABC" : "#+=", board.page == Accents ? "ABC" : "é", board.page == Kana ? "ABC" : "あ", board.page == Hangul ? "ABC" : "한",
         "<", "Space", ">", "Esc", "Done"
     };
-    const char* mode = field->Flags & ImGuiInputTextFlags_Multiline ? "Enter" : SDL_HasScreenKeyboardSupport() ? "System" : "Hide";
+    const char* mode = Multiline() ? "Enter" : SDL_HasScreenKeyboardSupport() ? "System" : "Hide";
     const char* ends[] = { "<-", "Del", Modifier_Label(), mode, board.katakana ? "あ" : "ア" };
     int clicked = -1;
     for (int row = 0; row <= controls_row; ++row) {

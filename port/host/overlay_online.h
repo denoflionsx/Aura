@@ -31,7 +31,7 @@ void draw_mail();
 void open_bbs();
 void close_bbs();
 void draw_bbs();
-void board_request_update(); // the board asks to write a post: the terms first, then its own page or this window
+void board_request_update(); // the board or the mailbox asks to write: the terms first, then its own page
 void draw_loot(const std::vector<online::LootOffer>& offers);
 // The loot window from the pad (and the keys the controls put on it). While it has a roll to choose
 // in, R3 (a button the game never reads) gives it the D-pad, OK and Cancel: the D-pad picks, OK

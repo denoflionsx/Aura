@@ -632,5 +632,17 @@
   "world.works_once_for": "Un uso, durante",
   "world.your_link_code": "Tu código",
   "world.your_other_device_shows_a_code": "El otro dispositivo da un código",
-  "world.yours_if_theres_room_for_them": "a los tuyos, si hay sitio."
+  "world.yours_if_theres_room_for_them": "a los tuyos, si hay sitio.",
+  "mail.new": "Correo nuevo",
+  "mail.none": "No hay mensajes.",
+  "mail.to": "Para",
+  "mail.title": "Título",
+  "mail.send": "Enviar",
+  "mail.nobody": "No hay otros jugadores.",
+  "mail.no_match": "Ningún jugador con ese nombre.",
+  "mail.away": "No se puede contactar con {0}.",
+  "mail.missing": "Faltan jugador, título o mensaje.",
+  "mail.write_hint": "Ctrl+Intro: enviar  Esc: volver",
+  "bbs.write_pad_hint": "L1 / R1: campo siguiente",
+  "mail.sent": "Correo enviado."
 }

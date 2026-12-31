@@ -1,32 +1,35 @@
 // Mail from other players (docs/online.md, milestone 6), in the desktop's own mailbox.
 //
-// Mail written in the overlay (F6) reaches the other player's game, which keeps it in
-// imoq_mail.txt (port/net/online.cpp). The mailbox (mailer.cpp: MailList_control::AddMailList)
-// lists it after the game's own as entries of the same kind as the mail table's: the title, the
+// Mail written in the mailbox (write_page.cpp) or the overlay (F6) reaches the other player's game,
+// which keeps it in imoq_mail.txt (port/net/online.cpp). The mailbox (mailer.cpp: MailList_control::AddMailList)
+// lists it on its Players tab as entries of the same kind as the mail table's: the title, the
 // sender, the sender's photo (their body's: the mail table's photo numbers are the cast's ids),
 // and the text as the table writes it (an empty first line, then lines of up to 32 characters).
-// Such mail can't be replied to. Nothing of it goes in the save: its read mark is kept in
+// It has none of the table's replies: Reply opens the writing page. Nothing of it goes in the save: its read mark is kept in
 // imoq_mail.txt, and its mail numbers (from kFirst, far past any the save's mail list holds) live
 // only while the mailbox is open, so later games of the series sharing the save keep all its mail.
 #include "portability.h"
 #include "source/mailtbl.h"
 #include "string.h"
 #include "stdio.h"
+#include "pc_board.h"
 #include "pc_language.h"
+#include "pc_loc.h"
+#include "pc_mail.h"
 #include "../net/presence.h"
 
 namespace {
 
 const int kFirst = 0x40000000; // the mail number of the first player mail
 const int kMax = 32;     // the newest shown
-const int kWidth = 32;   // characters a mailbox line holds
-const int kLines = 40;
+
+const PC_LocText kNewMail = TRGN("mail.new", "New mail");
 
 struct PlayerMail {
     ccMailData data;
     char title[32];
     char from[32];
-    char text[512 + kLines + 2]; // (the body, each line ended, after an empty one)
+    char text[512 + kPcMailLines + 2]; // (the body, each line ended, after an empty one)
 };
 PlayerMail g_mail[kMax];
 
@@ -34,36 +37,18 @@ PlayerMail g_mail[kMax];
 // long lines wrapped at a space where there is one. Returns the line count.
 int lay_out(const char* body, char* out)
 {
-    int lines = 1;
+    int start[kPcMailLines], length[kPcMailLines];
+    const int lines = PC_TextLines(body, kPcMailWidth, start, length, kPcMailLines);
     char* o = out;
     *o++ = 0; // the empty first line
-    const char* p = body;
-    while (*p && lines < kLines) {
-        const char* end = strchr(p, '\n');
-        int len = end ? (int)(end - p) : (int)strlen(p);
-        while (len >= 0 && lines < kLines) {
-            int take = PC_LineBytes(p, len, kWidth);
-            for (int k = 0; k < take; k++) {
-                *o++ = p[k] == '#' ? '-' : p[k]; // # starts the game's colour codes
-            }
-            *o++ = 0;
-            lines++;
-            p += take;
-            len -= take;
-            if (len > 0 && *p == ' ') {
-                p++;
-                len--;
-            }
-            if (len <= 0) {
-                break;
-            }
+    for (int i = 0; i < lines; i++) {
+        for (int k = 0; k < length[i]; k++) {
+            const char c = body[start[i] + k];
+            *o++ = c == '#' ? '-' : c; // # starts the game's colour codes
         }
-        if (!end) {
-            break;
-        }
-        p = end + 1;
+        *o++ = 0;
     }
-    return lines;
+    return lines + 1;
 }
 
 } // namespace
@@ -85,7 +70,7 @@ ccMailData* PC_PlayerMail(int k)
     }
     memset(&m.data, 0, sizeof m.data);
     m.data.NO = kFirst + index;
-    m.data.reFlg = 0;            // no replies
+    m.data.reFlg = 0;            // none of the table's replies
     m.data.mailFlg = read ? 1 : 0;
     m.data.title = m.title;
     m.data.from = m.from;
@@ -103,4 +88,33 @@ int PC_PlayerMailRead(int no)
     }
     imoq_mail_read(no - kFirst);
     return 1;
+}
+
+bool PC_IsPlayerMail(int no)
+{
+    return no >= kFirst;
+}
+
+int PC_PlayerMailState()
+{
+    return (imoq_online_active() ? imoq_mail_count() * 2 : 0) + (imoq_board_online() ? 1 : 0);
+}
+
+// The Players tab's first row, or 0 while nobody could be written to.
+ccMailData* PC_NewMailRow()
+{
+    static ccMailData row;
+    static char none[1];
+    if (!imoq_board_online()) {
+        return 0;
+    }
+    memset(&row, 0, sizeof row);
+    row.NO = kPcNewMail;
+    row.mailFlg = 1;
+    row.title = none;
+    row.from = PC_LocGameText(kNewMail);
+    const int face = imoq_mail_face();
+    row.fromNO = face >= 0 && face < 18 ? face : 18;
+    row.sentence = none;
+    return &row;
 }

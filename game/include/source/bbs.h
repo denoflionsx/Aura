@@ -5,7 +5,7 @@
 #include "system/libccs2.h"
 #include "system/font.h"
 #include "system/sprite.h"
-#include "pc_board.h"
+#include "pc_write.h"
 
 class ccBltData;
 class ccLayer;
@@ -160,9 +160,9 @@ public:
     ccLayer* m_tabLayer;
     ccSprite* m_tabFill;
     ccKanji* m_tabName[2];
-    // Writing a post (port/game/board_write.cpp): the page, what it was opened from (0 the threads,
+    // Writing a post (port/game/write_page.cpp): the page, what it was opened from (0 the threads,
     // 1 a thread), and whether the board's posts are being typed out as the story's
-    PcBoardWriter m_writer;
+    PcWriter m_writer;
     int m_writeFrom;
     int m_writeFast;
 

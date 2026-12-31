@@ -22,6 +22,9 @@
 #include "include/pc_language.h"
 #include "ps2/ps2_log.h"
 
+#ifdef __ANDROID__
+#include "android/android.h"
+#endif
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -1457,8 +1460,14 @@ void update()
             g_text_mode = want;
             ps2_log("[input] typing into the game's name entry: %s", want ? "on (the keyboard types; Return confirms)" : "off");
         }
+#ifdef __ANDROID__
+        if (ps2::text::take_moved() && want) {
+            android_new_text();
+        }
+#endif
         SDL_Window* window = want ? SDL_GetKeyboardFocus() : nullptr;
-        ps2::text::set_covered(window && SDL_ScreenKeyboardShown(window));
+        ps2::text::set_covered(want && (SoftwareKeyboard::Active() || (window && SDL_ScreenKeyboardShown(window))));
+        ps2::text::set_pad(touch::visible() ? 2 : last_device() == "pad" ? 1 : 0);
     }
     const bool* keys = SDL_GetKeyboardState(nullptr);
     SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(nullptr, nullptr);
