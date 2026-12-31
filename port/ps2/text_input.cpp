@@ -12,6 +12,7 @@ namespace ps2::text {
 
 namespace {
 std::atomic<long long> g_asked { -1000000 }; // when it was last asked for (ms)
+std::atomic<long long> g_page_asked { -1000000 }; // ... for a page of text
 std::atomic<bool> g_covered { false };
 std::mutex g_mutex;
 std::deque<int> g_queue;
@@ -27,10 +28,15 @@ bool wanted()
     return now_ms() - g_asked.load(std::memory_order_relaxed) < 250;
 }
 
+bool page()
+{
+    return now_ms() - g_page_asked.load(std::memory_order_relaxed) < 250;
+}
+
 void push(int c)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_queue.size() < 64) {
+    if (g_queue.size() < (page() ? 1024u : 64u)) {
         g_queue.push_back(c);
     }
 }
@@ -68,6 +74,12 @@ extern "C" void imoq_text_want(void)
             }
         }
     }
+}
+
+extern "C" void imoq_text_want_page(void)
+{
+    ps2::text::g_page_asked.store(ps2::text::now_ms(), std::memory_order_relaxed);
+    imoq_text_want();
 }
 
 extern "C" int imoq_text_take(void)

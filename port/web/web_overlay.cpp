@@ -19,6 +19,7 @@
 #include "ps2/auto_attack.h"
 #include "ps2/ps2_log.h"
 #include "ps2/text_input.h"
+#include "include/pc_input.h"
 #include "ps2/ui_state_host.h"
 #include "render/scene_capture.h"
 #include "web/wgpu_renderer.h"
@@ -369,7 +370,17 @@ void key(int sc, int mods, bool down, bool repeat)
         // The game's name entry (as input.cpp): its keys, when no text box has them.
         if (ps2::text::wanted() && !io.WantTextInput) {
             if (sc == SDL_SCANCODE_BACKSPACE) ps2::text::push(8);
-            if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) ps2::text::push(13);
+            const bool page = ps2::text::page();
+            if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) ps2::text::push(page && (mods & SDL_KMOD_CTRL) ? PC_KEY_SEND : 13);
+            if (page) { // (the board's: input.cpp's page_key)
+                if (sc == SDL_SCANCODE_LEFT) ps2::text::push(PC_KEY_LEFT);
+                if (sc == SDL_SCANCODE_RIGHT) ps2::text::push(PC_KEY_RIGHT);
+                if (sc == SDL_SCANCODE_UP) ps2::text::push(PC_KEY_UP);
+                if (sc == SDL_SCANCODE_DOWN) ps2::text::push(PC_KEY_DOWN);
+                if (sc == SDL_SCANCODE_HOME) ps2::text::push(PC_KEY_HOME);
+                if (sc == SDL_SCANCODE_END) ps2::text::push(PC_KEY_END);
+                if (sc == SDL_SCANCODE_DELETE) ps2::text::push(PC_KEY_DELETE);
+            }
             if (sc == SDL_SCANCODE_ESCAPE) ps2::text::push(27);
             if (sc == SDL_SCANCODE_TAB) ps2::text::push((mods & SDL_KMOD_SHIFT) ? 11 : 9);
         }
@@ -393,7 +404,7 @@ void text(uint32_t cp)
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) {
         io.AddInputCharacter(cp);
-    } else if (ps2::text::wanted() && cp >= 32 && cp < 127) {
+    } else if (ps2::text::wanted() && cp >= 32 && (cp < 127 || ps2::text::page())) {
         ps2::text::push(static_cast<int>(cp)); // (the game takes what its own grids have)
     }
 }
@@ -505,6 +516,7 @@ void frame(uint32_t canvas_w, uint32_t canvas_h, float pixel_ratio)
     bool loot = !loot_offers.empty();
     bool toasts = host::overlay::pickup_toasts_update();
     bool connection = ou::connection_notice_update();
+    ou::board_request_update();
     bool auto_marker = host::overlay::auto_attack_marker_wanted();
     bool online_windows = ou::g_online_visible || ou::g_look_visible || ou::g_mail_visible || ou::g_bbs_visible || ou::terms_asking() || ou::report_asking();
     ImGuiIO& io = ImGui::GetIO();

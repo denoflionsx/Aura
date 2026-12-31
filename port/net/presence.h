@@ -239,6 +239,11 @@ void imoq_mail_read(int i);
 int imoq_bbs_count(void);
 int imoq_bbs_get(int i, char* thread, int thsize, char* title, int tsize, char* author, int asize, char* body, int bsize, int* read);
 void imoq_bbs_read(int i);
+void imoq_bbs_post(const char* thread, const char* title, const char* body);
+/* The board's page for writing: asked for (thread: "" a new one, 0 takes it back), then 1 once it may open. */
+void imoq_board_ask(const char* thread);
+int imoq_board_answer(void);
+int imoq_board_online(void); /* connected: a post would reach the others */
 int imoq_self_id(void);
 void imoq_loot_start(int id, int item, const float* pos, const char* name, const int* players, int n);
 void imoq_loot_request(int id, int item, const float* pos, const char* name);

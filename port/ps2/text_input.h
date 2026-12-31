@@ -8,6 +8,7 @@
 namespace ps2::text {
 
 bool wanted();     // asked for in the last quarter second
+bool page();       // ... for a page of text: every letter, and the keys that move in it (pc_input.h)
 void push(int c);  // the host: a typed character
 void clear();
 void set_covered(bool covered); // the host: a screen keyboard (a phone's) lies over the lower half

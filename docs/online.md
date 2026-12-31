@@ -371,6 +371,13 @@ once they're back in a town (they join again), as a change of body does.
    *The board's tabs* (`game/src/source/bbs.cpp`): Story lists the game's threads, Players the
    players' ones and the changelog. Left/Right, L1/R1 or a click change tabs, each keeps its
    place, and NEW on a tab says it has an unread post. A post the story writes opens on Story.
+   *Writing on the board* (`port/game/board_write.cpp`, `port/include/pc_board.h`): New thread, the
+   Players tab's first row, and Reply, a thread's last, open a page with a title and the text,
+   wrapped as the board shows it (`PC_BoardLines`, which lays the posts out too). A new thread is
+   named by its first post's title. Tab, the arrows, the pad and the mouse move between the fields;
+   Ctrl+Enter posts; what's left unposted stays until the game closes, a draft a thread. The post
+   is typed out as the story's are, faster. The terms of use come first (`board_request_update`),
+   and a player on a controller or a phone gets the F8 window, which has a screen keyboard.
    *The changelog on the board* (`port/ps2/changelog.cpp`): `docs/changelog.md` is built in and
    shown first among the players' threads, online or not, as "Aura changelog": a post per
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with

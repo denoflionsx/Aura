@@ -4472,6 +4472,30 @@ void post_bbs(const std::string& thread, const std::string& title, const std::st
     ps2_log("[bbs] posted in %s: %s", p.thread.c_str(), p.title.c_str());
 }
 
+namespace {
+std::string g_board_thread;
+int g_board_state = 0; // 0 nothing, 1 asked, 2 taken by the overlay, 3 the board's page may open
+} // namespace
+
+bool board_asked(std::string* thread)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_board_state != 1) {
+        return false;
+    }
+    g_board_state = 2;
+    *thread = g_board_thread;
+    return true;
+}
+
+void board_answer()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_board_state == 2) {
+        g_board_state = 3;
+    }
+}
+
 std::vector<BbsPost> bbs_posts()
 {
     ps2::HostAllocScope host;
@@ -5336,6 +5360,36 @@ extern "C" int imoq_bbs_get(int i, char* thread, int thsize, char* title, int ts
 extern "C" void imoq_bbs_read(int i)
 {
     online::mark_bbs_read(i);
+}
+
+extern "C" void imoq_bbs_post(const char* thread, const char* title, const char* body)
+{
+    online::post_bbs(thread, title, body);
+}
+
+extern "C" void imoq_board_ask(const char* thread)
+{
+    ps2::HostAllocScope host;
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    online::g_board_thread = thread ? thread : "";
+    online::g_board_state = thread ? 1 : 0;
+}
+
+// A post reaches somebody: the session is still there after its server has gone.
+extern "C" int imoq_board_online(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    return online::g_session && online::g_failed.empty() && online::g_session->connected();
+}
+
+extern "C" int imoq_board_answer(void)
+{
+    std::lock_guard<std::mutex> lock(online::g_mutex);
+    if (online::g_board_state != 3) {
+        return 0;
+    }
+    online::g_board_state = 0;
+    return 1;
 }
 
 extern "C" int imoq_self_id(void)

@@ -18,6 +18,8 @@
 #include "ps2/ps2.h"
 #include "ps2/pointer.h"
 #include "ps2/text_input.h"
+#include "include/pc_input.h"
+#include "include/pc_language.h"
 #include "ps2/ps2_log.h"
 
 #include <imgui.h>
@@ -812,6 +814,47 @@ const char* g_last_device = ""; // (last_device: the kind of input used last)
 const char* sLastAction = "";
 const char* sLastKeyDevice = nullptr;
 
+// A page of text (ps2/text_input.h): letters by code point, line ends as 10.
+static void type_text(const char* text)
+{
+    while (*text) {
+        const int bytes = PC_Utf8Length(text);
+        const int c = bytes ? static_cast<int>(PC_Codepoint(text, bytes)) : static_cast<unsigned char>(*text);
+        if (c == '\n' || c >= 32) {
+            ps2::text::push(c);
+        }
+        text += bytes ? bytes : 1;
+    }
+}
+
+// ... and the keys that move in it; false for the others.
+static bool page_key(const SDL_KeyboardEvent& key)
+{
+    static const std::pair<SDL_Scancode, int> kKeys[] = { { SDL_SCANCODE_LEFT, PC_KEY_LEFT }, { SDL_SCANCODE_RIGHT, PC_KEY_RIGHT }, { SDL_SCANCODE_UP, PC_KEY_UP },
+        { SDL_SCANCODE_DOWN, PC_KEY_DOWN }, { SDL_SCANCODE_HOME, PC_KEY_HOME }, { SDL_SCANCODE_END, PC_KEY_END }, { SDL_SCANCODE_DELETE, PC_KEY_DELETE } };
+    const bool ctrl = (key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+    if (ctrl && key.key == SDLK_V) {
+        if (char* text = SDL_GetClipboardText()) {
+            type_text(text);
+            SDL_free(text);
+        }
+        return true;
+    }
+    if (ctrl && (key.scancode == SDL_SCANCODE_RETURN || key.scancode == SDL_SCANCODE_KP_ENTER)) {
+        if (!key.repeat) {
+            ps2::text::push(PC_KEY_SEND);
+        }
+        return true;
+    }
+    for (const auto& [code, c] : kKeys) {
+        if (key.scancode == code) {
+            ps2::text::push(c);
+            return true;
+        }
+    }
+    return false;
+}
+
 void event(const SDL_Event& e)
 {
     switch (e.type) {
@@ -907,7 +950,10 @@ void event(const SDL_Event& e)
         }
         return;
     case SDL_EVENT_TEXT_INPUT:
-        if (g_text_mode && e.text.text) {
+        if (g_text_mode && e.text.text && ps2::text::page()) {
+            type_text(e.text.text);
+        }
+        else if (g_text_mode && e.text.text) {
             for (const char* c = e.text.text; *c; c++) {
                 if (*c > 0x20 && *c < 0x7f) {
                     ps2::text::push(*c); // (the game takes what its own grids have)
@@ -918,6 +964,9 @@ void event(const SDL_Event& e)
     case SDL_EVENT_KEY_DOWN:
         if (g_text_mode && e.key.scancode == SDL_SCANCODE_BACKSPACE) {
             ps2::text::push(8);
+            return;
+        }
+        if (g_text_mode && ps2::text::page() && page_key(e.key)) {
             return;
         }
         if (g_text_mode && !e.key.repeat && (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)) {

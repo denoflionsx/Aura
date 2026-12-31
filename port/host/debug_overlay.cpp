@@ -2968,6 +2968,7 @@ void frame()
     bool loot = !loot_offers.empty();
     bool toasts = pickup_toasts_update();
     bool connection = connection_notice_update();
+    board_request_update();
     bool friend_join = join_notice_update();
     const bool server_mods = server_mods_update();
     const bool link = mod_link_update();

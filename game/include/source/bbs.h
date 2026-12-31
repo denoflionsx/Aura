@@ -5,6 +5,7 @@
 #include "system/libccs2.h"
 #include "system/font.h"
 #include "system/sprite.h"
+#include "pc_board.h"
 
 class ccBltData;
 class ccLayer;
@@ -159,6 +160,11 @@ public:
     ccLayer* m_tabLayer;
     ccSprite* m_tabFill;
     ccKanji* m_tabName[2];
+    // Writing a post (port/game/board_write.cpp): the page, what it was opened from (0 the threads,
+    // 1 a thread), and whether the board's posts are being typed out as the story's
+    PcBoardWriter m_writer;
+    int m_writeFrom;
+    int m_writeFast;
 
     ccThBBSCtrl();
     ~ccThBBSCtrl();
@@ -179,6 +185,10 @@ public:
     void SetTab(int tab);
     void DrawTabs();
     void SelectTab();
+    int NewThreadRow(); // the players' tab's first row, one before its threads; none: -2
+    void AskToWrite(int from);
+    void DrawComposePage();
+    void ShowPosted();
     void InitMessagePage();
     void DrawMessagePage();
     void SelectMessage();

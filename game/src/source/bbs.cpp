@@ -17,6 +17,9 @@ ccBBSThreadList* PC_PlayerThread(int k);    // port/game/net_bbs.cpp: players' t
 int PC_BbsFlag(int th, int msg);            // ... a post's mark (players' kept there, the game's in the save)
 void PC_SetBbsFlag(int th, int msg, int v);
 int PC_BbsNew();                            // ... a player's post is new
+extern "C" int imoq_board_online(void);      // port/net/presence.h
+extern "C" void imoq_board_ask(const char* thread);
+extern "C" int imoq_board_answer(void);
 static const int kPcFirstPlayerThread = 0x40000000; // players' threads are numbered from here (net_bbs.cpp)
 
 #include "pc_input.h"
@@ -29,6 +32,8 @@ static const int kPcTabRight = 466;
 static const int kPcTabTop = 38;
 static const int kPcTabBottom = 57;
 static PcHitItems<2> pc_tabs;
+static const PC_LocText kPcNewThread = TRGN("bbs.new_thread", "New thread");
+static const PC_LocText kPcReply = TRGN("bbs.reply", "Reply");
 
 // The board with the mouse: the thread (or message) under the pointer is the cursor, a click opens
 // it, the right button is Cancel (DrawBBS); the wheel steps through lists and scrolls a message
@@ -108,6 +113,7 @@ static inline void BlinkMark(ccScrollMark* m, float y)
 ccThBBSCtrl::ccThBBSCtrl()
 {
     m_tab = m_storyNum = 0;
+    m_writeFrom = m_writeFast = 0;
     m_tabFill = 0;
     m_tabLayer = 0;
     m_tabName[0] = m_tabName[1] = 0;
@@ -186,6 +192,8 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
     m_tabIndex[0] = m_tabStart[0] = 0;
     m_tabIndex[1] = m_tabStart[1] = m_storyNum;
     m_ThreadPage.index = m_ThreadPage.startLine = TabFirst();
+    m_writeFast = 0;
+    imoq_board_ask(0);
 
     InitWritingMsgPage();
 
@@ -215,6 +223,8 @@ void ccThBBSCtrl::Release()
         m_thNum = 0;
         m_storyNum = 0;
 
+        m_writer.Close();
+        imoq_board_ask(0);
         delete m_tabFill;
         m_tabFill = 0;
         delete m_tabLayer;
@@ -307,7 +317,15 @@ void ccThBBSCtrl::DrawBBS()
     if (dtMenu->CheckMenuType() == -1) {
         PC_BackToCancel(saveData->assignPADcancel);
     }
+    if (m_iDrawState < 2 && imoq_board_answer()) {
+        const int thread = m_writeFrom && m_iDrawState == 1;
+        m_writer.Open(m_lpLayer, m_tabLayer, thread ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "");
+        m_iDrawState = 4;
+    }
     switch (m_iDrawState) {
+    case 4:
+        DrawComposePage();
+        break;
     case 0:
         DrawThreadPage();
         break;
@@ -482,7 +500,7 @@ void ccThBBSCtrl::DrawWritingMsgPage()
     }
 
     frameCnt += PC_IsFixedTick();
-    if (frameCnt > 5) {
+    if (frameCnt > (m_writeFast ? 1 : 5)) {
         strCnt++;
         frameCnt = 0;
     }
@@ -518,6 +536,7 @@ void ccThBBSCtrl::DrawWritingMsgPage()
 
 void ccThBBSCtrl::ExitWritingMsgPage()
 {
+    m_writeFast = 0;
     int index;
     ccBBSThreadObj* pth = nullptr;
     ccBBSMsgObj* pmsg;
@@ -646,6 +665,71 @@ void ccThBBSCtrl::SelectTab()
     }
 }
 
+int ccThBBSCtrl::NewThreadRow()
+{
+    return m_tab && imoq_board_online() ? m_storyNum - 1 : -2;
+}
+
+// The overlay has the terms of use accepted first; DrawBBS opens the page when it answers.
+void ccThBBSCtrl::AskToWrite(int from)
+{
+    ccSeOn(4);
+    m_writeFrom = from;
+    imoq_board_ask(from ? m_ThreadTbl[m_ThreadPage.index]->m_thList->title : "");
+}
+
+void ccThBBSCtrl::DrawComposePage()
+{
+    m_MsgPage.m_Anm.Draw();
+    const PcBoardWriter::Result result = m_writer.Update(dtMenu->CheckMenuType() == -1);
+    m_writer.Draw();
+    m_MsgPage.m_sbLow.SetRange(0, std::max(m_writer.Lines(), PcBoardWriter::kRows));
+    m_MsgPage.m_sbLow.SetPos(m_writer.First());
+    m_maskBbs->SetTexPos(16, 16, 1);
+    m_maskBbs->SetTexelSize(8, 5);
+    SetScaleI(m_maskBbs, 5.0f, m_MsgPage.m_sbLow.m_bLength);
+    m_maskBbs->SetDrawPos(472.0f, m_MsgPage.m_sbLow.m_bPos + 225);
+    m_maskBbs->MakePacket(0, 1);
+    if (result == PcBoardWriter::Left) {
+        m_writer.Close();
+        m_iDrawState = m_writeFrom;
+    }
+    else if (result == PcBoardWriter::Posted) {
+        ShowPosted();
+    }
+}
+
+// The post, typed out as the story's are, then its thread with the post picked.
+void ccThBBSCtrl::ShowPosted()
+{
+    int thread;
+    int post;
+    _CreateReadTable();
+    const bool listed = PC_BoardNewest(m_writer.Thread(), &thread, &post);
+    m_writer.Close();
+    m_MsgPage.thStart = m_MsgPage.thExtra = m_MsgPage.index = m_MsgPage.iDrawState = m_MsgPage.msgStart = m_MsgPage.msgLast = 0;
+    ccBBSThreadObj* pth = listed ? FindThread(this, thread) : 0;
+    ccBBSMsgObj* pmsg = pth ? FindMsg(pth, post) : 0;
+    if (!pmsg) {
+        m_ThreadPage.index = m_ThreadPage.startLine = TabFirst();
+        InitThreadPage();
+        return;
+    }
+    m_WriteMsgPage.thObj = pth;
+    m_WriteMsgPage.msgObj = pmsg;
+    m_WriteMsgPage.thIndex = thread;
+    m_WriteMsgPage.msgIndex = post;
+    m_WriteMsgPage.frameCnt = 0;
+    m_WriteMsgPage.lineIndex = 3;
+    m_WriteMsgPage.strCnt = 0;
+    m_WriteMsgPage.noColLength = pmsg->GetLineLengthNoColor(0);
+    m_WriteMsgPage.bDrawEnd = 0;
+    m_WriteMsgPage.startLine = 0;
+    m_WriteMsgPage.bWrite = 0;
+    m_writeFast = 1;
+    m_iDrawState = 2;
+}
+
 void ccThBBSCtrl::DrawThreadPage()
 {
     int i;
@@ -658,7 +742,14 @@ void ccThBBSCtrl::DrawThreadPage()
     SelectTab();
     DrawTabs();
 
-    const int tabFirst = TabFirst();
+    const int newRow = NewThreadRow();
+    const int tabFirst = newRow != -2 ? newRow : TabFirst();
+    if (m_ThreadPage.index < tabFirst) {
+        m_ThreadPage.index = tabFirst; // (the session ended on New thread)
+    }
+    if (m_ThreadPage.startLine < tabFirst || (m_ThreadPage.startLine == TabFirst() && m_ThreadPage.index < tabFirst + 18)) {
+        m_ThreadPage.startLine = tabFirst;
+    }
     const int tabEnd = TabEnd();
     if (tabFirst == tabEnd) {
         kanjiTmp = m_ThreadPage.m_kanjiTbl[0];
@@ -691,7 +782,7 @@ void ccThBBSCtrl::DrawThreadPage()
     m_ThreadPage.m_kanjiTbl[m_ThreadPage.index - startLine]->SetColor(4);
 
     for (i = startLine; i < maxLine; i++, y += 18) {
-        if (m_ThreadTbl[i]->BbsCheck() == 1) {
+        if (i != newRow && m_ThreadTbl[i]->BbsCheck() == 1) {
             m_maskBbs->SetTexPos(0, 0, 1);
             m_maskBbs->SetSize(32, 16);
             SetPosFI(m_maskBbs, 50.0f, y);
@@ -701,7 +792,7 @@ void ccThBBSCtrl::DrawThreadPage()
         kanjiTmp = m_ThreadPage.m_kanjiTbl[i - startLine];
         kanjiTmp->SetDrawPos(100.0f, y);
         pc_thread_rows.Begin();
-        kanjiTmp->Disp(m_ThreadTbl[i]->m_thList->title, -1, 1.0f, 1.0f);
+        kanjiTmp->Disp(i == newRow ? PC_LocGameText(kPcNewThread) : m_ThreadTbl[i]->m_thList->title, -1, 1.0f, 1.0f);
         pc_thread_rows.End(i - startLine);
         kanjiTmp->SetColor(7);
     }
@@ -724,6 +815,10 @@ void ccThBBSCtrl::DrawThreadPage()
         PC_BoardPick(r ? row : -1, r == 2, &m_ThreadPage.index, m_ThreadPage.startLine, tabEnd);
     }
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
+        if (m_ThreadPage.index == newRow) {
+            AskToWrite(0);
+            return;
+        }
         ccSeOn(4);
         InitMessagePage();
         return;
@@ -778,6 +873,11 @@ void ccThBBSCtrl::DrawMessagePage()
 
     pth = m_ThreadTbl[m_ThreadPage.index];
 
+    const int rows = pth->m_maxVisibles + (imoq_board_online() && PC_BoardTakesReplies(pth->GetLogicalIndex())); // (Reply, the last)
+    if (m_MsgPage.index >= rows && rows) {
+        m_MsgPage.index = rows - 1;
+    }
+
     if (!pth->m_maxVisibles) {
         m_MsgPage.m_kNoMsg.SetDrawPos(151, 100);
         m_MsgPage.m_kNoMsg
@@ -797,7 +897,7 @@ void ccThBBSCtrl::DrawMessagePage()
         sbPos = m_MsgPage.thStart + 1;
     }
 
-    m_MsgPage.m_sbHigh.SetRange(0, pth->m_maxVisibles + 1);
+    m_MsgPage.m_sbHigh.SetRange(0, rows + 1);
     m_MsgPage.m_sbHigh.SetPos(sbPos);
     m_maskBbs->SetTexPos(16, 16, 1);
     m_maskBbs->SetTexelSize(8, 5);
@@ -822,8 +922,8 @@ void ccThBBSCtrl::DrawMessagePage()
     m_MsgPage.thExtra = extraLines;
 
     maxLine = extraLines + (startLine + 6);
-    if (pth->m_maxVisibles < maxLine) {
-        maxLine = pth->m_maxVisibles;
+    if (rows < maxLine) {
+        maxLine = rows;
     }
 
     if (!extraLines) {
@@ -860,23 +960,23 @@ void ccThBBSCtrl::DrawMessagePage()
 
     thLine = 0;
     for (i = startLine; i < maxLine; i++, dateY += 16) {
-        pmsg = pth->m_msgTbl[i];
+        pmsg = i < pth->m_maxVisibles ? pth->m_msgTbl[i] : 0;
 
         kanjiTmp = m_MsgPage.m_kTitleTbl[thLine++];
         kanjiTmp->SetDrawPos(112.0f, dateY);
         pc_msg_rows.Begin();
-        kanjiTmp->Disp(pmsg->m_msgList->title, -1, 1.0f, 1.0f);
+        kanjiTmp->Disp(pmsg ? pmsg->m_msgList->title : PC_LocGameText(kPcReply), -1, 1.0f, 1.0f);
         pc_msg_rows.End(thLine - 1);
         kanjiTmp->SetColor(7);
 
-        if (BbsFlagSD(saveData, pth->GetLogicalIndex(), pmsg->GetLogicalIndex()) == 1) {
+        if (pmsg && BbsFlagSD(saveData, pth->GetLogicalIndex(), pmsg->GetLogicalIndex()) == 1) {
             m_maskBbs->SetTexPos(0, 0, 1);
             m_maskBbs->SetSize(32, 16);
             m_maskBbs->SetDrawPos(48.0f, dateY);
             m_maskBbs->MakePacket(0, 1);
         }
 
-        if (i == pth->m_maxVisibles - 1) {
+        if (i == rows - 1) {
             m_maskBbs->SetTexPos(0, 48, 1);
             m_maskBbs->SetSize(16, 16);
             m_maskBbs->SetDrawPos(80.0f, dateY);
@@ -894,6 +994,9 @@ void ccThBBSCtrl::DrawMessagePage()
         m_maskBbs->SetDrawPos(96.0f, dateY);
         m_maskBbs->MakePacket(0, 1);
 
+        if (!pmsg) {
+            continue;
+        }
         dateX = ccKanjiStrlen(pmsg->m_msgList->title) * 8 + 126;
 
         m_maskBbs->SetTexPos(32, pmsg->m_msgList->dateindex << 4, 1);
@@ -907,7 +1010,7 @@ void ccThBBSCtrl::DrawMessagePage()
     switch (m_MsgPage.iDrawState) {
     case 0:
 
-        if (pth->m_maxVisibles - maxLine > 0) {
+        if (rows - maxLine > 0) {
             BlinkMark(&m_scrollMark, 195.0f);
         }
         SelectMessage();
@@ -922,10 +1025,11 @@ void ccThBBSCtrl::SelectMessage()
 {
     ccBBSThreadObj* pth;
     pth = m_ThreadTbl[m_ThreadPage.index];
+    const int rows = pth->m_maxVisibles + (imoq_board_online() && PC_BoardTakesReplies(pth->GetLogicalIndex()));
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_msg_rows, &row);
-        PC_BoardPick(r ? row : -1, r == 2, &m_MsgPage.index, m_MsgPage.thStart, pth->m_maxVisibles);
+        PC_BoardPick(r ? row : -1, r == 2, &m_MsgPage.index, m_MsgPage.thStart, rows);
     }
     if (ccIsKeyRepeat(0x1000, 6)) {
         m_MsgPage.index--;
@@ -940,13 +1044,13 @@ void ccThBBSCtrl::SelectMessage()
         m_MsgPage.thExtra--;
         m_MsgPage.index = 0;
         if (m_MsgPage.thExtra == -1) {
-            m_MsgPage.index = pth->m_maxVisibles - 1;
+            m_MsgPage.index = rows - 1;
             if (m_MsgPage.thStart) {
                 m_MsgPage.thExtra = 1;
             }
         }
     }
-    if (m_MsgPage.index > pth->m_maxVisibles - 1) {
+    if (m_MsgPage.index > rows - 1) {
         m_MsgPage.index = 0;
         m_MsgPage.thExtra = 0;
     }
@@ -959,6 +1063,10 @@ void ccThBBSCtrl::SelectMessage()
     }
 
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
+        if (m_MsgPage.index == pth->m_maxVisibles) {
+            AskToWrite(1);
+            return;
+        }
         m_MsgPage.iDrawState = 1;
 
         ccSeOn(4);

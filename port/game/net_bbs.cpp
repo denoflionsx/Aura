@@ -19,6 +19,7 @@
 #include "stdlib.h"
 #include "pc_loc.h"
 #include "pc_language.h"
+#include "pc_board.h"
 #include "../net/presence.h"
 #include "../ps2/changelog.h"
 
@@ -30,8 +31,7 @@ const int kFirstThread = 0x40000000; // the game's threads come first (bbs.cpp n
 const int kThreads = 64;      // players' threads shown (the board lists 128)
 const int kPostsPerThread = 64;
 const int kPosts = 256;       // the newest shown
-const int kWidth = 38;        // characters a board line holds (a Japanese one counts as two)
-const int kLines = 24;
+const int kLines = kPcBoardLines;
 
 const PC_LocText kChangelogThread = TRGN("bbs.imoq_online_changelog", "Aura changelog");
 
@@ -49,40 +49,22 @@ int g_post_of[kThreads][kPostsPerThread]; // index into g_post
 int g_thread_n;
 bool g_read[kPosts];
 
-// body (lines split at '\n') as the board table's text: NUL-terminated lines, long ones wrapped
-// at a space where there is one; the line count.
+// body (lines split at '\n') as the board table's text: NUL-terminated lines; the line count.
 int lay_out(const char* body, char* out)
 {
-    int lines = 0;
+    int start[kLines], length[kLines];
+    const int lines = PC_BoardLines(body, start, length, kLines);
     char* o = out;
-    const char* p = body;
-    while (*p && lines < kLines) {
-        const char* end = strchr(p, '\n');
-        int len = end ? (int)(end - p) : (int)strlen(p);
-        do {
-            int take = PC_LineBytes(p, len, kWidth);
-            for (int k = 0; k < take; k++) {
-                *o++ = p[k] == '#' ? '-' : p[k]; // # starts the game's colour codes
-            }
-            *o++ = 0;
-            lines++;
-            p += take;
-            len -= take;
-            if (len > 0 && *p == ' ') {
-                p++;
-                len--;
-            }
-        } while (len > 0 && lines < kLines);
-        if (!end) {
-            break;
+    for (int i = 0; i < lines; i++) {
+        for (int k = 0; k < length[i]; k++) {
+            *o++ = body[start[i] + k] == '#' ? '-' : body[start[i] + k]; // # starts the game's colour codes
         }
-        p = end + 1;
+        *o++ = 0;
     }
     if (!lines) {
-        *o++ = 0;
-        lines = 1;
+        *o = 0;
     }
-    return lines;
+    return lines ? lines : 1;
 }
 
 // The newest date the game's posts show (bbs.cpp draws a post's date from a picture strip).
@@ -159,6 +141,54 @@ void build()
 }
 
 } // namespace
+
+// (a Japanese letter counts as two; a line is broken at a space where there is one)
+int PC_BoardLines(const char* text, int* start, int* length, int most, bool* more)
+{
+    int lines = 0;
+    const char* p = text;
+    while (*p && lines < most) {
+        const char* end = strchr(p, '\n');
+        int len = end ? (int)(end - p) : (int)strlen(p);
+        do {
+            const int take = PC_LineBytes(p, len, kPcBoardWidth);
+            start[lines] = (int)(p - text);
+            length[lines++] = take;
+            p += take;
+            len -= take;
+            if (len > 0 && *p == ' ') {
+                p++;
+                len--;
+            }
+        } while (len > 0 && lines < most);
+        if (len > 0 || !end) {
+            break;
+        }
+        p = end + 1;
+    }
+    if (more) {
+        *more = *p != 0;
+    }
+    return lines;
+}
+
+bool PC_BoardTakesReplies(int thread)
+{
+    const int t = thread - kFirstThread;
+    return t >= 0 && t < g_thread_n && g_thread[t].msgNum && !g_post[g_post_of[t][0]].news;
+}
+
+bool PC_BoardNewest(const char* title, int* thread, int* post)
+{
+    for (int t = 0; t < g_thread_n; t++) {
+        if (g_thread[t].msgNum && !strcmp(g_thread_title[t], title)) {
+            *thread = kFirstThread + t;
+            *post = g_thread[t].msgNum - 1;
+            return true;
+        }
+    }
+    return false;
+}
 
 // bbs.cpp (_CreateReadTable): the k-th players' thread (its number kFirstThread + k), or 0 after
 // the last.

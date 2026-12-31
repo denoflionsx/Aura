@@ -497,7 +497,8 @@ void draw_bbs()
     ImGui::InputTextMultiline("##bbsbody", g_bbs_body, sizeof g_bbs_body, ImVec2(-1.0f, 160.0f), ImGuiInputTextFlags_CallbackCharFilter, shown_letters);
     ImGui::TextDisabled("%s", TR("windows.lines_wrap_at_about_38_characters", "Lines wrap at about 38 characters on the board."));
     std::string thread = g_bbs_thread < 0 ? std::string(g_bbs_new_thread) : threads[g_bbs_thread];
-    bool ready = !thread.empty() && g_bbs_title[0] && g_bbs_body[0];
+    const online::Status st = online::status();
+    bool ready = !thread.empty() && g_bbs_title[0] && g_bbs_body[0] && st.connected && st.failed.empty();
     ImGui::BeginDisabled(!ready);
     if (ImGui::Button(TR("windows.post", "Post"))) {
         online::post_bbs(thread, g_bbs_title, g_bbs_body);
@@ -1062,9 +1063,10 @@ void draw_online()
 }
 
 namespace {
-enum class After { Nothing, Chat, Mail, Board };
+enum class After { Nothing, Chat, Mail, Board, Write };
 bool g_terms_open = false;
 After g_terms_after = After::Nothing; // what opens once they're accepted
+std::string g_write_thread;           // After::Write: the thread ("" a new one)
 std::string g_report_name;            // whom the report window is about ("" closed)
 int g_report_why = 0;
 bool g_report_block = true;
@@ -1112,6 +1114,39 @@ void question_title(const char* s)
     ImGui::SetWindowFontScale(1.0f);
 }
 } // namespace
+
+// The board's own page is typed with a keyboard; a controller's or a phone's player gets the window,
+// which has a screen keyboard.
+static void start_writing()
+{
+    if (input::last_device() != "pad") {
+        online::board_answer();
+        return;
+    }
+    open_bbs();
+    g_bbs_thread = -1;
+    std::vector<std::string> threads; // (as draw_bbs lists them)
+    for (const online::BbsPost& p : online::bbs_posts()) {
+        if (std::find(threads.begin(), threads.end(), p.thread) == threads.end()) {
+            if (p.thread == g_write_thread) {
+                g_bbs_thread = (int)threads.size();
+            }
+            threads.push_back(p.thread);
+        }
+    }
+}
+
+void board_request_update()
+{
+    std::string thread;
+    if (!online::board_asked(&thread) || !online::started()) {
+        return;
+    }
+    g_write_thread = thread;
+    if (!ask_terms(After::Write)) {
+        start_writing();
+    }
+}
 
 bool terms_ok()
 {
@@ -1172,7 +1207,7 @@ void draw_terms()
     if (yes) {
         online::accept_terms();
         if (online::started()) {
-            then == After::Chat ? open_chat() : then == After::Mail ? open_mail() : then == After::Board ? open_bbs() : (void)0;
+            then == After::Chat ? open_chat() : then == After::Mail ? open_mail() : then == After::Board ? open_bbs() : then == After::Write ? start_writing() : (void)0;
         }
     }
 }
