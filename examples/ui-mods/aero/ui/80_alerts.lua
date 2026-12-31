@@ -24,6 +24,19 @@ on("menu_act", function(ev)
   end
 end)
 
+-- Offline builds don't register these events. Chat already reports normal invite answers.
+local NOT_JOINED = { ["party full"] = " said yes, but the party is full", left = " left before answering" }
+pcall(on, "party_invite", function(ev)
+  local message = NOT_JOINED[ev.reason]
+  if message then A.toast(ev.name .. message, A.C.bad) end
+end)
+
+local NO_TRADE = { declined = " turned down the trade", busy = " can't trade now", left = " left the party" }
+pcall(on, "trade_request", function(ev)
+  if ev.accepted then A.toast(ev.name .. " is ready to trade", A.C.good)
+  else A.toast(ev.name .. (NO_TRADE[ev.reason] or NO_TRADE.declined), A.C.bad) end
+end)
+
 local function say(text, sub, color)
   if settings.callouts then callout = { text = text, sub = sub, color = color, t = ui.time() } end
 end

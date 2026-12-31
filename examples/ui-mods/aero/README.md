@@ -49,6 +49,12 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 - On desktop, tap **L3** when unassigned to toggle a pointer. Move with the right stick, click with L1 / LB, right-click with R1 / RB and scroll with the D-pad. Press a trigger, face button, R3, Start or Select to resume play. A supported trackpad also moves the pointer. Tap with one finger to click or two to right-click.
 - Select a text box with the controller or press **Start** while editing. Aura uses the system keyboard when available. **F4** switches keyboards. Choose **Use Aura keyboard** in Controls to prefer the built-in one. Use the D-pad or left stick to select a key, L1/R1 to move the caret, L3 for Shift and Start to finish. The bottom row includes accented letters, kana and Hangul. Use the system IME for kanji.
 
+## Playing with others
+
+**Personal → Party** lists online players above member addresses. Select a player, then choose **Invite**. Party leaders can also choose **Remove from party** and confirm within four seconds.
+
+To trade with a nearby party member outside combat, open **Live Personal** (**P** or **L2 + Start** by default) and choose **Party → Ask to trade**.
+
 ## Lists and saves
 
 **Newest** and **Oldest** use the last addition to a stack or the time a skill was learned. Earlier saves load directly. Entries without history sort as oldest in game order. Keep the entire `memcard` folder, including `dhextNN` and `dhmodNN`, when moving saves.

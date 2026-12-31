@@ -72,6 +72,7 @@ function A.sorted(id, list)
     result[index], ranks[entry], original[entry] = entry, rank(entry), index
   end
   table.sort(result, function(a, b)
+    if id == "party" and (a.peer == nil) ~= (b.peer == nil) then return a.peer ~= nil end
     if ranks[a] == ranks[b] then return original[a] < original[b] end
     return ranks[a] < ranks[b]
   end)
@@ -101,11 +102,16 @@ restore_locks()
 
 -- ---------------------------------------------------------------- pieces
 
-function A.page_list(id, list, width, draw)
+function A.page_list(id, list, width, draw, position)
   local gear = id == "equipment"
   local rows = gear and 6 or 9
   local reset = H.reset == id
   local target = reset and 0 or nil
+  local navigate = id ~= "search" and input.last_device() ~= "mouse"
+  if id == "party" and (not position or position ~= H.cursor[id]) then
+    H.cursor[id] = position or 1
+    if H.inside and navigate then H.enter = true end
+  end
   if reset then H.reset, H.cursor[id] = nil, 1 end
   if #list > 0 and (H.enter or reset and H.inside and id ~= "search") then
     target = math.min(#list, H.cursor[id] or 1)
@@ -114,7 +120,6 @@ function A.page_list(id, list, width, draw)
   H.long = #list > rows
   ui.begin_group(width)
   local focus
-  local navigate = id ~= "search" and input.last_device() ~= "mouse"
   local chosen = A.scroll(id, list, width, rows, function(item, index, w)
     local click = draw(item, index, w)
     if click or navigate and ui.is_item_focused() then
@@ -757,7 +762,7 @@ local function window(replacing)
       A.details("status", lw + dw)
       status_page(c, lw + dw)
       A.end_details()
-    elseif H.page == "party" then A.party_page(lw, dw)
+    elseif H.page == "party" then H.confirm = A.party_page(lw, dw, H.confirm)
     elseif H.page == "quests" then A.quest_page(lw, dw)
     elseif H.page == "map" then A.map_page()
     elseif H.page == "traders" then A.trader_page(lw, dw)

@@ -2,32 +2,83 @@
 local selected, search = {}, ""
 
 local function choose(id, items, width, label)
-  local current, first
-  local choice, focus = A.page_list(id, A.sorted(id, items), width, function(item, _, width)
-    first = first or item
+  items = A.sorted(id, items)
+  -- The selected row can move or scroll out of view between frames.
+  local position
+  for index, item in ipairs(items) do
+    if label(item) == selected[id] then position = index break end
+  end
+  local current, focus = A.page_list(id, items, width, function(item, _, width)
     local key, title, note = label(item)
-    if key == selected[id] then current = item end
-    local clicked, _, x, y = A.row("##entry", width, 30 * A.s, key == selected[id])
+    local clicked, _, x, y = A.row("##entry" .. key, width, 30 * A.s, key == selected[id])
     local dl, s = ui.draw_list(), A.s
     A.text(dl, x + 10 * s, y + 6 * s, A.C.text, A.fit(title, width - A.width(note, 13 * s) - 30 * s, 14), 14, nil, true)
     A.text(dl, x + width - 8 * s, y + 7 * s, A.C.number, note, 13, "right", true)
     return clicked
-  end)
+  end, position)
   ui.same_line(0, 14 * A.s)
-  current = choice or current or first
-  if current then selected[id] = label(current) end
+  current = current or items[position or 1]
+  selected[id] = current and label(current)
   return current, focus
 end
 
-function A.party_page(width, details_width)
-  local member, focus = choose("party", game.members, width, function(m)
+local AREAS = { town = "In a root town", field = "In a field", dungeon = "In a dungeon" }
+local pressed_action
+
+local function player_details(player, focus, confirm)
+  ui.text_disabled(AREAS[player.area] or "Online")
+  if player.in_party then ui.text(player.leader and "Leads your party" or "In your party") end
+
+  local action = player.in_party and "trade_request" or "party_invite"
+  local ok, reason = menu.can(action, player)
+  local can_remove = player.in_party and menu.can("party_remove_player", player)
+  if confirm and confirm.peer ~= player.peer then confirm = nil end
+  local w, h = 202 * A.s, 32 * A.s
+  if ok or player.in_party then
+    -- Keep navigation focus from Invite to Trade, but never carry a mouse press across actions.
+    local mouse = input.last_device() == "mouse"
+    if ok and (focus or confirm and not can_remove and not mouse) then ui.focus_next() end
+    local label = player.in_party and "Ask to trade" or "Invite"
+    local clicked = A.button("##request", label, w, h, { disabled = not ok })
+    if ui.is_item_clicked() then pressed_action = action end
+    if clicked and (not mouse or pressed_action == action) then
+      if A.act(action, player) and player.in_party then A.toast("Asked " .. player.name .. " to trade", A.C.good) end
+    end
+    if reason == "busy" and menu.current() then ui.text_disabled("Open Live Personal to trade.") end
+  elseif reason == "party full" then ui.text_disabled("Your party is full.")
+  elseif reason == "not the party's leader" then ui.text_disabled("Only the party's leader can invite.") end
+
+  if not can_remove then return end
+  if focus and not ok then ui.focus_next() end
+  local asking = confirm and confirm.t and ui.time() - confirm.t < 4
+  if A.button("##remove", asking and "Confirm removal" or "Remove from party", w, h) then
+    if not asking then return { peer = player.peer, t = ui.time() } end
+    A.act("party_remove_player", player)
+    confirm.t = nil
+  end
+  if ui.is_item_focused() then return confirm or { peer = player.peer } end
+end
+
+local function party_list()
+  local players = game.players
+  if not players or #players == 0 then return game.members end
+  return table.move(game.members, 1, #game.members, #players + 1, { table.unpack(players) })
+end
+
+function A.party_page(width, details_width, confirm)
+  local member, focus = choose("party", party_list(), width, function(m)
+    if m.peer then return "player" .. m.peer, m.name, m.in_party and "Party" or "Online" end
     return m.id, m.name, m.in_party and "Party" or m.available and "Available" or "Offline"
   end)
   if not member then ui.text_disabled("No member addresses yet") return end
   A.details("party", details_width, selected.party)
+  ui.push_id(selected.party)
   A.tip_title(member.name)
-  ui.text(member.job_name .. "    Lv " .. member.level)
-  if game.place.kind ~= "town" then
+  ui.text((member.job_name or "") .. "    Lv " .. (member.level or "?"))
+  local pending
+  if member.peer then
+    pending = player_details(member, focus, confirm)
+  elseif game.place.kind ~= "town" then
     ui.text_disabled("Change the party in a root town.")
   elseif member.in_party then
     for _, c in ipairs(game.party) do
@@ -40,7 +91,9 @@ function A.party_page(width, details_width)
     if focus then ui.focus_next() end
     if A.button("##membership", "Invite", 202 * A.s, 32 * A.s) then A.act("party_add", member) end
   end
+  ui.pop_id()
   A.end_details()
+  return pending
 end
 
 local function quest_id(q)
