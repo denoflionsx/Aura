@@ -248,7 +248,7 @@ void test_gate()
     // and each game has made the others' characters, only done in town (ten seconds for it)
     static int together;
     together = imoq_party_in() ? together + 1 : 0;
-    if (test_party && *test_party && imoq_online_active() && together < 600) {
+    if (test_party && *test_party && !strstr(test_party, "field") && imoq_online_active() && together < 600) {
         return;
     }
     // IMOQ_TEST_PARTY_ADD=1: first up to two members whose addresses Kite holds, as Member Address

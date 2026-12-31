@@ -1741,7 +1741,14 @@ ccChar* inviteSpc(int spcID)
             return 0;
         }
 
-        ccGetChgatePosDirc(StartPos[listNum].pos, StartPos[listNum].dirc);
+        ccChar* kite = ccPartyManager.GetMemberChar(0);
+        if (game->area != 0 && kite) { // (a player joining in a field: no Chaos Gate there, town's is gone)
+            sceVu0CopyVector(StartPos[listNum].pos, kite->pos);
+            sceVu0CopyVector(StartPos[listNum].dirc, kite->dirc);
+        }
+        else {
+            ccGetChgatePosDirc(StartPos[listNum].pos, StartPos[listNum].dirc);
+        }
         angle = DEG2RAD(RAD2DEG(StartPos[listNum].dirc[2]) + inviteOffsetTbl[listNum]);
         StartPos[listNum].pos[0] += 150.0f * sinf(angle);
         StartPos[listNum].pos[1] -= 150.0f * cosf(angle);

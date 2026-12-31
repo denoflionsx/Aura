@@ -2273,11 +2273,13 @@ void pump()
             // IMOQ_TEST_PARTY=lead2: and a second player too (a party of three).
             // IMOQ_TEST_PARTY=join: accepts, never invites, even as the host (a host waiting in
             // town for a runner's leader to join it and invite it).
+            // IMOQ_TEST_PARTY=leadfield, field: both gate alone, then the first invites in the field.
             static const char* test_party_env = std::getenv("IMOQ_TEST_PARTY");
             static const bool test_party = test_party_env != nullptr;
             static const bool test_accept = test_party && std::strcmp(test_party_env, "invite") != 0;
             static const bool test_lead = test_party && std::strncmp(test_party_env, "lead", 4) == 0;
             static const size_t test_invites = test_party && std::strcmp(test_party_env, "lead2") == 0 ? 2 : 1;
+            static const bool test_field = test_party && std::strcmp(test_party_env, "leadfield") == 0;
             static const bool test_join = test_party && std::strcmp(test_party_env, "join") == 0;
             if (test_party && g_session) {
                 static std::vector<int> invited;
@@ -2290,6 +2292,9 @@ void pump()
                 else if (invited.size() < test_invites && (g_config.own_server || test_lead) && !test_join && (!g_party.in || !invited.empty()) && g_have_info) {
                     // the first player whose record has come (not a server: they send none)
                     for (auto& [peer, r] : g_remotes) {
+                        if (test_field && (!g_self_place.on || r.samples.empty() || r.samples.back().state.area == 0)) {
+                            continue;
+                        }
                         if (r.has_info && !is_server_locked(peer) && std::find(invited.begin(), invited.end(), (int)peer) == invited.end()) {
                             invite_locked(peer);
                             invited.push_back(peer);

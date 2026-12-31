@@ -178,6 +178,13 @@ bool free_to_change()
     return game && saveData && !game->request[0] && game->enableReset;
 }
 
+// Whether a member may join now: in town, as the game's own members join, or in a field or dungeon
+// (a party made there), out of the story's scenes, which count and move the party.
+bool free_to_join()
+{
+    return free_to_change() && (game->area == 0 || (ccPartyManager.GetMemberChar(0) && !(eventMng && eventMng->puppetShow)));
+}
+
 // Whether a player (or the leader's NPC) in state s is where Kite is, by the numbers players send
 // (net_presence.cpp: where): an event area goes by its own number, not its keywords. Comparing
 // keywords here hid every member of a party in the story's fields and dungeons.
@@ -836,8 +843,8 @@ void PC_NetMembersFrame()
         }
     }
 
-    // Joining: in town, as the game's own members join, one a frame.
-    if (!game || game->area != 0 || !free_to_change()) {
+    // Joining, one a frame.
+    if (!free_to_join()) {
         return;
     }
     // In another player's party, its cast members are the leader's (their game runs them; copies
@@ -872,6 +879,9 @@ void PC_NetMembersFrame()
             if (g_m[i].peer == -1) {
                 slot = &g_m[i];
             }
+        }
+        if (rp && game->area != 0 && !(rp->has_state && same_place(rp->state))) {
+            continue; // (outside town: once they're here, in their avatar's place)
         }
         if (rp && slot && join(*slot, *rp)) {
             return;
@@ -1036,7 +1046,7 @@ bool npc_remote(int id, imoq_remote* r)
     return false;
 }
 
-// Member: keeps the copies as the leader's NPCs are; makes new ones in town.
+// Member: keeps the copies as the leader's NPCs are; makes new ones.
 void npc_copies()
 {
     bool follow = imoq_party_in() && !imoq_party_leading() && g_info_from == imoq_party_leader();
@@ -1061,7 +1071,7 @@ void npc_copies()
         bool finite = sp[0] == sp[0] && sp[1] == sp[1] && sp[2] == sp[2];
         m.here = r.has_state && finite && same_place(r.state);
     }
-    if (!game || game->area != 0 || !free_to_change()) {
+    if (!free_to_join()) {
         return;
     }
     for (int j = 0; j < g_info_n; j++) {
@@ -1082,6 +1092,9 @@ void npc_copies()
         imoq_remote r;
         if (!slot || !npc_remote(id, &r)) {
             continue;
+        }
+        if (game->area != 0 && !(r.has_state && same_place(r.state))) {
+            continue; // (outside town: once they're here)
         }
         if (join(*slot, r, true)) {
             return;
