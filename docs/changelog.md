@@ -10,6 +10,7 @@ and leave reasons, instructions and details to the docs and the commit.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.
+- New: the board has a Story tab and a Players tab. Players' posts and this changelog are under Players.
 
 ## 2026-12-29
 - Fixed: on some phones, a UI mod's map was scrambled with MSAA on.

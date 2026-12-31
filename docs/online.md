@@ -364,10 +364,13 @@ once they're back in a town (they join again), as a change of body does.
    *BBS posts built and tested with two players* (`port/game/net_bbs.cpp`): written in the
    overlay (F8: a thread, new or existing, a title and text), sent to everyone in the session (a
    newcomer gets the latest 100), kept by each game in imoq_bbs.txt, and listed in the desktop's
-   own board after the game's threads, grouped by thread title (lines wrapped at 38 characters,
+   own board on its Players tab, grouped by thread title (lines wrapped at 38 characters,
    new marks lighting the board). Neither mail nor posts touch the save: their read marks are in
    their files, and their numbers in the mailbox and board start at 0x40000000, past anything the
    save's lists hold, so later games of the series can share the save.
+   *The board's tabs* (`game/src/source/bbs.cpp`): Story lists the game's threads, Players the
+   players' ones and the changelog. Left/Right, L1/R1 or a click change tabs, each keeps its
+   place, and NEW on a tab says it has an unread post. A post the story writes opens on Story.
    *The changelog on the board* (`port/ps2/changelog.cpp`): `docs/changelog.md` is built in and
    shown first among the players' threads, online or not, as "Aura changelog": a post per
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with

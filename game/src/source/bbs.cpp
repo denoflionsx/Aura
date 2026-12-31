@@ -20,6 +20,15 @@ int PC_BbsNew();                            // ... a player's post is new
 static const int kPcFirstPlayerThread = 0x40000000; // players' threads are numbered from here (net_bbs.cpp)
 
 #include "pc_input.h"
+#include "pc_loc.h"
+
+// The thread page's tabs, in the title strip of the board's frame (y 35 to 57), from its right end
+static const PC_LocText kPcTabName[2] = { TRGN("bbs.tab_story", "Story"), TRGN("bbs.tab_players", "Players") };
+static const PC_LocText kPcTabEmpty = TRGN("bbs.tab_empty", "No posts yet.");
+static const int kPcTabRight = 466;
+static const int kPcTabTop = 38;
+static const int kPcTabBottom = 57;
+static PcHitItems<2> pc_tabs;
 
 // The board with the mouse: the thread (or message) under the pointer is the cursor, a click opens
 // it, the right button is Cancel (DrawBBS); the wheel steps through lists and scrolls a message
@@ -98,6 +107,10 @@ static inline void BlinkMark(ccScrollMark* m, float y)
 
 ccThBBSCtrl::ccThBBSCtrl()
 {
+    m_tab = m_storyNum = 0;
+    m_tabFill = 0;
+    m_tabLayer = 0;
+    m_tabName[0] = m_tabName[1] = 0;
     m_initialized = 0;
 }
 
@@ -135,6 +148,16 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
         m_ThreadPage.m_kanjiTbl[i]->SetDrawLayer(m_lpLayer);
     }
 
+    m_tabLayer = new ccLayer(126, 0); // (under the names)
+    SetFrameOf(m_tabLayer, 0.0f, 0.0f, 512.0f, 448.0f, 256.0f, 224.0f, 1.0f, 0.85714287f);
+    m_tabFill = new ccSprite;
+    m_tabFill->SetPrim(8, 4); // (one plain colour)
+    m_tabFill->SetDrawLayer(m_tabLayer);
+    for (i = 0; i < 2; i++) {
+        m_tabName[i] = new ccKanji;
+        m_tabName[i]->SetDrawLayer(m_lpLayer);
+    }
+
     for (i = 0; i < std::ssize(m_MsgPage.m_kTitleTbl); i++) {
         m_MsgPage.m_kTitleTbl[i] = new ccKanji;
         m_MsgPage.m_kTitleTbl[i]->SetDrawLayer(m_lpLayer);
@@ -159,6 +182,10 @@ void ccThBBSCtrl::Init(ccThToppageCtrl* tc)
 
     m_ThreadTbl.clear();
     _CreateReadTable();
+    m_tab = m_storyNum ? 0 : 1; // (a new game's board has none of its own yet)
+    m_tabIndex[0] = m_tabStart[0] = 0;
+    m_tabIndex[1] = m_tabStart[1] = m_storyNum;
+    m_ThreadPage.index = m_ThreadPage.startLine = TabFirst();
 
     InitWritingMsgPage();
 
@@ -186,6 +213,16 @@ void ccThBBSCtrl::Release()
         }
         m_ThreadTbl.clear();
         m_thNum = 0;
+        m_storyNum = 0;
+
+        delete m_tabFill;
+        m_tabFill = 0;
+        delete m_tabLayer;
+        m_tabLayer = 0;
+        for (i = 0; i < 2; i++) {
+            delete m_tabName[i];
+            m_tabName[i] = 0;
+        }
 
         for (i = 0; i < std::ssize(m_ThreadPage.m_kanjiTbl); i++) {
             delete m_ThreadPage.m_kanjiTbl[i];
@@ -228,6 +265,7 @@ void ccThBBSCtrl::_CreateReadTable()
             }
         }
     }
+    m_storyNum = static_cast<int>(m_ThreadTbl.size());
     {
         ccBBSThreadList* pt;
 
@@ -495,6 +533,7 @@ void ccThBBSCtrl::ExitWritingMsgPage()
         }
     }
     m_ThreadPage.index = index;
+    m_tab = index >= m_storyNum; // (a story post, written on its own tab)
 
     for (index = 0; index < pth->m_maxVisibles; index++) {
         pmsg = pth->m_msgTbl[index];
@@ -521,6 +560,92 @@ void ccThBBSCtrl::InitThreadPage()
     }
 }
 
+// Whether a tab has a new post.
+int ccThBBSCtrl::TabNew(int tab)
+{
+    for (int i = tab ? m_storyNum : 0; i < (tab ? m_thNum : m_storyNum); i++) {
+        if (m_ThreadTbl[i]->BbsCheck() == 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void ccThBBSCtrl::SetTab(int tab)
+{
+    if (tab == m_tab) {
+        return;
+    }
+    ccSeOn(6);
+    m_tabIndex[m_tab] = m_ThreadPage.index;
+    m_tabStart[m_tab] = m_ThreadPage.startLine;
+    m_tab = tab;
+    m_ThreadPage.index = m_tabIndex[tab];
+    m_ThreadPage.startLine = m_tabStart[tab];
+}
+
+// The open tab is cut out of the strip down to the list, the other a darker shade of the strip.
+void ccThBBSCtrl::DrawTabs()
+{
+    int x[2];
+    int w[2];
+    int isNew[2];
+    const char* name[2];
+    int right = kPcTabRight;
+    for (int i = 1; i >= 0; i--) {
+        name[i] = PC_LocGameText(kPcTabName[i]);
+        isNew[i] = TabNew(i);
+        w[i] = ccKanjiStrWidth(name[i], m_tabName[i]->kt) + 16 + (isNew[i] ? 34 : 0);
+        x[i] = right - w[i];
+        right = x[i] - 4;
+    }
+    for (int i = 0; i < 2; i++) {
+        int open = i == m_tab;
+        m_tabFill->SetColor(static_cast<ulong>(open ? 0x192024 : 0x46627A));
+        m_tabFill->SetAlpha(0x80);
+        m_tabFill->SetDrawPos(x[i], kPcTabTop);
+        m_tabFill->SetDrawSize(w[i], (open ? kPcTabBottom : kPcTabBottom - 4) - kPcTabTop);
+        pc_tabs.Begin();
+        m_tabFill->MakePacket(0, 1);
+        pc_tabs.End(i);
+    }
+    m_tabFill->SendPacket();
+    for (int i = 0; i < 2; i++) {
+        int tx = x[i] + 8;
+        if (isNew[i]) {
+            m_maskBbs->SetTexPos(0, 0, 1);
+            m_maskBbs->SetSize(32, 16);
+            m_maskBbs->SetDrawPos(tx - 2, kPcTabTop);
+            m_maskBbs->MakePacket(0, 1);
+            tx += 34;
+        }
+        m_tabName[i]->SetColor(i == m_tab ? 4 : 7);
+        m_tabName[i]->SetDrawPos(tx, kPcTabTop);
+        m_tabName[i]->Disp(name[i], -1, 1.0f, 1.0f);
+    }
+}
+
+// Left and right, L1 and R1, or a click on a tab.
+void ccThBBSCtrl::SelectTab()
+{
+    if (dtMenu->CheckMenuType() != -1) {
+        return;
+    }
+    int tab = -1;
+    if (PC_ListPointer(pc_tabs, &tab) == 2) {
+        SetTab(tab);
+    }
+    else if (ccSys->pad[0].push & (0x8000 | 0x2000)) {
+        SetTab(m_tab ^ 1);
+    }
+    else if (ccSys->pad[0].push & 0x0004) {
+        SetTab(0);
+    }
+    else if (ccSys->pad[0].push & 0x0008) {
+        SetTab(1);
+    }
+}
+
 void ccThBBSCtrl::DrawThreadPage()
 {
     int i;
@@ -530,7 +655,16 @@ void ccThBBSCtrl::DrawThreadPage()
     ccKanji* kanjiTmp;
     m_ThreadPage.m_Anm.Draw();
 
-    if (!m_thNum) {
+    SelectTab();
+    DrawTabs();
+
+    const int tabFirst = TabFirst();
+    const int tabEnd = TabEnd();
+    if (tabFirst == tabEnd) {
+        kanjiTmp = m_ThreadPage.m_kanjiTbl[0];
+        kanjiTmp->SetColor(7);
+        kanjiTmp->SetDrawPos(100, 65);
+        kanjiTmp->Disp(PC_LocGameText(kPcTabEmpty), -1, 1.0f, 1.0f);
         if ((ccSys->pad[0].push & saveData->assignPADcancel) && dtMenu->CheckMenuType() == -1) {
             ccSeOn(7);
             m_iDrawState = 3;
@@ -550,8 +684,8 @@ void ccThBBSCtrl::DrawThreadPage()
     m_ThreadPage.startLine = startLine;
 
     maxLine = startLine + 18;
-    if (m_thNum < maxLine) {
-        maxLine = m_thNum;
+    if (tabEnd < maxLine) {
+        maxLine = tabEnd;
     }
 
     m_ThreadPage.m_kanjiTbl[m_ThreadPage.index - startLine]->SetColor(4);
@@ -572,22 +706,22 @@ void ccThBBSCtrl::DrawThreadPage()
         kanjiTmp->SetColor(7);
     }
 
-    m_ThreadPage.m_sb.SetRange(0, m_thNum);
-    m_ThreadPage.m_sb.SetPos(m_ThreadPage.startLine);
+    m_ThreadPage.m_sb.SetRange(0, tabEnd - tabFirst);
+    m_ThreadPage.m_sb.SetPos(m_ThreadPage.startLine - tabFirst);
     m_maskBbs->SetTexPos(16, 16, 1);
     m_maskBbs->SetTexelSize(8, 5);
     SetScaleI(m_maskBbs, 5.0f, m_ThreadPage.m_sb.m_bLength);
     SetPosFI(m_maskBbs, 472.0f, m_ThreadPage.m_sb.m_bPos + 62);
     m_maskBbs->MakePacket(0, 1);
 
-    if (m_thNum - maxLine > 0) {
+    if (tabEnd - maxLine > 0) {
         BlinkMark(&m_scrollMark, 390.0f);
     }
 
     if (dtMenu->CheckMenuType() == -1) {
         int row = -1;
         int r = PC_ListPointer(pc_thread_rows, &row);
-        PC_BoardPick(r ? row : -1, r == 2, &m_ThreadPage.index, m_ThreadPage.startLine, m_thNum);
+        PC_BoardPick(r ? row : -1, r == 2, &m_ThreadPage.index, m_ThreadPage.startLine, tabEnd);
     }
     if ((ccSys->pad[0].push & saveData->assignPADok) && dtMenu->CheckMenuType() == -1) {
         ccSeOn(4);
@@ -604,15 +738,15 @@ void ccThBBSCtrl::DrawThreadPage()
     if (ccIsKeyRepeat(0x1000, 6)) {
         ccSeOn(6);
         m_ThreadPage.index--;
-        if (m_ThreadPage.index < 0) {
-            m_ThreadPage.index = m_thNum - 1;
+        if (m_ThreadPage.index < tabFirst) {
+            m_ThreadPage.index = tabEnd - 1;
         }
     }
     if (ccIsKeyRepeat(0x4000, 6)) {
         ccSeOn(6);
         m_ThreadPage.index++;
-        if (m_ThreadPage.index > m_thNum - 1) {
-            m_ThreadPage.index = 0;
+        if (m_ThreadPage.index > tabEnd - 1) {
+            m_ThreadPage.index = tabFirst;
         }
     }
 }

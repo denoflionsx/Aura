@@ -151,6 +151,14 @@ public:
     int m_thNum;
     int m_initialized;
     int m_exit;
+    // The thread page's tabs: 0 the game's own threads, 1 the players' (the last ones of m_ThreadTbl)
+    int m_tab;
+    int m_storyNum; // the game's own threads
+    int m_tabIndex[2]; // each tab's place while the other is shown
+    int m_tabStart[2];
+    ccLayer* m_tabLayer;
+    ccSprite* m_tabFill;
+    ccKanji* m_tabName[2];
 
     ccThBBSCtrl();
     ~ccThBBSCtrl();
@@ -165,6 +173,12 @@ public:
     void ExitWritingMsgPage();
     void InitThreadPage();
     void DrawThreadPage();
+    int TabFirst() const { return m_tab ? m_storyNum : 0; }
+    int TabEnd() const { return m_tab ? m_thNum : m_storyNum; }
+    int TabNew(int tab);
+    void SetTab(int tab);
+    void DrawTabs();
+    void SelectTab();
     void InitMessagePage();
     void DrawMessagePage();
     void SelectMessage();
