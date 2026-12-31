@@ -940,13 +940,14 @@ bool picture_window_rect(float* x, float* y, float* w, float* h)
 
 uint16_t test_pad(uint16_t buttons)
 {
+    buttons = overlay::online_ui::loot_pad(buttons);
 #ifdef IMOQ_UI_MODS
     ps2::PadState pad;
     pad.buttons = buttons;
     ui_mods::Filter_Pad(pad, buttons, false); // (UI mods' shortcuts, as input.cpp gives them the player's)
     buttons = pad.buttons;
 #endif
-    return overlay::online_ui::loot_pad(buttons);
+    return buttons;
 }
 
 void test_key(const char* name, bool down)

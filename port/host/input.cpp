@@ -1705,8 +1705,11 @@ void update()
     previous_pad = current_pad;
     const bool blocked = changed_pad || editing || controller_menu || sWaitForRelease || capturing() || typing || g_text_mode || Cursor_Active();
     if (!scripted) {
+        // The loot window before the UI mods: a mod may have a button of its (R3) for itself.
+        const uint16_t left = overlay::online_ui::loot_pad(pad1.buttons);
+        physical &= ~(pad1.buttons & ~left);
+        pad1.buttons = left;
         Filter_Controller(pad1, physical, blocked);
-        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
     }
     ps2::pad_set_state(0, pad1);
     if (ps2::coop()) {

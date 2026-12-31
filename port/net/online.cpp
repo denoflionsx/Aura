@@ -4168,9 +4168,9 @@ std::vector<LootOffer> loot_offers()
     for (size_t i = 0; i < g_offers.size();) {
         LootOffer& o = g_offers[i];
         auto age = now - o.at;
-        // A result is shown for a while; an offer whose result never came (the leader left) goes
-        // a while after its time.
-        if ((o.decided && age > std::chrono::seconds(8)) || (!o.decided && age > std::chrono::seconds(kLootSeconds + 15))) {
+        // A result is shown for a while; an offer whose result never came (the leader left, or we
+        // left the field it was in) goes soon after its time.
+        if ((o.decided && age > std::chrono::seconds(8)) || (!o.decided && age > std::chrono::seconds(kLootSeconds + 3))) {
             g_offers.erase(g_offers.begin() + i);
             continue;
         }

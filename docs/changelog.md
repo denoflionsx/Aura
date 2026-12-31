@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.
 - Fixed: on servers, a party member at another point of the story couldn't move back in town after some story scenes.
+- Fixed: the loot window didn't get R3 with Aero's First Person on it, and stayed at 0s after leaving mid-roll.
 - New: the board and the mailbox each have a Story tab and a Players tab. This changelog is under Players.
 - New: write posts and mail on the board and in the mailbox themselves, with New thread, New mail or Reply. F8 and F6 still work anywhere.
 - New: a screen keyboard there for controllers and phones.

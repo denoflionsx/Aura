@@ -394,11 +394,11 @@ bool pump_events()
     const uint32_t buttons = g_shared.buttons.load(std::memory_order_relaxed);
     ps2::PadState pad1 = page_pad(buttons, g_shared.sticks);
 #ifdef IMOQ_UI_MODS
-    if (g_ui) {
-        webui::Filter_Pad(pad1, buttons >> 16);
-    }
-    if (g_ui) {
-        pad1.buttons = overlay::online_ui::loot_pad(pad1.buttons);
+    if (g_ui) { // (the loot window first, as input.cpp)
+        const uint16_t left = overlay::online_ui::loot_pad(pad1.buttons);
+        const uint16_t physical = static_cast<uint16_t>(buttons >> 16) & ~(pad1.buttons & ~left);
+        pad1.buttons = left;
+        webui::Filter_Pad(pad1, physical);
     }
 #endif
     ps2::pad_set_state(0, pad1);
