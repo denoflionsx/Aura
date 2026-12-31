@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Choose L1 and R1 or all four shoulder buttons for shortcuts in Options. One-click key items. Fixed Personal menu sizing, trade navigation, chat scrolling and obscured Epitaph text. Update Aura for all of it."
+  "notes": "Invite online players, ask them to trade or remove them from Personal → Party. Choose L1 and R1 or all four shoulder buttons for shortcuts in Options. One-click key items. Fixed Personal menu sizing, trade navigation, chat scrolling and obscured Epitaph text. Update Aura for all of it."
 }

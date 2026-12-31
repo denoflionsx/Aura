@@ -1,5 +1,7 @@
 -- The lists are refreshed by the game. Keep IDs across refreshes.
 local selected, search = {}, ""
+local removing -- the player whose removal is asked, and when
+local held     -- the focused button on a player
 
 local function choose(id, items, width, label)
   local current, first
@@ -19,15 +21,69 @@ local function choose(id, items, width, label)
   return current, focus
 end
 
+local AREAS = { town = "In a root town", field = "In a field", dungeon = "In a dungeon" }
+
+-- Another player online. These calls act at once, with no on("menu_act").
+local function player_details(player, focus)
+  local asking = removing and removing.peer == player.peer and ui.time() - removing.t < 4
+  -- Joining and leaving swap the buttons: the cursor moves to a new one. Trading takes a moment
+  -- after joining, so it waits for that instead of landing on Remove.
+  if held and held.peer ~= player.peer then held = nil end
+  if held and menu.can(held.action, player) then held = nil
+  elseif held then
+    held.t = held.t or ui.time()
+    if not player.in_party or menu.can("trade_request", player) or ui.time() - held.t > 2 then focus, held = true, nil end
+  end
+  local function button(action, label)
+    if not menu.can(action, player) then return end
+    if focus then ui.focus_next() focus = false end
+    local clicked = A.button("##" .. action, label, 202 * A.s, 32 * A.s)
+    if ui.is_item_focused() then held = { peer = player.peer, action = action } end
+    return clicked
+  end
+  ui.text_disabled(AREAS[player.area] or "Online")
+  if player.in_party then ui.text(player.leader and "Leads your party" or "In your party") end
+  if button("party_invite", "Invite") then A.act("party_invite", player) end
+  if button("trade_request", "Ask to trade") and A.act("trade_request", player) then
+    A.toast("Asked " .. player.name .. " to trade", A.C.good)
+  end
+  if button("party_remove_player", asking and "Confirm removal" or "Remove from party") then
+    if asking then
+      removing = nil
+      A.act("party_remove_player", player)
+    else
+      removing = { peer = player.peer, t = ui.time() }
+    end
+  end
+  if not player.in_party then
+    local ok, reason = menu.can("party_invite", player)
+    if not ok and reason == "party full" then ui.text_disabled("Your party is full.")
+    elseif not ok and reason == "not the party's leader" then ui.text_disabled("Only the party's leader can invite.") end
+  end
+end
+
+-- Players online first: the member addresses alone fill more than a screen.
+local function party_list()
+  local players = game.players or {}
+  if #players == 0 then return game.members end
+  local list = {}
+  for _, player in ipairs(players) do list[#list + 1] = player end
+  for _, member in ipairs(game.members) do list[#list + 1] = member end
+  return list
+end
+
 function A.party_page(width, details_width)
-  local member, focus = choose("party", game.members, width, function(m)
+  local member, focus = choose("party", party_list(), width, function(m)
+    if m.peer then return "player" .. m.peer, m.name, m.in_party and "Party" or "Online" end
     return m.id, m.name, m.in_party and "Party" or m.available and "Available" or "Offline"
   end)
   if not member then ui.text_disabled("No member addresses yet") return end
   A.details("party", details_width, selected.party)
   A.tip_title(member.name)
-  ui.text(member.job_name .. "    Lv " .. member.level)
-  if game.place.kind ~= "town" then
+  ui.text((member.job_name or "") .. "    Lv " .. (member.level or "?"))
+  if member.peer then
+    player_details(member, focus)
+  elseif game.place.kind ~= "town" then
     ui.text_disabled("Change the party in a root town.")
   elseif member.in_party then
     for _, c in ipairs(game.party) do
