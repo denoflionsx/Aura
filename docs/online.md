@@ -369,7 +369,7 @@ once they're back in a town (they join again), as a change of body does.
    their files, and their numbers in the mailbox and board start at 0x40000000, past anything the
    save's lists hold, so later games of the series can share the save.
    *The changelog on the board* (`port/ps2/changelog.cpp`): `docs/changelog.md` is built in and
-   shown first among the players' threads, online or not, as "IMOQ Online changelog": a post per
+   shown first among the players' threads, online or not, as "Aura changelog": a post per
    `##` section (a long one continues in the next). Its read marks are in imoq_changelog.txt with
    a stamp of the changelog and the package's version.txt, so after an update the newest section's
    posts (and any whose text changed) are new again and the desktop marks the board.

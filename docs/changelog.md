@@ -1,6 +1,6 @@
-# IMOQ Online changelog
+# Aura changelog
 
-The game shows this file on the desktop's board, as the thread "IMOQ Online changelog": each `##`
+The game shows this file on the desktop's board, as the thread "Aura changelog": each `##`
 section is a post (a long one continues in the next), newest first, headed by the day its changes
 were made (YYYY-MM-DD: add to today's section, or start one; never "Latest"). Its posts show as new again
 after every update. Keep lines short and plain: the board shows 38 characters a line, and `#`

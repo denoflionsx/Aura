@@ -33,7 +33,7 @@ const int kPosts = 256;       // the newest shown
 const int kWidth = 38;        // characters a board line holds (a Japanese one counts as two)
 const int kLines = 24;
 
-const PC_LocText kChangelogThread = TRGN("bbs.imoq_online_changelog", "IMOQ Online changelog");
+const PC_LocText kChangelogThread = TRGN("bbs.imoq_online_changelog", "Aura changelog");
 
 struct Post {
     bool news;                // the changelog's (index: its post), else a player's
@@ -121,7 +121,7 @@ void build()
                 break;
             }
             snprintf(thread, sizeof thread, "%s", PC_LocGameText(kChangelogThread));
-            snprintf(p.author, sizeof p.author, "IMOQ");
+            snprintf(p.author, sizeof p.author, "Aura");
         }
         else if (!imoq_bbs_get(i, thread, sizeof thread, p.title, sizeof p.title, p.author, sizeof p.author, body, sizeof body, &read)) {
             break;
