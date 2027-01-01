@@ -11,6 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2027-01-01
 - Fixed: on servers, others didn't see a change of body or colours, so a player in Elk's body wasn't counted as Elk at the Chaos Gate.
 - Fixed: a player could be invited to a party already full with the game's own characters.
+- Fixed: Aero 1.4.7's chat takes /p, /s and /tell, and marks party and private lines.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.

@@ -55,6 +55,8 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 
 To trade with a nearby party member outside combat, open **Live Personal** (**P** or **L2 + Start** by default) and choose **Party → Ask to trade**.
 
+In the chat box, **/p** and a message goes to your party, **/s** to everyone and **/tell** with a name to one player (**/t** for short). Party lines are green and marked **[Party]**; private ones are purple. A message that couldn't be sent stays in the box.
+
 ## Lists and saves
 
 **Newest** and **Oldest** use the last addition to a stack or the time a skill was learned. Earlier saves load directly. Entries without history sort as oldest in game order. Keep the entire `memcard` folder, including `dhextNN` and `dhmodNN`, when moving saves.
