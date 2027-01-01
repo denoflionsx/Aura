@@ -39,6 +39,8 @@ public:
     /* 0x2E0 */ ccAnm* skillAnm;
     /* 0x2E4 */ signed short targetCount;
     /* 0x2E6 */ signed short actOneTwoCnt;
+    bool strikeTail = false;   // the swing that broke a box plays on for the picture only (AttackCancel)
+    bool strikeLanded = false; // ... and its blow has landed (CheckNote)
     /* 0x2E8 */ signed short stressMeter;
 
     ccPlayer(int listNum);
@@ -61,6 +63,7 @@ public:
     void CheckNote(ccAnmNote* note);
     int Attack(ccChar* tp, int);
     void DamageActuate(int dmg);
+    bool BoxBreaks(int waited);
     void AttackCancel();
     void BreakSomething(ccChar* tp);
 }; /* size 0x2f0 */

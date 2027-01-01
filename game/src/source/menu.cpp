@@ -15919,12 +15919,18 @@ void ccMenuCtrl::Disp()
                 if (PC_IsFixedTick()) {
                     waitCount++;
                 }
-                if (waitCount >= 12) {
+                if (plw.pw->BoxBreaks(waitCount)) {
                     plw.pw->AttackCancel();
                     proccess++;
                 }
                 break;
             case 3:
+                if (cmndTarget && !ccCheckTarget(cmndTarget)) { // (gone before the blow landed)
+                    ccChangeCmndTarget(0);
+                    cmndTargetFix = 0;
+                    CloseMenu();
+                    break;
+                }
                 if (cmndTarget) {
                     PC_NetBreakTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
@@ -15954,7 +15960,7 @@ void ccMenuCtrl::Disp()
                     ChangeMenu(kMenuGetItem);
                     break;
                 }
-                if (PC_MenuWait(waitCount) > 15) {
+                if (PC_MenuWait(waitCount) > 15 && !plw.pw->strikeTail) { // (the still screen would stop his swing)
                     if (!still) {
                         bgStatus = 1;
                         mode = 0;
@@ -15997,12 +16003,18 @@ void ccMenuCtrl::Disp()
                 if (PC_IsFixedTick()) {
                     waitCount++;
                 }
-                if (waitCount >= 12) {
+                if (plw.pw->BoxBreaks(waitCount)) {
                     plw.pw->AttackCancel();
                     proccess++;
                 }
                 break;
             case 3:
+                if (cmndTarget && !ccCheckTarget(cmndTarget)) { // (gone before the blow landed)
+                    ccChangeCmndTarget(0);
+                    cmndTargetFix = 0;
+                    CloseMenu();
+                    break;
+                }
                 if (cmndTarget) {
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                 }
@@ -16021,7 +16033,7 @@ void ccMenuCtrl::Disp()
                     }
                     break;
                 }
-                if (PC_MenuWait(waitCount) > 25) {
+                if (PC_MenuWait(waitCount) > 25 && !plw.pw->strikeTail) {
                     if (!still) {
                         bgStatus = 1;
                         mode = 0;
