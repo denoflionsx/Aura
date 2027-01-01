@@ -578,6 +578,7 @@ void PC_StoryTaken(int played)
 bool PC_NetServerWaitOver(); // net_presence.cpp: the waits for a place's instance spent
 
 int PC_StorySceneStarts(); // evmng.cpp
+int PC_SceneOwnReload(); // body.cpp
 
 // debug_tools.cpp (IMOQ_TEST_KEEP_UP): the room of this dungeon floor the leader is in, or -1.
 int PC_StoryLeadRoom()
@@ -617,8 +618,9 @@ int PC_StoryHold()
         // the leader's phase is still its last load's, past this one's. It waits for the leader's new
         // load, or the scenes at the phases it went past are missed (G108.25's stream, 2026-12-22).
         PhaseNote here = { (short)game->area, (short)game->GetField(), (short)(game->area == 2 ? game->GetDungeon() : -1), part(), 0 };
+        // (Not its own reload, for a new body or class: the leader's game makes none to wait for.)
         g_lead_reloads = false;
-        if (follows && memcmp(&here, &loaded, sizeof here) == 0 && g_lead_loads == loaded_with && g_lead.phase > 4
+        if (follows && !PC_SceneOwnReload() && memcmp(&here, &loaded, sizeof here) == 0 && g_lead_loads == loaded_with && g_lead.phase > 4
             && g_lead.area == here.area && g_lead.field == here.field && g_lead.dungeon == here.dungeon && g_lead.part == here.part) {
             ps2_log("[story] the place loads again here before the leader's: waiting for its load");
             g_lead.phase = -1;

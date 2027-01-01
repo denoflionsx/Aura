@@ -305,6 +305,7 @@ int imoq_party_leader(void);
 /* The field's owner: the game running its enemies, drops and rolls (a dedicated server running
    the field Kite is in, else the party's leader; -1 none); whether this game is it. */
 int imoq_field_owner(void);
+int imoq_field_owner_came(void); // online.h: field_owner_came
 int imoq_field_kinds(int zone, int floor, int block, float width, float height, const short* kinds, int n, int story, int volume, int dungeon); /* mmo-server: the field's loaded enemy kinds (kind, animation mask pairs) and story flags (crisis bit 0, isHacked << 4), to a server owner; in a dungeon (volume >= 0) also the volume and which dungeon */
 int imoq_owner_is_server(void);
 int imoq_field_owning(void);
