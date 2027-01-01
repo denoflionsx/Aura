@@ -148,6 +148,7 @@ static const char* pgChatTbl[16] = {
 };
 
 static ccPGuso* pgPtr;
+static ccPGuso* pgCamera; // the one whose feeding view the camera holds
 
 static ccFileList chibiFileList[4] = {
     { 11, "cdogboda.ccs" },
@@ -544,8 +545,25 @@ ccPGuso::ccPGuso(ccEntry* ent)
     gpSub[4] = adultGusoParam[0].pure - grow.pure;
 }
 
+// The menu closed without the grunty's own goodbye: the camera goes back to Kite, or it would stay
+// at the pen (and the next feeding would take its two signals the wrong way round).
+void ccPgReleaseCamera()
+{
+    if (!pgCamera) {
+        return;
+    }
+    pgCamera->camFlag = 0;
+    pgCamera = nullptr;
+    if (camID == 3) {
+        changeCamera(1);
+    }
+}
+
 ccPGuso::~ccPGuso()
 {
+    if (pgCamera == this) {
+        pgCamera = nullptr;
+    }
     delete anmB;
     delete clumpB;
     if (delFlag) {
@@ -2185,6 +2203,7 @@ static void dogAction(ccChar* p)
             cameraSetPos(inu->camPos, camID);
             cameraSetView(inu->camView, camID);
             inu->camFlag = 1;
+            pgCamera = inu;
             inu->actNum = 4;
 
             SetDiscPos(inu);
@@ -2192,6 +2211,7 @@ static void dogAction(ccChar* p)
         else {
             changeCamera(1);
             inu->camFlag = 0;
+            pgCamera = nullptr;
 
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);
@@ -2376,6 +2396,7 @@ static void dogActionAdult(ccChar* p)
             cameraSetPos(inu->camPos, camID);
             cameraSetView(inu->camView, camID);
             inu->camFlag = 1;
+            pgCamera = inu;
             inu->actNum = 4;
 
             SetDiscPos(inu);
@@ -2383,6 +2404,7 @@ static void dogActionAdult(ccChar* p)
         else {
             changeCamera(1);
             inu->camFlag = 0;
+            pgCamera = nullptr;
 
             if (inu->evonum == 7 && inu->grow.level == 4) {
                 inu->deleteCmnd(1);

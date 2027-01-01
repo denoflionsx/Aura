@@ -76,6 +76,7 @@ static inline int PC_MenuWait(short& wc)
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
 int PC_NetMemberAway(ccChar* c); // port/game/net_members.cpp: a party member who is elsewhere: no target
+void ccPgReleaseCamera(); // pgbreed.cpp
 int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
 void PC_HudEnd();
 
@@ -718,6 +719,14 @@ static void PcLiveBegin(int t)
         s_live_member[i] = PC_NetMemberSlot(i) ? 0 : ccPartyManager.memberChar[i];
     }
 }
+
+// The grunty is eating, growing or saying goodbye: closing now would skip the step that gives the
+// camera back, so a close waits for it.
+static bool PcGruntyBusy(const ccMenuCtrl* m, int type)
+{
+    return (type == kMenuBreeding && m->proccess >= 5) || (type == kMenuInu && m->proccess != 5 && m->proccess != 11);
+}
+
 // Each frame before the open menu runs (ccThMenu). A scene that starts behind it stops the world
 // as it always did: both would read the player's presses. A member or the one talked to who has
 // gone closes it, since its pages would go on with someone who isn't there.
@@ -740,8 +749,8 @@ static void PcLiveCheck(ccMenuCtrl* m)
         m->StillOn();
         return;
     }
-    if (t == kMenuIdle || t == kMenuPartyIn || t == kMenuPartyOut || t == kMenuPartyDisband) {
-        return; // (between two pages, or the page that changes the party itself)
+    if (t == kMenuIdle || t == kMenuPartyIn || t == kMenuPartyOut || t == kMenuPartyDisband || t == kMenuInu || t == kMenuBreeding) {
+        return; // (between two pages, the page that changes the party itself, or a grunty: it stays, and has to let go of the camera)
     }
     bool gone = s_live_target && !ccCheckTarget(s_live_target);
     for (int i = 0; i < 3; i++) {
@@ -4292,6 +4301,7 @@ void ccMenuCtrl::Disp()
                 }
                 mapStatus = 1;
             }
+            ccPgReleaseCamera();
             menuNext = -1;
             menuStatus = 3;
             bgStatus = 3;
@@ -5327,6 +5337,10 @@ void ccMenuCtrl::Disp()
                 if (ccMenu->closingRequested && type != kMenuIdle && --ccMenu->closeWait <= 0) {
                     if (type == kMenuAura) {
                         PC_Aura_Close();
+                    }
+                    else if (PcGruntyBusy(ccMenu, type)) {
+                        PC_PadPress(saveData->assignPADcancel);
+                        ccMenu->closeWait = 8;
                     }
                     else if (ccMenu->closeTries++ < 12) {
                         PC_PadPress(saveData->assignPADcancel);

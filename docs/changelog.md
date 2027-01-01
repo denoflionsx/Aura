@@ -14,6 +14,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: changing body in a field crashed the game, and in a dungeon its chests and portals were gone.
 - Fixed: on servers, a field visited again after a while sometimes had no portals or enemies.
 - Fixed: items and spells could be wasted on a party member in another room.
+- Fixed: the camera could stay at the pen after feeding a grunty.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.
