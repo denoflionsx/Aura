@@ -73,6 +73,7 @@ static inline int PC_MenuWait(short& wc)
 #include "source/desktop_flags.h"
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
+void ccPgReleaseCamera(); // pgbreed.cpp
 void PC_HudEnd();
 
 #include "system/fade.h"
@@ -520,6 +521,14 @@ static ccFileList flContMenu = { 5, "XCONTROL.CCS" };
 ccMenuCtrl* ccMenu;
 
 static ccMenuList menuList[std::size(menuElementData)];
+
+// The grunty is eating, growing or saying goodbye: closing now would skip the step that gives the
+// camera back, so a close waits for it.
+static bool PcGruntyBusy(const ccMenuCtrl* m, int type)
+{
+    return (type == kMenuBreeding && m->proccess >= 5) || (type == kMenuInu && m->proccess != 5 && m->proccess != 11);
+}
+
 extern "C" int imoq_menu_close_take(void); // port/ps2/ui_state.cpp
 // port/game/ui_state.cpp (UI mods' game.shop): the open shop's items as BuyMenu lists them (the
 // merchant's kind, in the vendor menu's index, and the server), and the kind; how many (0-24).
@@ -3995,6 +4004,7 @@ void ccMenuCtrl::Disp()
                 }
                 mapStatus = 1;
             }
+            ccPgReleaseCamera();
             menuNext = -1;
             menuStatus = 3;
             bgStatus = 3;
@@ -5029,6 +5039,10 @@ void ccMenuCtrl::Disp()
                 if (ccMenu->closingRequested && type != kMenuIdle && --ccMenu->closeWait <= 0) {
                     if (type == kMenuAura) {
                         PC_Aura_Close();
+                    }
+                    else if (PcGruntyBusy(ccMenu, type)) {
+                        PC_PadPress(saveData->assignPADcancel);
+                        ccMenu->closeWait = 8;
                     }
                     else if (ccMenu->closeTries++ < 12) {
                         PC_PadPress(saveData->assignPADcancel);
