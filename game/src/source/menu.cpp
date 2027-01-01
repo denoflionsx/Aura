@@ -75,6 +75,7 @@ static inline int PC_MenuWait(short& wc)
 #include "source/desktop_flags.h"
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
+int PC_NetMemberAway(ccChar* c); // port/game/net_members.cpp: a party member who is elsewhere: no target
 int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
 void PC_HudEnd();
 
@@ -8666,7 +8667,7 @@ void ccMenuCtrl::Disp()
 
                         for (i = 0; i < std::ssize(ccPartyManager.memberChar); i++) {
                             cmnd = ccPartyManager.memberChar[i];
-                            if (cmnd && cmnd->condition.dead == 0) {
+                            if (cmnd && cmnd->condition.dead == 0 && !PC_NetMemberAway(cmnd)) { // (a player in another room: it would be wasted)
                                 menuTargets.push_back(cmnd);
                             }
                         }
@@ -8691,7 +8692,7 @@ void ccMenuCtrl::Disp()
                     if (tt & 3) {
                         for (i = 0; i < std::ssize(ccPartyManager.memberChar); i++) {
                             cmnd = ccPartyManager.memberChar[i];
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberAway(cmnd)) {
                                 if (sid == 180) {
                                     if (cmnd->condition.dead == 0 || cmnd->condition.dead == 5) {
                                         continue;

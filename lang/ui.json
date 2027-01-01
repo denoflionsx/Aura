@@ -3,6 +3,7 @@
   "actions.cant_drain_that_now": "Can't drain that now.",
   "actions.cant_use_that_now": "Can't use that now.",
   "actions.cant_use_that_on_the_target": "Can't use that on the target.",
+  "actions.member_is_elsewhere": "%s isn't here.",
   "actions.no_enemy_to_drain_break_its": "No enemy to drain: break its protection first.",
   "actions.no_one_to_revive": "No one to revive.",
   "actions.none_left": "None left.",

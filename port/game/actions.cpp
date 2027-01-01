@@ -47,6 +47,8 @@ namespace ps2 {
 bool menu_act_queue(const imoq_ui_action& a); // port/ps2/ui_state.cpp: menu.act's queue
 }
 
+int PC_NetMemberAway(ccChar* c); // net_members.cpp: a party member who is elsewhere
+
 namespace {
 
 void say(const char* text)
@@ -159,9 +161,28 @@ ccChar* hover_target_for(int sid, ccSkillParam* sk)
     return 0;
 }
 
+// c, or none with the reason if that party member is elsewhere (another room): the skill or item
+// would be spent for nothing.
+ccChar* here(ccChar* c, const char** why)
+{
+    if (!PC_NetMemberAway(c)) {
+        return c;
+    }
+    static char text[96];
+    snprintf(text, sizeof text, TR("actions.member_is_elsewhere", "%s isn't here."), c->base && c->base->name ? c->base->name : "?");
+    *why = text;
+    return 0;
+}
+
 ccChar* target_for(int sid, const char** why)
 {
     ccSkillParam* sk = ccGetSkillParam(sid);
+    if (sk->targetType & 3) {
+        ccChar* h = hover_char();
+        if (h && !here(h, why)) { // (the one asked for: not someone else instead)
+            return 0;
+        }
+    }
     if (ccChar* h = hover_target_for(sid, sk)) { // (mouse-over casting: the frame under the mouse)
         return h;
     }
@@ -186,14 +207,14 @@ ccChar* target_for(int sid, const char** why)
         ccChar* ally = PC_TargetAlly();
         if (revive) {
             if (ally && ally->condition.dead && ally->condition.dead != 5) {
-                return ally;
+                return here(ally, why);
             }
             if (cmndTarget && in_party(cmndTarget) && cmndTarget->condition.dead && cmndTarget->condition.dead != 5) {
-                return cmndTarget;
+                return here(cmndTarget, why);
             }
             for (int i = 0; i < 3; i++) {
                 ccChar* c = ccPartyManager.GetMemberChar(i);
-                if (c && c->condition.dead && c->condition.dead != 5) {
+                if (c && c->condition.dead && c->condition.dead != 5 && !PC_NetMemberAway(c)) {
                     return c;
                 }
             }
@@ -201,10 +222,10 @@ ccChar* target_for(int sid, const char** why)
             return 0;
         }
         if (ally && alive(ally)) {
-            return ally;
+            return here(ally, why);
         }
         if (cmndTarget && in_party(cmndTarget) && alive(cmndTarget)) {
-            return cmndTarget;
+            return here(cmndTarget, why);
         }
         return kite();
     }
@@ -233,6 +254,20 @@ ccChar* target_for(int sid, const char** why)
     }
     *why = TR("actions.nothing_in_reach", "Nothing in reach.");
     return 0;
+}
+
+// Whether a skill or item for the party could go to some member here. With the usual target away it
+// stays usable: on another member, and on that one it says why not.
+bool any_member_for(int sid)
+{
+    bool revive = sid == 180;
+    for (int i = 0; i < 3; i++) {
+        ccChar* c = ccPartyManager.GetMemberChar(i);
+        if (c && !PC_NetMemberAway(c) && (revive ? c->condition.dead && c->condition.dead != 5 : alive(c))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool usable_kind(int category)
@@ -313,7 +348,7 @@ void collect(bool active)
         snprintf(e.name, sizeof e.name, "%s", sk->name ? sk->name : "?");
         e.cost = sk->cost;
         const char* why = 0;
-        e.usable = free && k && ccSkillCostCheck(k, sid) && target_for(sid, &why) != 0;
+        e.usable = free && k && ccSkillCostCheck(k, sid) && (target_for(sid, &why) != 0 || (sk->targetType & 3 && any_member_for(sid)));
     }
     ccItemList* il = saveData->GetItemList(0);
     for (int i = 0; i < 40 && g_n < IMOQ_ACTIONS_MAX; i++) {
@@ -338,7 +373,7 @@ void collect(bool active)
             continue;
         }
         const int skill = item_target_skill(code);
-        e.usable = free && skill && target_for(skill, &why) != 0;
+        e.usable = free && skill && (target_for(skill, &why) != 0 || (ccGetSkillParam(skill)->targetType & 3 && any_member_for(skill)));
     }
 }
 

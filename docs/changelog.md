@@ -13,6 +13,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: a player could be invited to a party already full with the game's own characters.
 - Fixed: changing body in a field crashed the game, and in a dungeon its chests and portals were gone.
 - Fixed: on servers, a field visited again after a while sometimes had no portals or enemies.
+- Fixed: items and spells could be wasted on a party member in another room.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.

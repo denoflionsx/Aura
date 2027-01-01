@@ -509,6 +509,18 @@ int PC_NetMemberIs(ccChar* c)
     return 0;
 }
 
+// Whether c is a party member who isn't where Kite is (another room, or still loading): on the party
+// list, but out of sight, so nothing used on them would reach them.
+int PC_NetMemberAway(ccChar* c)
+{
+    for (int i = 0; c && g_init && i < kMembers; i++) {
+        if (g_m[i].peer >= 0 && g_m[i].hidden && char_of(g_m[i]) == (ccSpcChar*)c) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int PC_NetMemberPeer(int peer)
 {
     for (int i = 0; g_init && i < kMembers; i++) {

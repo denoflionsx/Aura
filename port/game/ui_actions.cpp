@@ -62,6 +62,7 @@ int PC_NetMemberSlot(int i); // port/game/net_members.cpp
 
 extern "C" void ps2_log(const char* fmt, ...);
 int PC_UiToolTargets(ccChar** out, int max); // ui_state.cpp
+int PC_NetMemberAway(ccChar* c);             // net_members.cpp: a party member who is elsewhere
 ccChar* PC_SortRoot();                        // ui_state.cpp: the sorted target list, or null while out of date
 const char* PC_UiOcarinaRefusal(); // ui_state.cpp
 int PC_UiOptionRow(int t, int i); // ui_state.cpp (menu.choose)
@@ -138,7 +139,7 @@ ccChar* downed_member(ccChar* or_)
 {
     for (int i = 0; i < 3; i++) {
         ccChar* c = ccPartyManager.memberChar[i];
-        if (c && c->condition.dead != 0 && c->condition.dead != 5) {
+        if (c && c->condition.dead != 0 && c->condition.dead != 5 && !PC_NetMemberAway(c)) {
             return c;
         }
     }
@@ -273,6 +274,10 @@ void use_item(imoq_ui_action* a)
     if (!a->target && ip && ip->skillID == 180) { // (a revival with no target asked for: as below)
         tp = downed_member(tp);
     }
+    if (PC_NetMemberAway(tp)) { // (the item would be spent for nothing)
+        fail(a, "not here");
+        return;
+    }
     if (!ip || !target_listed(tp, ip->skillID, ca, id)) {
         fail(a, "no target");
         return;
@@ -308,6 +313,10 @@ void use_skill(imoq_ui_action* a)
     ccChar* tp = a->target ? character(a->target) : plw.pw;
     if (!a->target && sid == 180) {
         tp = downed_member(tp);
+    }
+    if (PC_NetMemberAway(tp)) { // (the SP would be spent for nothing)
+        fail(a, "not here");
+        return;
     }
     if (!target_listed(tp, sid, -1, -1)) {
         fail(a, "no target");
