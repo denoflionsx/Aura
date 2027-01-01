@@ -1030,7 +1030,7 @@ int party_net(lua_State* L, const char* name, bool act)
             if (!why) {
                 why = member ? "already in a party"
                     : party.in && !party.leading ? "not the party's leader"
-                    : static_cast<int>(party.members.size()) >= online::kPartyMax ? "party full"
+                    : online::party_full()                         ? "party full"
                                                                                  : nullptr;
             }
         }

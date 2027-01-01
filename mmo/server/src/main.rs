@@ -1216,7 +1216,9 @@ impl Server {
                     if c.info.as_ref() != Some(&info) {
                         log(&format!("player {peer} is {} (level {}, class {})", info.name, info.level, info.job));
                     }
-                    let changed = c.info.as_ref() != Some(&info);
+                    // (the whole message: a change of body or colours alone isn't in Info, and was
+                    // kept from the others, so a player in Elk's body didn't count as Elk)
+                    let changed = c.info.as_ref() != Some(&info) || c.info_msg.as_ref() != Some(&data);
                     c.info_msg = Some(data.clone());
                     c.info = Some(info);
                     if changed {

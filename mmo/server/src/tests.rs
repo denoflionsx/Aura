@@ -820,6 +820,51 @@ fn item_claims_need_the_item_used() {
 }
 
 #[test]
+fn a_change_of_body_alone_reaches_the_others() {
+    let mut s = server("body_alone");
+    let addr = s.host.local_addr().unwrap();
+    let mut gs: Vec<Guest> = ["Sabriel", "Razexic"].iter().map(|n| Guest::connect(addr, n, ONLINE_BUILD, "c").unwrap()).collect();
+    let mut told: Vec<(u8, u8)> = Vec::new(); // the body and a colour Razexic's game was told of, each time
+    let mut t = 1u32;
+    let mut run = |s: &mut Server, gs: &mut Vec<Guest>, told: &mut Vec<(u8, u8)>| {
+        for _ in 0..150 {
+            s.frame();
+            for (k, g) in gs.iter_mut().enumerate() {
+                t += 50;
+                if g.connected() {
+                    g.send(BROADCAST, APP_CHANNEL, &state(0, 0, [0.0; 3], t), false);
+                }
+                for e in g.poll() {
+                    if let Event::Message { channel: APP_CHANNEL, data, .. } = e {
+                        if k == 1 && data[0] == proto::K_INFO && data[31..].starts_with(b"Sabriel") {
+                            told.push((data[1], data[2]));
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    run(&mut s, &mut gs, &mut told);
+    gs[1].send(BROADCAST, APP_CHANNEL, &info("Razexic"), true);
+    let mut look = info("Sabriel");
+    let mut want = Vec::new();
+    for (body, colour) in [(13, 0), (10, 0), (10, 30)] {
+        (look[1], look[2]) = (body, colour);
+        gs[0].send(BROADCAST, APP_CHANNEL, &look, true);
+        run(&mut s, &mut gs, &mut told);
+        want.push((body, colour));
+        told.dedup();
+        assert_eq!(told, want);
+    }
+    // the same again isn't news
+    let before = told.len();
+    gs[0].send(BROADCAST, APP_CHANNEL, &look, true);
+    run(&mut s, &mut gs, &mut told);
+    assert_eq!(told.len(), before);
+}
+
+#[test]
 fn a_box_is_left_on_the_floor_under_it() {
     // a platform 100 high round 3000,3000, as in the dungeons' raised portal rooms
     let t = tables();

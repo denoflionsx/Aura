@@ -210,6 +210,10 @@ bool take_bubble(int* peer, std::string* text);
 // Parties (milestone 4): a leader and up to two members. The leader's Chaos Gate takes the
 // members along (they warp with the same keywords).
 constexpr int kPartyMax = 3;
+// The game's own members (Mia, Elk) in our party take places too: how many there are, from the game
+// each frame, and whether there's no place left for another player.
+void set_party_own(int n);
+bool party_full();
 struct Party {
     bool in = false;          // we are in a party
     int leader = -1;          // its leader's peer id (ours when we lead)

@@ -158,6 +158,7 @@
   "online.you_left_the_party": "Has dejado el grupo.",
   "online.youll_go_to_any_channel_with": "En el próximo pueblo irás a cualquier canal con sitio.",
   "online.youll_go_to_channel_in_the": "En el próximo pueblo irás al canal {0}, si hay sitio.",
+  "online.your_party_is_full": "Tu grupo está completo: los personajes del propio juego también cuentan.",
   "online.your_party_stays_together": "Tu grupo sigue junto.",
   "online.your_party_stays_together_youre_in": "Tu grupo sigue junto: estás con ellos en: {0}.",
   "online.youre_in": "{0}: estás en: {1}.",

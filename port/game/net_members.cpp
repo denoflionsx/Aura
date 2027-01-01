@@ -721,6 +721,12 @@ void PC_NetMembersFrame()
     frame++;
     init();
     PC_NetNpcsFrame();
+    int own = 0; // the game's own members take the party's places too: no player is invited over them
+    for (int place = 1; place < 3; place++) {
+        int id = ccPartyManager.memberID[place];
+        own += ccPartyManager.memberChar[place] && id > 0 && !by_id(id) ? 1 : 0;
+    }
+    imoq_party_own(own);
     bool scene = eventMng && eventMng->puppetShow;
     if (scene && !scene_was) {
         members_for_scene();

@@ -8,6 +8,10 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2027-01-01
+- Fixed: on servers, others didn't see a change of body or colours, so a player in Elk's body wasn't counted as Elk at the Chaos Gate.
+- Fixed: a player could be invited to a party already full with the game's own characters.
+
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.
 - Fixed: on servers, a party member at another point of the story couldn't move back in town after some story scenes.

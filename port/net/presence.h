@@ -284,6 +284,7 @@ int imoq_member_take(int* peer, int* kind, void* data, int max);
    whether peer is in our party; invite peer; its answer (0 waiting, 1 joined, 2 declined, -1
    not invited); an invitation for us (its sender, name filled; -1 none); our answer. */
 int imoq_party_can_invite(void);
+void imoq_party_own(int n); /* how many of the game's own members (NPCs) are in Kite's party */
 int imoq_party_has(int peer);
 void imoq_party_invite(int peer);
 int imoq_party_invite_result(int peer);

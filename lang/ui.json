@@ -158,6 +158,7 @@
   "online.you_left_the_party": "You left the party.",
   "online.youll_go_to_any_channel_with": "You'll go to any channel with room in the next town.",
   "online.youll_go_to_channel_in_the": "You'll go to channel {0} in the next town, if it has room.",
+  "online.your_party_is_full": "Your party is full: the game's own characters in it count too.",
   "online.your_party_stays_together": "Your party stays together.",
   "online.your_party_stays_together_youre_in": "Your party stays together: you're in {0} with them.",
   "online.youre_in": "{0}: you're in {1}.",

@@ -504,6 +504,8 @@ void send_to(int peer, const std::vector<uint8_t>& m)
 }
 
 void party_log(const std::string& text);
+bool party_full_locked();
+int g_party_own; // the game's own members in our party (set_party_own)
 
 // ---- Server-side saves: the server's store and the players' keys ----
 
@@ -1885,7 +1887,7 @@ void on_message(const net::Event& e)
             g_party.leader = g_session->self();
             g_party.members = { g_party.leader };
         }
-        if (!g_party.leading || (int)g_party.members.size() >= kPartyMax) {
+        if (!g_party.leading || party_full_locked()) {
             send_to(e.peer, { kLeave });
             g_invite_result[e.peer] = 2;
             note_invite_answer(e.peer, false, "party full");
@@ -2222,7 +2224,7 @@ void auto_party()
         }
         return;
     }
-    if (std::strcmp(mode, "lead") != 0 || (g_party.in && !g_party.leading) || (int)g_party.members.size() >= kPartyMax) {
+    if (std::strcmp(mode, "lead") != 0 || (g_party.in && !g_party.leading) || party_full_locked()) {
         return;
     }
     for (auto& [id, r] : g_remotes) {
@@ -3493,10 +3495,31 @@ void invite(int peer)
     invite_locked(peer);
 }
 
+void set_party_own(int n)
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_party_own = n;
+}
+
+bool party_full()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return party_full_locked();
+}
+
 namespace {
+bool party_full_locked()
+{
+    return (g_party.in ? (int)g_party.members.size() : 1) + g_party_own >= kPartyMax;
+}
+
 void invite_locked(int peer)
 {
-    if (!g_session || (g_party.in && !g_party.leading) || (int)g_party.members.size() >= kPartyMax) {
+    if (!g_session || (g_party.in && !g_party.leading)) {
+        return;
+    }
+    if (party_full_locked()) {
+        party_log(TR("online.your_party_is_full", "Your party is full: the game's own characters in it count too."));
         return;
     }
     if (std::find(g_invited.begin(), g_invited.end(), peer) == g_invited.end()) {
@@ -5619,7 +5642,12 @@ extern "C" int imoq_party_in(void)
 extern "C" int imoq_party_can_invite(void)
 {
     online::Party p = online::party();
-    return (!p.in || (p.leading && (int)p.members.size() < online::kPartyMax)) ? 1 : 0;
+    return (!p.in || p.leading) && !online::party_full() ? 1 : 0;
+}
+
+extern "C" void imoq_party_own(int n)
+{
+    online::set_party_own(n);
 }
 
 extern "C" int imoq_party_has(int peer)
