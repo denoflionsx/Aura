@@ -3,6 +3,7 @@
   "actions.cant_drain_that_now": "Ora non puoi usare Fuga di dati su questo.",
   "actions.cant_use_that_now": "Ora non puoi usarlo.",
   "actions.cant_use_that_on_the_target": "Non puoi usarlo su questo bersaglio.",
+  "actions.member_is_elsewhere": "%s non è qui.",
   "actions.no_enemy_to_drain_break_its": "Nessun nemico per Fuga di dati: prima rompi la sua protezione.",
   "actions.no_one_to_revive": "Nessuno da resuscitare.",
   "actions.none_left": "Non ne hai più.",

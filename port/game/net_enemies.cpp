@@ -716,14 +716,16 @@ void test_hits()
 }
 
 // mmo-server (docs/mmo-server.md): a server owner learns which enemy kinds this field loaded, once
-// per owner and place, as the following starts. Only those kinds can be shown here.
+// per owner and place, as the following starts. (A field left empty closes, and its next copy has
+// the same number here: told apart by its coming into view, or it was never laid out.)
+// Only those kinds can be shown here.
 void send_kinds()
 {
-    static int sent_owner = -1, sent_zone, sent_floor, sent_block;
-    int owner = imoq_field_owner();
+    static int sent_owner = -1, sent_came, sent_zone, sent_floor, sent_block;
+    int owner = imoq_field_owner(), came = imoq_field_owner_came();
     int hz, hf, hb;
     here(&hz, &hf, &hb);
-    if (owner == sent_owner && hz == sent_zone && hf == sent_floor && hb == sent_block) {
+    if (owner == sent_owner && came == sent_came && hz == sent_zone && hf == sent_floor && hb == sent_block) {
         return;
     }
     if (!imoq_owner_is_server()) {
@@ -755,6 +757,7 @@ void send_kinds()
     if (imoq_field_kinds(hz, hf, hb, w, h, kinds, n, story, in_dungeon ? volumeNum : -1, in_dungeon ? game->dungeon : -1)) {
         ps2_log("[combat] told the server this field's %d enemy kinds (the field %.0f by %.0f; crisis %d, hacked %d)", n, w, h, story & 1, hacked);
         sent_owner = owner;
+        sent_came = came;
         sent_zone = hz;
         sent_floor = hf;
         sent_block = hb;

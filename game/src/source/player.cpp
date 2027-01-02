@@ -958,6 +958,9 @@ void ccPlayer::AnimCtrl()
         case 24:
             SetActNum(23);
             break;
+        case 25: // (a box's swing without a note of its blow)
+            trajectorySW = 0;
+            [[fallthrough]];
         default:
             SetActNum(0);
             restraintSW = 0;
@@ -1133,7 +1136,15 @@ void ccPlayer::AnimCtrl()
         SetActNum(1);
     }
 
-    if (actNumOld != actNum) {
+    if (strikeTail && actNum >= 5) { // (he moved, or was hit, or strikes again)
+        strikeTail = false;
+        if (actNum < 15) {
+            trajectorySW = 0;
+        }
+        SetActNumOld(-1);
+    }
+
+    if (actNumOld != actNum && !strikeTail) {
         anm->SetAnm(PC_PlayerAnim(ccsc, playerAnimTbl[actNum]), 0);
         PC_RoomCarryAnim(actNum, &anm->frameNow); // (port: his step carried on through a door)
     }
@@ -1242,6 +1253,12 @@ void ccPlayer::AnimCtrl()
     }
 
     SetActNumOld(actNum);
+    if (strikeTail && anmFlag) { // the swing has ended: he stands again
+        strikeTail = false;
+        trajectorySW = 0;
+        anmFlag = 0;
+        SetActNumOld(-1);
+    }
     anm->NoteProcess();
     if (!PC_IsFixedTick()) {
         return;
@@ -1910,7 +1927,10 @@ void ccPlayer::CheckNote(ccAnmNote* note)
         break;
 
     case 0x8005:
-        if (ccCheckTarget(targetChar)) {
+        if (actNum == 25) {
+            strikeLanded = true;
+        }
+        if (!strikeTail && ccCheckTarget(targetChar)) { // (the box's swing hits nothing else)
             if (!targetChar->condition.dead && targetChar->HP) {
                 SetTargetDist();
 
@@ -2059,9 +2079,28 @@ void ccPlayer::DamageActuate(int dmg)
     }
 }
 
+// A swing at a box that isn't Kite's own with his twin blades
+static bool LongStrike()
+{
+    return PC_BodyActive() || saveData->spcParam[0].job != 0;
+}
+
+// menu.cpp (ItemObjMenu, TrapObjMenu): the box breaks now, waited ticks into the swing. Kite's own
+// takes 12; any other when its blow lands (its animation's note), or if it was cut short or has none.
+bool ccPlayer::BoxBreaks(int waited)
+{
+    if (!LongStrike()) {
+        return waited >= 12;
+    }
+    return strikeLanded || actNum != 25 || waited >= 120;
+}
+
 void ccPlayer::AttackCancel()
 {
     if (actNum == 15 || actNum == 16 || actNum == 25) {
+        // The box is broken: he is free, but another body's or class's swing is longer than Kite's
+        // and its picture plays on until it ends or he does something.
+        const bool playOn = actNum == 25 && LongStrike();
         if (actNum == 25) {
             restraintSW = 0;
         }
@@ -2070,10 +2109,11 @@ void ccPlayer::AttackCancel()
         }
 
         SetActNum(0);
-        SetActNumOld(-1);
+        SetActNumOld(playOn ? 0 : -1);
+        strikeTail = playOn;
         armsEffectSW = 0;
 
-        trajectorySW = 0;
+        trajectorySW = playOn;
         moveFlag = 0;
         runFlag = 0;
     }
@@ -2088,6 +2128,9 @@ void ccPlayer::BreakSomething(ccChar* tp)
     trajectorySW = 1;
     moveFlag = 0;
     runFlag = 0;
+
+    strikeTail = false;
+    strikeLanded = false;
 
     targetChar = tp;
     SetTargetDirc();

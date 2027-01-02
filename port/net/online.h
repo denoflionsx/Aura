@@ -228,6 +228,7 @@ Party party();
 // party's; -1 none. The players sharing the field as its owner sees them (the server's there, else
 // the party's members). The server: the field it runs and the players there (kServe).
 int field_owner();
+int field_owner_came(); // which server to come into view it is (0: no server): another for each copy of a field
 std::vector<int> field_players();
 
 // Script NPCs (docs/server-scripting.md, milestone 2). A dedicated server's scripts put, move and

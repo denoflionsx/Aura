@@ -615,6 +615,8 @@ WORLD_MAN::WORLD_MAN()
     transMode = 0;
 }
 
+int PC_SceneAgain(); // port/game/body.cpp: a new body or class: the field is built again
+
 void WORLD_MAN::Quit()
 {
     auto release = [](auto*& pointer) {
@@ -648,10 +650,13 @@ void WORLD_MAN::Quit()
     }
 
     release(roottown);
-    if (area != 1) {
+    // (the port: a field loaded again for a new body goes too: its hit models are cleared with the
+    // scene, hit.cpp: initHitCheck, and the next tree drawn would crash)
+    const bool again = PC_SceneAgain() != 0;
+    if (area != 1 || again) {
         release(world);
     }
-    if (area != 1 || eventAreaNumber != 15) {
+    if (area != 1 || eventAreaNumber != 15 || again) {
         DeleteEvent();
     }
     for (auto& floor : dungeon) {

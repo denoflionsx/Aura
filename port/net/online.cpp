@@ -274,6 +274,8 @@ struct FieldPlace {
     }
 };
 std::map<int, FieldPlace> g_servers;               // every dedicated server (kServer) and where it runs a field (kServe)
+std::map<int, int> g_server_came; // ... which server to come into view each is: a field opened again has the last one's number
+int g_servers_came;
 std::vector<uint8_t> g_cond_server;                // guest: the server's word on Kite's conditions
 uint32_t g_cond_ms;                                // ... when it came
 bool g_sp_have = false;                            // guest: the server's word on Kite's SP came (kSp)
@@ -1825,6 +1827,7 @@ void on_message(const net::Event& e)
         if (!is_server_locked(e.peer)) {
             ps2_log("[online] %s is a dedicated server", r.name.c_str());
             g_servers[e.peer] = FieldPlace();
+            g_server_came[e.peer] = ++g_servers_came;
         }
         if (g_server_peer < 0 || e.peer < g_server_peer) {
             g_server_peer = e.peer; // the hub (the host) before its instances
@@ -3384,6 +3387,13 @@ int field_owner()
 {
     std::lock_guard<std::mutex> lock(g_mutex);
     return owner_locked();
+}
+
+int field_owner_came()
+{
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_server_came.find(owner_locked());
+    return it != g_server_came.end() ? it->second : 0;
 }
 
 int hub_flags()
@@ -5742,6 +5752,11 @@ extern "C" int imoq_owner_is_server(void)
 extern "C" int imoq_field_owner(void)
 {
     return online::field_owner();
+}
+
+extern "C" int imoq_field_owner_came(void)
+{
+    return online::field_owner_came();
 }
 
 extern "C" int imoq_hub_flags(void)

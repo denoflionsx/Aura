@@ -75,6 +75,8 @@ static inline int PC_MenuWait(short& wc)
 #include "source/desktop_flags.h"
 #include "pc_input.h"
 void PC_HudBegin(int part); // port/game/hud_scale.cpp
+int PC_NetMemberAway(ccChar* c); // port/game/net_members.cpp: a party member who is elsewhere: no target
+void ccPgReleaseCamera(); // pgbreed.cpp
 int PC_NetNpcBlocked(int id); // port/game/net_party.cpp: a cast member online play keeps out of the party
 void PC_HudEnd();
 
@@ -717,6 +719,14 @@ static void PcLiveBegin(int t)
         s_live_member[i] = PC_NetMemberSlot(i) ? 0 : ccPartyManager.memberChar[i];
     }
 }
+
+// The grunty is eating, growing or saying goodbye: closing now would skip the step that gives the
+// camera back, so a close waits for it.
+static bool PcGruntyBusy(const ccMenuCtrl* m, int type)
+{
+    return (type == kMenuBreeding && m->proccess >= 5) || (type == kMenuInu && m->proccess != 5 && m->proccess != 11);
+}
+
 // Each frame before the open menu runs (ccThMenu). A scene that starts behind it stops the world
 // as it always did: both would read the player's presses. A member or the one talked to who has
 // gone closes it, since its pages would go on with someone who isn't there.
@@ -739,8 +749,8 @@ static void PcLiveCheck(ccMenuCtrl* m)
         m->StillOn();
         return;
     }
-    if (t == kMenuIdle || t == kMenuPartyIn || t == kMenuPartyOut || t == kMenuPartyDisband) {
-        return; // (between two pages, or the page that changes the party itself)
+    if (t == kMenuIdle || t == kMenuPartyIn || t == kMenuPartyOut || t == kMenuPartyDisband || t == kMenuInu || t == kMenuBreeding) {
+        return; // (between two pages, the page that changes the party itself, or a grunty: it stays, and has to let go of the camera)
     }
     bool gone = s_live_target && !ccCheckTarget(s_live_target);
     for (int i = 0; i < 3; i++) {
@@ -4291,6 +4301,7 @@ void ccMenuCtrl::Disp()
                 }
                 mapStatus = 1;
             }
+            ccPgReleaseCamera();
             menuNext = -1;
             menuStatus = 3;
             bgStatus = 3;
@@ -5326,6 +5337,10 @@ void ccMenuCtrl::Disp()
                 if (ccMenu->closingRequested && type != kMenuIdle && --ccMenu->closeWait <= 0) {
                     if (type == kMenuAura) {
                         PC_Aura_Close();
+                    }
+                    else if (PcGruntyBusy(ccMenu, type)) {
+                        PC_PadPress(saveData->assignPADcancel);
+                        ccMenu->closeWait = 8;
                     }
                     else if (ccMenu->closeTries++ < 12) {
                         PC_PadPress(saveData->assignPADcancel);
@@ -8666,7 +8681,7 @@ void ccMenuCtrl::Disp()
 
                         for (i = 0; i < std::ssize(ccPartyManager.memberChar); i++) {
                             cmnd = ccPartyManager.memberChar[i];
-                            if (cmnd && cmnd->condition.dead == 0) {
+                            if (cmnd && cmnd->condition.dead == 0 && !PC_NetMemberAway(cmnd)) { // (a player in another room: it would be wasted)
                                 menuTargets.push_back(cmnd);
                             }
                         }
@@ -8691,7 +8706,7 @@ void ccMenuCtrl::Disp()
                     if (tt & 3) {
                         for (i = 0; i < std::ssize(ccPartyManager.memberChar); i++) {
                             cmnd = ccPartyManager.memberChar[i];
-                            if (cmnd) {
+                            if (cmnd && !PC_NetMemberAway(cmnd)) {
                                 if (sid == 180) {
                                     if (cmnd->condition.dead == 0 || cmnd->condition.dead == 5) {
                                         continue;
@@ -15904,12 +15919,18 @@ void ccMenuCtrl::Disp()
                 if (PC_IsFixedTick()) {
                     waitCount++;
                 }
-                if (waitCount >= 12) {
+                if (plw.pw->BoxBreaks(waitCount)) {
                     plw.pw->AttackCancel();
                     proccess++;
                 }
                 break;
             case 3:
+                if (cmndTarget && !ccCheckTarget(cmndTarget)) { // (gone before the blow landed)
+                    ccChangeCmndTarget(0);
+                    cmndTargetFix = 0;
+                    CloseMenu();
+                    break;
+                }
                 if (cmndTarget) {
                     PC_NetBreakTarget(cmndTarget);
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
@@ -15939,7 +15960,7 @@ void ccMenuCtrl::Disp()
                     ChangeMenu(kMenuGetItem);
                     break;
                 }
-                if (PC_MenuWait(waitCount) > 15) {
+                if (PC_MenuWait(waitCount) > 15 && !plw.pw->strikeTail) { // (the still screen would stop his swing)
                     if (!still) {
                         bgStatus = 1;
                         mode = 0;
@@ -15982,12 +16003,18 @@ void ccMenuCtrl::Disp()
                 if (PC_IsFixedTick()) {
                     waitCount++;
                 }
-                if (waitCount >= 12) {
+                if (plw.pw->BoxBreaks(waitCount)) {
                     plw.pw->AttackCancel();
                     proccess++;
                 }
                 break;
             case 3:
+                if (cmndTarget && !ccCheckTarget(cmndTarget)) { // (gone before the blow landed)
+                    ccChangeCmndTarget(0);
+                    cmndTargetFix = 0;
+                    CloseMenu();
+                    break;
+                }
                 if (cmndTarget) {
                     cmndTarget->EntryAffect(plw.pw, 11, 0, 0, 0);
                 }
@@ -16006,7 +16033,7 @@ void ccMenuCtrl::Disp()
                     }
                     break;
                 }
-                if (PC_MenuWait(waitCount) > 25) {
+                if (PC_MenuWait(waitCount) > 25 && !plw.pw->strikeTail) {
                     if (!still) {
                         bgStatus = 1;
                         mode = 0;

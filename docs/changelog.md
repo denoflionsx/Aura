@@ -12,6 +12,12 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: on servers, others didn't see a change of body or colours, so a player in Elk's body wasn't counted as Elk at the Chaos Gate.
 - Fixed: a player could be invited to a party already full with the game's own characters.
 - Fixed: Aero 1.4.7's chat takes /p, /s and /tell, and marks party and private lines.
+- Fixed: changing body in a field crashed the game, and in a dungeon its chests and portals were gone.
+- Fixed: on servers, a field visited again after a while sometimes had no portals or enemies.
+- Fixed: items and spells could be wasted on a party member in another room.
+- Fixed: the camera could stay at the pen after feeding a grunty.
+- Fixed: with another body or class, the swing that breaks a box was cut short. The box now breaks when the blow lands.
+- Fixed: the on-screen keyboard couldn't type into sliders, such as the levels in Aero's Chaos Gate, after the first time.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.

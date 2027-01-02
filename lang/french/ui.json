@@ -3,6 +3,7 @@
   "actions.cant_drain_that_now": "Impossible de pomper ça maintenant.",
   "actions.cant_use_that_now": "Inutilisable maintenant.",
   "actions.cant_use_that_on_the_target": "Inutilisable sur cette cible.",
+  "actions.member_is_elsewhere": "%s n'est pas ici.",
   "actions.no_enemy_to_drain_break_its": "Aucun ennemi à pomper : brise d'abord sa protection.",
   "actions.no_one_to_revive": "Personne à ressusciter.",
   "actions.none_left": "Il n'y en a plus.",

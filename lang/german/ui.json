@@ -3,6 +3,7 @@
   "actions.cant_drain_that_now": "Datenentzug ist hier gerade nicht möglich.",
   "actions.cant_use_that_now": "Das geht gerade nicht.",
   "actions.cant_use_that_on_the_target": "Das geht bei diesem Ziel nicht.",
+  "actions.member_is_elsewhere": "%s ist nicht hier.",
   "actions.no_enemy_to_drain_break_its": "Kein Gegner für Datenentzug: Brich zuerst seinen Schutz.",
   "actions.no_one_to_revive": "Niemand zum Wiederbeleben.",
   "actions.none_left": "Nichts mehr übrig.",

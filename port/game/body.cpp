@@ -585,11 +585,19 @@ void PC_BodyFrame()
     game->ChangeScene(game->area, -2, -2, -2, -2, -2); // -2: each part as it is
 }
 
+// The scene loads again for a new body or class, and a field with it, as coming out of its dungeon
+// builds it anew (world_man.cpp: WORLD_MAN::Quit).
+int PC_SceneAgain()
+{
+    return g_changing;
+}
+
 // mother.cpp (ccSetupGameCtrl), first thing: for a body change, no previous scene, as when a save is
 // loaded into the area (InitScene, then ChangeScene). Else the same scene counts as kept, and what
-// lives for a whole scene (the Chaos Gate, ...) stays and is made again (entctrl.cpp:
-// ccThEntryCtrlDelete). Done here, not when asking: the game sets the previous scene again
-// in between.
+// lives for a whole scene (the Chaos Gate, a field's chests, ...) stays and is made again
+// (entctrl.cpp: ccThEntryCtrlDelete). Done here, not when asking: the game sets the previous scene
+// again in between. A dungeon does count as kept, as from room to room: the game places its chests
+// and portals once (WORLD_MAN::EntryGimmick), so taken down they would be gone.
 void PC_SceneTeardown()
 {
     // The town Kite is in, loaded again (a story borrowed from another volume or given back:
@@ -598,7 +606,7 @@ void PC_SceneTeardown()
         ps2_log("[scene] town %d again: the old one taken down first", game->town);
         game->serverPrev = game->townPrev = -1;
     }
-    if (!g_changing) {
+    if (!g_changing || game->area == 2) {
         return;
     }
     game->areaPrev = game->serverPrev = game->townPrev = game->fieldPrev = -1;
@@ -620,6 +628,14 @@ int PC_SceneCount()
     return g_scene_count;
 }
 
+static int g_own_scene = -1; // the last scene loaded again for a new body or class
+
+// Whether this scene is one: a reload of this player's own, which no party leader makes too.
+int PC_SceneOwnReload()
+{
+    return g_own_scene == g_scene_count;
+}
+
 void PC_SceneSetup()
 {
     g_scene_count++;
@@ -627,6 +643,7 @@ void PC_SceneSetup()
         return;
     }
     g_changing = 0;
+    g_own_scene = g_scene_count;
     int id = __atomic_exchange_n(&g_change, -1, __ATOMIC_ACQ_REL);
     if (id >= 0) {
         body_apply(id);

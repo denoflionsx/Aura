@@ -3,6 +3,7 @@
   "actions.cant_drain_that_now": "Ahora no puedes absorber eso.",
   "actions.cant_use_that_now": "Ahora no puedes usar eso.",
   "actions.cant_use_that_on_the_target": "No puedes usar eso con el objetivo.",
+  "actions.member_is_elsewhere": "%s no está aquí.",
   "actions.no_enemy_to_drain_break_its": "Ningún enemigo que absorber: rompe antes su protección.",
   "actions.no_one_to_revive": "Nadie a quien resucitar.",
   "actions.none_left": "No te quedan.",
