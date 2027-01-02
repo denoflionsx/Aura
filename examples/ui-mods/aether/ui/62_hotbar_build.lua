@@ -311,7 +311,9 @@ local function ctx_body(it, info)
   if info and info.equip_slot then
     local kite = game.party and game.party[1]
     local key = kite and SUI.ckey(kite)
-    if key and item_btn("Equip", not busy) then
+    local heavy = SUI.too_heavy(info, kite)
+    if heavy then ui.text_disabled(heavy)
+    elseif key and item_btn("Equip", not busy) then
       ask(("Equip %s?"):format(it.name), function() act("equip", key, it) end)
     end
   end

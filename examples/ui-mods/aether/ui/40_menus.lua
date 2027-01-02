@@ -164,6 +164,13 @@ local function skill_info(sk) return (sk and game.skill_info and game.skill_info
 -- The item stats window (the game's Triangle "view status"): an item's
 -- skills, added effects and stats, as the game's window lays them out.
 -- Right-click an item in a list to open it.
+-- (Armor's level is its weight, 1 to 3, not a character level: the heaviest each class wears, by job.)
+local HEAVIEST = { [0] = 2, 3, 3, 3, 2, 1 }
+-- Why c can never wear this armor, or nil.
+function SUI.too_heavy(info, c)
+  local most = info and info.level and c and HEAVIEST[c.job]
+  return most and info.level > most and "Too heavy for a " .. (c.job_name or "this class") or nil
+end
 local STATS = { open = nil }
 function SUI.item_stats(it) STATS.open = it end   -- (opened from elsewhere: the inventory)
 local function stats_hook(it)
@@ -185,7 +192,7 @@ local function item_stats_window()
       on_close = function() keep = false end }) then
     icon(it.icon, settings.menus.icon * u * 1.5, it); ui.same_line()
     ui.text_colored(settings.global.target_color, tostring(it.name or info.name or "?"))
-    if info.level then ui.text_disabled(("Lv. %s%s"):format(info.level, info.equip_slot and ("  " .. info.equip_slot) or "")) end
+    if info.equip_slot then ui.text_disabled(info.equip_slot) end
     if info.job_name then ui.text_disabled("For " .. info.job_name) end
     ui.separator()
     local pad = 12 * u
@@ -523,8 +530,12 @@ local function page_items(sc)
     end
     if info.equip_slot then
       local t = target_picker("Equip on", P, "equip_target")
-      ui.same_line()
-      if ui.button("Equip") and t then act("equip", SUI.ckey(t), sel) end
+      local heavy = SUI.too_heavy(info, t)
+      if heavy then ui.text_disabled(heavy)
+      else
+        ui.same_line()
+        if ui.button("Equip") and t then act("equip", SUI.ckey(t), sel) end
+      end
     end
     if ui.button("Discard one") then act("discard", sel, 1) end
   else
@@ -585,7 +596,8 @@ function SUI.compare_party(info)
       else
         local now = cur and item_info(cur) or {}
         if cur then ui.text_disabled("vs " .. tostring(cur.name)) else ui.text_disabled("(slot empty)") end
-        if info.level and (m.level or 0) < info.level then ui.text_colored(DOWN, "Needs Lv " .. tostring(info.level)) end
+        local heavy = SUI.too_heavy(info, m)
+        if heavy then ui.text_colored(DOWN, heavy) end
         ui.table_next_column()
         -- stats that change, in the new piece's order, then any it lacks
         local a, b, any = stat_map(now.stats), stat_map(info.stats), false
@@ -649,8 +661,7 @@ local function page_equipment(sc)
       for k, f in ipairs(fits) do
         ui.push_id(k)
         icon(f.it.icon, isz, f.it); ui.same_line()
-        local lv_ok = not f.info.level or (ch.level or 0) >= f.info.level
-        local label = f.it.name .. (lv_ok and "" or ("  (Lv " .. tostring(f.info.level) .. ")"))
+        local label = f.it.name .. (SUI.too_heavy(f.info, ch) and "  (too heavy)" or "")
         if ui.selectable(label, P.preview == k) then P.preview = k end
         if ui.is_item_hovered() then hover = k end
         stats_hook(f.it)
@@ -661,11 +672,11 @@ local function page_equipment(sc)
     ui.end_child()
     local pick = P.preview and fits[P.preview]
     if pick then
-      local lv_ok = not pick.info.level or (ch.level or 0) >= pick.info.level
-      if lv_ok then
+      local heavy = SUI.too_heavy(pick.info, ch)
+      if not heavy then
         if ui.button("Equip " .. pick.it.name) then act("equip", SUI.ckey(ch), pick.it); P.preview = nil end
       else
-        ui.text_disabled("Needs class level " .. tostring(pick.info.level))
+        ui.text_disabled(heavy)
       end
     end
 
