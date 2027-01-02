@@ -24,16 +24,9 @@ local VERB = {
 }
 
 function A.refused(action, reason)
-  local verb = VERB[action] or (DONE[action] and action)
-  local text = verb and "Can't " .. verb or "Unavailable"
-  if reason and reason ~= "" then
-    if not verb or reason:match("^can't ") or reason:match("^couldn't ") then
-      text = reason:gsub("^%l", string.upper)
-    else
-      text = text .. ": " .. reason
-    end
-  end
-  A.toast(text, A.C.bad)
+  local verb = VERB[action] or DONE[action] and action
+  if verb and not reason:find("^can't ") and not reason:find("^couldn't ") then reason = "can't " .. verb .. ": " .. reason end
+  A.toast(reason:gsub("^%l", string.upper), A.C.bad)
 end
 
 on("menu_act", function(ev)

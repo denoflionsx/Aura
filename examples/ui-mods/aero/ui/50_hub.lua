@@ -322,17 +322,18 @@ local function assignable(it)
   return it.category >= 10 and it.category <= 13
 end
 
+-- Why it can't be put on, the note's color and its info.
 local function gear_note(it, short)
   if not it or it.category > 9 then return end
-  if A.same_item(it, A.worn(game.player, it.category)) then return "Worn now" end
+  if A.same_item(it, A.worn(game.player, it.category)) then return "Worn now", A.C.cyan end
   local info = A.item_info(it.category, it.id)
-  if not info then return "Unavailable" end
-  return A.equip_error(info, game.player, short), info
+  if not info then return "Unavailable", A.C.bad end
+  return A.equip_error(info, game.player, short), A.C.bad, info
 end
 
 local function wear(it)
-  local reason = gear_note(it)
-  if reason then A.toast(reason, A.C.bad) else A.act("equip", game.player.key, it) end
+  local reason, color = gear_note(it)
+  if reason then A.toast(reason, color) else A.act("equip", game.player.key, it) end
 end
 
 local function item_actions(it, dw)
@@ -365,10 +366,9 @@ local function item_actions(it, dw)
     A.assign(action)
   end
   if it.category <= 9 then
-    if not live() then
-      ui.text_disabled("Cannot equip now")
-    elseif not gear_note(it) and A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then
-      A.act("equip", game.player.key, it)
+    if not gear_note(it) then
+      if not live() then ui.text_disabled("Cannot equip now")
+      elseif A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then A.act("equip", game.player.key, it) end
     end
   elseif not it.usable then
     ui.text_disabled("Cannot use now")
@@ -415,13 +415,13 @@ local function items_page(lw, dw)
   end
   H.sel.item = current or list[1]
   local chosen, focus = A.page_list("items", list, lw, function(it, _, width)
-    local reason = gear_note(it, true)
+    local reason, color = gear_note(it, true)
     local dim = reason or it.category == 15 and not it.usable
     local note = (menu.protected(it) and "Locked   " or "") .. "x" .. it.count
     if reason then note = reason .. "   " .. note end
     local clicked = list_row(width, A.same_item(H.sel.item, it), function(dl, x0, y0, x1, y1)
       A.item_icon(dl, it.category, x0, y0, x1, y1, dim and 0xff707070 or nil)
-    end, it.name, note, dim and A.C.faint or A.C.text, reason and A.C.bad or it.category ~= 15 and A.capacity_color(it.count, 99))
+    end, it.name, note, dim and A.C.faint or A.C.text, reason and color or it.category ~= 15 and A.capacity_color(it.count, 99))
     if assignable(it) then
       drag("item", it.category .. ":" .. it.id, function(dl, x, y) A.item_icon(dl, it.category, x, y, x + 36 * s, y + 36 * s) end)
     end
@@ -514,8 +514,8 @@ local function equipment_page(c, lw, dw)
       for index, it in ipairs(A.sorted("equipment", gear)) do
         if focus and index == 1 then ui.focus_next() end
         ui.push_id(it.category * 1000 + it.id)
-        local reason, info = gear_note(it, true)
-        local note, col = reason, A.C.bad
+        local reason, col, info = gear_note(it, true)
+        local note = reason
         if not reason then note, col = stat_change(info, wi) end
         local clicked = list_row(dw, false, function(dl, x0, y0, x1, y1) A.item_icon(dl, it.category, x0, y0, x1, y1) end,
           it.name, note, reason and A.C.faint or A.C.text, col)
@@ -648,10 +648,10 @@ local function search_page(list, w, entered)
     if entered and i == 1 then ui.focus_next() end
     local name = r.skill and r.skill.name or r.item.name
     local note = r.skill and ((r.skill.sp_cost or 0) > 0 and (r.skill.sp_cost .. " SP") or "Skill") or ("x" .. r.item.count)
-    local reason = gear_note(r.item, true)
+    local reason, color = gear_note(r.item, true)
     local clicked = list_row(width, false, function(dl, x0, y0, x1, y1)
       if r.skill then A.skill_icon(dl, r.skill.kind, x0, y0, x1, y1) else A.item_icon(dl, r.item.category, x0, y0, x1, y1) end
-    end, name, reason or note, reason and A.C.faint, reason and A.C.bad)
+    end, name, reason or note, reason and A.C.faint, reason and color)
     if ui.is_item_hovered() then
       if r.skill then A.skill_tooltip(r.skill.id, game.player.sp) else A.item_tooltip(r.item.category, r.item.id, r.item.count) end
     end

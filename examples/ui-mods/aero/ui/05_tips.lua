@@ -2,14 +2,9 @@
 
 local SLOT_OF = { [6] = "Head", [7] = "Body", [8] = "Hand", [9] = "Leg" }
 
-function A.slot_of(category)
-  if category and category <= 5 then return "Weapon" end
-  return SLOT_OF[category]
-end
-
 -- What c wears where this category goes.
 function A.worn(c, category)
-  local slot = A.slot_of(category)
+  local slot = category <= 5 and "Weapon" or SLOT_OF[category]
   if not c or not slot then return nil end
   for _, e in ipairs(c.equipment or {}) do
     if e.slot == slot then return e.item end
@@ -21,15 +16,11 @@ end
 local MAX_WEIGHT = { [0] = 2, 3, 3, 3, 2, 1 }
 
 function A.equip_error(info, c, short)
-  if not info or not info.level or not c or not c.job then return end
-  if info.job and info.job ~= c.job then
-    return short and "Wrong class" or "Not " .. (c.name or "Kite") .. "'s weapon"
-  end
-  local limit = MAX_WEIGHT[c.job]
-  if limit and info.level > limit then
-    if info.job then return "Unavailable" end
-    return short and "Too heavy" or "Too heavy for a " .. (c.job_name or A.CATEGORIES[c.job])
-  end
+  if not info.level or not c or not c.job then return end
+  if info.job and info.job ~= c.job then return short and "Wrong class" or "Not " .. c.name .. "'s weapon" end
+  if info.level <= MAX_WEIGHT[c.job] then return end
+  if info.job then return "Unavailable" end
+  return short and "Too heavy" or "Too heavy for a " .. c.job_name
 end
 
 -- { { stat, change } } from wearing info instead of worn_info.

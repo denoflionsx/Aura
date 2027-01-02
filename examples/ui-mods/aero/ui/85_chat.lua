@@ -20,7 +20,7 @@ local function send(typed)
   if word == "tell" or word == "t" then
     local pattern = rest:sub(1, 1) == '"' and '^"([^"]+)"%s+(.+)$' or "^(%S+)%s+(.+)$"
     local name, said = rest:match(pattern)
-    if not name or not name:find("%S") then return false, "Type /tell, a name and a message" end
+    if not name then return false, "Type /tell, a name and a message" end
     return chat.tell(name, said)
   elseif word == "p" or word == "party" or word == "s" then
     if rest == "" then return false, "Type a message after /" .. word end
@@ -34,7 +34,6 @@ local REASONS = {
   ["not in a party"] = "You're not in a party with another player",
   ["no such player"] = "Player not found",
   ["that's you"] = "That's your own name",
-  ["no click"] = "Press Enter to send",
   offline = "You're offline",
 }
 
@@ -91,11 +90,7 @@ on("frame", function()
         local ok, why = send(text)
         if ok then text = ""
         elseif why == "terms" then chat.close()
-        else
-          retry = true
-          local message = REASONS[why] or why or "That couldn't be sent"
-          if settings.toasts then A.toast(message, A.C.bad) else refusal = message end
-        end
+        else retry, refusal = true, REASONS[why] or why end
       end
     end
   end
