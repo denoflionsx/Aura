@@ -48,11 +48,11 @@ A.CONDITIONS = {
   { "speed", "Haste", true, true, 22, "Moves faster." },
   { "regen_hp", "HP regen", true, true, 20, "Recovers HP over time." },
   { "regen_sp", "SP regen", true, true, 21, "Recovers SP over time." },
-  { "drain_hp", "Life Drain", false, true, nil, "Physical hits may drain HP." },
-  { "drain_sp", "Skill Drain", false, true, nil, "Physical hits may drain SP." },
-  { "invincible", "No Damage", false, true, nil, "Incoming physical hits may deal no damage." },
-  { "critical", "Critical Hit", false, true, nil, "Physical hits may deal double damage." },
-  { "dying", "Death", false, true, nil, "Physical hits may leave foes near death." },
+  { "drain_hp", "Life Drain", false, true, nil, "Normal attacks may drain HP." },
+  { "drain_sp", "Skill Drain", false, true, nil, "Normal attacks may drain SP." },
+  { "invincible", "No Damage", false, true, nil, "May take no damage from a normal attack." },
+  { "critical", "Critical Hit", false, true, nil, "Normal attacks may deal double damage." },
+  { "dying", "Death", false, true, nil, "Normal attacks may take 3/4 of a foe's HP." },
   { "hold", "Hold", false, false, nil, "Held in place." },
   { "dead", "Dead", false, false, nil, "Down." },
 }
@@ -540,8 +540,9 @@ function A.capacity_color(used, limit)
 end
 
 -- Condition timers count game updates (60 a second): "45s", "3m".
+-- The game counts 30 a second.
 function A.seconds(t)
-  local s = math.ceil(t / 60)
+  local s = math.ceil(t / 30)
   if s >= 60 then return math.ceil(s / 60) .. "m" end
   return s .. "s"
 end

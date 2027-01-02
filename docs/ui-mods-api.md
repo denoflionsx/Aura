@@ -642,7 +642,7 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `pos` | `{ x, y, z }` in the game's units (z is up). |
 | `facing` | Radians on the ground plane. |
 | `distance` | From Kite, in the game's units. |
-| `conditions` | Active conditions only. Values are timers, battle effect values or state flags (see below). |
+| `conditions` | Active conditions only. Values are timers, chances in percent or state flags (see below). |
 | `conditions_total` | For timers, the count when first seen or refreshed. Other conditions can also have entries here, so check the condition name before drawing a timer. |
 | `stat_changes` | Stat raises and lowerings on it now (Ap Vorma, Dek Vorma, Pure Water and the other Bloods and Waters, fountains, statues, traps), party, enemies and bosses alike: `{ { stat, index, amount, time, total }, ... }` in `stats`' order. `stat` is the status page's name ("Physical attack" ... "Darkness", "Spirit", "Body") and `index` its place (1-16); `amount` the change in the status page's points (positive a raise, negative a lowering: Ap Vorma 5, Pure Water 10); `time` its time left as the game counts it (one a game update) and `total` its length as applied, as `conditions_total`. The game doesn't keep what applied it. The game's own row of status icons shows these with the conditions. |
 | `speed_value` | Movement speed multiplier. Below 1 means Slow, above 1 means Haste. |
@@ -659,8 +659,8 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 
 **Conditions**
 
-- `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`, `regen_hp` and `regen_sp` count down in game updates. At 60 updates per second, poison's initial 5400 ticks last 90 seconds.
-- `drain_hp`, `drain_sp`, `invincible`, `critical` and `dying` affect combat rolls. Party members keep these effects while wearing the gear that grants them.
+- `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`, `regen_hp` and `regen_sp` count down in game updates, 30 a second. Poison's initial 5400 last 180 seconds.
+- `drain_hp`, `drain_sp`, `invincible`, `critical` and `dying` are chances in percent, rolled on normal attacks. Party members have them while wearing the gear that grants them.
 - `hold` and `dead` are states.
 
 Names are the game's text in ASCII. Other bytes show as `?` (some enemies' names are corrupted on

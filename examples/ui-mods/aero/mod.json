@@ -3,5 +3,5 @@
   "version": "1.4.9",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Personal → Status icons explains each effect, including Haste and Slow. Gear effects no longer show countdowns or prevent idle fading. Timed effects count down through the last tick."
+  "notes": "Personal → Status icons explains each effect, including Haste and Slow. Gear effects no longer show countdowns or prevent idle fading. Countdowns show real seconds, not half."
 }

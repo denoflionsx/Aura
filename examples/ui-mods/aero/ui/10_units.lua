@@ -35,38 +35,29 @@ local function remember(title)
   rects[title] = { x, y, x + w, y + h }
 end
 
-local function condition_value(c, d)
-  local value = c.conditions and c.conditions[d[1]]
-  if not value or value == 0 then return end
-  if d[1] == "speed" then
-    local speed = c.speed_value or 1
-    if speed == 1 or d[4] ~= (speed > 1) then return end
+-- Speed is Haste or Slow by its value.
+local function list_conditions(c)
+  local out, speed = {}, c.speed_value
+  for _, d in ipairs(A.CONDITIONS) do
+    local value = c.conditions[d[1]] or 0
+    if value > 0 and (d[1] ~= "speed" or speed ~= 1 and d[4] == (speed > 1)) then
+      out[#out + 1] = { d = d, time = d[3] and value }
+    end
   end
-  return value
+  return out
 end
 
+-- In a fight, hurt, or under a condition other than what gear gives.
 local function active()
   if game.battle.active or game.target then return true end
   for _, c in ipairs(game.party) do
     if c.hp < c.hp_max or (c.sp_max or 0) > 0 and c.sp < c.sp_max then return true end
-    for _, d in ipairs(A.CONDITIONS) do
-      local timed, helpful = d[3], d[4]
-      if (timed or not helpful) and condition_value(c, d) then return true end
-    end
+    for _, e in ipairs(list_conditions(c)) do if e.time or not e.d[4] then return true end end
   end
   return false
 end
 
 -- ---------------------------------------------------------------- conditions
-
-local function list_conditions(c)
-  local out = {}
-  for _, d in ipairs(A.CONDITIONS) do
-    local value = condition_value(c, d)
-    if value then out[#out + 1] = { d = d, time = d[3] and value > 0 and value } end
-  end
-  return out
-end
 
 local function condition_tip(e)
   if A.tip_begin() then
@@ -92,8 +83,7 @@ local function conditions(c, small)
     local cx = x + ((i - 1) % cols) * cw
     local cy = y + ((i - 1) // cols) * ch
     local over = hover and mx >= cx and mx < cx + is and my >= cy and my < cy + ch
-    local total = c.conditions_total and c.conditions_total[e.d[1]] or 0
-    A.condition_frame(dl, e.d, cx, cy, is, e.time and e.time / math.max(e.time, total))
+    A.condition_frame(dl, e.d, cx, cy, is, e.time and e.time / c.conditions_total[e.d[1]])
     if e.time then A.text(dl, cx + is / 2, cy + is + s, A.C.number, A.seconds(e.time), 11, "center") end
     if over then condition_tip(e) end
   end
