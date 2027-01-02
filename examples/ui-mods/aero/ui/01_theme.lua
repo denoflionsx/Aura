@@ -41,17 +41,18 @@ A.CONDITIONS = {
   { "poison", "Poison", true, false, 0, "Loses HP over time." },
   { "paralysis", "Paralysis", true, false, 1, "Can't move or act." },
   { "sleep", "Sleep", true, false, 5, "Asleep: can't act." },
-  { "confusion", "Confusion", true, false, 4, "Confused: acts erratically." },
-  { "charm", "Charm", true, false, 3, "Charmed: not in control." },
-  { "curse", "Curse", true, false, 6, "SP doesn't recover, and drains over time." },
-  { "speed", "Speed", true, true, nil, "Moves at a changed speed." },
+  { "confusion", "Confusion", true, false, 4, "Attacks allies and enemies." },
+  { "charm", "Charm", true, false, 3, "Attacks allies." },
+  { "curse", "Curse", true, false, 6, "Loses SP and stops natural SP recovery." },
+  { "speed", "Slow", true, false, 2, "Moves more slowly." },
+  { "speed", "Haste", true, true, 22, "Moves faster." },
   { "regen_hp", "HP regen", true, true, 20, "Recovers HP over time." },
   { "regen_sp", "SP regen", true, true, 21, "Recovers SP over time." },
-  { "drain_hp", "Life Drain", true, true, nil, "Attacks drain HP." },
-  { "drain_sp", "Skill Drain", true, true, nil, "Attacks drain SP." },
-  { "invincible", "No Damage", true, true, nil, "Takes no damage." },
-  { "critical", "Critical Hit", false, true, nil, "Attacks may land critical hits." },
-  { "dying", "Death", false, true, nil, "Attacks may defeat outright." },
+  { "drain_hp", "Life Drain", false, true, nil, "Normal attacks may drain HP." },
+  { "drain_sp", "Skill Drain", false, true, nil, "Normal attacks may drain SP." },
+  { "invincible", "No Damage", false, true, nil, "May take no damage from a normal attack." },
+  { "critical", "Critical Hit", false, true, nil, "Normal attacks may deal double damage." },
+  { "dying", "Death", false, true, nil, "Normal attacks may take 3/4 of a foe's HP." },
   { "hold", "Hold", false, false, nil, "Held in place." },
   { "dead", "Dead", false, false, nil, "Down." },
 }
@@ -539,8 +540,9 @@ function A.capacity_color(used, limit)
 end
 
 -- Condition timers count game updates (60 a second): "45s", "3m".
+-- The game counts 30 a second.
 function A.seconds(t)
-  local s = math.ceil(t / 60)
+  local s = math.ceil(t / 30)
   if s >= 60 then return math.ceil(s / 60) .. "m" end
   return s .. "s"
 end
@@ -559,6 +561,13 @@ function A.sweep(dl, x0, y0, x1, y1, left)
     if px then dl:triangle_filled(cx, cy, px, py, x, y, A.alpha(0x90000810, A.fade)) end
     px, py = x, y
   end
+end
+
+function A.condition_frame(dl, d, x, y, size, left)
+  A.well(dl, x, y, x + size, y + size)
+  A.condition_icon(dl, d, x + 2, y + 2, x + size - 2, y + size - 2)
+  if left then A.sweep(dl, x + 1, y + 1, x + size - 1, y + size - 1, left) end
+  dl:rect(x, y, x + size, y + size, A.alpha(d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * A.s, 1)
 end
 
 -- ---------------------------------------------------------------- windows

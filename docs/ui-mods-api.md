@@ -642,10 +642,10 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `pos` | `{ x, y, z }` in the game's units (z is up). |
 | `facing` | Radians on the ground plane. |
 | `distance` | From Kite, in the game's units. |
-| `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
-| `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
+| `conditions` | Active conditions only. Values are timers, chances in percent or state flags (see below). |
+| `conditions_total` | For timers, the count when first seen or refreshed. Other conditions can also have entries here, so check the condition name before drawing a timer. |
 | `stat_changes` | Stat raises and lowerings on it now (Ap Vorma, Dek Vorma, Pure Water and the other Bloods and Waters, fountains, statues, traps), party, enemies and bosses alike: `{ { stat, index, amount, time, total }, ... }` in `stats`' order. `stat` is the status page's name ("Physical attack" ... "Darkness", "Spirit", "Body") and `index` its place (1-16); `amount` the change in the status page's points (positive a raise, negative a lowering: Ap Vorma 5, Pure Water 10); `time` its time left as the game counts it (one a game update) and `total` its length as applied, as `conditions_total`. The game doesn't keep what applied it. The game's own row of status icons shows these with the conditions. |
-| `speed_value` | The speed condition's amount. |
+| `speed_value` | Movement speed multiplier. Below 1 means Slow, above 1 means Haste. |
 | `targeted`, `dead` | Booleans. |
 | `stats` | The party's: the status page's stats, `{ { name, value }, ... }` as it shows them: Physical attack, defense, accuracy, evade, the same Magical, Earth, Water, Fire, Wood, Thunder, Darkness, Spirit, Body. |
 | `effects` | The party's added effects (Life Drain, Skill Drain, Critical Hit, Death, No Damage) that are on, `{ { name, value } }`. |
@@ -657,12 +657,11 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `acting` | The skill it's using now, `{ id, name, state, item }`, or nil. `state` is `"requested"`, then `"acting"` as Kite's or a party member's action starts (enemies may stay `"requested"` throughout); `item` is true for an item's effect. There's no progress or total: the game times skills by their animations. The normal attack isn't counted. |
 | `portrait` | Party members (and the target when it's one of them): `{ file, texture, u0, v0, u1, v1, rendered [, face] }`, ready for `ui.game_image(p.file, p.texture, w, h, nil, p.u0, p.v0, p.u1, p.v1)` or a draw list's `:game_image`. With the Vulkan renderer or the browser player's it's the character's head drawn from its 3D model as it stands now, in its own colours (a character made in the setup, an online player's): `rendered` true, `file` `"@head"`, square, on a clear background; `face` is then the game's face panel picture. Otherwise (another renderer, a scene with no model, the first moments) it's that face picture, `rendered` false; it follows what the panel shows (another body's face, online players' faces). nil for enemies and NPCs. |
 
-**Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,
-`regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.
-Each value is the game's own count of time left, counted down once per game update; poison starts
-at 5400. `critical`, `dying`, `hold` and `dead` are states rather than timers. To show seconds,
-divide by the game's update rate. The unit-frames sample takes it as 60 a
-second (poison's 5400 is then 90 seconds).
+**Conditions**
+
+- `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`, `regen_hp` and `regen_sp` count down in game updates, 30 a second. Poison's initial 5400 last 180 seconds.
+- `drain_hp`, `drain_sp`, `invincible`, `critical` and `dying` are chances in percent, rolled on normal attacks. Party members have them while wearing the gear that grants them.
+- `hold` and `dead` are states.
 
 Names are the game's text in ASCII. Other bytes show as `?` (some enemies' names are corrupted on
 purpose in the game).
