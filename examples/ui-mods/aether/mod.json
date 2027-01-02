@@ -1,7 +1,7 @@
 {
   "name": "Aether",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "needs": 6,
   "update": "https://dothack.online/mods/aether.json",
-  "notes": "Armor too heavy for the class is marked instead of offered. The crossbar can be held with L1 and R1, or with a set on each of L1, R1, L2 and R2 (its settings page; needs the newest Aura). The crossbar is now a choice in the first setup: a traditional hotbar or the crossbar, with a picture of each. It's off until chosen (or switched on from its settings page), and the window presets no longer turn it on or off. Requires Aura mod level 6."
+  "notes": "The notice of shortcuts the crossbar moved no longer breaks when one of them (chat, the combat log, the DPS meter, restart or quit) has no crossbar shortcut of its own: it says none, and OK closes it. Armor too heavy for the class is marked instead of offered. The crossbar can be held with L1 and R1, or with a set on each of L1, R1, L2 and R2. Requires Aura mod level 6."
 }

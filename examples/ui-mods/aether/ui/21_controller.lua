@@ -177,7 +177,7 @@ on("frame", function()
     ui.spacing()
     for _, id in ipairs(moved) do
       local a = SUI.mod_action(id)
-      if a then SUI.glyph_text(("%s: %s is now %s"):format(a.name, chord_text(settings.pad.chords[id]), chord_text(pressed(settings.pad.cross_chords[id])))) end
+      if a then SUI.glyph_text(("%s: %s is now %s"):format(a.name, chord_text(settings.pad.chords[id]), chord_text(pressed(settings.pad.cross_chords[id] or { "", "start" })))) end   -- (none: a shortcut the crossbar's set hasn't)
     end
     ui.spacing()
     if ui.button("OK") then done() end
