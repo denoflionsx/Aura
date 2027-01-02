@@ -61,9 +61,9 @@ O.CONDITIONS = {
   { "sleep", "Sleep", true, false }, { "confusion", "Confusion", true, false },
   { "charm", "Charm", true, false }, { "curse", "Curse", true, false },
   { "speed", "Speed", true, true }, { "regen_hp", "HP regen", true, true },
-  { "regen_sp", "SP regen", true, true }, { "drain_hp", "HP drain", true, false },
-  { "drain_sp", "SP drain", true, false }, { "invincible", "Invincible", true, true },
-  { "critical", "Critical", false, false }, { "dying", "Dying", false, false },
+  { "regen_sp", "SP regen", true, true }, { "drain_hp", "HP drain", false, true },
+  { "drain_sp", "SP drain", false, true }, { "invincible", "Invincible", false, true },
+  { "critical", "Critical", false, true }, { "dying", "Dying", false, true },
   { "hold", "Hold", false, false }, { "dead", "Dead", false, false },
 }
 

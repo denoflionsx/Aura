@@ -260,7 +260,9 @@ copy; that changes nothing for the game or for other mods.
   - `pos` (`{x, y, z}`; z is up), `facing` (radians on the ground plane), `distance` (from Kite);
   - `conditions`, the ones on, each with its time left as the game counts it: `poison`,
     `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`, `regen_hp`, `regen_sp`,
-    `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`;
+    `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead` (`drain_hp` to
+    `dying` come from gear and last while it is worn: their number is a chance in percent, not a
+    time; `hold` and `dead` are states);
   - `speed_value`, `targeted`, `dead`.
 - `game.target`: Kite's target, a character, or nil. Exact HP, as agreed for hidden numbers.
 - `game.enemies`: the enemies the game has near Kite, as characters.

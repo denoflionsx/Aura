@@ -77,7 +77,7 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 | `pos` | `{ x, y, z }` in the game's units (z is up). |
 | `facing` | Radians on the ground plane. |
 | `distance` | From Kite, in the game's units. |
-| `conditions` | The conditions on now, each with its time left (see below). Missing ones aren't in the table. |
+| `conditions` | The conditions on now, each with its time left or, from gear, its chance in percent (see below). Missing ones aren't in the table. |
 | `conditions_total` | Each condition's length as it was applied (its time left when it came on, or was put on again), for a bar's full width. |
 | `stat_changes` | Stat raises and lowerings on it now (Ap Vorma, Dek Vorma, Pure Water and the other Bloods and Waters, fountains, statues, traps), party, enemies and bosses alike: `{ { stat, index, amount, time, total }, ... }` in `stats`' order. `stat` is the status page's name ("Physical attack" ... "Darkness", "Spirit", "Body") and `index` its place (1-16); `amount` the change in the status page's points (positive a raise, negative a lowering: Ap Vorma 5, Pure Water 10); `time` its time left as the game counts it (one a game update) and `total` its length as applied, as `conditions_total`. The game doesn't keep what applied it. The game's own row of status icons shows these with the conditions. |
 | `speed_value` | The speed condition's amount. |
@@ -94,8 +94,10 @@ Use it to sort the current snapshot. Ranks can change as entries leave the list.
 
 **Conditions:** `poison`, `paralysis`, `sleep`, `confusion`, `charm`, `curse`, `speed`,
 `regen_hp`, `regen_sp`, `drain_hp`, `drain_sp`, `invincible`, `critical`, `dying`, `hold`, `dead`.
-Each value is the game's own count of time left, counted down once per game update; poison starts
-at 5400. `critical`, `dying`, `hold` and `dead` are states rather than timers. To show seconds,
+Each value from `poison` to `regen_sp` is the game's own count of time left, counted down once per
+game update; poison starts at 5400. `drain_hp`, `drain_sp`, `invincible`, `critical` and `dying`
+come from gear and last while it is worn: their number is a chance in percent, not a time. `hold`
+and `dead` are states rather than timers. To show seconds,
 divide by the game's update rate. The unit-frames sample takes it as 60 a second (poison's 5400
 is then 90 seconds).
 
