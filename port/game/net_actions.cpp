@@ -15,7 +15,9 @@
 // Conditions: Kite's (ccChar::condition: poison, paralysis, speed and the rest) and his stat
 // changes (ccSpcParam::temp and its timers, ::time) go to the rest of the party when they come
 // or go, and now and then while they last; the player's party member here takes them, and the
-// game shows them on it as on anyone (common.cpp: DispConditionEffect, and the party panel).
+// game shows them on it as on anyone (common.cpp: DispConditionEffect, and the party panel). What
+// their gear gives (drains, critical hits, no damage) is as their game tells it, never worked out
+// from the gear of the member here, which can hold another weapon (net_members.cpp: pick_job).
 //
 // Scenes: while one plays here (evmng.cpp: MenuBan puts every party member in its manual mode, so
 // it walks the bodies; port/game/net_members.cpp steers them only outside it), nothing of the
@@ -325,6 +327,31 @@ unsigned long long PC_CondSig(const void* note)
     return signature(*(const ConditionNote*)note);
 }
 
+// common.cpp (ConditionBattleEffect): what gear gives a character has just been worked out. On a
+// copy of another game's character it is what that game told instead (a player's who told nothing in
+// a field: none, as conditions are told there while there are any). Worked out here and told there,
+// the two took turns on a copy whose gear differs.
+void PC_NetBattleEffects(ccChar* c)
+{
+    static const ConditionNote none = {};
+    const int peer = PC_NetMemberPeerOf(c);
+    const int npc = peer < 0 ? PC_NetNpcCopy(c) : 0;
+    const ConditionNote* n = nullptr;
+    if (peer >= 0 && peer < kPeers) {
+        n = g_cond_have[peer] ? &g_cond[peer] : in_field() ? &none : nullptr;
+    }
+    else if (npc > 0 && npc < imoq::kTotalCharacterCount && g_npc_cond_have[npc]) {
+        n = &g_npc_cond[npc];
+    }
+    if (n) {
+        c->condition.drainHP = n->cond[2];
+        c->condition.drainSP = n->cond[3];
+        c->condition.critical = n->cond[4];
+        c->condition.dying = n->cond[5];
+        c->condition.invincible = n->cond[6];
+    }
+}
+
 void PC_CondPut(ccChar* c, const void* note, const char* who)
 {
     put_conditions(c, *(const ConditionNote*)note, who, 0);
@@ -517,6 +544,9 @@ void PC_NetActionsFrame()
             }
         }
         return;
+    }
+    for (int peer = 0; peer < kPeers; peer++) { // (a number can come back as someone else's)
+        g_cond_have[peer] = g_cond_have[peer] && imoq_party_has(peer);
     }
     if (in_field()) {
         send_conditions();

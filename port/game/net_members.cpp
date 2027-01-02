@@ -227,9 +227,9 @@ void fill(Member& m)
     }
 }
 
-// The class and weapon a player's member holds: the player's, as their avatar does. A staff hangs
-// from a hand object only Wavemasters' bodies have (fellow.cpp: OBJ_weaponr), so on another body
-// a Wavemaster keeps the cast member's own class and weapon.
+// The class and weapon a player's member holds: the player's, as their avatar does. A spear hangs
+// from a hand object only Long Arms' bodies have (fellow.cpp: OBJ_weaponr), so on another body
+// a Long Arm keeps the cast member's own class and weapon.
 int pick_job(int id, const imoq_remote& r, int* weapon)
 {
     const ccSpcParam& cast = saveData->spcParam[id];
@@ -587,9 +587,16 @@ int PC_NetMemberControl(ccAI* ai)
         bp->moveFlag = 0;
         // Nor its conditions' effects, which show without the body (common.cpp: DispConditionEffect);
         // the player's come back as they do (net_actions.cpp keeps them).
-        short dead = bp->condition.dead;
+        // What their gear gives stays: it is worked out again each frame and this only runs on ticks,
+        // so cleared it would come and go (a UI mod's icons blinked).
+        const ccCondition had = bp->condition;
         memset(&bp->condition, 0, sizeof bp->condition);
-        bp->condition.dead = dead;
+        bp->condition.dead = had.dead;
+        bp->condition.drainHP = had.drainHP;
+        bp->condition.drainSP = had.drainSP;
+        bp->condition.critical = had.critical;
+        bp->condition.dying = had.dying;
+        bp->condition.invincible = had.invincible;
         bp->condition.speedValue = 1.0f;
         if (bp->personality) {
             memset(&((ccSpcParam*)bp->personality)->temp, 0, sizeof(ccCharParamElement));

@@ -870,6 +870,8 @@ void ccChar::ConditionTimeCount()
     }
 }
 
+void PC_NetBattleEffects(ccChar* c); // port/game/net_actions.cpp: another player's are as their game tells them
+
 void ccChar::ConditionBattleEffect()
 {
     int t;
@@ -919,6 +921,7 @@ void ccChar::ConditionBattleEffect()
             break;
         }
         ccSetBeffToCondition(&condition, &eqp->beff);
+        PC_NetBattleEffects(this);
     }
     else if (t & 0x60) {
         ccEnemyParamData* dt = ccGetEnemyParam(base->id);

@@ -8,6 +8,10 @@ can't be shown (it starts the game's colour codes). A post holds 24 of those lin
 post, two at most: fold a change into the line it belongs with, say what changed, matter-of-factly,
 and leave reasons, instructions and details to the docs and the commit.
 
+## 2027-01-02
+- Fixed: with UI mods, the status icons of a party member in another room blinked and moved the frames below. Effects from another player's gear could also be missing.
+- Fixed: Aero 1.4.9, Aether 1.2.5 and Obsidian 1.2.9 showed effects from gear, such as No Damage, with seconds left.
+
 ## 2027-01-01
 - Fixed: on servers, others didn't see a change of body or colours, so a player in Elk's body wasn't counted as Elk at the Chaos Gate.
 - Fixed: a player could be invited to a party already full with the game's own characters.
