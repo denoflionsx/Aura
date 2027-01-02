@@ -3,5 +3,5 @@
   "version": "1.4.8",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Use /p for party chat, /s for everyone and /tell name for one player. Quote names with spaces. Edit and retry refused messages. Items, Equipment and search now flag gear you can't wear. Sort armor by weight."
+  "notes": "Use /p for party chat, /s for everyone, /tell name for one player and /ch for town channels. Quote names with spaces. Edit and retry refused messages. Right-click a player's chat line to block or report them. Items, Equipment and search now flag gear you can't wear. Sort armor by weight."
 }

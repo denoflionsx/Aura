@@ -11,7 +11,7 @@ and leave reasons, instructions and details to the docs and the commit.
 ## 2027-01-01
 - Fixed: on servers, others didn't see a change of body or colours, so a player in Elk's body wasn't counted as Elk at the Chaos Gate.
 - Fixed: a player could be invited to a party already full with the game's own characters.
-- Fixed: Aero 1.4.8 handles /p, /s and /tell and keeps refused messages for editing.
+- Fixed: Aero 1.4.8 handles /p, /s, /tell and /ch, tags staff in chat and keeps refused messages for editing. Right-click a player's line to block or report them.
 - Fixed: Aero marks gear your class can't wear in Items, Equipment and search.
 - Fixed: changing body in a field crashed the game, and in a dungeon its chests and portals were gone.
 - Fixed: on servers, a field visited again after a while sometimes had no portals or enemies.
