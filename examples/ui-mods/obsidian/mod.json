@@ -1,7 +1,7 @@
 {
   "name": "Obsidian",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "needs": 6,
   "update": "https://dothack.online/mods/obsidian.json",
-  "notes": "Armor too heavy for the class is marked instead of offered. Open Aura Settings from the Character window. Hold L2, R2 or both for the controller bar, or L1 and R1, or all four (Settings, Controller). Requires Aura mod level 6."
+  "notes": "Effects from gear (HP drain, SP drain, Invincible) no longer show a false second count, and are marked as good, as Critical and Dying are. Armor too heavy for the class is marked instead of offered. Open Aura Settings from the Character window. Hold L2, R2 or both for the controller bar, or L1 and R1, or all four (Settings, Controller). Requires Aura mod level 6."
 }
