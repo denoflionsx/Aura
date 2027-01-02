@@ -143,14 +143,14 @@ local function equipment(c, w, h)
     for _, d in ipairs(O.compare(info, worn)) do
       if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
     end
-    local need = info and info.level and info.level > c.level
+    local heavy = O.too_heavy(info, c)
     local note, color = best and string.format("%+d %s", best[2], best[1]) or "the same", best and (best[2] > 0 and O.C.good or O.C.bad)
-    if need then note, color = "Needs level " .. info.level, O.C.bad end
-    local clicked = O.row("##gear", inner, { icon = O.item_icon(it), label = it.name, note = note, note_color = color, dim = need or not ready })
+    if heavy then note, color = "Too heavy", O.C.bad end
+    local clicked = O.row("##gear", inner, { icon = O.item_icon(it), label = it.name, note = note, note_color = color, dim = heavy or not ready })
     if O.focused() then C.over = it elseif ui.is_item_hovered() then O.item_tooltip(it.category, it.id, it.count) end
     if clicked and not put_on then
       put_on = true
-      O.act("Equip", "equip", c.key, it)
+      if heavy then O.toast(heavy, O.C.bad) else O.act("Equip", "equip", c.key, it) end
     end
     return false
   end, not kite and ("Only Kite's own items are known: trade with " .. c.name .. " in the game's menu.")
@@ -335,7 +335,8 @@ local function items(w, h)
   local skill = info.skill and O.skill_info(info.skill)
   local ready = personal_open()
   local gear = it.category <= 9
-  local fits = it.category > 5 or it.category == game.player.job
+  local heavy = O.too_heavy(O.item_info(it.category, it.id), game.player)
+  local fits = not heavy and (it.category > 5 or it.category == game.player.job)
   local aimed = ready and skill and it.usable ~= false
   local foot = aimed and targets_height(skill) or 36 * s
   ui.set_cursor_pos(x + lw + 14 * s, y)
@@ -370,7 +371,7 @@ local function items(w, h)
   elseif not ready or not gear and it.usable == false then
     ui.text_colored(O.C.dim, "Can't be used now.")
   elseif gear then
-    if not fits then ui.text_colored(O.C.dim, "Another class's weapon.")
+    if not fits then ui.text_colored(O.C.dim, heavy or "Another class's weapon.")
     else
       if by_keys then ui.focus_next() end
       if O.button("##equip", "Equip", dw, 28 * s, true) then O.act("Equip", "equip", game.player.key, it) end

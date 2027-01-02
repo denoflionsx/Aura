@@ -17,6 +17,7 @@ and leave reasons, instructions and details to the docs and the commit.
 - Fixed: the camera could stay at the pen after feeding a grunty.
 - Fixed: with another body or class, the swing that breaks a box was cut short. The box now breaks when the blow lands.
 - Fixed: the on-screen keyboard couldn't type into sliders, such as the levels in Aero's Chaos Gate, after the first time.
+- Fixed: Obsidian 1.2.8 marks armor too heavy for your class instead of offering it.
 
 ## 2026-12-31
 - Fixed: board posts written before entering The World were signed Player.

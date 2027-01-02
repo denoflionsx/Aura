@@ -543,6 +543,15 @@ function O.compare(info, old)
   return out
 end
 
+-- Armor's level is its weight (1 to 3), not a character level: the heaviest each class wears, by job.
+local HEAVIEST = { [0] = 2, 3, 3, 3, 2, 1 }
+
+-- Why c can never wear this armor, or nil.
+function O.too_heavy(info, c)
+  local most = info and info.level and c and HEAVIEST[c.job]
+  return most and info.level > most and "Too heavy for a " .. (c.job_name or "this class") or nil
+end
+
 -- An item's lines: the tooltip's, and a menu's details beside its list. Gear Kite could wear is
 -- compared with what he wears (who: another member instead).
 function O.item_body(category, id, count, who)
@@ -553,9 +562,8 @@ function O.item_body(category, id, count, who)
   ui.text_colored(settings.accent, info.name)
   ui.pop_font()
   ui.text_disabled((info.job_name or O.ITEM_CATEGORIES[category] or "?") .. (info.equip_slot and ("  (" .. tostring(info.equip_slot) .. ")") or ""))
-  if info.level and info.level > 0 then
-    ui.text_colored(who and who.level < info.level and O.C.bad or O.C.dim, "Needs level " .. info.level)
-  end
+  local heavy = O.too_heavy(info, who)
+  if heavy then ui.text_colored(O.C.bad, heavy) end
   for _, st in ipairs(info.stats or {}) do
     ui.text_colored(st.value > 0 and O.C.good or O.C.bad, string.format("%+d %s", st.value, st.name))
   end
