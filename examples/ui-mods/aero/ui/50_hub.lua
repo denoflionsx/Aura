@@ -591,23 +591,21 @@ end
 
 -- ---------------------------------------------------------------- what the status icons mean
 
+local icon_columns = { { title = "Helpful", color = A.C.good }, { title = "Harmful", color = A.C.bad } }
+for _, d in ipairs(A.CONDITIONS) do table.insert(icon_columns[d[4] and 1 or 2], d) end
+
 local function icons_page(w)
   local s, dl = A.s, ui.draw_list()
   local cw, h = (w - 16 * s) / 2, 34 * s
-  local columns = { {}, {} }
-  for _, d in ipairs(A.CONDITIONS) do table.insert(columns[d[4] and 1 or 2], d) end
-  for i, title in ipairs({ "Helpful", "Harmful" }) do
+  for i, column in ipairs(icon_columns) do
     ui.begin_group(cw)
     local left, top = ui.cursor_screen_pos()
-    A.text(dl, left, top, i == 1 and A.C.good or A.C.bad, title, 13)
+    A.text(dl, left, top, column.color, column.title, 13)
     ui.dummy(cw, 18 * s)
-    for n, d in ipairs(columns[i]) do
+    for n, d in ipairs(column) do
       if H.enter and i == 1 and n == 1 then ui.focus_next() end
-      local _, _, x, y = A.row("##icon" .. d[1], cw, h)
-      local x0, y0, size = x + 6 * s, y + 6 * s, 22 * s
-      A.well(dl, x0, y0, x0 + size, y0 + size)
-      A.condition_icon(dl, d, x0 + 2, y0 + 2, x0 + size - 2, y0 + size - 2)
-      dl:rect(x0, y0, x0 + size, y0 + size, A.alpha(d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * s, 1)
+      local _, _, x, y = A.row("##icon" .. d[2], cw, h)
+      A.condition_frame(dl, d, x + 6 * s, y + 6 * s, 22 * s)
       A.text(dl, x + 38 * s, y + 2 * s, A.C.text, d[2], 14, nil, true)
       A.text(dl, x + 38 * s, y + 18 * s, A.C.dim, A.fit(d[6], cw - 44 * s, 12), 12, nil, true)
     end

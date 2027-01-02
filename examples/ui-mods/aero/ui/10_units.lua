@@ -35,13 +35,25 @@ local function remember(title)
   rects[title] = { x, y, x + w, y + h }
 end
 
-local function hurt(c)
-  return c and (c.hp < c.hp_max or (c.sp_max or 0) > 0 and c.sp < c.sp_max or next(c.conditions or {}) ~= nil)
+local function condition_value(c, d)
+  local value = c.conditions and c.conditions[d[1]]
+  if not value or value == 0 then return end
+  if d[1] == "speed" then
+    local speed = c.speed_value or 1
+    if speed == 1 or d[4] ~= (speed > 1) then return end
+  end
+  return value
 end
 
 local function active()
   if game.battle.active or game.target then return true end
-  for _, c in ipairs(game.party) do if hurt(c) then return true end end
+  for _, c in ipairs(game.party) do
+    if c.hp < c.hp_max or (c.sp_max or 0) > 0 and c.sp < c.sp_max then return true end
+    for _, d in ipairs(A.CONDITIONS) do
+      local timed, helpful = d[3], d[4]
+      if (timed or not helpful) and condition_value(c, d) then return true end
+    end
+  end
   return false
 end
 
@@ -50,8 +62,8 @@ end
 local function list_conditions(c)
   local out = {}
   for _, d in ipairs(A.CONDITIONS) do
-    local t = c.conditions and c.conditions[d[1]]
-    if t and t ~= 0 then out[#out + 1] = { d = d, t = t } end
+    local value = condition_value(c, d)
+    if value then out[#out + 1] = { d = d, time = d[3] and value > 0 and value } end
   end
   return out
 end
@@ -60,7 +72,7 @@ local function condition_tip(e)
   if A.tip_begin() then
     ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2])
     ui.text(e.d[6])
-    if e.d[3] and e.t > 1 then ui.text_disabled(A.seconds(e.t) .. " left") end
+    if e.time then ui.text_disabled(A.seconds(e.time) .. " left") end
     A.tip_end()
   end
 end
@@ -80,14 +92,9 @@ local function conditions(c, small)
     local cx = x + ((i - 1) % cols) * cw
     local cy = y + ((i - 1) // cols) * ch
     local over = hover and mx >= cx and mx < cx + is and my >= cy and my < cy + ch
-    A.well(dl, cx, cy, cx + is, cy + is)
-    A.condition_icon(dl, e.d, cx + 2, cy + 2, cx + is - 2, cy + is - 2)
-    if e.d[3] and e.t > 1 then
-      local total = c.conditions_total and c.conditions_total[e.d[1]] or e.t
-      A.sweep(dl, cx + 1, cy + 1, cx + is - 1, cy + is - 1, e.t / math.max(e.t, total))
-      A.text(dl, cx + is / 2, cy + is + 1 * s, A.C.number, A.seconds(e.t), 11, "center")
-    end
-    dl:rect(cx, cy, cx + is, cy + is, A.alpha(e.d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * s, 1)
+    local total = c.conditions_total and c.conditions_total[e.d[1]] or 0
+    A.condition_frame(dl, e.d, cx, cy, is, e.time and e.time / math.max(e.time, total))
+    if e.time then A.text(dl, cx + is / 2, cy + is + s, A.C.number, A.seconds(e.time), 11, "center") end
     if over then condition_tip(e) end
   end
   ui.dummy(0, math.ceil(#list / cols) * ch)
@@ -110,7 +117,7 @@ local function unit_tooltip(c)
     if (c.sp_max or 0) > 0 then ui.text(string.format("SP %d / %d", c.sp, c.sp_max)) end
     if (c.distance or 0) > 0 then ui.text_disabled(string.format("%.0f away", c.distance)) end
     for _, e in ipairs(list_conditions(c)) do
-      ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2] .. (e.d[3] and e.t > 1 and ("  " .. A.seconds(e.t)) or ""))
+      ui.text_colored(e.d[4] and A.C.good or A.C.bad, e.d[2] .. (e.time and "  " .. A.seconds(e.time) or ""))
     end
     if c.protect_break then ui.text_colored(A.C.pb[1], "Protect Break") end
     if c.drainable then ui.text_colored(A.C.drain, "Data Drain is ready") end
@@ -212,10 +219,10 @@ local function portrait_frame(c, x, y, w, small, highlight)
   end
 end
 
-local function player_frame()
+local function player_frame(busy)
   local title, c = "Aero: player", game.player
   local fx, fy = A.at(0.006, 0.988)
-  local fade = (A.busy() and not ui.layout_mode()) and 0.25 or fade_for(title, active())
+  local fade = (A.busy() and not ui.layout_mode()) and 0.25 or fade_for(title, busy)
   ui.set_next_window_pos(fx, fy, "always", 0, 1)
   local bar = A.bar_pad() and settings.bar_layout ~= 4 and "Aero: cross hotbar" or A.bar_titles[1]
   if A.begin(title, frame_opts(settings.hotbar and bar), { panel = false, fade = fade }) then
@@ -308,14 +315,14 @@ end
 
 -- ---------------------------------------------------------------- the party list
 
-local function party_list()
+local function party_list(busy)
   if #game.party < 2 and not ui.layout_mode() then return end
   local title = "Aero: party"
   local x, y = A.at(0.006, 0.988)
   local rows = settings.player and game.player and math.ceil(#list_conditions(game.player) / 10) or 0
   local offset = settings.player and (126 + 37 * math.min(rows, 2)) * A.k("Aero: player") or 0
   ui.set_next_window_pos(x, y - offset, "always", 0, 1)
-  if A.begin(title, frame_opts(settings.minimap and "Aero: map"), { panel = false, fade = fade_for(title, active()) }) then
+  if A.begin(title, frame_opts(settings.minimap and "Aero: map"), { panel = false, fade = fade_for(title, busy) }) then
     local s = A.s
     local w, h = 238 * s, 73 * s
     for i = 2, #game.party do
@@ -381,8 +388,9 @@ on("frame", function()
   if not A.in_world() then return end
   hide_parts()
   if game.dialog and not ui.layout_mode() then return end
-  if settings.player and game.player then player_frame() end
+  local busy = settings.fade_idle and active()
+  if settings.player and game.player then player_frame(busy) end
   if settings.target then target_frame() end
-  if settings.party then party_list() end
+  if settings.party then party_list(busy) end
   if settings.enemies then enemy_list() end
 end)

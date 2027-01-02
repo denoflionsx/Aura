@@ -3,5 +3,5 @@
   "version": "1.4.9",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Effects from gear (Life Drain, Skill Drain, No Damage) no longer show a false second count. See what each status icon means under Personal, Status icons. Use /p for party chat, /s for everyone, /tell name for one player and /ch for town channels. Quote names with spaces. Edit and retry refused messages. Right-click a player's chat line to block or report them. Items, Equipment and search now flag gear you can't wear. Sort armor by weight."
+  "notes": "Personal → Status icons explains each effect, including Haste and Slow. Gear effects no longer show countdowns or prevent idle fading. Timed effects count down through the last tick."
 }
