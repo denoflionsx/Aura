@@ -53,7 +53,8 @@ end
 -- Conditions carry their time left, and their length (conditions_total);
 -- the length is kept here across scene changes (below).
 
-local BUFFS = { speed = true, regen_hp = true, regen_sp = true, invincible = true }
+local BUFFS = { speed = true, regen_hp = true, regen_sp = true, drain_hp = true, drain_sp = true,
+  invincible = true, critical = true, dying = true }
 local NAMES = {
   poison = "Poison", paralysis = "Paralysis", sleep = "Sleep", confusion = "Confusion",
   charm = "Charm", curse = "Curse", speed = "Speed", regen_hp = "HP regen",

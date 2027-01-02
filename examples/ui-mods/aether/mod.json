@@ -1,7 +1,7 @@
 {
   "name": "Aether",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "needs": 6,
   "update": "https://dothack.online/mods/aether.json",
-  "notes": "The notice of shortcuts the crossbar moved no longer breaks when one of them (chat, the combat log, the DPS meter, restart or quit) has no crossbar shortcut of its own: it says none, and OK closes it. Armor too heavy for the class is marked instead of offered. The crossbar can be held with L1 and R1, or with a set on each of L1, R1, L2 and R2. Requires Aura mod level 6."
+  "notes": "Effects from gear (HP Drain, SP Drain, Invincible) no longer show a false countdown; with the others from gear (Critical, Dying) they count as buffs, and the timer bars show them with States on. The notice of shortcuts the crossbar moved no longer breaks when one of them (chat, the combat log, the DPS meter, restart or quit) has no crossbar shortcut of its own: it says none, and OK closes it. Armor too heavy for the class is marked instead of offered. The crossbar can be held with L1 and R1, or with a set on each of L1, R1, L2 and R2. Requires Aura mod level 6."
 }

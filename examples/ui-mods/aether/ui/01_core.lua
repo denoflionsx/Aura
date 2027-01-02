@@ -84,7 +84,7 @@ function SUI.proper_name(k)
   return (k:gsub("_", " "):gsub("(%a)(%w*)", function(a, b) return a:upper() .. b end))
 end
 -- States, not timers: no countdown under them.
-SUI.STATES = { critical = true, dying = true, hold = true, dead = true }
+SUI.STATES = { drain_hp = true, drain_sp = true, invincible = true, critical = true, dying = true, hold = true, dead = true }
 
 local function cond_show_defaults()
   local t = {}
