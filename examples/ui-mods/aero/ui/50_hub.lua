@@ -8,7 +8,8 @@ local H = {
 local PAGES = {
   { "skills", "Skills" }, { "items", "Items" }, { "equipment", "Equipment" },
   { "status", "Status" }, { "party", "Party" }, { "quests", "Quests" },
-  { "map", "Map" }, { "traders", "Town traders" }, { "options", "Options" }, { "system", "System" },
+  { "map", "Map" }, { "icons", "Status icons" },
+  { "traders", "Town traders" }, { "options", "Options" }, { "system", "System" },
 }
 
 local FILTERS = {
@@ -588,6 +589,33 @@ local function status_page(c, w)
   end
 end
 
+-- ---------------------------------------------------------------- what the status icons mean
+
+local function icons_page(w)
+  local s, dl = A.s, ui.draw_list()
+  local cw, h = (w - 16 * s) / 2, 34 * s
+  local columns = { {}, {} }
+  for _, d in ipairs(A.CONDITIONS) do table.insert(columns[d[4] and 1 or 2], d) end
+  for i, title in ipairs({ "Helpful", "Harmful" }) do
+    ui.begin_group(cw)
+    local left, top = ui.cursor_screen_pos()
+    A.text(dl, left, top, i == 1 and A.C.good or A.C.bad, title, 13)
+    ui.dummy(cw, 18 * s)
+    for n, d in ipairs(columns[i]) do
+      if H.enter and i == 1 and n == 1 then ui.focus_next() end
+      local _, _, x, y = A.row("##icon" .. d[1], cw, h)
+      local x0, y0, size = x + 6 * s, y + 6 * s, 22 * s
+      A.well(dl, x0, y0, x0 + size, y0 + size)
+      A.condition_icon(dl, d, x0 + 2, y0 + 2, x0 + size - 2, y0 + size - 2)
+      dl:rect(x0, y0, x0 + size, y0 + size, A.alpha(d[4] and A.C.good or A.C.bad, 0.85 * A.fade), 3 * s, 1)
+      A.text(dl, x + 38 * s, y + 2 * s, A.C.text, d[2], 14, nil, true)
+      A.text(dl, x + 38 * s, y + 18 * s, A.C.dim, A.fit(d[6], cw - 44 * s, 12), 12, nil, true)
+    end
+    ui.end_group()
+    if i == 1 then ui.same_line(0, 16 * s) end
+  end
+end
+
 -- ---------------------------------------------------------------- the game's own pages
 
 local function system_page()
@@ -670,6 +698,7 @@ local function page_glyph(id, dl, x0, y0, x1, y1)
   elseif id == "equipment" then A.item_icon(dl, 7, x0, y0, x1, y1)
   elseif id == "quests" then A.item_icon(dl, 12, x0, y0, x1, y1)
   elseif id == "map" then A.map_icon(dl, cx, cy, r, 1)
+  elseif id == "icons" then A.condition_icon(dl, A.CONDITIONS[1], x0, y0, x1, y1)
   elseif id == "traders" then A.item_icon(dl, 14, x0, y0, x1, y1)
   elseif id == "party" then A.job_icon(dl, game.player.job, x0, y0, x1, y1)
   elseif id == "status" then A.element_icon(dl, 6, x0, y0, x1, y1)
@@ -781,6 +810,10 @@ local function window(replacing)
     elseif H.page == "party" then H.confirm = A.party_page(lw, dw, H.confirm)
     elseif H.page == "quests" then A.quest_page(lw, dw)
     elseif H.page == "map" then A.map_page()
+    elseif H.page == "icons" then
+      A.details("icons", lw + dw)
+      icons_page(lw + dw)
+      A.end_details()
     elseif H.page == "traders" then A.trader_page(lw, dw)
     elseif H.page == "options" then
       A.details("options", lw + dw)

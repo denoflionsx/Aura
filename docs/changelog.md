@@ -9,6 +9,7 @@ post, two at most: fold a change into the line it belongs with, say what changed
 and leave reasons, instructions and details to the docs and the commit.
 
 ## 2027-01-02
+- Added: Aero 1.4.9 lists what each status icon means, under Personal, Status icons.
 - Fixed: with UI mods, the status icons of a party member in another room blinked and moved the frames below. Effects from another player's gear could also be missing.
 - Fixed: Aero 1.4.9, Aether 1.2.5 and Obsidian 1.2.9 showed effects from gear, such as No Damage, with seconds left.
 
