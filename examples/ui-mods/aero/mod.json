@@ -3,5 +3,5 @@
   "version": "1.4.8",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Chat: /p for the party, /s for everyone and /tell name for one player. Invite or remove players in Personal → Party. Use Live Personal to trade with nearby party members. Fixed selection and confirmation when the party changes. Choose L1 and R1 or all four shoulder buttons for shortcuts in Options. One-click key items. Fixed Personal menu sizing, armor your class can't wear, trade navigation, chat scrolling and obscured Epitaph text. Update Aura for all of it."
+  "notes": "Use /p for party chat, /s for everyone and /tell name for one player. Quote names with spaces. Edit and retry refused messages. Items, Equipment and search now flag gear you can't wear. Sort armor by weight."
 }

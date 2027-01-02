@@ -55,7 +55,9 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 
 To trade with a nearby party member outside combat, open **Live Personal** (**P** or **L2 + Start** by default) and choose **Party → Ask to trade**.
 
-In the chat box, **/p** and a message goes to your party, **/s** to everyone and **/tell** with a name to one player (**/t** for short). Party lines are green and marked **[Party]**; private ones are purple. A message that couldn't be sent stays in the box.
+Press **T** to chat. Plain text and `/s message` go to everyone. Use `/p message` or `/party message` for your party, and `/tell name message` or `/t name message` for one player. Quote names with spaces, as in `/t "Black Rose" Ready?`.
+
+Party lines are green and marked **[Party]**. Private lines are purple and show **To** or **From**. If a message is refused, edit it in the box and press **Enter** to retry. **Esc** closes the box.
 
 ## Lists and saves
 

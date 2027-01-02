@@ -1,28 +1,26 @@
 -- The online chat, in place of the overlay's: lines fade a while after the last one.
--- "/p text" goes to the party, "/s text" to everyone and "/tell name text" to one player,
--- as in the overlay's box. Other commands go to the server.
 
 if not chat then return end
 
-local text = ""
+local text, retry, refusal = "", false, nil
 local last_line = -100
 
-local TELL = 0xffe89cff
-
--- Who a line is from (or to, for a tell the player sent), and its colour.
 local function speaker(line)
-  if line.channel == "tell" then return line.self and "To " .. (line.to or "?") or "From " .. line.name, TELL end
+  if line.channel == "tell" then return line.self and "To " .. (line.to or "?") or "From " .. line.name, 0xffe89cff end
   if line.channel == "party" then return "[Party] " .. line.name, A.C.good end
-  return line.name, line.self and A.C.cyan or 0xff9ad8ff
+  return line.name
 end
 
--- Sends what was typed: ok [, reason].
 local function send(typed)
+  if not typed:find("%S") then chat.close() return true end
+  -- A space before a private command must never make the line public.
+  typed = typed:gsub("^%s+/", "/")
   local word, rest = typed:match("^/(%S+)%s*(.-)%s*$")
   word = word and word:lower()
   if word == "tell" or word == "t" then
-    local name, said = rest:match("^(%S+)%s+(.+)$")
-    if not name then return false, "Type /tell, a name and a message" end
+    local pattern = rest:sub(1, 1) == '"' and '^"([^"]+)"%s+(.+)$' or "^(%S+)%s+(.+)$"
+    local name, said = rest:match(pattern)
+    if not name or not name:find("%S") then return false, "Type /tell, a name and a message" end
     return chat.tell(name, said)
   elseif word == "p" or word == "party" or word == "s" then
     if rest == "" then return false, "Type a message after /" .. word end
@@ -32,15 +30,19 @@ local function send(typed)
 end
 
 local REASONS = {
-  ["not a chat line"] = "Only plain text, up to 70 characters",
+  ["not a chat line"] = "Use up to 70 printable ASCII characters",
   ["not in a party"] = "You're not in a party with another player",
-  ["no such player"] = "No player by that name is online",
+  ["no such player"] = "Player not found",
   ["that's you"] = "That's your own name",
+  ["no click"] = "Press Enter to send",
+  offline = "You're offline",
 }
 
 on("chat", function(line)
   last_line = ui.time()
-  if not line.self then A.toast(speaker(line) .. ": " .. line.text, line.channel == "tell" and TELL or A.C.text) end
+  if line.self then return end
+  local who, color = speaker(line)
+  A.toast(who .. ": " .. line.text, color)
 end)
 
 on("frame", function()
@@ -58,30 +60,42 @@ on("frame", function()
     local s = A.s
     local log = chat.log()
     local opening = open and chat.just_opened()
+    if not open or opening then refusal = nil end
     ui.begin_child("##lines", 0, open and -32 * s or 0)
     local first = ui.follow_end and 1 or math.max(1, #log - 9)
+    ui.push_text_wrap(0)
     for index = first, #log do
       local line = log[index]
       local who, color = speaker(line)
-      ui.text_colored(color, who .. ":")
-      ui.same_line()
-      ui.push_text_wrap(0)
-      ui.text(line.text)
-      ui.pop_text_wrap()
+      if color then
+        ui.text_colored(color, who .. ": " .. line.text)
+      else
+        ui.text_colored(line.self and A.C.cyan or 0xff9ad8ff, who .. ":")
+        ui.same_line()
+        ui.text(line.text)
+      end
     end
-    if #log == 0 then ui.text_disabled("No one has said anything yet.") end
-    if ui.follow_end then ui.follow_end(not open or opening) end
+    if refusal then ui.text_colored(A.C.bad, refusal)
+    elseif #log == 0 then ui.text_disabled("No one has said anything yet.") end
+    ui.pop_text_wrap()
+    if ui.follow_end then ui.follow_end(not open or opening or retry) end
     ui.end_child()
     if open then
       ui.set_next_item_width(-1)
-      local _, entered
-      _, text, entered = ui.input_text("##say", text, 70, { enter = true, focus = opening, hint = "Say something (/p party, /tell name)" })
+      local changed, entered
+      -- The 70-character limit applies to the message after its command and recipient.
+      changed, text, entered = ui.input_text("##say", text, nil, { enter = true, focus = opening or retry, hint = "Say something (/p party, /tell name)" })
+      retry = false
+      if changed then refusal = nil end
       if entered then
-        local ok, why = true, nil
-        if text:find("%S") then ok, why = send(text) end
-        if ok then text = "" -- (a refused line stays in the box for the next time it opens)
-        elseif why ~= "terms" then A.toast(REASONS[why] or why or "That couldn't be sent", A.C.bad) end
-        chat.close()
+        local ok, why = send(text)
+        if ok then text = ""
+        elseif why == "terms" then chat.close()
+        else
+          retry = true
+          local message = REASONS[why] or why or "That couldn't be sent"
+          if settings.toasts then A.toast(message, A.C.bad) else refusal = message end
+        end
       end
     end
   end

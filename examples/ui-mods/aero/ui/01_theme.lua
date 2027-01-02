@@ -1020,7 +1020,7 @@ end
 
 function A.act(action, ...)
   local ok, reason = menu.act(action, ...)
-  if not ok then A.toast(reason or "Unavailable", A.C.bad) end
+  if not ok then A.refused(action, reason) end
   return ok
 end
 

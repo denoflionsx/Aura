@@ -17,13 +17,19 @@ function A.worn(c, category)
   return nil
 end
 
--- Armor's level is its weight (1 to 3), not a character level: the heaviest each class wears, by job.
-local HEAVIEST = { [0] = 2, 3, 3, 3, 2, 1 }
+-- EquipmentMenu's weight limit by job. Missing mod weapons also exceed it.
+local MAX_WEIGHT = { [0] = 2, 3, 3, 3, 2, 1 }
 
--- Why c can never wear this armor, or nil.
-function A.too_heavy(info, c)
-  local most = info and info.level and c and HEAVIEST[c.job]
-  return most and info.level > most and "Too heavy for a " .. (c.job_name or "this class") or nil
+function A.equip_error(info, c, short)
+  if not info or not info.level or not c or not c.job then return end
+  if info.job and info.job ~= c.job then
+    return short and "Wrong class" or "Not " .. (c.name or "Kite") .. "'s weapon"
+  end
+  local limit = MAX_WEIGHT[c.job]
+  if limit and info.level > limit then
+    if info.job then return "Unavailable" end
+    return short and "Too heavy" or "Too heavy for a " .. (c.job_name or A.CATEGORIES[c.job])
+  end
 end
 
 -- { { stat, change } } from wearing info instead of worn_info.
@@ -52,15 +58,14 @@ function A.item_body(category, id, count, who, compact)
   local info = A.item_info(category, id)
   if not info then return end
   A.tip_title(info.name)
-  local kind = info.job_name or A.CATEGORIES[category] or "?"
-  ui.text_disabled(kind .. (A.slot_of(category) and ("  " .. A.slot_of(category)) or ""))
+  local kind = A.CATEGORIES[category] or "?"
+  if info.job_name then kind = info.job_name .. "  Weapon"
+  elseif info.level then kind = kind .. "  Weight " .. info.level end
+  ui.text_disabled(kind)
   if count and category ~= 15 then ui.text_colored(A.capacity_color(count, 99), "Owned " .. count .. " / 99") end
   who = who or game.player
-  local heavy = A.too_heavy(info, who)
-  if heavy then ui.text_colored(A.C.bad, heavy) end
-  if info.job and who and who.job and category <= 5 and info.job ~= who.job then
-    ui.text_colored(A.C.bad, "Not " .. (who.name or "Kite") .. "'s weapon")
-  end
+  local reason = A.equip_error(info, who)
+  if reason then ui.text_colored(A.C.bad, reason) end
   local worn = A.worn(who, category)
   local compare = worn and not (worn.category == category and worn.id == id)
   for _, st in ipairs(info.stats or {}) do

@@ -16,16 +16,31 @@ local DONE = {
   save = "Saved", present = "Given", box_take = "Taken", grunty_feed = "Fed", party_add = "Invited", party_remove = "Removed",
 }
 
-local VERB = { deposit = "deposit", withdraw = "withdraw", present = "give", box_take = "take", grunty_feed = "feed",
-  party_add = "invite", party_remove = "remove", gate = "warp", gate_town = "warp", use_item = "use", use_skill = "cast" }
+local VERB = {
+  use_item = "use", use_key_item = "use", use_skill = "cast", present = "give", box_take = "take", box_leave = "leave", grunty_feed = "feed",
+  party_add = "invite", party_invite = "invite", party_remove = "remove", party_remove_player = "remove", trade_request = "request trade",
+  gate = "warp", gate_town = "warp", gate_out = "gate out", log_out = "log out", save_card = "select card",
+  option = "change option", back = "go back", page = "change page", aura_settings = "open Aura Settings",
+}
+
+function A.refused(action, reason)
+  local verb = VERB[action] or (DONE[action] and action)
+  local text = verb and "Can't " .. verb or "Unavailable"
+  if reason and reason ~= "" then
+    if not verb or reason:match("^can't ") or reason:match("^couldn't ") then
+      text = reason:gsub("^%l", string.upper)
+    else
+      text = text .. ": " .. reason
+    end
+  end
+  A.toast(text, A.C.bad)
+end
 
 on("menu_act", function(ev)
   if ev.ok then
     if DONE[ev.action] then A.toast(DONE[ev.action], A.C.good) end
   else
-    local text = "Can't " .. (VERB[ev.action] or ev.action:gsub("_", " "))
-    local reason = ev.reason or "refused"
-    A.toast(text:lower() == reason and text or text .. ": " .. reason, A.C.bad)
+    A.refused(ev.action, ev.reason)
   end
 end)
 

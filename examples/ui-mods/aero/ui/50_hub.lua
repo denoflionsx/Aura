@@ -25,7 +25,7 @@ settings.default{ sort = {} }
 local orders = {
   items = { "Game order", "Newest", "Oldest", "Alphabetical", "Quantity" },
   skills = { "Skill type", "Newest", "Oldest", "Alphabetical", "SP cost" },
-  equipment = { "Game order", "Newest", "Oldest", "Alphabetical", "Level" },
+  equipment = { "Game order", "Newest", "Oldest", "Alphabetical", "Weight" },
   party = { "Game order", "Alphabetical", "Level" },
   quests = { "Game order", "Alphabetical" },
   traders = { "Game order", "Alphabetical", "Trader", "Distance" },
@@ -54,8 +54,9 @@ function A.sorted(id, list)
     if order == "Quantity" then return -(item.count or 0) end
     if order == "Price" then return item.price or 0 end
     if order == "SP cost" then return item.sp_cost or 0 end
-    if order == "Level" then
-      local info = id == "equipment" and A.item_info(item.category, item.id) or item
+    if order == "Level" then return -(item.level or 0) end
+    if order == "Weight" then
+      local info = A.item_info(item.category, item.id) or item
       return -(info.level or 0)
     end
     if order == "Distance" then return entry.trader.distance or math.huge end
@@ -321,6 +322,19 @@ local function assignable(it)
   return it.category >= 10 and it.category <= 13
 end
 
+local function gear_note(it, short)
+  if not it or it.category > 9 then return end
+  if A.same_item(it, A.worn(game.player, it.category)) then return "Worn now" end
+  local info = A.item_info(it.category, it.id)
+  if not info then return "Unavailable" end
+  return A.equip_error(info, game.player, short), info
+end
+
+local function wear(it)
+  local reason = gear_note(it)
+  if reason then A.toast(reason, A.C.bad) else A.act("equip", game.player.key, it) end
+end
+
 local function item_actions(it, dw)
   local s = A.s
   if it.category == 15 then
@@ -351,17 +365,10 @@ local function item_actions(it, dw)
     A.assign(action)
   end
   if it.category <= 9 then
-    local kite = game.player
-    local fits = it.category > 5 or it.category == kite.job
-    local heavy = A.too_heavy(info, kite)
-    if heavy then
-      ui.text_disabled(heavy)
-    elseif fits and live() then
-      if A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then
-        A.act("equip", kite.key, it)
-      end
-    else
-      ui.text_disabled(fits and "Cannot equip now" or "Different weapon class")
+    if not live() then
+      ui.text_disabled("Cannot equip now")
+    elseif not gear_note(it) and A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then
+      A.act("equip", game.player.key, it)
     end
   elseif not it.usable then
     ui.text_disabled("Cannot use now")
@@ -408,10 +415,13 @@ local function items_page(lw, dw)
   end
   H.sel.item = current or list[1]
   local chosen, focus = A.page_list("items", list, lw, function(it, _, width)
-    local dim = it.category == 15 and not it.usable
+    local reason = gear_note(it, true)
+    local dim = reason or it.category == 15 and not it.usable
+    local note = (menu.protected(it) and "Locked   " or "") .. "x" .. it.count
+    if reason then note = reason .. "   " .. note end
     local clicked = list_row(width, A.same_item(H.sel.item, it), function(dl, x0, y0, x1, y1)
       A.item_icon(dl, it.category, x0, y0, x1, y1, dim and 0xff707070 or nil)
-    end, it.name, (menu.protected(it) and "Locked   " or "") .. "x" .. it.count, dim and A.C.faint or A.C.text, it.category ~= 15 and A.capacity_color(it.count, 99))
+    end, it.name, note, dim and A.C.faint or A.C.text, reason and A.C.bad or it.category ~= 15 and A.capacity_color(it.count, 99))
     if assignable(it) then
       drag("item", it.category .. ":" .. it.id, function(dl, x, y) A.item_icon(dl, it.category, x, y, x + 36 * s, y + 36 * s) end)
     end
@@ -450,9 +460,12 @@ on("menu_act", function(event)
   if event.action == "equip" and H.page == "equipment" and input.last_device() ~= "mouse" then H.refocus = H.sel.equipment end
 end)
 
-local function wear(c, it)
-  local heavy = A.too_heavy(A.item_info(it.category, it.id), c)
-  if heavy then A.toast(heavy, A.C.bad) else A.act("equip", c.key, it) end
+local function stat_change(info, worn)
+  local best
+  for _, d in ipairs(A.compare(info, worn)) do
+    if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
+  end
+  if best then return string.format("%+d %s", best[2], best[1]), best[2] > 0 and A.C.good or A.C.bad end
 end
 
 local function equipment_page(c, lw, dw)
@@ -501,19 +514,13 @@ local function equipment_page(c, lw, dw)
       for index, it in ipairs(A.sorted("equipment", gear)) do
         if focus and index == 1 then ui.focus_next() end
         ui.push_id(it.category * 1000 + it.id)
-        local info = A.item_info(it.category, it.id)
-        local note, col = "", A.C.dim
-        local best
-        for _, d in ipairs(A.compare(info, wi)) do
-          if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
-        end
-        if best then note = string.format("%+d %s", best[2], best[1]); col = best[2] > 0 and A.C.good or A.C.bad end
-        local heavy = A.too_heavy(info, c)
-        if heavy then note, col = "Too heavy", A.C.bad end
+        local reason, info = gear_note(it, true)
+        local note, col = reason, A.C.bad
+        if not reason then note, col = stat_change(info, wi) end
         local clicked = list_row(dw, false, function(dl, x0, y0, x1, y1) A.item_icon(dl, it.category, x0, y0, x1, y1) end,
-          it.name, note, heavy and A.C.faint or A.C.text, col)
+          it.name, note, reason and A.C.faint or A.C.text, col)
         if ui.is_item_hovered() and not A.pad() then A.item_tooltip(it.category, it.id, it.count, c) end
-        if clicked then wear(c, it) end
+        if clicked then wear(it) end
         ui.pop_id()
       end
       if #gear == 0 then ui.text_disabled("Nothing for this slot in the bags.") end
@@ -626,7 +633,7 @@ local function use_result(r)
     local t = info and targets(info)[1]
     A.use({ kind = "skill", id = r.skill.id, name = r.skill.name }, t and t.key)
   elseif r.item.category <= 9 then
-    wear(game.player, r.item)
+    wear(r.item)
   else
     local info = A.item_info(r.item.category, r.item.id)
     local sk = info and info.skill and A.skill_info(info.skill)
@@ -641,9 +648,10 @@ local function search_page(list, w, entered)
     if entered and i == 1 then ui.focus_next() end
     local name = r.skill and r.skill.name or r.item.name
     local note = r.skill and ((r.skill.sp_cost or 0) > 0 and (r.skill.sp_cost .. " SP") or "Skill") or ("x" .. r.item.count)
+    local reason = gear_note(r.item, true)
     local clicked = list_row(width, false, function(dl, x0, y0, x1, y1)
       if r.skill then A.skill_icon(dl, r.skill.kind, x0, y0, x1, y1) else A.item_icon(dl, r.item.category, x0, y0, x1, y1) end
-    end, name, note)
+    end, name, reason or note, reason and A.C.faint, reason and A.C.bad)
     if ui.is_item_hovered() then
       if r.skill then A.skill_tooltip(r.skill.id, game.player.sp) else A.item_tooltip(r.item.category, r.item.id, r.item.count) end
     end
