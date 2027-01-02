@@ -46,6 +46,17 @@ struct Keyboard {
     bool clicked = false;
 };
 
+// The field being typed in. A slider or drag box is one only while it takes a typed number: ImGui keeps
+// the last field's text, so once typed in, it would pass for one each time it is only being moved.
+ImGuiInputTextState* Typed_Field()
+{
+    ImGuiInputTextState* field = ImGui::GetInputTextState(GImGui->ActiveId);
+    if (field && (field->Flags & ImGuiInputTextFlags_TempInput) && GImGui->TempInputId != field->ID) {
+        return nullptr;
+    }
+    return field;
+}
+
 Keyboard sKeyboard;
 bool sToggle;
 
@@ -295,7 +306,7 @@ bool Event(const SDL_Event& event)
 void Update(SDL_Window* window, SDL_Gamepad* controller)
 {
     Keyboard& board = sKeyboard;
-    ImGuiInputTextState* field = ImGui::GetInputTextState(GImGui->ActiveId);
+    ImGuiInputTextState* field = Typed_Field();
     const bool toggle = sToggle;
     sToggle = false;
     if (!field || (field->Flags & ImGuiInputTextFlags_ReadOnly)) {
@@ -392,7 +403,7 @@ void Update(SDL_Window* window, SDL_Gamepad* controller)
 void Draw()
 {
     Keyboard& board = sKeyboard;
-    ImGuiInputTextState* field = ImGui::GetInputTextState(GImGui->ActiveId);
+    ImGuiInputTextState* field = Typed_Field();
     // ImGui starts SDL text input at EndFrame. Defer the screen keyboard until we supply the field's properties.
     if (field && board.field != field->ID && !(field->Flags & ImGuiInputTextFlags_ReadOnly)) {
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
