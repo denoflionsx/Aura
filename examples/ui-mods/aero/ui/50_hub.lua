@@ -353,7 +353,10 @@ local function item_actions(it, dw)
   if it.category <= 9 then
     local kite = game.player
     local fits = it.category > 5 or it.category == kite.job
-    if fits and live() then
+    local heavy = A.too_heavy(info, kite)
+    if heavy then
+      ui.text_disabled(heavy)
+    elseif fits and live() then
       if A.button("##equip", "Equip", dw, 32 * s, { primary = true }) then
         A.act("equip", kite.key, it)
       end
@@ -447,6 +450,11 @@ on("menu_act", function(event)
   if event.action == "equip" and H.page == "equipment" and input.last_device() ~= "mouse" then H.refocus = H.sel.equipment end
 end)
 
+local function wear(c, it)
+  local heavy = A.too_heavy(A.item_info(it.category, it.id), c)
+  if heavy then A.toast(heavy, A.C.bad) else A.act("equip", c.key, it) end
+end
+
 local function equipment_page(c, lw, dw)
   local s = A.s
   local kite = c.key == game.player.key
@@ -500,12 +508,12 @@ local function equipment_page(c, lw, dw)
           if d[2] ~= 0 and (not best or math.abs(d[2]) > math.abs(best[2])) then best = d end
         end
         if best then note = string.format("%+d %s", best[2], best[1]); col = best[2] > 0 and A.C.good or A.C.bad end
-        local need = info and info.level and info.level > c.level
-        if need then note, col = "Needs Lv " .. info.level, A.C.bad end
+        local heavy = A.too_heavy(info, c)
+        if heavy then note, col = "Too heavy", A.C.bad end
         local clicked = list_row(dw, false, function(dl, x0, y0, x1, y1) A.item_icon(dl, it.category, x0, y0, x1, y1) end,
-          it.name, note, need and A.C.faint or A.C.text, col)
+          it.name, note, heavy and A.C.faint or A.C.text, col)
         if ui.is_item_hovered() and not A.pad() then A.item_tooltip(it.category, it.id, it.count, c) end
-        if clicked then A.act("equip", c.key, it) end
+        if clicked then wear(c, it) end
         ui.pop_id()
       end
       if #gear == 0 then ui.text_disabled("Nothing for this slot in the bags.") end
@@ -618,7 +626,7 @@ local function use_result(r)
     local t = info and targets(info)[1]
     A.use({ kind = "skill", id = r.skill.id, name = r.skill.name }, t and t.key)
   elseif r.item.category <= 9 then
-    A.act("equip", game.player.key, r.item)
+    wear(game.player, r.item)
   else
     local info = A.item_info(r.item.category, r.item.id)
     local sk = info and info.skill and A.skill_info(info.skill)

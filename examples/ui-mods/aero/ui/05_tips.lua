@@ -17,6 +17,15 @@ function A.worn(c, category)
   return nil
 end
 
+-- Armor's level is its weight (1 to 3), not a character level: the heaviest each class wears, by job.
+local HEAVIEST = { [0] = 2, 3, 3, 3, 2, 1 }
+
+-- Why c can never wear this armor, or nil.
+function A.too_heavy(info, c)
+  local most = info and info.level and c and HEAVIEST[c.job]
+  return most and info.level > most and "Too heavy for a " .. (c.job_name or "this class") or nil
+end
+
 -- { { stat, change } } from wearing info instead of worn_info.
 function A.compare(info, worn_info)
   local old = {}
@@ -47,10 +56,8 @@ function A.item_body(category, id, count, who, compact)
   ui.text_disabled(kind .. (A.slot_of(category) and ("  " .. A.slot_of(category)) or ""))
   if count and category ~= 15 then ui.text_colored(A.capacity_color(count, 99), "Owned " .. count .. " / 99") end
   who = who or game.player
-  if info.level and info.level > 0 then
-    local ok = who and who.level >= info.level
-    ui.text_colored(ok and A.C.dim or A.C.bad, "Needs level " .. info.level)
-  end
+  local heavy = A.too_heavy(info, who)
+  if heavy then ui.text_colored(A.C.bad, heavy) end
   if info.job and who and who.job and category <= 5 and info.job ~= who.job then
     ui.text_colored(A.C.bad, "Not " .. (who.name or "Kite") .. "'s weapon")
   end

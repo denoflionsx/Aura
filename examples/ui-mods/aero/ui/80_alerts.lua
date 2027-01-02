@@ -16,11 +16,16 @@ local DONE = {
   save = "Saved", present = "Given", box_take = "Taken", grunty_feed = "Fed", party_add = "Invited", party_remove = "Removed",
 }
 
+local VERB = { deposit = "deposit", withdraw = "withdraw", present = "give", box_take = "take", grunty_feed = "feed",
+  party_add = "invite", party_remove = "remove", gate = "warp", gate_town = "warp", use_item = "use", use_skill = "cast" }
+
 on("menu_act", function(ev)
   if ev.ok then
     if DONE[ev.action] then A.toast(DONE[ev.action], A.C.good) end
   else
-    A.toast((DONE[ev.action] or ev.action:gsub("_", " ")) .. ": " .. (ev.reason or "refused"), A.C.bad)
+    local text = "Can't " .. (VERB[ev.action] or ev.action:gsub("_", " "))
+    local reason = ev.reason or "refused"
+    A.toast(text:lower() == reason and text or text .. ": " .. reason, A.C.bad)
   end
 end)
 
