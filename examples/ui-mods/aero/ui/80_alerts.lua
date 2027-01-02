@@ -16,11 +16,24 @@ local DONE = {
   save = "Saved", present = "Given", box_take = "Taken", grunty_feed = "Fed", party_add = "Invited", party_remove = "Removed",
 }
 
+local VERB = {
+  use_item = "use", use_key_item = "use", use_skill = "cast", present = "give", box_take = "take", box_leave = "leave", grunty_feed = "feed",
+  party_add = "invite", party_invite = "invite", party_remove = "remove", party_remove_player = "remove", trade_request = "request trade",
+  gate = "warp", gate_town = "warp", gate_out = "gate out", log_out = "log out", save_card = "select card",
+  option = "change option", back = "go back", page = "change page", aura_settings = "open Aura Settings",
+}
+
+function A.refused(action, reason)
+  local verb = VERB[action] or DONE[action] and action
+  if verb and not reason:find("^can't ") and not reason:find("^couldn't ") then reason = "can't " .. verb .. ": " .. reason end
+  A.toast(reason:gsub("^%l", string.upper), A.C.bad)
+end
+
 on("menu_act", function(ev)
   if ev.ok then
     if DONE[ev.action] then A.toast(DONE[ev.action], A.C.good) end
   else
-    A.toast((DONE[ev.action] or ev.action:gsub("_", " ")) .. ": " .. (ev.reason or "refused"), A.C.bad)
+    A.refused(ev.action, ev.reason)
   end
 end)
 

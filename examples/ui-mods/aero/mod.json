@@ -1,7 +1,7 @@
 {
   "name": "Aero",
-  "version": "1.4.6",
+  "version": "1.4.8",
   "needs": 7,
   "update": "https://dothack.online/mods/aero.json",
-  "notes": "Invite or remove players in Personal → Party. Use Live Personal to trade with nearby party members. Fixed selection and confirmation when the party changes. Choose L1 and R1 or all four shoulder buttons for shortcuts in Options. One-click key items. Fixed Personal menu sizing, trade navigation, chat scrolling and obscured Epitaph text. Update Aura for all of it."
+  "notes": "Use /p for party chat, /s for everyone, /tell name for one player and /ch for town channels. Quote names with spaces. Edit and retry refused messages. Right-click a player's chat line to block or report them. Items, Equipment and search now flag gear you can't wear. Sort armor by weight."
 }

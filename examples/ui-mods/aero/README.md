@@ -55,6 +55,12 @@ In **Aura Settings → Controls**, enable **D-pad targeting** to move with the l
 
 To trade with a nearby party member outside combat, open **Live Personal** (**P** or **L2 + Start** by default) and choose **Party → Ask to trade**.
 
+Press **T** to chat. Plain text and `/s message` go to everyone. Use `/p message` or `/party message` for your party, and `/tell name message` or `/t name message` for one player. Quote names with spaces, as in `/t "Black Rose" Ready?`.
+
+On servers, `/ch` shows your town channel, `/ch 2` moves to channel 2, `/ch new` opens one and `/ch any` picks one with room. Outside a town, they choose your channel in the next one. Staff are marked **[MOD]**, **[GM]** or **[ADMIN]**. With the chat open, right-click a player's line to block or report them.
+
+Party lines are green and marked **[Party]**. Private lines are purple and show **To** or **From**. If a message is refused, edit it in the box and press **Enter** to retry. **Esc** closes the box.
+
 ## Lists and saves
 
 **Newest** and **Oldest** use the last addition to a stack or the time a skill was learned. Earlier saves load directly. Entries without history sort as oldest in game order. Keep the entire `memcard` folder, including `dhextNN` and `dhmodNN`, when moving saves.
